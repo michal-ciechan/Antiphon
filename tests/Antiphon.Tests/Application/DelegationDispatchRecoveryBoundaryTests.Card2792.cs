@@ -432,12 +432,10 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         {
             _schema = schema;
             _host = OpenSweep(schema.ConnectionString, Runner, Stopper, Clock, _state, RefuseNotes,
-                directory: Directory, configure: services =>
+                directory: Directory, replies: true, configure: services =>
                 {
                     services.AddSingleton(Options.Create(
                         new SessionReconciliationSettings { Enabled = true, LaunchResumeEnabled = true }));
-                    services.AddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
-                    services.AddSingleton<AgentTaskReplyService>();
                     services.AddLogging(logging => logging.AddProvider(Log));
                     configure?.Invoke(services);
                 });
