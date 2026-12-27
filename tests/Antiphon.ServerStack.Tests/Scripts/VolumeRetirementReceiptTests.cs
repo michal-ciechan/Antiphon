@@ -1178,6 +1178,8 @@ public sealed class VolumeRetirementReceiptTests
         var diagnostic = File.ReadAllLines(Path.Combine(root, "publication-diagnostics.jsonl"))
             .Select(line => JsonNode.Parse(line)!).Last(row => row["stage"]!.GetValue<string>() == "control");
         diagnostic["elapsedMs"]!.GetValue<long>().ShouldBeGreaterThanOrEqualTo(15_820);
+        run.Output.ShouldMatch(@"DIAGNOSIS=RecycleGitAuditUnknown reason=proof-stale took " +
+            diagnostic["elapsedMs"]!.GetValue<long>() + @" of 11000 ms, load [0-9]+\.[0-9]+");
         diagnostic["limitMs"]!.GetValue<int>().ShouldBe(11_000);
         f.Host!.Removed.ShouldBeEmpty();
     }
