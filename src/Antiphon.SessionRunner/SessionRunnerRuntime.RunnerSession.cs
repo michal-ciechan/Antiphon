@@ -354,6 +354,8 @@ public sealed partial class SessionRunnerRuntime
         /// <summary>CARD-0213: <see cref="HerdrPaneOrigins"/> once known.</summary>
         public string? HerdrOrigin => _herdrOrigin;
 
+        internal bool HasPane => _herdrChild is not null;
+
         /// <summary>CARD-0186 S3: adoption is waiting on herdr.</summary>
         public bool IsPendingHerdr => _pendingReason is not null;
 
@@ -1742,8 +1744,9 @@ public sealed partial class SessionRunnerRuntime
             TimeProvider clock, TimeSpan paneReadTimeout, CancellationToken ct, Guid runtimeEpoch = default,
             string? ifNoneMatch = null)
         {
-            if (_pendingReason is not null)
-                throw IHerdrRunnerSessionState.PendingUnavailable();
+            // The mirror still has the last screen of a host that does not answer.
+            if (_pendingReason is not null and not HostUnreachablePendingReason)
+                throw Unavailable();
 
             // Herdr has no push stream in S2 — serve an on-demand pane.read when asked.
             // A herdr session never 304s, including when pane.read falls through to the mirror.
@@ -1851,13 +1854,17 @@ public sealed partial class SessionRunnerRuntime
         public async Task WriteAsync(string input, CancellationToken ct, Action? beforeBackendWrite = null)
         {
             lock (_gate) _terminalInputWriters++;
+            var recorded = false;
             try
             {
-                await WriteCoreAsync(input, ct, beforeBackendWrite);
+                await WriteCoreAsync(input, ct, () =>
+                {
+                    beforeBackendWrite?.Invoke();
+                    recorded = true;
+                });
                 lock (_gate) _terminalComposerPending = input != "\r";
             }
-            catch (Exception ex) when (ex is DialogInputRefusedException or StopRefusedInputException) { throw; }
-            catch
+            catch when (recorded) // Before that, nothing was written.
             {
                 lock (_gate)
                 {
@@ -1869,13 +1876,12 @@ public sealed partial class SessionRunnerRuntime
             finally { lock (_gate) _terminalInputWriters--; }
         }
 
-        private async Task WriteCoreAsync(string input, CancellationToken ct, Action? beforeBackendWrite)
+        private async Task WriteCoreAsync(string input, CancellationToken ct, Action beforeBackendWrite)
         {
             if (VerificationBinding is { } binding
                 && _custodyLedger!.Store.ReadRecord<CustodyStamp>(binding, "runner-seal.json") is not null)
                 throw new VerificationCustodyException("verification_custody_sealed");
-            if (_pendingReason is not null)
-                throw IHerdrRunnerSessionState.PendingUnavailable();
+            RefuseInput();
             if (_herdrChild is { } herdr)
             {
                 // Wait for LaunchAsync to finish (same _clientReady gate the pty path uses).
@@ -1895,8 +1901,8 @@ public sealed partial class SessionRunnerRuntime
                 lock (_gate)
                 {
                     ct.ThrowIfCancellationRequested();
-                    RefuseInputDuringStop();
-                    beforeBackendWrite?.Invoke();
+                    RefuseInput();
+                    beforeBackendWrite();
                     // Advance before invoking the backend, including a synchronous exception.
                     // A modal refusal reaches neither the input log nor the backend.
                     _inputRevision++;
@@ -1929,7 +1935,7 @@ public sealed partial class SessionRunnerRuntime
         public async Task ResizeAsync(int cols, int rows, CancellationToken ct)
         {
             if (_pendingReason is not null)
-                throw IHerdrRunnerSessionState.PendingUnavailable();
+                throw Unavailable();
             if (_herdrChild is { } herdr)
             {
                 await herdr.ResizeAsync(cols, rows, ct);
@@ -1966,13 +1972,6 @@ public sealed partial class SessionRunnerRuntime
             {
                 throw new IOException($"Session '{_sessionId}' is being stopped; its pty-host did not confirm the command.");
             }
-        }
-
-        internal void RefuseInputDuringStop()
-        {
-            lock (_gate)
-                if (_stops != 0 && _herdrChild is null)
-                    throw new StopRefusedInputException(_sessionId);
         }
 
         /// <summary>Ends the waits for the host and admits no new one until the stop is over.</summary>
@@ -2116,14 +2115,15 @@ public sealed partial class SessionRunnerRuntime
                 : IHerdrRunnerSessionState.LockPane(_herdrState!, HerdrPaneId);
             int? pid;
             DateTime startedAt;
-            bool reconnecting;
+            bool reconnecting, held;
             lock (_gate)
             {
-                if (_status != "Running" && _pendingReason != HostUnreachablePendingReason)
+                if (!LivesOnItsHost)
                     return false;
                 pid = _childPid;
                 startedAt = _startedAt;
-                reconnecting = _reconnecting;
+                held = _pendingReason is not null;
+                reconnecting = _reconnecting && !held;
             }
 
             if (pid is int livePid && probe.IsAlive(livePid, startedAt))
@@ -2136,7 +2136,7 @@ public sealed partial class SessionRunnerRuntime
             int? exitCode;
             lock (_gate)
             {
-                if (_status != "Running" && _pendingReason != HostUnreachablePendingReason)
+                if (!LivesOnItsHost)
                     return false; // a real exit event won the race — keep its verdict
                 _status = "Exited";
                 _pendingReason = null;
@@ -2167,7 +2167,10 @@ public sealed partial class SessionRunnerRuntime
             }
 
             // The session is declared dead; the host (if any survives) has no further purpose.
-            _ = Task.Run(() => ShutdownHostAsync());
+            if (held)
+                KillHostIfStillOurs(); // It reads no shutdown.
+            else
+                _ = Task.Run(() => ShutdownHostAsync());
             return true;
         }
 
@@ -2296,6 +2299,7 @@ public sealed partial class SessionRunnerRuntime
                 if (transitioned)
                 {
                     _status = "Exited";
+                    _pendingReason = null;
                     SealTaskTranscript();
                     _exitCode = exited.ExitCode;
                     _exitSignal = exited.ExitSignal;

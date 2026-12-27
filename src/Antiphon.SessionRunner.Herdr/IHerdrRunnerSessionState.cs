@@ -70,9 +70,12 @@ internal interface IHerdrRunnerSessionState
     /// <summary>CARD-0186 S3: operator kill of a pending session (the caller holds the pane lease).</summary>
     static void KillPending(IHerdrRunnerSession session) => HerdrSessionState.KillPending(session);
 
-    /// <summary>Herdr is unreachable (503 herdr_unreachable): the session is pending adoption.</summary>
-    static Exception PendingUnavailable() =>
-        new HerdrBackendUnavailableException("Herdr is unreachable; session is pending adoption.");
+    /// <summary>
+    /// The backend of a session is unreachable (503 herdr_unreachable, on which the server defers an input).
+    /// Without a <paramref name="message"/> it is Herdr, and the session is pending adoption.
+    /// </summary>
+    static Exception PendingUnavailable(string? message = null) =>
+        new HerdrBackendUnavailableException(message ?? "Herdr is unreachable; session is pending adoption.");
 
     /// <summary>CARD-1365: a snapshot's pane.read exceeded its bound (the unreachable class).</summary>
     static Exception PaneReadTimedOut(Guid sessionId, TimeSpan paneReadTimeout) =>
