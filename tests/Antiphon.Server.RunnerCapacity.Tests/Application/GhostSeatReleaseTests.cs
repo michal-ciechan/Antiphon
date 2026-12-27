@@ -704,7 +704,7 @@ public sealed class GhostSeatReleaseTests
         {
             case "detached": (await db.AgentTasks.SingleAsync()).AgentSessionId = null; break;
             case "exit reported": world.Desktop.Live = world.Desktop.Live with { ExitCode = 0 }; break;
-            case "wrong store": (await db.AgentSessions.SingleAsync()).RunnerStoreId = Guid.NewGuid(); break;
+            case "wrong store": world.Desktop.Store = Guid.Empty; break;
         }
         await db.SaveChangesAsync();
         await world.SweepUntilQualifiedAsync();
@@ -746,7 +746,7 @@ public sealed class GhostSeatReleaseTests
     // may refuse a token at signal time, even when all stored evidence says idle.
     private sealed class DesktopRunner : ISessionRunnerClient
     {
-        public Guid Store { get; } = Guid.NewGuid();
+        public Guid Store { get; set; } = Guid.NewGuid();
         public SessionRunnerSessionDto Live { get; set; } = null!;
         public bool Busy, Stale;
         public int Stops;
