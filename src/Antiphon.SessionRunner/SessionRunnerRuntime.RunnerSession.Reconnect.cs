@@ -16,6 +16,9 @@ public sealed partial class SessionRunnerRuntime
         private const int MaxReconnectAttempts = 8;
         private const int MaxReconnectDelayFactor = 32;
 
+        // After those the session is held, and the runner tries once a minute.
+        private const int HeldReconnectDelayFactor = 240;
+
         // A launch waits this long for the session gate under the runner's lock (CARD-2786).
         private static readonly TimeSpan ReconnectStepLimit = TimeSpan.FromSeconds(1);
 
@@ -25,11 +28,51 @@ public sealed partial class SessionRunnerRuntime
         private string? _pipeName;
         private bool _reconnecting;
         private bool _lostWhileReconnecting;
+        private bool _resynced;
         private int _reconnectAttempts;
         private long _reconnectedAt;
 
         /// <summary>The session's gate and the first delay. Null, as in a bare test session: a lost pipe stays lost.</summary>
         internal (SemaphoreSlim SessionGate, TimeSpan Delay)? Reconnect { get; init; }
+
+        /// <summary>Test seam: awaited in an attempt once a new client is "connected", and once it is "attached".</summary>
+        internal Func<string, Task>? ReconnectStepForTest { get; set; }
+
+        internal bool IsReconnecting { get { lock (_gate) return _reconnecting; } }
+
+        internal HelloAckMessage HostHelloForTest => _client!.Hello;
+
+        // Caller holds the gate.
+        private bool LivesOnItsHost => _status == "Running" || _pendingReason == HostUnreachablePendingReason;
+
+        /// <summary>
+        /// Refuses an input before its first byte and before any record of it. The server defers it on the
+        /// 503 that both transports make of the second one.
+        /// </summary>
+        internal void RefuseInput()
+        {
+            lock (_gate)
+            {
+                if (_stops != 0 && _herdrChild is null)
+                    throw new StopRefusedInputException(_sessionId);
+                if (_reconnecting || _pendingReason is not null)
+                    throw Unavailable();
+            }
+        }
+
+        private Exception Unavailable() => _pendingReason switch
+        {
+            null => IHerdrRunnerSessionState.PendingUnavailable(
+                $"The runner has lost its connection to the terminal host of session {_sessionId} and connects again. Nothing was sent."),
+            HostUnreachablePendingReason => IHerdrRunnerSessionState.PendingUnavailable(
+                $"The terminal host of session {_sessionId} does not answer ({_pendingReason}). Nothing was sent. The runner "
+                + "tries again once a minute while the host process lives; stop the session to end it."),
+            PtyHostIdentityRefusedException.UnprovenPendingReason or PtyHostPeerPolicy.UnprovenPendingReason =>
+                IHerdrRunnerSessionState.PendingUnavailable(
+                    $"What answers for the terminal host of session {_sessionId} did not prove to be it ({_pendingReason}). Nothing "
+                    + $"was sent. The session ends with host process {_hostPid}; a restart of the runner checks the host again."),
+            _ => IHerdrRunnerSessionState.PendingUnavailable(),
+        };
 
         /// <summary>
         /// CARD-2785: the pipe of a running session is gone, but its host lives on and serves the next
@@ -42,7 +85,7 @@ public sealed partial class SessionRunnerRuntime
                 return;
             lock (_gate)
             {
-                if (_status != "Running" || _deliveryDisposed)
+                if (!LivesOnItsHost || _deliveryDisposed)
                     return;
                 if (_reconnecting)
                 {
@@ -64,9 +107,21 @@ public sealed partial class SessionRunnerRuntime
             var disposed = _custodyLifetime.Token;
             try
             {
-                for (; _reconnectAttempts < MaxReconnectAttempts; _reconnectAttempts++)
+                for (; ; _reconnectAttempts++)
                 {
-                    await Task.Delay(delay * Math.Min(1 << _reconnectAttempts, MaxReconnectDelayFactor), disposed);
+                    var held = _reconnectAttempts >= MaxReconnectAttempts;
+                    if (held)
+                        Hold();
+                    await Task.Delay(delay * (held ? HeldReconnectDelayFactor
+                        : Math.Min(1 << _reconnectAttempts, MaxReconnectDelayFactor)), disposed);
+                    if (!HostProcessStillAlive())
+                    {
+                        // The sweep reports an agent that ended with its host. One that lives on is out of reach.
+                        if (_childPid is int agent && _processLiveness.IsAlive(agent, _startedAt))
+                            Hold();
+                        return;
+                    }
+
                     await sessionGate.WaitAsync(disposed);
                     try
                     {
@@ -77,17 +132,19 @@ public sealed partial class SessionRunnerRuntime
                     }
                     catch (Exception ex) when (!disposed.IsCancellationRequested)
                     {
-                        _logger.LogInformation("pty-host of session {SessionId} not reached, attempt {Attempt} of {Attempts}: {Failure}",
-                            _sessionId, _reconnectAttempts + 1, MaxReconnectAttempts, ex.GetType().Name);
+                        _logger.LogInformation("pty-host of session {SessionId} not reached, attempt {Attempt}: {Failure}",
+                            _sessionId, _reconnectAttempts + 1, ex.GetType().Name);
                     }
                     finally { sessionGate.Release(); }
                 }
             }
-            catch (Exception) when (disposed.IsCancellationRequested) { return; }
+            catch (Exception) when (disposed.IsCancellationRequested) { }
+        }
 
+        private void Hold()
+        {
             lock (_gate)
             {
-                _reconnecting = false;
                 if (_status != "Running" || _deliveryDisposed)
                     return;
                 // Not Running, which promises that input arrives. Not Exited either: the agent may well work.
@@ -96,7 +153,7 @@ public sealed partial class SessionRunnerRuntime
             }
 
             _logger.LogWarning(
-                "{Reason}: session {SessionId} is held; stop it, or restart the runner to adopt host {HostPid} again",
+                "{Reason}: session {SessionId} is held; the runner tries again once a minute while host {HostPid} lives, a stop ends it",
                 HostUnreachablePendingReason, _sessionId, _hostPid);
         }
 
@@ -110,13 +167,13 @@ public sealed partial class SessionRunnerRuntime
             CancellationToken stopping;
             lock (_gate)
             {
-                if (_status != "Running")
+                if (!LivesOnItsHost)
                     return true;
                 lost = _client;
                 stopping = _hostWaits.Token;
             }
 
-            if (lost is null || !HostProcessStillAlive())
+            if (lost is null)
                 return false;
             await lost.DisposeAsync(); // The host serves one client at a time, and the loss may be ours alone.
 
@@ -134,11 +191,13 @@ public sealed partial class SessionRunnerRuntime
                 }
             }
 
+            if (ReconnectStepForTest is { } connected)
+                await connected("connected");
             long lastSequence;
             lock (_gate)
             {
                 // A stop has already taken the lost client, and kills the host by its process.
-                if (_status == "Running" && !_deliveryDisposed && _stops == 0)
+                if (LivesOnItsHost && !_deliveryDisposed && _stops == 0)
                 {
                     client.OnOutput += HandleOutput;
                     client.OnExited += HandleExited;
@@ -156,16 +215,35 @@ public sealed partial class SessionRunnerRuntime
                 return false;
             }
 
-            using var attach = CancellationTokenSource.CreateLinkedTokenSource(disposed);
-            attach.CancelAfter(ReconnectStepLimit);
-            await AttachAfterAsync(client, lastSequence, attach.Token);
+            try
+            {
+                using var attach = CancellationTokenSource.CreateLinkedTokenSource(disposed);
+                attach.CancelAfter(ReconnectStepLimit);
+                await AttachAfterAsync(client, lastSequence, attach.Token);
+                if (ReconnectStepForTest is { } attached)
+                    await attached("attached");
+            }
+            catch
+            {
+                await client.DisposeAsync(); // A held session has no client that still reports.
+                throw;
+            }
+
+            bool resynced;
             lock (_gate)
             {
                 if (_lostWhileReconnecting)
                     return false;
                 _reconnecting = false;
                 _reconnectedAt = Environment.TickCount64;
+                if (_pendingReason == HostUnreachablePendingReason)
+                    (_status, _pendingReason) = ("Running", null);
+                (resynced, _resynced) = (_resynced, false);
             }
+
+            if (resynced) // Tells an open terminal to read the buffer again.
+                _events.Publish(SessionRunnerEventNames.SessionAdopted,
+                    new RunnerSessionAdoptedEvent(_sessionId, _childPid, _startedAt, LastSequence, _acceptedStartedAt));
 
             _logger.LogInformation("pty-host of session {SessionId} reconnected at output {LastSequence}", _sessionId, lastSequence);
             return true;
@@ -178,10 +256,8 @@ public sealed partial class SessionRunnerRuntime
         /// </summary>
         private async Task AttachAfterAsync(PtyHostClient client, long lastSequence, CancellationToken ct)
         {
-            var resynced = false;
             while (await client.AttachAsync(lastSequence, ct) is { } resync)
             {
-                resynced = true;
                 // Not from its oldest output, which a busy agent pushes out before the next attach arrives.
                 lastSequence = resync.FirstAvailableSeq - 1 + (resync.LastSeq - resync.FirstAvailableSeq) / 4;
                 lock (_gate)
@@ -191,13 +267,9 @@ public sealed partial class SessionRunnerRuntime
                     if (_screen is { } screen)
                         _screen = new TerminalScreen(screen.Cols, screen.Rows);
                     _lastSequence = lastSequence;
-                    _ptyContentEpoch++;
+                    _resynced = true;
                 }
             }
-
-            if (resynced) // Tells an open terminal to read the buffer again.
-                _events.Publish(SessionRunnerEventNames.SessionAdopted,
-                    new RunnerSessionAdoptedEvent(_sessionId, _childPid, _startedAt, lastSequence, _acceptedStartedAt));
         }
 
         private static async Task DisposeLateAsync(Task<PtyHostClient> connecting)

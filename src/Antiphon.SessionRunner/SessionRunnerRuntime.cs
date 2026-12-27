@@ -187,7 +187,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     {
         var authorization = AuthorizeInputUnderGate(session);
         if (authorization != InputAuthorization.Allowed) return authorization;
-        session.RefuseInputDuringStop();
+        session.RefuseInput();
         try
         {
             if (session.BeginDeliveryWrite(input))
@@ -1660,6 +1660,12 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
                     Fence();
                     if (request.TaskLaunch is { } task) session.RecordTaskHandoff(task);
                 });
+            }
+            catch (Exception ex) when (!session.HasPane && IHerdrRunnerBackend.IsUnavailable(ex))
+            {
+                // Only RefuseInput says this of a session without a pane. As an error it would reach the server
+                // as "possibly written"; on this outcome it defers the input and keeps a body already typed.
+                return new(sessionId, ConditionalInputOutcomes.ObservationUnknown, session.AcceptedStartedAt, session.LastSequence);
             }
             catch (DialogInputRefusedException refusal)
             {

@@ -374,7 +374,27 @@
     },
     {
       "platform": "windows",
+      "test": "Antiphon.Tests.Agents.PtyHostReconnectTests.C2785_A_held_session_goes_on_when_its_host_answers_again",
+      "reasonPrefix": "The agent is a Unix shell script."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Agents.PtyHostReconnectTests.C2785_A_held_session_has_no_client",
+      "reasonPrefix": "The agent is a Unix shell script."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Agents.PtyHostReconnectTests.C2785_A_pipe_lost_during_the_attach_is_reconnected_again",
+      "reasonPrefix": "The agent is a Unix shell script."
+    },
+    {
+      "platform": "windows",
       "test": "Antiphon.Tests.Agents.PtyHostReconnectTests.C2785_A_pipe_that_is_lost_again_and_again_ends_in_a_held_session",
+      "reasonPrefix": "The agent is a Unix shell script."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Agents.PtyHostReconnectTests.C2785_A_reconnect_attaches_to_no_other_host",
       "reasonPrefix": "The agent is a Unix shell script."
     },
     {
@@ -390,6 +410,16 @@
     {
       "platform": "windows",
       "test": "Antiphon.Tests.Agents.PtyHostReconnectTests.C2785_A_runner_that_stops_during_a_reconnect_leaves_the_host_to_the_next_one",
+      "reasonPrefix": "The agent is a Unix shell script."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Agents.PtyHostReconnectTests.C2785_A_session_whose_host_died_is_held_at_once",
+      "reasonPrefix": "The agent is a Unix shell script."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Agents.PtyHostReconnectTests.C2785_A_stop_that_comes_when_a_new_client_is_connected_gets_no_new_client",
       "reasonPrefix": "The agent is a Unix shell script."
     },
     {
@@ -415,6 +445,11 @@
     {
       "platform": "windows",
       "test": "Antiphon.Tests.Agents.PtyHostReconnectTests.C2785_An_input_under_way_at_the_loss_is_not_sent_again",
+      "reasonPrefix": "The agent is a Unix shell script."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Agents.PtyHostReconnectTests.C2785_An_input_while_the_pipe_is_lost_is_deferred_and_the_next_one_arrives",
       "reasonPrefix": "The agent is a Unix shell script."
     },
     {

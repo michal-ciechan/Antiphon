@@ -1,6 +1,10 @@
 using System.Diagnostics;
+using System.IO.Pipes;
 using System.Text.Json;
 using System.Threading.Channels;
+using Antiphon.PtyHost.Protocol;
+using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Services;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
@@ -87,6 +91,31 @@ public sealed class PtyHostReconnectTests
         agent.Names.Count(name => name == SessionRunnerEventNames.SessionAdopted).ShouldBe(1, "open terminals read the buffer again");
     }
 
+    /// <summary>The first attempt starts the buffer again and is lost. The second one has nothing left to start again.</summary>
+    [Test]
+    [Timeout(60_000)]
+    public async Task C2785_A_pipe_lost_during_the_attach_is_reconnected_again(CancellationToken ct)
+    {
+        await using var agent = await Agent.StartAgentAsync(
+            "echo start; while [ ! -e go ]; do sleep 0.02; done; i=0; while [ $i -lt 400 ]; do echo line-$i; i=$((i+1)); done; cat",
+            ct, TimeSpan.FromSeconds(1), replayChars: 1000);
+        await agent.UntilAsync(() => agent.Output.Contains("start"), "the agent runs");
+        var attempts = 0;
+        agent.Session.ReconnectStepForTest = step =>
+            step == "attached" && ++attempts == 1 ? agent.LosePipeAsync() : Task.CompletedTask;
+        await agent.LosePipeAsync();
+        agent.Touch("go");
+
+        await agent.UntilAsync(() => agent.Names.Contains(SessionRunnerEventNames.SessionAdopted), "open terminals read the buffer again");
+
+        attempts.ShouldBe(2);
+        await agent.UntilAsync(() => agent.Output.Contains("line-399"), "the last output arrived");
+        agent.Log.ShouldEndWith((await agent.Runner.Runtime.GetSnapshotAsync(agent.Id, ct)).RawOutput);
+        (await agent.SendAsync("hello").WaitAsync(Wait, ct)).Kind.ShouldBe(PhoneHomeFrameKind.Result);
+        await agent.UntilAsync(() => agent.Output.Contains("hello"), "the agent echoes");
+        agent.Names.Count(name => name == SessionRunnerEventNames.SessionAdopted).ShouldBe(1);
+    }
+
     /// <summary>Its effect is unknown, so nobody but the caller may decide to type it again.</summary>
     [Test]
     [Timeout(60_000)]
@@ -168,21 +197,33 @@ public sealed class PtyHostReconnectTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
     [Timeout(60_000)]
-    public async Task C2785_A_runner_that_stops_during_a_reconnect_leaves_the_host_to_the_next_one(bool attempting, CancellationToken ct)
+    public async Task C2785_A_runner_that_stops_during_a_reconnect_leaves_the_host_to_the_next_one(bool attempting, bool connected, CancellationToken ct)
     {
         await using var agent = await Agent.StartAgentAsync("echo ready; sleep 300", ct, attempting ? TimeSpan.FromMilliseconds(10) : TimeSpan.FromSeconds(1));
         await agent.UntilAsync(() => agent.Output.Contains("ready"), "the agent runs");
-        if (attempting)
+        var stopped = new TaskCompletionSource();
+        if (connected)
+            agent.Session.ReconnectStepForTest = async step =>
+            {
+                if (step == "connected")
+                    await agent.Runner.Runtime.DisposeAsync();
+                stopped.TrySetResult();
+            };
+        else if (attempting)
             agent.SignalHost("STOP");
         await agent.LosePipeAsync();
-        await Task.Delay(300, ct);
+        if (connected)
+            await stopped.Task.WaitAsync(Wait, ct);
+        else
+            await Task.Delay(300, ct);
 
         await agent.Runner.Runtime.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10), ct);
 
-        if (attempting)
+        if (attempting && !connected)
             agent.SignalHost("CONT");
         agent.ChildLives.ShouldBeTrue();
         await using var next = agent.NewRuntime();
@@ -231,7 +272,7 @@ public sealed class PtyHostReconnectTests
     [Timeout(60_000)]
     public async Task C2785_A_pipe_that_is_lost_again_and_again_ends_in_a_held_session(string then, CancellationToken ct)
     {
-        await using var agent = await Agent.StartAgentAsync("while [ ! -e go ]; do sleep 0.02; done", ct, TimeSpan.FromMilliseconds(5));
+        await using var agent = await Agent.StartAgentAsync("while [ ! -e go ]; do sleep 0.02; done", ct, TimeSpan.FromMilliseconds(20));
         var runtime = agent.Runner.Runtime;
         while (runtime.Get(agent.Id).Pending is null)
         {
@@ -262,6 +303,7 @@ public sealed class PtyHostReconnectTests
                 var ended = runtime.Get(agent.Id);
                 (ended.Status, ended.Pending, ended.ExitCode).ShouldBe(("Exited", null, null));
                 await agent.UntilAsync(() => agent.Exits.Length > 0, "the exit was reported");
+                await agent.ShouldBeGoneAsync();
                 break;
             default:
                 await runtime.DisposeAsync();
@@ -274,6 +316,208 @@ public sealed class PtyHostReconnectTests
                 await agent.ShouldBeGoneAsync();
                 break;
         }
+    }
+
+    /// <summary>A host that did not answer for longer than all attempts take, for example a suspended one.</summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(60_000)]
+    public async Task C2785_A_held_session_goes_on_when_its_host_answers_again(bool ended, CancellationToken ct)
+    {
+        await using var agent = await Agent.StartAgentAsync(
+            "stty raw -echo; echo ready; while [ ! -e go ]; do sleep 0.02; done; echo later; " + (ended ? "exit 7" : "cat > typed"),
+            ct, TimeSpan.FromMilliseconds(20));
+        await agent.UntilAsync(() => agent.Output.Contains("ready"), "the agent runs");
+        var runtime = agent.Runner.Runtime;
+        agent.SignalHost("STOP");
+        await agent.LosePipeAsync();
+        await agent.UntilAsync(() => runtime.Get(agent.Id).Pending == Unreachable, "the session is held");
+
+        (await runtime.GetSnapshotAsync(agent.Id, ct)).RenderedScreen.ShouldContain("ready", customMessage: "the last screen");
+        var refused = await agent.SendAsync("refused").WaitAsync(Wait, ct);
+        (refused.ErrorCode, refused.StatusCode).ShouldBe((HerdrProblemTypes.Unreachable, 503));
+        refused.ErrorDetail.ShouldNotBeNull().ShouldNotContain("Herdr", Case.Insensitive);
+        refused.ErrorDetail.ShouldContain("stop the session");
+        if (ended) // The exit comes before the attempt is over, so while the session is held.
+            agent.Session.ReconnectStepForTest = step =>
+                step == "attached" ? agent.UntilAsync(() => agent.Exits.Length > 0, "the exit was reported") : Task.CompletedTask;
+        agent.Touch("go");
+        await Task.Delay(300, ct);
+        agent.SignalHost("CONT");
+
+        await agent.UntilAsync(() => runtime.Get(agent.Id).Pending is null, "the session is no longer held");
+        await agent.UntilAsync(() => agent.Output.Contains("later"), "nothing is missing");
+        (agent.Output == agent.Log).ShouldBeTrue();
+        if (ended)
+        {
+            await agent.UntilAsync(() => agent.Exits.Length > 0, "the exit was reported");
+            agent.Exits.ShouldHaveSingleItem().ExitCode.ShouldBe(7);
+            var session = runtime.Get(agent.Id);
+            (session.Status, session.Pending).ShouldBe(("Exited", null));
+            await agent.ShouldBeGoneAsync();
+            return;
+        }
+
+        runtime.Get(agent.Id).Status.ShouldBe("Running");
+        (await agent.SendAsync("next").WaitAsync(Wait, ct)).Kind.ShouldBe(PhoneHomeFrameKind.Result);
+        await agent.UntilAsync(() => agent.Read("typed") == "next", "only the next input was typed");
+        agent.Exits.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// The server defers a message on this answer and charges no attempt. It withholds every later one from
+    /// a session whose input is uncertain, so a refused input must leave no trace.
+    /// </summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(60_000)]
+    public async Task C2785_An_input_while_the_pipe_is_lost_is_deferred_and_the_next_one_arrives(bool conditional, CancellationToken ct)
+    {
+        await using var agent = await Agent.StartAgentAsync(
+            "stty raw -echo; printf '────────────────────\\r\\n❯ \\r\\n────────────────────\\r\\n? for shortcuts'; cat > typed",
+            ct, TimeSpan.FromSeconds(2));
+        await agent.UntilAsync(() => agent.Output.Contains("shortcuts"), "the agent runs");
+        await using var host = await PhoneHomeTestHost.StartAsync();
+        using var service = agent.Runner.ConnectTo(host);
+        await service.StartAsync(ct);
+        try
+        {
+            host.Directory.MarkRecovered(await host.WaitLiveAsync());
+            var client = host.Directory.Resolve(host.AllowedRunnerId);
+            var before = (await client.GetSnapshotAsync(agent.Id, ct)).Dialog;
+            DialogDeliveryAdmission.Describe(before, agent.Id, agent.Runner.Generation).ShouldBeNull("the server may type");
+            await agent.LosePipeAsync();
+
+            // The queue defers on both, and on both it keeps a body that waits for its Enter.
+            if (conditional)
+            {
+                (await Should.ThrowAsync<ProviderDialogInputRefusedException>(() => TypeAsync("refused")))
+                    .Reason.ShouldBe(ConditionalInputOutcomes.ObservationUnknown);
+            }
+            else
+            {
+                var refused = await Should.ThrowAsync<ServiceUnavailableException>(() => TypeAsync("refused"));
+                refused.Code.ShouldBe(HerdrProblemTypes.Unreachable);
+                refused.Message.ShouldNotContain("Herdr", Case.Insensitive);
+            }
+
+            await agent.UntilAsync(() => agent.Connections == 2, "the runner reconnected");
+            await agent.UntilAsync(() => !agent.Session.IsReconnecting, "the session takes input");
+            var after = (await client.GetSnapshotAsync(agent.Id, ct)).Dialog;
+            DialogDeliveryAdmission.Describe(after, agent.Id, agent.Runner.Generation).ShouldBeNull("the server may still type");
+            after.ShouldNotBeNull().InputRevision.ShouldBe(before!.InputRevision, "the refused input was not recorded");
+            await TypeAsync("next");
+            await agent.UntilAsync(() => agent.Read("typed") == "next", "only the next input was typed");
+
+            async Task TypeAsync(string text)
+            {
+                if (!conditional)
+                {
+                    await client.SendInputAsync(agent.Id, text, ct);
+                    return;
+                }
+
+                var dialog = (await client.GetSnapshotAsync(agent.Id, ct)).Dialog;
+                ProviderDialogObservationService.RequireWritten(await client.SendConditionalInputAsync(agent.Id,
+                    ProviderDialogObservationService.Request(dialog, agent.Id, agent.Runner.Generation, text), ct));
+            }
+        }
+        finally { await service.StopAsync(CancellationToken.None); }
+    }
+
+    /// <summary>The pipe name is no identity: something else can answer at it.</summary>
+    [Test]
+    [Timeout(60_000)]
+    public async Task C2785_A_reconnect_attaches_to_no_other_host(CancellationToken ct)
+    {
+        await using var agent = await Agent.StartAgentAsync("sleep 300", ct, TimeSpan.FromSeconds(1));
+        var name = PtyHostProtocol.PipeNameFor(agent.Id);
+        await agent.LosePipeAsync();
+        await agent.UntilAsync(() => !agent.HasClient && File.Exists(name), "the host listens again");
+        File.Move(name, name + ".real");
+        await using (var other = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous))
+        {
+            await other.WaitForConnectionAsync(ct);
+            (await PtyHostFraming.ReadAsync(other, ct)).ShouldBeOfType<HelloMessage>();
+            var ack = agent.Session.HostHelloForTest with { HostInstanceId = Guid.NewGuid() };
+            await PtyHostFraming.WriteAsync(other, ack, ct);
+            (await PtyHostFraming.ReadAsync(other, ct)).ShouldBeNull("the runner leaves without an attach");
+        }
+
+        File.Move(name + ".real", name);
+        await agent.UntilAsync(() => agent.Connections == 2 && !agent.Session.IsReconnecting, "the runner found the real host");
+        agent.Runner.Runtime.Get(agent.Id).Status.ShouldBe("Running");
+    }
+
+    /// <summary>A stop has already taken the lost client, so it would not know of a new one.</summary>
+    [Test]
+    [Timeout(60_000)]
+    public async Task C2785_A_stop_that_comes_when_a_new_client_is_connected_gets_no_new_client(CancellationToken ct)
+    {
+        await using var agent = await Agent.StartAgentAsync("cat", ct);
+        IDisposable? stop = null;
+        agent.Session.ReconnectStepForTest = step =>
+        {
+            if (step == "connected")
+                stop ??= agent.Session.BeginStop();
+            return Task.CompletedTask;
+        };
+
+        await agent.LosePipeAsync();
+        await agent.UntilAsync(() => stop is not null && agent.Connections == 2, "the runner connected");
+        await agent.UntilAsync(() => !agent.HasClient, "it left again");
+        await Task.Delay(500, ct);
+        agent.Connections.ShouldBe(2, "and does not come back during the stop");
+
+        stop!.Dispose(); // A stop that did not happen.
+        await agent.UntilAsync(() => agent.SendAsync("hello").GetAwaiter().GetResult().Kind == PhoneHomeFrameKind.Result, "the session takes input");
+        await agent.UntilAsync(() => agent.Output.Contains("hello"), "the agent echoes");
+    }
+
+    /// <summary>The attempts connect, but none of them gets to its end.</summary>
+    [Test]
+    [Timeout(60_000)]
+    public async Task C2785_A_held_session_has_no_client(CancellationToken ct)
+    {
+        await using var agent = await Agent.StartAgentAsync("cat", ct, TimeSpan.FromMilliseconds(20));
+        var fails = true;
+        agent.Session.ReconnectStepForTest = step =>
+            step == "attached" && Volatile.Read(ref fails) ? Task.FromException(new IOException("test")) : Task.CompletedTask;
+        await agent.LosePipeAsync();
+        await agent.UntilAsync(() => agent.Runner.Runtime.Get(agent.Id).Pending == Unreachable, "the session is held");
+
+        await Task.Delay(500, ct);
+        agent.HasClient.ShouldBeFalse();
+
+        Volatile.Write(ref fails, false);
+        await agent.UntilAsync(() => agent.Runner.Runtime.Get(agent.Id).Status == "Running", "the next attempt succeeds");
+        agent.HasClient.ShouldBeTrue();
+    }
+
+    /// <summary>Nothing can reach an agent again that outlives its host.</summary>
+    [Test]
+    [Timeout(60_000)]
+    public async Task C2785_A_session_whose_host_died_is_held_at_once(CancellationToken ct)
+    {
+        await using var agent = await Agent.StartAgentAsync(
+            "trap '' HUP; exec >/dev/null 2>&1 </dev/null; echo > ready; while [ ! -e go ]; do sleep 0.05; done", ct, TimeSpan.FromMilliseconds(400));
+        await agent.UntilAsync(() => agent.Read("ready") != "", "the agent runs");
+        try
+        {
+            var elapsed = Stopwatch.StartNew();
+            agent.SignalHost("KILL");
+            await agent.UntilAsync(() => agent.Runner.Runtime.Get(agent.Id).Pending == Unreachable, "the session is held");
+
+            elapsed.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(5), "there is nothing to try");
+            agent.ChildLives.ShouldBeTrue();
+        }
+        finally { agent.Touch("go"); }
+
+        await agent.UntilAsync(() => !agent.ChildLives, "the agent ended");
+        await agent.Runner.Runtime.SweepVanishedSessionsAsync(new SystemProcessLivenessProbe(), ct);
+        agent.Runner.Runtime.Get(agent.Id).Status.ShouldBe("Exited");
     }
 
     [Test]
@@ -314,6 +558,7 @@ public sealed class PtyHostReconnectTests
 
         public PhoneHomeLaunchRunner Runner { get; }
         public Guid Id => Runner.SessionId;
+        public SessionRunnerRuntime.RunnerSession Session => Runner.Runtime.SessionForTests(Id);
         private string Root => Path.GetDirectoryName(Runner.Request.Cwd)!;
 
         public static async Task<Agent> StartAgentAsync(string script, CancellationToken timeout, TimeSpan? delay = null, int? replayChars = null)
@@ -350,14 +595,17 @@ public sealed class PtyHostReconnectTests
         public string Log => File.ReadAllText(Path.Combine(Root, $"{Id:N}.ansi.log"));
 
         /// <summary>How many clients the host has served, one after the other.</summary>
-        public int Connections
+        public int Connections => Clients.Count(connected => connected);
+        public bool HasClient => Clients[^1];
+
+        private bool[] Clients
         {
             get
             {
                 var file = Directory.GetFiles(Root, $"{Id:N}.log", SearchOption.AllDirectories).ShouldHaveSingleItem();
                 var lines = File.ReadAllLines(file).Where(line => line.Contains("] Runner ")).Select(line => line.Contains("Runner connected")).ToArray();
                 lines.Where((connected, i) => connected != (i % 2 == 0)).ShouldBeEmpty("a client only after the one before it");
-                return lines.Count(connected => connected);
+                return lines;
             }
         }
 

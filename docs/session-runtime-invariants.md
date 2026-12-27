@@ -79,10 +79,19 @@ what follows the last output the runner has, then the exit if there was one. Whe
 keeps all of that, the mirror starts again from what it does keep and `SessionAdopted` tells open
 terminals to read the buffer. No command is sent again. A stop, a release or the runner's own end
 wins over an attempt, and a tracked execution is never reconnected. When all attempts fail, the
-session is a held pending row `pty_host_unreachable` (Starting, no SessionExited): input is refused
-before its first byte, the agent is not killed, and the server raises its pending incident. A kill or
-release still ends the host's process tree, the vanish sweep reports the exit once the agent's own
-process is dead, and a restarted runner adopts the host again (CARD-2785).
+session is a held pending row `pty_host_unreachable` (Starting, no SessionExited): the agent is not
+killed, the last screen is still served, and the server raises its pending incident. The runner goes
+on with one attempt a minute, and the first that succeeds makes the session Running again. When the
+host process is dead there is no attempt: the vanish sweep reports the exit, or the session is held at
+once if the agent outlives its host. A kill or release still ends the host's process tree, the sweep
+reports the exit and ends the host once the agent's own process is dead, and a restarted runner adopts
+the host again (CARD-2785).
+While the runner reconnects, and while a session is held, it refuses an input before its first byte
+and before any record of it, so the next one is not withheld for an uncertain input. Input answers 503
+`herdr_unreachable`, with a text that names the terminal host and the remedy. ConditionalInput answers
+the outcome `observation-unknown`, because the server takes an error there for a possible write. The
+queue defers on both without a charged attempt. An input under way at the loss stays uncertain
+(CARD-2785).
 An input that a stop refuses before its first byte is not recorded, so the runner's own
 knowledge of the session's input stays valid when the stop does not happen.
 Input and ConditionalInput use the runtime's per-session gate, independently of
