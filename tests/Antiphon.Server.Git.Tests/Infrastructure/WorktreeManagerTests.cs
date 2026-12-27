@@ -312,6 +312,30 @@ public class WorktreeManagerGitIntegrationTests
     }
 
     [Test]
+    public async Task C648_Packed_refs_lock_preserves_interrupted_creation_until_operator_recovery()
+    {
+        using var env = await GitTestEnvironment.CreateAsync();
+        var manager = BuildManager(env.WorktreeRoot);
+        var first = await manager.CreateAsync(env.RepoPath, "task-deadbeef", "HEAD", default);
+        var admin = InterruptedWorktreeCreation.Simulate(env.WorktreeRoot, first.Path);
+        var held = Path.Combine(env.RepoPath, ".git", "packed-refs.lock");
+        File.WriteAllText(held, "foreign writer");
+
+        var refusal = await Should.ThrowAsync<ConflictException>(
+            () => manager.CreateAsync(env.RepoPath, "task-deadbeef", "HEAD", default));
+
+        File.Exists(Path.Combine(first.Path, ".git")).ShouldBeTrue();
+        File.ReadAllText(Path.Combine(admin, "locked")).ShouldBe("initializing");
+        File.ReadAllText(held).ShouldBe("foreign writer");
+        refusal.Message.ShouldContain("packed-refs.lock");
+        refusal.Message.ShouldContain("no Git process");
+        File.Move(held, held + ".kept");
+        var recovered = await manager.CreateAsync(env.RepoPath, "task-deadbeef", "HEAD", default);
+        recovered.Branch.ShouldBe(first.Branch);
+        File.Exists(Path.Combine(recovered.Path, "README.md")).ShouldBeTrue();
+    }
+
+    [Test]
     public async Task C1448_OtherLockReasonRemovesNothing()
     {
         using var env = await GitTestEnvironment.CreateAsync();
