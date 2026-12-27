@@ -14528,9 +14528,9 @@
     },
     {
       "path": "server/Domain/Entities/TranscriptEntry.cs",
-      "classes": 182,
+      "classes": 183,
       "reason": "cap",
-      "owed": 157,
+      "owed": 158,
       "first": [
         "DelegateCheckProbeTests",
         "GhostSeatReleaseTests",
@@ -14673,6 +14673,7 @@
         "SessionRuntimeActionTests",
         "SessionStatePinQueryTests",
         "SessionStateProjectionTests",
+        "SessionStateSnapshotCompactionTests",
         "SessionStateWarmupTests",
         "SiblingToolReportBoundaryTests",
         "SpecialistAttemptEvidenceTests",
@@ -23898,9 +23899,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 551,
+      "classes": 552,
       "reason": "cap",
-      "owed": 526,
+      "owed": 527,
       "first": [
         "RunnerTaskConversationTests",
         "C2126HeartbeatHostStatsTests",
@@ -24371,6 +24372,7 @@
         "SessionRuntimeActionLogVolumeTests",
         "SessionRuntimeActionRoutingTests",
         "SessionRuntimeActionTemporaryBlockTests",
+        "SessionStateSnapshotCompactionTests",
         "SessionTranscriptTraceServiceUnitTests",
         "SiblingToolReportBoundaryTests",
         "SourceLandingAdmissionTests",
@@ -33115,6 +33117,7 @@
         "DelegationDispatchRecoveryBoundaryTests",
         "LandReceiptScanCacheTests",
         "ReceiptScanDestinationTests",
+        "SessionStateSnapshotCompactionTests",
         "SessionStateWarmupTests",
         "SessionTranscriptSummaryAppendTests",
         "TerminalRunnerSeatReservationPolicyTests"
