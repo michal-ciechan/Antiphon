@@ -55,7 +55,35 @@ public sealed class RunnerScopedSessionRunnerClient : ISessionRunnerClient, IVer
         VerificationExecutionBinding binding, CancellationToken ct) =>
         Current.RecoverDeadVerificationCustodyAsync(binding, ct);
 
+    public Task<DecisionPathInspectionResult?> InspectDecisionPathsAsync(DecisionPathInspectionRequest request, CancellationToken ct) =>
+        Current.InspectDecisionPathsAsync(request, ct);
+
+    public Task<bool> CancelLaunchGenerationAsync(Guid sessionId, DateTime generation, Guid runnerStoreId, CancellationToken ct) =>
+        Current.CancelLaunchGenerationAsync(sessionId, generation, runnerStoreId, ct);
+
+    public Task<RunnerBuildSlotAnswer?> AcquireBuildSlotAsync(BuildSlotRequest request, CancellationToken ct) =>
+        Current.AcquireBuildSlotAsync(request, ct);
+
+    public Task<bool> ReleaseBuildSlotAsync(Guid leaseId, CancellationToken ct) => Current.ReleaseBuildSlotAsync(leaseId, ct);
+
+    public Task<RunnerHostStatsDto?> GetHostStatsAsync(CancellationToken ct) => Current.GetHostStatsAsync(ct);
+
+    public Task<RunnerHostSeriesDto?> GetHostSeriesAsync(string metric, string window, CancellationToken ct) =>
+        Current.GetHostSeriesAsync(metric, window, ct);
+
+    public Task<HostLoadHistoryPage?> GetHostLoadHistoryAsync(string? after, int limit, CancellationToken ct) =>
+        Current.GetHostLoadHistoryAsync(after, limit, ct);
+
+    public long? ConnectionEpoch => Current.ConnectionEpoch;
+
+    public Task<RunnerHostPollResult<RunnerHostStatsDto>> PollHostStatsAsync(CancellationToken ct) => Current.PollHostStatsAsync(ct);
+
+    public Task<RunnerHostPollResult<HostLoadHistoryPage>> PollHostHistoryAsync(string? after, CancellationToken ct) =>
+        Current.PollHostHistoryAsync(after, ct);
+
     public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct) => Current.GetCapabilitiesAsync(ct);
+
+    public Task<RunnerCapabilitiesProbe> ProbeCapabilitiesAsync(CancellationToken ct) => Current.ProbeCapabilitiesAsync(ct);
 
     public Task<RunnerCapabilitiesDto?> ReadLaunchCapabilitiesAsync(CancellationToken ct) =>
         Current.ReadLaunchCapabilitiesAsync(ct);

@@ -2755,7 +2755,7 @@ public sealed partial class AgentTaskDispatcher
 
                 if (!withholdKill
                     && !started
-                    && await TryGetRunnerCapabilityMismatchAsync(task, sessionId, ct) is { } mismatch)
+                    && await TryGetRunnerCapabilityMismatchAsync(task, sessionId, owner, ct) is { } mismatch)
                 {
                     // CARD-0112: an explicit capability omission is positive evidence that this runner
                     // cannot observe the task's transcript. Fail the uncorrelatable task, but do not
@@ -3282,15 +3282,15 @@ public sealed partial class AgentTaskDispatcher
     }
 
     private async Task<RunnerCapabilityMismatch?> TryGetRunnerCapabilityMismatchAsync(
-        AgentTask task, Guid sessionId, CancellationToken ct)
+        AgentTask task, Guid sessionId, string? owner, CancellationToken ct)
     {
-        if (_runnerClient is null)
-            return null;
-
         RunnerCapabilityMismatch? mismatch;
         try
         {
-            mismatch = await _runnerClient.GetTranscriptCapabilityMismatchAsync(task.AgentKind, ct);
+            // The runner that serves this session answers. Another one may read other formats.
+            if ((owner is null ? _runnerClient : _runners?.Resolve(owner)) is not { } runner)
+                return null;
+            mismatch = await runner.GetTranscriptCapabilityMismatchAsync(task.AgentKind, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

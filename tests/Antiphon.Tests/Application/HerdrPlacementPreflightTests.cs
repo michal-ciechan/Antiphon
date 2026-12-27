@@ -146,6 +146,35 @@ public class HerdrPlacementPreflightTests
         }
     }
 
+    /// <summary>CARD-2790: production now asks the runner, so a silent runner must keep its own answer.</summary>
+    [Test]
+    public async Task A_silent_runner_is_named_as_such_and_not_as_a_placement_problem()
+    {
+        var tempRoot = AgentControlServiceIntegrationTests.NewTempRoot();
+        try
+        {
+            var workspace = Path.Combine(tempRoot, "ws");
+            Directory.CreateDirectory(workspace);
+            await using var harness = AgentControlServiceFixture.BuildHarness(
+                tempRoot, [new FakeAgentProtocolAdapter()], defaultKind: "ClaudeCode");
+            harness.Runner.ListOverride = _ => throw new HttpRequestException("connection refused");
+            harness.Runner.PlacementCheck = _ => throw new HttpRequestException("connection refused");
+            var agent = await harness.AgentService.CreateAsync(
+                new CreateAgentRequest("Silent", workspace, SessionBackend: SessionBackend.Herdr, HerdrTabLabel: "Orch"),
+                CancellationToken.None);
+
+            (await Should.ThrowAsync<ServiceUnavailableException>(() => harness.Control.StartAsync(
+                agent.Id, new StartAgentRequest(Fresh: true, RemoteControl: false), CancellationToken.None)))
+                .Code.ShouldBe("standing_resume_runner_unavailable");
+            (await CountSessions(agent.Id)).ShouldBe(0);
+        }
+        finally
+        {
+            await AgentControlServiceIntegrationTests.CleanupProjectsByTempRootAsync(tempRoot);
+            AgentControlServiceIntegrationTests.DeleteDirectoryBestEffort(tempRoot);
+        }
+    }
+
     [Test]
     public async Task Runner_409_after_allowed_preflight_fails_the_row_asynchronously_and_never_falls_back()
     {

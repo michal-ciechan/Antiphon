@@ -116,6 +116,11 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
         return Read<RunnerCapabilitiesDto>(frame);
     }
 
+    /// <summary>CARD-2790: judged by what the runner reported when it connected, so the dispatch tick never waits for it.</summary>
+    public Task<RunnerCapabilityMismatch?> GetTranscriptCapabilityMismatchAsync(AgentKind kind, CancellationToken ct) =>
+        Task.FromResult(SessionRunnerHttpClient.TranscriptMismatch(kind, _connection.Capabilities,
+            $"Runner '{_connection.RunnerId}'", "Update that runner."));
+
     public async Task<RunnerCodexCliVersionDto?> GetCodexCliVersionAsync(RunnerCodexCliProbeRequest request, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();

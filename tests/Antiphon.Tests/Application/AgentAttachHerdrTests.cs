@@ -8,6 +8,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.Pty;
+using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Git;
 using Antiphon.Server.Infrastructure.WorkspaceHooks;
@@ -666,7 +667,7 @@ public class AgentAttachHerdrTests
         {
             AdvertiseHerdrAttach = advertiseAttach,
         };
-        services.AddSingleton<ISessionRunnerClient>(runner);
+        services.AddSingleton<ISessionRunnerClient>(new RoutingSessionRunnerClient(new LocalRunnerDirectory(runner)));
         services.AddSingleton<IAgentProtocolAdapterFactory>(sp =>
             new AgentProtocolAdapterFactory(
                 sp.GetRequiredService<IOptions<AgentRegistrySettings>>(),

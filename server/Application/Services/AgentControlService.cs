@@ -609,7 +609,6 @@ public sealed class AgentControlService : ICompactionContinuationResume
         if (!fresh)
             previous = await FindResumableSessionAsync(agent, spec.Kind, cwd, resumeSessionId, ct);
         var chosenSessionId = previous?.Id ?? Guid.NewGuid();
-        await PreflightNamedPlacementAsync(agent, spec, chosenSessionId, ct);
 
         var expectedPointer = agent.PersistentSessionId;
         var expectedGeneration = previous?.StartedAt;
@@ -630,6 +629,8 @@ public sealed class AgentControlService : ICompactionContinuationResume
             if (processes.Any(p => involved.Contains(p.SessionId) && p.Status != "Exited" && p.ExitCode is null && p.ExitSignal is not > 0))
                 throw new ConflictException("An involved conversation still has a live runner process.", "standing_resume_target_active");
         }
+        // After the list, so that a silent runner or a live process is named as such and not as a placement problem.
+        await PreflightNamedPlacementAsync(agent, spec, chosenSessionId, ct);
         var earlier = await ListEarlierAsync(agent, ct);
         // The locked recheck below decides the same. Here it keeps automatic recovery from waiting for a silent
         // runner whose conversation it may not replace anyway.

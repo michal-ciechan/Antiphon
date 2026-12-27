@@ -705,27 +705,33 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
     /// </summary>
     public async Task<RunnerCapabilityMismatch?> GetTranscriptCapabilityMismatchAsync(AgentKind kind, CancellationToken ct)
     {
-        var format = TranscriptFormatFor(kind);
-        if (format is null)
+        if (TranscriptFormatFor(kind) is null)
             return null;
 
         // No snapshot means the first caller gets the answer (or its bounded no-answer) before it
         // decides. Once one exists, refresh is intentionally background-only (CARD-2407 cache rules).
         var (cached, _) = await EnsureCapabilitiesProbedAsync(ct);
 
-        if (cached?.TranscriptFormats is not { } formats
+        return TranscriptMismatch(kind, cached, "The session runner at :17204",
+            "Rebuild and restart it: scripts/antiphon restart-session-runner.");
+    }
+
+    /// <summary>The one verdict for every runner: only a list of formats that omits this one is a mismatch.</summary>
+    internal static RunnerCapabilityMismatch? TranscriptMismatch(
+        AgentKind kind, RunnerCapabilitiesDto? capabilities, string runner, string remedy)
+    {
+        if (TranscriptFormatFor(kind) is not { } format
+            || capabilities?.TranscriptFormats is not { } formats
             || formats.Contains(format, StringComparer.OrdinalIgnoreCase))
             return null;
 
         var supported = formats.Count == 0 ? "none" : string.Join(", ", formats);
-        var build = DescribeBuild(cached.Build);
         return new RunnerCapabilityMismatch(
             format,
-            cached,
-            $"The session runner at :17204 cannot tail a '{format}' transcript — it reports support for {supported}{build}. "
+            capabilities,
+            $"{runner} cannot tail a '{format}' transcript — it reports support for {supported}{DescribeBuild(capabilities.Build)}. "
             + "Launching anyway would bind no transcript, and the delivery watchdog would read that as \"never started\" "
-            + "and kill a working session 10 minutes later (CARD-0112). Rebuild and restart it: "
-            + "scripts/antiphon restart-session-runner.");
+            + $"and kill a working session 10 minutes later (CARD-0112). {remedy}");
     }
 
     private async Task ProbeCapabilitiesAsync()
