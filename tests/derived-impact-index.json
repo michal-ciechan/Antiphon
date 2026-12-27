@@ -3226,13 +3226,13 @@
       "owed": 17,
       "first": [
         "ContinuationSettlementTests",
+        "AgentTaskReplyIntegrationTests",
         "TaskParkPublicationTests",
         "C2441UnboundReviewAttentionTests",
         "BlockedTaskParkDeliveryTests",
         "BlockedTaskSyncRecoveryTests",
         "C0824RefOnlyConsumerTests",
-        "C0824RefOnlyReadTests",
-        "RepairSourceRecoveryLandingTests"
+        "C0824RefOnlyReadTests"
       ],
       "owedClasses": [
         "AgentTaskReplyIntegrationTests",
