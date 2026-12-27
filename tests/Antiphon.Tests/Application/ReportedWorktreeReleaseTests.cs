@@ -17,22 +17,139 @@ namespace Antiphon.Tests.Application;
 [Timeout(90_000)] // Same Git graph and budget as C0824DesktopLegacyReleasePolicyTests.
 public sealed class ReportedWorktreeReleaseTests
 {
-    private static Task<DesktopLegacyWorld> WorldAsync() => DesktopLegacyWorld.CreateAsync(settings =>
+    private static Task<DesktopLegacyWorld> WorldAsync(bool activate = true) => DesktopLegacyWorld.CreateAsync(settings =>
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (!File.Exists(Path.Combine(root.FullName, "Antiphon.sln"))) root = root.Parent!;
         new ConfigurationBuilder().AddJsonFile(Path.Combine(root.FullName, "server", "appsettings.json")).Build()
             .GetRequiredSection(WorktreeLegacyReleaseSettings.SectionName).Bind(settings);
+        if (activate) SetExecution(settings, true);
         settings.PauseBetweenSeconds = 0;
         settings.PruneBuildOutput = false;
     }, configure: DesktopDisk.Configure);
+
+    private static void SetExecution(WorktreeLegacyReleaseSettings settings, bool enabled) =>
+        new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ExecuteNonCodeRetention"] = enabled.ToString(),
+        }).Build().Bind(settings);
+
+    [Test]
+    public async Task Shipped_settings_rotate_report_only_rows_but_keep_the_legacy_release_running()
+    {
+        await using var w = await WorldAsync(activate: false);
+        var old = await w.AddTaskAsync(ageHours: 48);
+        var first = await w.AddTaskAsync(t => t.Role = AgentTaskRole.Review, "base-only", ageHours: 14);
+        var second = await w.AddTaskAsync(shape: "base-only", ageHours: 13);
+        var origin = await w.OriginRefsAsync();
+        w.Settings.Value.MaxReleasesPerTick = 2;
+        var tick = await w.TickAsync();
+        (await w.RowAsync(tick.RunId, first)).ReasonCode.ShouldBe("would_release");
+        (await w.CheckCursorAsync(first)).ShouldNotBeNull().LastOutcomeKey.ShouldEndWith("|would_release");
+        (await w.RowAsync(tick.RunId, second)).ReasonCode.ShouldBe("over_cap");
+        (tick.Filed, tick.Retired).ShouldBe((1, 1));
+        await w.AssertRetiredAsync(old, origin);
+
+        w.Settings.Value.MaxReleasesPerTick = 1;
+        w.Clock.Advance(TimeSpan.FromHours(1));
+        var next = await w.TickAsync();
+        (await w.RowAsync(next.RunId, second)).ReasonCode.ShouldBe("would_release");
+        (next.Filed, next.Retired).ShouldBe((0, 0));
+        foreach (var task in new[] { first, second })
+        {
+            Directory.Exists(task.Path).ShouldBeTrue();
+            (await w.ReleasesAsync(task)).ShouldBeEmpty();
+        }
+    }
+
+    [Test]
+    [Arguments("release-after")]
+    [Arguments("intent-after")]
+    public async Task Turning_off_early_execution_stops_a_filed_release_until_resumed(string cut)
+    {
+        await using var w = await WorldAsync();
+        var task = await w.AddTaskAsync(shape: "base-only", ageHours: 13);
+        var origin = await w.OriginRefsAsync();
+        w.Host.RetirementCut.Cut = cut;
+        w.Host.RetirementCut.Pause = () =>
+        {
+            w.Host.RetirementCut.Cut = null;
+            SetExecution(w.Settings.Value, false);
+            return Task.CompletedTask;
+        };
+
+        var tick = await w.TickAsync();
+        (tick.Filed, tick.Retired).ShouldBe((1, 0));
+        (await w.RowAsync(tick.RunId, task)).ReasonCode.ShouldBe(TaskWorktreeRetirementService.LegacyReleaseExecuteOff);
+        (await w.RetryCursorAsync(task)).ShouldBeNull();
+        var release = (await w.ReleasesAsync(task)).Single();
+        await using var scope = w.Host.Services.CreateAsyncScope();
+        var retirement = scope.ServiceProvider.GetRequiredService<TaskWorktreeRetirementService>();
+        (await retirement.TryRetireAsync(release, null, default)).Residue.ShouldBe(TaskWorktreeRetirementService.LegacyReleaseExecuteOff);
+        Directory.Exists(task.Path).ShouldBeTrue();
+
+        SetExecution(w.Settings.Value, true);
+        await AssertRemovedAsync(w, task, await w.TickAsync(), origin);
+    }
+
+    [Test]
+    public async Task Only_the_four_report_roles_can_qualify_early()
+    {
+        await using var w = await WorldAsync();
+        var roles = new Dictionary<AgentTaskRole, DesktopLegacyWorld.Handle>();
+        foreach (var role in Enum.GetValues<AgentTaskRole>())
+            roles[role] = await w.AddTaskAsync(t => t.Role = role, shape: "none", ageHours: 13);
+        var tick = await w.TickAsync();
+        var rows = await w.RowsAsync(tick.RunId);
+        foreach (var (role, task) in roles)
+        {
+            var early = role is AgentTaskRole.Plan or AgentTaskRole.Review or AgentTaskRole.Investigate or AgentTaskRole.TestDesign;
+            rows.Single(r => r.TaskId == task.Id).ReasonCode.ShouldBe(early ? "directory_absent" : "settling", role.ToString());
+        }
+        tick.Eligible.ShouldBe(4);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Plan_awaiting_land_or_published_only_to_its_own_branch_keeps_its_checkout(bool nextLand)
+    {
+        await using var w = await WorldAsync();
+        var task = await w.AddTaskAsync(t => t.NextStage = nextLand ? PipelineHandoffKind.Land : PipelineHandoffKind.Review,
+            nextLand ? "base-only" : "pushed", ageHours: 13);
+        var tick = await w.TickAsync();
+        (await w.RowAsync(tick.RunId, task)).ReasonCode.ShouldBe("land_pending");
+        (await w.ReleasesAsync(task)).ShouldBeEmpty();
+        Directory.Exists(task.Path).ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task Missing_report_still_uses_the_legacy_release_at_48_hours_after_activation()
+    {
+        await using var w = await WorldAsync();
+        var task = await w.AddTaskAsync(t =>
+        {
+            t.Role = AgentTaskRole.Investigate;
+            t.Status = AgentTaskStatus.Canceled;
+            t.Result = " ";
+        }, ageHours: 47);
+        var origin = await w.OriginRefsAsync();
+        (await w.RowAsync((await w.TickAsync()).RunId, task)).ReasonCode.ShouldBe("report_missing");
+        w.Clock.Advance(TimeSpan.FromHours(1));
+        var tick = await w.TickAsync();
+        (tick.Filed, tick.Retired).ShouldBe((1, 1));
+        await w.AssertRetiredAsync(task, origin);
+        var release = (await w.ReleasesAsync(task)).Single();
+        release.ReportDigest.ShouldBeNull();
+        release.MissingReportReviewed.ShouldBeFalse();
+    }
 
     [Test]
     public async Task Review_waits_for_retention_then_preview_and_dry_tick_leave_both_refs_and_checkout_intact()
     {
         await using var w = await WorldAsync();
         w.Clock.Advance(TimeSpan.FromTicks(TimeSpan.TicksPerSecond - w.Now.Ticks % TimeSpan.TicksPerSecond));
-        var a = await w.AddTaskAsync(t => t.Role = AgentTaskRole.Review, ageHours: 12);
+        var a = await w.AddTaskAsync(t => t.Role = AgentTaskRole.Review, "base-only", ageHours: 12);
         var origin = await w.OriginRefsAsync();
         var before = await w.SnapshotAsync(a.Path);
         w.Retention.Value.MinTerminalHours = 13;
@@ -63,7 +180,7 @@ public sealed class ReportedWorktreeReleaseTests
             Cwd = Path.Combine(w.Fixture.Root, "elsewhere"), Cols = 80, Rows = 24, CreatedAt = w.Now, StartedAt = w.Now, LastSeenAt = w.Now,
         });
         await db.SaveChangesAsync();
-        var followed = await w.AddTaskAsync(t => t.Role = AgentTaskRole.Investigate, ageHours: 54);
+        var followed = await w.AddTaskAsync(t => t.Role = AgentTaskRole.Investigate, "base-only", ageHours: 54);
         var followUp = await w.AddTaskAsync(t =>
         {
             t.FollowUpOfTaskId = followed.Id;
@@ -81,7 +198,7 @@ public sealed class ReportedWorktreeReleaseTests
             (await w.AddTaskAsync(ageHours: 11.99), "settling"),
             (await w.AddTaskAsync(t => t.Role = AgentTaskRole.Code, ageHours: 13), "settling"),
         };
-        var review = await w.AddTaskAsync(t => t.Role = AgentTaskRole.Review, ageHours: 12);
+        var review = await w.AddTaskAsync(t => t.Role = AgentTaskRole.Review, "base-only", ageHours: 12);
         var origin = await w.OriginRefsAsync();
         w.ClearTrace();
         var tick = await w.TickAsync();
@@ -128,7 +245,7 @@ public sealed class ReportedWorktreeReleaseTests
     public async Task Continuation_queued_after_filing_blocks_the_guarded_removal()
     {
         await using var w = await WorldAsync();
-        var task = await w.AddTaskAsync(ageHours: 54);
+        var task = await w.AddTaskAsync(shape: "base-only", ageHours: 54);
         var continuation = await w.AddTaskAsync(t =>
         {
             t.FollowUpOfTaskId = task.Id;
@@ -155,7 +272,10 @@ public sealed class ReportedWorktreeReleaseTests
     public async Task Interrupted_completion_replays_the_journal_without_removing_the_branch()
     {
         await using var w = await WorldAsync();
-        var task = await w.AddTaskAsync(t => t.Role = AgentTaskRole.Custom, ageHours: 13);
+        var task = await w.AddTaskAsync(t => t.Role = AgentTaskRole.TestDesign, ageHours: 13);
+        await w.Fixture.RequiredAsync(w.Fixture.Repository, "merge", "--ff-only", task.FullRef);
+        await w.Fixture.RequiredAsync(w.Fixture.Repository, "commit", "--allow-empty", "-m", "advance target");
+        await w.Fixture.RequiredAsync(w.Fixture.Repository, "push", "origin", "refs/heads/master");
         var origin = await w.OriginRefsAsync();
         using var stop = new CancellationTokenSource();
         w.Host.RetirementCut.Cut = "terminal-before";

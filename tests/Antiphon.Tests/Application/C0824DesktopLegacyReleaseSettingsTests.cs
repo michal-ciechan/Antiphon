@@ -44,6 +44,7 @@ public sealed class C0824DesktopLegacyReleaseSettingsTests
         var section = configuration.GetRequiredSection(WorktreeLegacyReleaseSettings.SectionName);
         section.GetValue<bool>("Enabled").ShouldBeTrue();
         section.GetValue<bool>("Execute").ShouldBeTrue();
+        section.GetValue<bool?>("ExecuteNonCodeRetention").ShouldBe(false);
         section.GetValue<int>("MinTerminalHours").ShouldBe(48);
         section.GetValue<int>("MaxReleasesPerTick").ShouldBe(100);
         section.GetValue<int>("PauseBetweenSeconds").ShouldBe(5);
