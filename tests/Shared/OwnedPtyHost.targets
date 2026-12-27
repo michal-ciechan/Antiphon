@@ -3,11 +3,7 @@
        native apphost even when a checkpoint uses UseAppHost=false. An ordinary Windows
        build has it already, beside the referenced assembly. -->
   <Target Name="CopyOwnedPtyHostAppHost" AfterTargets="Build" Condition="'$(OS)' != 'Windows_NT' or '$(UseAppHost)' == 'false'">
-    <PropertyGroup>
-      <_PtyHostNativeDir>$(TargetDir)ptyhost-native/</_PtyHostNativeDir>
-      <_PtyHostExecutable>Antiphon.PtyHost</_PtyHostExecutable>
-      <_PtyHostExecutable Condition="'$(OS)' == 'Windows_NT'">Antiphon.PtyHost.exe</_PtyHostExecutable>
-    </PropertyGroup>
+    <PropertyGroup><_PtyHostNativeDir>$(TargetDir)ptyhost-native/</_PtyHostNativeDir></PropertyGroup>
     <!-- The inner build shares Antiphon.PtyHost's obj with its other OutDirs, so IncrementalClean never
          removes this folder's old files: a reused worktree kept other platforms' libporta_pty after
          CARD-2707. The inner build copies the current one back (one small file per build). -->
@@ -23,7 +19,9 @@
     <MSBuild Projects="$(MSBuildThisFileDirectory)..\..\src\Antiphon.PtyHost\Antiphon.PtyHost.csproj"
              Targets="Build"
              Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework);UseAppHost=true;OutDir=$(_PtyHostNativeDir);_GlobalPropertiesToRemoveFromProjectReferences=%3BOutDir" />
-    <Copy SourceFiles="$(_PtyHostNativeDir)$(_PtyHostExecutable)"
-          DestinationFiles="$(TargetDir)$(_PtyHostExecutable)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(_PtyHostNativeDir)Antiphon.PtyHost" Condition="'$(OS)' != 'Windows_NT'"
+          DestinationFiles="$(TargetDir)Antiphon.PtyHost" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(_PtyHostNativeDir)Antiphon.PtyHost.exe" Condition="'$(OS)' == 'Windows_NT'"
+          DestinationFiles="$(TargetDir)Antiphon.PtyHost.exe" SkipUnchangedFiles="true" />
   </Target>
 </Project>
