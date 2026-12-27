@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.SessionRunner.Contracts;
 using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
@@ -82,9 +83,11 @@ public sealed class ChannelReplyAttachmentReader : IChannelReplyAttachmentReader
     {
         if (OperatingSystem.IsLinux())
         {
+            if (!LinuxOpenFlags.Known)
+                throw new PlatformNotSupportedException("Safe source reads on Linux require x64 or arm64.");
             // Resolve each component through retained directory handles. O_NOFOLLOW
             // rejects symlink swaps; O_NONBLOCK prevents a substituted FIFO blocking open.
-            using var root = OpenAt(-100, "/", 0x200000 | 0x10000 | 0x80000);
+            using var root = OpenAt(-100, "/", LinuxOpenFlags.PathOnly | LinuxOpenFlags.Directory | LinuxOpenFlags.CloseOnExec);
             SafeFileHandle? directory = null;
             try
             {
@@ -92,12 +95,12 @@ public sealed class ChannelReplyAttachmentReader : IChannelReplyAttachmentReader
                 for (var i = 0; i < parts.Length - 1; i++)
                 {
                     var next = OpenAt((directory ?? root).DangerousGetHandle().ToInt32(), parts[i],
-                        0x200000 | 0x10000 | 0x20000 | 0x80000);
+                        LinuxOpenFlags.PathOnly | LinuxOpenFlags.Directory | LinuxOpenFlags.NoFollow | LinuxOpenFlags.CloseOnExec);
                     directory?.Dispose();
                     directory = next;
                 }
                 var file = OpenAt((directory ?? root).DangerousGetHandle().ToInt32(), parts[^1],
-                    0x800 | 0x20000 | 0x80000);
+                    LinuxOpenFlags.NonBlocking | LinuxOpenFlags.NoFollow | LinuxOpenFlags.CloseOnExec);
                 try
                 {
                     if (Statx(file.DangerousGetHandle().ToInt32(), "", 0x1000, 0x5, out var stat) != 0)

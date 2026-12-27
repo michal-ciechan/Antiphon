@@ -176,6 +176,8 @@ public sealed class ProcessStopIntentStore : IDisposable
     private Task<bool> WriteDiagnosticAsync(ProcessStopIntentDto intent, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        // The record is durable only after its folder was opened and flushed.
+        if (OperatingSystem.IsLinux() && !LinuxOpenFlags.Known) return Task.FromResult(false);
         Directory.CreateDirectory(_root);
         var final = Path.Combine(_root, FileNameFor(intent));
         var temporary = final + ".tmp-" + Guid.NewGuid().ToString("N");
@@ -191,7 +193,7 @@ public sealed class ProcessStopIntentStore : IDisposable
             File.Move(temporary, final); // never overwrite another attempt
             if (OperatingSystem.IsLinux())
             {
-                var fd = Open(_root, RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? 0x4000 : 0x10000 /* O_DIRECTORY */);
+                var fd = Open(_root, LinuxOpenFlags.Directory);
                 if (fd < 0) throw new IOException("Stop diagnostic directory open failed.");
                 try { if (Fsync(fd) != 0) throw new IOException("Stop diagnostic directory fsync failed."); }
                 finally { Close(fd); }

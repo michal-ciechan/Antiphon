@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Antiphon.HostCleanup.Checkpoints;
 using Microsoft.Win32.SafeHandles;
 
 namespace Antiphon.HostCleanup.Diagnostics;
@@ -86,7 +87,9 @@ public sealed class FileUseEvidenceWriter : IFileUseEvidenceWriter
         }
         catch { current.Dispose(); throw; }
     }
-    [DllImport("libc", EntryPoint = "openat", SetLastError = true)] private static extern int OpenAt(int fd, string path, int flags, uint mode);
+    // Flags are written with the x64 values.
+    private static int OpenAt(int fd, string path, int flags, uint mode) => OpenAtRaw(fd, path, X64OpenFlags.ForThisMachine(flags), mode);
+    [DllImport("libc", EntryPoint = "openat", SetLastError = true)] private static extern int OpenAtRaw(int fd, string path, int flags, uint mode);
     [DllImport("libc", EntryPoint = "mkdirat", SetLastError = true)] private static extern int MakeDirectoryAt(int fd, string path, uint mode);
     [DllImport("libc", EntryPoint = "renameat2", SetLastError = true)] private static extern int RenameAt2(int fromFd, string from, int toFd, string to, uint flags);
     [DllImport("libc", EntryPoint = "unlinkat", SetLastError = true)] private static extern int UnlinkAt(int fd, string path, int flags);

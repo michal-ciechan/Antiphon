@@ -217,7 +217,9 @@ public sealed partial class LinuxCheckpointNativePlatform : CheckpointNativePlat
     [DllImport("libc", EntryPoint = "statx", SetLastError = true)] private static extern int Statx(int fd, string path, int flags, uint mask, out LinuxStatx stat);
     [DllImport("libc", EntryPoint = "geteuid")] private static extern uint GetEuid();
     [DllImport("libc", EntryPoint = "mkdir", SetLastError = true)] private static extern int MakeUnix(string path, uint mode);
-    [DllImport("libc", EntryPoint = "open", SetLastError = true)] private static extern int OpenNative(string path, int flags);
+    // Flags are written with the x64 values, here and in OpenAt.
+    private static int OpenNative(string path, int flags) => OpenRaw(path, X64OpenFlags.ForThisMachine(flags));
+    [DllImport("libc", EntryPoint = "open", SetLastError = true)] private static extern int OpenRaw(string path, int flags);
     [DllImport("libc", EntryPoint = "close", SetLastError = true)] private static extern int CloseNative(int fd);
     [DllImport("libc", EntryPoint = "unlinkat", SetLastError = true)] private static extern int UnlinkAt(int dirfd, string pathname, int flags);
     [DllImport("libc", EntryPoint = "readlink", SetLastError = true)] private static extern nint ReadLink(string path, byte[] buffer, nuint size);

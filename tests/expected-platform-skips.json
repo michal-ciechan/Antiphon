@@ -364,6 +364,16 @@
     },
     {
       "platform": "windows",
+      "test": "Antiphon.Tests.Checkpoints.CheckpointOpenFlagTests.A_link_is_not_read_as_the_file_behind_it",
+      "reasonPrefix": "open(2) flags are POSIX; Windows opens the link itself"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Checkpoints.CheckpointOpenFlagTests.The_anchored_operations_work_in_a_directory_and_refuse_a_link_to_it",
+      "reasonPrefix": "open(2) flags are POSIX; Windows opens the link itself"
+    },
+    {
+      "platform": "windows",
       "test": "Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests.A_kept_build_runs_only_for_the_inputs_and_content_it_was_published_with",
       "reasonPrefix": "a Windows reset removes the CLI cache, so the Windows launchers check nothing"
     },
@@ -595,6 +605,11 @@
     {
       "platform": "windows",
       "test": "Antiphon.SessionRunner.Tests.LinuxStatLayoutTests.The_mount_of_a_link_is_not_the_mount_of_its_target",
+      "reasonPrefix": "struct stat and the open flags are read natively on Linux only"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.LinuxStatLayoutTests.An_unknown_architecture_is_refused_before_anything_is_written",
       "reasonPrefix": "struct stat and the open flags are read natively on Linux only"
     }
   ]

@@ -71,6 +71,8 @@ internal sealed class RunnerTempSweepDispositionJournal(string root,
     {
         try
         {
+            // SyncDirectory opens with these flags after the folder and the record exist.
+            if (!LinuxOpenFlags.Known) throw new PlatformNotSupportedException();
             var existed = Directory.Exists(root);
             Directory.CreateDirectory(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             VerifyRoot();

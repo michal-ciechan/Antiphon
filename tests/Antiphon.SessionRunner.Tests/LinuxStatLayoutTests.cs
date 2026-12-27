@@ -1,7 +1,10 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
+using Antiphon.PtyHost.Protocol;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.TestSupport;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -90,6 +93,53 @@ public sealed class LinuxStatLayoutTests
         record.Path.ShouldBe(entry);
         record.Outcome.ShouldBe(TempSweepCodes.Removed);
         Directory.EnumerateFileSystemEntries(root).ShouldBeEmpty();
+    }
+
+    // CARD-2804. The x64 values are the kernel's own; the test's machine may be the other one.
+    [Test]
+    public void The_open_flags_are_those_of_the_architecture()
+    {
+        foreach (var (architecture, known, directory, noFollow) in new[]
+            { (Architecture.X64, true, 0x10000, 0x20000), (Architecture.Arm64, true, 0x4000, 0x8000) })
+        {
+            LinuxOpenFlags.ArchitectureForTests.Value = architecture;
+            LinuxOpenFlags.Known.ShouldBe(known);
+            LinuxOpenFlags.Directory.ShouldBe(directory);
+            LinuxOpenFlags.NoFollow.ShouldBe(noFollow);
+        }
+        LinuxOpenFlags.ArchitectureForTests.Value = Architecture.LoongArch64;
+        LinuxOpenFlags.Known.ShouldBeFalse();
+    }
+
+    [NativeLinuxOnly("struct stat and the open flags are read natively on Linux only")]
+    [Test]
+    public async Task An_unknown_architecture_is_refused_before_anything_is_written(CancellationToken ct)
+    {
+        using var folder = new Folder();
+        var entry = Path.Combine(folder.Path, "entry");
+        await File.WriteAllTextAsync(entry, "x", ct);
+        var leaf = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(entry);
+        var dispositions = Path.Combine(folder.Path, "dispositions");
+        var journal = new RunnerTempSweepDispositionJournal(dispositions, (_, _) => Task.CompletedTask);
+        var request = new PhoneHomeTempSweepRequest(TempSweepModes.Execute, Guid.NewGuid(), 1, 1, 1,
+            Execution: new(Guid.NewGuid(), new Dictionary<Guid, Guid>()));
+        LinuxOpenFlags.ArchitectureForTests.Value = Architecture.LoongArch64;
+
+        Should.Throw<IOException>(() => new AgentPinPosixReader().Open(entry).Dispose()).Message.ShouldContain("architecture");
+
+        await Should.ThrowAsync<RetentionAuthorityUnavailableException>(() => journal.RemoveAsync(request, entry, "family",
+            leaf, 1, () => { File.Delete(entry); return Task.CompletedTask; }, ct));
+
+        // The stop itself is issued as ever; only its diagnostic record is not durable.
+        var records = Path.Combine(folder.Path, "stops");
+        using var store = new ProcessStopIntentStore(records, clock: new FakeTimeProvider());
+        var sent = 0;
+        var stop = store.Attempt(new() { RequestId = Guid.NewGuid(), SessionId = Guid.NewGuid() }, () => { sent++; return true; });
+        (await store.LastRecord).ShouldBeFalse();
+        stop.Outcome.ShouldBe(ProcessStopOutcome.Issued);
+        sent.ShouldBe(1);
+
+        Directory.EnumerateFileSystemEntries(folder.Path).ShouldBe([entry]);
     }
 
     private static async Task<string> RunAsync(string command, params string[] arguments)
