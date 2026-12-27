@@ -23,8 +23,11 @@ public sealed class WorktreeLegacyReleaseSettings
     /// <summary>A terminal task is a candidate only once its CompletedAt is at least this old (operator floor 48).</summary>
     public int MinTerminalHours { get; set; } = 48;
 
-    /// <summary>CARD-0670. Use the runner retention window for reported non-Code tasks and keep their branches.</summary>
+    /// <summary>CARD-0670. Inspect reported Plan, Review, Investigate and TestDesign tasks on the runner window.</summary>
     public bool UseRunnerRetentionForNonCode { get; set; }
+
+    /// <summary>Allow branch-preserving releases. By default only the legacy policy executes.</summary>
+    public bool ExecuteNonCodeRetention { get; set; }
 
     /// <summary>Precheck ceiling. Ordinary ticks use at most 50, scheduled ticks under pressure use the full ceiling.</summary>
     public int MaxReleasesPerTick { get; set; } = 100;

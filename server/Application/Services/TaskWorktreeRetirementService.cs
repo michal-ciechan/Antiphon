@@ -50,7 +50,7 @@ public sealed class TaskWorktreeRetirementService
     /// <summary>CARD-1717 D-1. <c>WorktreeLegacyRelease:Enabled</c> is off, or the settings cannot be read.</summary>
     public const string LegacyReleaseDisabled = "legacy_release_disabled";
 
-    /// <summary>CARD-1717 D-1. <c>WorktreeLegacyRelease:Execute</c> is off.</summary>
+    /// <summary>The execution switch for this desktop release is off.</summary>
     public const string LegacyReleaseExecuteOff = "legacy_release_execute_off";
 
     /// <summary>CARD-1717 D-1. The system release's legacy retry cursor is still in the future.</summary>
@@ -134,7 +134,7 @@ public sealed class TaskWorktreeRetirementService
         if (!GitObjectId.TryNormalize(body.SourceSha, out var sourceSha))
             throw new ValidationException(nameof(body.SourceSha), "SourceSha must be a full lowercase hex object id.");
         // CARD-1717 D-1: filing is itself a step toward deletion. Read the switch here, before any row is inserted.
-        var blocked = await LegacyReleaseAdmissionAsync(taskId, pace: false, ct);
+        var blocked = await LegacyReleaseAdmissionAsync(taskId, body.Reason.Trim() == DesktopLegacyReleasePolicyService.ReportedRelease, pace: false, ct);
         if (blocked is not null)
             throw new ConflictException("Desktop legacy release is not executing.", blocked);
         var request = new ReleaseWorktreeRetirementRequest(body.ExpectedTaskRevision, sourceSha, null, true, body.Reason,
@@ -174,7 +174,8 @@ public sealed class TaskWorktreeRetirementService
             throw new ConflictException("Repair-source tasks cannot retire an owner's workspace.", "repair_source_excluded");
 
         var system = callerIdentity == SystemCallerIdentity;
-        if (system && body.Reason == DesktopLegacyReleasePolicyService.ReportedRelease && string.IsNullOrWhiteSpace(task.Result))
+        var keepBranch = system && body.Reason.Trim() == DesktopLegacyReleasePolicyService.ReportedRelease;
+        if (keepBranch && string.IsNullOrWhiteSpace(task.Result))
             throw new ConflictException("A reported task must have a stored report.", "report_missing");
         var identity = await RequireUniqueOrdinaryOwnerAsync(task,
             system ? destinationFullRef ?? FullRef(task.WorktreeBranch) : null, ct);
@@ -221,7 +222,7 @@ public sealed class TaskWorktreeRetirementService
         // lock, before the insert. An existing row returned above is not an insert and stays ungated.
         if (system)
         {
-            var filing = await LegacyReleaseAdmissionAsync(taskId, pace: false, ct);
+            var filing = await LegacyReleaseAdmissionAsync(taskId, keepBranch, pace: false, ct);
             if (filing is not null)
                 throw new ConflictException("Desktop legacy release is not executing.", filing);
         }
@@ -267,7 +268,7 @@ public sealed class TaskWorktreeRetirementService
         // Refuse before commit and drop the tracked row so the open transaction rolls the insert back.
         if (system)
         {
-            var filing = await LegacyReleaseAdmissionAsync(taskId, pace: false, ct);
+            var filing = await LegacyReleaseAdmissionAsync(taskId, keepBranch, pace: false, ct);
             if (filing is not null)
             {
                 _store.DetachRelease(row);
@@ -403,10 +404,10 @@ public sealed class TaskWorktreeRetirementService
                 && SnapshotStillValid(retirement, owner)
                 && (owner.RemoteWorkspaceSlotId is null || owner.RemoteWorkspaceSlotReleasedAt is not null)
                 && !await MirrorOwnedByRetentionAsync(owner.Id, ct)
-                && await StopLegacyContinuationAsync(systemRelease, owner.Id, ct) is null)
+                && await StopLegacyContinuationAsync(retirement, ct) is null)
             {
                 await RemoveRemoteMirrorAsync(owner.Id,
-                    systemRelease ? token => new ValueTask<string?>(LegacyReleaseAdmissionAsync(owner.Id, pace: true, token)) : null,
+                    systemRelease ? token => new ValueTask<string?>(StopLegacyContinuationAsync(retirement, token)) : null,
                     ct);
                 await _unitOfWork.SaveAsync(ct);
             }
@@ -473,11 +474,13 @@ public sealed class TaskWorktreeRetirementService
         {
             // CARD-1717 D-1: Enabled, Execute, and the retry cursor are read under the lease, after the slow
             // pre-checks and after a command that already started, before a new attempt or any delete.
-            var blocked = await LegacyReleaseAdmissionAsync(retirement.TaskId, pace: true, ct);
+            var blocked = await LegacyReleaseAdmissionAsync(retirement.TaskId, scope.KeepBranch, pace: true, ct);
             if (blocked is not null)
                 return new(false, false, false, blocked);
             if (scope.KeepBranch)
             {
+                if (owner.NextStage == PipelineHandoffKind.Land || retirement.DestinationFullRef != retirement.TargetFullRef)
+                    return new(false, false, false, "land_pending");
                 if (!SnapshotStillValid(retirement, owner) || owner.CompletedAt != retirement.TaskCompletedAt)
                     return new(false, false, false, "release_stale");
                 if (owner.RemoteWorkspaceSlotId is not null && owner.RemoteWorkspaceSlotReleasedAt is null)
@@ -532,7 +535,7 @@ public sealed class TaskWorktreeRetirementService
         if (attempt.CommandIntentId is null)
         {
             // CARD-1717 D-1: claim and the live-consumer reads are awaits. Re-read before command start.
-            var beforeCommand = await StopLegacyContinuationAsync(system, systemTaskId, ct);
+            var beforeCommand = await StopLegacyContinuationAsync(retirement, ct);
             if (beforeCommand is not null)
                 return new(false, false, false, beforeCommand);
             var commandId = Guid.NewGuid();
@@ -547,7 +550,7 @@ public sealed class TaskWorktreeRetirementService
 
         // CARD-1717 D-1: intent-after flips inside the intent commit, before TryCommitIntentAsync
         // returns. CommandStarted is already saved, so a later tick can reopen a pass that removed nothing.
-        var afterCommand = await StopLegacyContinuationAsync(system, systemTaskId, ct);
+        var afterCommand = await StopLegacyContinuationAsync(retirement, ct);
         if (afterCommand is not null)
             return new(false, false, false, afterCommand);
 
@@ -563,7 +566,7 @@ public sealed class TaskWorktreeRetirementService
             null, lease, ManagedRoot: ResolveManagedRoot(), RetirementId: retirement.Id,
             HasDeletionIntent: true, CardDoneEndpointId: endpointId,
             LiveAuthorization: system
-                ? token => new ValueTask<string?>(LegacyReleaseAdmissionAsync(systemTaskId, pace: true, token))
+                ? token => new ValueTask<string?>(StopLegacyContinuationAsync(retirement, token))
                 : null,
             // CARD-1708: only the automatic release salvages reflog-only commits before it removes the tree.
             SalvageScope: system ? systemTaskId.ToString("D") : null)
@@ -635,11 +638,11 @@ public sealed class TaskWorktreeRetirementService
         // CARD-1717 D-1: the retention read is an await. A system switch that closed skips the mirror delete.
         var systemTaskId = retirement.TaskId;
         if (endpointId is null && !KeepsBranch(retirement) && !await MirrorOwnedByRetentionAsync(systemTaskId, ct)
-            && await StopLegacyContinuationAsync(system, systemTaskId, ct) is null)
+            && await StopLegacyContinuationAsync(retirement, ct) is null)
             await RemoveRemoteMirrorAsync(systemTaskId,
                 // CARD-1717 B-B-1: the task read and the runner description are awaits; the switch is read
                 // again after the last of them, immediately before the remove request is sent.
-                system ? token => new ValueTask<string?>(LegacyReleaseAdmissionAsync(systemTaskId, pace: true, token)) : null,
+                system ? token => new ValueTask<string?>(StopLegacyContinuationAsync(retirement, token)) : null,
                 ct);
 
         retirement.UpdatedAt = UtcNow();
@@ -655,9 +658,9 @@ public sealed class TaskWorktreeRetirementService
     /// before the cursor, so a disabled policy reports the switch rather than the pace. The switch is read
     /// again after the cursor await, so a flip during that wait still stops the continuation.
     /// </summary>
-    private async Task<string?> LegacyReleaseAdmissionAsync(Guid taskId, bool pace, CancellationToken ct)
+    private async Task<string?> LegacyReleaseAdmissionAsync(Guid taskId, bool keepBranch, bool pace, CancellationToken ct)
     {
-        var blocked = ReadLegacySwitch();
+        var blocked = ReadLegacySwitch(keepBranch);
         if (blocked is not null)
             return blocked;
         if (!pace)
@@ -670,28 +673,27 @@ public sealed class TaskWorktreeRetirementService
             && cursor.LastOutcomeKey is { } outcome
             && outcome.StartsWith("retry|", StringComparison.Ordinal))
             return LegacyReleasePaced;
-        return ReadLegacySwitch();
+        return ReadLegacySwitch(keepBranch);
     }
 
     /// <summary>CARD-1717 D-1. The switch as of this instant. Null means the continuation may proceed.</summary>
-    private string? ReadLegacySwitch()
+    private string? ReadLegacySwitch(bool keepBranch)
     {
         if (_legacyRelease is null)
             return LegacyReleaseDisabled;
         var read = DesktopLegacyReleasePolicyService.ReadSettings(_legacyRelease, _logger);
         if (!read.Enabled || read.Settings is null)
             return LegacyReleaseDisabled;
-        if (!read.Settings.Execute)
+        if (!read.Settings.Execute || (keepBranch && !read.Settings.ExecuteNonCodeRetention))
             return LegacyReleaseExecuteOff;
         return null;
     }
 
     /// <summary>CARD-1717 D-1. Null for a caller-filed release, or when the system switch still allows the step.</summary>
-    private async Task<string?> StopLegacyContinuationAsync(bool system, Guid taskId, CancellationToken ct)
-    {
-        if (!system) return null;
-        return await LegacyReleaseAdmissionAsync(taskId, pace: true, ct);
-    }
+    private Task<string?> StopLegacyContinuationAsync(TaskWorktreeRetirement retirement, CancellationToken ct) =>
+        retirement.CallerIdentity == SystemCallerIdentity
+            ? LegacyReleaseAdmissionAsync(retirement.TaskId, KeepsBranch(retirement), pace: true, ct)
+            : Task.FromResult<string?>(null);
 
     /// <summary>
     /// CARD-0824 S4a T-D-6. True when the task's runner is listed in the effective

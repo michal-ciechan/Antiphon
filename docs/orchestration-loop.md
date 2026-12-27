@@ -3197,38 +3197,53 @@ It is off by code default and on in `server/appsettings.json`.
 `DesktopLegacyReleasePolicyService` files a SYSTEM release (`CallerIdentity = system:desktop-legacy-policy`)
 for a terminal desktop `card-task-<id8>` worktree and retires it through `TryRetireAsync` and guarded removal. Operator Q-3
 (2026-11-03) ships it on: `Enabled=true`, `Execute=true`. Kill switch `WorktreeLegacyRelease:Enabled=false`
-(re-read before every row, so it also stops a running tick; an invalid hot reload counts as disabled); dry run
-`Execute=false`; preview `POST /api/agent-tasks/worktree-residue/desktop-legacy-release/preview` (operator only,
+(re-read before every row, so it also stops a running tick; an invalid hot reload counts as disabled).
+Preview with `POST /api/agent-tasks/worktree-residue/desktop-legacy-release/preview` (operator only,
 always dry, runs while disabled). Settings are scalars only: a shape validator refuses an array, object or null.
 <a id="reported-desktop-worktrees"></a>
-**Reported non-Code worktrees (CARD-0670).** The shipped server sets
-`WorktreeLegacyRelease:UseRunnerRetentionForNonCode=true`. For these tasks the job requires a nonblank
-stored `Result` and waits `RunnerWorktreeRetention:MinTerminalHours` from completion (default and desktop
-minimum 12 hours). Card status does not affect this decision. Up to ten such inspections count against
-the tick's existing budget, including holds. The job keeps both local and remote branches and leaves
-runner storage to the runner policy. A saved release retains that decision across restarts. Selection
-and filing run outside the repository lease. Guarded removal yields to waiters between mutations.
-An open continuation on the same agent holds the original even before it acquires a directory.
+**Reported non-Code worktrees (CARD-0670).** The server ships with
+`WorktreeLegacyRelease:UseRunnerRetentionForNonCode=true` and
+`WorktreeLegacyRelease:ExecuteNonCodeRetention=false`. Leave `WorktreeLegacyRelease:Execute` on.
+The 48-hour release, build-output prune and salvage-ref prune continue as before. Eligible younger
+tasks get a `would_release` row only. No release is filed for them.
 
-Before the first activation, set `WorktreeLegacyRelease__Execute=false` on the server. As operator,
-POST the preview route above, then GET `/api/agent-tasks/worktree-residue/runs/{runId}?page=0`
-using the returned run ID. Page through the results. Inspect `would_release` paths and branches,
-`Held` reasons and `over_cap` deferrals. The preview reports candidates and the guarded remover can
-still refuse them. Scheduled dry ticks rotate through the backlog. Check their run IDs in the server
-log. Enable execution only after checking the report. An unchanged dirty or unpushed folder logs its
-reason once. Explicit previews still show the hold. Outside writes to owned worktrees are unsupported
-and can cause data loss.
+The shorter window applies only to Plan, Review, Investigate and TestDesign tasks with a nonblank
+stored `Result`. It starts at completion and lasts `RunnerWorktreeRetention:MinTerminalHours`
+(default and desktop minimum 12 hours). A next stage of `land` or a HEAD outside the merge target
+on origin holds the folder. Publication to the task branch or a rescue ref alone is insufficient.
+Card status does not affect this decision. Each tick inspects up to ten such folders within its
+existing budget, including holds. An open continuation on the same agent holds the original even
+before it acquires a directory.
 
-The legacy policy (Code, or installations without the non-Code setting) uses
-`WorktreeLegacyRelease:MinTerminalHours` (48). Both policies require no land, sync debt, shared path, live
+**Review the full list before enabling removal.** As operator, POST the preview route above for a
+snapshot. It lists holds and `over_cap` deferrals but does not advance the inspection cursor.
+For the full list, collect successive `RunId` values from the server's `Desktop legacy release run`
+log lines with `preview=False`. For each run, GET `/api/agent-tasks/worktree-residue/runs/{runId}?page=0`
+and increment `page` until you have read `totalRows`. Combine the `DesktopLegacyPolicy` rows by task ID
+and path. Inspect the `would_release` paths and branches, and follow each deferred folder through
+later runs until it has a verdict. Scheduled runs check unseen folders first, then the least
+recently checked. They omit unchanged holds and deferrals, so retain earlier pages. An unchanged
+dirty or unpushed folder logs its reason once. Guarded removal can still refuse a listed folder.
+
+Only after deploying the new server and checking the list may you set
+`WorktreeLegacyRelease__ExecuteNonCodeRetention=true`. Older servers reject the unknown key at startup.
+Set it back to `false` to stop these releases, including ones already filed. An activated release
+pins the merge target, keeps both branches across retries and leaves runner storage to the runner
+policy. Selection and filing run outside the repository lease. Guarded removal yields to waiters
+between mutations. Outside writes to owned worktrees are unsupported and can cause data loss.
+
+The legacy policy uses `WorktreeLegacyRelease:MinTerminalHours` (48). It covers all roles while
+early execution is off. After activation it still covers other roles and tasks without reports.
+Both policies require no land, sync debt, shared path, live
 session, open dependent (a child task, continuation, a task started from its branch, or a queued task whose requested start
 ref or base task names it; a start or base ref names the branch in any spelling git resolves, such as
 `heads/<branch>`, `refs/heads/<branch>`, `<branch>^{commit}` or `<branch>~0`, an origin remote-tracking
 spelling, and in any letter case, CARD-1701) or leased runner slot. Its leaf matches `^card-task-<id8>\z`
 under `Git:WorktreeBasePath`, and it is a clean linked worktree with HEAD on its branch. Publication requires
 containment in its own origin branch when present, otherwise the merge target. If that proof fails,
-the exact `refs/heads/rescue/<full hyphenated task GUID>` on origin at HEAD also qualifies. The filing pins
-the selected ref separately from the merge target. Removal checks that destination under lease.
+the exact `refs/heads/rescue/<full hyphenated task GUID>` on origin at HEAD also proves publication.
+Legacy filing pins the selected ref. Early filing additionally requires containment in the merge
+target and pins that target. Removal checks the saved destination under lease.
 Only the legacy policy drops the local branch. A reported task with a next stage gets a `Superseded` disposition naming the ref and commit.
 
 Under the legacy policy a blank `Result` qualifies only for SYSTEM release with no next stage, report file or declared deliverable
