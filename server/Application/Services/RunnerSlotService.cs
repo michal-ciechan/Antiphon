@@ -122,7 +122,8 @@ public static partial class RunnerSlotService
 
                 if (TryParseKillGeneration(intent.FailureReason!, out var killRunnerId, out var generation))
                 {
-                    if (await KillGenerationAsync(directory, store, work, intent.Id, killRunnerId, sessionId, generation, clock, ct) is not null)
+                    if (await KillGenerationAsync(directory, store, work, intent.Id, killRunnerId, sessionId, generation, clock, ct,
+                        closeStopping: true) is not null)
                         finished.Add(sessionId);
                     continue;
                 }
@@ -304,10 +305,12 @@ public static partial class RunnerSlotService
     /// CARD-0679 D-7: the kill arm. Resolve throws while the runner is unavailable, which leaves the
     /// intent pending (the caller's per-intent catch). A killed, already-exited or unknown session
     /// finishes the intent with an audit naming the outcome; a generation mismatch fails it.
+    /// With <paramref name="closeStopping"/> it also ends the row: nobody waits for a deferred kill any more. A direct
+    /// stop ends its row itself, with the exit evidence (CARD-2798).
     /// </summary>
     internal static async Task<RunnerKillGenerationResult?> KillGenerationAsync(
         ISessionRunnerDirectory directory, IRunnerSlotStore store, IUnitOfWork work, Guid intentId, string runnerId,
-        Guid sessionId, DateTime generation, TimeProvider clock, CancellationToken ct)
+        Guid sessionId, DateTime generation, TimeProvider clock, CancellationToken ct, bool closeStopping = false)
     {
         var runner = directory.Resolve(runnerId);
         await using var transaction = await work.BeginAsync(ct, joinExisting: false);
@@ -355,6 +358,8 @@ public static partial class RunnerSlotService
 
         await store.MarkPendingAsync(intentId, ReconciledMarker, ct);
         await store.RecordEndProofAsync(sessionId, generation, SessionEndProof.Runner, RunnerUnknownReasons, ct);
+        if (closeStopping)
+            await store.CloseStoppingAsync(sessionId, generation, clock.GetUtcNow().UtcDateTime, ct);
         var message = $"Runner '{runnerId}' session {sessionId:D} generation {generation:O} deferred kill: "
             + $"{result.Outcome} ({reason})";
         if (message.Length > AgentIncident.MessageMaxLength)

@@ -242,7 +242,7 @@ public class AgentTaskDeadSessionReconciliationTests
         await scenario.PastGraceAsync(harness);
 
         var failed = await scenario.ReadTaskAsync(task.Id);
-        failed.FailureCode.ShouldBe(AgentTaskFailureCode.StoppedBeforeFirstPrompt);
+        failed.FailureCode.ShouldBeNull();
         failed.FailureReason.ShouldNotContain("operator");
         failed.FailureReason.ShouldContain("SystemRequest");
         failed.FailureReason.ShouldNotContain("not recorded");

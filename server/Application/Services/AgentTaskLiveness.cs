@@ -120,10 +120,12 @@ public static class AgentTaskLiveness
 
         if (session is { Status: SessionStatus.Stopped } stopped && !hasTranscriptEntries)
         {
-            if (stopped.TerminationSource == SessionTerminationSource.OperatorRequest)
+            // A requested stop is no failed launch, so a retry is no repeat of one (CARD-2798 for Antiphon's own stop).
+            if (stopped.TerminationSource is SessionTerminationSource.OperatorRequest or SessionTerminationSource.SystemRequest)
             {
+                var who = stopped.TerminationSource == SessionTerminationSource.OperatorRequest ? "an operator request" : "a stop by Antiphon";
                 return new DeadSessionFailure(
-                    Format(what, "an operator request was recorded before any prompt was recorded" + DescribeStop(stopped), agentSessionId),
+                    Format(what, who + " was recorded before any prompt was recorded" + DescribeStop(stopped), agentSessionId),
                     null);
             }
 

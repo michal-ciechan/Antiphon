@@ -57,7 +57,6 @@ public class AgentTaskLivenessTests
                  {
                      SessionTerminationSource.ProcessExit,
                      SessionTerminationSource.Unknown,
-                     SessionTerminationSource.SystemRequest,
                      SessionTerminationSource.PolicyRefresh,
                  })
         {
@@ -79,7 +78,9 @@ public class AgentTaskLivenessTests
             new AgentTaskLiveness.SessionSnapshot(
                 SessionStatus.Stopped, DateTime.UtcNow, null, SessionTerminationSource.SystemRequest),
             hasTranscriptEntries: false);
-        system.FailureCode.ShouldBe(AgentTaskFailureCode.StoppedBeforeFirstPrompt);
+        // CARD-2798: Antiphon ended it, so the launch did not fail and its retry is no repeat.
+        system.FailureCode.ShouldBeNull();
+        system.Reason.ShouldNotContain("operator");
         system.Reason.ShouldContain("SystemRequest");
         system.Reason.ShouldNotContain("not recorded");
 
