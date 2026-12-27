@@ -595,6 +595,8 @@ namespace Antiphon.Nightly
                     Out.WriteLine("platform: " + T(s, "requiredPlatform") + " on " + placed + "; observed " + observed);
                 }
                 Out.WriteLine("Delegate: " + T(s, "status"));
+                var missed = Int(BoardCli.Get(s, "undeliveredRefinements"));
+                if (missed > 0) Out.WriteLine($"refines={missed} undelivered · stale-brief. Check the corrections before dispatching next=.");
                 if (Truthy(task, "correctionWaiting")) Out.WriteLine(T(task, "correctionWaiting"));
 
                 // CARD-1610 S4a D-7: ceiling, hold and seat lines, each only from its server field.

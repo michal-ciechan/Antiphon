@@ -753,9 +753,7 @@ public static class DelegationReportFormatter
     public sealed record Note(string Body, bool Excerpted, string Header);
 
     /// <summary>
-    /// CARD-2719 item 3 (CARD-0731): the completion caveat for refinements still queued to the
-    /// delegate when it settled, or null when there were none. It rides the warning slot, so it is
-    /// part of the note header the caller dispatches from.
+    /// CARD-0731: the note retains the enqueue times even after settlement retires the queue rows.
     /// </summary>
     public static string? UnreadRefinementWarning(IReadOnlyList<DateTime> queuedAt)
     {
@@ -764,7 +762,7 @@ public static class DelegationReportFormatter
         return (queuedAt.Count == 1
                 ? $"A refinement sent at {times} was not read before this task settled"
                 : $"{queuedAt.Count} refinements sent at {times} were not read before this task settled")
-            + "; the report below does not reflect it. Act on it before dispatching next=.";
+            + ". Check the corrections before dispatching next=.";
     }
 
     /// <summary>
@@ -805,6 +803,13 @@ public static class DelegationReportFormatter
               .Append(StatusWord(task.Status)).Append(']');
 
         var bits = new List<string>();
+        var missed = TaskProgressJson.UndeliveredRefinements(task.CompletionProgressEvidenceJson, task.Attempt);
+        if (missed is { Count: > 0 })
+        {
+            bits.Add($"refines={missed.Count} undelivered" + (string.IsNullOrWhiteSpace(next) ? " (stale-brief)" : ""));
+            var unread = UnreadRefinementWarning(missed);
+            warning = string.IsNullOrWhiteSpace(warning) ? unread : unread + "\n\n" + warning.Trim();
+        }
         if (!string.IsNullOrWhiteSpace(sessionLiveness))
             bits.Add($"session={sessionLiveness.Trim()}");
         if (task.Status == AgentTaskStatus.Failed && task.FailureCode == AgentTaskFailureCode.CyberPolicyLoop)
@@ -840,7 +845,7 @@ public static class DelegationReportFormatter
         if (deliverable is not null)
             bits.Add($"deliverable={deliverable.HeaderBit}");
         if (!string.IsNullOrWhiteSpace(next))
-            bits.Add($"next={next.Trim()}");
+            bits.Add($"next={next.Trim()}" + (missed is { Count: > 0 } ? " (stale-brief)" : ""));
         // CARD-0544: commissioned round, completed scope and the Final obligation ride every rendering.
         if (!string.IsNullOrWhiteSpace(verification))
             bits.Add(verification.Trim());

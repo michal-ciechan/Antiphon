@@ -390,6 +390,10 @@ public sealed record AgentTaskSummaryDto(
     /// <summary>GitHub #235: the person who requested the task (code-host login); omitted for tasks without one.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? OwnerLogin { get; init; }
+
+    /// <summary>Count at settlement. Absent for live attempts and when no refinement was evaluated.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? UndeliveredRefinements { get; init; }
 }
 
 /// <summary>CARD-0515. Echo of the list/summary scope the caller selected.</summary>

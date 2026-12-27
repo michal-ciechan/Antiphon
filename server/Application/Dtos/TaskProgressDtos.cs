@@ -89,7 +89,10 @@ public sealed record CompletionProgressEvidence(
     RemoteSyncEvidence? RemoteSync = null)
 {
     public ReportSettlementEvidence? ReportSettlement { get; init; }
+    public RefinementSettlement? Refinements { get; init; }
 }
+
+public sealed record RefinementSettlement(int Attempt, IReadOnlyList<DateTime> UndeliveredAt);
 
 public sealed record ReportSettlementEvidence(
     int Attempt, Guid EventId, PipelineHandoffKind? NextStage, string? NextHandoff, AgentTaskReportEvidence? ReportEvidence);
@@ -214,6 +217,16 @@ public static class TaskProgressJson
 
     public static ReportSettlementEvidence? TryReadReportSettlement(string? json) =>
         ReadSettlementRecord(json)?.ReportSettlement;
+
+    public static IReadOnlyList<DateTime>? UndeliveredRefinements(string? json, int attempt) =>
+        ReadSettlementRecord(json)?.Refinements is { } refinements && refinements.Attempt == attempt
+            ? refinements.UndeliveredAt : null;
+
+    public static string RecordRefinements(string? json, int attempt, List<DateTime> undelivered)
+    {
+        var record = ReadSettlementRecord(json) ?? new(0, CompletionProgressAssessment.Indeterminate);
+        return SerializeEvidence(record with { Refinements = new(attempt, undelivered) });
+    }
 
     public static string RecordReportSettlement(string? json, ReportSettlementEvidence settlement)
     {

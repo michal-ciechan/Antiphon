@@ -64,10 +64,10 @@ public sealed record SpecialistInputPolicy(
             throw new SpecialistInputUnsupportedException("Specialist input capability belongs to a different session generation.");
     }
 
+    internal static string NormalizePrompt(string text) => text.ReplaceLineEndings("\n").Trim();
+
     public static bool CompletePromptEquals(string body, string? recordText) =>
-        recordText is not null
-        && string.Equals(body.ReplaceLineEndings("\n").Trim(),
-            recordText.ReplaceLineEndings("\n").Trim(), StringComparison.Ordinal);
+        recordText is not null && string.Equals(NormalizePrompt(body), NormalizePrompt(recordText), StringComparison.Ordinal);
 }
 
 public sealed class SpecialistInputUnsupportedException(string message)
