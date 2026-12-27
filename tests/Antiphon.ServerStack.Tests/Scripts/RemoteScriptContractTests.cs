@@ -11,10 +11,37 @@ using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
+using TUnit.Core.Interfaces;
 using SkipTestException = TUnit.Core.Exceptions.SkipTestException;
 using Antiphon.TestSupport;
 
 namespace Antiphon.Tests.Scripts;
+
+// Only opt in models with per-case temporary roots, file-backed Docker/HTTP or local
+// Git, child-only environments, and no port or checkout writes. Leave WSL on the same
+// assembly-wide ProcessSpawnLimit as other console processes, including other classes.
+[AttributeUsage(AttributeTargets.Method)]
+internal sealed class LinuxRemoteScriptAttribute : Attribute, ITestRegisteredEventReceiver
+{
+    public int Order => int.MaxValue; // Select the Linux limiter after the portable default.
+
+    public ValueTask OnTestRegistered(TestRegisteredContext context)
+    {
+        if (OperatingSystem.IsLinux())
+            context.SetParallelLimiter(LinuxLimit);
+        return ValueTask.CompletedTask;
+    }
+
+    private static readonly RemoteScriptLimit LinuxLimit = new();
+
+    private sealed class RemoteScriptLimit : IParallelLimit
+    {
+        public int Limit { get; } = Math.Clamp(
+            int.TryParse(Environment.GetEnvironmentVariable("ANTIPHON_BUILD_SLOT_MAXCPUCOUNT"), out var slot)
+                ? slot : Environment.ProcessorCount / 4, 1, 6);
+    }
+}
+
 [Timeout(600_000)]
 
 // This class contains text guards and behavioral Linux-shell models for the remote script's
@@ -25,7 +52,7 @@ public sealed class RemoteScriptContractTests
 {
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1374_Host_census_recovers_transient_reads()
     {
         C1008HostFixture.RequireNativeLinux();
@@ -33,17 +60,17 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1361_Host_census_tolerates_open_status_changes_between_list_and_detail()
         => await C1361CensusProbes.Status(host: true, passes: false);
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1361_Host_census_tolerates_open_status_changes_between_passes()
         => await C1361CensusProbes.Status(host: true, passes: true);
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1697_Host_standing_census_compares_only_rows_bound_to_server2()
         => await C1361CensusProbes.StandingScope(host: true);
 
@@ -226,7 +253,7 @@ public sealed class RemoteScriptContractTests
 
     // CARD-1189. PC-08's self-link must not still be in CASE_DIR when the case exits.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1189_Fixture_escape_link_is_removed_after_pc08_and_on_exit()
     {
         var prepare = Block(Remote(), "c849_fixture_prepare");
@@ -254,7 +281,7 @@ public sealed class RemoteScriptContractTests
     // CARD-1191. Proves lock-probe.ps1 is created before c849_fixture_volume_chown_race,
     // so that handoff's ownership change covers it. A root-owned 0644 file remains readable by uid 1654.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1191_Lock_probe_is_created_before_uid_handoff()
     {
         var materialize = Block(Remote(), "c849_fixture_race_materialize");
@@ -271,7 +298,7 @@ public sealed class RemoteScriptContractTests
     // S7 case -> regression -> red: a host work root or early success leaves the
     // independently observed controller present and/or publishes before disposal.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1191_Fixture_exit_removes_owned_workspace_without_host_sudo()
     {
         var output = C1192Run("finalization");
@@ -281,7 +308,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Fixture_has_no_host_payload_tree_or_payload_bind()
     {
         Block(Remote(), "c849_fixture").ShouldNotContain("/tmp/c849-fixture-");
@@ -313,7 +340,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Finalization_precedes_success_and_preserves_primary_failure()
     {
         var output = C1192Run("finalization");
@@ -327,7 +354,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Evidence_export_preserves_fixture_roster_without_payloads()
     {
         var output = C1192Run("evidence");
@@ -338,56 +365,56 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Cleanup_consumer_requires_positive_absence()
     {
         C1192AssertCleanupProbe("consumer");
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Cleanup_helper_requires_positive_absence()
     {
         C1192AssertCleanupProbe("helper");
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Cleanup_masked_requires_positive_absence()
     {
         C1192AssertCleanupProbe("masked");
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Cleanup_work_requires_positive_absence()
     {
         C1192AssertCleanupProbe("work");
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Cleanup_mask_requires_positive_absence()
     {
         C1192AssertCleanupProbe("mask");
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Cleanup_cache_requires_positive_absence()
     {
         C1192AssertCleanupProbe("cache");
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Cleanup_network_requires_positive_absence()
     {
         C1192AssertCleanupProbe("network");
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Daemon_loss_after_compose_refuses_success()
     {
         var output = C1192Run("cleanup-probe", "all");
@@ -399,7 +426,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Acquisition_unknown_ownership_retains_registration_and_residue()
     {
         var output = C1192Run("acquisition-probe");
@@ -420,7 +447,7 @@ public sealed class RemoteScriptContractTests
     [Arguments("absent")]
     [Arguments("mixed")]
     [Arguments("recording")]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1207_Compose_teardown_requires_recorded_positive_absence(string scenario)
     {
         var output = C1192Run("compose-absence", scenario);
@@ -445,7 +472,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1208_Foreign_cache_is_dropped_and_untouched()
     {
         var output = C1192Run("deletion-audit", "foreign-cache");
@@ -453,7 +480,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1208_Legacy_container_replacement_is_untouched()
     {
         var output = C1192Run("deletion-audit", "replacement-container");
@@ -461,7 +488,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1208_Legacy_network_replacement_is_untouched()
     {
         var output = C1192Run("deletion-audit", "replacement-network");
@@ -469,7 +496,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1208_Unacquired_roster_is_untouched()
     {
         var output = C1192Run("deletion-audit", "unacquired");
@@ -477,7 +504,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1208_Acquired_objects_are_removed()
     {
         var output = C1192Run("deletion-audit", "acquired");
@@ -485,7 +512,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1208_Recorded_container_id_does_not_delete_replacement()
     {
         var output = C1192Run("deletion-audit", "recorded-id");
@@ -493,7 +520,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1208_Legacy_owned_markers_are_migrated()
     {
         var output = C1192Run("deletion-audit", "legacy-owned");
@@ -501,7 +528,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1208_Unknown_identity_retains_residue()
     {
         var output = C1192Run("deletion-audit", "unknown");
@@ -509,7 +536,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1208_Wrong_cidfile_preserves_foreign_container()
     {
         var output = C1192Run("deletion-audit", "wrong-cid");
@@ -521,7 +548,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1208_Recorded_id_with_changed_labels_is_untouched()
     {
         foreach (var variant in new[] { "changed-labels", "changed-owner", "changed-role" })
@@ -535,7 +562,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1208_Recorded_container_inspect_failure_refuses_cleanup()
     {
         var output = C1192Run("deletion-audit", "id-inspect-failure");
@@ -546,7 +573,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1208_Wrong_helper_id_preserves_foreign_container()
     {
         var output = C1192Run("deletion-audit", "wrong-helper-id");
@@ -558,7 +585,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1208_Wrong_network_id_is_untouched()
     {
         var output = C1192Run("deletion-audit", "wrong-network-id");
@@ -569,7 +596,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1208_Recorded_network_inspect_failure_refuses_cleanup()
     {
         var output = C1192Run("deletion-audit", "network-id-inspect-failure");
@@ -580,7 +607,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1208_Owned_packages_registration_survives_production_controls()
     {
         var output = C1192Run("deletion-audit", "owned-volume-controls");
@@ -592,7 +619,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1208_Dangling_network_record_retains_residue()
     {
         var output = C1192Run("deletion-audit", "dangling-network-record");
@@ -602,7 +629,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1208_Invalid_network_record_retains_text()
     {
         var output = C1192Run("deletion-audit", "invalid-network-record");
@@ -613,7 +640,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1208_Confirmed_absent_network_record_is_cleared()
     {
         var output = C1192Run("deletion-audit", "absent-network-record");
@@ -624,7 +651,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1208_Recorded_creation_fingerprint_is_reverified()
     {
         foreach (var field in new[] { "name", "image", "created" })
@@ -650,7 +677,7 @@ public sealed class RemoteScriptContractTests
     [Arguments("hard-link", "2", "1")]
     [Arguments("directory", "2", "1")]
     [Arguments("fresh", "0", "0")]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1208_Fingerprint_acquisition_refuses_unowned_paths(string variant, string expectedExit, string expectedRefusal)
     {
         var output = C1192Run("fingerprint-acquisition", variant);
@@ -671,7 +698,7 @@ public sealed class RemoteScriptContractTests
     [Arguments("volumes")]
     [Arguments("diagnostic")]
     [Arguments("control")]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1208_Metadata_writers_refuse_file_type_changes(string writer)
     {
         var output = C1192Run("metadata-write", writer);
@@ -694,7 +721,7 @@ public sealed class RemoteScriptContractTests
     [Arguments("residue-ensure")]
     [Arguments("ledger-reset")]
     [Arguments("residue-reset")]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1208_Update_publication_replaces_link_without_writing_victim(string writer)
     {
         var output = C1192Run("publication-link", writer);
@@ -707,7 +734,7 @@ public sealed class RemoteScriptContractTests
     [Arguments("cid-migration")]
     [Arguments("network-acquisition")]
     [Arguments("escape")]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1208_Create_publication_refuses_link_without_writing_victim(string writer)
     {
         var output = C1192Run("publication-link", writer);
@@ -716,7 +743,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1208_Model_inspection_reads_live_fields_without_external_reader_processes()
     {
         var output = C1192Run("model-inspection");
@@ -725,7 +752,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1208_Deadline_fixture_keeps_required_logs_and_omits_unrelated_setup()
     {
         var output = C1192Run("deadline-setup");
@@ -792,7 +819,7 @@ public sealed class RemoteScriptContractTests
 
     // CARD-1192 S1. Workspace registration is absence-only, labeled, and kept across prepare.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Workspace_registration_is_absent_only_and_survives_prepare()
     {
         var output = C1192Run("register");
@@ -825,7 +852,7 @@ public sealed class RemoteScriptContractTests
     // C1192_Cleanup_releases_only_registered_current_run_resources checks work/mask labels.
     // C1208_Foreign_cache_is_dropped_and_untouched checks foreign cache refusal, ledger removal and untouched volume; C1208_Legacy_container_replacement_is_untouched and C1208_Legacy_network_replacement_is_untouched check legacy replacement retention/refusal; C1208_Unacquired_roster_is_untouched checks unacquired consumer/helper retention; C1208_Acquired_objects_are_removed and C1208_Recorded_container_id_does_not_delete_replacement check acquired disposal and ID-only removal; C1208_Legacy_owned_markers_are_migrated checks verified legacy migration, and C1208_Unknown_identity_retains_residue checks unknown refusal/residue. CP-45..53 retain positive-absence checks. CARD-1207 records Compose project resources before teardown, probes each recorded name afterward, and refuses success unless absence is confirmed; live Docker W-1 is pending.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Cleanup_releases_only_registered_current_run_resources()
     {
         var output = C1192Run("cleanup");
@@ -847,7 +874,7 @@ public sealed class RemoteScriptContractTests
 
     // CARD-1192 S1. A failure during acquisition still finalizes the resources already taken.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Partial_workspace_acquisition_is_cleaned()
     {
         var output = C1192Run("partial");
@@ -880,7 +907,7 @@ public sealed class RemoteScriptContractTests
 
     // CARD-1192 S1. The toxic probe stays in the work volume; only the allowlisted summary is copied back.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Toxic_probe_stays_in_work_volume()
     {
         var output = C1192Run("toxic");
@@ -897,7 +924,7 @@ public sealed class RemoteScriptContractTests
     // Run it through the interpreter the production helper actually execs, and keep the
     // fixture model on that same interpreter so a rewrite back to sh fails this input.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Summary_validator_runs_under_the_production_interpreter()
     {
         var output = LinuxShell("""
@@ -942,7 +969,7 @@ public sealed class RemoteScriptContractTests
     // or unlabeled work/mask volumes are not mounted or removed and lose registration.
     // The finalizer scope statement above applies.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Foreign_volume_is_refused_after_create()
     {
         var output = C1192Run("foreign");
@@ -959,7 +986,7 @@ public sealed class RemoteScriptContractTests
     // and records ownership after mkdir. C1192_Harness_cleanup_stays_inside_its_private_directory
     // checks canonical private-directory removal and retention of existing path/marker canaries.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Harness_cleanup_stays_inside_its_private_directory()
     {
         var fixturePath = Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/fixtures/c1192-workspace-contract.sh");
@@ -1015,7 +1042,7 @@ public sealed class RemoteScriptContractTests
     // deletion: the outside canary and the owned directory stay, and the refusal
     // is surfaced. No sleep; the hook is the race.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Harness_cleanup_refuses_ancestor_swap()
     {
         var output = LinuxShell("""
@@ -1054,7 +1081,7 @@ public sealed class RemoteScriptContractTests
     // CARD-1192 S1 repair. Helper create/run argv is recorded whole, so a discarded
     // --env-file or a credential path later in the argument list still fails the check.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Helper_argv_keeps_discarded_env_file_visible()
     {
         var output = C1192Run("argv");
@@ -1065,7 +1092,7 @@ public sealed class RemoteScriptContractTests
 
     // CARD-1192 S2. Feed, projects, zip, driver and lock programs share the work volume.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Race_programs_and_feed_share_the_work_volume()
     {
         var output = C1192Run("race");
@@ -1076,7 +1103,7 @@ public sealed class RemoteScriptContractTests
 
     // CARD-1192 S2. Ready, go and release are volume observations. A host decoy cannot satisfy them.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Race_barriers_observe_volume_state()
     {
         var output = C1192Run("barriers");
@@ -1303,7 +1330,7 @@ public sealed class RemoteScriptContractTests
 
     // CARD-1192 S2. Shared scratch blocks the waiter until release. Private scratch is already eligible.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Lock_probe_distinguishes_shared_and_private_scratch()
     {
         var output = C1192Run("locks");
@@ -1317,7 +1344,7 @@ public sealed class RemoteScriptContractTests
     // volume. refill-volume-source is the refill tarball read. offline-network-none
     // is the npm ci network. Host decoy files at npm-work and npm-offline stay bytes host-decoy.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Npm_seed_install_and_refill_use_work_volume()
     {
         var output = C1192Run("npm");
@@ -1332,7 +1359,7 @@ public sealed class RemoteScriptContractTests
     // is a present file whose bytes are not C849_NPM_OFFLINE. offline-miss-refused is
     // status 2 and NpmOfflineCacheMiss only when the npm stdout contains ENOTCACHED.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Npm_volume_sentinel_and_empty_cache_miss_are_observed()
     {
         var output = C1192Run("npm-sentinel");
@@ -1359,7 +1386,7 @@ public sealed class RemoteScriptContractTests
     // only after workspace init and c849_payload_own volume. PC-52 selects the environment
     // variable without that controller check, so real-cases-host-backend fails.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Real_cache_cases_keep_the_host_payload_backend()
     {
         var output = C1192Run("backend");
@@ -1376,7 +1403,7 @@ public sealed class RemoteScriptContractTests
     // mode 755 on the recipient tool. PC-56 clears executable bits after transfer.
     // copy-spaced-path-retained is the spaced filename's bytes on that same recipient.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Volume_transfer_preserves_metadata_and_refuses_partial_copy()
     {
         var output = C1192Run("transfer");
@@ -1395,7 +1422,7 @@ public sealed class RemoteScriptContractTests
     // bypassing reuse destroys the sentinel. Reader validation cannot prune incomplete
     // packages on its read-only mount; transfer acceptance must use the writer.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Fixture_seed_and_rerun_keep_payloads_in_volume()
     {
         C913Run("fixture-seed", "fixture-rerun-sentinel-retained");
@@ -1407,7 +1434,7 @@ public sealed class RemoteScriptContractTests
     // S5 case -> mutation -> red: bypassing recovery validation accepts corrupt bytes,
     // executable modes, manifests, links or missing trees on the volume backend.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Recovery_controls_validate_volume_bytes_modes_and_manifest()
     {
         C913Run("volume-recovery", "volume-recovery-restored");
@@ -1435,7 +1462,7 @@ public sealed class RemoteScriptContractTests
     // atomically renames it and verifies the regular destination. A link introduced at the rename
     // boundary inside the owned directory is replaced, never followed; out-of-case files are never written.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1193_Fixture_exit_trap_copies_race_logs_before_tree_removal()
     {
         var finalizer = Block(Remote(), "c849_fixture_finalize");
@@ -1453,7 +1480,7 @@ public sealed class RemoteScriptContractTests
     // one whose same-named symlink points outside, must not receive the write, and a directory
     // that already has content is retained and refuses export.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1193_Fixture_log_copy_skips_symlinks_and_copies_regular_files()
     {
         var snippet = string.Join("\n", new[] { "c849_fixture_case_bind", "c849_fixture_metadata_refuse", "c849_fixture_metadata_regular", "c849_fixture_write", "c849_fixture_export_logs" }.Select(name => Block(Remote(), name)));
@@ -1636,7 +1663,7 @@ public sealed class RemoteScriptContractTests
 
     // S6: host decoys and independent recipients expose reverted payload binds.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1192_Apphost_mask_is_an_empty_exact_volume_mount()
     {
         var output = C1192Run("apphost");
@@ -1653,7 +1680,7 @@ public sealed class RemoteScriptContractTests
     // CARD-1195. cp -a /seed/. /cache/ applies the seed directory mode to the volume root,
     // so a root created at 0700 becomes 0755. F-8 still requires exactly 1654:1654:700.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1195_Fixture_import_chmod_restores_volume_root()
     {
         var observe = Block(Remote(), "c849_observe_volume");
@@ -1667,7 +1694,7 @@ public sealed class RemoteScriptContractTests
     // CARD-1195. The production import's u+rwx leaves other-mode bits from that same copy.
     // chmod 0700 is only the volume root, and it follows the find.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1195_Seed_import_chmod_restores_volume_root() =>
         C1195AssertImportRestoresRoot("c849_seed", seedImport: true);
 
@@ -1676,7 +1703,7 @@ public sealed class RemoteScriptContractTests
     // production volume.nocopy shape. The probe is uid 1654 and only stats /tmp or writes
     // inside those mounts.
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1195_Retention_probe_is_app_uid_and_does_not_copy_image_content()
     {
         var retention = Block(Remote(), "c849_fixture_retention");
@@ -1877,27 +1904,27 @@ public sealed class RemoteScriptContractTests
         """ + "\n" + string.Join('\n', functions.Select(function => Block(Remote(), function))) + "\n";
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C913_Seed_accepts_complete_ordinary_packages_without_framework_packs() =>
         C913Run("tree", "ordinary-only-accepted");
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C913_Full_marker_binds_verified_recovery_before_publication() =>
         C913Run("seed", "schema3-published");
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C913_Marker_versions_keep_legacy_full_and_cold_contracts_distinct() =>
         C913Run("ready", "schema3-valid");
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C913_Prune_validates_recovery_without_refilling_image_packs() =>
         C913Run("prune", "schema3-prune-success");
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C913_Fixture_uses_owned_payloads_and_proven_absent_temp() =>
         C913Run("inventory", "absent-temp-accepted");
 
@@ -1974,7 +2001,7 @@ public sealed class RemoteScriptContractTests
     {
         RequireLinuxPwsh();
         RequireLinuxJq();
-        var output = LinuxShell("bash \"$repo/scripts/fixtures/c913-seed-contract.sh\" " + mode + " \"$repo\"\nprintf 'C913_EXIT=%s\\n' \"$?\"\n", "repo");
+        var output = FixtureOutput("scripts/fixtures/c913-seed-contract.sh", mode, "", "C913");
         output.ShouldContain("PASS " + witness, customMessage: witness);
         output.ShouldContain("PASS " + mode + "-complete");
         output.ShouldContain("C913_EXIT=0", customMessage: output);
@@ -2011,13 +2038,13 @@ public sealed class RemoteScriptContractTests
     }
 
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
-    [Test, ParallelLimiter<ProcessSpawnLimit>]
+    [Test, ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1087_Host_census_filters_and_names_cause()
     {
         C1008HostFixture.RequireNativeLinux();
         const string project = C994TaskVectors.Project;
         const string id = "11111111-1111-1111-1111-111111111111";
-        using (var shapes = new C1008HostFixture())
+        using (var shapes = MainHost())
         {
             var vectors = new JsonArray();
             void Shape(string field, Action<JsonObject> change)
@@ -2107,7 +2134,7 @@ public sealed class RemoteScriptContractTests
             receipt["reads"]!.AsArray().Count.ShouldBeGreaterThan(0);
             receipt.ToJsonString().ShouldNotContain("SENTINEL");
         }
-        using (var batch = new C1008HostFixture())
+        using (var batch = MainHost())
         {
             var vectors = C994TaskVectors.Build(batch.Vectors["emptyTasks"]!.AsObject());
             vectors.Last()!["input"]!["scopes"]![project]!["open"]!["excluded"]!["byProject"]![0]!["name"] = "SENTINEL_EXCLUDED_NAME";
@@ -2143,11 +2170,11 @@ public sealed class RemoteScriptContractTests
 
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1008_Recycle_exact_default_volumes()
     {
         C1008HostFixture.RequireNativeLinux();
-        using var f = new C1008HostFixture();
+        using var f = MainHost();
         var run = await f.Run();
         f.Removed.ShouldBe(new[] { "antiphon-runner_work", "antiphon-runner_runner-tmp", "antiphon-runner_dind-data" },
             "recycle-exact-defaults: exact ordered defaults; " + run.Output);
@@ -2157,7 +2184,7 @@ public sealed class RemoteScriptContractTests
         ledger["containers"]!.AsArray().Single(x => x!["Id"]!.GetValue<string>() == new string('3', 64))!
             ["State"]!["Running"]!.GetValue<bool>().ShouldBeTrue("recycle-exact-defaults: broker survives");
         f.Trace.Any(a => a.Contains("prune")).ShouldBeFalse("recycle-exact-defaults: never prune");
-        using (var plain = new C1008HostFixture())
+        using (var plain = MainHost())
         {
             foreach (var volume in plain.Docker["volumes"]!.AsObject()) volume.Value!["Options"] = null;
             var accepted = await plain.Run();
@@ -2167,13 +2194,13 @@ public sealed class RemoteScriptContractTests
         foreach (var options in new JsonNode?[] { JsonValue.Create(""), JsonValue.Create(false), new JsonArray(),
                      new JsonObject { ["device"] = "/foreign" } })
         {
-            using var bad = new C1008HostFixture();
+            using var bad = MainHost();
             bad.Docker["volumes"]!["antiphon-runner_work"]!["Options"] = options?.DeepClone();
             var refused = await bad.Run();
             bad.Removed.ShouldBeEmpty("recycle-exact-defaults: malformed/nonempty volume options retain every target");
             refused.Exit.ShouldBe(2);
         }
-        using (var missing = new C1008HostFixture())
+        using (var missing = MainHost())
         {
             missing.Docker["volumes"]!["antiphon-runner_work"]!.AsObject().Remove("Options");
             var refused = await missing.Run();
@@ -2183,7 +2210,7 @@ public sealed class RemoteScriptContractTests
         foreach (var role in new[] { "work", "runner-tmp", "dind-data", "runner-state" })
         foreach (var mutation in new[] { "external", "name", "label" })
         {
-            using var bad = new C1008HostFixture();
+            using var bad = MainHost();
             if (mutation == "external") bad.Docker["models"]!["antiphon-runner"]!["volumes"]![role]!["external"] = true;
             if (mutation == "name") bad.Docker["models"]!["antiphon-runner"]!["volumes"]![role]!["name"] = "schoolrevision-staging";
             if (mutation == "label") bad.Docker["volumes"]!["antiphon-runner_" + role]!["Labels"]!["com.docker.compose.project"] = "foreign";
@@ -2194,7 +2221,7 @@ public sealed class RemoteScriptContractTests
         foreach (var role in new[] { "nuget-packages", "nuget-scratch", "npm-content" })
         foreach (var mutation in new[] { "external", "name", "owner", "missing" })
         {
-            using var bad = new C1008HostFixture();
+            using var bad = MainHost();
             var key = "runner-" + role; var name = "antiphon-runner-cache-" + role;
             if (mutation == "external") bad.Docker["models"]!["antiphon-runner"]!["volumes"]![key]!["external"] = false;
             if (mutation == "name") bad.Docker["models"]!["antiphon-runner"]!["volumes"]![key]!["name"] = "openclaw-state";
@@ -2206,7 +2233,7 @@ public sealed class RemoteScriptContractTests
         }
         foreach (var service in new[] { "session-runner", "state-init" })
         {
-            using var missingMount = new C1008HostFixture();
+            using var missingMount = MainHost();
             missingMount.Docker["models"]!["antiphon-runner"]!["services"]![service]!["volumes"]!.AsArray().RemoveAt(0);
             var refused = await missingMount.Run();
             missingMount.Removed.ShouldBeEmpty("recycle-exact-defaults: actual service mount topology " + service);
@@ -2216,11 +2243,11 @@ public sealed class RemoteScriptContractTests
 
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1008_Recycle_refuses_references_and_unknown_census()
     {
         C1008HostFixture.RequireNativeLinux();
-        using (var held = new C1008HostFixture())
+        using (var held = MainHost())
         {
             Directory.CreateDirectory(Path.Combine(held.Root, "server/locks"));
             var psi = new ProcessStartInfo("bash") { UseShellExecute = false, RedirectStandardInput = true };
@@ -2249,7 +2276,7 @@ public sealed class RemoteScriptContractTests
         }
         foreach (var defect in new[] { "missing-work", "wrong-source", "wrong-destination", "readonly", "unknown-mount" })
         {
-            using var invalid = new C1008HostFixture();
+            using var invalid = MainHost();
             var mounts = invalid.Docker["containers"]![0]!["Mounts"]!.AsArray();
             if (defect == "missing-work") mounts.RemoveAt(0);
             else if (defect == "wrong-source") mounts[0]!["Source"] = Path.Combine(invalid.Root, "work");
@@ -2261,7 +2288,7 @@ public sealed class RemoteScriptContractTests
             invalid.Removed.ShouldBeEmpty();
             refusal.Output.ShouldContain("RecycleContainerStateUnknown");
         }
-        using (var accepted = new C1008HostFixture())
+        using (var accepted = MainHost())
         {
             var run = await accepted.Run();
             accepted.Removed.Length.ShouldBe(3, "recycle-reference-refusal: controlled stop is reachable; " + run.Output);
@@ -2270,7 +2297,7 @@ public sealed class RemoteScriptContractTests
         }
         foreach (var running in new[] { true, false })
         {
-            using var f = new C1008HostFixture();
+            using var f = MainHost();
             f.Docker["containers"]!.AsArray().Add(f.Container('5', "foreign", "foreign", running, "work"));
             f.Docker["containers"]!.AsArray().Last()!["Mounts"]![0]!["Name"] = "antiphon-runner_work";
             var run = await f.Run();
@@ -2280,13 +2307,13 @@ public sealed class RemoteScriptContractTests
         foreach (var fault in new[] { "ps-error", "inspect-error", "inspect-empty", "inspect-malformed", "volume-ls-error", "volume-inspect-error", "stop-failed", "stop-stays-running",
             "helper-rm-failed", "final-ps-error", "late-busy", "late-routing", "late-land", "late-attachment" })
         {
-            using var f = new C1008HostFixture(); f.Docker["fault"] = fault;
+            using var f = MainHost(); f.Docker["fault"] = fault;
             await f.Run(); f.Removed.ShouldBeEmpty("recycle-reference-refusal: " + fault);
         }
         foreach (var field in new[] { "sessions", "runnerSessions", "queuedTasks" })
         foreach (var value in new JsonNode?[] { null, JsonValue.Create("0"), JsonValue.Create(false), JsonValue.Create(-1), JsonValue.Create(0.5), JsonValue.Create(1) })
         {
-            using var invalid = new C1008HostFixture(); invalid.Statuses["server2"]![field] = value?.DeepClone();
+            using var invalid = MainHost(); invalid.Statuses["server2"]![field] = value?.DeepClone();
             var refused = await invalid.Run();
             refused.Output.ShouldContain(value?.ToJsonString() == "1" ? "RunnerBusy" : "RunnerCounterUnknown", Case.Sensitive,
                 "recycle-reference-refusal: host typed " + field);
@@ -2294,13 +2321,13 @@ public sealed class RemoteScriptContractTests
         }
         foreach (var field in new[] { "sessions", "runnerSessions", "queuedTasks" })
         {
-            using var missing = new C1008HostFixture(); missing.Statuses["server2"]!.AsObject().Remove(field);
+            using var missing = MainHost(); missing.Statuses["server2"]!.AsObject().Remove(field);
             var refused = await missing.Run(); refused.Output.ShouldContain("RunnerCounterUnknown", Case.Sensitive, "recycle-reference-refusal: omitted host " + field);
             missing.Removed.ShouldBeEmpty();
         }
         foreach (var state in new[] { "running", "created", "unknown" })
         {
-            using var invalid = new C1008HostFixture();
+            using var invalid = MainHost();
             invalid.Docker["containers"]![1]!["State"]!["Status"] = state;
             invalid.Docker["containers"]![1]!["State"]!["Running"] = state == "running";
             var refused = await invalid.Run();
@@ -2309,7 +2336,7 @@ public sealed class RemoteScriptContractTests
         }
         foreach (var overlap in new[] { "exact", "descendant", "last-target" })
         {
-            using var bind = new C1008HostFixture(); var foreign = bind.Container('5', "foreign", "foreign", false, "work");
+            using var bind = MainHost(); var foreign = bind.Container('5', "foreign", "foreign", false, "work");
             var role = overlap == "last-target" ? "dind-data" : "work";
             var target = Path.Combine(bind.Root, "volumes", "antiphon-runner_" + role, "_data");
             if (overlap == "descendant") target = Directory.CreateDirectory(Path.Combine(target, "child")).FullName;
@@ -2318,14 +2345,14 @@ public sealed class RemoteScriptContractTests
             var refused = await bind.Run(); bind.Removed.ShouldBeEmpty("recycle-reference-refusal: whole set bind " + overlap);
             refused.Output.ShouldContain("RecycleVolumeInUse");
         }
-        using (var duplicate = new C1008HostFixture())
+        using (var duplicate = MainHost())
         {
             duplicate.Docker["containers"]!.AsArray().Add(duplicate.Container('5', "antiphon-runner", "session-runner", true, "work"));
             var refused = await duplicate.Run();
             duplicate.Removed.ShouldBeEmpty("recycle-reference-refusal: duplicate owned runner identity");
             refused.Output.ShouldContain("RecycleContainerStateUnknown");
         }
-        using (var bind = new C1008HostFixture())
+        using (var bind = MainHost())
         {
             var foreign = bind.Container('5', "foreign", "foreign", false, "work");
             foreign["Mounts"]![0]!["Type"] = "bind";
@@ -2335,7 +2362,7 @@ public sealed class RemoteScriptContractTests
             bind.Removed.ShouldBeEmpty("recycle-reference-refusal: ancestor bind overlap");
             refused.Output.ShouldContain("RecycleVolumeInUse");
         }
-        using (var changed = new C1008HostFixture())
+        using (var changed = MainHost())
         {
             changed.Docker["fault"] = "generation-after-stop";
             var refused = await changed.Run();
@@ -2344,7 +2371,7 @@ public sealed class RemoteScriptContractTests
         }
         foreach (var fault in new[] { "withheld", "unscoped", "malformed-count", "summary", "terminal", "active-land", "bound-land", "bound-task" })
         {
-            using var f = new C1008HostFixture();
+            using var f = MainHost();
             var envelope = f.TaskScopes["aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1"]!;
             if (fault == "withheld") envelope["excluded"]!["total"] = 1;
             else if (fault == "unscoped") envelope["excluded"]!["unscoped"] = 1;
@@ -2386,11 +2413,11 @@ public sealed class RemoteScriptContractTests
 
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1008_Recycle_audits_work_as_1654()
     {
         C1008HostFixture.RequireNativeLinux();
-        using var f = new C1008HostFixture();
+        using var f = MainHost();
         await C1008GitGraph(f, "layouts");
         var run = await f.Run();
         f.Trace.Any(a => a[0] == "create" && a.Contains("1654:1654") && a.Contains("--entrypoint") &&
@@ -2415,16 +2442,16 @@ public sealed class RemoteScriptContractTests
 
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1008_Recycle_refuses_unpublished_and_dirty_work()
     {
         C1008HostFixture.RequireNativeLinux();
-        using (var accepted = new C1008HostFixture())
+        using (var accepted = MainHost())
         {
             await C1008GitGraph(accepted); var run = await accepted.Run();
             accepted.Removed.Length.ShouldBe(3, "recycle-work-preserved: published clean control reaches removal; " + run.Output);
         }
-        using (var drift = new C1008HostFixture())
+        using (var drift = MainHost())
         {
             await C1008GitGraph(drift); drift.Docker["fault"] = "audit-drift";
             var refused = await drift.Run(); drift.Removed.ShouldBeEmpty("recycle-work-preserved: quiescent audit observes new work");
@@ -2432,7 +2459,7 @@ public sealed class RemoteScriptContractTests
         }
         foreach (var fault in new[] { "head", "branch", "tag", "second-remote", "linked", "detached", "bare", "dirty", "staged", "untracked" })
         {
-            using var f = new C1008HostFixture(); await C1008GitGraph(f, fault);
+            using var f = MainHost(); await C1008GitGraph(f, fault);
             var run = await f.Run(); f.Removed.ShouldBeEmpty("recycle-work-preserved: " + fault);
             run.Output.ShouldContain(fault is "dirty" or "staged" or "untracked" ? "RecycleWorktreeDirty" : "RecycleUnpublishedWork");
         }
@@ -2440,16 +2467,16 @@ public sealed class RemoteScriptContractTests
 
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1008_Recycle_refuses_uninspectable_git()
     {
         C1008HostFixture.RequireNativeLinux();
-        using (var accepted = new C1008HostFixture())
+        using (var accepted = MainHost())
         {
             await C1008GitGraph(accepted); var run = await accepted.Run();
             accepted.Removed.Length.ShouldBe(3, "recycle-git-unknown-refuses: complete history control; " + run.Output);
         }
-        using (var partial = new C1008HostFixture())
+        using (var partial = MainHost())
         {
             await C1008GitGraph(partial);
             File.AppendAllText(Path.Combine(partial.Root, "work/repo/.git/config"), "\n[extensions]\npartialClone = origin\n");
@@ -2463,7 +2490,7 @@ public sealed class RemoteScriptContractTests
         // origin blocks below); a broken tracking ref still refuses.
         foreach (var fault in new[] { "exit128", "timeout", "empty", "nonnumeric", "negative", "shallow", "stale", "broken-gitdir", "escaping-link", "missing-object", "origin-failed" })
         {
-            using var bad = new C1008HostFixture(); await C1008GitGraph(bad, fault == "origin-failed" ? fault : "");
+            using var bad = MainHost(); await C1008GitGraph(bad, fault == "origin-failed" ? fault : "");
             var repo = Path.Combine(bad.Root, "work/repo");
             if (fault is "exit128" or "timeout" or "empty" or "nonnumeric" or "negative") bad.Docker["gitFault"] = fault;
             else if (fault == "shallow") File.WriteAllText(Path.Combine(repo, ".git/shallow"), File.ReadAllText(Path.Combine(repo, ".git/refs/heads/master")));
@@ -2490,14 +2517,14 @@ public sealed class RemoteScriptContractTests
         {
             // A drained runner's mirror stops fetching while origin moves on: neither a deleted
             // tracking ref nor an advertised head the clone lacks hides work.
-            using var f = new C1008HostFixture(); await C1008GitGraph(f);
+            using var f = MainHost(); await C1008GitGraph(f);
             var repo = Path.Combine(f.Root, "work/repo");
             if (shape == "tracking-deleted") File.Delete(Path.Combine(repo, ".git/refs/remotes/origin/master"));
             else await C1008Git(f.Root, "git clone -q origin ahead && git -C ahead push -q origin HEAD:refs/heads/kept && git -C ahead -c user.name=F -c user.email=f@example.invalid commit -q --allow-empty -m ahead && git -C ahead push -q origin HEAD:master HEAD:refs/heads/new");
             var run = await f.Run();
             f.Removed.Length.ShouldBe(3, "recycle-git-unknown-refuses: published clone with " + shape + "; " + run.Output);
         }
-        using (var gone = new C1008HostFixture())
+        using (var gone = MainHost())
         {
             // The origin branch is deleted; only the local tracking ref keeps its commit.
             await C1008GitGraph(gone);
@@ -2510,13 +2537,13 @@ public sealed class RemoteScriptContractTests
         }
         foreach (var marker in new[] { "index.lock", "MERGE_HEAD", "rebase-merge" })
         {
-            using var f = new C1008HostFixture(); await C1008GitGraph(f);
+            using var f = MainHost(); await C1008GitGraph(f);
             File.WriteAllText(Path.Combine(f.Root, "work/repo/.git", marker), "unknown");
             var run = await f.Run(); f.Removed.ShouldBeEmpty("recycle-git-unknown-refuses: " + marker);
             run.Output.ShouldContain("RecycleGitAuditUnknown");
             C1008Audit(f).ShouldContain("check=lock-" + marker);
         }
-        using (var linked = new C1008HostFixture())
+        using (var linked = MainHost())
         {
             await C1008GitGraph(linked, "layouts");
             var gitfile = File.ReadAllText(Path.Combine(linked.Root, "work/linked clean/.git"));
@@ -2531,11 +2558,11 @@ public sealed class RemoteScriptContractTests
     // reap_dirty drops it before consider_tips measures scratch, so removal is reached.
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1008_Recycle_reaps_dirty_scratch()
     {
         C1008HostFixture.RequireNativeLinux();
-        using var f = new C1008HostFixture();
+        using var f = MainHost();
         var quota = await C1008DirtyPayloadQuota(f.Root);
         var run = await f.Run("deploy-parent", "export C1008_SCRATCH_QUOTA_BYTES=" + quota + "\n");
         f.Removed.Length.ShouldBe(3, "recycle-reaps-dirty-scratch: a reaped payload stays under the quota and reaches removal; " + run.Output);
@@ -2548,15 +2575,15 @@ public sealed class RemoteScriptContractTests
     // helper never lazy-fetches.
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1008_Recycle_audits_promisor_checkout()
     {
         C1008HostFixture.RequireNativeLinux();
-        var cloneLine = File.ReadAllLines(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts/c590-remote.sh"))
+        var cloneLine = RemoteLines.Value
             .Single(line => line.Contains("git clone --filter=blob:none --no-checkout", StringComparison.Ordinal));
         cloneLine.ShouldContain("git clone --filter=blob:none --no-checkout \"$2\" \"$repo\"");
 
-        using (var published = new C1008HostFixture())
+        using (var published = MainHost())
         {
             var seeded = await C1008SeedPromisor(published, cloneLine, "published");
             seeded.ShouldContain("PROMISOR=true");
@@ -2570,7 +2597,7 @@ public sealed class RemoteScriptContractTests
             published.Trace.Any(args => args.Any(arg => arg.Contains("GIT_NO_LAZY_FETCH=1", StringComparison.Ordinal)))
                 .ShouldBeTrue("recycle-promisor: the helper exports GIT_NO_LAZY_FETCH");
         }
-        using (var unpublished = new C1008HostFixture())
+        using (var unpublished = MainHost())
         {
             await C1008SeedPromisor(unpublished, cloneLine, "unpublished");
             var refused = await unpublished.Run();
@@ -2581,7 +2608,7 @@ public sealed class RemoteScriptContractTests
             audit.ShouldContain("check=rev-list");
             audit.ShouldContain("status=0");
         }
-        using (var missing = new C1008HostFixture())
+        using (var missing = MainHost())
         {
             await C1008SeedPromisor(missing, cloneLine, "missing");
             var pack = Path.Combine(missing.Root, "work/repo/.git/objects/pack");
@@ -2595,7 +2622,7 @@ public sealed class RemoteScriptContractTests
             missing.Trace.Any(args => args.Any(arg => arg.Contains("GIT_NO_LAZY_FETCH=1", StringComparison.Ordinal)))
                 .ShouldBeTrue("recycle-promisor: lazy fetch stays disabled in the helper program");
         }
-        using (var dirty = new C1008HostFixture())
+        using (var dirty = MainHost())
         {
             await C1008SeedPromisor(dirty, cloneLine, "dirty");
             var refused = await dirty.Run();
@@ -2606,7 +2633,7 @@ public sealed class RemoteScriptContractTests
             audit.ShouldContain("check=status");
             audit.ShouldContain("status=0");
         }
-        using (var revList = new C1008HostFixture())
+        using (var revList = MainHost())
         {
             await C1008SeedPromisor(revList, cloneLine, "published");
             revList.Docker["gitFault"] = "exit128";
@@ -2618,7 +2645,7 @@ public sealed class RemoteScriptContractTests
             audit.ShouldContain("check=rev-list");
             audit.ShouldContain("status=128");
         }
-        using (var countOnly = new C1008HostFixture())
+        using (var countOnly = MainHost())
         {
             // Only the per-tip count fails; the object traversal before it succeeds.
             await C1008SeedPromisor(countOnly, cloneLine, "published");
@@ -2630,7 +2657,7 @@ public sealed class RemoteScriptContractTests
             var audit = C1008Audit(countOnly);
             audit.ShouldContain("check=rev-list status=128");
         }
-        using (var remote = new C1008HostFixture())
+        using (var remote = MainHost())
         {
             await C1008SeedPromisor(remote, cloneLine, "lsremote");
             var refused = await remote.Run();
@@ -2640,6 +2667,8 @@ public sealed class RemoteScriptContractTests
             C1008Audit(remote).ShouldContain("check=ls-remote");
         }
     }
+
+    private static C1008HostFixture MainHost() => new() { FastVolumeReads = true };
 
     private static string C1008Audit(C1008HostFixture fixture) =>
         JsonNode.Parse(File.ReadAllText(Path.Combine(fixture.Root, "server/recycle/c100800000000000000000000000000000001.json")))!["audit"]!.GetValue<string>();
@@ -2716,7 +2745,7 @@ public sealed class RemoteScriptContractTests
     [Arguments("linked-head")]
     [Arguments("linked-private")]
     [Arguments("bare-head")]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1105_Git_audit_recovery_tips(string variant) => C1105AuditContract(variant);
 
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
@@ -2732,7 +2761,7 @@ public sealed class RemoteScriptContractTests
     [Arguments("seed-stash")]
     [Arguments("staged")]
     [Arguments("modified")]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1105_Git_audit_seed_content(string variant) => C1105AuditContract(variant);
 
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
@@ -2742,7 +2771,7 @@ public sealed class RemoteScriptContractTests
     [Arguments("intent")]
     [Arguments("sparse")]
     [Arguments("racy")]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1105_Git_audit_index_content(string variant) => C1105AuditContract(variant);
 
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
@@ -2751,13 +2780,13 @@ public sealed class RemoteScriptContractTests
     [Arguments("missing-tree")]
     [Arguments("missing-head-tree")]
     [Arguments("missing-ancestor-graph")]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1105_Git_audit_object_completeness(string variant) => C1105AuditContract(variant);
 
     // CARD-1105 repair 4: the whole audit has one overall budget; running out refuses.
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1105_Git_audit_overall_timeout() => C1105AuditContract("audit-timeout");
 
     // CARD-1316. A clean standing volume measured 5225 s. The hardcoded 3000 s
@@ -2873,7 +2902,7 @@ public sealed class RemoteScriptContractTests
     // once and each worktree's content once. Setup plus audit can exceed LinuxShell's minute.
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1105_Git_audit_volume_scale()
     {
         C1008HostFixture.RequireNativeLinux();
@@ -2891,14 +2920,14 @@ public sealed class RemoteScriptContractTests
 
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1105_Git_audit_resume_preserves_proof() => C1105AuditContract("resume");
 
     // The resume witness pastes production functions. This fails when one of those
     // functions calls a function that the paste does not define and does not stub.
     [Test]
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1105_Resume_extraction_is_closed() => C1105AuditContract("closure");
 
     // One case per Git-directory location in the fixture's HIDDEN-LOCATIONS table: a
@@ -2907,7 +2936,7 @@ public sealed class RemoteScriptContractTests
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
     [MethodDataSource(nameof(C1105HiddenLocations))]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1105_Git_audit_hidden_locations(string location) => C1105AuditContract(location);
 
     // CARD-1335. A regular antiphon-mirror-owner.json in a linked admin passes. An unknown
@@ -2927,7 +2956,7 @@ public sealed class RemoteScriptContractTests
     [Arguments("unknown-entry")]
     [Arguments("antiphon-linked")]
     [Arguments("review-evidence-linked")]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1335_Mirror_owner_stamp_in_linked_admin(string variant) => C1105AuditContract(variant);
 
     public static IEnumerable<string> C1105HiddenLocations()
@@ -2973,7 +3002,7 @@ public sealed class RemoteScriptContractTests
     [Arguments("rawfile", "EXIT=0")]
     [Arguments("arg", "EXIT=126")]
     [Arguments("store", "PASS store")]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1105_Jq_argv_limit(string mode, string expected)
     {
         C1008HostFixture.RequireNativeLinux();
@@ -3045,17 +3074,17 @@ public sealed class RemoteScriptContractTests
 
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1008_Recycle_preserves_tmp_copyup()
     {
         C1008HostFixture.RequireNativeLinux();
-        using var f = new C1008HostFixture(); var run = await f.Run();
+        using var f = MainHost(); var run = await f.Run();
         f.Removed.ShouldContain("antiphon-runner_runner-tmp", "recycle-tmp-assets: whole named tmp is recycled; " + run.Output);
         var compose = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "docker-compose.server2-runner.yml"));
         compose.ShouldNotContain("volume-nocopy");
         foreach (var defect in new[] { "mode", "assets" })
         {
-            using var bad = new C1008HostFixture();
+            using var bad = MainHost();
             if (defect == "mode") bad.Docker["tmpMode"] = "0755"; else bad.Docker["tmpAssets"] = false;
             var refused = await bad.Run(extra: "c1008_verify_tmp " + new string('1', 64) + "; write_result true '' 0");
             refused.Exit.ShouldBe(2, "recycle-tmp-assets: recreated " + defect + " refuses");
@@ -3076,11 +3105,11 @@ public sealed class RemoteScriptContractTests
     [Arguments("mode", 2, "RecycleTmpModeInvalid")]
     [Arguments("error", 2, "RecycleTmpAssetsMissing")]
     [Arguments("ok", 0, "")]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1105_Verify_tmp_accepts_an_absent_pty_host(string probe, int exit, string diagnosis)
     {
         C1008HostFixture.RequireNativeLinux();
-        using var f = new C1008HostFixture();
+        using var f = MainHost();
         // One flip from a directory that holds a readable file at mode 1777.
         if (probe == "mode") f.Docker["tmpMode"] = "0755";
         f.Docker["tmpProbe"] = probe == "mode" ? "ok" : probe;
@@ -3097,11 +3126,11 @@ public sealed class RemoteScriptContractTests
 
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1008_Recycle_resume_requires_matching_receipt()
     {
         C1008HostFixture.RequireNativeLinux();
-        using (var seeded = new C1008HostFixture())
+        using (var seeded = MainHost())
         {
             var interruption = await seeded.Run(extra: "seed_runner_checkout() { write_result false InjectedSeedFailure 2; }; build_server2_images() { :; }; c849_prepare() { :; }; c849_require_ready() { :; }; ensure_build_slots_broker() { :; }");
             interruption.Exit.ShouldBe(2);
@@ -3112,7 +3141,7 @@ public sealed class RemoteScriptContractTests
             resumed.Exit.ShouldBe(0, "recycle-resume-generation: empty recorded creation boundary resumes; " + resumed.Output);
             seeded.Removed.Length.ShouldBe(3, "recycle-resume-generation: no repeated deletion after seed failure");
         }
-        using var f = new C1008HostFixture(); f.Docker["fault"] = "rm-second-failed";
+        using var f = MainHost(); f.Docker["fault"] = "rm-second-failed";
         var run = await f.Run();
         f.Removed.ShouldBe(new[] { "antiphon-runner_work" }, "recycle-resume-generation: committed partial first removal; " + run.Output);
         var journal = Path.Combine(f.Root, "server/recycle/c100800000000000000000000000000000001.json");
@@ -3125,7 +3154,7 @@ public sealed class RemoteScriptContractTests
         resume.Exit.ShouldBe(0);
         foreach (var fault in new[] { "stop-failed", "owned-rm-failed", "rm-first-failed", "rm-third-failed" })
         {
-            using var partial = new C1008HostFixture(); partial.Docker["fault"] = fault;
+            using var partial = MainHost(); partial.Docker["fault"] = fault;
             var interrupted = await partial.Run(); interrupted.Exit.ShouldBe(2);
             partial.ReloadDocker(); partial.Docker["fault"] = "";
             if (fault is "rm-first-failed" or "rm-third-failed")
@@ -3142,13 +3171,13 @@ public sealed class RemoteScriptContractTests
 
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1008_Recycle_resume_requires_matching_receipt_drift()
     {
         C1008HostFixture.RequireNativeLinux();
         foreach (var drift in new[] { "sourceSha", "project", "context", "dryRun", "composeDigest", "store", "generation", "stop-receipt" })
         {
-            using var partial = new C1008HostFixture(); partial.Docker["fault"] = "rm-second-failed";
+            using var partial = MainHost(); partial.Docker["fault"] = "rm-second-failed";
             (await partial.Run()).Exit.ShouldBe(2);
             partial.ReloadDocker(); partial.Docker["fault"] = "";
             var path = Path.Combine(partial.Root, "server/recycle/c100800000000000000000000000000000001.json");
@@ -3174,13 +3203,13 @@ public sealed class RemoteScriptContractTests
 
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1008_Recycle_resume_requires_matching_receipt_recreated()
     {
         C1008HostFixture.RequireNativeLinux();
         foreach (var foreign in new[] { false, true })
         {
-            using var partial = new C1008HostFixture();
+            using var partial = MainHost();
             var replacement = new JsonObject();
             foreach (var name in new[] { "antiphon-runner_work", "antiphon-runner_runner-tmp", "antiphon-runner_dind-data" })
             {
@@ -3202,18 +3231,18 @@ public sealed class RemoteScriptContractTests
 
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1008_Recycle_receipt_records_disk_and_partial_failure()
     {
         C1008HostFixture.RequireNativeLinux();
-        using var f = new C1008HostFixture();
+        using var f = MainHost();
         var run = await f.Run(extra: "sudo() { [ \"$1\" = -n ] && shift; if [ \"$1\" = df ]; then if [ -f \"$C1008_FIXTURE_ROOT/df-seen\" ]; then n=3072; else n=1024; touch \"$C1008_FIXTURE_ROOT/df-seen\"; fi; printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\nfixture 99999999 1 %s 1%% /fixture\\n' \"$n\"; elif [ \"$1\" = install ]; then mkdir -p \"${@: -1}\"; else \"$@\"; fi; }");
         run.Output.ShouldContain("freeAfterBytes=3145728", Case.Sensitive, "recycle-receipt-facts: measured after-df bytes");
         run.Output.ShouldContain("freeBeforeBytes=1048576"); run.Output.ShouldContain("deltaBytes=2097152");
         Regex.Matches(run.Output, "(?m)^C1008_RECYCLE ").Count.ShouldBe(1);
         foreach (var boundary in new[] { "preflight", "stop", "remove", "volume" })
         {
-            using var interrupted = new C1008HostFixture();
+            using var interrupted = MainHost();
             var predicate = boundary switch {
                 "preflight" => "true", "stop" => "(.stopReceipts|length)>0",
                 "remove" => "(.removeReceipts|length)>0", _ => ".volumes[\"antiphon-runner_work\"].outcome==\"removed\""
@@ -3235,7 +3264,7 @@ public sealed class RemoteScriptContractTests
         }
         foreach (var fault in new[] { "empty", "invalid", "negative", "after", "reverse", "filesystem" })
         {
-            using var disk = new C1008HostFixture();
+            using var disk = MainHost();
             var extra = $$"""
                 sudo() { [ "$1" = -n ] && shift; if [ "$1" = df ]; then
                   printf '%s\n' "$2 $3" >> "$C1008_FIXTURE_ROOT/df-argv"
@@ -3263,12 +3292,12 @@ public sealed class RemoteScriptContractTests
                 else { observed.Output.ShouldContain("freeAfterBytes=unknown"); observed.Output.ShouldContain("deltaBytes=unknown"); disk.Removed.Length.ShouldBe(3); }
             }
         }
-        using var partial = new C1008HostFixture(); partial.Docker["fault"] = "rm-second-failed";
+        using var partial = MainHost(); partial.Docker["fault"] = "rm-second-failed";
         var failedRemoval = await partial.Run();
         partial.Removed.ShouldBe(new[] { "antiphon-runner_work" }, "recycle-receipt-facts: partial completion survives next rm failure");
         failedRemoval.Output.ShouldContain("outcome=partial");
         Regex.Matches(failedRemoval.Output, "(?m)^C1008_RECYCLE ").Count.ShouldBe(1);
-        using var copied = new C1008HostFixture();
+        using var copied = MainHost();
         (await copied.Run()).Exit.ShouldBe(0);
         var bridgeRoot = Path.Combine(copied.Root, "bridge");
         Directory.CreateDirectory(Path.Combine(bridgeRoot, "deploy-parent"));
@@ -3302,7 +3331,7 @@ public sealed class RemoteScriptContractTests
 
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1008_Retire_temp_rechecks_absence_and_retirement()
     {
         C1008HostFixture.RequireNativeLinux();
@@ -3365,7 +3394,7 @@ public sealed class RemoteScriptContractTests
 
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1008_Retire_temp_reclaims_below_cache_disk_gate()
     {
         C1008HostFixture.RequireNativeLinux();
@@ -3379,7 +3408,7 @@ public sealed class RemoteScriptContractTests
 
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1008_Recycle_dry_run_never_mutates()
     {
         C1008HostFixture.RequireNativeLinux();
@@ -3425,7 +3454,7 @@ public sealed class RemoteScriptContractTests
     // the missing /state/grok source. The preview must name the four temp volumes and remove nothing.
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1338_Retire_temp_dry_run_lists_exactly_the_temp_volumes()
     {
         C1008HostFixture.RequireNativeLinux();
@@ -3478,11 +3507,11 @@ public sealed class RemoteScriptContractTests
     // CARD-1105 V-2. The running roster is the previous generation; the replacement must carry the new bind.
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1105_Redeploy_accepts_previous_generation_and_requires_new_bind()
     {
         C1008HostFixture.RequireNativeLinux();
-        using (var accepted = new C1008HostFixture())
+        using (var accepted = MainHost())
         {
             var run = await accepted.Run(extra: C1105DeployTail(accepted, previousReplacement: false));
             run.Exit.ShouldBe(0, "c1105-redeploy: previous containers are reclaimed and the new bind is required; " + run.Output);
@@ -3500,7 +3529,7 @@ public sealed class RemoteScriptContractTests
             token["kind"]!.GetValue<string>().ShouldBe("bind");
             token["rw"]!.GetValue<bool>().ShouldBeFalse();
         }
-        using var rejected = new C1008HostFixture();
+        using var rejected = MainHost();
         var refusal = await rejected.Run(extra: C1105DeployTail(rejected, previousReplacement: true));
         refusal.Exit.ShouldBe(2, "c1105-redeploy: a previous-generation replacement is not the target roster; " + refusal.Output);
         refusal.Output.ShouldContain("RecycleContainerStateUnknown");
@@ -3517,11 +3546,11 @@ public sealed class RemoteScriptContractTests
     // CARD-1105 V-4. Preview renders the generation change and still mutates nothing.
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1105_Dry_run_previews_a_generation_change_without_moving_the_checkout()
     {
         C1008HostFixture.RequireNativeLinux();
-        using var f = new C1008HostFixture();
+        using var f = MainHost();
         var run = await f.Run(dryRun: true);
         run.Exit.ShouldBe(0, "c1105-preview: " + run.Output);
         run.Output.ShouldContain("C1008_GENERATION project=antiphon-runner previous=" + C1008HostFixture.PreviousSha
@@ -3541,11 +3570,11 @@ public sealed class RemoteScriptContractTests
     // CARD-1105. Host Compose v2.18.1 config shape reaches the generation line on a dry run.
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1105_V218_dry_run_reaches_the_generation_line()
     {
         C1008HostFixture.RequireNativeLinux();
-        using var f = new C1008HostFixture();
+        using var f = MainHost();
         var target = C1008HostFixture.LoadComposeV218(f.Root);
         var previous = target.DeepClone().AsObject();
         var mounts = previous["services"]!["session-runner"]!["volumes"]!.AsArray();
@@ -3577,11 +3606,11 @@ public sealed class RemoteScriptContractTests
     // before stop, rm, or volume rm. The byte comparison cannot see this destination.
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1105_Relative_dry_run_refuses_before_removal()
     {
         C1008HostFixture.RequireNativeLinux();
-        using var f = new C1008HostFixture();
+        using var f = MainHost();
         var clean = C1008HostFixture.LoadComposeV218(f.Root);
         var relative = clean.DeepClone().AsObject();
         foreach (var secret in relative["services"]!["session-runner"]!["secrets"]!.AsArray())
@@ -3617,31 +3646,31 @@ public sealed class RemoteScriptContractTests
     // CARD-1105 V-3. Generation identity refuses before stop, removal, volume deletion, or a journal.
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1105_Generation_identity_refuses_mismatch()
     {
         C1008HostFixture.RequireNativeLinux();
-        using (var mismatch = new C1008HostFixture())
+        using (var mismatch = MainHost())
         {
             File.WriteAllText(Path.Combine(mismatch.Root, "main.env"), "SOURCE_REVISION=" + new string('d', 40) + "\n");
             await C1105AssertFreshRefusal(mismatch, "RecycleGenerationMismatch");
         }
-        using (var missing = new C1008HostFixture())
+        using (var missing = MainHost())
         {
             File.Delete(Path.Combine(missing.Root, "main.env"));
             await C1105AssertFreshRefusal(missing, "RecycleGenerationUnknown");
         }
-        using (var malformed = new C1008HostFixture())
+        using (var malformed = MainHost())
         {
             File.WriteAllText(Path.Combine(malformed.Root, "main.env"), "SOURCE_REVISION=zz\n");
             await C1105AssertFreshRefusal(malformed, "RecycleGenerationUnknown");
         }
-        using (var image = new C1008HostFixture())
+        using (var image = MainHost())
         {
             image.Docker["fault"] = "image-inspect-wrong";
             await C1105AssertFreshRefusal(image, "RecycleGenerationMismatch");
         }
-        using (var source = new C1008HostFixture())
+        using (var source = MainHost())
         {
             await C1105AssertFreshRefusal(source, "RecycleGenerationUnknown", """
                 c1008_compose_source() {
@@ -3652,7 +3681,7 @@ public sealed class RemoteScriptContractTests
                 }
                 """);
         }
-        using (var foreign = new C1008HostFixture())
+        using (var foreign = MainHost())
         {
             foreign.Docker["containers"]!.AsArray()[0]!["Mounts"]!.AsArray().Add(new JsonObject
             {
@@ -3672,11 +3701,11 @@ public sealed class RemoteScriptContractTests
     // session-runner still refuses before stop, removal, volume deletion, or a journal.
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1105_Main_state_init_without_session_runner_refuses()
     {
         C1008HostFixture.RequireNativeLinux();
-        using var main = new C1008HostFixture();
+        using var main = MainHost();
         var containers = main.Docker["containers"]!.AsArray();
         var runner = containers.Single(node =>
             node!["Config"]!["Labels"]!["com.docker.compose.service"]!.GetValue<string>() == "session-runner");
@@ -3733,11 +3762,11 @@ public sealed class RemoteScriptContractTests
     // CARD-1116. A target compose that differs from the checkout refuses before any removal.
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1105_Compose_cmp_refuses_before_removal()
     {
         C1008HostFixture.RequireNativeLinux();
-        using var f = new C1008HostFixture();
+        using var f = MainHost();
         File.WriteAllText(Path.Combine(f.Root, "foreign-compose.yml"), "mismatch\n");
         var run = await f.Run(extra: """
             c1008_compose_source() {
@@ -3757,7 +3786,7 @@ public sealed class RemoteScriptContractTests
     // compared with generation.imageId; reconcile pins it.
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1105_Resume_identity_refusals()
     {
         C1008HostFixture.RequireNativeLinux();
@@ -3807,7 +3836,7 @@ public sealed class RemoteScriptContractTests
     // CARD-1105. A state-init server image is pinned by the journal, not generation.imageId.
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1105_Resume_state_init_image_follows_the_journal()
     {
         C1008HostFixture.RequireNativeLinux();
@@ -3820,7 +3849,7 @@ public sealed class RemoteScriptContractTests
     // journaled leftovers; generation.imageId is not that check.
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1105_Resume_foreign_leftover_is_not_an_image_mismatch()
     {
         C1008HostFixture.RequireNativeLinux();
@@ -3837,11 +3866,11 @@ public sealed class RemoteScriptContractTests
     [Arguments("edited-digest", 2)]
     [Arguments("missing-previous", 2)]
     [Arguments("short-previous", 2)]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1105_Resume_digest_pins_previous_sha12(string flip, int expect)
     {
         C1008HostFixture.RequireNativeLinux();
-        using var fixture = new C1008HostFixture();
+        using var fixture = MainHost();
         File.WriteAllText(Path.Combine(fixture.Root, "main.env"),
             "SOURCE_REVISION=" + C1008HostFixture.PreviousSha + "\nSOURCE_SHA12=" + C1008HostFixture.PreviousSha12 + "\n");
         var saved = await fixture.Run(extra: C1105TagComposeHost);
@@ -3900,7 +3929,7 @@ public sealed class RemoteScriptContractTests
     [Arguments("terminal", 0, "", Categories = ["c1105-terminal"])]
     [Arguments("new-temp", 0, "", Categories = ["c1105-new-temp"])]
     [Arguments("new-desktop", 0, "", Categories = ["c1105-new-desktop"])]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1105_Resume_post_removal_census_tracks_open_work(string flip, int expect, string token)
     {
         C1008HostFixture.RequireNativeLinux();
@@ -3914,7 +3943,7 @@ public sealed class RemoteScriptContractTests
     [Arguments("rebound-server2", 2, "RecycleBoundTasks 22222222-2222-2222-2222-222222222222 status=Dispatched runner=server2", Categories = ["c1105-rebound-server2"])]
     [Arguments("preflight", 2, "RecycleTaskCensusUnknown cause=Unstable", Categories = ["c1105-preflight"])]
     [Arguments("missing-phase", 2, "RecycleTaskCensusUnknown cause=Unstable", Categories = ["c1105-missing-phase"])]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1105_Resume_post_removal_census_tracks_open_work_binding(string flip, int expect, string token)
     {
         C1008HostFixture.RequireNativeLinux();
@@ -3930,7 +3959,7 @@ public sealed class RemoteScriptContractTests
     [Arguments("land", 2, "RecycleLandInFlight 44444444-4444-4444-4444-444444444444", Categories = ["c1105-land"])]
     [Arguments("land-other", 0, "", Categories = ["c1105-land-other"])]
     [Arguments("off-runner-churn", 0, "", Categories = ["c1105-off-runner-churn"])]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C1105_Resume_post_removal_census_tracks_open_work_landing(string flip, int expect, string token)
     {
         C1008HostFixture.RequireNativeLinux();
@@ -3943,7 +3972,7 @@ public sealed class RemoteScriptContractTests
         const string kept = "22222222-2222-2222-2222-222222222222";
         const string added = "44444444-4444-4444-4444-444444444444";
         const string journaled = "55555555-5555-5555-5555-555555555555";
-        using var fixture = new C1008HostFixture();
+        using var fixture = MainHost();
         C1105AddOpenTask(fixture, kept, "server2-temp");
         var saved = await fixture.Run(extra: C1105RecreatingSaveTail);
         saved.Exit.ShouldBe(2, "c1105-census: save stops after recreating; " + saved.Output);
@@ -4143,7 +4172,7 @@ public sealed class RemoteScriptContractTests
 
     private static async Task<C1008HostFixture> C1105Interrupt(string predicate)
     {
-        var fixture = new C1008HostFixture();
+        var fixture = MainHost();
         var failed = await fixture.Run(extra: "mv() { if printf '%s' \"$C1008_RECORD\" | jq -e '" + predicate
             + "' >/dev/null; then return 77; fi; command mv \"$@\"; }");
         failed.Exit.ShouldBe(2, "c1105-resume-refusal: interrupt " + predicate + "; " + failed.Output);
@@ -4652,21 +4681,29 @@ public sealed class RemoteScriptContractTests
     [ParallelLimiter<ProcessSpawnLimit>]
     public void C980_Repo_root_conversion_failure_stops_before_body()
     {
-        foreach (var variable in new[] { "root", "repo" })
-        // A nonzero converter that still prints an absolute path must be refused first.
-        foreach (var status in new[] { 23, 0 })
-        foreach (var converted in new[] { "/fixture/converted", "", "relative/path" })
-            CheckConversion(variable, status, converted, missing: false);
-        foreach (var variable in new[] { "root", "repo" })
-            CheckConversion(variable, 127, "", missing: true);
-
-        static void CheckConversion(string variable, int status, string converted, bool missing)
+        // Keep PATH, function definitions and early exit local to each conversion.
+        var cases = from variable in new[] { "root", "repo" }
+                    from status in new[] { 23, 0 }
+                    from converted in new[] { "/fixture/converted", "", "relative/path" }
+                    select (variable, status, converted, missing: false);
+        var inputs = cases.Concat(new[] { ("root", 127, "", true), ("repo", 127, "", true) }).ToArray();
+        var batch = new StringBuilder();
+        foreach (var (variable, status, converted, missing) in inputs)
         {
             var setup = missing
                 ? "unset -f wslpath; PATH=/c980-no-commands\n"
                 : $"wslpath() {{ printf '%s' '{converted}'; return {status}; }}\n";
             var program = PrepareLinuxShellScript("echo C980_BODY_RAN\n", variable, @"Q:\fixture\repo", true);
-            var output = LinuxShell("(\n" + setup + program + ") 2>&1\nprintf 'C980_EXIT=%s\\n' \"$?\"\n");
+            batch.Append("(\n" + setup + program + ") 2>&1\nprintf 'C980_EXIT=%s\\nC980_END\\n' \"$?\"\n");
+        }
+
+        var results = LinuxShell(batch.ToString()).Split("C980_END\n");
+        results.Length.ShouldBe(inputs.Length + 1);
+        for (var i = 0; i < inputs.Length; i++)
+        {
+            var (variable, status, converted, missing) = inputs[i];
+            var output = results[i];
+            // A nonzero converter that still prints an absolute path must be refused first.
             if (status == 0 && converted.StartsWith('/'))
             {
                 output.ShouldContain("C980_BODY_RAN", customMessage: "c980-success-ran");
@@ -4675,8 +4712,8 @@ public sealed class RemoteScriptContractTests
             }
             else
             {
-                var label = status != 0 ? "c980-status-refused" : converted.Length == 0
-                    ? "c980-empty-refused" : "c980-relative-refused";
+                var label = (status != 0 ? "c980-status-refused" : converted.Length == 0
+                    ? "c980-empty-refused" : "c980-relative-refused") + $" {variable} {status} {converted} missing={missing}";
                 output.ShouldNotContain("C980_BODY_RAN", customMessage: label);
                 output.ShouldContain("C980_REPO_ROOT_CONVERSION_FAILED", customMessage: label);
                 output.ShouldNotContain("C980_EXIT=0", customMessage: label);
@@ -7066,7 +7103,7 @@ public sealed class RemoteScriptContractTests
 
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public async Task C849_Deploy_prepares_and_verifies_before_acceptance()
     {
         C1008HostFixture.RequireNativeLinux();
@@ -7752,7 +7789,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C912_Cold_seed_with_unrelated_bind_initializes_only_three_labelled_roots()
     {
         RequireLinuxJq();
@@ -7784,7 +7821,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C912_Cold_seed_refuses_when_created_volume_disappears_before_init()
     {
         RequireLinuxJq();
@@ -7803,7 +7840,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C912_Cold_volumes_seed_accepts_busy_main_without_packages()
     {
         RequireLinuxJq();
@@ -7837,7 +7874,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C912_Cold_volumes_seed_refuses_unknown_mounted_or_populated_targets()
     {
         RequireLinuxJq();
@@ -7881,7 +7918,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C912_Cold_volumes_seed_rechecks_initialization_and_probe_boundaries()
     {
         RequireLinuxJq();
@@ -7919,7 +7956,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C912_Cold_cache_probe_requires_uid_writes_cleanup_and_bounded_exit()
     {
         RequireLinuxJq();
@@ -7958,7 +7995,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C912_Cold_marker_has_distinct_validation_and_full_context_refusal()
     {
         RequireLinuxJq();
@@ -8150,7 +8187,7 @@ public sealed class RemoteScriptContractTests
     [Arguments("case_retire_temp_runner")]
     [Arguments("case_verify_runner_caches")]
     [Arguments("case_verify_runner_caches_retired")]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C973_Cold_marker_readers_accept_pruned_seed_image_and_refuse_invalid_markers(string reader)
     {
         if (reader == "case_retire_temp_runner")
@@ -8197,7 +8234,7 @@ public sealed class RemoteScriptContractTests
     [Arguments("runner-cache-fixture")]
     [Arguments("runner-cache-prune-preview")]
     [Arguments("runner-cache-reset")]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C973_Cold_helper_readers_resolve_current_main_after_seed_image_prune(string context)
     {
         RequireLinuxJq();
@@ -8216,7 +8253,7 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C973_Prune_and_saved_donor_still_require_full_after_seed_image_prune()
     {
         RequireLinuxJq();
@@ -8791,12 +8828,22 @@ public sealed class RemoteScriptContractTests
             + "\n";
     }
 
+    // Multiple contracts assert different facts from the same completed fixture. Only the
+    // immutable transcript is shared. Keep prerequisite checks and assertions in each caller.
+    private static string FixtureOutput(string script, string mode, string argument, string label)
+    {
+        string Run() => LinuxShell(
+            $"bash \"$repo/{script}\" {mode} \"$repo\" {argument}\nprintf '{label}_EXIT=%s\\n' \"$?\"\n", "repo");
+        if (!OperatingSystem.IsLinux() || mode is not ("finalization" or "fixture-seed" or "volume-recovery"))
+            return Run();
+        return SharedDataSources.GetOrCreate(SharedType.Keyed, typeof(RemoteScriptContractTests),
+            $"{script}/{mode}/{argument}", () => new Lazy<string>(Run)).Value;
+    }
+
     private static string C1192Run(string mode, string argument = "")
     {
         RequireLinuxPwsh();
-        var output = LinuxShell(
-            "bash \"$repo/scripts/fixtures/c1192-workspace-contract.sh\" " + mode + " \"$repo\" " + argument + "\nprintf 'C1192_EXIT=%s\\n' \"$?\"\n",
-            "repo");
+        var output = FixtureOutput("scripts/fixtures/c1192-workspace-contract.sh", mode, argument, "C1192");
         output.IndexOf("C1192_FAIL", StringComparison.Ordinal).ShouldBe(-1, output);
         output.ShouldContain("C1192_EXIT=0", customMessage: output);
         return output;
@@ -8971,14 +9018,24 @@ public sealed class RemoteScriptContractTests
 
     private static string Block(string text, string function)
     {
-        var lines = UnixNewlines(text).Split('\n');
-        var start = Array.FindIndex(lines, line => line.StartsWith(function + "() {", StringComparison.Ordinal));
+        // Mutation witnesses pass their own text and must never see the pristine blocks.
+        if (ReferenceEquals(text, Remote()))
+            return RemoteBlocks.GetOrAdd(function, name => ExtractBlock(RemoteLines.Value, name));
+        return ExtractBlock(UnixNewlines(text).Split('\n'), function);
+    }
+
+    private static string ExtractBlock(string[] lines, string function)
+    {
+        var prefix = function + "() {";
+        var start = Array.FindIndex(lines, line => line.StartsWith(prefix, StringComparison.Ordinal));
         start.ShouldBeGreaterThanOrEqualTo(0, "function " + function + " is missing");
         var end = Array.FindIndex(lines, start + 1, line => line == "}");
         end.ShouldBeGreaterThan(start, "function " + function + " never closes");
         return string.Join('\n', lines[start..(end + 1)]);
     }
 
-    private static string Remote() =>
-        File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "c590-remote.sh"));
+    private static readonly Lazy<string[]> RemoteLines = new(() => UnixNewlines(Remote()).Split('\n'));
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> RemoteBlocks = new(StringComparer.Ordinal);
+
+    private static string Remote() => C1008HostFixture.RemoteScript;
 }
