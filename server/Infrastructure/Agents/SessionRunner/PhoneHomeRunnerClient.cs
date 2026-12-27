@@ -3,6 +3,7 @@ using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
 
@@ -590,8 +591,8 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
             return;
         }
 
-        var frame = await _connection.RequestAsync(
-            PhoneHomeOperation.Input, new { sessionId, input, request.TaskLaunch }, ct);
+        var frame = await InputWriteTrace.WriteAsync(input, () => _connection.RequestAsync(
+            PhoneHomeOperation.Input, new { sessionId, input, request.TaskLaunch }, ct));
         ThrowIfError(frame);
     }
 
@@ -604,8 +605,8 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
         Guid sessionId, string input, string runnerCwd, PhoneHomeInputSpill spill, CancellationToken ct,
         RunnerTaskLaunch? taskLaunch = null)
     {
-        var frame = await _connection.RequestAsync(
-            PhoneHomeOperation.Input, new { sessionId, input, runnerCwd, spill, taskLaunch }, ct);
+        var frame = await InputWriteTrace.WriteAsync(input, () => _connection.RequestAsync(
+            PhoneHomeOperation.Input, new { sessionId, input, runnerCwd, spill, taskLaunch }, ct));
         ThrowIfError(frame);
     }
 
@@ -834,7 +835,7 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
             spill = staged;
             transient = true;
         }
-        var frame = await _connection.RequestAsync(
+        var frame = await InputWriteTrace.WriteAsync(request.Input, () => _connection.RequestAsync(
             PhoneHomeOperation.ConditionalInput,
             new
             {
@@ -850,7 +851,7 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
                 runnerCwd = spill?.RunnerCwd,
                 spill = spill?.Spill,
             },
-            ct);
+            ct));
         if (frame.Kind == PhoneHomeFrameKind.Error && frame.ErrorCode == PhoneHomeProblemTypes.SpillWriteFailedBeforeInput)
             ThrowIfError(frame);
         if (frame.Kind == PhoneHomeFrameKind.Error)

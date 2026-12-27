@@ -822,6 +822,8 @@ confirmation is still pending. Read `delegate status <taskId>` and the session q
 Code `input_delivery_unknown` says that nobody knows whether the text was submitted (CARD-2797).
 Do not send a second correction. For a parked Pending row, POST
 `/api/sessions/{id}/messages/{messageId}/send-now` to reconcile and retry that row.
+HTTP 503 with code `input_not_sent` says that the runner could not be reached and nothing was sent:
+if the session queue shows the row, leave it there, otherwise send the correction again.
 
 For a phone-home session, Mode `Now` and
 `POST /api/sessions/{id}/messages/{messageId}/send-now` return retryable HTTP 503 with code

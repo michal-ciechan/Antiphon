@@ -31,6 +31,15 @@ public class C2797SendNowAnswerTests
     [Arguments("enqueue", "enter-lost")]
     [Arguments("refine", "enter-timeout")]
     [Arguments("refine", "enter-lost")]
+    [Arguments("reply", "refused-repeat")]
+    [Arguments("reply", "enter-timeout")]
+    [Arguments("reply", "enter-lost")]
+    [Arguments("send-now", "body-timeout")]
+    [Arguments("enqueue", "body-timeout")]
+    [Arguments("send-now", "enter-refused")] // A refused connection says nothing about the body before it.
+    [Arguments("enqueue", "enter-refused")]
+    [Arguments("refine", "enter-refused")]
+    [Arguments("reply", "enter-refused")]
     public async Task C2797_An_unknown_delivery_says_do_not_send_it_again(string caller, string cause)
     {
         await using var h = await PhoneHomeOutageHarness.CreateAsync(remote: false, queueClockSpeed: 5);
@@ -39,7 +48,7 @@ public class C2797SendNowAnswerTests
         var adapter = h.Bridge.Adapter;
         adapter.OnSubmitted = _ => Task.CompletedTask; // No transcript record.
         var enters = 0;
-        adapter.BeforeInput = (input, _) => input == "\r" && ++enters >= (cause == "refused-repeat" ? 2 : 1)
+        adapter.BeforeInput = (input, _) => cause == "body-timeout" || input == "\r" && ++enters >= (cause == "refused-repeat" ? 2 : 1)
             ? Task.FromException(Failure(cause)) : Task.CompletedTask;
 
         using var answer = await PostAsync(h, http, caller, task);
@@ -50,7 +59,8 @@ public class C2797SendNowAnswerTests
         problem.GetProperty("code").GetString().ShouldBe("input_delivery_unknown");
         problem.GetProperty("detail").GetString()!.ShouldContain("Do not send it again");
         adapter.Killed.ShouldBeFalse();
-        adapter.Inputs.Count(i => i != "\r").ShouldBe(1);
+        var typed = cause == "body-timeout" ? 0 : 1; // The fake keeps no input whose answer was lost.
+        adapter.Inputs.Count(i => i != "\r").ShouldBe(typed);
         var rows = await h.RowsAsync();
         if (caller == "enqueue")
         {
@@ -62,7 +72,61 @@ public class C2797SendNowAnswerTests
         (row.Status, row.DeliveryVerdict, row.DeliveryAttempts).ShouldBe((QueuedMessageStatus.Sent, null, 1));
         using var again = await http.PostAsJsonAsync($"/api/sessions/{h.SessionId}/messages/{row.Id}/send-now", new { });
         again.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        adapter.Inputs.Count(i => i != "\r").ShouldBe(1);
+        adapter.Inputs.Count(i => i != "\r").ShouldBe(typed);
+    }
+
+    /// <summary>
+    /// The same exceptions, but the message did not leave: the runner did not answer before it, or refused the
+    /// connection for it. A caller that hears "do not send it again" would lose the message.
+    /// </summary>
+    [Test]
+    [Arguments("send-now", "list-refused")]
+    [Arguments("send-now", "list-timeout")]
+    [Arguments("send-now", "body-refused")]
+    [Arguments("enqueue", "list-refused")]
+    [Arguments("enqueue", "list-timeout")]
+    [Arguments("enqueue", "body-refused")]
+    [Arguments("refine", "list-refused")]
+    [Arguments("refine", "list-timeout")]
+    [Arguments("refine", "body-refused")]
+    [Arguments("reply", "list-refused")]
+    [Arguments("reply", "list-timeout")]
+    [Arguments("reply", "body-refused")]
+    public async Task C2797_A_delivery_that_never_left_says_that_nothing_was_sent(string caller, string cause)
+    {
+        await using var h = await PhoneHomeOutageHarness.CreateAsync(remote: false, queueClockSpeed: 5);
+        using var http = h.Http;
+        var task = await WorkingAsync(h);
+        if (cause == "body-refused")
+            h.Bridge.Adapter.BeforeInput = (_, _) => Task.FromException(Failure(cause));
+
+        using var answer = await PostAsync(h, http, caller, task, () =>
+            h.Host.Local.ListFault = cause == "body-refused" ? null : Failure(cause));
+
+        var text = await answer.Content.ReadAsStringAsync();
+        answer.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable, text);
+        var problem = JsonDocument.Parse(text).RootElement;
+        problem.GetProperty("code").GetString().ShouldBe("input_not_sent");
+        var detail = problem.GetProperty("detail").GetString()!;
+        detail.ShouldStartWith("Nothing was sent.");
+        detail.ShouldNotContain("Do not send it again");
+        h.Bridge.Adapter.Inputs.ShouldBeEmpty();
+        // What the answer says about the queue is true.
+        var rows = await h.RowsAsync();
+        if (caller == "enqueue")
+        {
+            detail.ShouldContain("not queued");
+            rows.ShouldBeEmpty();
+        }
+        else if (caller == "send-now")
+        {
+            detail.ShouldContain("still in the session's queue");
+            rows.ShouldHaveSingleItem();
+        }
+        else
+            detail.ShouldContain("unless the session's queue shows it");
+        if (cause != "body-refused")
+            rows.ShouldAllBe(r => r.Status == QueuedMessageStatus.Pending && r.DeliveryAttempts == 0);
     }
 
     /// <summary>Control. What is known not to have been sent keeps its own answer: sending it again is right.</summary>
@@ -70,6 +134,7 @@ public class C2797SendNowAnswerTests
     [Arguments("send-now")]
     [Arguments("enqueue")]
     [Arguments("refine")]
+    [Arguments("reply")]
     public async Task C2797_A_message_that_was_not_sent_keeps_its_answer(string caller)
     {
         await using var h = await PhoneHomeOutageHarness.CreateAsync(remote: false, queueClockSpeed: 5);
@@ -91,19 +156,33 @@ public class C2797SendNowAnswerTests
     {
         "refused-repeat" => new ServiceUnavailableException(
             "The runner has lost its connection to the terminal host. Nothing was sent.", HerdrProblemTypes.Unreachable),
-        "enter-timeout" => new TimeoutException("no answer to Input"),
+        "enter-timeout" or "body-timeout" => new TimeoutException("no answer to Input"),
+        "enter-refused" or "body-refused" or "list-refused" =>
+            new HttpRequestException(HttpRequestError.ConnectionError, "Connection refused"),
+        "list-timeout" => new TaskCanceledException("no answer to List"),
         "enter-lost" => new PhoneHomeTransportException(
             PhoneHomeProblemTypes.ConnectionClosedInFlight, "closed while Input was in flight"),
         _ => throw new ArgumentOutOfRangeException(nameof(cause)),
     };
 
     private static async Task<HttpResponseMessage> PostAsync(
-        PhoneHomeOutageHarness h, HttpClient http, string caller, Guid task) => caller switch
+        PhoneHomeOutageHarness h, HttpClient http, string caller, Guid task, Action? before = null)
     {
-        "send-now" => await http.PostAsJsonAsync(
-            $"/api/sessions/{h.SessionId}/messages/{(await h.PendingAsync(Body)).Id}/send-now", new { }),
-        "enqueue" => await http.PostAsJsonAsync($"/api/sessions/{h.SessionId}/messages", new { body = Body, mode = "Now" }),
+        var row = caller == "send-now" ? await h.PendingAsync(Body) : null;
+        if (caller == "reply") // An open question of the agent is answered at once.
+            await h.Bridge.InsertTranscriptEntryAsync(TranscriptKinds.ToolCall,
+                toolName: GrokQuestionTool.AskUserQuestionName, toolUseId: "call-question-2797");
+        before?.Invoke();
+        return await PostAsync(http, h.SessionId, row?.Id, caller, task);
+    }
+
+    private static async Task<HttpResponseMessage> PostAsync(
+        HttpClient http, Guid sessionId, Guid? row, string caller, Guid task) => caller switch
+    {
+        "send-now" => await http.PostAsJsonAsync($"/api/sessions/{sessionId}/messages/{row}/send-now", new { }),
+        "enqueue" => await http.PostAsJsonAsync($"/api/sessions/{sessionId}/messages", new { body = Body, mode = "Now" }),
         "refine" => await http.PostAsJsonAsync($"/api/agent-tasks/{task}/refine", new { message = Body, now = true }),
+        "reply" => await http.PostAsJsonAsync($"/api/agent-tasks/{task}/reply", new { message = Body }),
         _ => throw new ArgumentOutOfRangeException(nameof(caller)),
     };
 

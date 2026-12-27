@@ -359,9 +359,11 @@ internal sealed class PhoneHomeTestHost : IAsyncDisposable
             Calls.Add("start");
             return Task.FromResult(new SessionRunnerSessionDto(sessionId, 1, DateTime.UtcNow, "Running", null, AgentExitReason.Unknown, 0));
         }
+        public Exception? ListFault { get; set; }
         public Task<IReadOnlyList<SessionRunnerSessionDto>> ListAsync(CancellationToken ct)
         {
             Calls.Add("list");
+            if (ListFault is { } fault) return Task.FromException<IReadOnlyList<SessionRunnerSessionDto>>(fault);
             return Task.FromResult<IReadOnlyList<SessionRunnerSessionDto>>([]);
         }
         public Task<SessionRunnerSessionDto> GetAsync(Guid sessionId, CancellationToken ct)

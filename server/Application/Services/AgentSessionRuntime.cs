@@ -2419,7 +2419,7 @@ public sealed partial class AgentSessionRuntime
         {
             var testSequenceBeforeInput = GetDeltaSequenceOrDefault(sessionId);
             var testSubmittedCommand = RecordTerminalInput(sessionId, input);
-            await adapter.SendInputAsync(input, ct);
+            await InputWriteTrace.WriteAsync(input, () => adapter.SendInputAsync(input, ct));
             if (testSubmittedCommand && trackManualTurn)
                 TryStartManualTurnTracking(sessionId, testSequenceBeforeInput);
             return;
@@ -2490,7 +2490,7 @@ public sealed partial class AgentSessionRuntime
         Guid sessionId, RunnerConditionalInputRequest request, CancellationToken ct)
     {
         if (_testAdapters.TryGetValue(sessionId, out var adapter))
-            return await adapter.SendConditionalInputAsync(request, ct);
+            return await InputWriteTrace.WriteAsync(request.Input, () => adapter.SendConditionalInputAsync(request, ct));
 
         return await _runnerClient.SendConditionalInputAsync(sessionId, request, ct);
     }
