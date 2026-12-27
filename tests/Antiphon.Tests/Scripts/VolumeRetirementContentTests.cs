@@ -165,8 +165,11 @@ public sealed class VolumeRetirementContentTests
             git --git-dir="$b" worktree add -q --detach "$wt" main
             test -d "$b/worktrees/wt"
             test -f "$b/worktrees/wt/commondir"
+            # The helper bind-mounts this volume at /runner-tmp and keeps its own
+            # /tmp empty. The forward record stays the runner path. The back
+            # pointer has to be the helper path so readlink -e matches the admin.
             printf '%s\n' '/tmp/wt/.git' > "$b/worktrees/wt/gitdir"
-            printf '%s\n' 'gitdir: /tmp/b/worktrees/wt' > "$wt/.git"
+            printf '%s\n' 'gitdir: /runner-tmp/b/worktrees/wt' > "$wt/.git"
             test "$(git --git-dir="$b/worktrees/wt" rev-parse HEAD)" = "$(git --git-dir="$b" rev-parse HEAD)"
             """);
         registered.Exit.ShouldBe(0, registered.Output);
@@ -180,7 +183,7 @@ public sealed class VolumeRetirementContentTests
             set -euo pipefail
             b={{q(tmp)}}
             wt={{q(wt)}}
-            git -C "$wt" -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit --allow-empty -qm 'hidden worktree'
+            git --git-dir="$b/worktrees/wt" --work-tree="$wt" -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit --allow-empty -qm 'hidden worktree'
             oid=$(git --git-dir="$b/worktrees/wt" rev-parse HEAD)
             main=$(git --git-dir="$b" rev-parse refs/heads/main)
             test "$oid" != "$main"
@@ -214,8 +217,9 @@ public sealed class VolumeRetirementContentTests
             test ! -e "$b/hooks/real/HEAD"
             cp -a -- {{q(Path.Combine(donor, ".git", "HEAD"))}} "$b/hooks/store/HEAD"
             cp -a -- {{q(Path.Combine(donor, ".git", "index"))}} "$b/hooks/store/index"
-            printf '../real\n' > "$b/hooks/store/common-path"
-            ln -s common-path "$b/hooks/store/commondir"
+            # A symlink under the bare repository is already git-dir-layout.
+            # A regular commondir file is the shape that still reaches Ready.
+            printf '../real\n' > "$b/hooks/store/commondir"
             oid=$(git --git-dir="$b/hooks/store" rev-parse HEAD)
             if git --git-dir="$b" cat-file -e "$oid^{commit}" 2>/dev/null; then
                 printf 'split store commit is already in the bare repository\n'
