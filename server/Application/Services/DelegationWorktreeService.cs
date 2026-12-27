@@ -473,12 +473,14 @@ public sealed class DelegationWorktreeService
         Dtos.WorktreeInfo info;
         var branch = await MintBranchAsync(task, ct);
         // CARD-0695: a kept branch may be attached again, and its name carries only eight digits of the task id.
-        if (_store is not null && await KeptBranchExistsAsync(repoPath, branch, ct)
+        // show-ref exits 1 for an absent branch; any other failure proves nothing, so the owner is asked too.
+        if (_store is not null
+            && (await GitAsync(repoPath, ct, "show-ref", "--verify", "--quiet", $"refs/heads/{branch}")).ExitCode != 1
             && await _store.FindOtherBranchOwnerAsync(task.Id, branch, ct) is { } other)
             throw new ConflictException(
                 $"Worktree branch already exists: {branch}, and belongs to task {other:N}; nothing removed. "
-                + "Dispatch this work as a new task. If that task no longer needs the branch, run: "
-                + $"git -C \"{repoPath}\" branch -m \"{branch}\" \"kept/{branch}\", then retry the task.");
+                + "Dispatch this work as a new task. If that task no longer needs the branch, run:\n"
+                + $"git -C \"{repoPath}\" branch -m \"{branch}\" \"kept/{branch}\"\nthen retry the task.");
         try
         {
             info = await _worktrees.CreateAsync(repoPath, identifier, baseRef, lease, branch, ct);
@@ -506,7 +508,8 @@ public sealed class DelegationWorktreeService
                     ex);
             }
 
-            info = existing;
+            // CARD-0695: nothing here says where this checkout started, so its base stays unknown.
+            info = existing with { Reattached = true, InitialSha = null };
         }
 
         task.WorktreePath = info.Path;
@@ -514,7 +517,7 @@ public sealed class DelegationWorktreeService
         var head = await _gitWorkspace.GetHeadShaAsync(info.Path, ct);
         // CARD-0695: a branch attached again keeps the base it started from. When this attempt selected another ref,
         // no recorded source fits that commit, so the base stays unknown, as for an adopted checkout.
-        if (!alreadyRecorded && info.Reattached && info.BaseRef != resolved.Ref)
+        if (!alreadyRecorded && info.Reattached && (info.InitialSha is null || info.BaseRef != resolved.Ref))
         {
             _logger.LogInformation(
                 "Task {ShortId}: kept branch {Branch} attached again at {Path} ({Sha}); it started at {InitialSha} from {BaseRef}, this attempt selected {SelectedRef}, so its base stays unknown",
