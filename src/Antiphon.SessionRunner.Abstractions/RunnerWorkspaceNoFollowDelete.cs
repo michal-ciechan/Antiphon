@@ -578,22 +578,24 @@ internal static class RunnerWorkspaceNoFollowDelete
 
     private static SafeFileHandle OpenLinuxEntry(int parent, string name, bool pathOnly = false)
     {
-        var raw = openat(parent, name, 0x20000 | 0x80000 | (pathOnly ? 0x200000 : 0x800));
+        var raw = openat(parent, name, LinuxOpenFlags.NoFollow | LinuxOpenFlags.CloseOnExec
+            | (pathOnly ? LinuxOpenFlags.PathOnly : LinuxOpenFlags.NonBlocking));
         if (raw < 0) throw Failure("open", name);
         return new SafeFileHandle((IntPtr)raw, ownsHandle: true);
     }
 
     private static SafeFileHandle OpenLinuxPath(string path)
     {
-        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
-            throw new PlatformNotSupportedException("S5 descriptor layout is qualified for Linux x64; Windows uses handles");
-        var current = new SafeFileHandle((IntPtr)openat(-100, "/", 0x10000 | 0x20000 | 0x80000), true);
+        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture is not (Architecture.X64 or Architecture.Arm64))
+            throw new PlatformNotSupportedException("S5 descriptor layout is qualified for Linux x64 and arm64; Windows uses handles");
+        var directory = LinuxOpenFlags.Directory | LinuxOpenFlags.NoFollow | LinuxOpenFlags.CloseOnExec;
+        var current = new SafeFileHandle((IntPtr)openat(-100, "/", directory), true);
         if (current.IsInvalid) throw Failure("open", path);
         try
         {
             foreach (var component in Path.GetFullPath(path).Split('/', StringSplitOptions.RemoveEmptyEntries))
             {
-                var next = openat(current.DangerousGetHandle().ToInt32(), component, 0x10000 | 0x20000 | 0x80000);
+                var next = openat(current.DangerousGetHandle().ToInt32(), component, directory);
                 if (next < 0) throw Failure("open", path);
                 current.Dispose(); current = new SafeFileHandle((IntPtr)next, true);
             }
@@ -602,13 +604,21 @@ internal static class RunnerWorkspaceNoFollowDelete
         catch { current.Dispose(); throw; }
     }
 
-    private static Metadata LinuxMetadata(int fd, string? name = null, bool directStore = false)
+    // struct stat: x64 has the link count (64 bit) before the mode, arm64 the mode before the link count (32 bit).
+    // Device, inode, size and the three times are at the same place in both.
+    private static readonly int StatMode = LinuxOpenFlags.Arm64 ? 16 : 24;
+    private static readonly int StatOwner = LinuxOpenFlags.Arm64 ? 24 : 28;
+
+    private static long LinkCount(IntPtr stat) =>
+        LinuxOpenFlags.Arm64 ? (uint)Marshal.ReadInt32(stat, 20) : Marshal.ReadInt64(stat, 16);
+
+    internal static Metadata LinuxMetadata(int fd, string? name = null, bool directStore = false)
     {
         var buffer = Marshal.AllocHGlobal(256);
         try
         {
             if (LinuxStat(fd, name, buffer, directStore) != 0) throw Failure("stat", name ?? "owned descriptor");
-            var fullMode = Marshal.ReadInt32(buffer, 24);
+            var fullMode = Marshal.ReadInt32(buffer, StatMode);
             var mode = fullMode & 0xf000;
             var directory = mode == 0x4000; var regular = mode == 0x8000;
             var device = Marshal.ReadInt64(buffer, 0);
@@ -616,8 +626,8 @@ internal static class RunnerWorkspaceNoFollowDelete
                 regular ? Marshal.ReadInt64(buffer, 48) : 0,
                 $"{Marshal.ReadInt64(buffer, 88):x}:{Marshal.ReadInt64(buffer, 96):x}:{Marshal.ReadInt64(buffer, 104):x}:{Marshal.ReadInt64(buffer, 112):x}",
                 DateTimeOffset.FromUnixTimeSeconds(Marshal.ReadInt64(buffer, 88)).UtcDateTime.AddTicks(Marshal.ReadInt64(buffer, 96) / 100),
-                mode, device, Marshal.ReadInt64(buffer, 16),
-                $"{fullMode:x}:{Marshal.ReadInt32(buffer, 28):x}:{Marshal.ReadInt32(buffer, 32):x}");
+                mode, device, LinkCount(buffer),
+                $"{fullMode:x}:{Marshal.ReadInt32(buffer, StatOwner):x}:{Marshal.ReadInt32(buffer, StatOwner + 4):x}");
         }
         finally { Marshal.FreeHGlobal(buffer); }
     }
@@ -628,8 +638,8 @@ internal static class RunnerWorkspaceNoFollowDelete
         try { return name is null ? fstat(fd, buffer) : fstatat(fd, name, buffer, noFollow); }
         catch (EntryPointNotFoundException) when (directStore)
         {
-            // Before glibc 2.33 the public stat macros used the versioned x64 entry points.
-            const int statVersion = 1;
+            // Before glibc 2.33 the public stat macros used versioned entry points; the version differs too.
+            var statVersion = LinuxOpenFlags.Arm64 ? 0 : 1;
             try { return name is null ? __fxstat(statVersion, fd, buffer) : __fxstatat(statVersion, fd, name, buffer, noFollow); }
             catch (EntryPointNotFoundException ex) { throw new IOException("Direct store filesystem metadata is unavailable.", ex); }
         }
@@ -641,7 +651,7 @@ internal static class RunnerWorkspaceNoFollowDelete
         try
         {
             if (fstatat(parent, name, buffer, 0x100) != 0) throw Failure("stat", name);
-            return (Marshal.ReadInt32(buffer, 24) & 0xf000) == 0xa000;
+            return (Marshal.ReadInt32(buffer, StatMode) & 0xf000) == 0xa000;
         }
         finally { Marshal.FreeHGlobal(buffer); }
     }
