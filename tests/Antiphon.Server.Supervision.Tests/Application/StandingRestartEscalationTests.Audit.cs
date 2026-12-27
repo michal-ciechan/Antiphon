@@ -8,6 +8,7 @@ using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -20,15 +21,16 @@ public partial class StandingRestartEscalationTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var root = AgentSupervisionHarness.NewTempRoot();
+        var clock = new FakeTimeProvider(new DateTimeOffset(2025, 1, 1, 12, 0, 0, TimeSpan.Zero));
         try
         {
             var fresh = new FakeAgentProtocolAdapter();
-            await using (var h = Harness(root, schema, [fresh]))
+            await using (var h = Harness(root, schema, [fresh], clock))
             {
                 var agent = await AgentSupervisionHarness.CreateAlwaysOnAgentAsync(h, root);
                 var oldId = Guid.NewGuid();
                 var messageId = Guid.NewGuid();
-                var generation = h.Clock.GetUtcNow().UtcDateTime.AddMinutes(-10);
+                var generation = clock.GetUtcNow().UtcDateTime.AddMinutes(-10);
                 const string body = "CANARY-attempted-body";
                 await using (var db = CapacityRecoveryTestSupport.CreateContext(schema))
                 {
@@ -36,7 +38,9 @@ public partial class StandingRestartEscalationTests
                     owner.Kind = AgentKind.ClaudeCode;
                     owner.PersistentSessionId = oldId.ToString("D");
                     db.AgentSessions.Add(Session(oldId, agent.Id, owner.WorkingDirectory, generation));
-                    db.AgentSupervisionStates.Add(Eligible(agent.Id, oldId, generation, h));
+                    var state = Eligible(agent.Id, oldId, generation, h);
+                    state.NextRestartAt = clock.GetUtcNow().UtcDateTime.AddSeconds(-1);
+                    db.AgentSupervisionStates.Add(state);
                     db.SessionQueuedMessages.Add(new SessionQueuedMessage
                     {
                         Id = messageId, AgentSessionId = oldId, Body = body, Sequence = 7,
@@ -49,7 +53,7 @@ public partial class StandingRestartEscalationTests
                 await h.Supervisor().TickAsync(default);
                 for (var tick = 0; tick < 3; tick++)
                 {
-                    h.Clock.Advance(TimeSpan.FromDays(1));
+                    clock.Advance(TimeSpan.FromDays(1));
                     await h.Supervisor().TickAsync(default);
                 }
 
@@ -58,7 +62,7 @@ public partial class StandingRestartEscalationTests
                 fresh.Started.ShouldBeFalse();
             }
 
-            await using var rebuilt = Harness(root, schema, []);
+            await using var rebuilt = Harness(root, schema, [], clock);
             await rebuilt.Supervisor().TickAsync(default);
             await using var again = CapacityRecoveryTestSupport.CreateContext(schema);
             var held = (await again.AgentSupervisionStates.FindAsync(
@@ -260,9 +264,10 @@ public partial class StandingRestartEscalationTests
     }
 
     private static AgentSupervisionHarness.Harness Harness(
-        string root, IsolatedTestSchema schema, IReadOnlyList<Antiphon.Server.Application.Interfaces.IAgentProtocolAdapter> adapters) =>
+        string root, IsolatedTestSchema schema, IReadOnlyList<IAgentProtocolAdapter> adapters, TimeProvider? clock = null) =>
         AgentSupervisionHarness.BuildHarness(root, adapters, new SupervisionSettings(),
-            definitionKind: "ClaudeCode", connectionString: schema.ConnectionString);
+            definitionKind: "ClaudeCode", connectionString: schema.ConnectionString,
+            configure: clock == null ? null : services => services.AddSingleton(clock));
 
     private static AgentSession Session(Guid id, Guid agentId, string cwd, DateTime generation) => new()
     {
