@@ -460,9 +460,9 @@
     },
     {
       "path": ".gitignore",
-      "classes": 194,
+      "classes": 195,
       "reason": "cap",
-      "owed": 169,
+      "owed": 170,
       "first": [
         "LibGit2VsGitInspectionTests",
         "NightlyRunTests",
@@ -509,6 +509,7 @@
         "C0824WorkspaceSlotRehomeTests",
         "C0824WorkspaceSlotRoleGateTests",
         "C0824WorkspaceSlotServerTests",
+        "C1609PublicationRaceTests",
         "C1677RetentionEngineTests",
         "C1677RetentionServerTests",
         "C1677TempSweepNativeTests",
@@ -31044,6 +31045,7 @@
     {
       "path": "scripts/c1008-content-audit.sh",
       "classes": [
+        "C1609PublicationRaceTests",
         "VolumeRetirementContentTests",
         "VolumeRetirementHostProofTests",
         "VolumeRetirementPublicationInvariantTests",
@@ -31082,6 +31084,7 @@
         "C1008HostFixtureSetupInsertionTests",
         "C1008PlatformContractTests",
         "C1364BoundLandWaitProofTests",
+        "C1609PublicationRaceTests",
         "ClaudeTokenRefreshOptInTests",
         "DockerStackContractTests",
         "HostJqPrerequisiteScriptTests",
@@ -70735,6 +70738,7 @@
     {
       "path": "tests/Antiphon.Tests/Scripts/VolumeRetirementPublicationFixture.cs",
       "classes": [
+        "C1609PublicationRaceTests",
         "VolumeRetirementContentTests",
         "VolumeRetirementHostProofTests",
         "VolumeRetirementPublicationTests",
