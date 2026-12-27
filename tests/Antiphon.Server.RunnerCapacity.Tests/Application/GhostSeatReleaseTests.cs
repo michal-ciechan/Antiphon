@@ -692,6 +692,28 @@ public sealed class GhostSeatReleaseTests
     }
 
     [Test]
+    [Arguments("detached")]
+    [Arguments("exit reported")]
+    [Arguments("wrong store")]
+    public async Task C2808_ambiguous_owner_cannot_fall_back_to_a_ttl_stop(string scenario)
+    {
+        await using var world = await World.StartAsync();
+        await world.SeedDesktopAsync(scenario, AgentTaskStatus.Succeeded);
+        await using var db = world.Open();
+        switch (scenario)
+        {
+            case "detached": (await db.AgentTasks.SingleAsync()).AgentSessionId = null; break;
+            case "exit reported": world.Desktop.Live = world.Desktop.Live with { ExitCode = 0 }; break;
+            case "wrong store": (await db.AgentSessions.SingleAsync()).RunnerStoreId = Guid.NewGuid(); break;
+        }
+        await db.SaveChangesAsync();
+        await world.SweepUntilQualifiedAsync();
+        world.Stopper.Killed.ShouldBeEmpty();
+        world.Desktop.Stops.ShouldBe(0);
+        (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Running);
+    }
+
+    [Test]
     [Arguments("dirty", AgentTaskStatus.Failed)]
     [Arguments("local", AgentTaskStatus.Failed)]
     [Arguments("dirty", AgentTaskStatus.Succeeded)]
