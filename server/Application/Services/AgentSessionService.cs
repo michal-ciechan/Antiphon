@@ -2474,8 +2474,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             : runnerSession is null ? MissingRuntimeReason
             : killed ? null : "Agent process did not exit within the configured grace period.";
         // A released remote process has no code or signal left to record.
-        if (runnerSession is not null && session.ExitCode is null && session.ExitSignal is null)
-            SessionEndProof.Record(session, SessionEndProof.Runner);
+        if (runnerSession is not null)
+            SessionExitEvidence.RecordEnd(session, exitReason);
 
         var attempt = await store.LatestOpenAttemptAsync(sessionId, ct);
         if (attempt is not null && !RunAttemptStateMachine.IsTerminal(attempt.Phase))

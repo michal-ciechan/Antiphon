@@ -316,6 +316,7 @@ public sealed partial class AgentSessionRuntime
                 session.ExitCode ??= exitCode;
                 changed = true;
             }
+            changed |= SessionExitEvidence.RecordEnd(session, exitReason);
 
             Guid? changedAgentId = null;
             var sessionIdText = sessionId.ToString("D");

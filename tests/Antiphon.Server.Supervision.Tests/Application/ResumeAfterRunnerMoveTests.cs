@@ -536,6 +536,8 @@ public sealed partial class ResumeAfterRunnerMoveTests
                     Answers[runner] = () => Task.FromResult<RunnerInventory>(new RunnerInventory.Available(client.Sessions));
             }
 
+            public void LoseReleaseAnswer(string runner) => _remotes[runner].Client.LosesReleaseAnswer = true;
+
             public void Unavailable(string runner) => Answers[runner] = () =>
                 Task.FromResult<RunnerInventory>(new RunnerInventory.Unavailable(RunnerInventoryReasons.PhoneHomeUnavailable));
 
@@ -591,10 +593,16 @@ public sealed partial class ResumeAfterRunnerMoveTests
                 return Task.FromResult(new RunnerKillGenerationResult(sessionId, true, KillGenerationOutcomes.Killed, expected));
             }
 
+            public bool LosesReleaseAnswer { get; set; }
+
+            /// <summary>As the runner: it names the generation it held, and none when it held nothing.</summary>
             public Task<SessionRunnerSessionDto> ReleaseSlotAsync(Guid sessionId, string reason, CancellationToken ct)
             {
+                var held = Sessions.SingleOrDefault(s => s.SessionId == sessionId);
                 Sessions = [];
-                return Task.FromResult(Ended(sessionId));
+                return LosesReleaseAnswer ? throw new TimeoutException("the answer was lost")
+                    : Task.FromResult(new SessionRunnerSessionDto(sessionId, held?.Pid, DateTime.UtcNow, "Exited", null,
+                        AgentExitReason.Unknown, 0) { AcceptedStartedAt = held?.AcceptedStartedAt });
             }
 
             public Task<bool> CancelLaunchGenerationAsync(Guid sessionId, DateTime generation, Guid storeId, CancellationToken ct) =>

@@ -45,6 +45,22 @@ public static class SessionExitEvidence
     }
 
     /// <summary>
+    /// CARD-2787: the runner reported that this generation ended, but neither code nor signal says so on the row. Not
+    /// for a pane that keeps a process. True when the reason of the ended row changed.
+    /// </summary>
+    public static bool RecordEnd(AgentSession session, AgentExitReason reason)
+    {
+        // The two reasons are proof by themselves, and other readers compare them whole.
+        if (session.ExitCode is not null || session.ExitSignal is not null
+            || session.FailureReason is SessionReconciliationService.RunnerUnknownSessionReason or AgentSessionService.MissingRuntimeReason
+            || reason is AgentExitReason.HerdrPaneLeftOpen or AgentExitReason.HerdrDetached)
+            return false;
+        var before = session.FailureReason;
+        SessionEndProof.Record(session, SessionEndProof.Runner);
+        return session.FailureReason != before;
+    }
+
+    /// <summary>
     /// Whether <see cref="Apply"/> would write to this row or refuse the observation: the rule itself, run on a copy.
     /// It only chooses which rows to lock. The row's own decision is a new <see cref="Apply"/> under that lock.
     /// </summary>

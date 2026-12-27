@@ -36,7 +36,7 @@ public sealed class RunnerSlotReconcileJobUnitTests
     {
         var store = new Store();
         var id = Guid.NewGuid();
-        store.Pending.Add(new RunnerSlotPendingIntent(id, null, "pending:server2", "why"));
+        store.Pending.Add(new RunnerSlotPendingIntent(id, null, "pending:server2", "why", DateTime.UtcNow));
         var job = new RunnerSlotReconcileJob(new Directory(), store, new InMemoryDatabase().OpenUnitOfWork(),
             NullLogger<RunnerSlotReconcileJob>.Instance);
 
