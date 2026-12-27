@@ -407,8 +407,7 @@ public sealed class RunnerTaskSettlementTests
         await replies.AnswerAsync(world.TaskId, "Report the pushed commit.", AnswerOrigin.Cli, null, CancellationToken.None);
         await world.ReloadAsync();
         world.Task.Status.ShouldBe(AgentTaskStatus.Working);
-        await world.SettleAsync(RunnerSettlementWorld.Report("Implemented and pushed."),
-            DelegationReportFormatter.TaskMarker(world.TaskId) + "\n\nReport the pushed commit.");
+        await world.SettleAsync(RunnerSettlementWorld.Report("Implemented and pushed."));
 
         world.Task.Status.ShouldBe(AgentTaskStatus.Succeeded, Why(world));
         world.Evidence()!.RemoteSync!.ConfirmedSha.ShouldBe(s);
@@ -1209,8 +1208,7 @@ public sealed class RunnerTaskSettlementTests
         world.Task.Status.ShouldBe(AgentTaskStatus.Working);
         (await world.Git.HeadAsync()).ShouldBe(world.Git.Baseline);
 
-        await world.SettleAsync(RunnerSettlementWorld.Report("Reported again."),
-            DelegationReportFormatter.TaskMarker(world.TaskId) + "\n\nThe lease is free again; report once more.");
+        await world.SettleAsync(RunnerSettlementWorld.Report("Reported again."));
 
         world.Task.Status.ShouldBe(AgentTaskStatus.Succeeded, Why(world));
         world.Evidence()!.RemoteSync!.ConfirmedSha.ShouldBe(s);

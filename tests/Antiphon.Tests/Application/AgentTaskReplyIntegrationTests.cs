@@ -921,7 +921,12 @@ public partial class AgentTaskReplyIntegrationTests
         }
 
         await CreateService().AnswerAsync(task.Id, "continue", CancellationToken.None);
-        await SeedTurnAsync(sessionId, marker, "Acknowledged, continuing.", closingVerdict: false);
+        await using (var db = CreateContext())
+        {
+            var answer = await db.SessionQueuedMessages.SingleAsync(
+                m => m.AgentSessionId == sessionId && m.Status == QueuedMessageStatus.Pending);
+            await SeedTurnAsync(sessionId, answer.Body, "Acknowledged, continuing.", closingVerdict: false);
+        }
         await CreateService().OnTurnEndAsync(sessionId, CancellationToken.None);
 
         await using (var db = CreateContext())
