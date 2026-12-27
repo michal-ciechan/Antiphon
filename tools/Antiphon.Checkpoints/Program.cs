@@ -165,7 +165,32 @@ public static class Program
                 parent = pid;
         }
 
-        while (parent <= 0 || ParentAlive(parent))
+        // No parent id: the holder stays until it is killed, as it always has.
+        if (parent <= 0)
+        {
+            while (true)
+                Thread.Sleep(500);
+        }
+
+        var probe = new ProcessIdentityProbe();
+        ProcessIdentity? identity = null;
+        try
+        {
+            identity = probe.Capture(parent);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            return ExitCodes.Green;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+                                   or System.ComponentModel.Win32Exception)
+        {
+            identity = null;
+        }
+
+        while (ParentHold.KeepsLease(
+            identity is null ? ProcessVerdict.Unknown : probe.Observe(identity).Verdict,
+            ParentAlive(parent)))
             Thread.Sleep(500);
         return ExitCodes.Green;
     }
