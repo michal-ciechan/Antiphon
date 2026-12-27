@@ -531,6 +531,21 @@
       "platform": "linux",
       "test": "Antiphon.Tests.Scripts.Nightly.NightlyTestsRunTests.C487_G044",
       "reasonPrefix": "C487 G044 launches through the owned launcher, which requires Windows native custody."
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.LinuxStatLayoutTests.A_link_in_the_path_is_refused",
+      "reasonPrefix": "struct stat and the open flags are read natively on Linux only"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.LinuxStatLayoutTests.The_facts_of_an_entry_are_those_of_the_stat_command",
+      "reasonPrefix": "struct stat and the open flags are read natively on Linux only"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.SessionRunner.Tests.LinuxStatLayoutTests.The_mount_of_a_link_is_not_the_mount_of_its_target",
+      "reasonPrefix": "struct stat and the open flags are read natively on Linux only"
     }
   ]
 }

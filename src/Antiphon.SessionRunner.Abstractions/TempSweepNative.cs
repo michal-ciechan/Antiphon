@@ -66,13 +66,14 @@ internal static class TempSweepNative
         return DescriptorMountId(fd, name);
     }
 
-    private static ulong? DescriptorMountId(int fd, string name)
+    internal static ulong? DescriptorMountId(int fd, string name)
     {
         // Linux 4.15 has statx without STATX_MNT_ID. O_PATH pins any kind
         // of entry without reading it or following a symlink or opening a FIFO for I/O.
         if (name.Length == 0)
             return DescriptorMountId(fd);
-        using var entry = new SafeFileHandle((IntPtr)OpenAt(fd, name, 0x200000 | 0x20000 | 0x80000), ownsHandle: true);
+        using var entry = new SafeFileHandle((IntPtr)OpenAt(fd, name,
+            LinuxOpenFlags.PathOnly | LinuxOpenFlags.NoFollow | LinuxOpenFlags.CloseOnExec), ownsHandle: true);
         return entry.IsInvalid ? null : DescriptorMountId(entry.DangerousGetHandle().ToInt32());
     }
 
