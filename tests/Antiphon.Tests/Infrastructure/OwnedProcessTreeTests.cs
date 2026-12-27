@@ -499,14 +499,14 @@ public sealed class OwnedProcessTreeTests
             grandPid = int.Parse((await read)!.Trim(), CultureInfo.InvariantCulture);
             grandPid.ShouldBeGreaterThan(1);
             using (var grand = Process.GetProcessById(grandPid))
-                RepositoryChildJournal.TryStartTicks(grand, out grandTicks).ShouldBeTrue();
+                OwnedProcessTree.TryStartUtcTicks(grand, out grandTicks).ShouldBeTrue();
 
             OwnedProcessTree.Kill(child, () => ProcessSnapshot.Failure("injected"));
             child.WaitForExit(30_000).ShouldBeTrue();
 
             using var still = Process.GetProcessById(grandPid);
             still.HasExited.ShouldBeFalse();
-            RepositoryChildJournal.TryStartTicks(still, out var live).ShouldBeTrue();
+            OwnedProcessTree.TryStartUtcTicks(still, out var live).ShouldBeTrue();
             live.ShouldBe(grandTicks);
         }
         finally
@@ -574,7 +574,7 @@ public sealed class OwnedProcessTreeTests
             using var process = Process.GetProcessById(pid);
             if (startTicks != 0)
             {
-                if (!RepositoryChildJournal.TryStartTicks(process, out var live) || live != startTicks)
+                if (!OwnedProcessTree.TryStartUtcTicks(process, out var live) || live != startTicks)
                     return;
             }
             process.Kill(entireProcessTree: false);

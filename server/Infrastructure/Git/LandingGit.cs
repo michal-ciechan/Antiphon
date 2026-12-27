@@ -10,6 +10,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain;
+using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Infrastructure.Git;
@@ -129,15 +130,12 @@ public class LandingGit : ILandingGit
     public Task<bool?> IsProcessAliveAsync(int processId, long startTicks, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        try
+        return Task.FromResult<bool?>(ProcessStartIdentity.Observe(processId, startTicks) switch
         {
-            using var process = Process.GetProcessById(processId);
-            if (process.HasExited) return Task.FromResult<bool?>(false);
-            return Task.FromResult<bool?>(RepositoryChildJournal.TryStartTicks(process, out var ticks) && ticks == startTicks);
-        }
-        catch (ArgumentException) { return Task.FromResult<bool?>(false); }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
-        { return Task.FromResult<bool?>(null); }
+            ProcessIdentityState.Alive => true,
+            ProcessIdentityState.Dead or ProcessIdentityState.Reused => false,
+            _ => null
+        });
     }
 
     /// <summary>

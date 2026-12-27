@@ -6,8 +6,7 @@ namespace Antiphon.Tests.TestHelpers;
 /// <summary>
 /// The recover-repository-children command (Antiphon.Nightly.RepositoryChildRecovery, which replaced
 /// scripts/recover-repository-children.ps1 in unit 23 of the 2026-11-22 plan) run in this process as the CLI runs it: real git,
-/// the real file system and the process identity read now. A test may replace git (the Linux alias case). Nothing launches a
-/// script; the recovery reads process start times in this process, so a record seeded here compares against the same reader.
+/// the real file system and the process identity read now. A test may replace git. Nothing launches a script.
 /// </summary>
 internal static class RepositoryRecoveryCommand
 {
@@ -36,10 +35,16 @@ internal static class RepositoryRecoveryCommand
         return result;
     }
 
-    /// <summary>A process's start identity as the recovery reads it (in this process).</summary>
+    /// <summary>Seed a journal from the checkpoint platform independently of the journal writer.</summary>
     internal static long StartTicks(int processId)
     {
-        using var process = System.Diagnostics.Process.GetProcessById(processId);
-        return process.StartTime.ToUniversalTime().Ticks;
+        if (!OperatingSystem.IsLinux())
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(processId);
+            return process.StartTime.ToUniversalTime().Ticks;
+        }
+        var platform = new Antiphon.HostCleanup.Checkpoints.CheckpointNativeIo();
+        return Antiphon.SessionRunner.Contracts.ProcessStartIdentity.Encode(
+            new(platform.BootId, platform.Process(processId).StartToken));
     }
 }

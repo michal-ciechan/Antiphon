@@ -1726,7 +1726,7 @@ public sealed class LandingGitTests
             if (!int.TryParse(File.ReadAllText(pidFile).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var pid) || pid <= 1)
                 throw new InvalidOperationException("late_holder_pid_missing");
             using var holder = Process.GetProcessById(pid);
-            if (!RepositoryChildJournal.TryStartTicks(holder, out _holderTicks))
+            if (!OwnedProcessTree.TryStartUtcTicks(holder, out _holderTicks))
                 throw new InvalidOperationException("late_holder_ticks_missing");
             _holderPid = pid;
         }

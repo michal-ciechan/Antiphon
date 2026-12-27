@@ -153,22 +153,22 @@ public sealed class RepositoryChildRecoveryTests
         using var child = StartSleeper();
         try
         {
-            // Linux Process.StartTime is derived from wall-clock boot time and shifts across separate readers (CARD-0668).
-            // The recovery runs in this process, so the identity is seeded with this process's own reading.
-            if (state != "unknown")
-                await journal.StartedAsync(child.Id, RepositoryRecoveryCommand.StartTicks(child.Id)
-                    + (state == "reused" ? TimeSpan.TicksPerSecond : 0), CancellationToken.None);
+            if (state == "reused")
+                await journal.StartedAsync(child.Id, RepositoryRecoveryCommand.StartTicks(child.Id) ^ 1, CancellationToken.None);
+            else if (state != "unknown")
+                await journal.StartedAsync(child, CancellationToken.None);
             var path = Directory.EnumerateFiles(Path.Combine(common, "antiphon", "children"), "*.json").Single();
             if (state == "malformed") await File.WriteAllTextAsync(path, "invalid json");
             if (state == "torn") { File.Move(path, path + ".tmp"); path += ".tmp"; }
             if (state == "wrong-repository")
                 await File.WriteAllTextAsync(path, System.Text.Json.JsonSerializer.Serialize(
-                    new RepositoryChildJournal.ChildRecord(1, repo.WorktreeRoot, child.Id, child.StartTime.ToUniversalTime().Ticks)));
+                    new RepositoryChildJournal.ChildRecord(1, repo.WorktreeRoot, child.Id, RepositoryRecoveryCommand.StartTicks(child.Id))));
             var retainedHash = SHA256.HashData(await File.ReadAllBytesAsync(path));
             var recoverable = state == "reused";
             var run = Recover(repo.Path, Execute, Confirm);
             run.Exit.ShouldBe(recoverable ? 0 : 3, run.Error + run.Output);
             if (state == "alive") run.Output.ShouldContain("retained (alive): " + path);
+            if (state == "reused") run.Output.ShouldContain("recovered (reused): " + path);
             if (state == "busy")
             {
                 run.Output.ShouldBeEmpty("a held lease refuses before any record is read");

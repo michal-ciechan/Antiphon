@@ -4,11 +4,8 @@ using System.Runtime.InteropServices;
 
 namespace Antiphon.Server.Infrastructure.Git;
 
-/// <summary>One row of a process table. Start ticks are
-/// <see cref="RepositoryChildJournal.TryStartTicks"/> (UTC <see cref="DateTime.Ticks"/>),
-/// the same identity the child journal records at spawn. Null ticks mean the start
-/// time could not be read. CARD-1619 <c>LinuxProcessIdentity</c> is not used: it is
-/// Linux-only, lives in the runner, and its ticks are /proc jiffies plus a boot id.</summary>
+/// <summary>One process table observed entirely by this reader. The planner orders parent,
+/// child and snapshot times in UTC ticks. Never order the journal's opaque tokens.</summary>
 internal readonly record struct ProcessTableRow(int Pid, int ParentPid, long? StartTicks);
 
 /// <summary>The owned root as captured from its process handle at spawn.</summary>
@@ -303,7 +300,7 @@ internal static class OwnedProcessTree
         catch (InvalidOperationException) { return TreeKillReport.None; }
 
         Action<string> write = log ?? (static line => Console.Error.WriteLine(line));
-        if (!RepositoryChildJournal.TryStartTicks(root, out var rootTicks))
+        if (!TryStartUtcTicks(root, out var rootTicks))
         {
             write(KillFailed(rootId, "root_identity_unreadable"));
             return TreeKillReport.None;
@@ -370,7 +367,7 @@ internal static class OwnedProcessTree
             try
             {
                 if (held.HasExited) return null;
-                return RepositoryChildJournal.TryStartTicks(held, out var ticks) ? ticks : null;
+                return TryStartUtcTicks(held, out var ticks) ? ticks : null;
             }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
             {
@@ -643,13 +640,28 @@ internal static class OwnedProcessTree
         return new ProcessSnapshot(rows, null);
     }
 
+    internal static bool TryStartUtcTicks(Process child, out long ticks)
+    {
+        try
+        {
+            ticks = child.StartTime.ToUniversalTime().Ticks;
+            return true;
+        }
+        catch (Exception ex) when ((ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+                                   && RepositoryChildJournal.HasExitedAfterIdentityFailure(child))
+        {
+            ticks = 0;
+            return false;
+        }
+    }
+
     private static long? ReadTicks(int pid)
     {
         try
         {
             using var process = Process.GetProcessById(pid);
             if (process.HasExited) return null;
-            return RepositoryChildJournal.TryStartTicks(process, out var ticks) ? ticks : null;
+            return TryStartUtcTicks(process, out var ticks) ? ticks : null;
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
         { return null; }

@@ -1,7 +1,10 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Antiphon.Nightly;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Infrastructure.Git;
+using Antiphon.SessionRunner;
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -14,6 +17,38 @@ namespace Antiphon.Tests.Infrastructure;
 public sealed class RepositoryChildJournalInspectorTests
 {
     [Test]
+    public async Task C668_BothReadersDistinguishTheLiveGenerationFromPidReuse()
+    {
+        using var child = Process.GetCurrentProcess();
+        var git = new LandingGit();
+        RepositoryChildJournal.TryStartTicks(child, out var stored).ShouldBeTrue();
+        (await git.IsProcessAliveAsync(child.Id, stored, CancellationToken.None)).ShouldBe(true);
+        RepositoryChildRecovery.Identify(child.Id, stored).ShouldBe("alive");
+        RepositoryChildRecovery.Identify(int.MaxValue, child.StartTime.ToUniversalTime().Ticks).ShouldBe("dead");
+        RepositoryChildRecovery.Identify(child.Id, -1).ShouldBe("unknown");
+
+        if (OperatingSystem.IsLinux())
+        {
+            var platform = new Antiphon.HostCleanup.Checkpoints.CheckpointNativeIo();
+            var actual = new LinuxProcessIdentity(platform.BootId, platform.Process(child.Id).StartToken);
+            stored.ShouldBeLessThan(0, "old recovery commands must reject the new token");
+            await ExpectReused(ProcessStartIdentity.Encode(actual with { StartTicks = actual.StartTicks + 1 }));
+            await ExpectReused(ProcessStartIdentity.Encode(actual with { BootId = Guid.NewGuid().ToString("D") }));
+        }
+        else
+        {
+            stored.ShouldBe(child.StartTime.ToUniversalTime().Ticks);
+            await ExpectReused(stored + 1);
+        }
+
+        async Task ExpectReused(long previous)
+        {
+            (await git.IsProcessAliveAsync(child.Id, previous, CancellationToken.None)).ShouldBe(false);
+            RepositoryChildRecovery.Identify(child.Id, previous).ShouldBe("reused");
+        }
+    }
+
+    [Test]
     [Timeout(30_000)]
     public async Task a_live_record_is_alive_and_never_stale(CancellationToken ct)
     {
@@ -21,7 +56,7 @@ public sealed class RepositoryChildJournalInspectorTests
         var git = new LandingGit();
         var common = await git.CommonDirectoryAsync(repo.Path, ct);
         var now = DateTimeOffset.UtcNow;
-        var ticks = Process.GetCurrentProcess().StartTime.ToUniversalTime().Ticks;
+        var ticks = RepositoryRecoveryCommand.StartTicks(Environment.ProcessId);
         await PlantAsync(common, new RepositoryChildJournal.ChildRecord(1, common, Environment.ProcessId, ticks), now.AddHours(-1), ct);
 
         var inspection = await new RepositoryChildJournalInspector(git)
@@ -42,12 +77,12 @@ public sealed class RepositoryChildJournalInspectorTests
         var common = await git.CommonDirectoryAsync(repo.Path, ct);
         var now = DateTimeOffset.UtcNow;
         var written = now.AddMinutes(-10);
-        var ticks = Process.GetCurrentProcess().StartTime.ToUniversalTime().Ticks;
+        var ticks = RepositoryRecoveryCommand.StartTicks(Environment.ProcessId);
         var children = Path.Combine(common, "antiphon", "children");
         Directory.CreateDirectory(children);
         var paths = new List<string>
         {
-            await PlantAsync(common, new RepositoryChildJournal.ChildRecord(1, common, Environment.ProcessId, ticks + 1), written, ct),
+            await PlantAsync(common, new RepositoryChildJournal.ChildRecord(1, common, Environment.ProcessId, ticks ^ 1), written, ct),
             await PlantAsync(common, new RepositoryChildJournal.ChildRecord(1, common, int.MaxValue, ticks), written, ct),
             await PlantAsync(common, new RepositoryChildJournal.ChildRecord(1, common, null, null, Completed: true), written, ct),
             await PlantAsync(common, new RepositoryChildJournal.ChildRecord(1, common, null, null), written, ct),
@@ -87,7 +122,7 @@ public sealed class RepositoryChildJournalInspectorTests
         using var repo = new ScratchGitRepo("c726-age");
         var git = new LandingGit();
         var common = await git.CommonDirectoryAsync(repo.Path, ct);
-        var ticks = Process.GetCurrentProcess().StartTime.ToUniversalTime().Ticks + 1;
+        var ticks = RepositoryRecoveryCommand.StartTicks(Environment.ProcessId) ^ 1;
         var path = await PlantAsync(common, new RepositoryChildJournal.ChildRecord(
             1, common, Environment.ProcessId, ticks), DateTimeOffset.UtcNow, ct);
         var stored = new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
@@ -117,7 +152,7 @@ public sealed class RepositoryChildJournalInspectorTests
         var git = new UnreadableLivenessGit();
         var common = await git.CommonDirectoryAsync(repo.Path, ct);
         var now = DateTimeOffset.UtcNow;
-        var ticks = Process.GetCurrentProcess().StartTime.ToUniversalTime().Ticks;
+        var ticks = RepositoryRecoveryCommand.StartTicks(Environment.ProcessId);
         await PlantAsync(common, new RepositoryChildJournal.ChildRecord(1, common, Environment.ProcessId, ticks), now.AddMinutes(-10), ct);
 
         var finding = (await new RepositoryChildJournalInspector(git)
@@ -155,7 +190,7 @@ public sealed class RepositoryChildJournalInspectorTests
         using var repo = new ScratchGitRepo("c726-vanished");
         var git = new LandingGit();
         var common = await git.CommonDirectoryAsync(repo.Path, ct);
-        var ticks = Process.GetCurrentProcess().StartTime.ToUniversalTime().Ticks + 1;
+        var ticks = RepositoryRecoveryCommand.StartTicks(Environment.ProcessId) ^ 1;
         await PlantAsync(common, new RepositoryChildJournal.ChildRecord(
             1, common, Environment.ProcessId, ticks), DateTimeOffset.UtcNow.AddMinutes(-10), ct);
 
@@ -174,11 +209,11 @@ public sealed class RepositoryChildJournalInspectorTests
         var git = new LandingGit();
         var common = await git.CommonDirectoryAsync(repo.Path, ct);
         var now = DateTimeOffset.UtcNow;
-        var ticks = Process.GetCurrentProcess().StartTime.ToUniversalTime().Ticks;
+        var ticks = RepositoryRecoveryCommand.StartTicks(Environment.ProcessId);
         var taskId = Guid.NewGuid();
         await PlantAsync(common, new RepositoryChildJournal.ChildRecord(
             1, common, Environment.ProcessId, ticks, Purpose: RepositoryChildPurposes.RemotePrepPush, TaskId: taskId), now, ct);
-        await PlantAsync(common, new RepositoryChildJournal.ChildRecord(1, common, Environment.ProcessId, ticks + 1), now, ct);
+        await PlantAsync(common, new RepositoryChildJournal.ChildRecord(1, common, Environment.ProcessId, ticks ^ 1), now, ct);
 
         var findings = (await new RepositoryChildJournalInspector(git)
             .InspectAsync(repo.Path, TimeSpan.FromMinutes(5), now, ct)).Findings;

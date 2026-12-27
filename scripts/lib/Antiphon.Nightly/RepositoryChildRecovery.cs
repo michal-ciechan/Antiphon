@@ -20,7 +20,7 @@
 #nullable disable
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
+using Antiphon.SessionRunner.Contracts;
 using System.IO;
 using System.IO.Abstractions;
 using System.Linq;
@@ -155,29 +155,13 @@ namespace Antiphon.Nightly
         /// "reused", the recorded start time "alive", and anything that cannot be read "unknown".
         /// </summary>
         public static string Identify(int processId, long startTicks)
-        {
-            try
+            => ProcessStartIdentity.Observe(processId, startTicks) switch
             {
-                Process process;
-                try
-                {
-                    process = Process.GetProcessById(processId);
-                }
-                catch (ArgumentException)
-                {
-                    return "dead";
-                }
-                using (process)
-                {
-                    if (process.HasExited) return "dead";
-                    return process.StartTime.ToUniversalTime().Ticks == startTicks ? "alive" : "reused";
-                }
-            }
-            catch (Exception)
-            {
-                return "unknown";
-            }
-        }
+                ProcessIdentityState.Alive => "alive",
+                ProcessIdentityState.Dead => "dead",
+                ProcessIdentityState.Reused => "reused",
+                _ => "unknown"
+            };
 
         /// <summary>
         /// LandingGit's canonical directory: the full path, each component that is a reparse point (junction or symbolic link)
@@ -205,7 +189,7 @@ namespace Antiphon.Nightly
         /// <summary>
         /// A record's state against the canonical common directory: "unknown" unless it is a schema 1 object with a positive
         /// PID and a CommonDirectory equal to common (ignoring case and a trailing separator); then "completed" for a record
-        /// with no start ticks whose owner saw its root exit (Completed true), "unknown" for one without positive start ticks,
+        /// with no start ticks whose owner saw its root exit (Completed true), "unknown" for one without a valid start token,
         /// and otherwise the identity's answer. The keys are the server's spelling (RepositoryChildJournal.ChildRecord).
         /// </summary>
         public static string State(JsonElement record, string common, IFileSystem files, RepositoryChildIdentity identify)
@@ -228,7 +212,7 @@ namespace Antiphon.Nightly
             if (!record.TryGetProperty("StartTicks", out var start)) return "unknown";
             if (start.ValueKind == JsonValueKind.Null)
                 return record.TryGetProperty("Completed", out var completed) && completed.ValueKind == JsonValueKind.True ? "completed" : "unknown";
-            if (start.ValueKind != JsonValueKind.Number || !start.TryGetInt64(out var ticks) || ticks <= 0) return "unknown";
+            if (start.ValueKind != JsonValueKind.Number || !start.TryGetInt64(out var ticks) || !ProcessStartIdentity.IsValid(ticks)) return "unknown";
             return identify(processId, ticks);
         }
 

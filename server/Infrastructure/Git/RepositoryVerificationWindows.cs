@@ -25,7 +25,7 @@ internal sealed class RepositoryVerificationWindows(ILandingGit git)
         if (!existing.Allowed) throw new IOException("verification_window_recovery_required");
         using var process = Process.GetCurrentProcess();
         var record = new Marker(1, Guid.NewGuid(), common, process.Id,
-            process.StartTime.ToUniversalTime().Ticks, identity);
+            ProcessStartIdentity.Capture(process), identity);
         var path = MarkerPath(common);
         LandArtifactPaths.RequireNoLinks(path);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -58,7 +58,8 @@ internal sealed class RepositoryVerificationWindows(ILandingGit git)
             catch (FileNotFoundException) { return new(true); }
             catch (DirectoryNotFoundException) { return new(true); }
             var marker = await ReadAsync(path, ct);
-            if (marker is not { Schema: 1, ProcessId: > 0, StartTicks: > 0 }
+            if (marker is not { Schema: 1, ProcessId: > 0 }
+                || !ProcessStartIdentity.IsValid(marker.StartTicks)
                 || marker.Id == Guid.Empty || marker.Identity is null
                 || marker.Identity.TaskId == Guid.Empty || marker.Identity.RequestId == Guid.Empty || marker.Identity.OperationId == Guid.Empty
                 || marker.Identity.Attempt < 1 || !GitObjectId.IsFull(marker.Identity.CandidateSha)

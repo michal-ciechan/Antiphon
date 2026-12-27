@@ -2232,7 +2232,7 @@ public sealed class AgentTaskLandService
         var stderr = process.StandardError.ReadToEndAsync();
         try
         {
-            if (observer is not null) await observer.StartedAsync(process.Id, process.StartTime.ToUniversalTime().Ticks, ct);
+            if (observer is not null) await observer.StartedAsync(process.Id, ProcessStartIdentity.Capture(process), ct);
             await process.WaitForExitAsync(ct);
         }
         catch

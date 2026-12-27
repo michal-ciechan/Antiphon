@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.Server.Infrastructure.Git;
 
@@ -71,7 +72,7 @@ internal sealed class RepositoryChildJournal
     {
         try
         {
-            startTicks = child.StartTime.ToUniversalTime().Ticks;
+            startTicks = ProcessStartIdentity.Capture(child);
             return true;
         }
         catch (Exception ex) when ((ex is InvalidOperationException or System.ComponentModel.Win32Exception)
@@ -85,7 +86,7 @@ internal sealed class RepositoryChildJournal
     /// <summary>macOS cannot read a zombie's start time (proc_pidinfo task info is gone once it
     /// exits) and .NET reaps it on SIGCHLD asynchronously, so HasExited can still be false just
     /// after the read failed. Give that reap a bounded wait there; a running child still throws.</summary>
-    private static bool HasExitedAfterIdentityFailure(Process child)
+    internal static bool HasExitedAfterIdentityFailure(Process child)
         => child.HasExited
            || (OperatingSystem.IsMacOS() && child.WaitForExit(TimeSpan.FromSeconds(5)));
 
