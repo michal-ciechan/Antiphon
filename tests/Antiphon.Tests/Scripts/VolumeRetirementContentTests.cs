@@ -1255,6 +1255,7 @@ public sealed class VolumeRetirementContentTests
         mixedText.ShouldContain("unpublished");
         mixedText.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
         fixture.Removed.ShouldBeEmpty();
+        await CheckFetchHeadBatch(fixture.Root, outer, oid, hidden);
 
         var reset = await VolumeRetirementFixture.Bash(
             "set -euo pipefail\n" +
@@ -1270,6 +1271,75 @@ public sealed class VolumeRetirementContentTests
         badText.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
         fixture.Removed.ShouldBeEmpty();
         _ = bare;
+    }
+
+    // Reuse the preview's real repository. Count only Git starts inside the
+    // FETCH_HEAD reader, independently of setup and the later whole-repo audit.
+    private static async Task CheckFetchHeadBatch(string root, string repo, string ancestor, string hidden)
+    {
+        var scratch = Directory.CreateDirectory(Path.Combine(root, "fetch-batch")).FullName;
+        var q = VolumeRetirementFixture.Quote;
+        var heads = await VolumeRetirementFixture.Bash($$"""
+            set -euo pipefail
+            cd {{q(repo)}}
+            git commit-tree HEAD^{tree} -p HEAD -m descendant
+            git commit-tree HEAD^{tree} -m independent
+            """);
+        heads.Exit.ShouldBe(0, heads.Output);
+        var origins = heads.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        origins.Length.ShouldBe(2);
+        await FixtureExecutable.WriteAsync(Path.Combine(scratch, "git"), """
+            #!/bin/bash
+            export PATH="${PATH#*:}"
+            echo git >> starts
+            case "$fault $*" in
+                "die "*' rev-list '*) git "$@" | head -n 1; exit 17 ;;
+                "short "*' rev-list '*|"types "*' cat-file '*) git "$@" | head -n 1; exit 0 ;;
+                "bad "*' rev-list '*) echo invalid; exit 0 ;;
+            esac
+            exec git "$@"
+            """ + "\n");
+
+        var entries = Enumerable.Repeat(new[] { origins[1], hidden, ancestor, origins[0] }, 8).SelectMany(x => x).ToArray();
+        var input = string.Concat(entries.Select(id => $"{id}\tnot-for-merge\tfixture\n"));
+        // Exact pre-batch transcript and tip roster, including duplicate and
+        // unpublished commits. Missing prints its oid and stops before the tail.
+        var expected = string.Concat(entries.Select(id => id == hidden ? $"{id}\n" : $"{id}\npublished-fetch-head {id}\n"));
+        var missing = new string('f', 40);
+        var path = Path.Combine(scratch, "FETCH_HEAD");
+        await File.WriteAllTextAsync(path, input + $"{missing}\t\tmissing\n{ancestor}\t\tlater\n");
+        Task<(int Exit, string Output)> Read(string fault) => VolumeRetirementFixture.Bash($$"""
+            set -euo pipefail
+            source scripts/c1008-content-audit.sh
+            cd {{q(scratch)}}
+            scratch=$PWD top={{q(repo)}}/.git audit_repo=outer C1609_CONTENT_V2=1
+            comparisons=({{origins[0]}} {{origins[1]}})
+            cmp=(git --git-dir="$top")
+            rel_repo() { printf '%s' "$1"; }
+            fail() { echo RecycleGitAuditUnknown; exit 2; }
+            export PATH="$PWD:$PATH" fault={{q(fault)}}
+            : > tips
+            : > starts
+            c1609_consider_fetch_head FETCH_HEAD
+            """);
+        var absent = await Read("");
+        absent.Exit.ShouldBe(2, absent.Output);
+        absent.Output.ShouldBe(expected + $"{missing}\naudit check=content status=0 repo=outer reason=fetch-head-missing\nRecycleGitAuditUnknown\n");
+        (await File.ReadAllTextAsync(Path.Combine(scratch, "tips"))).ShouldBe(string.Concat(entries.Select(id => id + "\n")));
+
+        await File.WriteAllTextAsync(path, input);
+        var normal = await Read("");
+        normal.Exit.ShouldBe(0, normal.Output);
+        normal.Output.ShouldBe(expected);
+        var starts = await File.ReadAllLinesAsync(Path.Combine(scratch, "starts"));
+        starts.Length.ShouldBeInRange(1, 2, "one local type batch and one publication walk for 32 entries");
+        foreach (var fault in new[] { "die", "short", "types", "bad" })
+        {
+            var failed = await Read(fault);
+            failed.Exit.ShouldBe(2, fault + " must refuse the audit");
+            failed.Output.ShouldContain("RecycleGitAuditUnknown");
+            failed.Output.ShouldNotContain("published-fetch-head");
+        }
     }
 
     // Use the assembled offline scanner directly. Only the two mount paths are
