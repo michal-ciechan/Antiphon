@@ -35,6 +35,9 @@ public sealed record HoldEventRow(Guid AgentTaskId, DateTime At, Guid Id, AgentT
 /// <summary>A running land request and its holder. Both untracked.</summary>
 public sealed record RunningLandRow(AgentTask Holder, AgentTaskLandRequest Request);
 
+/// <summary>CARD-0743: a task's current land request and landing operation. Both untracked.</summary>
+public sealed record LandProgressRow(AgentTaskLandRequest? Request, AgentTaskLanding? Landing);
+
 /// <summary>Delivery-watchdog session columns. Untracked.</summary>
 public sealed record DeliverySessionSnap(
     Guid Id, SessionStatus Status, DateTime? LaunchResumedAt, GrokRulesState GrokRulesState,
@@ -310,6 +313,8 @@ public interface IAgentTaskDispatcherStore
     Task<List<HoldEventRow>> ListHoldEventsAsync(IReadOnlyList<Guid> taskIds, CancellationToken ct);
 
     Task<List<RunningLandRow>> ListRunningLandRequestsAsync(CancellationToken ct);
+
+    Task<LandProgressRow?> FindLandProgressAsync(Guid taskId, CancellationToken ct);
 
     Task<AgentTask?> FindParkedPinnedTaskAsync(Guid agentId, Guid exceptTaskId, CancellationToken ct);
 

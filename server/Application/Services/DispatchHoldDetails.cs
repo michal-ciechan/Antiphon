@@ -44,10 +44,16 @@ public static class DispatchHoldDetails
     public static string LeaseFenced(string reason) =>
         $"Held: repository mutation lease is fenced: {reason}.";
 
-    public static string LeaseHeldByOwner(Guid? taskId, string? purpose, DateTimeOffset? acquiredAt)
+    /// <summary>
+    /// CARD-0743: <paramref name="step"/> is the holder's current landing step. The text carries the step's fixed
+    /// start, never its age, so it changes once per step. A null step leaves the sentence without that clause.
+    /// </summary>
+    public static string LeaseHeldByOwner(
+        Guid? taskId, string? purpose, DateTimeOffset? acquiredAt, LandingCurrentStep? step = null)
     {
         var who = taskId is Guid id ? id.ToString("N") : "none";
-        return $"Held: repository mutation lease is occupied by task {who} purpose={purpose} acquired={acquiredAt:O}.";
+        var doing = step is null ? "" : $"; landing step: {step.Name}, since {step.Since:O}";
+        return $"Held: repository mutation lease is occupied by task {who} purpose={purpose} acquired={acquiredAt:O}{doing}.";
     }
 
     public static string LeaseUnknownAdmissionWriter(string holderShort, string holderTitle, string requestShort)
