@@ -1,5 +1,5 @@
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
-using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Shouldly;
 using TUnit.Core;
@@ -227,69 +227,50 @@ public sealed class DispatchHoldLedgerTests
             .ShouldBeNull();
     }
 
-    public static IEnumerable<Func<(string Case, AgentTaskLandRequest? Request, AgentTaskLanding? Landing, string? Name, int Since)>> LandingSteps()
+    public static IEnumerable<Func<(string Case, LandProgressRow? Landing, string? Name, int Since)>> LandingSteps()
     {
         // Every time is seconds after the lease was acquired; a negative one belongs to an earlier hold.
         static DateTime At(int seconds) => T0.AddSeconds(seconds);
-        static AgentTaskLandRequest Running(int attempt) =>
-            new() { IsPending = true, State = LandRequestState.Running, LastAttemptAt = At(attempt) };
-        static AgentTaskLanding Op(LandPhase phase, int created) =>
-            new() { Phase = phase, CreatedAt = At(created), UpdatedAt = At(created) };
+        static LandProgressRow Row(int attempt, LandPhase? phase = null, int? operationAt = null, bool running = true) =>
+            new(running, At(attempt))
+            {
+                Phase = phase, CreatedAt = operationAt is { } c ? At(c) : null, UpdatedAt = operationAt is { } u ? At(u) : null,
+            };
 
-        yield return () => ("nothing saved", null, null, null, 0);
-        yield return () => ("lease taken, attempt not admitted yet", Running(-5), null, null, 0);
-        yield return () => ("fetching", Running(1), null, LandingCurrentStep.Fetching, 1);
-        yield return () => ("fetching behind an older refused operation", Running(1), Op(LandPhase.Refused, -60), LandingCurrentStep.Fetching, 1);
-        yield return () => ("target moved before the push: fetching again", Running(-90), Op(LandPhase.Refused, 7), LandingCurrentStep.Fetching, 7);
-        yield return () => ("preparing", Running(1), Op(LandPhase.Inspected, 2), LandingCurrentStep.PreparingWorktree, 2);
-        yield return () =>
-        {
-            var op = Op(LandPhase.Prepared, 2);
-            (op.PreparedAt, op.VerificationStartedAt) = (At(4), At(6));
-            return ("one start for the whole verification step", Running(1), op, LandingCurrentStep.Verifying, 4);
-        };
-        yield return () =>
-        {
-            var op = Op(LandPhase.Prepared, -300);
-            (op.PreparedAt, op.VerificationStartedAt) = (At(-290), At(-280));
-            return ("lease taken again after the verification window", Running(-310), op, null, 0);
-        };
-        yield return () =>
-        {
-            var op = Op(LandPhase.PushStarted, -60);
-            op.PushStartedAt = At(-30);
-            return ("push resumed after a restart", Running(1), op, null, 0);
-        };
-        yield return () =>
-        {
-            var op = Op(LandPhase.PushStarted, 1);
-            op.PushStartedAt = At(3);
-            var request = Running(1);
-            (request.IsPending, request.State) = (false, LandRequestState.Completed);
-            return ("request already refused", request, op, null, 0);
-        };
-        yield return () =>
-        {
-            var op = Op(LandPhase.CleanupStarted, 1);
-            (op.CanonicalAdvanceStartedAt, op.CleanupStartedAt) = (At(5), At(6));
-            var request = Running(1);
-            (request.IsPending, request.State) = (false, LandRequestState.Completed);
-            return ("clean-up lasts until the lease is released", request, op, LandingCurrentStep.CleaningUp, 6);
-        };
-        yield return () =>
-        {
-            var op = Op(LandPhase.Complete, -900);
-            (op.CanonicalAdvanceStartedAt, op.CleanupStartedAt) = (At(-800), At(-700));
-            return ("an old landing's clean-up", Running(1), op, null, 0);
-        };
-        yield return () => ("old protocol phase without a saved time", Running(1), Op(LandPhase.LocalTargetAdvanced, 2), null, 0);
+        yield return () => ("nothing saved", null, null, 0);
+        yield return () => ("lease taken, attempt not admitted yet", Row(-5), null, 0);
+        yield return () => ("fetching", Row(1), LandingCurrentStep.Fetching, 1);
+        yield return () => ("fetching behind an older refused operation", Row(1, LandPhase.Refused, -60), LandingCurrentStep.Fetching, 1);
+        yield return () => ("target moved before the push: fetching again", Row(-90, LandPhase.Refused, 7), LandingCurrentStep.Fetching, 7);
+        yield return () => ("preparing", Row(1, LandPhase.Inspected, 2), LandingCurrentStep.PreparingWorktree, 2);
+        yield return () => ("one start for the whole preparation of the build",
+            Row(1, LandPhase.Prepared, 2) with { PreparedAt = At(4), VerificationStartedAt = At(6) },
+            LandingCurrentStep.PreparingVerification, 4);
+        yield return () => ("lease taken again after the verification window",
+            Row(-310, LandPhase.Prepared, -300) with { PreparedAt = At(-290), VerificationStartedAt = At(-280) }, null, 0);
+        yield return () => ("push resumed after a restart",
+            Row(1, LandPhase.PushStarted, -60) with { PushStartedAt = At(-30) }, null, 0);
+        yield return () => ("request already refused",
+            Row(1, LandPhase.PushStarted, 1, running: false) with { PushStartedAt = At(3) }, null, 0);
+        yield return () => ("main checkout update resumed after a crash",
+            Row(1, LandPhase.PublicationConfirmed, -60) with { CanonicalAdvanceStartedAt = At(-50), CleanupStartedAt = At(3) },
+            null, 0);
+        yield return () => ("resumed before the main checkout update began",
+            Row(1, LandPhase.PublicationConfirmed, -60) with { CanonicalAdvanceStartedAt = At(4), CleanupStartedAt = At(3) },
+            LandingCurrentStep.UpdatingMainCheckout, 4);
+        yield return () => ("clean-up lasts until the lease is released",
+            Row(1, LandPhase.CleanupStarted, 1, running: false) with { CanonicalAdvanceStartedAt = At(5), CleanupStartedAt = At(6) },
+            LandingCurrentStep.CleaningUp, 6);
+        yield return () => ("an old landing's clean-up",
+            Row(1, LandPhase.Complete, -900) with { CanonicalAdvanceStartedAt = At(-800), CleanupStartedAt = At(-700) }, null, 0);
+        yield return () => ("old protocol phase without a saved time", Row(1, LandPhase.LocalTargetAdvanced, 2), null, 0);
     }
 
     /// <summary>CARD-0743: a step is named only from a time saved under the current lease; anything else is unknown.</summary>
     [Test]
     [MethodDataSource(nameof(LandingSteps))]
     public void C0743_Find_names_only_a_step_begun_under_the_current_lease(
-        string @case, AgentTaskLandRequest? request, AgentTaskLanding? landing, string? name, int since) =>
-        LandingCurrentStep.Find(request, landing, new DateTimeOffset(T0, TimeSpan.Zero))
+        string @case, LandProgressRow? landing, string? name, int since) =>
+        LandingCurrentStep.Find(landing, new DateTimeOffset(T0, TimeSpan.Zero))
             .ShouldBe(name is null ? null : new LandingCurrentStep(name, T0.AddSeconds(since)), @case);
 }

@@ -169,19 +169,28 @@ public sealed partial class AgentTaskDispatcherStore
         return running.Select(x => new RunningLandRow(x.holder, x.request)).ToList();
     }
 
-    public async Task<LandProgressRow?> FindLandProgressAsync(Guid taskId, CancellationToken ct)
-    {
-        // One statement, so the request and the operation are read at the same moment.
-        var row = await (
-            from task in db.AgentTasks.AsNoTracking()
-            where task.Id == taskId
-            join r in db.AgentTaskLandRequests.AsNoTracking() on task.CurrentLandRequestId equals r.Id into requests
-            from request in requests.DefaultIfEmpty()
-            join l in db.AgentTaskLandings.AsNoTracking() on task.ActiveLandingId equals l.Id into landings
-            from landing in landings.DefaultIfEmpty()
-            select new { Request = request, Landing = landing }).SingleOrDefaultAsync(ct);
-        return row is null ? null : new LandProgressRow(row.Request, row.Landing);
-    }
+    /// <summary>One statement, so the request and the operation are read at the same moment.</summary>
+    public Task<LandProgressRow?> FindLandProgressAsync(Guid taskId, CancellationToken ct) => (
+        from task in db.AgentTasks.AsNoTracking()
+        where task.Id == taskId
+        join r in db.AgentTaskLandRequests.AsNoTracking() on task.CurrentLandRequestId equals r.Id into requests
+        from request in requests.DefaultIfEmpty()
+        join l in db.AgentTaskLandings.AsNoTracking() on task.ActiveLandingId equals l.Id into landings
+        from landing in landings.DefaultIfEmpty()
+        select new LandProgressRow(
+            request != null && request.IsPending && request.State == LandRequestState.Running, request!.LastAttemptAt)
+        {
+            Phase = (LandPhase?)landing!.Phase,
+            CreatedAt = (DateTime?)landing.CreatedAt,
+            UpdatedAt = (DateTime?)landing.UpdatedAt,
+            RebaseStartedAt = landing.RebaseStartedAt,
+            PreparedAt = landing.PreparedAt,
+            VerificationStartedAt = landing.VerificationStartedAt,
+            VerifiedAt = landing.VerifiedAt,
+            PushStartedAt = landing.PushStartedAt,
+            CanonicalAdvanceStartedAt = landing.CanonicalAdvanceStartedAt,
+            CleanupStartedAt = landing.CleanupStartedAt,
+        }).SingleOrDefaultAsync(ct);
 
     public Task<AgentTask?> FindParkedPinnedTaskAsync(Guid agentId, Guid exceptTaskId, CancellationToken ct) =>
         db.AgentTasks.AsNoTracking()

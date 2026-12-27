@@ -35,8 +35,23 @@ public sealed record HoldEventRow(Guid AgentTaskId, DateTime At, Guid Id, AgentT
 /// <summary>A running land request and its holder. Both untracked.</summary>
 public sealed record RunningLandRow(AgentTask Holder, AgentTaskLandRequest Request);
 
-/// <summary>CARD-0743: a task's current land request and landing operation. Both untracked.</summary>
-public sealed record LandProgressRow(AgentTaskLandRequest? Request, AgentTaskLanding? Landing);
+/// <summary>
+/// CARD-0743: the step times of a task's current land request and landing operation. <see cref="Phase"/> and the
+/// times below it are null when the task has no operation.
+/// </summary>
+public sealed record LandProgressRow(bool RequestRunning, DateTime? LastAttemptAt)
+{
+    public LandPhase? Phase { get; init; }
+    public DateTime? CreatedAt { get; init; }
+    public DateTime? UpdatedAt { get; init; }
+    public DateTime? RebaseStartedAt { get; init; }
+    public DateTime? PreparedAt { get; init; }
+    public DateTime? VerificationStartedAt { get; init; }
+    public DateTime? VerifiedAt { get; init; }
+    public DateTime? PushStartedAt { get; init; }
+    public DateTime? CanonicalAdvanceStartedAt { get; init; }
+    public DateTime? CleanupStartedAt { get; init; }
+}
 
 /// <summary>Delivery-watchdog session columns. Untracked.</summary>
 public sealed record DeliverySessionSnap(
