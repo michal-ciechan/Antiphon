@@ -11,6 +11,8 @@ Use the existing isolated PostgreSQL fixture, a two-entry completed turn, in-pro
 
 Reopened selection (CP-17 through CP-20). V-4 checks Codex and Grok Failed seats, fresh and reused. A successful pull with no reader progress permits CARD-1719 release after the draft clears. V-2 also covers an explicit runner refusal. R-4 covers the changed ghost class, AgentTaskPoolTests and the parallel invariant row. The caller assigned the three CP-6 failures to a separate master check and requested no repeat of the full batch.
 
+CP-21 checks the overlap where a fresh Codex seat has an idle turn boundary and no stored prompt. V-4 also requires CARD-1719 release there. CP-22 through CP-24 apply the same focused selection to that repair.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
@@ -35,3 +37,7 @@ Reopened selection (CP-17 through CP-20). V-4 checks Codex and Grok Failed seats
 | CP-18 | provider-green | tests/Antiphon.Server.RunnerCapacity.Tests | provider-pool | `/*/*/GhostSeatReleaseTests/*` | V-1, V-2, V-3, V-4, R-4 | pass | 40 | 3 |
 | CP-19 | provider-green | tests/Antiphon.Tests | agent-pool | `/*/*/AgentTaskPoolTests/*` | R-4 | pass | 76 | 8 |
 | CP-20 | provider-green | CP-19 | parallel-invariants | `/*/*.Invariants/*/*` | R-4 | pass | 50 | 8 |
+| CP-21 | boundary-red | tests/Antiphon.Server.RunnerCapacity.Tests | boundary-red | `/*/*/GhostSeatReleaseTests/C2773_Codex_completed_turn_without_stored_prompt_still_qualifies_for_ghost_release` | V-4 | missing release after completed turn | 1 | 3 |
+| CP-22 | boundary-green | tests/Antiphon.Server.RunnerCapacity.Tests | boundary-pool | `/*/*/GhostSeatReleaseTests/*` | V-1, V-2, V-3, V-4, R-4 | pass | 41 | 3 |
+| CP-23 | boundary-green | tests/Antiphon.Tests | agent-pool | `/*/*/AgentTaskPoolTests/*` | R-4 | pass | 76 | 8 |
+| CP-24 | boundary-green | CP-23 | parallel-invariants | `/*/*.Invariants/*/*` | R-4 | pass | 50 | 8 |
