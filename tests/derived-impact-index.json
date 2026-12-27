@@ -30923,6 +30923,7 @@
       "path": "scripts/c1008-content-audit.sh",
       "classes": [
         "C1609PublicationRaceTests",
+        "DockerStackDocumentationTests",
         "VolumeRetirementContentTests",
         "VolumeRetirementHostProofTests",
         "VolumeRetirementPublicationInvariantTests",
@@ -30964,6 +30965,7 @@
         "C1609PublicationRaceTests",
         "ClaudeTokenRefreshOptInTests",
         "DockerStackContractTests",
+        "DockerStackDocumentationTests",
         "HostJqPrerequisiteScriptTests",
         "RemoteScriptContractTests",
         "RetiredTempContainerHostInvariantTests",
