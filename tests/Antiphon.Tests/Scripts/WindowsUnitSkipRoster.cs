@@ -118,6 +118,10 @@ internal static class WindowsUnitSkipRoster
     [
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Work_admin_refuses_an_unpublished_store", 9, VolumeRetirementNativeLinuxReason),
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Work_admin_inventory_accepts_git_metadata_and_runner_slots", 1, VolumeRetirementNativeLinuxReason),
+        new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Unreadable_directory_names_the_first_folder_and_the_count", 2, VolumeRetirementNativeLinuxReason),
+        new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Symlink_head_bare_store_with_a_private_commit_is_found", 2, VolumeRetirementNativeLinuxReason),
+        new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Tmp_checkout_refuses_a_split_store_under_git_hooks", 1, VolumeRetirementNativeLinuxReason),
+        new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Branch_reflogs_named_refs_or_objects_are_not_stores", 2, VolumeRetirementNativeLinuxReason),
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Tmp_orphan_with_uncommitted_content_refuses_retirement", 1, VolumeRetirementNativeLinuxReason),
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Tmp_repository_needs_its_own_publication_proof", 4, VolumeRetirementNativeLinuxReason),
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Tmp_published_bare_repository_refuses_a_hidden_store", 1, VolumeRetirementNativeLinuxReason),
