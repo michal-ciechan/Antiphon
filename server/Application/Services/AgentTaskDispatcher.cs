@@ -4185,7 +4185,7 @@ public sealed partial class AgentTaskDispatcher
         else if (evaluatedGeneration is { } accepted && accepted != default && _runtime is not null)
             confirmedPull = await _runtime.CatchUpForCeilingAsync(sessionId, accepted, ct,
                 allowHistoryWithoutReadiness: suspected.Kind != TaskDeadlinePolicy.DeadlineKind.Ceiling
-                    && task.AgentKind is AgentKind.Codex or AgentKind.Grok);
+                    && _kindIntegrations.For(task.AgentKind).OmitsReaderProgress);
         var wait = _providerWait is null ? null : await _providerWait.ReadAsync(task.Id, true, ct);
         await _store.ReloadAsync(task, ct);
         // A live answer can close a new pause without changing the attempt or session.

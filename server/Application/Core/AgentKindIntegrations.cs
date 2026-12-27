@@ -200,6 +200,8 @@ public sealed class NeutralAgentKindIntegration(AgentKind kind) : IAgentKindInte
     /// <summary>The caller's own arm for the kind applies.</summary>
     public string? TranscriptFormat => null;
 
+    public bool OmitsReaderProgress => Kind == AgentKind.Grok;
+
     public AgentKindRunnerVersionLine? RunnerVersionLine => null;
 }
 

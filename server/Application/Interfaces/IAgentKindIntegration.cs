@@ -184,6 +184,9 @@ public interface IAgentKindIntegration
     /// </summary>
     string? TranscriptFormat { get; }
 
+    /// <summary>True when this kind's transcript reader omits progress even on a successful pull.</summary>
+    bool OmitsReaderProgress => false;
+
     // I: runner CLI-version line.
 
     /// <summary>

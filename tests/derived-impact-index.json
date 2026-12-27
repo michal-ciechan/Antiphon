@@ -3076,6 +3076,7 @@
         "AgentTaskPoolTests",
         "AgentTaskStandingAgentDispatchTests",
         "AttentionServiceTests",
+        "BootStallDetectionTests",
         "C1081BlockedCeilingTests",
         "C1514HostLoadRecommendationTests",
         "C1744G2HostLoadKeyTests",
