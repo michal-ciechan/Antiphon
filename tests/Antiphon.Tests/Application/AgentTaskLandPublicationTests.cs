@@ -182,6 +182,32 @@ public sealed partial class AgentTaskLandPublicationTests
     }
 
     [Test]
+    public async Task C2795_OwnUndoDoesNotRemoveAnothersLaterReapplication()
+    {
+        await using var h = new LandingSafetyHarness();
+        await h.InitializeAsync();
+        var f = h.Fixture;
+        // A landed the change and its own undo. B landed the change again. A's next land must keep B's copy.
+        foreach (var path in new[] { f.Repository, f.Source })
+        {
+            var branch = path == f.Source ? "source" : "master";
+            await CommitTextAsync(f, path, "keep.txt", "reviewed\n", branch + " changes");
+            await CommitTextAsync(f, path, "keep.txt", "seed\n", branch + " undoes");
+        }
+        await CommitTextAsync(f, f.Repository, "keep.txt", "reviewed\n", "land again");
+        await f.RequiredAsync(f.Repository, "push", "origin", f.TargetRef);
+        await h.AddSourceAsync();
+
+        (await h.RunAsync()).ShouldBe(LandRunResult.Complete);
+
+        var op = (await h.OperationAsync()).ShouldNotBeNull();
+        op.Publication.ShouldBe(LandPublicationOutcome.Landed);
+        f.Git.Trace.ShouldNotContain(args => args.Contains("--reapply-cherry-picks"));
+        (await f.RequiredAsync(f.Remote, "show", "master:keep.txt")).ShouldBe("reviewed\n");
+        (await f.RequiredAsync(f.Remote, "show", "master:feature.txt")).ShouldBe("valuable feature\n");
+    }
+
+    [Test]
     [Arguments(true)]
     [Arguments(false)]
     public async Task C2762_LandsAfterTwoStackedPatchesAlreadyOnMaster(bool hasNewCommit)
