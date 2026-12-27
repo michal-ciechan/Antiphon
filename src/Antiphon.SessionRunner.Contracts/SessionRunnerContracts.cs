@@ -637,6 +637,11 @@ public static class TranscriptKinds
     /// reading "working" forever with every WhenIdle delivery stranded (live miss 2026-08-11,
     /// CARD-0041). The real record carries <c>isCompactSummary: true</c>, but matching is by TEXT:
     /// the rule must also heal already-stored rows, and the client only ever sees the text.
+    /// A newer CLI writes a structural tag and then this sentence. Normalize-time reads
+    /// <c>isCompactSummary</c> and prepends the sentence when the text would not already match;
+    /// already-stored rows match the tag plus the sentence within
+    /// <see cref="CompactionContinuationPreambleLimit"/> characters. Do not match the sentence
+    /// with Contains.
     /// <para>The prefix stops where the wording starts varying, and that is MEASURED, not cautious:
     /// the 2026-08-11 live record read "…from a previous conversation THAT RAN OUT OF CONTEXT. The
     /// summary below covers…" while the 2026-08-13 canary capture read "…from a previous
@@ -647,11 +652,37 @@ public static class TranscriptKinds
     public const string CompactionContinuationPromptPrefix =
         "This session is being continued from a previous conversation";
 
+    /// <summary>Structural tag a newer CLI writes ahead of <see cref="CompactionContinuationPromptPrefix"/>.</summary>
+    public const string CompactionContinuationReminderPrefix = "<system-reminder>";
+
+    /// <summary>The other structural tag a newer CLI writes ahead of the continuation sentence.</summary>
+    public const string CompactionContinuationArtifactPrefix = "<artifact-content-authored-by-others/>";
+
+    /// <summary>Maximum 0-based index of the continuation sentence after a structural tag. Measured wrappers are shorter.</summary>
+    public const int CompactionContinuationPreambleLimit = 512;
+
     /// <summary>True when a transcript entry is a compaction continuation prompt (see <see cref="CompactionContinuationPromptPrefix"/>).</summary>
     public static bool IsCompactionContinuationPrompt(string? kind, string? text) =>
         kind == UserPrompt
         && text is not null
-        && text.AsSpan().TrimStart().StartsWith(CompactionContinuationPromptPrefix, StringComparison.Ordinal);
+        && IsCompactionContinuationSpan(text.AsSpan().TrimStart());
+
+    /// <summary>
+    /// Stored-row form of <see cref="IsCompactionContinuationPrompt"/>. Server SQL does not trim.
+    /// </summary>
+    public static bool IsStoredCompactionContinuationText(string? text) =>
+        text is not null && IsCompactionContinuationSpan(text.AsSpan());
+
+    private static bool IsCompactionContinuationSpan(ReadOnlySpan<char> text)
+    {
+        if (text.StartsWith(CompactionContinuationPromptPrefix, StringComparison.Ordinal))
+            return true;
+        if (!text.StartsWith(CompactionContinuationReminderPrefix, StringComparison.Ordinal)
+            && !text.StartsWith(CompactionContinuationArtifactPrefix, StringComparison.Ordinal))
+            return false;
+        var index = text.IndexOf(CompactionContinuationPromptPrefix.AsSpan(), StringComparison.Ordinal);
+        return index > 0 && index <= CompactionContinuationPreambleLimit;
+    }
 
     /// <summary>
     /// SERVER-SYNTHESIZED (never read from a JSONL): written when a session is relaunched and its

@@ -1,4 +1,5 @@
 using Antiphon.Server.Domain.Entities;
+using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -68,6 +69,6 @@ public sealed record SessionStateSnapshot(Guid SessionId)
         kind is not ("TurnEnd" or "TurnTitle" or "SessionRestartBoundary" or "QueuedUserPrompt"
             or "QueueEnqueue" or "QueueDequeue" or "QueueRemove" or "CompactBoundary")
         && (kind != "UserPrompt" || !(Prefix(text, "<command-name>") || Prefix(text, "<local-command-stdout>")
-            || Prefix(text, "This session is being continued from a previous conversation") || Prefix(text, "[Request interrupted")));
+            || TranscriptKinds.IsStoredCompactionContinuationText(text) || Prefix(text, "[Request interrupted")));
     private static DateTime? Max(DateTime? a, DateTime? b) => a is null ? b : b is null || a >= b ? a : b;
 }

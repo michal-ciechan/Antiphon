@@ -70,7 +70,12 @@ internal static class TranscriptWorkingStateOracle
                 // record compaction writes: nobody typed it and no TurnEnd follows (CARD-0041).
                 && !(t.Kind == TranscriptKinds.UserPrompt
                     && t.Text != null
-                    && t.Text.StartsWith(TranscriptKinds.CompactionContinuationPromptPrefix))
+                    && (t.Text.StartsWith(TranscriptKinds.CompactionContinuationPromptPrefix)
+                        || ((t.Text.StartsWith(TranscriptKinds.CompactionContinuationReminderPrefix)
+                                || t.Text.StartsWith(TranscriptKinds.CompactionContinuationArtifactPrefix))
+                            && t.Text.IndexOf(TranscriptKinds.CompactionContinuationPromptPrefix) > 0
+                            && t.Text.IndexOf(TranscriptKinds.CompactionContinuationPromptPrefix)
+                                <= TranscriptKinds.CompactionContinuationPreambleLimit)))
                 && !(t.Kind == TranscriptKinds.UserPrompt
                     && t.Text != null
                     && t.Text.StartsWith(TranscriptKinds.InterruptedPromptPrefix)));
