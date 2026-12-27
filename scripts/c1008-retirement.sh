@@ -533,6 +533,7 @@ c1609_recheck_origin_bindings() {
     out="$directory/live-inventory-$nonce.out"
     requests="$directory/live-origins-$nonce.txt"
     C1008_HOST_PROOF= c1008_audit_readonly inventory > "$out" || return 1
+    if [ "${1:-}" = effect ]; then C1609_HELPER_END="$(c1609_monotonic_ms)" || return 1; fi
     # Only this invocation's confirmed removal ends tmp's local binding.
     # Keep renewing the full proof and registry. Work must still match live.
     LC_ALL=C awk -v removed="${c1609_tmp_removed:-0}" '
@@ -547,6 +548,18 @@ c1609_recheck_origin_bindings() {
     if [ "${1:-}" = effect ] && [ -n "${C1008_HOST_PROOF:-}" ]; then
         c1609_accept_binding_clock "$out" "$began" || return 1
     fi
+}
+
+# Fixed fields only. The case log travels back with the desktop receipt.
+# Match exchangeNonce to coordinator-controls.jsonl to separate desktop time.
+c1609_window_step() {
+    [ -n "${C1008_HOST_PROOF:-}" ] && [ -n "${C1609_WINDOW_NONCE:-}" ] || return 0
+    local step="$1" tick="${2:-}" load rest
+    if [ -z "$tick" ]; then tick="$(c1609_monotonic_ms)" || return 1; fi
+    read -r load rest < /proc/loadavg || load=unknown
+    printf 'C1609_WINDOW step=%s ms=%s elapsed_ms=%s load=%s nonce=%s purpose=%s\n' \
+        "$step" "$((tick-C1609_WINDOW_LAST))" "$((tick-C1609_CONTROL_STARTED))" "$load" "$C1609_WINDOW_NONCE" "$C1609_WINDOW_PURPOSE" >> "$CASE_DIR/command.log" || return 1
+    C1609_WINDOW_LAST="$tick"
 }
 
 c1609_publication_gate() {
@@ -598,13 +611,17 @@ c1609_publication_gate() {
     if [ "$purpose" = ready ]; then c1609_prepare_ready_receipt || return 1; fi
     C1609_CONTROL_STARTED="$(c1609_monotonic_ms)" || return 1
     c1609_recheck_origin_bindings effect || return 1
+    C1609_WINDOW_NONCE="$nonce"; C1609_WINDOW_PURPOSE="$purpose"; C1609_WINDOW_LAST="$C1609_CONTROL_STARTED"
+    c1609_window_step helper "$C1609_HELPER_END" && c1609_window_step binding || return 1
     printf 'C1609_CONTROL_REQUEST %s %s %s %s\n' "$nonce" "$purpose" "$C1609_BOUND_PROOF_DIGEST" "$objects"
     IFS=' ' read -r -t 10 marker reply returned_purpose returned_proof returned_objects extra || return 1
+    c1609_window_step exchange || return 1
     [ "$marker" = C1609_CONTROL_RESPONSE ] && [ "$reply" = "$nonce" ] && [ "$returned_purpose" = "$purpose" ] &&
       [ "$returned_proof" = "$C1609_BOUND_PROOF_DIGEST" ] && [ "$returned_objects" = "$objects" ] && [ -z "$extra" ] || return 1
     jq -cnS --arg phase "$C1609_PHASE_NONCE" --arg nonce "$nonce" --arg purpose "$purpose" --arg proof "$returned_proof" --arg objects "$objects" \
       '{schema:1,phaseNonce:$phase,exchangeNonce:$nonce,purpose:$purpose,proofDigest:$proof,objectsDigest:$objects}' |
       c1609_persist "$(c1609_retirement_root)/control-$nonce.json" || return 1
+    c1609_window_step persist || return 1
     c1609_publication_fresh && c1609_effect_publication_fresh control
 }
 
@@ -635,6 +652,7 @@ c1609_effect_publication_fresh() {
     [[ "${C1609_CONTROL_STARTED:-}" =~ ^[0-9]+$ ]] || return 1
     [[ "${C1609_EFFECT_WINDOW_MS:-}" =~ ^[1-9][0-9]{0,5}$ ]] || return 1
     now="$(c1609_monotonic_ms)" || return 1
+    c1609_window_step "$stage" "$now" || return 1
     elapsed=$((now-C1609_CONTROL_STARTED))
     if [ "$elapsed" -lt 0 ] || [ "$elapsed" -gt "$C1609_EFFECT_WINDOW_MS" ]; then
         printf 'C1609_EFFECT_WINDOW stage=%s elapsed_ms=%s limit_ms=%s\n' "$stage" "$elapsed" "$C1609_EFFECT_WINDOW_MS" >&2
