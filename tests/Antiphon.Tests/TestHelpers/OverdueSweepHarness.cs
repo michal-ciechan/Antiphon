@@ -90,6 +90,7 @@ public static class OverdueSweepHarness
         services.AddSingleton<AgentRegistry>();
         services.AddSingleton<AgentSessionLaunchQueue>();
         services.TryAddScoped<IAgentSessionLaunchQueueStore, AgentSessionLaunchQueueStore>();
+        if (!seededObservation) ConfirmedTranscript.AddIngestion(services);
         services.AddSingleton<AgentSessionRuntime>();
         services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();

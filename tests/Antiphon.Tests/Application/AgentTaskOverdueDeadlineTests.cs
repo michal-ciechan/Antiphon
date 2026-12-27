@@ -1024,6 +1024,8 @@ public class AgentTaskOverdueDeadlineTests
                 .ShouldBeFalse();
         }
         await using var view = CreateContext();
+        var warning = await view.AgentTaskEvents.SingleAsync(e => e.AgentTaskId == id && e.Type == AgentTaskEventType.Warning);
+        warning.Detail.ShouldContain("transcript could not be confirmed");
         var attention = new AttentionService(new AttentionStore(view), runner, Options.Create(new SupervisionSettings()),
             provider.GetRequiredService<IOptions<DelegationSettings>>(), clock, NullLogger<AttentionService>.Instance);
         var item = (await attention.GetAsync(default)).Items.Single(i => i.TaskId == id);
@@ -1363,19 +1365,13 @@ public class AgentTaskOverdueDeadlineTests
             await db.SaveChangesAsync();
         }
 
-        /// <summary>CARD-0547: a hand-seeded type-34 row, production-shaped (64-hex digest, At = start).</summary>
         public async Task<SessionRunnerTranscriptDto> SnapshotAsync()
         {
             await using var db = CreateContext();
-            var session = await db.AgentSessions.SingleAsync(s => s.Id == SessionId);
-            var stored = await db.TranscriptEntries.Where(e => e.AgentSessionId == SessionId)
-                .OrderBy(e => e.Sequence).ToListAsync();
-            var entries = stored.Select(e => new SessionRunnerTranscriptEvent(SessionId, e.Sequence, e.Kind,
-                e.Uuid, null, e.Timestamp, e.Role, e.Text, null, null, null, null, e.StopReason)).ToArray();
-            return new(SessionId, entries, entries[^1].Sequence, AcceptedStartedAt: session.StartedAt,
-                Readiness: new("Ready", "file", entries.Length, entries.Length));
+            return await ConfirmedTranscript.SnapshotAsync(db, SessionId);
         }
 
+        /// <summary>CARD-0547: a hand-seeded type-34 row, production-shaped (64-hex digest, At = start).</summary>
         public async Task<(Guid Id, string Digest)> SeedCommitRecoveryObligationAsync(Guid taskId, int minutesAgo)
         {
             var id = Guid.NewGuid();
@@ -1398,6 +1394,7 @@ public class AgentTaskOverdueDeadlineTests
             await using var db = CreateContext();
             var session = await db.AgentSessions.SingleAsync(s => s.Id == _sessionId);
             session.AgentKind = kind;
+            (await db.AgentTasks.SingleAsync(t => t.AgentSessionId == _sessionId)).AgentKind = kind;
             session.CodexTokenCountAt = minutesAgo is int ago ? Origin.AddMinutes(-ago) : null;
             await db.SaveChangesAsync();
         }

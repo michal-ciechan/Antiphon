@@ -4161,16 +4161,13 @@ public sealed partial class AgentTaskDispatcher
         var evaluatedGeneration = suspected.Boot?.SessionStartedAt;
         if (suspected.Boot is null)
             evaluatedGeneration = await _store.ReadSessionStartedAtAsync(sessionId, ct);
-        var confirmedCeilingPull = false;
-        if (suspected.Kind == TaskDeadlinePolicy.DeadlineKind.Ceiling
-            && evaluatedGeneration is { } accepted && CatchUpOverride is null)
-            confirmedCeilingPull = _runtime is not null && await _runtime.CatchUpForCeilingAsync(sessionId, accepted, ct);
-        else
-        {
-            var suppliedObservation = CatchUpOverride is not null;
-            await CatchUpTranscriptAsync(sessionId, ct);
-            confirmedCeilingPull = suppliedObservation;
-        }
+        var confirmedPull = CatchUpOverride is not null;
+        if (CatchUpOverride is { } observe)
+            await observe(sessionId, ct);
+        else if (evaluatedGeneration is { } accepted && accepted != default && _runtime is not null)
+            confirmedPull = await _runtime.CatchUpForCeilingAsync(sessionId, accepted, ct,
+                allowHistoryWithoutReadiness: suspected.Kind != TaskDeadlinePolicy.DeadlineKind.Ceiling
+                    && task.AgentKind is AgentKind.Codex or AgentKind.Grok);
         var wait = _providerWait is null ? null : await _providerWait.ReadAsync(task.Id, true, ct);
         await _store.ReloadAsync(task, ct);
         // A live answer can close a new pause without changing the attempt or session.
@@ -4201,9 +4198,18 @@ public sealed partial class AgentTaskDispatcher
         if (verdict.Kind == TaskDeadlinePolicy.DeadlineKind.BootModelWait)
             return false;
 
+        // A stored breach is only a reason to look. Even a previously confirmed observation
+        // cannot establish that the runner has no newer work on this pass.
+        if (!confirmedPull)
+        {
+            if (verdict.Kind != TaskDeadlinePolicy.DeadlineKind.Ceiling)
+                await WarnOnceAsync(task, $"Deadline held for attempt {evaluatedAttempt} on session {sessionId:D}. "
+                    + "The runner transcript could not be confirmed. The next sweep will try again.", ct);
+            return false;
+        }
+
         if (verdict.Kind == TaskDeadlinePolicy.DeadlineKind.Ceiling)
         {
-            if (!confirmedCeilingPull) return false;
             var session = await _store.FindSessionUntrackedSingleAsync(sessionId, ct);
             if (session is null || evaluatedGeneration is not { } generation || generation == default
                 || session.StartedAt != generation || session.Status != SessionStatus.Running
@@ -8697,9 +8703,11 @@ public sealed partial class AgentTaskDispatcher
     private Task RollBackFailedLaunchAsync(AgentTask claimed, CancellationToken ct) =>
         !_store.InTransaction ? Task.CompletedTask : AbandonClaimAsync(claimed, ct);
 
-    private async Task WarnCapacityConsumeRefusedAsync(AgentTask claimed, string reason, CancellationToken ct)
+    private Task WarnCapacityConsumeRefusedAsync(AgentTask claimed, string reason, CancellationToken ct) =>
+        WarnOnceAsync(claimed, $"capacity consume refused: {reason}", ct);
+
+    private async Task WarnOnceAsync(AgentTask claimed, string detail, CancellationToken ct)
     {
-        var detail = $"capacity consume refused: {reason}";
         if (await _store.HasWarningDetailAsync(claimed.Id, detail, ct))
             return;
         _store.Tasks.AddTaskEvent(new AgentTaskEvent

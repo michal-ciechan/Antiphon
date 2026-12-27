@@ -1350,7 +1350,7 @@ public sealed partial class AttentionService
                             : "Closing on the deadline: a role ceiling decision is approaching. ")
                             + $"Working remains counted; unknown observations defer action. {deadline.Summary}"
                         : deadline.Breached
-                        ? $"Past its deadline — the next sweep will fail it. {deadline.Summary}"
+                        ? $"Past its deadline — held pending a confirmed runner transcript. {deadline.Summary}"
                         : $"Closing on the deadline that will fail it. {deadline.Summary}",
                     Evidence(
                         deadline.Kind switch
@@ -1360,8 +1360,8 @@ public sealed partial class AttentionService
                                 + "A confirmed idle session retains the overdue failure path. Unknown observations remain for a decision. "
                                 + "No ceiling observation kills or retries a session.",
                             _ =>
-                                "The session is mid-turn and the phase it is in has run past its own "
-                                + "deadline. Crossing it fails the task; the session is not killed.",
+                                "The sweep retries an unavailable transcript on the next pass. Only a confirmed "
+                                + "overdue phase fails the task. The session stays alive.",
                         },
                         digest),
                     task.DispatchedAt,
