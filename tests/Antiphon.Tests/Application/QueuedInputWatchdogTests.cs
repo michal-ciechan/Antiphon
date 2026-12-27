@@ -154,6 +154,7 @@ public class QueuedInputWatchdogTests
 
     [Test]
     [Arguments("automatic")]
+    [Arguments("prefixed-continuation")]
     [Arguments("parallel")]
     [Arguments("queued")]
     [Arguments("codex")]
@@ -178,7 +179,7 @@ public class QueuedInputWatchdogTests
             await scenario.SeedEntryAsync(TranscriptKinds.ToolResult, null, at, "b");
         }
         await scenario.SeedEntryAsync(shape == "queued" ? TranscriptKinds.QueuedUserPrompt : TranscriptKinds.UserPrompt,
-            shape == "automatic" ? new string('x', 208) + TranscriptKinds.CompactionContinuationPromptPrefix : "hello", at);
+            shape == "prefixed-continuation" ? new string('x', 208) + TranscriptKinds.CompactionContinuationPromptPrefix : "hello", at);
         await using var db = CreateContext();
         if (shape is "codex" or "grok")
             await db.AgentSessions.Where(s => s.Id == scenario.SessionId).ExecuteUpdateAsync(u =>

@@ -4210,6 +4210,9 @@ public sealed partial class AgentTaskDispatcher
 
         if (verdict.Kind == TaskDeadlinePolicy.DeadlineKind.Ceiling)
         {
+            // A phase pull can move the task back under its phase limit. Leave any
+            // newly exposed ceiling to its own stricter observation on the next sweep.
+            if (suspected.Kind != TaskDeadlinePolicy.DeadlineKind.Ceiling && CatchUpOverride is null) return false;
             var session = await _store.FindSessionUntrackedSingleAsync(sessionId, ct);
             if (session is null || evaluatedGeneration is not { } generation || generation == default
                 || session.StartedAt != generation || session.Status != SessionStatus.Running

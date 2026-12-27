@@ -44,17 +44,21 @@ public sealed class QueuedInputWatchdogService
     private SupervisionSettings _settings => _settingsOptions.Value;
     private readonly TimeProvider _time;
     private readonly ILogger<QueuedInputWatchdogService> _logger;
+    private readonly AgentSessionRuntime? _runtime;
+    internal static readonly TimeSpan AnswerWait = TimeSpan.FromMinutes(8);
 
     public QueuedInputWatchdogService(
         IServiceScopeFactory scopeFactory,
         IOptions<SupervisionSettings> settings,
         TimeProvider time,
-        ILogger<QueuedInputWatchdogService> logger)
+        ILogger<QueuedInputWatchdogService> logger,
+        AgentSessionRuntime? runtime = null)
     {
         _scopeFactory = scopeFactory;
         _settingsOptions = settings;
         _time = time;
         _logger = logger;
+        _runtime = runtime;
     }
 
     /// <summary>Returns how many NEW incidents (or severity escalations) this pass raised.</summary>
@@ -95,6 +99,38 @@ public sealed class QueuedInputWatchdogService
             }
         }
 
+        if (_runtime is null) return raised;
+        var cutoff = now - AnswerWait;
+        foreach (var prompt in await pass.Store.ListSilentPromptsAsync(cutoff, false, null, ct))
+        {
+            try
+            {
+                if (!await _runtime.CatchUpForCeilingAsync(prompt.SessionId, prompt.Generation, ct))
+                    continue;
+                // The pull can land an answer or a different prompt. Only the very same
+                // unanswered turn can raise, and its row ID is the durable one-notice key.
+                var current = await pass.Store.ListSilentPromptsAsync(cutoff, false, prompt.SessionId, ct);
+                if (!current.Contains(prompt)) continue;
+                pass.Store.AddIncident(new AgentIncident
+                {
+                    Id = prompt.Id,
+                    AgentId = await SessionOwnerLookup.ResolveOwningAgentIdAsync(pass.Owners, prompt.SessionId, ct),
+                    SessionId = prompt.SessionId,
+                    Kind = AgentIncidentKind.LivenessProbeFailed,
+                    Severity = AlertSeverity.Warning,
+                    FailureReason = $"silentPromptSeq={prompt.Sequence}",
+                    Message = prompt.Message(now),
+                    CreatedAt = now,
+                });
+                await pass.Work.SaveAsync(ct);
+                raised++;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                pass.Work.Discard();
+                _logger.LogWarning(ex, "Could not check for a Claude reply on session {SessionId}", prompt.SessionId);
+            }
+        }
         return raised;
     }
 

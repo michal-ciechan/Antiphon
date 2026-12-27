@@ -150,6 +150,10 @@ public sealed class QueuedInputWatchdogUnitTests
         public List<string> Calls { get; } = [];
         public Guid? FailClosureFor { get; set; }
 
+        public Task<List<SilentPrompt>> ListSilentPromptsAsync(
+            DateTime cutoff, bool notified, Guid? sessionId, CancellationToken ct) =>
+            Task.FromResult(new List<SilentPrompt>());
+
         public Task<List<Guid>> ListLiveSessionIdsAsync(CancellationToken ct)
         {
             Calls.Add("live");
