@@ -19,16 +19,27 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 public sealed class DeadSessionFirstSeenState
 {
-    private readonly ConcurrentDictionary<Guid, long> _firstSeen = new();
+    private readonly ConcurrentDictionary<Guid, (DateTime? Generation, long At)> _firstSeen = new();
     private readonly ConcurrentDictionary<string, long> _slowRunners = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<Guid, DeadSessionHold> _holds = new();
     private readonly ConcurrentDictionary<(Guid SessionId, bool Living), byte> _callerTold = new();
 
     /// <summary>
     /// Records the <see cref="TimeProvider"/> timestamp from the first sweep that saw this task
-    /// dead and returns that stamp. A later call returns the same stamp and does not replace it.
+    /// dead and returns that stamp. A later call returns the same stamp and does not replace it, unless the session was
+    /// started again meanwhile (CARD-2807): <paramref name="generation"/> is its StartedAt, or null without a row.
     /// </summary>
-    public long Observe(Guid taskId, long timestamp) => _firstSeen.GetOrAdd(taskId, timestamp);
+    public long Observe(Guid taskId, DateTime? generation, long timestamp) => _firstSeen.AddOrUpdate(
+        taskId, (generation, timestamp), (_, seen) => seen.Generation == generation ? seen : (generation, timestamp)).At;
+
+    /// <summary>
+    /// CARD-2807: a task that was canceled or settled elsewhere is not in the sweep any more, so nothing would forget it.
+    /// </summary>
+    public void KeepOnly(IReadOnlySet<Guid> openTaskIds)
+    {
+        foreach (var taskId in _firstSeen.Keys.Concat(_holds.Keys).Where(id => !openTaskIds.Contains(id)))
+            Forget(taskId);
+    }
 
     /// <summary>
     /// Forget a task: it stopped looking dead (re-adopted, settled, canceled) or it has now been
@@ -44,19 +55,21 @@ public sealed class DeadSessionFirstSeenState
     /// <summary>
     /// CARD-2792. The task stays open for this reason, and its grace starts again. <see cref="DeadSessionHold.Since"/>
     /// stays with the first hold for the same reason, so it measures the whole wait. True when the hold is a new one.
+    /// A new start of the session is a new wait. A caller that does not know the generation goes on with the hold.
     /// </summary>
     public bool Hold(Guid taskId, Guid sessionId, string runnerId, bool living, long timestamp, out DeadSessionHold hold,
-        bool records = false)
+        bool records = false, DateTime? generation = null)
     {
         _firstSeen.TryRemove(taskId, out _);
         if (_holds.TryGetValue(taskId, out var before)
-            && before.SessionId == sessionId && before.RunnerId == runnerId && before.Living == living && before.Records == records)
+            && before.SessionId == sessionId && before.RunnerId == runnerId && before.Living == living && before.Records == records
+            && (generation is null || before.Generation is null || before.Generation == generation))
         {
-            hold = before;
+            _holds[taskId] = hold = before with { Generation = generation ?? before.Generation };
             return false;
         }
 
-        _holds[taskId] = hold = new(sessionId, runnerId, living, timestamp, records);
+        _holds[taskId] = hold = new(sessionId, runnerId, living, timestamp, records, generation);
         return true;
     }
 
@@ -86,7 +99,8 @@ public sealed class DeadSessionFirstSeenState
 /// (<paramref name="Living"/>), does not answer, or reported the end but not the last records (<paramref name="Records"/>,
 /// CARD-2796). <paramref name="Since"/> is a <see cref="TimeProvider"/> timestamp.
 /// </summary>
-public sealed record DeadSessionHold(Guid SessionId, string RunnerId, bool Living, long Since, bool Records = false)
+public sealed record DeadSessionHold(
+    Guid SessionId, string RunnerId, bool Living, long Since, bool Records = false, DateTime? Generation = null)
 {
     /// <summary>For the caller's note and the attention row.</summary>
     public string Why => Records ? $"runner '{RunnerId}' has not delivered the last records of the session"

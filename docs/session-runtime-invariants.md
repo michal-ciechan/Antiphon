@@ -1579,8 +1579,8 @@ isolates each item and reports errors after processing the remaining batch.
   A note that could not be stored is tried again. A server restart starts the silence anew and can repeat a note.
   A row that ended as "Session runner does not know this session" is closed by a later answer of its runner that
   lists exactly this generation as exited (CARD-2796). The last records are pulled first, with a limit of 5 s, so a
-  report still settles the task. If they do not arrive, the task is not failed: for a remote runner the hold and the
-  ten-minute note above apply, for the desktop runner the grace starts again. A row that records its end pulls too, and
+  report still settles the task. If they do not arrive, the task is not failed: the hold and the ten-minute note above
+  apply, for the desktop runner too, with a text of its own (CARD-2807). A row that records its end pulls too, and
   it is the ordinary case, because reconciliation writes a listed exit code within seconds. It waits as well, with one
   pull per grace, but fails ten minutes after the first failed pull. The attention row names the wait for the records.
   A report in the native transcript file still settles the task meanwhile. After one failed pull no other session
@@ -1589,7 +1589,9 @@ isolates each item and reports errors after processing the remaining batch.
   The task then fails by the ordinary rule and is not dispatched again, because its brief may have been delivered.
   The failure says "No report is coming" only if the runner returned records. Another generation, a process that runs,
   or a silent runner closes nothing.
-  Pinned by `DelegationDispatchRecoveryBoundaryTests.C2792_*` and `C2796_*`.
+  The grace and the ten minutes belong to one start of the session: when it was started again and died between two
+  sweeps, both start anew. Each sweep forgets the tasks that are no longer Dispatched or Working (CARD-2807).
+  Pinned by `DelegationDispatchRecoveryBoundaryTests.C2792_*`, `C2796_*` and `C2807_*`.
 
 - **One conditional Ctrl+C can interrupt a working Grok turn (CARD-0491).** The request is opt-in (`interruptCurrentTurn`) and fail-closed: the server writes one `\x03` only when the mid-turn whitelist admits it, after the marked WhenIdle refinement row is stored, fenced on the session generation and the runner sequence. An uncertain write is not repeated. A refusal leaves the refinement on the queue and names the reason. `interruptWritten` records the key (`written`, `already-sent`, `refused:<reason>`, `not-confirmed:<outcome>`). `refinementDelivered` stays pending until the queue row's `DeliveryVerdict` is confirmed from a complete UserPrompt (`LateConfirmed`, or `Delivered` confirmed by that prompt). A newly stored live UserPrompt confirms that row in `ObserveTranscriptAsync`; `SyncTranscriptAsync` remains the catch-up when the live event was missed (CARD-1170). That confirm waits on the per-session queue lock only when a Sent `refine:` row still has a null verdict; with none outstanding, the observe path does not take the lock (CARD-1188). A cancelled TurnEnd flushes the row and is not a report boundary, so the task stays in its open status. A head-only prompt does not confirm the row. Ctrl+C stops the current turn or tool. It does not stop the session, and it can leave partial tool output or files. `refine` without `--interrupt` remains the non-interruptive path. Pinned by `AgentTaskMidTurnRefineTests.C0491_InterruptWritesOneConditionalCtrlCAfterTheMarkedRow`, `C0491_RefusalKeepsTheRowPendingAndSendsNoKey`, `C0491_CancelledBoundaryKeepsWorkingFlushesTheRowAndConfirmsFromTheUserPrompt`, `C1170_LiveUserPromptConfirmsSentRefinementWithoutASyncPump`, `C1188_UserPromptDoesNotWaitOnTheQueueLockWithoutASentRefinement` and `C1188_SentRefinementStillWaitsOnTheQueueLockBeforeConfirming`.
 

@@ -3430,6 +3430,10 @@ public sealed partial class AgentTaskDispatcher
         // never landed. FailAndNotifyAsync commits Failed before EnqueueAsync, and a throw
         // there used to be final because this sweep did not revisit Failed rows.
         var candidates = await _store.ListDeadSessionCandidatesAsync(AgentTaskLiveness.DeadSessionFailurePrefix, ct);
+        var open = candidates
+            .Where(t => t.Status is AgentTaskStatus.Dispatched or AgentTaskStatus.Working)
+            .ToList();
+        _deadSessions.KeepOnly(open.Select(t => t.Id).ToHashSet());
         if (candidates.Count == 0)
             return 0;
 
@@ -3441,9 +3445,6 @@ public sealed partial class AgentTaskDispatcher
             await RecoverLostDeadSessionFailureNoteAsync(owed, ct);
         }
 
-        var open = candidates
-            .Where(t => t.Status is AgentTaskStatus.Dispatched or AgentTaskStatus.Working)
-            .ToList();
         if (open.Count == 0)
             return 0;
 
@@ -3453,6 +3454,8 @@ public sealed partial class AgentTaskDispatcher
             .Distinct()
             .ToList();
         var rowById = (await _store.ListDeadSessionSnapshotsAsync(sessionIds, ct)).ToDictionary(s => s.Id);
+        DateTime? GenerationOf(AgentTask task) =>
+            task.AgentSessionId is Guid id ? rowById.GetValueOrDefault(id)?.StartedAt : null;
 
         var dead = new List<(AgentTask Task, AgentTaskLiveness.SessionSnapshot? Session, string? Owner, bool EndProven)>();
         foreach (var task in open)
@@ -3506,7 +3509,7 @@ public sealed partial class AgentTaskDispatcher
         // A remote runner is asked only when a task is due, once for all of them. A runner that is silent or still runs
         // the process starts a new grace, so the question does not come back on every tick.
         var owners = await AskOwnersAsync(
-            dead.Where(d => d.Owner is not null && !d.EndProven && !InDeadSessionGrace(d.Task.Id, grace))
+            dead.Where(d => d.Owner is not null && !d.EndProven && !InDeadSessionGrace(d.Task.Id, GenerationOf(d.Task), grace))
                 .Select(d => d.Owner!), ct);
 
         var now = UtcNow();
@@ -3531,7 +3534,7 @@ public sealed partial class AgentTaskDispatcher
 
             // CARD-1161. Grace is GetElapsedTime from this process's stamp. A negative age
             // withholds and keeps the stamp. This comparison does not read wall time.
-            if (InDeadSessionGrace(task.Id, grace))
+            if (InDeadSessionGrace(task.Id, GenerationOf(task), grace))
                 continue;
 
             // CARD-2792: why the task may not be failed in this pass. Its own report can still settle it.
@@ -3582,14 +3585,14 @@ public sealed partial class AgentTaskDispatcher
             var awaitsRecords = records == AgentSessionRuntime.LastRecords.Unread;
             if (!awaitsRecords && heldLiving is null)
                 _deadSessions.EndHold(task.Id);
-            else if (awaitsRecords && owner is not null && !endProven)
+            else if (awaitsRecords && !endProven)
                 heldLiving = false;
             else if (awaitsRecords)
             {
                 _deadSessions.Hold(task.Id, task.AgentSessionId!.Value, owner ?? PhoneHomeProtocol.LocalRunnerId, living: false,
-                    _timeProvider.GetTimestamp(), out var wait, records: true);
+                    _timeProvider.GetTimestamp(), out var wait, records: true, GenerationOf(task));
                 // Nothing runs any more after a proven end, so that wait has a limit. It counts from the first failed pull.
-                awaitsRecords = !endProven || _timeProvider.GetElapsedTime(wait.Since) < SilenceBeforeNote;
+                awaitsRecords = _timeProvider.GetElapsedTime(wait.Since) < SilenceBeforeNote;
             }
 
             // CARD-0085: same gate as FailNeverStartedAsync, and ONLY when this session also has
@@ -3639,7 +3642,8 @@ public sealed partial class AgentTaskDispatcher
 
             if (heldLiving is bool living)
             {
-                await HoldForOwnerAsync(task, owner!, living, ct, endReported: awaitsRecords);
+                await HoldForOwnerAsync(task, owner ?? PhoneHomeProtocol.LocalRunnerId, living, ct,
+                    endReported: awaitsRecords, GenerationOf(task));
                 continue;
             }
             if (awaitsRecords)

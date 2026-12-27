@@ -403,7 +403,7 @@ public sealed class AgentTaskRetryLivingSessionTests(RetryLivingSessionWebAppFac
             (ended.Status, ended.FailureReason).ShouldBe((SessionStatus.Stopped, SessionEndProof.Runner));
             ended.EndedAt.ShouldNotBeNull();
             scope.ServiceProvider.GetRequiredService<DeadSessionFirstSeenState>()
-                .Observe(task.Id, TimeProvider.System.GetTimestamp() - 600 * TimeProvider.System.TimestampFrequency);
+                .Observe(task.Id, ended.StartedAt, TimeProvider.System.GetTimestamp() - 600 * TimeProvider.System.TimestampFrequency);
             await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().FailDeadSessionTasksAsync(default);
         }
         var closed = await TaskAsync(task);
