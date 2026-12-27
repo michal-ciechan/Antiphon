@@ -30,6 +30,91 @@ public sealed class VolumeRetirementContentTests(VolumeRetirementContentSeed rep
     internal const string NativeLinuxReason = WindowsUnitSkipRoster.VolumeRetirementNativeLinuxReason;
     private const string NestedScratchPath = "claude-1654/-work-worktrees-ws-01/finished-task/scratchpad/cp11-wt";
 
+    // CARD-2771. Inventory must name the hidden store itself, even where a
+    // later check would independently refuse the enclosing admin directory.
+    [Test]
+    [Arguments("hooks", false)]
+    [Arguments("info", false)]
+    [Arguments("rr-cache/a/b/store", false)]
+    [Arguments("hooks/packed.git", false)]
+    [Arguments("modules/x/hooks", false)]
+    [Arguments("objects/backup/.git", false)]
+    [Arguments("hooks/split", false)]
+    [Arguments("worktrees/slot/hooks", false)]
+    [Arguments("hooks", true)]
+    public async Task Work_admin_refuses_an_unpublished_store(string location, bool main)
+    {
+        NativeLinuxGate.Require(NativeLinuxReason);
+        using var host = new C1008HostFixture(main: false);
+        var (origin, outer) = await repositories.CopyInto(host);
+        using var fixture = VolumeRetirementPublicationFixture.Attach(host, "repos/outer", origin);
+        var q = VolumeRetirementFixture.Quote;
+        var setup = await VolumeRetirementFixture.Bash($$"""
+            set -euo pipefail
+            cd {{q(outer)}}
+            store=.git/{{location}}
+            case "$store" in
+                .git/modules/*) git clone -q --separate-git-dir=.git/modules/x {{q(origin)}} x ;;
+                .git/worktrees/*) git worktree add -q --detach ../slot ;;
+            esac
+            mkdir -p "$store"
+            cp -a .git/HEAD .git/objects .git/refs .git/config "$store/"
+            oid=$(git --git-dir="$store" commit-tree HEAD^{tree} -p HEAD -m private)
+            git --git-dir="$store" update-ref HEAD "$oid"
+            case "$store" in
+                */packed.git)
+                    git --git-dir="$store" config core.bare true
+                    git --git-dir="$store" pack-refs --all --prune
+                    test -s "$store/packed-refs" && test ! -f "$store/refs/heads/main" || exit 1 ;;
+                */split)
+                    mkdir .git/hooks/common
+                    mv "$store/objects" "$store/refs" "$store/config" .git/hooks/common/
+                    printf '../common\n' > "$store/commondir" ;;
+            esac
+            test "$(git --git-dir="$store" rev-parse HEAD)" = "$oid"
+            if git --git-dir={{q(origin)}} cat-file -e "$oid^{commit}" 2>/dev/null; then exit 1; fi
+            """);
+        setup.Exit.ShouldBe(0, setup.Output);
+        var run = await fixture.Audit(new(0, "", "", ""), inventory: true,
+            beforeInventoryClock: main ? "unset C1609_CONTENT_V2" : null);
+        run.Exit.ShouldBe(2, run.Output);
+        run.Output.ShouldContain($"audit check=git-dir-shape status=0 repo=repos/outer/.git/{location}", customMessage: run.Output);
+        run.Output.ShouldContain("RecycleGitAuditUnknown");
+        run.Output.ShouldNotContain("C1008_PRIVATE_ORIGIN");
+        host.Removed.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task Work_admin_inventory_accepts_git_metadata_and_runner_slots()
+    {
+        NativeLinuxGate.Require(NativeLinuxReason);
+        using var host = new C1008HostFixture(main: false);
+        var (origin, outer) = await repositories.CopyInto(host);
+        using var fixture = VolumeRetirementPublicationFixture.Attach(host, "repos/outer", origin);
+        var q = VolumeRetirementFixture.Quote;
+        var setup = await VolumeRetirementFixture.Bash($$"""
+            set -euo pipefail
+            cd {{q(outer)}}
+            git worktree add -q --detach ../ws-01
+            git clone -q --separate-git-dir=.git/modules/x {{q(origin)}} x
+            mkdir -p .git/rr-cache/id .git/sequencer .git/lfs/objects/ab .git/antiphon/slots/ws-01
+            echo preimage > .git/rr-cache/id/preimage
+            echo leftover > .git/sequencer/todo
+            echo data > .git/lfs/objects/ab/object
+            echo slot > .git/antiphon/slots/ws-01/HEAD
+            echo sample > .git/hooks/pre-commit
+            echo 1 > .git/gc.pid
+            echo {{q(origin)}}/objects > .git/objects/info/alternates
+            """);
+        setup.Exit.ShouldBe(0, setup.Output);
+        var run = await fixture.Audit(new(0, "", "", ""), inventory: true);
+        run.Exit.ShouldBe(0, run.Output);
+        run.Output.ShouldContain("C1008_PRIVATE_ORIGIN repo=repos/outer ");
+        run.Output.ShouldContain("C1008_PRIVATE_ORIGIN repo=repos/outer/x ");
+        run.Output.ShouldNotContain("RecycleGitAuditUnknown");
+        host.Removed.ShouldBeEmpty();
+    }
+
     [Test]
     public async Task Tmp_orphan_with_uncommitted_content_refuses_retirement()
     {
