@@ -98,7 +98,8 @@ internal sealed class RunnerTempSweepDispositionJournal(string root,
 
     private static void SyncDirectory(string path)
     {
-        using var handle = new SafeFileHandle((IntPtr)Open(path, 0x10000 | 0x20000 | 0x80000), ownsHandle: true);
+        using var handle = new SafeFileHandle((IntPtr)Open(path,
+            LinuxOpenFlags.Directory | LinuxOpenFlags.NoFollow | LinuxOpenFlags.CloseOnExec), ownsHandle: true);
         if (handle.IsInvalid || Fsync(handle) != 0)
             throw new IOException("Disposition directory flush failed.");
     }
