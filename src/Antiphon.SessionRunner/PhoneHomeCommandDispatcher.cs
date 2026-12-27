@@ -483,7 +483,7 @@ public sealed class PhoneHomeCommandDispatcher
                     var body = request.Payload!.Value.Deserialize<CompletedCardWorkspaceInspectRequest>(PhoneHomeFraming.Json)!;
                     RequireCompletedCardRecipient(body.Binding);
                     return Result(request, await _runtime.InspectCompletedCardWorkspaceAsync(body, ct));
-                }),
+                }, ct),
                 PhoneHomeOperation.CompletedCardWorkspaceRemove => await MutateAsync(request, async () =>
                 {
                     RequireCompletedCardCapability();
@@ -492,7 +492,7 @@ public sealed class PhoneHomeCommandDispatcher
                     var body = request.Payload!.Value.Deserialize<CompletedCardWorkspaceCommand>(PhoneHomeFraming.Json)!;
                     RequireCompletedCardRecipient(body.Binding);
                     return Result(request, await _runtime.RemoveCompletedCardWorkspaceAsync(body, ct));
-                }),
+                }, ct),
                 PhoneHomeOperation.CodexCliVersion => Result(request, await _runtime.GetCodexCliVersionAsync(
                     request.Payload?.Deserialize<RunnerCodexCliProbeRequest>(PhoneHomeFraming.Json)
                         ?? throw new ArgumentException("Version descriptor is required."), ct)),
@@ -567,7 +567,7 @@ public sealed class PhoneHomeCommandDispatcher
                     if (body.Slot != true && !string.IsNullOrWhiteSpace(body.Name))
                         _workspaceActivity.RecordMirror(workspace.WorktreeRoot + "/" + body.Name);
                     return Result(request, await workspace.MirrorAsync(body, ct));
-                }),
+                }, ct),
                 PhoneHomeOperation.WorkspaceSlotReleaseTerminal => await ReleaseTerminalAsync(request, ct),
                 PhoneHomeOperation.WorkspaceSlotRelease => await MutateAsync(request, async () =>
                 {
@@ -583,25 +583,25 @@ public sealed class PhoneHomeCommandDispatcher
                         return receipt is null ? refusal
                             : refusal with { Payload = JsonSerializer.SerializeToElement(receipt, PhoneHomeFraming.Json) };
                     }
-                }),
+                }, ct),
                 PhoneHomeOperation.WorkspaceSlotColdReset => await MutateAsync(request, async () =>
                 {
                     var body = request.Payload?.Deserialize<PhoneHomeWorkspaceSlotColdResetRequest>(PhoneHomeFraming.Json)
                         ?? throw new ArgumentException("Workspace slot cold-reset body is required.");
                     return Result(request, await _slots.ColdResetAsync(body, ct));
-                }),
+                }, ct),
                 PhoneHomeOperation.WorkspaceSlotQuarantineRelease => await MutateAsync(request, async () =>
                 {
                     var body = request.Payload?.Deserialize<PhoneHomeWorkspaceSlotQuarantineReleaseRequest>(PhoneHomeFraming.Json)
                         ?? throw new ArgumentException("Workspace slot quarantine release body is required.");
                     return Result(request, await _slots.ReleaseQuarantineAsync(body, ct));
-                }),
+                }, ct),
                 PhoneHomeOperation.WorkspaceRemove => await MutateAsync(request, async () =>
                 {
                     var body = request.Payload?.Deserialize<PhoneHomeWorkspaceRemoveRequest>(PhoneHomeFraming.Json)
                         ?? throw new ArgumentException("Workspace remove body is required.");
                     return Result(request, await Workspace().RemoveAsync(body, ct));
-                }),
+                }, ct),
                 // CARD-0824 S2: under the same lock as Mirror, so a mirror being created cannot race the ref delete.
                 PhoneHomeOperation.WorkspaceBranchRefsDelete => await MutateAsync(request, async () =>
                 {
@@ -611,13 +611,13 @@ public sealed class PhoneHomeCommandDispatcher
                     var body = request.Payload?.Deserialize<PhoneHomeWorkspaceBranchRefsDeleteRequest>(PhoneHomeFraming.Json)
                         ?? throw new ArgumentException("Workspace branch refs delete body is required.");
                     return Result(request, await Workspace().DeleteBranchRefsAsync(body, ct));
-                }),
+                }, ct),
                 PhoneHomeOperation.WorkspacePublish => await MutateAsync(request, async () =>
                 {
                     var body = request.Payload?.Deserialize<PhoneHomeWorkspacePublishRequest>(PhoneHomeFraming.Json)
                         ?? throw new ArgumentException("Workspace publish body is required.");
                     return Result(request, await _slots.PublishAsync(body, ct));
-                }),
+                }, ct),
                 // CARD-0604 D-19 (Cut B). Custody and the verification snapshot for a Mutation
                 // bound to this runner. Each is a typed body; nothing here takes a shell string.
                 PhoneHomeOperation.ReadCustody => await MutateAsync(request, async () =>
@@ -627,19 +627,19 @@ public sealed class PhoneHomeCommandDispatcher
                     return Result(request, body.DeadHostOnly
                         ? await _runtime.RecoverDeadCustodyAsync(body.Binding, ct)
                         : await _runtime.ReadCustodyAsync(body.Binding, body.Seal, ct));
-                }),
+                }, ct),
                 PhoneHomeOperation.VerificationWorkspaceCreate => await MutateAsync(request, async () =>
                 {
                     var body = request.Payload?.Deserialize<PhoneHomeVerificationCreateRequest>(PhoneHomeFraming.Json)
                         ?? throw new ArgumentException("Verification create body is required.");
                     return Result(request, await Workspace().CreateVerificationAsync(body, ct));
-                }),
+                }, ct),
                 PhoneHomeOperation.VerificationWorkspaceValidate => await MutateAsync(request, async () =>
                 {
                     var body = request.Payload?.Deserialize<PhoneHomeVerificationValidateRequest>(PhoneHomeFraming.Json)
                         ?? throw new ArgumentException("Verification validate body is required.");
                     return Result(request, await Workspace().ValidateVerificationAsync(body, ct));
-                }),
+                }, ct),
                 PhoneHomeOperation.VerificationWorkspaceInspect => Result(request,
                     await Workspace().InspectVerificationAsync(
                         request.Payload?.Deserialize<PhoneHomeVerificationInspectRequest>(PhoneHomeFraming.Json)
@@ -653,20 +653,20 @@ public sealed class PhoneHomeCommandDispatcher
                     var body = request.Payload?.Deserialize<PhoneHomeVerificationRemoveRequest>(PhoneHomeFraming.Json)
                         ?? throw new ArgumentException("Verification remove body is required.");
                     return Result(request, await Workspace().RemoveVerificationAsync(body, ct));
-                }),
+                }, ct),
                 PhoneHomeOperation.ConditionalInput => await ConditionalInputAsync(request, ct),
                 PhoneHomeOperation.ClearBuffer => await MutateAsync(request, async () =>
                 {
                     await _runtime.ClearLiveBufferAsync(ReadSessionId(request), ct);
                     return Result(request, new { ok = true });
-                }),
+                }, ct),
                 PhoneHomeOperation.Resize => await MutateAsync(request, async () =>
                 {
                     var body = request.Payload?.Deserialize<RunnerResizeRequest>(PhoneHomeFraming.Json)
                         ?? throw new ArgumentException("Resize body is required.");
                     await _runtime.ResizeAsync(ReadSessionId(request), body.Cols, body.Rows, ct);
                     return Result(request, new { ok = true });
-                }),
+                }, ct),
                 PhoneHomeOperation.KillGeneration => await KillGenerationAsync(request, ct),
                 PhoneHomeOperation.ObserveTerminalSeat => Result(request, await ObserveTerminalSeatAsync(request, ct)),
                 PhoneHomeOperation.WorkspaceRepositoryIdentity => await ReadWorkspaceRepositoryIdentityAsync(request, ct),
@@ -677,7 +677,7 @@ public sealed class PhoneHomeCommandDispatcher
                     if (body.Version != 1 || !WorkspaceParkCommand.Supported(_runtime.Capabilities()))
                         return Result(request, new WorkspaceParkResult(WorkspaceParkOutcome.Held, "park_unsupported"));
                     return Result(request, await _runtime.ParkWorkspaceAsync(body, ct));
-                }),
+                }, ct),
                 PhoneHomeOperation.ReleaseTerminalSeat => await MutateAsync(request, async () =>
                 {
                     var body = request.Payload?.Deserialize<PhoneHomeTerminalSeatReleaseRequest>(PhoneHomeFraming.Json)
@@ -688,14 +688,14 @@ public sealed class PhoneHomeCommandDispatcher
                         return Result(request, new TerminalSeatReleaseResult(body.SessionId, body.Release.ActionId,
                             TerminalSeatReleaseOutcome.Unsupported, null));
                     return Result(request, await _runtime.ReleaseTerminalSeatAsync(body.SessionId, body.Release, ct));
-                }),
+                }, ct),
                 PhoneHomeOperation.ReleaseSlot => await ReleaseSlotAsync(request, ct),
                 PhoneHomeOperation.StopCompactionContinuation => await MutateAsync(request, async () =>
                 {
                     var body = request.Payload?.Deserialize<CompactionContinuationStopRequest>(PhoneHomeFraming.Json)
                         ?? throw new ArgumentException("Compaction stop body is required.");
                     return Result(request, await _runtime.StopCompactionContinuationAsync(ReadSessionId(request), body, ct));
-                }),
+                }, ct),
                 PhoneHomeOperation.ObserveCompaction => Result(
                     request, await _runtime.ObserveCompactionAsync(ReadSessionId(request), ct)),
                 PhoneHomeOperation.HostStats => HostStatsResult(request),
@@ -703,9 +703,9 @@ public sealed class PhoneHomeCommandDispatcher
                 PhoneHomeOperation.HostStatsSeries => HostStatsSeriesResult(request),
                 // CARD-1153 D-3: the authenticated, runner/store-bound connection is the authentication.
                 PhoneHomeOperation.PrepareAbsenceEvidence => await MutateAsync(request, async () =>
-                    AbsenceFrame(request, await _runtime.PrepareAbsenceEvidenceAsync(ReadAbsenceRequest(request), ct))),
+                    AbsenceFrame(request, await _runtime.PrepareAbsenceEvidenceAsync(ReadAbsenceRequest(request), ct)), ct),
                 PhoneHomeOperation.CertifyAbsence => await MutateAsync(request, async () =>
-                    AbsenceFrame(request, await _runtime.CertifyAbsenceAsync(ReadAbsenceRequest(request), ct))),
+                    AbsenceFrame(request, await _runtime.CertifyAbsenceAsync(ReadAbsenceRequest(request), ct)), ct),
                 PhoneHomeOperation.WorkspaceRetentionInventory => await RetentionInventoryAsync(request, ct),
                 PhoneHomeOperation.WorkspaceRetain => await RetainAsync(request, ct),
                 PhoneHomeOperation.TempSweep => await TempSweepAsync(request, ct),
@@ -720,7 +720,7 @@ public sealed class PhoneHomeCommandDispatcher
                     _capacity.Apply(body.Capacity);
                     return Task.FromResult(Result(request, new PhoneHomeSetCapacityResponse(
                         _capacity.Capacity, true, _capacity.StatePath)));
-                }),
+                }, ct),
                 _ => Error(request, PhoneHomeProblemTypes.UnsupportedOperation, $"Operation '{request.Operation}' is not supported.", 400),
             };
         }
@@ -794,7 +794,14 @@ public sealed class PhoneHomeCommandDispatcher
         if (!body.Force && owned > 0)
             throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.RunnerBusy,
                 $"Runner still owns {owned} session(s).", 409);
-        var killed = body.Force ? await _runtime.KillAllAsync(TimeSpan.FromSeconds(5), ct) : 0;
+        var killed = 0;
+        if (body.Force)
+        {
+            // CARD-0683: a launch under way has no session to kill yet, and would outlive the runner.
+            killed = await EndLaunchesAsync().WaitAsync(ct);
+            killed += await _runtime.KillAllAsync(TimeSpan.FromSeconds(5), ct);
+        }
+
         Volatile.Write(ref _retireAccepted, 1);
         return Result(request, new RunnerRetireResult(_processBootId, killed,
             _time.GetUtcNow().UtcDateTime.AddMilliseconds(250)));
@@ -821,19 +828,16 @@ public sealed class PhoneHomeCommandDispatcher
         // A runner that names its own codex (native Windows) must not be pinned to the image path.
         if (!_settings.Executables.ContainsKey("codex"))
             launch = WithImageCodexPath(launch);
-        await RejectSignedOutClaudeAsync(launch, ct);
-        await RejectSignedOutGrokAsync(launch, ct);
-        await RejectSignedOutCodexAsync(launch, ct);
-        launch = WithConfiguredExecutable(launch, _settings.Executables);
         // CARD-0683: the launch belongs to the runner. The connection ends only the wait for it, so
         // a lost socket neither stops a launch that is under way nor holds up the reconnect.
+        // Registered before the sign-in probes, so a stop that arrives during them finds it.
         var run = new LaunchRun(launch, _time);
         _launches.TryAdd(run, 0);
         var ended = Task.Run(() => RunLaunchAsync(request, trace, run, ct), CancellationToken.None);
         try { return await ended.WaitAsync(ct); }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            _ = LogUnheardLaunchAsync(launch.SessionId, ended);
+            _ = LogUnheardLaunchAsync(run, ended);
             throw;
         }
     }
@@ -846,12 +850,24 @@ public sealed class PhoneHomeCommandDispatcher
         DateTime? replaced = null;
         // Until the runner accepts the launch, the end of its connection is the end of it.
         using var waiting = CancellationTokenSource.CreateLinkedTokenSource(connection, run.Stop);
-        try { return await AdmitLaunchAsync() ?? await StartLaunchAsync(); }
+        try
+        {
+            await RejectSignedOutClaudeAsync(launch, waiting.Token);
+            await RejectSignedOutGrokAsync(launch, waiting.Token);
+            await RejectSignedOutCodexAsync(launch, waiting.Token);
+            launch = WithConfiguredExecutable(launch, _settings.Executables);
+            return await AdmitLaunchAsync() ?? await StartLaunchAsync();
+        }
         catch (OperationCanceledException) when (run.Stop.IsCancellationRequested)
         {
-            throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedTarget,
-                $"Launch of session '{launch.SessionId}' ended before the session ran: it was stopped, or it took longer than "
-                + $"{PhoneHomeProtocol.LaunchTimeout.TotalSeconds:0} s.", 409);
+            // A stopped launch gets the answer its re-send gets: the stop records the generation.
+            if (run.StopRequested)
+                throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.SessionGenerationAlreadyAccepted,
+                    $"Launch of session '{launch.SessionId}' was stopped before the session ran; it is not started again.", 409);
+            throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedTarget, run.RunnerEnds
+                ? $"Launch of session '{launch.SessionId}' was ended by the runner's own stop before the session ran."
+                : $"Launch of session '{launch.SessionId}' took longer than {PhoneHomeProtocol.LaunchTimeout.TotalSeconds:0} s "
+                    + "and was ended before the session ran.", 409);
         }
         finally
         {
@@ -915,6 +931,9 @@ public sealed class PhoneHomeCommandDispatcher
             // process starts, so a symlink that replaced the leaf in between is refused.
             RejectLinkedStandingCheckout(launch.Cwd);
             _runtime.RequireSupportedCodexModel(launch);
+            var placement = launch.VerificationBinding?.Backend == VerificationCustodyBackends.LinuxCgroup;
+            if (placement)
+                run.BeginPlacement();
             // Durable before the process exists: a crash between the two can only refuse a re-send.
             if (launch.AcceptedStartedAt is { } accepting)
             {
@@ -923,7 +942,7 @@ public sealed class PhoneHomeCommandDispatcher
             }
             // CARD-1677 D-2: retention keeps a tree one of this runner's sessions was launched in.
             _workspaceActivity.RecordLaunch(launch.SessionId, launch.Cwd);
-            if (launch.VerificationBinding?.Backend != VerificationCustodyBackends.LinuxCgroup)
+            if (!placement)
                 return await StartLaunchAsync();
 
             // Reserve the admission turn before releasing the lock for the Linux shim handshake.
@@ -932,7 +951,7 @@ public sealed class PhoneHomeCommandDispatcher
             placementFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
             _pendingPlacement = (launch.SessionId, placementFinished.Task);
             return null;
-        }, ct: waiting.Token);
+        }, waiting.Token);
 
         async Task<PhoneHomeFrame> StartLaunchAsync()
         {
@@ -941,6 +960,7 @@ public sealed class PhoneHomeCommandDispatcher
             try
             {
                 var started = await _runtime.StartAsync(launch, () => processMayExist = true, run.Stop);
+                run.Started = true;
                 trace.Outcome = "started";
                 return Result(request, started);
             }
@@ -958,6 +978,8 @@ public sealed class PhoneHomeCommandDispatcher
     {
         private readonly CancellationTokenSource _stop;
         private readonly TaskCompletionSource _finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly object _gate = new();
+        private bool _placing;
 
         public LaunchRun(RunnerLaunchRequest launch, TimeProvider time)
         {
@@ -970,12 +992,48 @@ public sealed class PhoneHomeCommandDispatcher
         public CancellationToken Stop { get; }
         public Task Finished => _finished.Task;
 
-        public void StartClock() => _stop.CancelAfter(PhoneHomeProtocol.LaunchTimeout);
+        /// <summary>Why <see cref="Stop"/> fired: a stop of its session, the runner's own end, or else the time limit.</summary>
+        public bool StopRequested { get; private set; }
+        public bool RunnerEnds { get; private set; }
+        public bool Accepted { get; private set; }
+        public bool Started { get; set; }
 
-        public async Task StopAsync()
+        public void StartClock()
         {
+            Accepted = true;
+            _stop.CancelAfter(PhoneHomeProtocol.LaunchTimeout);
+        }
+
+        /// <summary>
+        /// A Linux custody placement cannot be taken back once its host may hold the request. From here
+        /// a session's stop waits for it (it has its own request limit) and then ends the session.
+        /// </summary>
+        public void BeginPlacement()
+        {
+            lock (_gate)
+            {
+                if (StopRequested)
+                    throw new OperationCanceledException(Stop);
+                _placing = true;
+            }
+        }
+
+        /// <summary>False: a placement is under way, and only the runner's own end may cancel that.</summary>
+        public async Task<bool> StopAsync(bool runnerEnds = false)
+        {
+            lock (_gate)
+            {
+                if (_placing && !runnerEnds)
+                    return false;
+                if (runnerEnds)
+                    RunnerEnds = true;
+                else
+                    StopRequested = true;
+            }
+
             try { await _stop.CancelAsync(); }
             catch (ObjectDisposedException) { /* The launch ended first. */ }
+            return true;
         }
 
         public void Finish()
@@ -989,8 +1047,6 @@ public sealed class PhoneHomeCommandDispatcher
     /// CARD-0683: ends the launches of a session that is being stopped, so the stop does not wait for
     /// them to succeed first. Returns the newest generation it ended; the caller records it under the
     /// mutation lock, after the launch has cleaned up, so a re-send cannot start it again.
-    /// A Linux custody placement cannot be taken back once its host may hold the request. It keeps its
-    /// own request limit, and the stop that waits behind it ends the session.
     /// </summary>
     private async Task<DateTime?> StopLaunchesAsync(Guid sessionId, DateTime? generation = null)
     {
@@ -999,10 +1055,9 @@ public sealed class PhoneHomeCommandDispatcher
         {
             var launch = run.Launch;
             if (launch.SessionId != sessionId
-                || launch.VerificationBinding?.Backend == VerificationCustodyBackends.LinuxCgroup
-                || (generation is not null && !SessionGeneration.Equal(launch.AcceptedStartedAt, generation)))
+                || (generation is not null && !SessionGeneration.Equal(launch.AcceptedStartedAt, generation))
+                || !await run.StopAsync())
                 continue;
-            await run.StopAsync();
             if (newest is null || launch.AcceptedStartedAt > newest)
                 newest = launch.AcceptedStartedAt;
         }
@@ -1011,16 +1066,17 @@ public sealed class PhoneHomeCommandDispatcher
     }
 
     /// <summary>
-    /// CARD-0683: the runner is stopping and no connection is left. Cancels every launch still under
-    /// way and returns once each has taken down what it started. A session that already runs stays in
-    /// its detached host, for the next runner to adopt.
+    /// CARD-0683: the runner is stopping or retiring. Cancels every launch still under way, returns
+    /// once each has taken down what it started, and counts the accepted ones that so got no session. A
+    /// session that already runs stays in its detached host, for the next runner to adopt.
     /// </summary>
-    internal async Task EndLaunchesAsync()
+    internal async Task<int> EndLaunchesAsync()
     {
         var runs = _launches.Keys.ToArray();
         foreach (var run in runs)
-            await run.StopAsync();
+            await run.StopAsync(runnerEnds: true);
         await Task.WhenAll(runs.Select(run => run.Finished));
+        return runs.Count(run => run is { Accepted: true, Started: false });
     }
 
     private void WithdrawGeneration(Guid sessionId, DateTime generation, DateTime? replaced)
@@ -1033,13 +1089,23 @@ public sealed class PhoneHomeCommandDispatcher
         }
     }
 
-    private async Task LogUnheardLaunchAsync(Guid sessionId, Task<PhoneHomeFrame> ended)
+    private async Task LogUnheardLaunchAsync(LaunchRun run, Task<PhoneHomeFrame> ended)
     {
+        var sessionId = run.Launch.SessionId;
         try
         {
             var reply = await ended;
             _logger.LogInformation("Phone-home Launch session={SessionId} outlived its connection: outcome={Outcome}",
                 sessionId, reply.Kind == PhoneHomeFrameKind.Error ? $"refused:{reply.ErrorCode}" : "started");
+        }
+        catch (OperationCanceledException) when (!run.Accepted)
+        {
+            _logger.LogInformation("Phone-home Launch session={SessionId} was not accepted before its connection ended", sessionId);
+        }
+        catch (PhoneHomeAdmissionException ex)
+        {
+            _logger.LogInformation("Phone-home Launch session={SessionId} outlived its connection: refused:{Code} {Reason}",
+                sessionId, ex.Code, ex.Message);
         }
         catch (Exception ex)
         {
@@ -1072,7 +1138,7 @@ public sealed class PhoneHomeCommandDispatcher
             if (result.Outcome == KillGenerationOutcomes.Killed)
                 stopped = (await _runtime.GetAsync(sessionId, ct)).Status == "Exited";
             return Result(request, result with { LaunchFenced = stopped });
-        });
+        }, ct);
     }
 
     private async Task<PhoneHomeFrame> ReleaseSlotAsync(PhoneHomeFrame request, CancellationToken ct)
@@ -1092,7 +1158,7 @@ public sealed class PhoneHomeCommandDispatcher
             if (ended is { } generation)
                 _launchGenerations.Record(sessionId, generation);
             return Result(request, await _runtime.ReleaseSlotAsync(sessionId, reason, ct));
-        }, releaseSessionId: sessionId);
+        }, ct, releaseSessionId: sessionId);
     }
 
     /// <summary>GitHub #257: the repo command host, or unsupported when this runner has not opted in.</summary>
@@ -1357,7 +1423,7 @@ public sealed class PhoneHomeCommandDispatcher
                 return Result(request, new PhoneHomeWorkspaceRetainResponse(WorkspaceRetentionCodes.Kept, use.Reason, Detail: use.Detail));
             step = await _runtime.RetainWorkspaceCheckAndMoveAsync(body, ct);
             return Result(request, step.Final ?? new PhoneHomeWorkspaceRetainResponse(WorkspaceRetentionCodes.Kept));
-        });
+        }, ct);
         if (step is not { Moved: true })
             return locked;
         return Result(request, await _runtime.RetainWorkspaceCompleteAsync(step, ct));
@@ -1441,7 +1507,7 @@ public sealed class PhoneHomeCommandDispatcher
                     path => WorkspaceUse(path)?.Reason == WorkspaceRetentionCodes.WorkspaceInUse,
                     cancellation => ReleaseAuthority!.RequireReleaseAsync(check, cancellation), token);
                 return Result(request, answer);
-            }, ct: token);
+            }, token);
         }
         catch (RetentionAuthorityUnavailableException)
         {
@@ -1464,8 +1530,13 @@ public sealed class PhoneHomeCommandDispatcher
         return _workspaceActivity.Covers(path, TimeSpan.FromMinutes(_settings.RetentionRecentUseMinutes), live);
     }
 
-    private async Task<T> MutateAsync<T>(PhoneHomeFrame request, Func<Task<T>> action, Guid? releaseSessionId = null,
-        CancellationToken ct = default)
+    /// <summary>
+    /// Runs <paramref name="action"/> under the mutation lock. <paramref name="ct"/> ends only the wait
+    /// for the lock (CARD-0683: a launch may hold it for its whole time limit, and the end of a
+    /// connection joins its requests). Nothing here stops an action that has started.
+    /// </summary>
+    private async Task<T> MutateAsync<T>(PhoneHomeFrame request, Func<Task<T>> action, CancellationToken ct,
+        Guid? releaseSessionId = null)
     {
         var waiting = _time.GetTimestamp();
         while (true)
