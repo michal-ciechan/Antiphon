@@ -2342,6 +2342,10 @@ first prompt is no launch failure, so that retry is no repeat of one.
 A retry that is a repeat of a launch failure stops nothing, because it starts nothing and the session can belong to a
 person or another task by now. With a proven end the task is Blocked and loses its session. With a live row, or an end
 that is only accepted, the answer is 409 `launch_failure_repeat`, which names the session, and nothing changes.
+A retry, an escalation or a cancel never stops a live session that goes on without the task (CARD-2805), and asks no
+runner about it: another open task works in it, or it is the session of a standing agent and the task has settled or was
+dispatched to an older generation. The new attempt is dispatched as usual: a pool task gets another delegate, and a task
+for a standing agent waits for the agent's open task, then its brief is queued until the conversation is idle.
 The automatic escalation of stalled tasks leaves a task with a dead session row to the dead-session sweep, and tries
 again on the next tick when the guard refuses.
 Known gap: the reroute after a usage wall (`RequeueOnWallAsync`, `BlockOnWallAsync`) does not ask. Its stop is
