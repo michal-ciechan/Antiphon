@@ -148,7 +148,9 @@ public static class ExpectationWatchdogPolicy
             global = new ExpectationCondition
             {
                 Kind = ExpectationEpisodeKind.DispatchFence,
-                SubjectKey = ExpectationSubjects.Fence(directive.Id, scope),
+                SubjectKey = allVerification
+                    ? ExpectationSubjects.VerificationRunning(directive.Id, scope)
+                    : ExpectationSubjects.Fence(directive.Id, scope),
                 Scope = scope,
                 ReasonCode = reason,
                 Evidence = Clip(
@@ -160,11 +162,9 @@ public static class ExpectationWatchdogPolicy
                     + "; as-of "
                     + snapshot.AsOf.ToString("O")
                     + "; "
-                    + action
-                    + " "
-                    + FirstDetail(queued)),
+                    + (allVerification ? action : action + " " + FirstDetail(queued))),
                 IsDue = true,
-                Immediate = true,
+                Immediate = !allVerification,
                 ExampleTaskIds = examples,
                 AffectedTaskIds = queued.Select(task => task.TaskId).Distinct().ToList(),
             };
@@ -193,13 +193,15 @@ public static class ExpectationWatchdogPolicy
                         scoped.Add(new ExpectationCondition
                         {
                             Kind = ExpectationEpisodeKind.DispatchFence,
-                            SubjectKey = ExpectationSubjects.Fence(directive.Id, "runner:" + runner),
+                            SubjectKey = allVerification
+                                ? ExpectationSubjects.VerificationRunning(directive.Id, "runner:" + runner)
+                                : ExpectationSubjects.Fence(directive.Id, "runner:" + runner),
                             Scope = "runner:" + runner,
                             ReasonCode = reason,
                             Evidence = Clip(lead + runner + " at " + repo
                                 + "; not an all-board fence; tasks " + FormatIds(repoExamples)
                                 + "; " + tail),
-                            IsDue = true, Immediate = true,
+                            IsDue = true, Immediate = !allVerification,
                             ExampleTaskIds = repoExamples,
                             AffectedTaskIds = group.Select(task => task.TaskId).Distinct().ToList(),
                         });

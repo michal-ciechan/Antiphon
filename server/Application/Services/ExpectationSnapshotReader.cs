@@ -18,16 +18,19 @@ public sealed class ExpectationSnapshotReader
     private readonly SupervisionSettings _supervision;
     private readonly ExpectationTimingSettings _timing;
     private readonly RetentionSettings _retention;
+    private readonly LandingSettings _landing;
 
     public ExpectationSnapshotReader(
         IExpectationSnapshotStore store, DelegationSettings? delegation = null, SupervisionSettings? supervision = null,
-        ExpectationTimingSettings? timing = null, RetentionSettings? retention = null)
+        ExpectationTimingSettings? timing = null, RetentionSettings? retention = null,
+        LandingSettings? landing = null)
     {
         _store = store;
         _delegation = delegation ?? new DelegationSettings();
         _supervision = supervision ?? new SupervisionSettings();
         _timing = timing ?? new ExpectationTimingSettings();
         _retention = retention ?? new RetentionSettings();
+        _landing = landing ?? new LandingSettings();
     }
 
     public async Task<ExpectationSnapshot> ReadAsync(
@@ -152,7 +155,10 @@ public sealed class ExpectationSnapshotReader
                 .FirstOrDefault();
             ExpectationHoldClass? holdClass = hold is null
                 ? null
-                : DispatchHoldDetails.Classify(hold.Detail, asOf).Class;
+                : DispatchHoldDetails.Classify(
+                    hold.Detail,
+                    asOf,
+                    DispatchHoldDetails.HealthyVerificationLimit(_landing.BuildSlotWaitMinutes)).Class;
             if (holdClass is null
                 && probes.Runners.TryGetValue(ExpectationSubjects.RunnerKey(task.Row.RunnerId), out var runnerProbe))
             {

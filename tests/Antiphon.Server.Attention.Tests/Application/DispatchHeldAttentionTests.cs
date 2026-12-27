@@ -225,6 +225,23 @@ public sealed class DispatchHeldAttentionTests
     }
 
     [Test]
+    public async Task C2779_a_short_slot_wait_fences_a_verification_past_that_limit()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var now = UtcMs();
+        var since = now.AddMinutes(-70);
+        var detail = DispatchHoldDetails.LeaseFenced(
+            DispatchHoldDetails.VerificationRunningLead + "abcd1234 " + DispatchHoldDetails.VerificationRunningMarker
+            + since.ToString("O") + " (verification_window_active_or_recovery_required; "
+            + DispatchHoldDetails.VerificationNoRecovery + ")");
+        var landing = new LandingSettings { BuildSlotWaitMinutes = 5 };
+        await SeedQueuedHeldAsync(schema, now.AddMinutes(-6), now.AddSeconds(-301), detail);
+        var item = (await ReadAsync(schema, now, landing)).ShouldHaveSingleItem();
+        item.Headline.ShouldContain("repository mutation lease is fenced");
+        item.Headline.ShouldContain("Queued and held for");
+    }
+
+    [Test]
     public async Task C672_dispatch_held_item_names_the_dominant_hold_class()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -321,10 +338,12 @@ public sealed class DispatchHeldAttentionTests
         return (task, card.Id);
     }
 
-    private static async Task<List<AttentionItemDto>> ReadAsync(IsolatedTestSchema schema, DateTime now) =>
-        (await ReadAllAsync(schema, now)).Where(i => i.Kind == AttentionKind.DispatchHeld).ToList();
+    private static async Task<List<AttentionItemDto>> ReadAsync(
+        IsolatedTestSchema schema, DateTime now, LandingSettings? landing = null) =>
+        (await ReadAllAsync(schema, now, landing)).Where(i => i.Kind == AttentionKind.DispatchHeld).ToList();
 
-    private static async Task<List<AttentionItemDto>> ReadAllAsync(IsolatedTestSchema schema, DateTime now)
+    private static async Task<List<AttentionItemDto>> ReadAllAsync(
+        IsolatedTestSchema schema, DateTime now, LandingSettings? landing = null)
     {
         await using var db = CreateContext(schema);
         var clock = new FakeTimeProvider(new DateTimeOffset(now, TimeSpan.Zero));
@@ -333,7 +352,8 @@ public sealed class DispatchHeldAttentionTests
             Options.Create(new SupervisionSettings()),
             Options.Create(new DelegationSettings()),
             clock,
-            NullLogger<AttentionService>.Instance)
+            NullLogger<AttentionService>.Instance,
+            landing: landing is null ? null : Options.Create(landing))
             .GetAsync(CancellationToken.None, includeProgressProbe: false);
         return result.Items.ToList();
     }
