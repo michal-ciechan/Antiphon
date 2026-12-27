@@ -59,6 +59,11 @@ public sealed class PhoneHomeLaunchGenerationStore
         var normalized = SessionGeneration.Normalize(generation);
         if (Read(sessionId) is { } current && SessionGeneration.Compare(current, normalized) >= 0)
             return;
+        Write(sessionId, normalized);
+    }
+
+    private void Write(Guid sessionId, DateTime normalized)
+    {
         if (_directory is not null)
         {
             var path = PathFor(sessionId);
@@ -73,6 +78,25 @@ public sealed class PhoneHomeLaunchGenerationStore
         }
 
         _accepted[sessionId] = normalized;
+    }
+
+    /// <summary>
+    /// CARD-0683: takes back <paramref name="generation"/>, whose launch ended before any process
+    /// existed, and restores the watermark it replaced. A newer record stays.
+    /// </summary>
+    public void Withdraw(Guid sessionId, DateTime generation, DateTime? previous)
+    {
+        if (!SessionGeneration.Equal(Read(sessionId), generation))
+            return;
+        if (previous is { } older)
+        {
+            Write(sessionId, older);
+            return;
+        }
+
+        if (_directory is not null)
+            File.Delete(PathFor(sessionId));
+        _accepted.TryRemove(sessionId, out _);
     }
 
     private string PathFor(Guid sessionId) => Path.Combine(_directory!, sessionId.ToString("N") + Extension);

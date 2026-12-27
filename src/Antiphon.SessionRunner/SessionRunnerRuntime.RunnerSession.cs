@@ -865,14 +865,16 @@ public sealed partial class SessionRunnerRuntime
                     SessionRunnerEventNames.SessionStarted,
                     new RunnerSessionStartedEvent(_sessionId, _childPid, _startedAt, _acceptedStartedAt));
 
-                if (await _client.AttachAsync(0, ct) is { } resync)
+                // CARD-0683: the session is published as Running, so its caller's cancellation no longer
+                // ends it. The client bounds each attach by its own request limit.
+                if (await _client.AttachAsync(0, CancellationToken.None) is { } resync)
                 {
                     // Impossible on a fresh host (nothing can have left the ring yet) — but if it
                     // ever happens, the ansi log still has everything; log and continue live.
                     _logger.LogWarning(
                         "Fresh session {SessionId} answered attach with resync ({First}..{Last})",
                         _sessionId, resync.FirstAvailableSeq, resync.LastSeq);
-                    await _client.AttachAsync(resync.LastSeq, ct);
+                    await _client.AttachAsync(resync.LastSeq, CancellationToken.None);
                 }
 
                 StartTailerFor(request, _startedAt);
