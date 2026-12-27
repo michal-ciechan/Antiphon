@@ -128,13 +128,10 @@ public interface IPhoneHomeRuntimeSurface
     // has not opted in advertises nothing, so no binding can be admitted through it.
     string? VerificationCustodyBackend => null;
     Guid RunnerStoreId => Guid.Empty;
-    Task<VerificationCustodyStatus> ReadCustodyAsync(
-        VerificationExecutionBinding binding, bool seal, CancellationToken ct) =>
+    /// <summary>The outer task has recorded the seal; the inner one waits for the session's host.</summary>
+    Task<Task<VerificationCustodyStatus>> BeginCustodyReadAsync(PhoneHomeReadCustodyRequest request, CancellationToken ct) =>
         throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedTarget,
             "This runner cannot read verification custody.", 409);
-    Task<VerificationCustodyStatus> RecoverDeadCustodyAsync(VerificationExecutionBinding binding, CancellationToken ct) =>
-        throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedOperation,
-            "This runner cannot recover dead-host verification custody.", 409);
 }
 
 public sealed class PhoneHomeCommandDispatcher
@@ -622,14 +619,10 @@ public sealed class PhoneHomeCommandDispatcher
                 }, ct),
                 // CARD-0604 D-19 (Cut B). Custody and the verification snapshot for a Mutation
                 // bound to this runner. Each is a typed body; nothing here takes a shell string.
-                PhoneHomeOperation.ReadCustody => await MutateAsync(request, async () =>
-                {
-                    var body = request.Payload?.Deserialize<PhoneHomeReadCustodyRequest>(PhoneHomeFraming.Json)
-                        ?? throw new ArgumentException("Read-custody body is required.");
-                    return Result(request, body.DeadHostOnly
-                        ? await _runtime.RecoverDeadCustodyAsync(body.Binding, ct)
-                        : await _runtime.ReadCustodyAsync(body.Binding, body.Seal, ct));
-                }, ct),
+                // CARD-2791: the seal under the lock, the wait for the session's host after it.
+                PhoneHomeOperation.ReadCustody => Result(request, await await MutateAsync(request, () =>
+                    _runtime.BeginCustodyReadAsync(request.Payload?.Deserialize<PhoneHomeReadCustodyRequest>(PhoneHomeFraming.Json)
+                        ?? throw new ArgumentException("Read-custody body is required."), ct), ct)),
                 PhoneHomeOperation.VerificationWorkspaceCreate => await MutateAsync(request, async () =>
                 {
                     var body = request.Payload?.Deserialize<PhoneHomeVerificationCreateRequest>(PhoneHomeFraming.Json)

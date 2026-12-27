@@ -150,12 +150,8 @@ public sealed class PhoneHomeRuntimeAdapter : IPhoneHomeRuntimeSurface
     public Task<RunnerAbsenceOutcome<RunnerAbsenceCertificate>> CertifyAbsenceAsync(RunnerAbsenceRequest request, CancellationToken ct) =>
         _runtime.CertifyAbsenceAsync(request, ct, refuseWhenBusy: true);
 
-    public Task<VerificationCustodyStatus> ReadCustodyAsync(
-        VerificationExecutionBinding binding, bool seal, CancellationToken ct) =>
-        _runtime.ReadCustodyAsync(binding, seal, ct);
-
-    public Task<VerificationCustodyStatus> RecoverDeadCustodyAsync(VerificationExecutionBinding binding, CancellationToken ct) =>
-        _runtime.RecoverDeadCustodyAsync(binding, ct);
+    public Task<Task<VerificationCustodyStatus>> BeginCustodyReadAsync(PhoneHomeReadCustodyRequest request, CancellationToken ct) =>
+        _runtime.BeginCustodyReadAsync(request, ct, refuseWhenBusy: true);
 
     public string Health() => "Healthy";
     public IReadOnlyList<RunnerSessionDto> List() => _runtime.List();
