@@ -309,7 +309,7 @@ scripts/antiphon delegate land <owner-guid> --expected-source-sha <full-sha> --r
 scripts/antiphon delegate status <owner-guid>
 ```
 
-The registered owner checkout must be clean and on its branch. Inspect the status receipt
+The registered owner checkout must be clean, on its branch or detached when the live registration, HEAD and direct branch tip are the exact reviewed commit, the branch is free and no sequencer is active. Inspect the status receipt
 for confirmed target publication; a queued request is not publication. The original owner's
 Failed status, failure code, reason and completion time remain historical. A separate
 `--start-ref` Code/Worktree source instead uses an owner Land with `--from-task <source-guid>`
@@ -386,7 +386,7 @@ scripts/antiphon delegate status <owner>
 
 The owner must be Succeeded, Blocked or Failed, never Canceled. The repair must be settled and
 not itself landing. Its recorded base must equal or descend from the owner's current remote or
-local tip. The owner's desktop worktree must exist, be clean and be checked out on its branch.
+local tip. The owner's desktop worktree must exist and be clean, on its branch or detached when the live registration, HEAD and direct branch tip are the exact reviewed commit, the branch is free and no sequencer is active.
 `status <owner>` shows `Recovery: AdoptReviewedSource` and then `Recovery receipt:` with owner
 patch containment; uncontained owner commit IDs are printed when present.
 
