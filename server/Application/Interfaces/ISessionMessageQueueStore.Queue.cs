@@ -33,6 +33,8 @@ public sealed record QuotaTaskRow(Guid Id, AgentTaskStatus Status, AgentTaskFail
 /// <summary>Session start and the bound task attempt. The session may be gone.</summary>
 public sealed record DeliveryTargetRow(DateTime? StartedAt, int? Attempt);
 
+public sealed record DeliveryReportPosition(DateTime CreatedAt, Guid Id);
+
 /// <summary>A transcript row that may confirm a typed body. The service classifies it.</summary>
 public sealed record TranscriptCandidateRow(string? Text, string Kind);
 
@@ -199,7 +201,7 @@ public partial interface ISessionMessageQueueStore
 
     Task<bool> AgentExistsAsync(Guid agentId, CancellationToken ct);
 
-    Task<List<AuditRecord>> ListPendingDeliveryReportsAsync(CancellationToken ct);
+    Task<List<AuditRecord>> ListPendingDeliveryReportsAsync(DeliveryReportPosition? after, int limit, CancellationToken ct);
 
     Task<bool> HasIncidentKindAsync(Guid sessionId, AgentIncidentKind kind, CancellationToken ct);
 

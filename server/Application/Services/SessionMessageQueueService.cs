@@ -2073,14 +2073,14 @@ public sealed partial class SessionMessageQueueService
     /// <see cref="DeliveryVerificationSettings.StrandedAgeSeconds"/>. This is the redelivery half of
     /// delivery verification — after a verification failure kills a wedged session and the
     /// supervisor resumes it (same session id), nothing else would flush the reverted message until
-    /// the next turn end, which an idle session never produces. Each tick ends with the
-    /// lost-delivery page pass (CARD-2746).
+    /// the next turn end, which an idle session never produces. Flush and page lost deliveries
+    /// before spending time on missing incidents.
     /// </summary>
     public async Task<int> FlushStrandedQueuesAsync(CancellationToken ct)
     {
-        await RecoverDeliveryIncidentsAsync(ct);
         var flushed = await FlushStrandedQueuesCoreAsync(ct);
         await PageLostDeliveriesAsync(null, ct);
+        await RecoverDeliveryIncidentsAsync(ct);
         return flushed;
     }
 
@@ -5965,22 +5965,27 @@ public sealed partial class SessionMessageQueueService
         if (dispatcher is null)
             return false;
 
+        ReportableDelivery failure;
+        Guid? auditId;
         var pending = scope.ServiceProvider.GetService<BootWedgeRelaunchState>();
         pending?.Mark(task.Id);
         // CARD-2463 Review f6f28f14 D-1: the skip-set entry is cleared however this ends. One
         // left behind by a throw makes FailDeadSessionTasksAsync skip the task until a restart.
         try
         {
+            // Only the wedged process can supply the hint. Keep the classification for replay,
+            // then finish recovery before an incident write can stall or be interrupted.
+            var snapshot = await _runtime.TryGetLiveSnapshotAsync(sessionId, ct);
+            failure = new ReportableDelivery(sessionId, agent?.Id, DeliveryVerdict.NoSubmitOutput,
+                messages.Select(m => m.Id).ToArray(), AgentIncidentKind.BootWedged, ConsumedPointer: scopedPointer,
+                BootHint: snapshot is null ? null : DeliveryEvidenceFor(session.AgentKind).BootWedgeHint(snapshot.RenderedScreen));
             var now = UtcNow();
             foreach (var message in messages)
             {
                 message.Status = QueuedMessageStatus.Canceled;
                 message.CanceledAt = now;
             }
-
-            await SaveAndReportAsync(store, new ReportableDelivery(sessionId, agent?.Id,
-                DeliveryVerdict.NoSubmitOutput, messages.Select(m => m.Id).ToArray(), AgentIncidentKind.BootWedged,
-                ConsumedPointer: scopedPointer), ct, session.AgentKind);
+            auditId = await SaveVerdictAsync(store, failure, ct);
 
             var sessions = scope.ServiceProvider.GetRequiredService<AgentSessionService>();
             try
@@ -5994,18 +5999,17 @@ public sealed partial class SessionMessageQueueService
 
             var limit = Math.Max(0, _delegationSettings.BootWedgeRelaunchLimit);
             if (task.BootWedgeRelaunchCount >= limit)
-            {
                 await dispatcher.FailWedgedAtLimitAsync(task.Id, sessionId, ct);
-                return true;
-            }
-
-            await dispatcher.RelaunchWedgedAsync(task.Id, sessionId, ct);
-            return true;
+            else
+                await dispatcher.RelaunchWedgedAsync(task.Id, sessionId, ct);
         }
         finally
         {
             pending?.Forget(task.Id);
         }
+
+        await TryReportAsync(auditId, failure, ct);
+        return true;
     }
 
     /// <summary>
