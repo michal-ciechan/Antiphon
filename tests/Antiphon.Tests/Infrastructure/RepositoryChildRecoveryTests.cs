@@ -24,6 +24,79 @@ public sealed class RepositoryChildRecoveryTests
     private const string Confirm = "--confirm-descendants-exited";
 
     [Test]
+    [Timeout(15_000)]
+    public async Task C2799_Command_clears_an_intent_without_a_pid_when_its_owner_is_gone(CancellationToken ct)
+    {
+        using var repo = new ScratchGitRepo("antiphon-c452-intent");
+        var start = RepositoryChildAdmissionTests.JournalWorker(repo, "intent");
+        start.RedirectStandardOutput = true;
+        using var owner = Process.Start(start)!;
+        var error = owner.StandardError.ReadToEndAsync();
+        var common = Path.Combine(repo.Path, ".git", "antiphon");
+        var children = Path.Combine(common, "children");
+        var command = "recover-repository-children --repository \"" + repo.Path + "\" --execute --confirm-descendants-exited";
+        (int Exit, string Output, string Error) Run(params string[] flags) =>
+            RepositoryRecoveryCommand.RunWithGit(repo.Path, (_, _) => new(0, Path.Combine(repo.Path, ".git")), flags);
+        string entry;
+        string live;
+        try
+        {
+            (await owner.StandardOutput.ReadLineAsync(ct)).ShouldBe("ready");
+            entry = Directory.GetFiles(children).Single();
+            var result = Run(Execute, Confirm);
+            result.Exit.ShouldBe(3);
+            File.Exists(entry).ShouldBeTrue();
+            live = result.Output;
+        }
+        finally
+        {
+            if (!owner.HasExited) owner.Kill();
+            await owner.WaitForExitAsync();
+        }
+        (await error).ShouldBeEmpty();
+        foreach (var flags in new[] { Array.Empty<string>(), [Execute], [Confirm] })
+        {
+            var preview = Run(flags);
+            preview.Exit.ShouldBe(3);
+            preview.Output.ShouldContain("retained (dead): " + entry);
+            preview.Output.ShouldContain("pid=none");
+            preview.Output.ShouldContain(File.GetLastWriteTimeUtc(entry).ToString("O"));
+            preview.Output.ShouldContain(command);
+            File.Exists(entry).ShouldBeTrue();
+        }
+        live.ShouldContain("retained (alive)");
+        Run(Execute, Confirm).Exit.ShouldBe(0);
+        File.Exists(entry).ShouldBeFalse();
+        Directory.GetFiles(Path.Combine(common, "child-locks")).ShouldBeEmpty();
+    }
+
+    [Test]
+    [Timeout(15_000)]
+    public async Task C2784_Command_keeps_a_living_child_whose_pid_it_cannot_see(CancellationToken ct)
+    {
+        using var repo = new ScratchGitRepo("antiphon-c452-hidden");
+        var journal = await RepositoryChildJournal.BeginAsync(repo.Path, ct);
+        using var child = StartSleeper();
+        try
+        {
+            await journal.StartedAsync(999999, DateTime.UtcNow.Ticks, ct);
+            var entry = Directory.GetFiles(Path.Combine(repo.Path, ".git", "antiphon", "children")).Single();
+            var result = Recover(repo.Path, Execute, Confirm);
+            child.HasExited.ShouldBeFalse();
+            result.Exit.ShouldBe(3, result.Output);
+            result.Output.ShouldContain("retained (alive): " + entry);
+            result.Output.ShouldContain("pid=999999");
+            File.Exists(entry).ShouldBeTrue();
+        }
+        finally
+        {
+            if (!child.HasExited) child.Kill(true);
+            await child.WaitForExitAsync();
+            journal.Exited(child);
+        }
+    }
+
+    [Test]
     public async Task C668_ConfirmedRecoveryRetainsLiveChildDespiteUtcDrift()
     {
         using var repo = new ScratchGitRepo("c668-drift");

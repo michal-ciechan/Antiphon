@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Infrastructure.Git;
 
 namespace Antiphon.Tests.TestHelpers;
@@ -9,7 +10,7 @@ namespace Antiphon.Tests.TestHelpers;
 internal static class RepositoryJournalCrashWorker
 {
     internal const string Marker = "ANTIPHON_C452_JOURNAL_WORKER";
-    internal sealed record Request(string Repository, string Ready, string Cut);
+    internal sealed record Request(string Repository, string Ready, string Cut, string? Helper = null);
 
     internal static async Task RunAsync(string encoded)
     {
@@ -21,12 +22,67 @@ internal static class RepositoryJournalCrashWorker
         if (!repository.StartsWith(tempRoot, StringComparison.Ordinal)
             || !Path.GetFileName(repository).StartsWith("antiphon-c452-", StringComparison.Ordinal)
             || !ready.StartsWith(tempRoot, StringComparison.Ordinal)
-            || request.Cut is not ("first" or "started" or "completed" or "admit" or "writer"))
+            || request.Cut is not ("first" or "started" or "completed" or "admit" or "writer" or "intent" or "restart" or "launch"
+                or "cleared-environment" or "handover" or "main-thread-ended" or "unreadable"))
             throw new InvalidOperationException("Unowned journal crash worker");
+
+        if (request.Cut == "intent")
+        {
+            var intent = await RepositoryChildJournal.BeginAsync(repository, CancellationToken.None);
+            Console.WriteLine("ready");
+            await Task.Delay(Timeout.InfiniteTimeSpan);
+            GC.KeepAlive(intent);
+        }
+
+        if (request.Cut == "restart")
+        {
+            var start = new ProcessStartInfo("git");
+            var intent = await RepositoryChildJournal.BeginGitAsync(repository, null, start, null, default);
+            var started = await RepositoryChildJournal.BeginGitAsync(repository, null, start, null, default);
+            await started.StartedAsync(Environment.ProcessId, DateTime.UtcNow.Ticks, default);
+            var completed = await RepositoryChildJournal.BeginGitAsync(repository, null, start, null, default);
+            await completed.StartedAsync(Environment.ProcessId, null, default);
+            await RepositoryChildJournal.BeginAsync(repository, new RepositoryChildTag(Guid.NewGuid(), "land-verifier"), default);
+            GC.KeepAlive((intent, started, completed));
+            return;
+        }
+
+        if (request.Cut is "cleared-environment" or "handover" or "main-thread-ended" or "unreadable")
+        {
+            // Reap even the short-lived successors. Never make the shared test process a subreaper.
+            if (Prctl(36, 1) != 0) throw new IOException("PR_SET_CHILD_SUBREAPER failed");
+            using var server = Process.Start(Worker(request with { Cut = "launch", Helper = request.Cut }))!;
+            await server.WaitForExitAsync();
+            if (server.ExitCode != 137) throw new IOException($"server exited {server.ExitCode}");
+            Console.WriteLine("adopted");
+            while (WaitPid(-1, out _, 0) > 0 || Marshal.GetLastPInvokeError() == 4) { }
+            return;
+        }
+
+        if (request.Cut == "launch")
+        {
+            Console.WriteLine(Environment.ProcessId);
+            var kind = request.Helper!;
+            var start = kind == "handover" ? new ProcessStartInfo("setsid")
+            {
+                ArgumentList = { "perl", "-e", Handover, ready }
+            } : Worker(request with { Cut = "writer" });
+            var journal = await RepositoryChildJournal.BeginGitAsync(repository, null, start, null, default);
+            if (kind == "cleared-environment")
+            {
+                start.Environment.Clear();
+                ConfigureWorker(start, request with { Cut = "writer" });
+            }
+            using var helper = Process.Start(start)!;
+            await Task.Delay(Timeout.InfiniteTimeSpan);
+            GC.KeepAlive(journal);
+        }
 
         if (request.Cut == "writer")
         {
-            new Thread(() =>
+            if (request.Helper == "unreadable" && Prctl(4, 0) != 0) throw new IOException("PR_SET_DUMPABLE failed");
+            Console.WriteLine(Environment.ProcessId);
+            void Write()
             {
                 while (Console.ReadLine() is { } line)
                 {
@@ -34,7 +90,9 @@ internal static class RepositoryJournalCrashWorker
                     Console.WriteLine(line);
                 }
                 Environment.Exit(0);
-            }).Start();
+            }
+            if (request.Helper != "main-thread-ended") Write();
+            new Thread(Write).Start();
             ExitThread(0);
         }
 
@@ -89,6 +147,45 @@ internal static class RepositoryJournalCrashWorker
         }
         throw new InvalidOperationException("Journal crash barrier did not fire");
     }
+
+    private static ProcessStartInfo Worker(Request request)
+    {
+        var start = new ProcessStartInfo("setsid") { ArgumentList = { "dotnet", typeof(StartupHook).Assembly.Location } };
+        ConfigureWorker(start, request);
+        return start;
+    }
+
+    private static void ConfigureWorker(ProcessStartInfo start, Request request)
+    {
+        start.Environment[StartupHook.Variable] = typeof(StartupHook).Assembly.Location;
+        start.Environment[Marker] = JsonSerializer.Serialize(request);
+    }
+
+    private const string Handover = """
+        use IO::Select;
+        $| = 1;
+        my $in = IO::Select->new(\*STDIN);
+        open my $out, ">>", $ARGV[0] or die $!;
+        print "$\n";
+        while (1) {
+            my $readable = $in->can_read(0.020);
+            my $pid = fork();
+            die $! unless defined $pid;
+            exit if $pid;
+            next unless $readable;
+            my $line = <STDIN>;
+            exit unless defined $line;
+            chomp $line;
+            syswrite $out, $line;
+            print "$line\n";
+        }
+        """;
+
+    [DllImport("libc", EntryPoint = "prctl")]
+    private static extern int Prctl(int option, nint value, nint b = 0, nint c = 0, nint d = 0);
+
+    [DllImport("libc", EntryPoint = "waitpid", SetLastError = true)]
+    private static extern int WaitPid(int pid, out int status, int flags);
 
     [DllImport("libc", EntryPoint = "pthread_exit")]
     private static extern void ExitThread(nint result);
