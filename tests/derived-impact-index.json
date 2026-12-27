@@ -28349,14 +28349,16 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/ControlledTimeProvider.cs",
-      "classes": 27,
+      "classes": 28,
       "reason": "cap",
-      "owed": 2,
+      "owed": 3,
       "first": [
+        "HostCleanupCheckpointReadDeadlineTests",
         "StaleWorkingTranscriptWatchdogTests",
         "TimingJournalTests"
       ],
       "owedClasses": [
+        "HostCleanupCheckpointReadDeadlineTests",
         "StaleWorkingTranscriptWatchdogTests",
         "TimingJournalTests"
       ]
@@ -71145,6 +71147,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/ControlledTimeProvider.cs",
       "classes": [
+        "AgentTaskDeliveryWatchdogTests",
         "BuildSlotClientTests",
         "C2440WorkspacePoolVisibilityTests",
         "ChannelOutboundDiscoveryTests",
@@ -71162,7 +71165,6 @@
         "CodexCliObservationGapTests",
         "GrokRulesReadyOrderingTests",
         "HostCleanupCheckpointAuthorityTests",
-        "HostCleanupCheckpointReadDeadlineTests",
         "HttpResilienceRegistrationTests",
         "ResilienceBudgetTests",
         "ReviewEndToEndApiTests",

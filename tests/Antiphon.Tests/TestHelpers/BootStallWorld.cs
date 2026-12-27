@@ -168,16 +168,19 @@ internal sealed class BootStallWorld : IAsyncDisposable
         var (sessionId, taskId, agentId) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         var dispatched = Pg(now.AddMinutes(-options.MinutesAgo));
         var promptAt = Pg(now - (options.PromptAge ?? TimeSpan.FromMinutes(options.MinutesAgo)));
-        await SeedAsync(connectionString, options, sessionId, taskId, agentId, dispatched, promptAt);
+        // An inherited prompt belongs to a session already running before this dispatch.
+        // Equal start and dispatch times identify a fresh launch to the delivery watchdog.
+        var startedAt = promptAt < dispatched ? promptAt : dispatched;
+        await SeedAsync(connectionString, options, sessionId, taskId, agentId, startedAt, dispatched, promptAt);
         if (options.Listing != BootStallListing.None)
         {
             runner.Sessions.Add(new SessionRunnerSessionDto(
-                sessionId, Pid: 4242, StartedAt: dispatched,
+                sessionId, Pid: 4242, StartedAt: startedAt,
                 Status: options.Listing == BootStallListing.Exited ? "Exited" : "Running",
                 ExitCode: null, ExitReason: AgentExitReason.Unknown, LastSequence: 1,
                 AcceptedStartedAt: options.Listing == BootStallListing.WrongGeneration
-                    ? dispatched.AddMinutes(-30)
-                    : dispatched));
+                    ? startedAt.AddMinutes(-30)
+                    : startedAt));
         }
 
         return Build(connectionString, options, clock, runner, stopper, directory, sessionId, taskId, agentId, now, promptAt);
@@ -293,7 +296,7 @@ internal sealed class BootStallWorld : IAsyncDisposable
 
     private static async Task SeedAsync(
         string connectionString, BootStallWorldOptions options,
-        Guid sessionId, Guid taskId, Guid agentId, DateTime dispatched, DateTime promptAt)
+        Guid sessionId, Guid taskId, Guid agentId, DateTime startedAt, DateTime dispatched, DateTime promptAt)
     {
         var cwd = Path.GetTempPath();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connectionString));
@@ -310,7 +313,7 @@ internal sealed class BootStallWorld : IAsyncDisposable
             ModelLevel = AgentModelLevel.Frontier,
             IsPoolDelegate = true,
             PersistentSessionId = sessionId.ToString("D"),
-            CreatedAt = dispatched,
+            CreatedAt = startedAt,
             UpdatedAt = dispatched,
         });
         db.AgentSessions.Add(new AgentSession
@@ -322,8 +325,8 @@ internal sealed class BootStallWorld : IAsyncDisposable
             Cwd = cwd,
             Cols = 120,
             Rows = 30,
-            CreatedAt = dispatched,
-            StartedAt = dispatched,
+            CreatedAt = startedAt,
+            StartedAt = startedAt,
             LastSeenAt = dispatched,
             EndedAt = options.SessionEnded ? Pg(dispatched.AddMinutes(1)) : null,
         });
