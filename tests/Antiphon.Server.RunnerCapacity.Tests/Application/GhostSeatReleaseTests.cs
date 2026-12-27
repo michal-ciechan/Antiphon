@@ -37,14 +37,45 @@ public sealed class GhostSeatReleaseTests
     private static readonly DateTimeOffset Now = new(2026, 11, 5, 12, 0, 0, TimeSpan.Zero);
 
     [Test]
-    [Arguments(AgentTaskStatus.Failed)]
-    [Arguments(AgentTaskStatus.Succeeded)]
-    [Arguments(AgentTaskStatus.Canceled)]
-    public async Task C2773_Unsent_terminal_text_keeps_a_used_seat(AgentTaskStatus status, CancellationToken ct)
+    [MatrixDataSource]
+    public async Task C2773_Navigation_alone_allows_used_seat_release(
+        [Matrix(AgentTaskStatus.Failed, AgentTaskStatus.Succeeded)] AgentTaskStatus status,
+        [Matrix("\u001b[A", "\u001b[5~", "\u001b[Z", "\u001bOA", PtyInputEncoding.PasteStart + PtyInputEncoding.PasteEnd)] string input,
+        [Matrix(false, true)] bool split, CancellationToken ct)
     {
         await using var world = await World.StartAsync();
         await world.SeedFailedAsync(60, Mirror("equal", false), failure: null, status: status);
-        await world.Runtime.SendInteractiveInputAsync(world.SessionId, "draft", ct);
+        if (split)
+        {
+            foreach (var ch in input)
+                await world.Runtime.SendInteractiveInputAsync(world.SessionId, ch.ToString(), ct);
+        }
+        else
+            await world.Runtime.SendInteractiveInputAsync(world.SessionId, input, ct);
+
+        await world.RetireAsync();
+        if (status == AgentTaskStatus.Failed)
+            world.Client.SlotReleases.ShouldHaveSingleItem().SessionId.ShouldBe(world.SessionId);
+        else
+            world.Stopper.Killed.ShouldBe([world.SessionId]);
+        (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Stopped);
+    }
+
+    [Test]
+    [Arguments(AgentTaskStatus.Failed, "draft", "\u0003")]
+    [Arguments(AgentTaskStatus.Succeeded, "draft", "\u0003")]
+    [Arguments(AgentTaskStatus.Canceled, "draft", "\u0003")]
+    [Arguments(AgentTaskStatus.Failed, "draft\u001b[A", "\u0015")]
+    [Arguments(AgentTaskStatus.Succeeded, "draft\u001b[A", "\b\b\b\b\u007f")]
+    [Arguments(AgentTaskStatus.Failed, PtyInputEncoding.PasteStart + "x\n" + PtyInputEncoding.PasteEnd, "\b\b")]
+    [Arguments(AgentTaskStatus.Succeeded, PtyInputEncoding.PasteStart + "x\n" + PtyInputEncoding.PasteEnd, "\r")]
+    public async Task C2773_Unsent_terminal_text_keeps_a_used_seat(
+        AgentTaskStatus status, string draft, string clear, CancellationToken ct)
+    {
+        await using var world = await World.StartAsync();
+        await world.SeedFailedAsync(60, Mirror("equal", false), failure: null, status: status);
+        foreach (var ch in draft)
+            await world.Runtime.SendInteractiveInputAsync(world.SessionId, ch.ToString(), ct, trackManualTurn: false);
         world.Runtime.HasPendingTerminalInput(world.SessionId).ShouldBeTrue();
 
         await world.RetireAsync();
@@ -52,7 +83,7 @@ public sealed class GhostSeatReleaseTests
         world.Stopper.Killed.ShouldBeEmpty();
         (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Running);
 
-        await world.Runtime.SendInteractiveInputAsync(world.SessionId, "\u0003", ct);
+        await world.Runtime.SendInteractiveInputAsync(world.SessionId, clear, ct, trackManualTurn: false);
         world.Runtime.HasPendingTerminalInput(world.SessionId).ShouldBeFalse();
         if (status != AgentTaskStatus.Failed)
             world.Advance(TimeSpan.FromMinutes(60));
