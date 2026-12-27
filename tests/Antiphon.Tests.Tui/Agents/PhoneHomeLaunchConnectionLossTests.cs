@@ -523,8 +523,10 @@ internal sealed class PhoneHomeLaunchRunner : IAsyncDisposable
         Request.Cols, Request.Rows) { AcceptedStartedAt = Generation };
 
     /// <summary>The connection service over this runner. A gate must be set before it starts.</summary>
-    public PhoneHomeConnectionService ConnectTo(PhoneHomeTestHost host)
+    public PhoneHomeConnectionService ConnectTo(PhoneHomeTestHost host, int? maxInFlightRequests = null)
     {
+        if (maxInFlightRequests is { } limit)
+            _settings.Limits = new PhoneHomeLimits(MaxInFlightRequests: limit);
         _settings.RunnerId = host.AllowedRunnerId;
         _settings.ServerOrigin = host.Http.BaseAddress!.ToString();
         _settings.SecretPath = Path.Combine(_root, "secret");

@@ -34,7 +34,7 @@ public sealed class PtyHostSlowReaderTests
     [Timeout(60_000)]
     public async Task C2780_An_agent_that_pauses_its_reading_gets_every_input_once(bool connectionDrops, CancellationToken ct)
     {
-        await using var agent = await PausedAgent.StartAsync(First.Length + Second.Length + 4, ct);
+        await using var agent = await PausedAgent.StartPausedAsync(First.Length + Second.Length + 4, ct);
         using var connection = new CancellationTokenSource();
         var stuck = await agent.FillAsync(connection.Token);
 
@@ -67,7 +67,7 @@ public sealed class PtyHostSlowReaderTests
     [Timeout(60_000)]
     public async Task C2780_A_stop_ends_an_agent_that_does_not_read(string stop, CancellationToken ct)
     {
-        await using var agent = await PausedAgent.StartAsync(1, ct);
+        await using var agent = await PausedAgent.StartPausedAsync(1, ct);
         var stuck = await agent.FillAsync(CancellationToken.None);
         var behind = agent.SendAsync("behind", CancellationToken.None);
         var bound = TimeSpan.FromMilliseconds(500);
@@ -105,7 +105,7 @@ public sealed class PtyHostSlowReaderTests
     [Timeout(60_000)]
     public async Task C2780_A_command_that_waits_for_the_host_holds_up_neither_another_session_nor_a_stop(CancellationToken ct)
     {
-        await using var agent = await PausedAgent.StartAsync(1, ct);
+        await using var agent = await PausedAgent.StartPausedAsync(1, ct);
         await agent.FillAsync(CancellationToken.None);
         // Called here, not on the pool, so each waits for the host when this returns.
         var waiting = new[]
@@ -131,29 +131,159 @@ public sealed class PtyHostSlowReaderTests
         (await Task.WhenAll(waiting).WaitAsync(Wait, ct)).ShouldAllBe(reply => reply.Kind == PhoneHomeFrameKind.Error);
     }
 
-    /// <summary>An operation can hold the runner's lock while it waits for the session's gate, which the input holds.</summary>
+    /// <summary>Another operation can hold the runner's lock for minutes; what waits for the stuck host ends at once.</summary>
     [NativeLinuxOnly("The paused agent is a Unix shell script.")]
     [Test]
     [Arguments("kill-generation")]
     [Arguments("release")]
     [Timeout(60_000)]
-    public async Task C2780_A_stop_gets_past_an_operation_that_waits_for_the_stuck_session(string stop, CancellationToken ct)
+    public async Task C2780_A_stop_ends_what_waits_for_the_stuck_host_before_it_has_the_runners_lock(string stop, CancellationToken ct)
     {
-        await using var agent = await PausedAgent.StartAsync(1, ct);
-        await agent.FillAsync(CancellationToken.None);
+        await using var agent = await PausedAgent.StartPausedAsync(1, ct);
+        var stuck = await agent.FillAsync(CancellationToken.None);
         var id = agent.Runner.SessionId;
-        var holder = agent.DispatchAsync(PhoneHomeOperation.StopCompactionContinuation,
-            new CompactionStopFrame(id, Guid.NewGuid(), agent.Runner.Generation));
-        holder.IsCompleted.ShouldBeFalse("it waits for the gate");
+        var holder = agent.Runner.HoldBeforeProcess();
+        var launch = agent.Runner.LaunchAsync(agent.Runner.Request with { SessionId = Guid.NewGuid(), Args = ["-c", "sleep 300"] }, CancellationToken.None);
+        await holder.Entered.WaitAsync(Wait, ct);
 
-        var stopped = await (stop == "release"
+        var stopping = stop == "release"
             ? agent.DispatchAsync(PhoneHomeOperation.ReleaseSlot, new { sessionId = id, reason = "test" })
-            : agent.DispatchAsync(PhoneHomeOperation.KillGeneration, new { sessionId = id, expectedAcceptedStartedAt = agent.Runner.Generation }))
-            .WaitAsync(Wait, ct);
+            : agent.DispatchAsync(PhoneHomeOperation.KillGeneration, new { sessionId = id, expectedAcceptedStartedAt = agent.Runner.Generation });
 
+        (await stuck.WaitAsync(TimeSpan.FromSeconds(5), ct)).Kind.ShouldBe(PhoneHomeFrameKind.Error);
+        stopping.IsCompleted.ShouldBeFalse("the launch has the lock");
+        holder.Release();
+        var stopped = await stopping.WaitAsync(Wait, ct);
         stopped.Kind.ShouldBe(PhoneHomeFrameKind.Result, stopped.ErrorDetail);
         await agent.ShouldBeGoneAsync();
-        await holder.WaitAsync(Wait, ct);
+        (await launch.WaitAsync(Wait, ct)).Kind.ShouldBe(PhoneHomeFrameKind.Result);
+    }
+
+    /// <summary>The operations of the test above, with real sessions and an input that a real host does not take.</summary>
+    [Test]
+    [Arguments(PhoneHomeOperation.StopCompactionContinuation)]
+    [Arguments(PhoneHomeOperation.ReadCustody)]
+    [Arguments(PhoneHomeOperation.ReleaseTerminalSeat)]
+    [Arguments(PhoneHomeOperation.KillGeneration)]
+    [Timeout(60_000)]
+    public async Task C2786_An_operation_on_a_stuck_session_holds_up_no_other_session(PhoneHomeOperation operation, CancellationToken ct)
+    {
+        await using var agent = await PausedAgent.StartPausedAsync(1, ct);
+        var runner = agent.Runner;
+        var first = await LaunchOtherAsync();
+        var stuck = await agent.FillAsync(CancellationToken.None);
+
+        var asked = agent.DispatchAsync(operation, operation switch
+        {
+            // Of another generation, so it does not stop the session and does not end the input.
+            PhoneHomeOperation.KillGeneration => (object)new { sessionId = runner.SessionId, expectedAcceptedStartedAt = runner.Generation.AddMinutes(-1) },
+            PhoneHomeOperation.StopCompactionContinuation => new CompactionStopFrame(runner.SessionId, Guid.NewGuid(), runner.Generation),
+            PhoneHomeOperation.ReleaseTerminalSeat => new PhoneHomeTerminalSeatReleaseRequest(runner.SessionId, new TerminalSeatReleaseRequest(
+                Guid.NewGuid(), new TerminalSeatObservationRequest(runner.Runtime.RunnerStoreId, runner.Generation, "", -1, true), "token")),
+            _ => new PhoneHomeReadCustodyRequest(new VerificationExecutionBinding(Guid.NewGuid(),
+                new(Guid.NewGuid(), Guid.NewGuid(), new string('a', 40)), new(runner.SessionId, runner.Generation),
+                new("/r", "/r/.git", "/w", "/r/.git/worktrees/w", "b", Guid.NewGuid()),
+                VerificationCustodyBackends.LinuxCgroup, runner.Runtime.RunnerStoreId), Seal: false),
+        });
+
+        await PassesAsync(agent.DispatchAsync(PhoneHomeOperation.Input, new { sessionId = first.SessionId, input = "x" }));
+        await PassesAsync(agent.DispatchAsync(PhoneHomeOperation.KillGeneration,
+            new { sessionId = first.SessionId, expectedAcceptedStartedAt = first.AcceptedStartedAt }));
+        await LaunchOtherAsync();
+        stuck.IsCompleted.ShouldBeFalse("none of this touched the stuck session");
+        (await runner.GetAsync()).Status.ShouldBe("Running");
+
+        await PassesAsync(agent.DispatchAsync(PhoneHomeOperation.ReleaseSlot, new { sessionId = runner.SessionId, reason = "test" }));
+        await agent.ShouldBeGoneAsync();
+        await asked.WaitAsync(Wait, ct);
+
+        async Task<RunnerLaunchRequest> LaunchOtherAsync()
+        {
+            var other = runner.Request with { SessionId = Guid.NewGuid(), Args = ["-c", "sleep 300"] };
+            await PassesAsync(runner.LaunchAsync(other, CancellationToken.None));
+            return other;
+        }
+        async Task PassesAsync(Task<PhoneHomeFrame> command)
+        {
+            var reply = await command.WaitAsync(TimeSpan.FromSeconds(15), ct);
+            reply.Kind.ShouldBe(PhoneHomeFrameKind.Result, reply.ErrorDetail);
+        }
+    }
+
+    /// <summary>
+    /// The runner refuses launches and inputs of every session when too many requests are under way. The
+    /// server gives up on a resize that waits for a host and sends the next one, so only the last may stay.
+    /// </summary>
+    [Test]
+    [Timeout(60_000)]
+    public async Task C2786_Resizes_of_a_stuck_session_do_not_use_up_the_runners_requests(CancellationToken ct)
+    {
+        await using var agent = await PausedAgent.StartPausedAsync(First.Length + Second.Length, ct);
+        await using var host = await PhoneHomeTestHost.StartAsync();
+        using var service = agent.Runner.ConnectTo(host, maxInFlightRequests: 4);
+        await service.StartAsync(ct);
+        try
+        {
+            host.Directory.MarkRecovered(await host.WaitLiveAsync());
+            var client = host.Directory.Resolve(host.AllowedRunnerId);
+            var stuck = await agent.FillAsync(CancellationToken.None);
+
+            var waiting = client.ResizeAsync(agent.Runner.SessionId, 100, 40, ct);
+            for (var cols = 101; cols < 112; cols++)
+            {
+                var newer = client.ResizeAsync(agent.Runner.SessionId, cols, 40, ct);
+                await waiting.WaitAsync(TimeSpan.FromSeconds(10), ct);
+                waiting = newer;
+            }
+
+            waiting.IsCompleted.ShouldBeFalse("the last size is the one that counts");
+
+            var other = agent.Runner.Spec with { Args = ["-c", "sleep 300"] };
+            (await client.StartAsync(Guid.NewGuid(), other, ct)).Status.ShouldBe("Running");
+            agent.Read();
+            await waiting.WaitAsync(Wait, ct);
+            (await stuck.WaitAsync(Wait, ct)).Kind.ShouldBe(PhoneHomeFrameKind.Result);
+            await PhoneHomeLaunchRunner.UntilAsync(() => agent.Typed.Length == First.Length + Second.Length, "everything was typed");
+            (agent.Typed == First + Second).ShouldBeTrue("a replaced resize cuts no input");
+        }
+        finally { await service.StopAsync(CancellationToken.None); }
+    }
+
+    [Test]
+    [Timeout(60_000)]
+    public async Task C2786_A_stop_is_never_refused_for_the_number_of_requests(CancellationToken ct)
+    {
+        await using var agent = await PausedAgent.StartPausedAsync(1, ct);
+        await using var host = await PhoneHomeTestHost.StartAsync();
+        using var service = agent.Runner.ConnectTo(host, maxInFlightRequests: 2);
+        await service.StartAsync(ct);
+        try
+        {
+            host.Directory.MarkRecovered(await host.WaitLiveAsync());
+            var client = host.Directory.Resolve(host.AllowedRunnerId);
+            await agent.FillAsync(CancellationToken.None);
+            var waiting = new[] { "a", "b" }.Select(text => client.SendInputAsync(agent.Runner.SessionId, text, ct)).ToArray();
+            // Refused, so the runner has both and is at its limit.
+            await UntilRefusedAsync();
+
+            var killed = await client.KillGenerationAsync(agent.Runner.SessionId, agent.Runner.Generation, ct).WaitAsync(Wait, ct);
+
+            killed.Outcome.ShouldBe(KillGenerationOutcomes.Killed);
+            await agent.ShouldBeGoneAsync();
+            foreach (var input in waiting)
+                await Should.ThrowAsync<Exception>(() => input.WaitAsync(Wait, ct));
+
+            async Task UntilRefusedAsync()
+            {
+                while (true)
+                {
+                    try { await client.ResizeAsync(agent.Runner.SessionId, 100, 40, ct).WaitAsync(TimeSpan.FromMilliseconds(200), ct); }
+                    catch (System.TimeoutException) { continue; }
+                    catch (Antiphon.Server.Application.Exceptions.ConflictException refused) when (refused.Code == PhoneHomeProblemTypes.RequestLimit) { return; }
+                }
+            }
+        }
+        finally { await service.StopAsync(CancellationToken.None); }
     }
 
     private sealed record CompactionStopFrame(Guid SessionId, Guid AttemptId, DateTime ExpectedAcceptedStartedAt,
@@ -165,7 +295,7 @@ public sealed class PtyHostSlowReaderTests
     [Timeout(60_000)]
     public async Task C2780_A_session_takes_input_again_after_a_stop_that_did_not_happen(CancellationToken ct)
     {
-        await using var agent = await PausedAgent.StartAsync(6, ct);
+        await using var agent = await PausedAgent.StartPausedAsync(6, ct);
         agent.Read();
         var runtime = agent.Runner.Runtime;
         var gate = await agent.Runner.HoldAtTheSessionGateAsync();
@@ -189,7 +319,7 @@ public sealed class PtyHostSlowReaderTests
     [Timeout(60_000)]
     public async Task C2780_An_input_refused_by_a_stop_leaves_the_input_history_known(CancellationToken ct)
     {
-        await using var agent = await PausedAgent.StartAsync(6, ct);
+        await using var agent = await PausedAgent.StartPausedAsync(6, ct);
         agent.Read();
         var session = agent.Runner.Runtime.SessionForTests(agent.Runner.SessionId);
         var before = await ObserveAsync();
@@ -217,7 +347,7 @@ public sealed class PtyHostSlowReaderTests
     [Timeout(60_000)]
     public async Task C2780_A_stop_ends_an_agent_whose_host_lives_behind_a_closed_pipe(CancellationToken ct)
     {
-        await using var agent = await PausedAgent.StartAsync(1, ct);
+        await using var agent = await PausedAgent.StartPausedAsync(1, ct);
         await agent.Runner.Runtime.SessionForTests(agent.Runner.SessionId).ClosePipeForTestAsync();
 
         var stopped = await agent.Runner.Runtime.KillAsync(agent.Runner.SessionId, TimeSpan.FromSeconds(5), CancellationToken.None)
@@ -234,7 +364,7 @@ public sealed class PtyHostSlowReaderTests
     [Timeout(60_000)]
     public async Task C2780_A_runner_that_stops_leaves_a_host_that_does_not_read_to_the_next_runner(CancellationToken ct)
     {
-        await using var agent = await PausedAgent.StartAsync(First.Length, ct);
+        await using var agent = await PausedAgent.StartPausedAsync(First.Length, ct);
         var stuck = await agent.FillAsync(CancellationToken.None);
 
         await agent.Runner.Runtime.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
@@ -264,7 +394,7 @@ public sealed class PtyHostSlowReaderTests
 
         public string PwshCache { get; private set; } = "";
 
-        public static async Task<PausedAgent> StartAsync(int length, CancellationToken timeout)
+        public static async Task<PausedAgent> StartPausedAsync(int length, CancellationToken timeout)
         {
             var agent = new PausedAgent(length);
             var launched = await agent.Runner.LaunchAsync(CancellationToken.None).WaitAsync(Wait);

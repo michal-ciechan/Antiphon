@@ -127,6 +127,7 @@ public sealed partial class SessionRunnerRuntime
         private DateTime? _acceptedStartedAt;
         private int _terminalInputWriters;
         private int _stops;
+        private CancellationTokenSource? _waitingResize;
         private CancellationTokenSource _hostWaits = new();
         private bool _terminalInputUncertain;
         private long _inputRevision;
@@ -1921,8 +1922,17 @@ public sealed partial class SessionRunnerRuntime
                 return;
             }
 
-            var client = await AwaitClientAsync(ct);
-            await WaitForHostAsync(wait => client.ResizeAsync(cols, rows, wait), ct);
+            // CARD-2786: only the last size counts, so a newer resize ends the wait of the one before it. On a
+            // host that does not read they would otherwise add up until the runner refuses every request.
+            var replaced = new CancellationTokenSource();
+            Interlocked.Exchange(ref _waitingResize, replaced)?.Cancel();
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct, replaced.Token);
+            try
+            {
+                var client = await AwaitClientAsync(wait.Token);
+                await WaitForHostAsync(host => client.ResizeAsync(cols, rows, host), wait.Token);
+            }
+            catch (OperationCanceledException) when (replaced.IsCancellationRequested && !ct.IsCancellationRequested) { }
         }
 
         /// <summary>
@@ -2467,6 +2477,25 @@ public sealed partial class SessionRunnerRuntime
                 _logger.LogDebug(ex,
                     "Shutdown ack to pty-host for session {SessionId} failed (host likely already gone)",
                     _sessionId);
+            }
+        }
+
+        /// <summary>
+        /// A request's read. It holds the session's gate, so a stop ends its wait for the host; the
+        /// observer below goes on.
+        /// </summary>
+        internal async Task<VerificationCustodyStatus> ReadCustodyAsync(bool explicitSeal, CancellationToken ct)
+        {
+            CancellationToken stopping;
+            lock (_gate) stopping = _hostWaits.Token;
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct, stopping);
+            try
+            {
+                return await CollectCustodyAsync(explicitSeal, wait.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                return new(VerificationBinding!, VerificationCustodyState.Unknown, "observation_canceled");
             }
         }
 

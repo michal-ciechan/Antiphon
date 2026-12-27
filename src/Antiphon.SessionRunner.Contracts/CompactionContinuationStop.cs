@@ -25,6 +25,12 @@ public static class CompactionStopOutcomes
     public const string Missing = "missing";
     public const string Unsupported = "unsupported";
     public const string Duplicate = "duplicate";
+
+    /// <summary>
+    /// CARD-2786: the runner looked at nothing, because another command of this session is under way.
+    /// The same attempt may be asked again.
+    /// </summary>
+    public const string Busy = "busy";
 }
 
 public sealed record CompactionTailObservation(

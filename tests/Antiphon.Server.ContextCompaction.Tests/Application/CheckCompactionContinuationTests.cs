@@ -61,6 +61,60 @@ public class CheckCompactionContinuationTests
         kept.State.ShouldBe(CheckCompactionRecoveryState.ResumeReserved);
     }
 
+    /// <summary>CARD-2786. Busy proves nothing about the turn, so it is neither a stop nor a failed one.</summary>
+    [Test]
+    public async Task C2786_A_stop_that_found_the_session_busy_is_asked_again_with_the_same_attempt()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var world = await SeedAsync(schema.ConnectionString);
+        var runner = Runner(world, success: true);
+        var stops = runner.CompactionStopResultFor;
+        runner.CompactionStopResultFor = Busy(world);
+
+        var waiting = await SweepAsync(schema.ConnectionString, world, runner, world.Now);
+        waiting.State.ShouldBe(CheckCompactionRecoveryState.StopRequested);
+        waiting = await SweepAsync(schema.ConnectionString, world, runner, world.Now.AddMinutes(9));
+        waiting.State.ShouldBe(CheckCompactionRecoveryState.StopRequested);
+        runner.CompactionStopResultFor = stops;
+        var stopped = await SweepAsync(schema.ConnectionString, world, runner, world.Now.AddMinutes(9.5));
+
+        stopped.State.ShouldBe(CheckCompactionRecoveryState.ResumeReserved);
+        runner.CompactionStops.Count.ShouldBe(3);
+        runner.CompactionStops.ShouldAllBe(request => request.AttemptId == stopped.AttemptId);
+        runner.KillCalls.ShouldBe(0);
+    }
+
+    [Test]
+    public async Task C2786_A_session_that_stays_busy_needs_a_decision_and_is_not_stopped()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var world = await SeedAsync(schema.ConnectionString);
+        var runner = Runner(world, success: true);
+        runner.CompactionStopResultFor = Busy(world);
+        (await SweepAsync(schema.ConnectionString, world, runner, world.Now)).State.ShouldBe(CheckCompactionRecoveryState.StopRequested);
+
+        var episode = await SweepAsync(schema.ConnectionString, world, runner, world.Now.AddMinutes(10));
+
+        episode.State.ShouldBe(CheckCompactionRecoveryState.NeedsDecision);
+        episode.Reason.ShouldBe(CompactionStopOutcomes.Busy);
+        runner.KillCalls.ShouldBe(0);
+        await using var db = NewDb(schema.ConnectionString);
+        (await db.AgentSessions.SingleAsync()).Status.ShouldBe(SessionStatus.Running);
+    }
+
+    // Each on a fresh context, as every pass of the server has its own.
+    private static async Task<CheckCompactionRecovery> SweepAsync(
+        string connectionString, World world, FakeSessionRunnerClient runner, DateTime now)
+    {
+        await using var db = NewDb(connectionString);
+        await Service(db, now, runner, new RecordingResume(world.SessionId, world.Generation2)).SweepAsync(CancellationToken.None);
+        await using var read = NewDb(connectionString);
+        return await read.CheckCompactionRecoveries.SingleAsync();
+    }
+
+    private static Func<CompactionContinuationStopRequest, CompactionContinuationStopResult> Busy(World world) =>
+        request => new(world.SessionId, request.AttemptId, false, CompactionStopOutcomes.Busy);
+
     private static FakeSessionRunnerClient Runner(World world, bool success) => new()
     {
         AdvertiseCompactionStop = true,

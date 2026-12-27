@@ -338,12 +338,12 @@ internal sealed class RuntimeWorld : IAsyncDisposable
     /// advances it past the F2 epoch window so freshly signed requests are admissible.
     /// </summary>
     public static async Task<RuntimeWorld> CreateAsync(string? root = null, HerdrClient? herdr = null,
-        DateTimeOffset? start = null, bool pastReplayWindow = true)
+        DateTimeOffset? start = null, bool pastReplayWindow = true, RunnerWorkspaceParkService? park = null)
     {
         var world = new RuntimeWorld(root ?? Path.Combine(Path.GetTempPath(), "c1153-rt-" + Guid.NewGuid().ToString("N")), root is null,
             start ?? Start);
         world.Runtime = new SessionRunnerRuntime(Options.Create(world.Settings), NullLogger<SessionRunnerRuntime>.Instance,
-            herdr, timeProvider: world.Clock);
+            herdr, timeProvider: world.Clock, workspaceParkService: park);
         world.Runtime.CreationEffectForTest = world.OnEffectAsync;
         await world.Runtime.AdoptOrphanedHostsAsync(new SystemProcessLivenessProbe(), CancellationToken.None);
         if (pastReplayWindow) world.Clock.Advance(RunnerAbsenceEvidence.RequestFreshness + TimeSpan.FromSeconds(1));
