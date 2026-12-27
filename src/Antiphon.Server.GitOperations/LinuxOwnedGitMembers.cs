@@ -68,20 +68,14 @@ internal sealed class LinuxOwnedGitMembers(ILinuxProcOperations io) : ILinuxOwne
     internal async ValueTask<bool> EmptyAfterWriterExitAsync(OwnedGitRoot writer, OwnedGitDeadline deadline,
         CancellationToken token)
     {
-        var examined = new HashSet<(int, long)>();
-        var retrying = false;
+        // False means listed but still inconclusive. Two different processes in exec
+        // on successive passes must each get a second observation.
+        var examined = new Dictionary<(int Pid, long Start), bool>();
         while (Within(deadline, token))
         {
             var scan = await ScanAsync(writer, deadline, token, examined).ConfigureAwait(false);
-            if (scan.Survivors != 0 || !Within(deadline, token)) return false;
-            if (scan.Unknown)
-            {
-                // A same-user exec can briefly deny access or return an empty environ.
-                if (retrying) return false;
-                examined.Clear();
-            }
-            else if (!scan.Changed) return true;
-            retrying = scan.Unknown;
+            if (scan.Survivors != 0 || examined.Count > MaxEntries || !Within(deadline, token)) return false;
+            if (!scan.Changed) return !scan.Unknown;
         }
         return false;
     }
@@ -114,7 +108,7 @@ internal sealed class LinuxOwnedGitMembers(ILinuxProcOperations io) : ILinuxOwne
     private sealed record Scan(List<Member> Members, Dictionary<int, LinuxProcIdentity> Rows, int Survivors, bool Unknown, bool Changed);
 
     private async ValueTask<Scan> ScanAsync(OwnedGitRoot? root, OwnedGitDeadline deadline, CancellationToken token,
-        HashSet<(int, long)>? examined = null)
+        Dictionary<(int Pid, long Start), bool>? examined = null)
     {
         if (_needle is null) throw new InvalidOperationException("owned_git_marker_missing");
         using var phase = AntiphonTrace.Span("git containment census");
@@ -141,13 +135,18 @@ internal sealed class LinuxOwnedGitMembers(ILinuxProcOperations io) : ILinuxOwne
                     if (identity is null) { changed = true; continue; }
                     if (identity.Pid != pid || identity.StartTicks < 0) { unknown = true; continue; }
                     if (root?.LinuxStartTicks is long lower && identity.StartTicks < lower) continue;
+                    var key = (pid, identity.StartTicks);
                     if (examined is not null)
                     {
-                        if (identity.KernelThread || !examined.Add((pid, identity.StartTicks))) continue;
-                        if (examined.Count > MaxEntries) { unknown = true; break; }
-                        changed = true;
+                        if (identity.KernelThread || examined.GetValueOrDefault(key)) continue;
+                        changed |= examined.TryAdd(key, false);
                     }
-                    if (!identity.Alive) continue;
+                    if (!identity.Alive)
+                    {
+                        if (examined is not null) examined[key] = true;
+                        changed = true;
+                        continue;
+                    }
                     rows[pid] = identity;
                     byte[] environment;
                     try { environment = await io.ReadEnvironmentAsync(pid, token).ConfigureAwait(false); }
@@ -157,19 +156,24 @@ internal sealed class LinuxOwnedGitMembers(ILinuxProcOperations io) : ILinuxOwne
                         // still counts. Marker-only repository probes with no root PID stay strict.
                         if (!io.HasDisjointUserIds(pid) || !SameInstance(io.ReadIdentity(pid), identity, checkParent: true))
                             unknown = true;
+                        else if (examined is not null) examined[key] = true;
                         continue;
                     }
                     if (!Within(deadline, token)) { unknown = true; break; }
                     if (examined is not null && environment.Length == 0
                         || environment.Length > MaxEnvironmentBytes
                         || (environment.Length > 0 && environment[^1] != 0)) { unknown = true; continue; }
-                    if (!Carries(environment, _needle)) continue;
+                    if (!Carries(environment, _needle))
+                    {
+                        if (examined is not null) examined[key] = true;
+                        continue;
+                    }
                     if (!SameInstance(io.ReadIdentity(pid), identity)) { unknown = true; continue; }
                     if (members.Count == MaxMembers) { memberLimitExceeded = true; break; }
                     members.Add(new(identity, true));
                 }
-                catch (FileNotFoundException) { /* Gone, not unreadable. */ }
-                catch (DirectoryNotFoundException) { }
+                catch (FileNotFoundException) { changed = true; }
+                catch (DirectoryNotFoundException) { changed = true; }
                 catch (Exception ex) when (ObservationFailure(ex)) { unknown = true; }
             }
             // This backstop is supplementary: absence of ancestry never proves Empty.
