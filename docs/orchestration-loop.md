@@ -2320,6 +2320,8 @@ the same SHA, never a hand push of `master`. `push_rejected` means the remote di
 `land` again resumes that push. Publication recovery and guarded cleanup retain their
 existing operation and evidence.
 
+If the target fully undid a patch that Git skipped, landing retries once with `--reapply-cherry-picks`. A retry conflict stops publication with `rebase_conflict`. Use the Merge-role task to resolve it and keep the reverted change.
+
 ### Landing toolchain recovery and FT-2 rollback (CARD-2022, CARD-2036)
 
 The server Dockerfile ships the ASP.NET runtime and pinned Git. The SDK stays in the

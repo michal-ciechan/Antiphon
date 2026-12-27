@@ -4632,8 +4632,8 @@ public sealed class AgentTaskService
             Blocked with the error.
             """;
         return goal == LandResolverGoal.MergeReviewedTip ? $"""
-            Task {owner} carries merge commits on {branch}. The server's land rebases and flattens them, and that
-            rebase onto {targetAt} stopped at conflicts in:
+            Task {owner} needs its reviewed commit on {branch} merged into {targetAt}. The server's rebase
+            stopped at conflicts in:
             {files}
 
             This is the Merge role (docs/release-gates.md, Merging the rc line into master). You are on a new

@@ -281,14 +281,21 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
                     await TransitionAsync(op, LandPhase.RebaseStarted, ct);
                     await RecheckApprovalAsync(op, request, ct);
                     await RecheckSourceAsync(op, ct);
-                    var rebase = await MutateAsync(op, land,
-                        ["-c", "rebase.autoStash=false", "-c", "rebase.updateRefs=false", "rebase", op.TargetBeforeSha], ct);
+                    var (rebase, files, retried) = await ReplayAsync(op, land, ct);
                     string? regeneratedHead = null;
                     if (!rebase.Succeeded)
                     {
-                        // Only this live invocation may abort the rebase it started.
-                        var conflicts = await git.RunAsync(land, ["diff", "--name-only", "--diff-filter=U", "-z"], ct);
-                        var files = conflicts.Succeeded ? conflicts.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries) : [];
+                        if (retried && files.Length > 0)
+                        {
+                            await AbortRebaseAsync(op, land, ct);
+                            op.Publication = LandPublicationOutcome.Refused;
+                            return RefuseRebaseConflict(op, files) with
+                            {
+                                IsReapplyConflict = true,
+                                Detail = $"Landing conflicted in {ConflictFileSummary(files)} while restoring a reverted patch. "
+                                    + "Use a Merge-role task to integrate the reviewed source at the target tip.",
+                            };
+                        }
                         // FT-5: the derived-impact index is the only conflict this land resolves, and only when
                         // the candidate is linear. Every other path aborts first, then scans, as before.
                         var resolved = false;
@@ -1078,6 +1085,40 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
         catch (Antiphon.GitApi.GitCommandException) { throw new LandingRefusal("ancestry_error", null); }
     }
 
+    private async Task<(LandingGitResult Result, string[] Files, bool Retried)> ReplayAsync(
+        AgentTaskLanding op, string land, CancellationToken ct)
+    {
+        var target = op.TargetBeforeSha;
+        var plain = await MutateAsync(op, land,
+            ["-c", "rebase.autoStash=false", "-c", "rebase.updateRefs=false", "rebase", target], ct);
+        var files = plain.Succeeded ? [] : await UnmergedAsync(land, ct) ?? [];
+        if (plain.SkippedCherryPicks.Count == 0 || !plain.Succeeded && !DerivedImpactIndexRegen.IsOnlyIndex(files))
+            return (plain, files, false);
+
+        // Reverse just the skipped patch on the pinned target. Only a clean no-op
+        // means it was fully undone. A rename/delete conflict or any change counts as live.
+        var tree = await git.RunAsync(land, ["rev-parse", "--verify", target + "^{tree}"], ct);
+        var targetTree = tree.Output.Trim();
+        if (!tree.Succeeded || !GitObjectId.IsFull(targetTree))
+            return (plain, files, false);
+        foreach (var commit in plain.SkippedCherryPicks)
+        {
+            var reverse = await git.RunAsync(land,
+                ["merge-tree", "--write-tree", "--merge-base=" + commit, target, commit + "^"], ct);
+            if (!reverse.Succeeded || reverse.Output.Trim() != targetTree)
+                continue;
+
+            if (!plain.Succeeded)
+                await AbortRebaseAsync(op, land, ct);
+            var reset = await MutateAsync(op, land, ["reset", "--hard", InputSha(op)], ct);
+            Require(reset.Succeeded, "land_worktree_reset_failed");
+            var retry = await MutateAsync(op, land,
+                ["-c", "rebase.autoStash=false", "-c", "rebase.updateRefs=false", "rebase", "--reapply-cherry-picks", target], ct);
+            return (retry, retry.Succeeded ? [] : await UnmergedAsync(land, ct) ?? [], true);
+        }
+        return (plain, files, false);
+    }
+
     private const int IndexRebaseRoundLimit = 32;
 
     private readonly record struct IndexAttempt(LandingGitResult? Continued, LandingProtocolResult? Refusal);
@@ -1591,6 +1632,7 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
 
 public sealed record LandingProtocolResult(AgentTaskLanding? Operation, string? Reason, IReadOnlyList<string> Conflicts)
 {
+    internal bool IsReapplyConflict { get; init; }
     public PreparedLandingVerification? Verification { get; init; }
     public bool Published => Operation is not null && new AgentTaskLandingState().HasPublication(Operation);
     public string? Detail { get; init; }

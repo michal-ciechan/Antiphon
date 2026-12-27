@@ -819,10 +819,10 @@ public sealed class AgentTaskLandService
                     ? "Landing rebase conflicted."
                     : $"Landing could not regenerate {DerivedImpactIndexRegen.RelativePath} ({regenDetail}).";
             }
-            // CARD-2448 D-3: the land picks the goal. A merge-carrying branch is merged from the target tip;
-            // a linear conflict is rebased from the reviewed SHA. The child runs on the owner runner (D-2).
+            // A plain rebase would flatten a merge branch or skip the reverted patch again.
             var landing = result.Operation;
-            var landGoal = result.Reason == AgentTaskLandingProtocol.MergeRoleReason ? LandResolverGoal.MergeReviewedTip : LandResolverGoal.RebaseOntoTarget;
+            var landGoal = result.IsReapplyConflict || result.Reason == AgentTaskLandingProtocol.MergeRoleReason
+                ? LandResolverGoal.MergeReviewedTip : LandResolverGoal.RebaseOntoTarget;
             var reviewedSha = GitObjectId.IsFull(landing?.ReviewedSourceSha) ? landing!.ReviewedSourceSha : landing?.OriginalSourceSha;
             var helper = await _tasks.CreateMergeTaskAsync(task, result.Conflicts, ct,
                 task.MergeTargetRef ?? "master", landing?.SourceRemoteSha, landGoal,
@@ -836,10 +836,9 @@ public sealed class AgentTaskLandService
                 regenDetail is null ? stageSummary : Clip(AppendDetail(stageSummary, regenDetail)),
                 helper is null ? "merge task cap reached" : DelegationReportFormatter.Short(helper.Id));
             var eventSummary = AgentTaskLandingProtocol.ConflictFileSummary(result.Conflicts);
-            // CARD-2448 D-1: the bounded Merge-role detail names the paths and the release-gates publication.
-            var conflictDetail = landGoal == LandResolverGoal.MergeReviewedTip && result.Detail is { Length: > 0 } mergeRole
-                ? mergeRole
-                : regenDetail is null ? eventSummary : AppendDetail(eventSummary, regenDetail);
+            // Merge-role guidance already includes the bounded path list.
+            var conflictDetail = regenDetail is null
+                ? result.Detail ?? eventSummary : AppendDetail(eventSummary, regenDetail);
             var conflictEvent = Event(task.Id, AgentTaskEventType.Conflicted, conflictDetail, _clock.GetUtcNow().UtcDateTime);
             SetLandingEvidence(conflictEvent, result.Operation);
             conflictEvent.LandRequestId = request.Id;
