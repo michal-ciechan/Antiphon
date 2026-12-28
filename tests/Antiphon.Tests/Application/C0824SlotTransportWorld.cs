@@ -26,12 +26,13 @@ namespace Antiphon.Tests.Application;
 internal sealed class C0824SlotTransportWorld : IAsyncDisposable
 {
     private readonly object _sync = new();
-    private readonly IWorkspaceSlotProcessProbe? _slotProcesses;
+    private readonly IWorkspaceSlotProcessProbe _slotProcesses;
     private readonly TimeProvider? _slotClock;
 
     private C0824SlotTransportWorld(string root, IWorkspaceSlotProcessProbe? slotProcesses, TimeProvider? slotClock)
     {
-        _slotProcesses = slotProcesses ?? new WindowsWorkspaceSlotProcessProbe(static _ => new HolderScan(false, []));
+        // The fixture owns its scratch slots. Tests that exercise a holder supply their own scan.
+        _slotProcesses = slotProcesses ?? new WindowsWorkspaceSlotProcessProbe(static _ => new HolderScan(true, []));
         _slotClock = slotClock;
         Root = root;
         Origin = Path.Combine(root, "origin");
