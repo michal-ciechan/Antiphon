@@ -6,6 +6,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Git;
+using Antiphon.SessionRunner;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -41,7 +42,7 @@ public sealed class AgentTaskLandRemoteSourceRetentionDTests
         h.Fixture.Git.Trace.Clear();
         switch (family)
         {
-            case "V28": await DeadJournalHoldsAsync(h); break;
+            case "V28": await HeldLockRefusesAfterTheChildExitsAsync(h); break;
             case "V29": await ExactClaimHoldsAsync(h); break;
             case "V30": await AmbiguousDestinationAsync(h); break;
             case "V31": await UnknownSchemaAsync(h); break;
@@ -57,14 +58,17 @@ public sealed class AgentTaskLandRemoteSourceRetentionDTests
         await Card0452LandingCases.AssertRemoteSourceAndPushSafetyAsync(h);
     }
 
-    private static async Task DeadJournalHoldsAsync(LandingSafetyHarness h)
+    private static async Task HeldLockRefusesAfterTheChildExitsAsync(LandingSafetyHarness h)
     {
-        var journal = await RepositoryChildJournal.BeginAsync(h.Fixture.Repository, CancellationToken.None);
+        using var journal = await RepositoryChildJournal.BeginAsync(h.Fixture.Repository, CancellationToken.None);
+        var common = await new LandingGit().CommonDirectoryAsync(h.Fixture.Repository, CancellationToken.None);
+        var entry = Directory.EnumerateFiles(Path.Combine(common, "antiphon", "children")).Single();
         var start = new ProcessStartInfo("pwsh") { UseShellExecute = false, CreateNoWindow = true };
         foreach (var arg in new[] { "-NoProfile", "-Command", "Start-Sleep -Seconds 1" }) start.ArgumentList.Add(arg);
         using var child = Process.Start(start)!;
         await journal.StartedAsync(child, CancellationToken.None);
         await child.WaitForExitAsync();
+        RepositoryChildLock.Read(entry).ShouldBe(ChildLockState.Held);
         (await h.RunAsync()).ShouldBe(LandRunResult.Held);
         await using var db = h.CreateContext();
         (await db.AgentTaskLandRequests.SingleAsync(r => r.TaskId == h.Fixture.TaskId))

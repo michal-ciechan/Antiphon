@@ -31,7 +31,8 @@ public sealed class RepositoryMutationLeaseDescribeTests
         var described = await leases.DescribeUnavailableAsync(repo.Path, ct);
         described.ShouldNotBeNull();
         described.ShouldContain("children");
-        described.ShouldContain("scripts/antiphon recover-repository-children");
+        described.ShouldContain(Antiphon.Nightly.RepositoryChildRecovery.MissingLockReason);
+        described.ShouldNotContain("recover-repository-children");
 
         File.Delete(Path.Combine(children, "not-a-journal.txt"));
         await using var after = await leases.TryAcquireAsync(repo.Path, ct);
