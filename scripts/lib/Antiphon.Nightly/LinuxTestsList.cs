@@ -125,8 +125,9 @@ namespace Antiphon.Nightly
                         LinuxOnly = linuxOnly.Excluded(node),
                         Integration = PsValue.AsArray(PsValue.Prop(node, "Categories")).Any(category => PsValue.Str(category) == "Integration"),
                     };
-                    if (!(test.LinuxOnly && only != Integration || test.Integration && only != LinuxOnly)) continue;
-                    var reason = Same(suite.Id, EndToEndSuite) ? "browser tests are not part of this command"
+                    var browser = Same(suite.Id, EndToEndSuite); // Left out whole, so counted whole.
+                    if (!browser && !(test.LinuxOnly && only != Integration || test.Integration && only != LinuxOnly)) continue;
+                    var reason = browser ? "browser tests are not part of this command"
                         : excluded.Excluded(node) ? PsValue.Str(PsValue.Prop(excluded.EntryOf(node).Rows[0], "Reason")) : null;
                     if (reason != null)
                     {
@@ -143,10 +144,16 @@ namespace Antiphon.Nightly
             if (allSuites)
             {
                 var known = new HashSet<string>(suites.Select(suite => suite.Id), StringComparer.OrdinalIgnoreCase);
-                foreach (var id in profile.Exclusions.Where(row => row.Platform == "windows").Select(row => row.Suite).Distinct(StringComparer.OrdinalIgnoreCase))
-                    if (!known.Contains(id)) problems.Add("policy rows of suite " + id + ": no test assembly of that suite was listed");
-                leftOut.AddRange(policy.Suites.Values.Where(suite => !string.IsNullOrWhiteSpace(suite.Assembly) && !known.Contains(suite.Id))
-                    .Select(suite => new LinuxTestsLeftOut { Suite = suite.Id, Reason = "not in the policy's " + Profile + " profile" }));
+                var rows = profile.Exclusions.Where(row => row.Platform == "windows" && !known.Contains(row.Suite)).ToLookup(row => row.Suite, StringComparer.OrdinalIgnoreCase);
+                foreach (var suite in policy.Suites.Values.Where(suite => !string.IsNullOrWhiteSpace(suite.Assembly) && !known.Contains(suite.Id)))
+                    leftOut.Add(new LinuxTestsLeftOut
+                    {
+                        Suite = suite.Id,
+                        Reason = "not in the policy's " + Profile + " profile" + (rows.Contains(suite.Id) ? "; the policy names Linux-only tests there: "
+                            + string.Join(", ", rows[suite.Id].SelectMany(row => row.Methods.Length == 0 ? new[] { row.Class } : row.Methods.Select(method => row.Class + "." + method))) : ""),
+                    });
+                foreach (var id in rows.Select(suite => suite.Key).Where(id => !policy.Suites.TryGetValue(id, out var suite) || string.IsNullOrWhiteSpace(suite.Assembly)))
+                    problems.Add("policy rows of suite " + id + ": it has no test assembly");
             }
             return new LinuxTestsList
             {

@@ -56,13 +56,27 @@ public sealed class LinuxTestsRunTests
         using var world = World.WithTwoSuites();
         world.Compiled[Alpha].AddRange(Tests("Ns.Provider", "Signs_in", 1, "Integration"));
         world.Exclusions.Add("""{ "suite": "alpha", "class": "Provider", "reason": "a real account", "owner": "CARD-1" }""");
-        world.AddSuite("e2e", "Antiphon.E2E", Tests("Ns.Page", "Opens", 2, "Integration"));
+        world.AddSuite("e2e", "Antiphon.E2E", [.. Tests("Ns.Page", "Opens", 2, "Integration"), .. Tests("Ns.Page", "Closes", 1, "E2E")]);
 
         var list = world.List();
 
         list.Tests.ShouldNotContain(test => test.Class == "Ns.Provider" || test.Class == "Ns.Page");
         list.LeftOut.Select(row => (row.Suite, row.Reason, row.Tests)).ShouldBe([
-            ("alpha", "a real account", 1), ("e2e", "browser tests are not part of this command", 1)], ignoreOrder: true);
+            ("alpha", "a real account", 1), ("e2e", "browser tests are not part of this command", 2)], ignoreOrder: true);
+    }
+
+    [Test]
+    public void Linux_only_tests_outside_the_profile_are_named_and_no_problem()
+    {
+        using var world = World.WithTwoSuites();
+        world.Manual.Add("manual-lane");
+        world.Exclusions.Add(LinuxRow("manual-lane", "Mutex", "Reads_on_unix"));
+        world.Exclusions.Add(LinuxRow("no-such-suite", "Mutex"));
+
+        var list = world.List();
+
+        list.LeftOut.ShouldHaveSingleItem().Reason.ShouldBe("not in the policy's rc profile; the policy names Linux-only tests there: Mutex.Reads_on_unix");
+        list.Problems.ShouldBe(["policy rows of suite no-such-suite: it has no test assembly"]);
     }
 
     [Test]
@@ -543,6 +557,9 @@ public sealed class LinuxTestsRunTests
         internal FakeMachine Machine { get; }
         internal CancellationTokenSource Cancel { get; } = new();
         internal List<string> Exclusions { get; } = [];
+
+        /// <summary>Suites of the policy that its rc profile does not have.</summary>
+        internal List<string> Manual { get; } = [];
         internal Dictionary<string, List<object>> Compiled { get; } = [];
         internal Hashtable Costs { get; } = new(StringComparer.OrdinalIgnoreCase);
         internal NightlyClassCosts CostTable => NightlyClassCosts.Of(Costs);
@@ -561,7 +578,7 @@ public sealed class LinuxTestsRunTests
         internal ExecutionPolicy Policy() => ExecutionPolicy.Parse($$"""
             {
               "schemaVersion": 4,
-              "suites": { {{string.Join(",", _suites.Select(suite => $$"""  "{{suite.Id}}": { "name": "{{suite.Assembly}}", "assembly": "{{suite.Assembly}}", "mode": "unattended" } """))}} },
+              "suites": { {{string.Join(",", _suites.Concat(Manual.Select(id => (Id: id, Assembly: "Manual.Tests"))).Select(suite => $$"""  "{{suite.Id}}": { "name": "{{suite.Assembly}}", "assembly": "{{suite.Assembly}}", "mode": "unattended" } """))}} },
               "profiles": { "rc": { "requiredSuites": [{{string.Join(",", _suites.Select(suite => $"\"{suite.Id}\""))}}], "exclusions": [{{string.Join(",", Exclusions)}}] } }
             }
             """);

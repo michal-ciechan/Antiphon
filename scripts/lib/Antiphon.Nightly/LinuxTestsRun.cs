@@ -246,7 +246,8 @@ namespace Antiphon.Nightly
             {
                 foreach (var group in groups)
                     _out.WriteLine(group.Id + "  " + Minutes(group.EstimatedSeconds) + " min  " + group.Tests.Length + " tests  " + group.Assembly + "  "
-                        + string.Join(", ", group.Classes.Select(NightlyClassNames.Simple)));
+                        + string.Join(", ", group.Classes.Select(NightlyClassNames.Simple))
+                        + (group.EstimatedSeconds > LinuxTestsList.Prices.LoneClassBudgetSeconds ? "  (one method; planned over the 30 minutes it gets)" : ""));
                 _notComplete.Enqueue("--plan: nothing was run");
                 return Finish();
             }
