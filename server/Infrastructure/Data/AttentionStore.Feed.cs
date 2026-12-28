@@ -487,7 +487,7 @@ public sealed partial class AttentionStore
             .Where(i => i.Kind == AgentIncidentKind.OrchestratorInvestigation
                 && i.CreatedAt >= since
                 && i.SessionId != null)
-            .Select(i => new AttentionOrchestratorIncidentRow(i.AgentId, i.SessionId, i.Message, i.CreatedAt, i.FailureReason))
+            .Select(i => new AttentionOrchestratorIncidentRow(i.Id, i.AgentId, i.SessionId, i.Message, i.CreatedAt, i.FailureReason))
             .ToListAsync(ct);
 
     public Task<List<AttentionOrchestratorWorkspaceRow>> ListOrchestratorWorkspaceIncidentsAsync(

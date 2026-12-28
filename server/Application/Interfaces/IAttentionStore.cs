@@ -531,7 +531,7 @@ public sealed record AttentionRecentIncidentRow(
 public sealed record AttentionChannelBindingRow(string Provider, string ExternalId, Guid? AgentId, string? Title);
 
 public sealed record AttentionOrchestratorIncidentRow(
-    Guid? AgentId, Guid? SessionId, string Message, DateTime CreatedAt, string? FailureReason);
+    Guid Id, Guid? AgentId, Guid? SessionId, string Message, DateTime CreatedAt, string? FailureReason);
 
 public sealed record AttentionOrchestratorWorkspaceRow(Guid? AgentId, Guid? SessionId, string Message, DateTime CreatedAt);
 
