@@ -327,11 +327,18 @@ namespace Antiphon.Nightly
                 throw new NightlyRefusal("release-notes-previous-invalid");
             var log = remote.Git(checkout, "log", "--no-merges", "--format=%h %s", previous == null ? sha : previousSha + ".." + sha);
             if (log.ExitCode != 0) throw new NightlyRefusal("release-notes-log-failed");
-            var notes = RenderNotes(manifest, previousTag, log.Output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+            var unrun = UnrunClassWarning.FromRelease(releaseRoot, pinned.Exclusions, new DateTimeOffset(DateTime.SpecifyKind(attemptUtc, DateTimeKind.Utc)));
+            var notes = RenderNotes(manifest, previousTag, log.Output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), unrun);
             if (options.WhatIf)
             {
                 Line(host, "WhatIf: would publish " + tag + " at " + sha);
                 Line(host, $"notes characters={notes.Characters} listed={notes.Listed} omitted={notes.Omitted}");
+                if (!Blank(unrun))
+                    foreach (var raw in unrun.Split('\n'))
+                    {
+                        var text = raw.TrimEnd('\r');
+                        if (text.Length > 0) Line(host, text);
+                    }
                 result.ExitCode = 0;
                 return result;
             }
@@ -495,18 +502,15 @@ namespace Antiphon.Nightly
         /// and exclusions, evidence identities and the previous release; the first release says there is no earlier
         /// release. Raw logs, credentials, hostnames and transcripts never appear here.
         /// </summary>
-        public static string NotesBody(IDictionary manifest, string previousTag, IEnumerable<string> commits, string unrunWarning = null)
-        {
-            _ = unrunWarning;
-            return RenderNotes(manifest, previousTag, (commits ?? Array.Empty<string>()).Where(c => !Blank(c)).ToArray()).Body;
-        }
+        public static string NotesBody(IDictionary manifest, string previousTag, IEnumerable<string> commits, string unrunWarning = null) =>
+            RenderNotes(manifest, previousTag, (commits ?? Array.Empty<string>()).Where(c => !Blank(c)).ToArray(), unrunWarning).Body;
 
         // GitHub limits the release body to 125,000 characters. Count Unicode code points,
         // including line endings, and keep 5,000 characters in reserve.
         private const int NotesLimit = 120_000;
 
         private static (string Body, int Characters, int Listed, int Omitted) RenderNotes(
-            IDictionary manifest, string previousTag, string[] rows)
+            IDictionary manifest, string previousTag, string[] rows, string unrunWarning = null)
         {
             string M(string name) => PsValue.Str(manifest?[name]);
             var sb = new StringBuilder();
@@ -546,6 +550,14 @@ namespace Antiphon.Nightly
             }
             if (!anyExclusion) sb.AppendLine("- none");
             sb.AppendLine("");
+            // Advisory only. A warning that would cross the notes limit is left out, and publication still proceeds.
+            if (!Blank(unrunWarning))
+            {
+                var warning = unrunWarning.EndsWith("\n", StringComparison.Ordinal) ? unrunWarning : unrunWarning + Environment.NewLine;
+                var reserved = ("Commits" + Environment.NewLine).EnumerateRunes().Count();
+                if (sb.ToString().EnumerateRunes().Count() + warning.EnumerateRunes().Count() + reserved < NotesLimit)
+                    sb.Append(warning);
+            }
             sb.AppendLine("Commits");
             if (rows.Length == 0) sb.AppendLine("- none recorded");
             var remaining = NotesLimit - sb.ToString().EnumerateRunes().Count();

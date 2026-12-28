@@ -565,6 +565,7 @@ public sealed class ReleasePublishTests
         string absent = "", present = "";
         foreach (var row in policy.RootElement.GetProperty("profiles").GetProperty("rc").GetProperty("exclusions").EnumerateArray())
         {
+            if (row.TryGetProperty("platform", out var platform) && platform.GetString() == "linux") continue;
             var name = row.GetProperty("class").GetString() ?? "";
             if (name.Length == 0) continue;
             if (absent.Length == 0) absent = name;
