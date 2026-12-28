@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
@@ -143,6 +144,55 @@ public class C2836RepeatedEnterTests
         Enters(h).ShouldBe(3);
         h.Adapter.SubmittedBodies.ShouldBe([body]);
         (await RowAsync(h)).DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+    }
+
+    /// <summary>
+    /// A real Grok 1.0.41 with a message in its box, as recorded. After each swallowed Enter something else around the box
+    /// is new: the time in the status row, the model or the limit in the border below the message, or the row of hints.
+    /// All of these texts are from recordings. The message still stands in the box, so it gets its three Enters, and later
+    /// one more without a second copy.
+    /// </summary>
+    [Test]
+    [Arguments("status")]
+    [Arguments("border")]
+    [Arguments("hints")]
+    [Arguments("everything")]
+    public async Task C2836_A_recorded_Grok_that_redraws_around_its_box_gets_its_repeats(string changed)
+    {
+        await using var h = await CreateAsync(AgentKind.Grok, earlierTurn: false, alwaysOn: false);
+        var (idle, typed, message) = RecordedGrok.Value;
+        h.Adapter.SwallowSubmits = 3;
+        h.Adapter.BeforeRenderedSnapshot = () => h.Adapter.RenderedScreenOverride = Draw();
+        var write = h.Now;
+
+        await h.Queue.EnqueueAsync(h.SessionId, message, MessageSendMode.WhenIdle, Ct, origin: QueuedMessageOrigin.Delegation);
+
+        Enters(h).ShouldBe(3);
+        h.Adapter.SubmittedBodies.ShouldBeEmpty();
+        var row = await RowAsync(h);
+        (row.Status, row.DeliveryVerdict).ShouldBe((QueuedMessageStatus.Pending, DeliveryVerdict.NoSubmitOutput));
+
+        await SweepAtAsync(h, write.AddMinutes(3));
+
+        Enters(h).ShouldBe(4);
+        h.Adapter.Inputs.Count(i => i.Contains(message)).ShouldBe(1);
+        h.Adapter.SubmittedBodies.ShouldBe([message]);
+
+        string Draw()
+        {
+            if (h.Adapter.ComposerText.Length == 0) return string.Join('\n', idle);
+            var rows = typed.ToArray();
+            var box = Array.FindLastIndex(rows, line => line.Contains(message));
+            var enters = Enters(h);
+            if (enters == 0) return string.Join('\n', rows);
+            if (changed is "status" or "everything")
+                rows[box - 3] = $"    - Starting session\u2026 {enters}.5s";
+            if (changed is "border" or "everything")
+                rows[box + 1] = $"  \u2570{new string('\u2500', 55)} Weekly limit left: {7 - enters}% \u00b7 Grok 4.7 (high) \u00b7 always-approve \u2500\u256f";
+            if (changed is "hints" or "everything")
+                rows[box + 3] = "  Shift+Tab:mode  \u2502  Ctrl+c:cancel  \u2502  Ctrl+x:shortcuts";
+            return string.Join('\n', rows);
+        }
     }
 
     /// <summary>
@@ -348,6 +398,21 @@ public class C2836RepeatedEnterTests
     }
 
     public enum Change { None, Above, Below }
+
+    // The same Grok before and after the queue's probe message was typed (CARD-0778).
+    private static readonly Lazy<(string[] Idle, string[] Typed, string Message)> RecordedGrok = new(() =>
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root!.FullName, "AGENTS.md")))
+            root = root.Parent;
+        using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(root.FullName, "tests", "Antiphon.Tests",
+            "Agents", "Fixtures", "card0778", "startup-frames.json")));
+        var frames = json.RootElement.GetProperty("captures").GetProperty("idle-20260930173209-21944bcbd833")
+            .GetProperty("checkpoints").EnumerateArray().ToDictionary(c => c.GetProperty("afterChunk").GetInt32(),
+                c => c.GetProperty("screen").GetString()!.Split('\n'));
+        var prompt = frames[54].Last(line => line.StartsWith("  \u2502 > ", StringComparison.Ordinal));
+        return (frames[48], frames[54], prompt[6..prompt.LastIndexOf('\u2502')].Trim());
+    });
 
     private static int Enters(BridgeQueueHarness h) => h.Adapter.Inputs.Count(i => i == "\r");
 

@@ -418,6 +418,14 @@ internal static class Program
         reader.Start();
 
         var composer = new StringBuilder();
+        // A test of a swallowed Enter depends on where the text stands, so there it is drawn as recorded: in the box.
+        void Echo(string typed)
+        {
+            if (swallow is not null && (composer.Length > 110 || typed.Contains('\n')))
+                throw new NotSupportedException("The recordings show one row of text in Grok's box. This text needs more.");
+            Write(swallow is not null && composer.Length == typed.Length ? TypedComposerStart + typed : typed);
+        }
+
         var pasteBuffer = new StringBuilder();
         var inPaste = false;
 
@@ -579,11 +587,18 @@ internal static class Program
 
                 if (swallow is not null && swallow.ShouldSwallow())
                 {
-                    Write($"SWALLOWED-ENTER:remaining={swallow.Remaining} held={submitted.Length}\r\n");
+                    // In the text area above the box, on a row of its own each time. A real Grok writes nothing under its box.
+                    Write($"\u001b7\x1b[{22 - swallow.Remaining % 10};1HSWALLOWED-ENTER:remaining={swallow.Remaining} held={submitted.Length}\u001b8");
                     return;
                 }
 
                 composer.Clear();
+                if (swallow is not null)
+                {
+                    Write("\x1b[29;1H\x1b[2K");
+                    PaintEmptyComposer(Write);
+                }
+
                 SubmitTurn(Write, sessionDir, sessionId, submitted);
                 return;
             }
@@ -599,7 +614,7 @@ internal static class Program
                 composer.Append(pasted);
                 if (placeholder is null)
                 {
-                    Write(pasted);
+                    Echo(pasted);
                     return;
                 }
 
@@ -624,7 +639,7 @@ internal static class Program
             {
                 var piece = segments[s].Replace("\n", "");
                 composer.Append(piece);
-                Write(piece);
+                Echo(piece);
                 var submitHere = s < segments.Length - 1 || trailingCr;
                 if (!submitHere) continue;
                 var fragment = composer.ToString().Trim();
@@ -660,6 +675,13 @@ internal static class Program
             + "\x1b[26;1H" + composerRow + "\x1b[27;1H" + bottomBorder
             + "\x1b[29;1H  Shift+Tab:mode  │  Ctrl+x:shortcuts\x1b[30;1H");
     }
+
+    /// <summary>
+    /// CARD-2836. The hints that Grok 1.0.41 shows for a text in its box, then the cursor to the place where that text
+    /// begins, as in checkpoint 54 of the idle capture (CARD-0778).
+    /// </summary>
+    private const string TypedComposerStart =
+        "\x1b[29;1H  Enter:send  │  Alt+Enter:newline  │  Shift+Tab:mode  │  Ctrl+x:shortcuts\x1b[26;7H";
 
     /// <summary>
     /// CARD-0491. One Ctrl+C against an empty composer ends the in-flight turn. A report
