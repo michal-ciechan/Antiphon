@@ -31,6 +31,116 @@ namespace Antiphon.Tests.Application;
 public sealed class RunnerTaskSettlementTests
 {
     [Test]
+    [Arguments("fresh", null)]
+    [Arguments("before", "claimed commit was on master before the task")]
+    [Arguments("at-capture", "claimed commit was on master before the task")]
+    [Arguments("own-tip", "claimed commit was on master before the task")]
+    [Arguments("both", null)]
+    [Arguments("both-reversed", null)]
+    [Arguments("read-failed", "master could not be checked")]
+    [Arguments("busy", "master could not be checked")]
+    [Arguments("off-master", "commit not on master")]
+    [Arguments("no-line", "no commit claimed")]
+    [Arguments("prose-only", "no commit claimed")]
+    [Arguments("docs", "no commit claimed")]
+    public async Task C2851_permitted_landing_records_publication_or_warning(string scenario, string? warning)
+    {
+        const string master = "refs/heads/master";
+        await using var world = await RunnerSettlementWorld.CreateAsync(
+            role: scenario == "docs" ? AgentTaskRole.Docs : AgentTaskRole.Code);
+        var baseline = TaskProgressJson.TryReadBaseline(world.Task.ProgressBaselineJson)!;
+        await using (var db = world.CreateContext())
+        {
+            var task = await db.AgentTasks.SingleAsync(t => t.Id == world.TaskId);
+            task.MayPushMaster = true;
+            await db.SaveChangesAsync();
+        }
+
+        // Put the landing only in the bare origin. The desktop must fetch it under the real lease.
+        var claim = "";
+        if (scenario is not ("no-line" or "docs" or "off-master"))
+        {
+            using var origin = new LibGit2Sharp.Repository(world.Git.Origin);
+            var parent = origin.Head.Tip;
+            var captured = new DateTimeOffset(baseline.CapturedAt);
+            var when = scenario switch
+            {
+                "before" => captured.AddDays(-3),
+                "at-capture" => captured,
+                _ => captured.AddSeconds(2),
+            };
+            var author = new LibGit2Sharp.Signature("Landing", "landing@example.invalid", when);
+            var landed = origin.ObjectDatabase.CreateCommit(author, author, "landed", parent.Tree, [parent], false);
+            claim = landed.Sha;
+            // The claim need only be reachable. A later master tip cannot lend it a newer timestamp.
+            var later = new LibGit2Sharp.Signature(author.Name, author.Email, captured.AddSeconds(4));
+            var tip = origin.ObjectDatabase.CreateCommit(later, later, "next", parent.Tree, [landed], false);
+            origin.Refs.UpdateTarget((LibGit2Sharp.DirectReference)origin.Refs[master], tip.Id);
+        }
+        if (scenario == "off-master")
+            claim = await world.Git.RunnerPushAsync("work.txt", "only on the task branch");
+
+        var ownLine = world.Claim(world.Git.Baseline);
+        var lines = scenario switch
+        {
+            "own-tip" => ownLine,
+            "both" => ownLine + "\n" + world.Claim(claim),
+            "both-reversed" => world.Claim(claim) + "\n" + ownLine,
+            "prose-only" => $"Published on master at {claim}.",
+            "no-line" or "docs" => "",
+            _ => world.Claim(claim),
+        };
+
+        // Interfere only with the master read, after the task branch has synchronized.
+        RepositoryLease? held = null;
+        world.Git.Git.BeforeCommandAsync = async (_, args, ct) =>
+        {
+            if (!args.Contains(master)) return;
+            if (scenario == "busy")
+                held = await world.Git.Leases.TryAcquireAsync(world.Git.Desktop, ct);
+            if (scenario == "read-failed")
+                Directory.Move(world.Git.Origin, world.Git.Origin + ".offline");
+        };
+        try
+        {
+            await world.SettleAsync(RunnerSettlementWorld.Report("Completed.\n" + lines));
+            if (scenario == "busy") held.ShouldNotBeNull();
+            if (scenario == "read-failed") Directory.Exists(world.Git.Origin + ".offline").ShouldBeTrue();
+        }
+        finally
+        {
+            if (held is not null) await held.DisposeAsync();
+        }
+
+        world.Task.Status.ShouldBe(AgentTaskStatus.Succeeded, Why(world));
+        world.Task.FailureCode.ShouldBeNull();
+        (await world.NoProgressIncidentsAsync()).ShouldBe(0);
+        var note = (await world.NoteAsync()).ShouldNotBeNull().Body;
+        var progress = TaskProgressJson.ToDto(world.Evidence()).ShouldNotBeNull();
+        progress.RemoteSync.ShouldNotBeNull().ConfirmedSha.ShouldBe(
+            scenario == "off-master" ? claim : world.Git.Baseline);
+        var events = await world.EventsAsync();
+        if (warning is null)
+        {
+            note.ShouldContain("git=landed");
+            note.ShouldContain($"origin/master contains {claim}");
+            note.ShouldNotContain("produced no commits");
+            var source = progress.Sources.ShouldNotBeNull().First();
+            source.Origin.ShouldBe(ProgressOrigin.PublishedMaster);
+            source.Commit.ShouldBe(claim);
+            progress.Reason.ShouldBeNull();
+            events.ShouldContain(e => e.Type == AgentTaskEventType.Completed && e.Detail.Contains(claim));
+        }
+        else
+        {
+            note.ShouldNotContain("git=landed");
+            note.ShouldContain(warning);
+            progress.Reason.ShouldBe(warning);
+            events.ShouldContain(e => e.Type == AgentTaskEventType.Warning && e.Detail.Contains(warning));
+        }
+    }
+
+    [Test]
     public async Task Unpushed_runner_commit_is_salvaged_before_completion()
     {
         await using var world = await RunnerSettlementWorld.CreateAsync(mirrorPublish: true);
