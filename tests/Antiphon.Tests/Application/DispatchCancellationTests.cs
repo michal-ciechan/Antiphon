@@ -222,12 +222,14 @@ public sealed class DispatchCancellationTests
         var sink = new RemoteWorkspacePreparerFixture.RecordingLaunchSink();
         var boundary = new AfterCommit();
         var adapter = new FakeAgentProtocolAdapter();
+        var runner = new FakeSessionRunnerClient();
+        if (window != "stopped")
+            runner.StopOverride = (_, _) => throw new NotSupportedException();
         await using var provider = DispatchBaseGuardFixture.CreateProvider(schema.ConnectionString, Path.GetTempPath(),
             boundary: boundary, configure: services =>
             {
                 services.AddSingleton<IAgentTaskLaunchSink>(sink);
-                services.AddSingleton<ISessionRunnerClient>(window == "stopped"
-                    ? new FakeSessionRunnerClient() : new ScriptedSessionRunnerClient());
+                services.AddSingleton<ISessionRunnerClient>(runner);
                 services.AddScoped<IAgentSessionStore, AgentSessionStore>();
                 services.AddScoped<AgentSessionService>();
                 services.AddScoped<IDelegateSessionStopper>(sp => sp.GetRequiredService<AgentSessionService>());
@@ -288,6 +290,8 @@ public sealed class DispatchCancellationTests
             await LaunchAsync();
             adapter.Started.ShouldBeFalse();
         }
+        runner.KillGenerationCalls.ShouldBe([(session.Id, session.StartedAt)]);
+        runner.KillCalls.ShouldBe(0);
         (await db.AgentSessions.AsNoTracking().SingleAsync()).Status.ShouldBe(
             window == "before-enqueue" ? SessionStatus.Stopping : SessionStatus.Stopped);
         (await db.WorkspaceUseReservations.AnyAsync(r => r.SessionId == session.Id && r.Active)).ShouldBeFalse();

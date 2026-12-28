@@ -480,12 +480,19 @@ public sealed class CodexCliObservationTests
         var first = await retry.CreateAsync();
         await Should.ThrowAsync<OperationCanceledException>(() => retry.TickAsync(crash.Token));
         clock.Advance(TimeSpan.FromMinutes(retry.Harness.Delegation.DeliveryFailTimeoutMinutes + 1));
+        retry.Client.Sample = sample(clock.GetUtcNow());
         using (var scope = retry.Harness.Provider.CreateScope())
             (await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().FailNeverStartedAsync(CancellationToken.None))
                 .ShouldBe(1, $"C959-pc-221/{vector}");
         await using (var db = retry.Context())
-            (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == first.Id)).Status.ShouldBe(AgentTaskStatus.Failed);
-        retry.Client.Sample = sample(clock.GetUtcNow());
+        {
+            var failed = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == first.Id);
+            failed.Status.ShouldBe(AgentTaskStatus.Failed);
+            var lost = await db.AgentSessions.SingleAsync(s => s.Id == failed.AgentSessionId);
+            retry.Client.Stops.ShouldBe([(lost.Id, lost.StartedAt)], vector);
+            lost.Status.ShouldBe(SessionStatus.Failed, vector);
+            lost.FailureReason.ShouldBe(AgentSessionService.MissingRuntimeReason, vector);
+        }
         retry.Client.Requests.Clear();
         retry.Boundary.CancelAfterClaim = null;
         retry.Boundary.Briefs.Clear();
@@ -859,7 +866,12 @@ public sealed class CodexCliObservationTests
         public Func<CancellationToken, Task<RunnerCodexCliVersionDto?>>? Probe { get; set; }
         public bool ConfirmAbsentProcess { get; init; }
         public List<RunnerCodexCliProbeRequest> Requests { get; } = [];
-        public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct) => Task.FromResult<RunnerCapabilitiesDto?>(new("test", "test", "test", false, Version: "d40c1670", Platform: "linux", CodexCliVersion: Sample?.CodexCliVersion, CodexCliVersionCheckedAtUtc: Sample?.CodexCliVersionCheckedAtUtc, CodexCliVersionError: Sample?.CodexCliVersionError, CodexCliLauncherFingerprint: Sample?.CodexCliLauncherFingerprint));
+        public List<(Guid SessionId, DateTime Generation)> Stops { get; } = [];
+        public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct) =>
+            Task.FromResult<RunnerCapabilitiesDto?>(new("test", "test", "test", false, Version: "d40c1670", Platform: "linux",
+                Features: [RunnerCapabilityFeatures.SessionGenerationV1], CodexCliVersion: Sample?.CodexCliVersion,
+                CodexCliVersionCheckedAtUtc: Sample?.CodexCliVersionCheckedAtUtc, CodexCliVersionError: Sample?.CodexCliVersionError,
+                CodexCliLauncherFingerprint: Sample?.CodexCliLauncherFingerprint));
         public Task<RunnerCodexCliVersionDto?> GetCodexCliVersionAsync(RunnerCodexCliProbeRequest request, CancellationToken ct)
         { Requests.Add(request); return Probe is null ? Task.FromResult(Sample) : Probe(ct); }
         public Task<RunnerProviderAuthDto?> GetProviderAuthAsync(string provider, CancellationToken ct) => Task.FromResult<RunnerProviderAuthDto?>(new(provider, AuthPresent, null, null, T, null));
@@ -874,8 +886,13 @@ public sealed class CodexCliObservationTests
         public Task SendInputAsync(Guid id, string input, CancellationToken ct) => throw new NotSupportedException();
         public Task ClearLiveBufferAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
         public Task ResizeAsync(Guid id, int cols, int rows, CancellationToken ct) => throw new NotSupportedException();
-        public Task<SessionRunnerSessionDto> KillAsync(Guid id, CancellationToken ct) => ConfirmAbsentProcess
-            ? Task.FromResult(Absent(id)) : throw new NotSupportedException();
+        public Task<SessionRunnerSessionDto> KillAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
+        public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid id, DateTime generation, CancellationToken ct)
+        {
+            if (!ConfirmAbsentProcess) throw new NotSupportedException();
+            Stops.Add((id, generation));
+            return Task.FromResult(new RunnerKillGenerationResult(id, false, KillGenerationOutcomes.Missing));
+        }
         private static SessionRunnerSessionDto Absent(Guid id) => new(id, null, DateTime.UtcNow, "Exited", 0, AgentExitReason.Unknown, 0);
         public async IAsyncEnumerable<SessionRunnerEvent> StreamEventsAsync(CancellationToken ct) { await Task.CompletedTask; yield break; }
     }

@@ -44,13 +44,15 @@ public class SpecialistStartIntentTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var factory = new Factory();
         var directStop = stop is "session-stop" or "session-stop-failed";
+        var runner = new FakeSessionRunnerClient();
+        if (stop == "session-stop-failed")
+            runner.StopOverride = (_, _) => throw new NotSupportedException();
         var settings = new DelegationSettings();
         await using var h = await BridgeQueueHarness.CreateAsync(new() { ConnectionString = schema.ConnectionString,
             Delegation = settings, ConfigureServices = services =>
             {
                 services.AddSingleton<IAgentProtocolAdapterFactory>(factory);
-                if (stop != "session-stop-failed")
-                    services.AddSingleton<ISessionRunnerClient>(new FakeSessionRunnerClient());
+                services.AddSingleton<ISessionRunnerClient>(runner);
             } });
         factory.Adapter.RegisterOnStart = h.Runtime;
         var sessionId = Guid.NewGuid();
@@ -89,8 +91,10 @@ public class SpecialistStartIntentTests
             else
                 await KillAsync();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            (await db.AgentSessions.SingleAsync(s => s.Id == sessionId)).Status.ShouldBe(
-                stop == "session-stop-failed" ? SessionStatus.Stopping : SessionStatus.Stopped);
+            var stopped = await db.AgentSessions.SingleAsync(s => s.Id == sessionId);
+            stopped.Status.ShouldBe(stop == "session-stop-failed" ? SessionStatus.Stopping : SessionStatus.Stopped);
+            runner.KillGenerationCalls.ShouldBe([(sessionId, stopped.StartedAt)]);
+            runner.KillCalls.ShouldBe(0);
         }
         if (stop == "during-ready") factory.Adapter.ReadyHold = new(TaskCreationOptions.RunContinuationsAsynchronously);
         if (stop == "missing-resume")
