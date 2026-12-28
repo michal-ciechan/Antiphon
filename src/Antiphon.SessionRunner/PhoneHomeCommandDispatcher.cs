@@ -533,7 +533,7 @@ public sealed class PhoneHomeCommandDispatcher
                     request.Payload!.Value.Deserialize<RunnerTranscriptRangeRequest>(PhoneHomeFraming.Json)!, ct)
                     ?? new RunnerTranscriptRangePage([], 0, true, false)),
                 PhoneHomeOperation.Input => await InputAsync(request, ct),
-                PhoneHomeOperation.WorkspaceMirror => await MutateAsync(request, async () =>
+                PhoneHomeOperation.WorkspaceMirror => await MutateAsync(request, async outside =>
                 {
                     var raw = request.Payload?.GetRawText();
                     if (string.IsNullOrWhiteSpace(raw))
@@ -571,11 +571,11 @@ public sealed class PhoneHomeCommandDispatcher
                         // No later slice in the CARD-1032 plan removes this compatibility path.
                         workspace.BindRecipient(_settings.RunnerId, RecipientStoreId());
                     }
+                    if (body.Slot == true && workspace.SlotPool is not null && body.Binding is { } binding)
+                        await _slots.PrepareMirrorAsync(binding.TaskId, ct, outside);
                     if (workspace.SlotPool?.IsCleaningBranch(body.Branch) == true)
                         throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedTarget,
                             WorkspaceSlotCodes.BranchCheckedOut + ": branch is being released.", 409);
-                    if (body.Slot == true && workspace.SlotPool is not null && body.Binding is { } binding)
-                        await _slots.PrepareMirrorAsync(binding.TaskId, ct);
                     // CARD-1677 D-2: stamped before the mirror runs, so a retain that follows it keeps the tree.
                     if (body.Slot != true && !string.IsNullOrWhiteSpace(body.Name))
                         _workspaceActivity.RecordMirror(workspace.WorktreeRoot + "/" + body.Name);
@@ -597,17 +597,17 @@ public sealed class PhoneHomeCommandDispatcher
                             : refusal with { Payload = JsonSerializer.SerializeToElement(receipt, PhoneHomeFraming.Json) };
                     }
                 }, ct),
-                PhoneHomeOperation.WorkspaceSlotColdReset => await MutateAsync(request, async () =>
+                PhoneHomeOperation.WorkspaceSlotColdReset => await MutateAsync(request, async outside =>
                 {
                     var body = request.Payload?.Deserialize<PhoneHomeWorkspaceSlotColdResetRequest>(PhoneHomeFraming.Json)
                         ?? throw new ArgumentException("Workspace slot cold-reset body is required.");
-                    return Result(request, await _slots.ColdResetAsync(body, ct));
+                    return Result(request, await _slots.ColdResetAsync(body, ct, outside: outside));
                 }, ct),
-                PhoneHomeOperation.WorkspaceSlotQuarantineRelease => await MutateAsync(request, async () =>
+                PhoneHomeOperation.WorkspaceSlotQuarantineRelease => await MutateAsync(request, async outside =>
                 {
                     var body = request.Payload?.Deserialize<PhoneHomeWorkspaceSlotQuarantineReleaseRequest>(PhoneHomeFraming.Json)
                         ?? throw new ArgumentException("Workspace slot quarantine release body is required.");
-                    return Result(request, await _slots.ReleaseQuarantineAsync(body, ct));
+                    return Result(request, await _slots.ReleaseQuarantineAsync(body, ct, outside: outside));
                 }, ct),
                 PhoneHomeOperation.WorkspaceRemove => await MutateAsync(request, async () =>
                 {

@@ -45,11 +45,11 @@ internal sealed class RunnerWorkspaceSlotExecutor(
         return UseDirectPoolAsync((_, token) => workspace().MirrorSlotAsync(request, token, direct: true), ct);
     }
 
-    internal async Task PrepareMirrorAsync(Guid taskId, CancellationToken ct)
+    internal async Task PrepareMirrorAsync(Guid taskId, CancellationToken ct, RunSlotCleanup? outside = null)
     {
         if (_maintainedAt is not null)
-            await Pool().RecoverForMirrorAsync(taskId, ct);
-        await MaintainAsync(ct);
+            await Pool().RecoverForMirrorAsync(taskId, ct, outside);
+        await MaintainAsync(ct, outside);
     }
 
     internal async Task<PhoneHomeWorkspaceSlotReleaseResponse> ReleaseAsync(
@@ -58,7 +58,7 @@ internal sealed class RunnerWorkspaceSlotExecutor(
         if (store is not { } expected)
         {
             var recovered = _maintainedAt is null ? null : await Pool().RecoverReleaseAsync(request, ct, outside);
-            var pool = await MaintainAsync(ct);
+            var pool = await MaintainAsync(ct, outside);
             // Settlement already woke any capacity waiter, which can immediately reuse the slot.
             return recovered ?? await pool.ReleaseAsync(request, outside, ct);
         }
@@ -84,20 +84,20 @@ internal sealed class RunnerWorkspaceSlotExecutor(
     }
 
     internal async Task<PhoneHomeWorkspaceSlotColdResetResponse> ColdResetAsync(
-        PhoneHomeWorkspaceSlotColdResetRequest request, CancellationToken ct, Guid? store = null)
+        PhoneHomeWorkspaceSlotColdResetRequest request, CancellationToken ct, Guid? store = null, RunSlotCleanup? outside = null)
     {
         if (store is not { } expected)
-            return await (await MaintainAsync(ct)).ColdResetAsync(request, ct);
+            return await (await MaintainAsync(ct, outside)).ColdResetAsync(request, ct);
         RequireStore(expected);
         Pool().RequireDirectColdReset(request);
         return await UseDirectPoolAsync((pool, token) => pool.ColdResetDirectAsync(request, token), ct);
     }
 
     internal async Task<PhoneHomeWorkspaceSlotQuarantineReleaseResponse> ReleaseQuarantineAsync(
-        PhoneHomeWorkspaceSlotQuarantineReleaseRequest request, CancellationToken ct, Guid? store = null)
+        PhoneHomeWorkspaceSlotQuarantineReleaseRequest request, CancellationToken ct, Guid? store = null, RunSlotCleanup? outside = null)
     {
         if (store is not { } expected)
-            return await (await MaintainAsync(ct)).ReleaseQuarantineAsync(request, ct);
+            return await (await MaintainAsync(ct, outside)).ReleaseQuarantineAsync(request, ct);
         RequireStore(expected);
         return await UseDirectPoolAsync((pool, token) => pool.ReleaseQuarantineAsync(request, token, requireGeneration: true), ct);
     }
@@ -113,23 +113,25 @@ internal sealed class RunnerWorkspaceSlotExecutor(
 
     private RunnerWorkspaceSlotPool Pool() => workspace().SlotPool ?? throw Refuse(WorkspaceSlotCodes.Disabled);
 
-    internal async Task<RunnerWorkspaceSlotPool> MaintainAsync(CancellationToken ct)
+    internal async Task<RunnerWorkspaceSlotPool> MaintainAsync(CancellationToken ct, RunSlotCleanup? outside = null)
     {
         var pool = Pool();
         var now = time.GetUtcNow();
-        if (_maintainedAt is null)
-            await pool.StartAsync(ct);
-        else if (now - _maintainedAt >= TimeSpan.FromMinutes(15))
+        if (now - _maintainedAt < TimeSpan.FromMinutes(15)) return pool;
+        // Claim the pass before lending the gate. A disconnect still requires startup recovery.
+        var startup = _maintainedAt is null;
+        _maintainedAt = DateTimeOffset.MaxValue;
+        try
         {
-            // A disconnect can interrupt a durable reservation. Until this pass commits,
-            // the next command under MutationLock must run startup recovery.
-            _maintainedAt = null;
-            await pool.MaintainAsync(ct);
-        }
-        else
+            await pool.MaintainAsync(startup, outside, ct);
+            _maintainedAt = now;
             return pool;
-        _maintainedAt = now;
-        return pool;
+        }
+        catch
+        {
+            _maintainedAt = null;
+            throw;
+        }
     }
 
     private async Task<T> UseDirectPoolAsync<T>(

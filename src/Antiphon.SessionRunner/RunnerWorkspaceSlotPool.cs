@@ -2999,16 +2999,32 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     // ---------------------------------------------------------------- maintenance and recovery
 
-    /// <summary>Pool maintenance on slot operations: deferred releases, quarantine rechecks, idle retirement.</summary>
-    public async Task MaintainAsync(CancellationToken ct)
+    // Once a cleanup lends the dispatcher gate a sibling can settle or even reuse the next slot.
+    private IEnumerable<WorkspaceSlotRecord> PendingSlots(RunSlotCleanup? outside, Func<WorkspaceSlotRecord, bool> pending)
     {
+        var refresh = false;
+        foreach (var saved in _ledger.Read().Slots.Where(pending))
+        {
+            if (!refresh) yield return saved;
+            else if (_ledger.Read().Slot(saved.Id) is { } slot && slot.LeaseGeneration == saved.LeaseGeneration && pending(slot))
+                yield return slot;
+            refresh = outside is not null;
+        }
+    }
+
+    /// <summary>Pool maintenance on slot operations: deferred releases, quarantine rechecks, idle retirement.</summary>
+    public Task MaintainAsync(CancellationToken ct) => MaintainAsync(false, null, ct);
+
+    internal async Task MaintainAsync(bool startup, RunSlotCleanup? outside, CancellationToken ct)
+    {
+        if (startup) await RecoverAsync(null, outside, ct);
         if (_ledger.IsDirect)
             foreach (var slot in _ledger.Read().Slots.Where(IsDirectResetInProgress))
                 await FinishDirectColdResetAsync(slot, ct);
         var now = _clock.GetUtcNow();
-        foreach (var slot in _ledger.Read().Slots.Where(slot => slot.State == WorkspaceSlotStates.Leased
-                     && slot.ReleaseRequested && slot.NextLingerAt <= now).ToList())
-            await SettleAsync(slot.Id, allowDefer: true, ct);
+        foreach (var slot in PendingSlots(outside, slot => slot.State == WorkspaceSlotStates.Leased
+                     && slot.ReleaseRequested && slot.NextLingerAt <= now))
+            await SettleAsync(slot.Id, allowDefer: true, ct, outside);
         await RecheckSettledQuarantinesAsync(ct);
         if (OperatingSystem.IsLinux() && !_fence.Held())
         {
@@ -3158,14 +3174,14 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             ? await RecoverTransitionAsync(slot, isolateFailure: false, ct, outside) : null;
     }
 
-    internal async Task RecoverForMirrorAsync(Guid taskId, CancellationToken ct)
+    internal async Task RecoverForMirrorAsync(Guid taskId, CancellationToken ct, RunSlotCleanup? outside = null)
     {
         // The interrupted lease may never have returned coordinates. Try each row once, even
         // after a sibling failed, but never issue another lease for an unresolved task.
         var blocked = false;
-        foreach (var slot in _ledger.Read().Slots.Where(IsTransition))
+        foreach (var slot in PendingSlots(outside, IsTransition))
         {
-            if (await RecoverTransitionAsync(slot, isolateFailure: true, ct) is null)
+            if (await RecoverTransitionAsync(slot, isolateFailure: true, ct, outside) is null)
                 blocked |= slot.TaskId == taskId;
         }
         if (blocked)
@@ -3211,9 +3227,13 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     /// id, slot id and generation with no release stamp, so the reconciler releases it once the task is
     /// terminal and a drain re-arm releases it on this runner before the task may move (D-3, review 3a354688).
     /// </summary>
-    public async Task RecoverAsync(IReadOnlyCollection<(string SlotId, int Generation)>? confirmed, CancellationToken ct)
+    public Task RecoverAsync(IReadOnlyCollection<(string SlotId, int Generation)>? confirmed, CancellationToken ct) =>
+        RecoverAsync(confirmed, null, ct);
+
+    private async Task RecoverAsync(IReadOnlyCollection<(string SlotId, int Generation)>? confirmed, RunSlotCleanup? outside, CancellationToken ct)
     {
-        foreach (var slot in _ledger.Read().Slots.ToList())
+        foreach (var slot in PendingSlots(outside, s => IsTransition(s) || s.State is WorkspaceSlotStates.ColdResetting
+                     or WorkspaceSlotStates.Retiring || confirmed is not null && s.State == WorkspaceSlotStates.Leased))
         {
             switch (slot.State)
             {
@@ -3221,11 +3241,11 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                     await FinishDirectColdResetAsync(slot, ct);
                     break;
                 case WorkspaceSlotStates.Leasing or WorkspaceSlotStates.Releasing or WorkspaceSlotStates.Rehoming:
-                    await RecoverTransitionAsync(slot, isolateFailure: confirmed is null && !_ledger.IsDirect, ct);
+                    await RecoverTransitionAsync(slot, isolateFailure: confirmed is null && !_ledger.IsDirect, ct, outside);
                     break;
                 case WorkspaceSlotStates.ColdResetting:
                 case WorkspaceSlotStates.Leased when confirmed is not null && !confirmed.Contains((slot.Id, slot.LeaseGeneration)):
-                    await SettleAsync(slot.Id, allowDefer: false, ct);
+                    await SettleAsync(slot.Id, allowDefer: false, ct, outside);
                     break;
                 case WorkspaceSlotStates.Retiring:
                     await MutateAsync(state => state.Slot(slot.Id)!.State = WorkspaceSlotStates.Free);
@@ -3234,11 +3254,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         }
     }
 
-    public async Task StartAsync(CancellationToken ct)
-    {
-        await RecoverAsync(null, ct);
-        await MaintainAsync(ct);
-    }
+    public Task StartAsync(CancellationToken ct) => MaintainAsync(true, null, ct);
 
     private static bool IsDirectResetInProgress(WorkspaceSlotRecord slot) =>
         slot.State == WorkspaceSlotStates.ColdResetting && slot.ColdResetPending?.BoundToLease == true;
