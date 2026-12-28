@@ -2124,15 +2124,142 @@ The table names every moved class, for repairs while a release run still reports
 | Antiphon.Tests.TestHelpers.WindowsDeliveryFixtureWitnessTests | Antiphon.Tests | Antiphon.Tests.Tui |
 
 
-### After group 3b — Map of what Antiphon.Tests still holds
+### Group 5a — Review evidence, verification rounds and interim verification
 
-452 classes with about 4,134 methods and 6,376 cases. The rows are the count after group 1 without the classes that left with groups 2 and 3. The column "Names no server type" of the rows that lost classes in group 3 was not counted again and is empty there. MatrixChildReceiptTests, which left with group 2, is still in the row of its old area. It takes the larger of two counts, the source text and the last discovery, because a data source can run code. Seconds are the sum of the last recorded class costs, and only a third of the classes have one. Heat counts the commits since 2026-12-12, without the split commits and without commits that touch more than 30 files: quiet is below 8, warm below 20, hot from 20. It matters less now, because the landings are short and the other sessions pause for them.
+34 classes with 393 cases leave Antiphon.Tests, all into a new project, Antiphon.Server.ReviewEvidence.Tests (suite server-review-evidence). Built on 2026-12-29: 393 cases, two whole runs green in 17 minutes each on a laptop. It is the first batch of groups 4 and 5, because it is the calmest: two commits in seven days for 2,696 recorded seconds.
+
+**What moves.** The evidence of a review and its delivery, consistency, settlement, rebinding, recovery and correction; the verification rounds; the source approval of the checkpoints; the review loop and the reply dispatcher of a card review; and from the landing the interim verification with its warning note, because it uses the same world.
+
+**The helper commit.** CorrectionWorld with two scenarios was part of AdvisoryChangePolicyTests, and the pipeline speed tests run the same scenarios. It starts the checkpoint tool, so it is compiled by link in both projects. AssertReceivedOnceAsync was a member of VerificationRoundDeliveryTests and is CompletionReceiptAssertions in Antiphon.Tests.Support now, with C1281ProducerPackFixture. ReviewRecoveryWorld goes with the project.
+
+**No lane change.** Every limiter, key, marker and category is as before.
+
+**What decides the run time.** 1,443 of the 2,696 seconds are in the strict lane and 1,359 hold the key "MessageQueue", mostly the same classes. That is 24 minutes on paper. 15 classes have no price, two of them in the strict lane: C2441ReviewRebindAfterLeaseBusyTests (14 cases) and LandEvidenceWarningDeliveryTests (7). At the price of their neighbours, about eleven seconds a case, they bring it to 28. CARD-2819 has already put VerificationRoundDeliveryTests on the git lane on master and made 74 cases of its 21, which takes 257 seconds out of both lanes. ReviewEvidenceRecoveryTests, ReviewEvidenceConsistencyTests, ReviewEvidenceDeliveryTests, C2441ReviewRebindAfterLeaseBusyTests and LandEvidenceWarningDeliveryTests use the same worlds, so the same change is open for them. ReviewEvidenceResettlementTests is not one of them, because it starts a shell.
+
+Without a price: AgentReviewCheckpointServiceUnitTests, C2441ReviewRebindAfterLeaseBusyTests, C2441UnboundReviewAttentionTests, C2526ReviewSubjectTests, CardReviewServiceUnitTests, InterimVerificationAdmissionUnitTests, InterimVerificationReadinessTests, LandEvidenceWarningDeliveryTests, ReviewEvidenceParserTests, ReviewEvidenceRecoveryUnitTests, ReviewReplyDispatcherPostgresTests, ReviewThreadServiceUnitTests, VerificationExecutionUnitTests, VerificationRoundBriefTests, VerificationRoundInstructionTests.
+
+**What stays of the area.** The parts of the review engine that boot the whole host or talk to a code host go to Antiphon.Server.ReviewWeb.Tests with batch 5b, the two live classes with the canaries, and ReviewGateAskIdentityDeliveryTests with the outbound transport, because it needs a broker.
+
+| Class | Old project | New project |
+|---|---|---|
+| Antiphon.Tests.Application.AdvisoryChangePolicyTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.AgentReviewCheckpointServiceUnitTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.AgentTaskReviewEvidenceTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.C2441ReviewRebindAfterLeaseBusyTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.C2441UnboundReviewAttentionTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.C2526ReviewSubjectTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.CardReviewServiceIntegrationTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.CardReviewServiceUnitTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.CheckpointSourceApprovalTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.InterimVerificationAdmissionUnitTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.InterimVerificationLandGitTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.InterimVerificationLandGuardTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.InterimVerificationPolicyTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.InterimVerificationReadinessTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.LandEvidenceWarningDeliveryTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.ReviewEvidenceConsistencyTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.ReviewEvidenceDeliveryTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.ReviewEvidenceParserTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.ReviewEvidenceRebindingTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.ReviewEvidenceRecoveryEndpointTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.ReviewEvidenceRecoveryTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.ReviewEvidenceRecoveryUnitTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.ReviewEvidenceResettlementTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.ReviewEvidenceSettlementTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.ReviewLoopTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.ReviewReplyDispatcherPostgresTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.ReviewReplyDispatcherTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.ReviewThreadServiceUnitTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.VerificationExecutionUnitTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.VerificationRoundBriefTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.VerificationRoundDeliveryTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.VerificationRoundDispatchTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.VerificationRoundInstructionTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+| Antiphon.Tests.Application.VerificationRoundSettlementTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
+
+
+### Groups 4 and 5 — the cut and the order
+
+Read on 90d314836b and on master 31f53d8078 of 2026-12-28. The commits are those of seven days on master that touched a test file of the area; the first number leaves out the split itself, generated files and commits that touch more than 30 test files.
+
+| Group | Area | Classes | Cases | Seconds | Without a price | Commits | All commits |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 4 | Dispatcher | 71 | 1,715 | 8,856 | 39 | 56 | 66 |
+| 4 | Reply and settlement | 30 | 719 | 1,447 | 17 | 40 | 45 |
+| 4 | Task create and list | 44 | 584 | 708 | 25 | 20 | 28 |
+| 4 | Channels and distillation | 28 | 514 | 2,868 | 15 | 19 | 24 |
+| 4 | Parking, delegate command | 3 | 31 | 221 | 0 | 0 | 1 |
+| 5 | Review evidence and review engine | 46 | 427 | 2,410 | 30 | 7 | 12 |
+| 5 | Platform and hosting | 48 | 475 | 91 | 41 | 39 | 42 |
+| 5 | Retention, disk and host | 18 | 318 | 98 | 14 | 10 | 14 |
+| 5 | Test infrastructure | 37 | 384 | 637 | 27 | 20 | 36 |
+| 5 | Repository guards | 40 | 300 | 1 | 39 | 18 | 64 |
+| 5 | Server2, desktop, nightly and operator scripts | 29 | 482 | 101 | 24 | 14 | 20 |
+| 5 | Cards, expectations, instructions | 5 | 35 | 46 | 3 | 5 | 6 |
+| 2 | The 19 classes that wait since group 2 | 19 | 196 | 928 | 13 | 7 | 11 |
+| 3 | What stayed of group 3 | 29 | 162 | 113 | 26 | 3 | 7 |
+
+Five linked mirror classes have no file here and are not in the table.
+
+**The order: calm areas first, the busiest last.**
+
+| Order | Batch | What it takes | Classes | Cases | Seconds | Without a price | Commits |
+|---|---|---|---:|---:|---:|---:|---:|
+| 1 | 5a | Review evidence, verification rounds, interim verification. Prepared on refactor/split-group5a-review-evidence | 34 | 338 | 2,696 | 15 | 2 |
+| 2 | 4a | The base of a dispatched worktree: selection, siblings, notifications. Needs a lane commit first | 28 | 550 | 4,276 | 10 | 6 |
+| 3 | 4c | Pipeline status, speed and handoff, holds, admission, sweeps | 24 | 346 | 1,553 | 14 | 9 |
+| 4 | 5c | Scripts and the two stacks, as far as the CARD-2082 roster lets them go | 24 | 411 | 81 | 20 | 14 |
+| 5 | 4b | Channels, distillation and the outbound transport | 28 | 482 | 2,868 | 15 | 19 |
+| 6 | 4d | Task create, list, capability, pricing | 44 | 578 | 537 | 24 | 20 |
+| 7 | 5b | Hosting, retention, disk and the small areas, into 18 existing projects; can go in calm pieces | 100 | 1,109 | 520 | 84 | 61 |
+| 8 | 4f | Replies and settlement | 32 | 747 | 1,622 | 18 | 40 |
+| 9 | 4e | The dispatcher core and the recovery boundary | 23 | 847 | 3,605 | 17 | 48 |
+| last | live | The live canaries, one commit with their catalogue | 23 | 92 | 7 | 22 | 1 |
+
+The replies and the dispatcher were changed 40 and 48 times in the last week. They need a short freeze. Batches after 5a should wait until the builds of groups 2 and 3 have shown what the text checks miss.
+
+**The cut by seconds.** With the lane change below, no project of the cut has more than about 24 recorded minutes in a lane that is one wide: the strict process lane, a shared key or a test that runs alone. The largest class of all, DelegationDispatchRecoveryBoundaryTests with 567 cases and 3,505 seconds, has a limit of four and gets a project of its own, because 39 of the 48 commits of its batch are in it.
+
+| Batch | Project | Classes | Cases | Seconds | One wide, seconds | Without a price (strict) |
+|---|---|---:|---:|---:|---:|---:|
+| 4a | Antiphon.Server.DispatchBase.Tests (new) | 28 | 550 | 4,276 | 2,601, after the lane change 391 | 10 (2) |
+| 4b | Antiphon.Server.OutboundTransport.Tests (new) | 3 | 19 | 1,281 | 1,281 | 1 (1) |
+| 4b | Antiphon.Server.OutboundDelivery.Tests | 9 | 122 | 1,057 | 1,057 | 6 (2) |
+| 4b | Antiphon.Server.Channels.Tests | 11 | 217 | 200 | 194 | 5 (0) |
+| 4b | Antiphon.Server.Distillation.Tests | 5 | 124 | 330 | 330 | 3 (2) |
+| 4c | Antiphon.Server.DispatchPipeline.Tests (new) | 20 | 279 | 1,501 | 1,369 | 11 (0) |
+| 4c | Antiphon.Server.Routing.Tests | 4 | 67 | 52 | 52 | 3 (0) |
+| 4d | Antiphon.Server.TaskCreate.Tests (new) | 43 | 570 | 521 | 48 | 24 (0) |
+| 4e | Antiphon.Server.DispatchRecovery.Tests (new) | 1 | 567 | 3,505 | 0 | 0 (0) |
+| 4e | Antiphon.Server.Dispatcher.Tests (new) | 22 | 280 | 100 | 17 | 17 (0) |
+| 4f | Antiphon.Server.TaskReply.Tests (new) | 32 | 747 | 1,622 | 1,402 | 18 (1) |
+| 5a | Antiphon.Server.ReviewEvidence.Tests (new) | 34 | 338 | 2,696 | 1,443 | 15 (2) |
+
+**The one lane change that is needed** is in batch 4a. Its strict lane has 2,601 seconds, 43 minutes. Five classes start only git in scratch repositories they own: AgentTaskWorktreeLockOutcomeTests (948), DispatcherSiblingInspectionSchedulingTests (576), DispatchBaseNotificationTests (336), AgentTaskWorktreeContinuityTests (283) and WorktreeBaseSelectionTests (67). The shell that the scheduling class names is only the executable of an agent definition. This is read from the code and has to be confirmed when the batch is prepared. On the git lane they leave 391 seconds: DelegateBranchDeliveryTests, which runs a session runner and a web host, and WorktreeDefaultCallerTests, which starts pwsh.
+
+**What needs the assembly census.** DelegationDispatchRecoveryBoundaryTests, PipelineSpeedIntegrationTests, DispatchHoldLedgerTests and 29 other classes of the batches have a method that the CARD-2082 roster defers. The census has to load their new project, or they stay.
+
+**What has to stay in Antiphon.Tests, and why.** 25 classes with 422 cases are tied to this assembly:
+
+- 7 classes (208 cases) check this assembly itself, its lanes, its categories, its allowlist and its teardown: ClassTeardownTrackerTests, ProcessSpawnLimitTests, ScriptModelSpawnLaneTests, SlowTestRegistryMergeTests, SlowTestTripwireTests, TestClassificationPolicyTests, TestLaneCategoryGuardTests.
+- 8 classes (99 cases) start this assembly again as a child or a worker: CheckCompactionCrashTests, CheckCompactionFixtureTests, CheckCompactionWorkerLifetimeTests, CheckNoteDeliveryHandoffTests, TestDbFixtureLazyInitializationInvariantTests, TestDbFixtureLazyInitializationTests, TestDbFixtureLifecycleTests, TestDbRuntimeWarmupTests. The database fixture checks need one worker, and that is the check compaction.
+- 10 classes (115 cases) are run again by the CARD-1210 audit, which starts this assembly with a fixed filter: ChannelOutboundStorageTests, CodexRootExecContractInvariantTests, CodexRootExecContractTests, GitMinimumVersionGuardTests, GrokSha256PinTests, HostJqPrerequisiteScriptTests, JqRunnerImageContractInvariantTests, JqRunnerImageContractTests, WindowsUnitPlatformAdmissionInvariantTests, WindowsUnitPlatformAdmissionTests. They could follow if the audit could start another assembly.
+
+38 more (256 cases) can go but gain nothing. They are repository rules, and most of them need a server type or name a type of this assembly. Antiphon.Tests.Invariants references no server and stays quick that way, so Antiphon.Tests is the right home for them: AreaMapContractTests, BootStallDocumentationTests, BuildOutputNestingTests, C0824TransportLimiterTests, C1729LayeringGuardTests, ChannelOutboundContractTests, CheckpointManifestDocumentationTests, D2AdvisoryDocumentationTests, EfLambdaClockGuardTests, ExpectationWatchdogJobInvariantTests, ExpectedPlatformSkipRosterInvariantTests, ExpectedPlatformSkipRosterTests, InstructionFileStampInvariantTests, LandDeliveryWaitRoutingTests, LandNonCodeSkipInvariantTests, LiveLaneExecutableInvariantTests, LiveLaneFingerprintInvariantTests, LiveLaneIsolationInvariantTests, MechanicalPcContractTests, NativeLinuxPolicyWitnessMutationTests, NativeWindowsFixtureGateTests, OrchestratorBundleOwnershipTests, PhoneHomeCompletedCardTransportInvariantTests, PlanCheckpointClassSelectionGuardTests, PostLandMutationContractTests, PostLandRetrospectiveContractTests, ProductionRunnerGuardTests, ProductionRunnerIsolationTests, ProviderEndpointDocumentationTests, RunnerBranchContractDocumentationTests, RunnerDefaultGuidanceTests, ScopedVerificationInstructionTests, SequentialOverrideWordingTests, SessionRunnerAbsenceEvidenceDocumentationTests, SiblingInspectionDeadlineWitnessTests, SmokeTests, StandingBootDocumentationTests, TaskPlatformGuidanceTests.
+
+24 classes (164 cases) are tests of the test kit that need the database or the server: C2622OutputWriterTests, DelegationTestServicesTests, DirectoryLinkFixtureWindowsTests, EntityScalarSnapshotConsumerGuardTests, EntityScalarSnapshotTests, GitTreeTemplateTests, InMemoryTransactionsTests, LandingFixtureGitInProcessTests, LiveFixtureTextTests, LoadTimeoutBoundWitnessTests, LocalStoreTests, OwnedTempLeakTests, PairedOverheadStatisticsTests, PtyBackendEnvGuardTests, QueueTestClockGuardTests, ReportBudgetWorkspacePortabilityTests, TestDbBakedImageLifecycleTests, TestDbClonePoolTests, TestDbFixtureSchemaCacheLifecycleTests, TestMigrationFingerprintTests, TestSchemaSnapshotTests, TestTimingChokePointTests, TestTimingOperationLabelTests, TestTimingRecorderRedactionTests. They could become a project of their own at the end.
+
+So Antiphon.Tests can shrink to about 63 classes with 678 cases, and to 25 with 422 if the rules move too.
+
+### After group 5a — Map of what Antiphon.Tests still holds
+
+418 classes with about 3,845 methods and 6,038 cases. The rows are the count after group 1 without the classes that left with groups 2, 3 and 5a. The column "Names no server type" of the rows that lost classes in group 3 was not counted again and is empty there. MatrixChildReceiptTests, which left with group 2, is still in the row of its old area. It takes the larger of two counts, the source text and the last discovery, because a data source can run code. Seconds are the sum of the last recorded class costs, and only a third of the classes have one. Heat counts the commits since 2026-12-12, without the split commits and without commits that touch more than 30 files: quiet is below 8, warm below 20, hot from 20. It matters less now, because the landings are short and the other sessions pause for them.
 
 | Group | Area | Classes | Methods | Cases | Names no server type | Seconds | Heat |
 |---|---|---:|---:|---:|---:|---:|---|
 | 1 | **Without the server** | done | | | | | |
-| 2 | **Landing, what is left** | 19 | 131 | 196 | | | |
-| | Classes that wait for another group | 19 | 131 | 196 | | | |
+| 2 | **Landing, what is left** | 13 | 81 | 141 | | | |
+| | Classes that wait for another group | 13 | 81 | 141 | | | |
 | 3 | **Sessions and runners** | 30 | 137 | 166 |  | 131 |  |
 | | Session runtime | 2 | 9 | 9 |  | - | hot |
 | | Grok, Codex and Claude | 22 | 73 | 75 |  | 7 | hot |
@@ -2146,9 +2273,9 @@ The table names every moved class, for repairs while a release run still reports
 | | Channels and distillation | 28 | 308 | 514 | 24 | 2868 | warm |
 | | Parking and task ceilings | 2 | 27 | 27 | 0 | 201 | quiet |
 | | Delegate CLI | 1 | 1 | 4 | 0 | 20 | quiet |
-| 5 | **The rest** | 228 | 1835 | 2455 |  | 3394 |  |
+| 5 | **The rest** | 200 | 1596 | 2172 |  | 984 |  |
 | | Platform and hosting | 48 | 363 | 475 | 4 | 91 | hot |
-| | Review evidence | 46 | 304 | 427 | 6 | 2410 | hot |
+| | Review evidence | 18 | 65 | 144 |  | - | warm |
 | | Test infrastructure | 37 | 253 | 384 |  | 637 | hot |
 | | Server2 and Docker scripts | 13 | 300 | 333 | 101 | 20 | quiet |
 | | Retention and disk | 18 | 197 | 318 | 9 | 98 | warm |
@@ -2165,8 +2292,6 @@ The order is the order of the groups. Channels are in group 4, because three of 
 
 **What groups 4 and 5 find in Support now.** The worlds of the review evidence and the completion (C544World and its rig), RunnerSyncKit, RemoteWorkspacePreparerFixture, RefOnlyDispatchFixture, RunnerSettlementWorld, DefaultRunnerKit, the agent control and supervision fixtures, InternalDecisionFixtures, DispatchBaseGuardFixture, DecisionQuestionTestService, and the session state, transcript and launch fixtures of 3b. LoadTimeoutParallelLimit and AbsenceCertificateShape stay compiled by link.
 
-**What group 4 has to bring itself.** DispatchSiblingSeed and SiblingInspectionDispatch (five classes each), the harness nested in AgentTaskReplyIntegrationTests (five classes and TerminalTaskResidueTests) and the one nested in AgentTaskDispatchBaseGuardTests (four and DelegateBranchDeliveryTests). It has the most recorded time by far, 8,856 of its 14,100 seconds in the dispatcher, so it needs a cut by seconds and not by cases. DelegateBranchDeliveryTests, SourceLandingCapabilityDeferTests and TerminalTaskResidueTests wait for it since group 2.
+**What group 4 has to bring itself.** DispatchSiblingSeed and SiblingInspectionDispatch (five classes each), the harness nested in AgentTaskReplyIntegrationTests (five classes and TerminalTaskResidueTests) and the one nested in AgentTaskDispatchBaseGuardTests (four and DelegateBranchDeliveryTests). DelegateBranchDeliveryTests, SourceLandingCapabilityDeferTests and TerminalTaskResidueTests wait for it since group 2.
 
-**What group 5 holds.** Review evidence is the only large area (2,410 of 3,394 seconds). The checks that read this assembly, the live canaries with their catalogue and the classes that boot the whole host decide what Antiphon.Tests is at the end.
-
-These stay for good: the classes that check this assembly itself, and the six classes of the CARD-1210 audit until that audit can start another assembly.
+The cut of groups 4 and 5, their order and what stays for good are in the section above.
