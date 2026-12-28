@@ -658,6 +658,7 @@ public sealed class RepositoryMutationLeaseTests
     }
 
     [Test]
+    [NotInParallel] // An unrelated concurrent spawn could inherit this test's Linux lock.
     [Arguments("io-after-create")]
     [Arguments("win32-unclassified")]
     public async Task C666_AmbiguousGitStartFailureKeepsTheStandingFence(string failure)
@@ -665,31 +666,44 @@ public sealed class RepositoryMutationLeaseTests
         await using var fixture = new LandingGitFixture();
         await fixture.InitializeAsync();
         var git = new AmbiguousStartGit(failure);
+        var leases = new RepositoryMutationLease(fixture.Git);
+        var common = await fixture.Git.CommonDirectoryAsync(fixture.Repository, CancellationToken.None);
+        string entry;
         try
         {
             // Process.Start can throw after the native child exists (Windows builds the redirected
-            // streams after CreateProcess). Only a definite pre-creation failure may drop the record.
+            // streams after CreateProcess). Keep that child alive on stdin through admission.
             Exception? thrown = null;
-            try { await git.RunAsync(fixture.Repository, ["update-ref", "refs/heads/c666-ambiguous", "HEAD"], CancellationToken.None); }
+            try { await git.RunAsync(fixture.Repository, ["update-ref", "--stdin"], CancellationToken.None); }
             catch (Exception ex) { thrown = ex; }
             if (failure == "io-after-create") thrown.ShouldBeOfType<IOException>();
             else thrown.ShouldBeOfType<System.ComponentModel.Win32Exception>();
 
-            var common = await fixture.Git.CommonDirectoryAsync(fixture.Repository, CancellationToken.None);
-            Directory.EnumerateFiles(Path.Combine(common, "antiphon", "children"), "*.json").ShouldHaveSingleItem(
+            entry = Directory.EnumerateFiles(Path.Combine(common, "antiphon", "children"), "*.json").ShouldHaveSingleItem(
                 "an ambiguous start may have left a live child, so its start record must stand");
-            await using var fenced = await new RepositoryMutationLease(fixture.Git).TryAcquireAsync(fixture.Repository, CancellationToken.None);
-            fenced.ShouldBeNull("the retained start record fences admission until explicit recovery");
+            (await RepositoryChildJournalReader.ReadAsync(entry)).ShouldNotBeNull().ProcessId.ShouldBeNull();
+            if (failure == "io-after-create")
+            {
+                RepositoryChildLock.Read(entry).ShouldBe(OperatingSystem.IsLinux() ? ChildLockState.Held : ChildLockState.Free);
+                await using var fenced = await leases.TryAcquireAsync(fixture.Repository, CancellationToken.None);
+                fenced.ShouldBeNull("a live child must fence admission even without a recorded PID");
+                git.Child.ShouldNotBeNull().HasExited.ShouldBeFalse();
+            }
         }
         finally
         {
             if (git.Child is { } child)
             {
+                child.StandardInput.Close();
                 using var exit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
                 await child.WaitForExitAsync(exit.Token);
                 child.Dispose();
             }
         }
+        RepositoryChildLock.Read(entry).ShouldBe(ChildLockState.Free, "the server must release its copy without waiting for GC");
+        await using var after = await leases.TryAcquireAsync(fixture.Repository, CancellationToken.None);
+        (after is not null).ShouldBe(OperatingSystem.IsLinux(), "only Linux recovers a free start intent automatically");
+        File.Exists(entry).ShouldBe(!OperatingSystem.IsLinux());
         await fixture.AssertRemoteSourceAsync();
     }
 
@@ -702,6 +716,7 @@ public sealed class RepositoryMutationLeaseTests
         {
             if (failure == "io-after-create")
             {
+                start.RedirectStandardInput = true;
                 Child = Process.Start(start);
                 throw new IOException("fixture: redirected stream setup failed after the child was created");
             }
