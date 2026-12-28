@@ -67,10 +67,10 @@ public sealed class UnrunClassWarningTests
 
             text.ShouldContain("- AbsentTests (2 methods)");
             text.ShouldContain("- ListedTests (1 method)");
+            text.ShouldContain("- StaleTests (0 methods)");
             text.ShouldContain(UnrunClassWarning.LinuxOnly);
             text.ShouldContain(UnrunClassWarning.OptInCanary);
             text.ShouldNotContain("PresentTests");
-            text.ShouldNotContain("StaleTests");
         }
         finally
         {

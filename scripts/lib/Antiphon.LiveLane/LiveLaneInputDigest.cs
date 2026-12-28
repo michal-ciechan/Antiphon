@@ -214,6 +214,7 @@ namespace Antiphon.LiveLane
         /// CARD-2759 adds the native retirement recovery probe to the Windows exclusions.
         /// CARD-2778 adds the git metadata inventory read to the Windows exclusions and reseals this pin.
         /// Moving VolumeRetirementMetadataReadTests onto the server-stack suite reseals the policy hash and this pin.
+        /// CARD-2810 names where a Linux-only exclusion runs, and an until date on every other exclusion, and reseals this pin.
         /// </summary>
         public const string Pinned = "a401b491b8f613165d7d107ba3db58c22f7e59245313f76403579a18379febb3";
 
