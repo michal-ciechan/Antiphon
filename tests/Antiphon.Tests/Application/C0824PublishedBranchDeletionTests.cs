@@ -929,15 +929,61 @@ public sealed class C0824PublishedBranchDeletionTests
     [Timeout(120_000)]
     public async Task C2845_an_intent_whose_branch_still_exists_is_held_by_a_new_review(CancellationToken ct)
     {
-        await using var w = await SyntheticWorld.CreateAsync(1, ct);
+        await using var w = await SyntheticWorld.CreateAsync(1, ct, runnerIds: ["runner-a"]);
         await using (var db = w.Db())
             await db.AgentTaskLandings.ExecuteUpdateAsync(u => u.SetProperty(o => o.BranchDeletionState, LandBranchDeletionState.Deleting), ct);
         var review = await AddReviewAsync(w.Db, (await w.RowsAsync(ct))[0].TaskId, ct);
+
+        w.Monitor.Value.SourceBranchDeletionDryRun = true;
+        var planned = (await w.RunAsync(ct)).Rows.ShouldHaveSingleItem();
+        (planned.Outcome, planned.Reason).ShouldBe(("would_deferred", "dependent_open"), "the dry run says what the real run does");
+        (await w.RowsAsync(ct))[0].BranchDeletionState.ShouldBe(LandBranchDeletionState.Deleting, "a dry run writes nothing");
+
+        w.Monitor.Value.SourceBranchDeletionDryRun = false;
         await w.RunAsync(ct);
         w.Git.Deleted.ShouldBeEmpty();
+        w.Runner.Calls.ShouldBe(0, "a held row costs the runner no refs");
         var row = (await w.RowsAsync(ct))[0];
         row.BranchDeletionState.ShouldBe(LandBranchDeletionState.Deferred);
         row.BranchDeletionDetail.ShouldBe("review_open: " + review);
+        row.RunnerRefsDeletedAt.ShouldBeNull();
+    }
+
+    [Test]
+    [Timeout(120_000)]
+    public async Task C2845_the_event_names_the_link_that_holds_now_and_two_holders_write_no_more_events(CancellationToken ct)
+    {
+        await using var w = await SyntheticWorld.CreateAsync(1, ct);
+        var op = (await w.RowsAsync(ct))[0];
+        async Task<List<string>> SweepTwiceAsync()
+        {
+            await w.RunAsync(ct);
+            await w.RunAsync(ct);
+            return [.. (await w.EventsAsync(ct)).Select(e => e.Detail!)];
+        }
+
+        var review = await AddReviewAsync(w.Db, op.TaskId, ct);
+        (await SweepTwiceAsync()).ShouldHaveSingleItem().ShouldContain("review_open: " + review);
+
+        // A second holder comes first in the order: one event for the new link, none while both stay open.
+        var child = Guid.NewGuid();
+        await using (var db = w.Db())
+        {
+            var task = Task_(child, "feat/card-task-" + child.ToString("N")[..8], AgentTaskStatus.Working);
+            task.MergeTargetRef = op.SourceFullRef[11..];
+            db.AgentTasks.Add(task);
+            await db.SaveChangesAsync(ct);
+        }
+        var both = await SweepTwiceAsync();
+        both.Count.ShouldBe(2);
+        both.Count(e => e.Contains("merge_target_open: " + child, StringComparison.Ordinal)).ShouldBe(1);
+
+        await using (var db = w.Db())
+            await db.AgentTasks.Where(t => t.Id == child).ExecuteUpdateAsync(u => u.SetProperty(t => t.Status, AgentTaskStatus.Succeeded), ct);
+        var last = await SweepTwiceAsync();
+        last.Count.ShouldBe(3);
+        last.Count(e => e.Contains("review_open: " + review, StringComparison.Ordinal)).ShouldBe(2);
+        (await w.RowsAsync(ct))[0].BranchDeletionDetail.ShouldBe("review_open: " + review);
     }
 
     private static async Task<Guid> AddReviewAsync(Func<AppDbContext> open, Guid owner, CancellationToken ct)

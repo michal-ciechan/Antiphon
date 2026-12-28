@@ -3413,9 +3413,10 @@ A branch is deleted only when every one of these holds, in this order:
   (`WorktreeBaseRequestedRef`, `WorktreeBaseRef`; any spelling, also `origin/<b>^{commit}`), or follows
   (`FollowUpOfTaskId`) or reviews (`ReviewSubjectTaskId`, `VerificationSubjectTaskId`) its owner (CARD-2845), a
   pending land request of another task on the branch, or a card on the branch that is not `Done`. Open is Queued,
-  Dispatched, Working or Blocked. A dependent defers (`Deferred dependent_open`; `BranchDeletionDetail` and the task
-  event name the link and the task, for example `merge_target_open: <id>`), re-evaluated every sweep and free of the
-  run bound. A row already `Deleting` whose origin branch is gone finishes whatever opened since;
+  Dispatched, Working or Blocked. A dependent defers (`Deferred dependent_open`), re-evaluated every sweep and free of
+  the run bound. `BranchDeletionDetail` names the link and the task that hold now, for example
+  `merge_target_open: <id>`; a task event is written when the link changes, not when another task takes over the same
+  link. A row already `Deleting` whose origin branch is gone finishes whatever opened since;
 - every runner that held the branch is in `SourceBranchDeletionRunnerIds` (else `Deferred
   runner_volume_not_enabled`);
 - under the repository lease, a **fresh** read shows origin's target still contains the published SHA (else
@@ -3433,7 +3434,8 @@ desktop `refs/remotes/origin/<b>` removed (with its old value, at or behind the 
 land keeps its original source commits locally; there is no automatic revert detection, and the 24 h delay
 is the window for a manual revert. The landing row records `BranchDeletionState` (`None`, `Deferred`,
 `Deleting`, `Deleted`, `Kept`), `BranchDeletionAt`, `BranchDeletionReason`, `BranchDeletionDetail` and
-`RunnerRefsDeletedAt`; one `LandingBranchDeletion` task event is written per state or reason change.
+`RunnerRefsDeletedAt`; one `LandingBranchDeletion` task event is written per state or reason change (for
+`dependent_open` also per change of the link).
 
 **Enable order** (operator; each step gates the next):
 1. CARD-1677 runner retention is active on every runner to be listed (`workspaceRetentionV1` advertised),

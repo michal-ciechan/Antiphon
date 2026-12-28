@@ -40,6 +40,7 @@ public sealed class PublishedBranchDeletionService(IPublishedBranchDeletionStore
 {
     public const string ReasonDeleted = "deleted";
     public const string ReasonAlreadyAbsent = "already_absent";
+    private const string ReasonDependentOpen = "dependent_open";
 
     public async Task<PublishedBranchDeletionRunResult> RunAsync(CancellationToken ct)
     {
@@ -74,12 +75,12 @@ public sealed class PublishedBranchDeletionService(IPublishedBranchDeletionStore
                 continue;
             }
             // CARD-2845: a deletion already begun is not held here. If origin's branch is gone, holding protects nothing
-            // and the row must still finish; if it still exists, the check under the lease holds it before the push.
+            // and the row must still finish; if it still exists, DeleteOneAsync asks once it has seen that.
             var dependent = op.BranchDeletionState == LandBranchDeletionState.Deleting
                 ? null : await PublishedBranchDeletionDependents.FindAsync(dependents, op, ct);
             if (dependent is not null)
             {
-                rows.Add(await SettleAsync(op, LandBranchDeletionState.Deferred, "dependent_open",
+                rows.Add(await SettleAsync(op, LandBranchDeletionState.Deferred, ReasonDependentOpen,
                     $"{dependent.Term}: {dependent.TaskId}", dryRun, ct));
                 continue;
             }
@@ -118,6 +119,10 @@ public sealed class PublishedBranchDeletionService(IPublishedBranchDeletionStore
             return await SettleAsync(op, LandBranchDeletionState.Deferred, "source_recheck_failed", recheck.Reason, dryRun, ct);
         if (recheck.Sha != op.SourceRemoteSha)
             return await SettleAsync(op, LandBranchDeletionState.Kept, "branch_moved", $"origin at {recheck.Sha}", dryRun, ct);
+        // CARD-2845: the check RunAsync left out for a deletion already begun, before the dry run's answer and any runner.
+        if (op.BranchDeletionState == LandBranchDeletionState.Deleting
+            && await PublishedBranchDeletionDependents.FindAsync(dependents, op, ct) is { } holder)
+            return await SettleAsync(op, LandBranchDeletionState.Deferred, ReasonDependentOpen, $"{holder.Term}: {holder.TaskId}", dryRun, ct);
         if (dryRun)
             return Row(op, "would_delete", "eligible");
 
@@ -148,7 +153,7 @@ public sealed class PublishedBranchDeletionService(IPublishedBranchDeletionStore
         // Review 370083f1 A-2: the dependents and the card rule are read again under the lease, immediately before the
         // intent, because the runner step can take minutes. Deleting runner refs that are still published loses nothing.
         if (await PublishedBranchDeletionDependents.FindAsync(dependents, op, ct) is { } late)
-            return await SettleAsync(op, LandBranchDeletionState.Deferred, "dependent_open", $"{late.Term}: {late.TaskId}", false, ct);
+            return await SettleAsync(op, LandBranchDeletionState.Deferred, ReasonDependentOpen, $"{late.Term}: {late.TaskId}", false, ct);
 
         // D-1: the intent is durable before the push, so a restart can tell its own delete from a stranger's.
         op.BranchDeletionState = LandBranchDeletionState.Deleting;
@@ -180,13 +185,17 @@ public sealed class PublishedBranchDeletionService(IPublishedBranchDeletionStore
         return await SettleAsync(op, LandBranchDeletionState.Deleted, reason, detail, false, ct);
     }
 
-    /// <summary>One event per state or reason change, never once per sweep (V-46).</summary>
+    /// <summary>
+    /// One event per state or reason change, never once per sweep (V-46). For an open dependent the term counts as part
+    /// of the reason (CARD-2845); the task id does not, because which of several tasks a term reports is not fixed.
+    /// </summary>
     private async Task<PublishedBranchDeletionRow> SettleAsync(AgentTaskLanding op, LandBranchDeletionState state,
         string reason, string? detail, bool dryRun, CancellationToken ct)
     {
         var outcome = state.ToString().ToLowerInvariant();
         if (dryRun) return Row(op, "would_" + outcome, reason);
-        var changed = op.BranchDeletionState != state || op.BranchDeletionReason != reason;
+        var changed = op.BranchDeletionState != state || op.BranchDeletionReason != reason
+            || reason == ReasonDependentOpen && Term(op.BranchDeletionDetail) != Term(detail);
         op.BranchDeletionState = state;
         op.BranchDeletionReason = reason;
         op.BranchDeletionDetail = detail is null ? null : Clip(detail);
@@ -227,6 +236,8 @@ public sealed class PublishedBranchDeletionService(IPublishedBranchDeletionStore
 
     private static PublishedBranchDeletionRow Row(AgentTaskLanding op, string outcome, string reason) =>
         new(op.Id, op.TaskId, op.SourceFullRef, outcome, reason);
+
+    private static string? Term(string? dependentDetail) => dependentDetail?.Split(':')[0];
 
     private static string Clip(string value) => value.Length <= 400 ? value : value[..399] + "…";
 
