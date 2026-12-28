@@ -381,7 +381,7 @@ public sealed partial class AttentionStore
                 && m.CreatedAt < cutoff)
             // Same caller-completion key as CompletionNoteStamp. A waiting note is a different obligation.
             .Where(m => m.Origin != QueuedMessageOrigin.Delegation || m.ConversationKey == null
-                || !m.ConversationKey.StartsWith(TaskCompletionNotification.KeyPrefix)
+                || !m.ConversationKey.StartsWith("task:")
                 || !ReceivedReports.Any(r => r.Id == m.SourceTaskId && r.ParentSessionId == m.AgentSessionId
                     && r.CompletedAt <= m.CreatedAt))
             .Select(m => new AttentionCallerNoteRow(
