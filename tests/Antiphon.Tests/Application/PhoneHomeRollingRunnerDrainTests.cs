@@ -748,6 +748,7 @@ public sealed partial class PhoneHomeRollingRunnerTests
         });
         await world.SeedSessionAsync(SessionStatus.Running, RollingRunnerSettings.Server2Temp);
         var id = await world.SeedQueuedAsync(RollingRunnerSettings.Server2, "capacity");
+        var beforeRedirect = (await world.ReadTaskAsync(id)).Task.ConcurrencyToken;
         (await PostDrainAsync(
                 world, RollingRunnerSettings.Server2, new DrainBody("to temp", RollingRunnerSettings.Server2Temp), token: true))
             .StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -756,6 +757,8 @@ public sealed partial class PhoneHomeRollingRunnerTests
         await world.WaitPrepAsync();
         var held = await world.ReadTaskAsync(id);
         held.Task.RunnerId.ShouldBe(RollingRunnerSettings.Server2Temp);
+        held.Task.Status.ShouldBe(AgentTaskStatus.Queued);
+        held.Task.ConcurrencyToken.ShouldNotBe(beforeRedirect, "a stale claim on the original runner must lose");
         world.PeerB.Launches.Count.ShouldBe(0);
 
         await using (var db = world.NewDb())
