@@ -12,8 +12,8 @@
       "measuredRunId": null
     },
     "Antiphon.E2E.AgentTaskLandDeliveryE2ETests": {
-      "seconds": 31800,
-      "basis": "observed-bound",
+      "seconds": 3229,
+      "basis": "measured-wall",
       "hostId": null,
       "os": null,
       "measuredRunId": null

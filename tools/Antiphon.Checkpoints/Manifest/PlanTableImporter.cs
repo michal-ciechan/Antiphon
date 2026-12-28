@@ -62,7 +62,7 @@ public static class PlanTableImporter
         if (header.Count < 9 || !header.Take(9).SequenceEqual(Header))
             return Fail("checkpoint table header must be CP, After, Build, Group, Filter, Covers, Expect, Min, EstimatedMinutes");
 
-        var optional = new HashSet<string>(["EstimatedMinutesWindows", "Serial", "Environment", "Repeat", "ConditionalSkips"], StringComparer.Ordinal);
+        var optional = new HashSet<string>(["EstimatedMinutesWindows", "TimeoutMinutes", "Serial", "Environment", "Repeat", "ConditionalSkips"], StringComparer.Ordinal);
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var name in header.Skip(9))
         {
@@ -72,6 +72,7 @@ public static class PlanTableImporter
                 return Fail($"duplicate checkpoint column '{name}'");
         }
         var windowsColumn = header.IndexOf("EstimatedMinutesWindows");
+        var timeoutColumn = header.IndexOf("TimeoutMinutes");
         var serialColumn = header.IndexOf("Serial");
         var environmentColumn = header.IndexOf("Environment");
         var repeatColumn = header.IndexOf("Repeat");
@@ -163,8 +164,21 @@ public static class PlanTableImporter
                         row.EstimatedMinutes = windows;
                 }
             }
-            row.TimeoutMinutes = RowTimeout.DeriveRowMinutes(row.EstimatedMinutes, null, 15);
-            if (3L * row.EstimatedMinutes > RowTimeoutAdvisoryMinutes)
+            var explicitTimeout = false;
+            if (timeoutColumn >= 0 && timeoutColumn < cells.Count)
+            {
+                var timeoutCell = cells[timeoutColumn].Trim();
+                if (timeoutCell.Length > 0 && !timeoutCell.Equals("n/a", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!int.TryParse(timeoutCell, out var timeout) || timeout < 1)
+                        return Fail($"{id}: TimeoutMinutes must be a positive integer");
+                    row.TimeoutMinutes = timeout;
+                    explicitTimeout = true;
+                }
+            }
+            if (!explicitTimeout)
+                row.TimeoutMinutes = RowTimeout.DeriveRowMinutes(row.EstimatedMinutes, null, 15);
+            if (!explicitTimeout && 3L * row.EstimatedMinutes > RowTimeoutAdvisoryMinutes)
                 warnings.Add($"{id}: derived row timeout ({row.TimeoutMinutes} minutes) exceeds the {RowTimeoutAdvisoryMinutes} minute advisory threshold; consider splitting the row (timeout is not capped)");
 
             var payload = ExtractPayload(filterCell);
