@@ -61,7 +61,8 @@ internal sealed class ClientPage(string clientDirectory, Func<TextWriter, Cancel
     /// <summary>The web root of this test process: resolved once, so one run serves one page and a failure is not repeated per test.</summary>
     public static Task<string> ForThisRunAsync() => Run.Value;
 
-    private string PagesRoot => Path.Combine(clientDirectory, PagesDirectory);
+    // Split, so a page path has one separator on Windows: the tests and the stale-page sweep name the same folder.
+    private string PagesRoot => Path.Combine([clientDirectory, .. PagesDirectory.Split('/')]);
 
     /// <summary>The folder to serve, built first when needed. Every refusal is an InvalidOperationException.</summary>
     public string Resolve()
