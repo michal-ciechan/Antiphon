@@ -64257,6 +64257,20 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.PhoneHome.Tests/TestHelpers/PhoneHomeQueueLimit.cs",
+      "classes": [
+        "C0682CorrectionTests",
+        "C2797InputWriteTraceTests",
+        "C2797SendNowAnswerTests",
+        "PhoneHomeImmediateSendTests",
+        "PhoneHomeOutageMentionTests",
+        "PhoneHomePendingInventoryTests",
+        "PhoneHomeQueuedTurnTests",
+        "PhoneHomeSchedulePreviewTests",
+        "PhoneHomeStrandedQueueTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.PostLandMutation.Tests/Antiphon.Server.PostLandMutation.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"
