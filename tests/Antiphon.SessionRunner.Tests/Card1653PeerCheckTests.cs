@@ -206,8 +206,7 @@ public class Card1653PeerCheckTests
     [Test]
     public async Task Proven_peer_failure_keeps_the_lawful_exit_path()
     {
-        await using var world = await PtyHostStrangerWorld.StartAsync(recordHostInstance: true, rootPrefix: "c1653-peer",
-            statusReply: PtyHostStrangerWorld.StatusReplyMode.Error, peerCheck: PtyHostPeerCheckMode.Enforce);
+        await using var world = await PtyHostStrangerWorld.StartWithHostAsync(PtyHostPeerCheckMode.Enforce);
         world.Answer(world.SessionId, world.HostInstance);
         PtyHostPeerPolicy.PeerReaderOverride.Value = world.ProvenPeer();
 

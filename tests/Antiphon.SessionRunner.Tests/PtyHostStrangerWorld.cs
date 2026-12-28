@@ -37,8 +37,10 @@ internal sealed class PtyHostStrangerWorld : IAsyncDisposable
     private Task? _server;
 
     private PtyHostStrangerWorld(Process standIn, string root, StatusReplyMode statusReply,
-        PtyHostPeerCheckMode peerCheck, PtyHostSocketDirMode socketDirMode)
+        PtyHostPeerCheckMode peerCheck, PtyHostSocketDirMode socketDirMode, PtyHostManifest? host = null)
     {
+        SessionId = host?.SessionId ?? Guid.NewGuid();
+        HostInstance = host?.HostInstanceId ?? Guid.NewGuid();
         StandIn = standIn;
         Root = root;
         _statusReply = statusReply;
@@ -50,8 +52,8 @@ internal sealed class PtyHostStrangerWorld : IAsyncDisposable
         Runtime = NewRuntime();
     }
 
-    public Guid SessionId { get; } = Guid.NewGuid();
-    public Guid HostInstance { get; } = Guid.NewGuid();
+    public Guid SessionId { get; }
+    public Guid HostInstance { get; }
     public SessionRunnerSettings Settings { get; }
     public string Root { get; }
     public string ManifestPipeName { get; private set; } = "";
@@ -72,6 +74,45 @@ internal sealed class PtyHostStrangerWorld : IAsyncDisposable
         ? new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "ping.exe"), "-n 120 127.0.0.1")
             { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true }
         : new ProcessStartInfo("/bin/sleep", "120") { UseShellExecute = false })!;
+
+    // Use a real detached host and its own manifest, with the fake pipe supplying a status error.
+    public static async Task<PtyHostStrangerWorld> StartWithHostAsync(
+        PtyHostPeerCheckMode peerCheck = PtyHostPeerCheckMode.Off, StatusReplyMode status = StatusReplyMode.Error)
+    {
+        var root = TestSessionLogRoot.Create("c1653-peer");
+        var settings = new SessionRunnerSettings { SessionLogPath = root, PtyHostLingerHours = 0.02 };
+        var id = Guid.NewGuid();
+        var logger = new RecordingLogger();
+        RunnerSessionDto dto;
+        using var phase = TestTiming.BeginPhase(TestPhaseKind.ProcessWait, "c1653-owned-real-host-launch");
+        await using (var runtime = new SessionRunnerRuntime(Options.Create(settings), logger))
+            dto = await runtime.StartAsync(new RunnerLaunchRequest(id, TestShell.ShellPath, TestShell.InteractiveArgs,
+                new Dictionary<string, string>(), root, 80, 24,
+                AcceptedStartedAt: SessionGeneration.Normalize(DateTime.UtcNow)), CancellationToken.None);
+        var owned = TestSessionTeardown.CaptureHost(dto);
+        PtyHostStrangerWorld? world = null;
+        try
+        {
+            var manifest = PtyHostManifest.TryLoad(PtyHostManifest.PathFor(settings.PtyHostManifestDir, id))!;
+            if (owned is null || manifest.HostPid != owned.Value.Pid || manifest.HostInstanceId is null)
+                throw new InvalidOperationException("The fixture host did not publish its identity.");
+            world = new PtyHostStrangerWorld(Process.GetProcessById(owned.Value.Pid), root, status,
+                peerCheck, PtyHostSocketDirMode.Legacy, manifest);
+            world.ManifestPipeName = PtyHostProtocol.PipeNameFor(Guid.NewGuid());
+            (manifest with { PipeName = world.ManifestPipeName }).SaveAtomic(world.ManifestPath);
+            world.Answer(id, world.HostInstance);
+            var listening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            world._server = world.ServeAsync(world.ManifestPipeName, TimeSpan.Zero, listening);
+            await listening.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            return world;
+        }
+        catch
+        {
+            if (world is not null) await world.DisposeAsync();
+            else TestSessionTeardown.KillHost(owned);
+            throw;
+        }
+    }
 
     public static async Task<PtyHostStrangerWorld> StartAsync(bool recordHostInstance,
         string rootPrefix = "c1636-adopt", int? childPid = null, DateTime? childStartTimeUtc = null,
@@ -227,7 +268,8 @@ internal sealed class PtyHostStrangerWorld : IAsyncDisposable
         await Runtime.DisposeAsync();
         _stop.Cancel();
         if (_server is not null) try { await _server; } catch { }
-        try { if (!StandIn.HasExited) StandIn.Kill(entireProcessTree: true); } catch { }
+        if (!StandIn.HasExited) StandIn.Kill(entireProcessTree: true);
+        await StandIn.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
         StandIn.Dispose();
         _stop.Dispose();
     }
