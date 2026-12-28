@@ -5689,6 +5689,25 @@ public sealed partial class AgentTaskDispatcher
         return await _store.CallerSessionIsListeningAsync(parent, ct);
     }
 
+    // The claim owns the queued revision. A close may have committed without settling this task.
+    private async Task<bool> CancelClosedCardClaimAsync(AgentTask claimed, CancellationToken ct,
+        Func<Task>? rollbackCreation = null)
+    {
+        if (claimed.CardId is not Guid cardId || AgentTaskRoles.IsSpecialist(claimed.Role)
+            || CardClosure.From(await _store.Tasks.RequireCardUntrackedAsync(cardId, ct)) is not { } closure
+            || !closure.Includes(claimed))
+            return false;
+
+        // Discard the private checkout coordinates before persisting cancellation. Only the
+        // attempt that created this checkout has authority to remove it after the commit.
+        if (rollbackCreation is not null) await _store.ReloadAsync(claimed, ct);
+        await _tasks.CancelCurrentAsync(claimed, CardTaskSettlement.ComposeReason(closure), ct, stopSession: false);
+        await CommitClaimWithoutLaunchAsync(claimed, ct);
+        if (rollbackCreation is not null) await rollbackCreation();
+        await _tasks.AfterCancelCommitAsync(claimed, ct);
+        return true;
+    }
+
     private async Task<bool> ExpireClaimedOptionalWorkAsync(AgentTask task, CancellationToken ct)
     {
         using var observation = new RuntimePhase(_logger, _timeProvider, task.AgentSessionId ?? Guid.Empty,
@@ -5977,6 +5996,8 @@ public sealed partial class AgentTaskDispatcher
         // (a pre-claim route edit) rather than the outer snapshot. PC-71.
         await _store.ReloadAsync(claimed, ct);
         claimSpan?.Dispose();
+        if (await CancelClosedCardClaimAsync(claimed, ct))
+            return DispatchOneResult.NotClaimed;
         if (claimed.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly
             && (string.IsNullOrWhiteSpace(claimed.RunnerId) || RunnerRequestIntent.IsDesktopAlias(claimed.RunnerId)))
         {
@@ -6379,6 +6400,8 @@ public sealed partial class AgentTaskDispatcher
             if (baseDecision?.RollbackCreationAsync is { } rollback) await rollback();
             return DispatchOneResult.NotClaimed;
         }
+        if (resumeClaim && await CancelClosedCardClaimAsync(claimed, ct, baseDecision?.RollbackCreationAsync))
+            return DispatchOneResult.NotClaimed;
 
         if (needsCheckout)
         {

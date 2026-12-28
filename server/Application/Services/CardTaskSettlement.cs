@@ -22,7 +22,21 @@ public sealed record CardClosure(
     CardClosureKind Kind,
     CardStatus Status,
     string Reason,
-    DateTime At);
+    DateTime At)
+{
+    internal static CardClosure? From(Card card)
+    {
+        var terminal = card.Status is CardStatus.Done or CardStatus.Canceled;
+        if ((!terminal && card.ArchivedAt is null) || (card.CompletedAt ?? card.ArchivedAt) is not DateTime at)
+            return null;
+        return new(card.Id, card.Identifier, card.BoardId,
+            terminal ? CardClosureKind.Closed : CardClosureKind.Archived, card.Status,
+            (terminal ? card.TerminalReason : card.ArchivedReason) ?? string.Empty, at);
+    }
+
+    // Post-close work (including post-land Mutation) is intentional.
+    internal bool Includes(AgentTask task) => task.CreatedAt < At;
+}
 
 public sealed record SettledTask(
     Guid TaskId,
@@ -76,6 +90,7 @@ public sealed class CardTaskSettlement
         var leftOpen = new List<SettledTask>();
         foreach (var task in tasks)
         {
+            if (!closure.Includes(task)) continue;
             try
             {
                 if (await HasStartedAsync(task, ct))
@@ -132,24 +147,12 @@ public sealed class CardTaskSettlement
         var leftOpen = 0;
         foreach (var task in tasks)
         {
-            if (task.CardId is not Guid cardId || !cards.TryGetValue(cardId, out var card))
-                continue;
-            var closeAt = card.CompletedAt ?? card.ArchivedAt;
-            if (closeAt is null)
+            if (task.CardId is not Guid cardId || !cards.TryGetValue(cardId, out var card)
+                || CardClosure.From(card) is not { } closure)
                 continue;
 
-            var createdAfter = task.CreatedAt >= closeAt.Value;
+            var createdAfter = !closure.Includes(task);
             var started = await HasStartedAsync(task, ct);
-            var archivedOnly = card.ArchivedAt != null
-                && card.Status is not (CardStatus.Done or CardStatus.Canceled);
-            var closure = new CardClosure(
-                card.Id,
-                card.Identifier,
-                card.BoardId,
-                archivedOnly ? CardClosureKind.Archived : CardClosureKind.Closed,
-                card.Status,
-                (archivedOnly ? card.ArchivedReason : card.TerminalReason) ?? string.Empty,
-                closeAt.Value);
             var action = ClosedCardSweepAction.Listed;
             string? note = null;
             if (apply)
@@ -202,7 +205,7 @@ public sealed class CardTaskSettlement
                 card.BoardId,
                 card.Status,
                 card.ArchivedAt != null,
-                closeAt.Value,
+                closure.At,
                 string.IsNullOrEmpty(closure.Reason) ? null : closure.Reason,
                 createdAfter,
                 started,
@@ -251,7 +254,7 @@ public sealed class CardTaskSettlement
             "AgentTaskChanged", new { taskId = task.Id, rootId = task.RootTaskId }, ct);
     }
 
-    private static string ComposeReason(CardClosure closure)
+    internal static string ComposeReason(CardClosure closure)
     {
         var text = closure.Kind == CardClosureKind.Archived
             ? $"Card {closure.Identifier} archived: {closure.Reason}"

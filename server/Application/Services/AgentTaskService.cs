@@ -3339,7 +3339,7 @@ public sealed class AgentTaskService
         return await _sessions.KillGenerationAsync(sessionId, session.StartedAt, SessionTerminationSource.SystemRequest, ct);
     }
 
-    private async Task<AgentTask> CancelCurrentAsync(AgentTask task, string? reason, CancellationToken ct, bool stopSession)
+    internal async Task<AgentTask> CancelCurrentAsync(AgentTask task, string? reason, CancellationToken ct, bool stopSession)
     {
         if (IsSettled(task.Status))
             throw new AlreadyFinishedException(task.Id);
@@ -3372,7 +3372,7 @@ public sealed class AgentTaskService
 
     // Seat and workspace release probe the queue gate themselves. Only the Canceled
     // commit belongs inside that gate; Continue must reload the terminal row afterward.
-    private async Task<AgentTaskSummaryDto> AfterCancelCommitAsync(AgentTask task, CancellationToken ct)
+    internal async Task<AgentTaskSummaryDto> AfterCancelCommitAsync(AgentTask task, CancellationToken ct)
     {
         // CARD-1488/1497: no lease waiter, closing-line nudge or parent wait note outlives the
         // cancel. After the commit and the queue gate, best-effort, before the seat goes back.
