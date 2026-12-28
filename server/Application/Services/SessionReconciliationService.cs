@@ -134,14 +134,14 @@ public sealed class SessionReconciliationService
             foreach (var runnerId in _directory.KnownRunnerIds)
             {
                 var owner = runnerId == PhoneHomeProtocol.LocalRunnerId ? null : runnerId;
+                if (owner is not null)
+                    corrections += await RetryDirectResumeCancellationsAsync(owner, now, ct);
                 var inventory = await _directory.GetInventoryAsync(owner, ct);
                 if (inventory is not RunnerInventory.Available available)
                 {
                     _admission?.RunnerUnavailable(owner);
                     continue;
                 }
-                if (owner is not null)
-                    corrections += await RetryDirectResumeCancellationsAsync(owner, now, ct);
                 corrections += await ReconcileSessionsAsync(available.Sessions, now, ct, owner);
                 await ResumeInterruptedLaunchesAsync(available.Sessions, now, ct, owner);
                 if (owner is null)
@@ -204,13 +204,21 @@ public sealed class SessionReconciliationService
         var finished = 0;
         foreach (var session in pending)
         {
-            if (_ownership?.OwnsGeneration(session.Id, session.StartedAt) == true
-                || session.RunnerStoreId is not Guid storeId)
-                continue;
+            if (_ownership?.OwnsGeneration(session.Id, session.StartedAt) == true) continue;
 
             try
             {
-                if (!await _directory!.Resolve(runnerId)
+                if (now - session.LastSeenAt >= TimeSpan.FromMinutes(10))
+                {
+                    await using var transaction = await _unitOfWork.BeginAsync(ct);
+                    if (await _store.DeferCancellationAsync(session, ct) != 1) continue;
+                    await RunnerSlotService.RecordDeferredKillAsync(_store.RunnerSlots, _unitOfWork, runnerId,
+                        session.Id, session.StartedAt, DirectResumeCancellation.DeferredReason, ct);
+                    await transaction.CommitAsync(ct);
+                    finished++;
+                    continue;
+                }
+                if (session.RunnerStoreId is not Guid storeId || !await _directory!.Resolve(runnerId)
                     .CancelLaunchGenerationAsync(session.Id, session.StartedAt, storeId, ct))
                     continue;
                 if (!await _store.CompleteCancellationAsync(session.Id, session.CardId, session.StartedAt, now, ct))

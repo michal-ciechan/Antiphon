@@ -205,9 +205,11 @@ public sealed class RunnerSlotServiceUnitTests
 
         public void AddIncident(AgentIncident incident) => Incidents.Add(incident);
 
+        public IUnitOfWork UnitOfWork { get; } = new InMemoryDatabase().OpenUnitOfWork();
+        public Task StopReleasedAsync(Guid sessionId, DateTime requestedAt, string reason, DateTime now, CancellationToken ct) => throw new NotSupportedException();
         public Task<AgentSession?> FindSessionAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
         public Task RecordEndProofAsync(Guid sessionId, DateTime generation, string proof, string[] keep, CancellationToken ct) => Task.CompletedTask;
-        public Task CloseStoppingAsync(Guid sessionId, DateTime generation, DateTime now, CancellationToken ct) => Task.CompletedTask;
+        public Task CloseStoppingAsync(Guid sessionId, DateTime generation, DateTime now, string proof, CancellationToken ct) => Task.CompletedTask;
         public Task<Guid?> FindPointerAgentIdAsync(string sessionKey, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<VerificationExecution?> FindExecutionAsync(Guid executionId, Guid sessionId, DateTime generation, CancellationToken ct) =>

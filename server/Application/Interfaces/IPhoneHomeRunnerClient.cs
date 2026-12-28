@@ -5,6 +5,8 @@ namespace Antiphon.Server.Application.Interfaces;
 /// <summary>Operations that require a phone-home runner transport.</summary>
 public interface IPhoneHomeRunnerClient : ISessionRunnerClient
 {
+    bool KillStopsLaunch => false;
+
     Task<CodexQuotaReadResult?> ReadCodexQuotaAsync(CodexQuotaReadRequest request, CancellationToken ct) =>
         Task.FromResult<CodexQuotaReadResult?>(null);
 

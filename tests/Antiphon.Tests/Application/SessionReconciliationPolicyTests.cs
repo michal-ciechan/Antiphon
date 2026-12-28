@@ -143,6 +143,8 @@ public sealed class SessionReconciliationPolicyTests
             });
         }
 
+        public IRunnerSlotStore RunnerSlots => throw new NotSupportedException();
+        public Task<int> DeferCancellationAsync(AgentSession session, CancellationToken ct) => throw new NotSupportedException();
         public Task<List<AgentSession>> ListPendingCancellationsAsync(string runnerId, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<bool> CompleteCancellationAsync(Guid sessionId, Guid? cardId, DateTime generation, DateTime now, CancellationToken ct) => throw new NotSupportedException();

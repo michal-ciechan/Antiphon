@@ -64,6 +64,8 @@ public class PhoneHomeDeferredKillTests
     [Test]
     [Arguments("offline")]
     [Arguments("legacy")]
+    [Arguments("unfenced")]
+    [Arguments("fenced")]
     [Arguments("upgraded")]
     public async Task C2144_An_unowned_launch_stop_gets_one_intent_and_keeps_all_holds_until_proved(string outcome)
     {
@@ -75,6 +77,7 @@ public class PhoneHomeDeferredKillTests
             NullLogger<AgentSessionLaunchQueue>.Instance);
         var scan = PhoneHomeReconciliationTests.Build(db, host.Directory, clock, queue);
         var session = Stopping(host.AllowedRunnerId, clock.GetUtcNow().UtcDateTime.AddHours(-1));
+        if (outcome is "fenced" or "unfenced") session.RunnerStoreId = host.StoreId;
         session.FailureReason = PendingLaunch;
         session.LastSeenAt = clock.GetUtcNow().UtcDateTime.AddMinutes(-10).AddTicks(10);
         if (outcome != "upgraded")
@@ -103,13 +106,14 @@ public class PhoneHomeDeferredKillTests
         var store = new RunnerSlotStore(db);
         var work = new EfUnitOfWork(db);
         await using var peer = outcome == "offline" ? null : await host.ConnectPeerAsync(capabilities:
-            new RunnerCapabilitiesDto("InboxConhost", "inbox", "test", false, Features: outcome == "legacy"
-                ? [RunnerCapabilityFeatures.SessionGenerationV1] : Antiphon.SessionRunner.PhoneHomeRuntimeAdapter.StaticFeatures));
+            new RunnerCapabilitiesDto("InboxConhost", "inbox", "test", false, Features: outcome == "upgraded"
+                ? Antiphon.SessionRunner.PhoneHomeRuntimeAdapter.StaticFeatures : [RunnerCapabilityFeatures.SessionGenerationV1]));
         if (peer is not null)
         {
             host.Directory.MarkRecovered(await host.WaitLiveAsync());
             peer.Reply = frame => frame.Operation == PhoneHomeOperation.KillGeneration
-                ? Reply(frame, new RunnerKillGenerationResult(session.Id, false, KillGenerationOutcomes.Missing, null)) : null;
+                ? Reply(frame, new RunnerKillGenerationResult(session.Id, false, KillGenerationOutcomes.Missing,
+                    LaunchFenced: outcome == "fenced")) : null;
         }
         await scan.ScanAsync(default);
         var intent = (await intents.ToListAsync()).ShouldHaveSingleItem();
@@ -117,8 +121,12 @@ public class PhoneHomeDeferredKillTests
         intent.FailureReason.ShouldBe(marker);
         await HeldAsync();
         await RunnerSlotService.ReconcilePendingReleasesAsync(host.Directory, store, work, default, clock);
-        if (outcome == "legacy")
+        if (outcome is "unfenced" or "fenced")
+            peer!.Incoming.Single(f => f.Operation == PhoneHomeOperation.KillGeneration)
+                .Payload!.Value.GetProperty("preventLaunch").GetBoolean().ShouldBeTrue();
+        if (outcome is "legacy" or "unfenced")
         {
+            if (outcome == "legacy") peer!.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(0);
             await HeldAsync();
             (await intents.SingleAsync()).FailureReason.ShouldBe(marker);
             return;

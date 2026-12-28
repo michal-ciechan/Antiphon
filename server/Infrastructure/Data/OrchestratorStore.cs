@@ -231,7 +231,7 @@ public sealed class OrchestratorStore(AppDbContext db, IOptions<OrchestratorSett
     public Task<int> ReconcileRuntimeAsync(Guid ownerId, DateTime startedAt, SessionStatus expectedStatus, SessionStatus outcome, DateTime endedAt, DateTime utcNow, string? failureReason, CancellationToken ct) =>
         db.AgentSessions
             .Where(s => s.Id == ownerId && s.StartedAt == startedAt && s.Status == expectedStatus
-                && s.FailureReason != DirectResumeCancellation.PendingReason)
+                && s.FailureReason != DirectResumeCancellation.PendingReason && s.FailureReason != DirectResumeCancellation.DeferredReason)
             .ExecuteUpdateAsync(u => u
                 .SetProperty(s => s.Status, outcome)
                 .SetProperty(s => s.EndedAt, endedAt)

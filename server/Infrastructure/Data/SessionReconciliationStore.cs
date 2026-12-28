@@ -10,6 +10,12 @@ namespace Antiphon.Server.Infrastructure.Data;
 
 public sealed class SessionReconciliationStore(AppDbContext db) : ISessionReconciliationStore
 {
+    public IRunnerSlotStore RunnerSlots => new RunnerSlotStore(db);
+    public Task<int> DeferCancellationAsync(AgentSession session, CancellationToken ct) =>
+        db.AgentSessions.Where(s => s.Id == session.Id && s.StartedAt == session.StartedAt && s.RunnerId == session.RunnerId
+                && s.LastSeenAt == session.LastSeenAt && s.Status == SessionStatus.Stopping && s.FailureReason == DirectResumeCancellation.PendingReason)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.FailureReason, DirectResumeCancellation.DeferredReason), ct);
+
     public Task<List<AgentSession>> ListPendingCancellationsAsync(string runnerId, CancellationToken ct) =>
         db.AgentSessions.AsNoTracking()
             .Where(s => s.RunnerId == runnerId && s.Status == SessionStatus.Stopping

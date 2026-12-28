@@ -223,10 +223,15 @@ public static partial class RunnerSlotService
             var originalState = $" (was {intent.FailureReason})";
             if (outcome.Length + originalState.Length <= AgentIncident.FailureReasonMaxLength)
                 outcome += originalState;
+            await using var transaction = await store.UnitOfWork.BeginAsync(ct);
             if (await store.MarkPendingAsync(intentId, outcome, ct) == 1)
             {
                 if (intent.SessionId is Guid sessionId && TryParseKillGeneration(intent.FailureReason, out _, out var generation))
+                {
                     await store.RecordEndProofAsync(sessionId, generation, SessionEndProof.Operator, RunnerUnknownReasons, ct);
+                    await store.CloseStoppingAsync(sessionId, generation, clock.GetUtcNow().UtcDateTime, SessionEndProof.Operator, ct);
+                }
+                await transaction.CommitAsync(ct);
                 return intent with { FailureReason = outcome };
             }
         }
@@ -325,9 +330,18 @@ public static partial class RunnerSlotService
         RunnerKillGenerationResult? result = null;
         try
         {
-            result = await runner.KillGenerationAsync(sessionId, generation, ct);
+            // Before CARD-0683 a missing process could still be launching. Require the original store's fence.
+            if (closeStopping && runner is not IPhoneHomeRunnerClient { KillStopsLaunch: true }
+                && await store.FindSessionAsync(sessionId, ct) is { FailureReason: DirectResumeCancellation.DeferredReason } row
+                && row.StartedAt == generation)
+            {
+                if (row.RunnerStoreId is Guid id && await runner.CancelLaunchGenerationAsync(sessionId, generation, id, ct))
+                    result = new(sessionId, false, KillGenerationOutcomes.Missing, LaunchFenced: true);
+            }
+            else
+                result = await runner.KillGenerationAsync(sessionId, generation, ct);
             // Phone-home verifies even legacy acknowledgements before updating inventory.
-            if (result.Outcome == KillGenerationOutcomes.Killed && runner is not IPhoneHomeRunnerClient
+            if (result?.Outcome == KillGenerationOutcomes.Killed && runner is not IPhoneHomeRunnerClient
                 && (await runner.ListAsync(ct)).Any(s => s.SessionId == sessionId && s.Status != "Exited"))
                 result = null;
         }
@@ -359,9 +373,9 @@ public static partial class RunnerSlotService
         await store.MarkPendingAsync(intentId, ReconciledMarker, ct);
         await store.RecordEndProofAsync(sessionId, generation, SessionEndProof.Runner, RunnerUnknownReasons, ct);
         if (closeStopping)
-            await store.CloseStoppingAsync(sessionId, generation, clock.GetUtcNow().UtcDateTime, ct);
+            await store.CloseStoppingAsync(sessionId, generation, clock.GetUtcNow().UtcDateTime, SessionEndProof.Runner, ct);
         var message = $"Runner '{runnerId}' session {sessionId:D} generation {generation:O} deferred kill: "
-            + $"{result.Outcome} ({reason})";
+            + $"{(result.LaunchFenced ? "launch fenced" : result.Outcome)} ({reason})";
         if (message.Length > AgentIncident.MessageMaxLength)
             message = message[..AgentIncident.MessageMaxLength];
         store.AddIncident(new AgentIncident
@@ -433,10 +447,10 @@ public static partial class RunnerSlotService
             throw;
         }
 
-        await FinishAsync(store, work, runnerId, sessionId, reason, ct);
+        await FinishAsync(store, work, runnerId, sessionId, reason, ct, releasedAt: intent.CreatedAt);
         // CARD-2787: only the answer proves an end, and only of the generation it names. A runner that held nothing
         // names none, also while a launch is in its sign-in probes.
-        if (released is { Status: "Exited", AcceptedStartedAt: { } generation })
+        if (released is { Status: "Exited", AcceptedStartedAt: { } generation } && generation <= intent.CreatedAt)
             await store.RecordEndProofAsync(
                 sessionId, SessionGeneration.Normalize(generation), SessionEndProof.Runner, RunnerUnknownReasons, ct);
     }
@@ -448,7 +462,7 @@ public static partial class RunnerSlotService
     /// </summary>
     private static async Task<bool> FinishAsync(
         IRunnerSlotStore store, IUnitOfWork work, string runnerId, Guid sessionId, string reason, CancellationToken ct,
-        DateTime? releasedAt = null)
+        DateTime releasedAt)
     {
         await using var transaction = await work.BeginAsync(ct, joinExisting: false);
         var direct = PendingPrefix + runnerId;
@@ -498,25 +512,11 @@ public static partial class RunnerSlotService
         return text;
     }
 
-    /// <param name="releasedAt">
-    /// Set when the release is finished from the runner's list. The list does not show a launch in its sign-in probes, so
-    /// a launch that began after the release stays open.
-    /// </param>
     private static async Task AuditAsync(
-        IRunnerSlotStore store, string runnerId, Guid sessionId, string reason, DateTime? releasedAt, CancellationToken ct)
+        IRunnerSlotStore store, string runnerId, Guid sessionId, string reason, DateTime requestedAt, CancellationToken ct)
     {
         var now = DateTime.UtcNow;
-        var session = await store.FindSessionAsync(sessionId, ct);
-        if (session is { Status: SessionStatus.Created or SessionStatus.Starting
-                or SessionStatus.Running or SessionStatus.Stopping }
-            && !(session.Status is SessionStatus.Created or SessionStatus.Starting && session.StartedAt > releasedAt))
-        {
-            SessionTermination.Record(session, SessionTerminationSource.OperatorRequest);
-            session.Status = SessionStatus.Stopped;
-            session.EndedAt = now;
-            session.LastSeenAt = now;
-            session.FailureReason = reason;
-        }
+        await store.StopReleasedAsync(sessionId, requestedAt, reason, now, ct);
 
         var key = sessionId.ToString("D");
         var agentId = await store.FindPointerAgentIdAsync(key, ct);

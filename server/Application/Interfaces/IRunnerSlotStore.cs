@@ -13,6 +13,9 @@ namespace Antiphon.Server.Application.Interfaces;
 /// </summary>
 public interface IRunnerSlotStore
 {
+    IUnitOfWork UnitOfWork { get; }
+    Task StopReleasedAsync(Guid sessionId, DateTime requestedAt, string reason, DateTime now, CancellationToken ct);
+
     /// <summary>The shared desktop join (sessions, owner tasks, parks) for the given session ids.</summary>
     Task<Dictionary<Guid, SeatDesktopRow>> LoadDesktopAsync(Guid[] sessionIds, CancellationToken ct);
 
@@ -68,7 +71,7 @@ public interface IRunnerSlotStore
     /// CARD-2798: ends a row that still says Stopping after its deferred kill was confirmed, only while it holds
     /// <paramref name="generation"/>. A canceled resume is ended by its fence instead.
     /// </summary>
-    Task CloseStoppingAsync(Guid sessionId, DateTime generation, DateTime now, CancellationToken ct);
+    Task CloseStoppingAsync(Guid sessionId, DateTime generation, DateTime now, string proof, CancellationToken ct);
 
     /// <summary>The agent whose persistent-session pointer is <paramref name="sessionKey"/>, untracked.</summary>
     Task<Guid?> FindPointerAgentIdAsync(string sessionKey, CancellationToken ct);
