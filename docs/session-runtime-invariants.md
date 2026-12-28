@@ -1849,9 +1849,12 @@ isolates each item and reports errors after processing the remaining batch.
   retried as an unconditional kill. Re-adoption counts committed Failed-to-Running
   restorations (cap 3, restart-reset) and latches one Critical escalation on the first
   subsequent eligible mismatch. A new server refuses generation-bearing launch/attach
-  unless the runner advertises `sessionGenerationV1`. The local stop retry sends
+  unless the runner advertises `sessionGenerationV1`. The first desktop stop (active or finished), the stalled-attempt scanner and the local stop retry send
   `kill-generation` with the snapshotted `StartedAt`, and a mismatch or a missing
-  `sessionGenerationV1` advertisement skips it and never posts `/sessions/{id}/kill`.
+  `sessionGenerationV1` advertisement skips the kill and never posts `/sessions/{id}/kill`.
+  CARD-2834: the first stop and stall scan hold the matching session row through status writes
+  and runtime removal, outside runner calls. A new scan ignores silence from before a resume.
+  A missing feature raises one warning per session per server uptime, shared with the retry.
 
 - **Startup diagnostics do not relax readiness (CARD-0420).** The runner restores
   transcript claims, completes the existing Herdr pass (including Pending/terminal

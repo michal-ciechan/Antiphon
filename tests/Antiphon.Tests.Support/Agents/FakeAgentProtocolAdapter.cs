@@ -316,8 +316,10 @@ internal sealed class FakeAgentProtocolAdapter : IAgentProtocolAdapter, IAttacha
             return new AdapterGenerationKill(false, null);
         }
 
+        BeforeKill?.Invoke();
         Killed = true;
         _lifecycle.Add("KillGeneration");
+        if (ThrowOnKill is not null) throw ThrowOnKill;
         if (OnKillGeneration is not null)
             await OnKillGeneration();
         // The watcher has not reported a cause yet. A boolean kill is not KilledByRequest.

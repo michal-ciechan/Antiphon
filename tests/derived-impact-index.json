@@ -17930,9 +17930,9 @@
     },
     {
       "path": "server/Infrastructure/Data/EfTransactionPorts.cs",
-      "classes": 450,
+      "classes": 451,
       "reason": "cap",
-      "owed": 425,
+      "owed": 426,
       "first": [
         "AgentTaskPipelineStatusTests",
         "AgentTaskReviewEvidenceTests",
@@ -17957,6 +17957,7 @@
         "AgentSessionCancelledTurnTests",
         "AgentSessionLaunchFailureTests",
         "AgentSessionRuntimeTests",
+        "AgentSessionServiceIntegrationTests",
         "AgentStartRecoveryTests",
         "AgentTaskAutoTitleTests",
         "AgentTaskCatchUpSettlementTests",
@@ -23638,13 +23639,13 @@
       "owed": 104,
       "first": [
         "RemoteControlModalPersistenceTests",
+        "AgentSessionServiceIntegrationTests",
         "PhoneHomeLaunchConnectionLossTests",
         "RemoteControlConditionalInputTests",
         "CodexStartupDeliveryTests",
         "DataRetentionServiceTests",
         "CheckNoteDeliveryHandoffTests",
-        "CompactionContinuationWireTests",
-        "SessionGenerationExitTests"
+        "CompactionContinuationWireTests"
       ],
       "owedClasses": [
         "AgentControlServiceIntegrationTests",
@@ -23755,9 +23756,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 568,
+      "classes": 569,
       "reason": "cap",
-      "owed": 543,
+      "owed": 544,
       "first": [
         "RunnerTaskConversationTests",
         "C2126HeartbeatHostStatsTests",
@@ -23777,6 +23778,7 @@
         "AgentSessionInterruptedLaunchResumeTests",
         "AgentSessionLaunchQueueOwnershipTests",
         "AgentSessionRuntimeTests",
+        "AgentSessionServiceIntegrationTests",
         "AgentSupervisionTests",
         "AgentSystemPromptLaunchTests",
         "AgentTaskCatchUpSettlementTests",
@@ -27593,9 +27595,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/Ports/InMemoryTransactions.cs",
-      "classes": 82,
+      "classes": 83,
       "reason": "cap",
-      "owed": 57,
+      "owed": 58,
       "first": [
         "SessionReconciliationPolicyTests",
         "SettlementSyncRecoveryUnitTests",
@@ -27647,6 +27649,7 @@
         "ReviewEvidenceRecoveryUnitTests",
         "ReviewLayerReviewerCountTests",
         "ReviewReplyDispatcherTests",
+        "RunAttemptStallDetectorUnitTests",
         "RunnerSlotReconcileJobUnitTests",
         "RunnerSlotServiceUnitTests",
         "SchedulePolicyTests",
@@ -28417,16 +28420,18 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/FakeSessionRunnerClient.cs",
-      "classes": 29,
+      "classes": 30,
       "reason": "cap",
-      "owed": 4,
+      "owed": 5,
       "first": [
+        "AgentTaskDispatchBaseGuardTests",
         "C0824WindowsSlotAdmissionTests",
         "C0824WindowsSlotCheckoutTests",
         "OutputDistillationDeliveryTests",
         "RoutingBindingCacheTests"
       ],
       "owedClasses": [
+        "AgentTaskDispatchBaseGuardTests",
         "C0824WindowsSlotAdmissionTests",
         "C0824WindowsSlotCheckoutTests",
         "OutputDistillationDeliveryTests",
@@ -35108,6 +35113,7 @@
     {
       "path": "server/Application/Interfaces/IAlertService.cs",
       "classes": [
+        "AgentSessionServiceIntegrationTests",
         "AlertPersistencePostgresTests",
         "AlertPersistenceTests",
         "AlertRoutingTests",
@@ -45183,6 +45189,7 @@
       "classes": [
         "AgentSessionCancelledTurnTests",
         "AgentSessionLaunchFailureTests",
+        "AgentSessionServiceIntegrationTests",
         "RunAttemptStallDetectorTests",
         "RunAttemptStallDetectorUnitTests"
       ]
@@ -54313,6 +54320,7 @@
       "classes": [
         "AgentSessionCancelledTurnTests",
         "AgentSessionLaunchFailureTests",
+        "AgentSessionServiceIntegrationTests",
         "Phase9RunAttemptStallStoreTests",
         "RunAttemptStallDetectorTests"
       ]
@@ -71948,7 +71956,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/FakeSessionRunnerClient.cs",
       "classes": [
-        "AgentTaskDispatchBaseGuardTests",
+        "AgentSessionServiceIntegrationTests",
         "BootWedgeRelaunchParityTests",
         "C1081BlockedCeilingTests",
         "C2683StandingRecoveryTests",

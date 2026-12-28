@@ -2274,12 +2274,16 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     {
         try
         {
+            await using var transaction = await store.BeginAsync(CancellationToken.None);
+            if (!await LockStopGenerationAsync(store, session, session.StartedAt, CancellationToken.None)
+                || session.Status != SessionStatus.Stopping) return;
             session.FailureReason = ColumnText.Clip("kill not delivered: " + ex.Message, 2000);
             session.LastSeenAt = UtcNow();
             await store.SaveAsync(CancellationToken.None);
             if (intent is Guid id)
                 await store.RunnerSlots.SetRetryMessageAsync(id,
                     RunnerSlotService.KillRetryMessage(UtcNow(), session.FailureReason), CancellationToken.None);
+            await transaction.CommitAsync(CancellationToken.None);
         }
         catch (Exception recordEx)
         {
@@ -2414,15 +2418,17 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             return;
         }
 
+        var generation = SessionGeneration.Normalize(session.StartedAt);
         if (session.Status is SessionStatus.Stopped or SessionStatus.Failed)
         {
-            // CARD-2438: a finished row stays finished. Reopening it as Stopping left a row on a
-            // retired runner that nothing could settle. A process the runtime may still hold is
-            // reaped best-effort; the row, its exit evidence and its reason are not rewritten.
+            // CARD-2438: best-effort cleanup never reopens a terminal row.
             try
             {
-                if (await _runtime.KillAsync(sessionId, TimeSpan.FromMilliseconds(Math.Max(100, _settings.KillGraceMs)), ct))
+                if (!await _runtime.RequestGenerationKillAsync(session, ct)) return;
+                await using var transaction = await store.BeginAsync(ct);
+                if (await LockStopGenerationAsync(store, session, generation, ct))
                     await _runtime.DisposeSessionAsync(sessionId);
+                await transaction.CommitAsync(ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -2432,54 +2438,64 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             return;
         }
 
-        // Persist the request source BEFORE asking the runner to kill so an exit-event race
-        // cannot record ProcessExit and erase operator/system intent (CARD-0256).
-        if (session.Status is SessionStatus.Created or SessionStatus.Starting
-            or SessionStatus.Running or SessionStatus.Stopping)
+        // Record intent before the RPC so an exit cannot erase it (CARD-0256).
+        Guid? intent = null;
+        await using (var transaction = await store.BeginAsync(ct))
         {
+            if (!await LockStopGenerationAsync(store, session, generation, ct)
+                || session.Status is SessionStatus.Stopped or SessionStatus.Failed) return;
+
             SessionTermination.Record(session, source);
+            session.Status = SessionStatus.Stopping;
+            session.LastSeenAt = UtcNow();
+            if (string.IsNullOrWhiteSpace(session.RunnerId))
+                await store.SaveAsync(ct);
+            else
+                intent = await RunnerSlotService.RecordDeferredKillAsync(store.RunnerSlots, store.UnitOfWork,
+                    session.RunnerId, sessionId, generation, "session stop", ct);
+            await transaction.CommitAsync(ct);
         }
 
-        session.Status = SessionStatus.Stopping;
-        session.LastSeenAt = UtcNow();
-        Guid? intent = null;
-        if (string.IsNullOrWhiteSpace(session.RunnerId))
-            await store.SaveAsync(ct);
-        else
-            intent = await RunnerSlotService.RecordDeferredKillAsync(store.RunnerSlots, store.UnitOfWork,
-                session.RunnerId, sessionId, SessionGeneration.Normalize(session.StartedAt), "session stop", ct);
-
-        bool killed;
-        SessionRunnerSessionDto runnerSession;
+        SessionRunnerSessionDto? exited = null;
         try
         {
-            killed = await _runtime.KillAsync(
-                sessionId,
-                TimeSpan.FromMilliseconds(Math.Max(100, _settings.KillGraceMs)),
-                ct);
-            runnerSession = await ReadAfterKillAsync(sessionId, killed, ct);
+            if (await _runtime.RequestGenerationKillAsync(session, ct))
+                exited = await ReadAfterKillAsync(sessionId, killed: true, ct);
         }
         catch (Exception ex)
         {
-            // Stopping is already durable. Caller cancellation cannot erase the outstanding kill:
-            // remote reconciliation needs its generation intent just as it does after transport loss.
+            // Stopping is durable even if the caller canceled.
             await RecordUndeliveredKillAsync(store, session, ex, intent);
             throw;
         }
 
-        if (runnerSession.Status != "Exited" && runnerSession.ExitCode is null && runnerSession.ExitSignal is not > 0)
+        if (exited is null || exited.SessionId != sessionId
+            || exited.AcceptedStartedAt is { } accepted && !SessionGeneration.Equal(accepted, generation)
+            || exited.Status != "Exited" && exited.ExitCode is null && exited.ExitSignal is not > 0)
         {
-            // A kill response is not an exit. Retain the adapter, attempt and workspace ownership
-            // until a later retry or exit observer confirms the process is gone.
             await RecordUndeliveredKillAsync(store, session,
                 new InvalidOperationException("Agent process did not exit within the configured grace period."), intent);
             return;
         }
 
-        await RecordKillCompletionAsync(store, session, killed, runnerSession, ct);
-        if (intent is Guid confirmed)
-            await store.RunnerSlots.MarkPendingAsync(confirmed, RunnerSlotIntentMarkers.Reconciled, ct);
-        await PublishKillCompletionAsync(store, session, runnerSession, ct);
+        await using (var transaction = await store.BeginAsync(ct))
+        {
+            if (!await LockStopGenerationAsync(store, session, generation, ct)) return;
+            await RecordKillCompletionAsync(store, session, killed: true, exited, ct);
+            if (intent is Guid confirmed)
+                await store.RunnerSlots.MarkPendingAsync(confirmed, RunnerSlotIntentMarkers.Reconciled, ct);
+            await transaction.CommitAsync(ct);
+        }
+        await PublishKillCompletionAsync(store, session, exited, ct);
+    }
+
+    // Resume publishes StartedAt before registering its adapter. Hold this lock through
+    // the write and removal of runtime state, never across a runner request.
+    private static async Task<bool> LockStopGenerationAsync(
+        IAgentSessionStore store, AgentSession session, DateTime generation, CancellationToken ct)
+    {
+        await store.LockSessionRowAsync(session.Id, ct);
+        return await store.ReloadStillTrackedAsync(session, ct) && SessionGeneration.Equal(session.StartedAt, generation);
     }
 
     internal const string MissingRuntimeReason = "Runtime session was not found during reconciliation.";

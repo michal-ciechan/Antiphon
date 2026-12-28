@@ -2556,11 +2556,51 @@ public sealed partial class AgentSessionRuntime
         Guid sessionId, DateTime expectedAcceptedStartedAt, TimeSpan timeout, CancellationToken ct) =>
         (await RequestGenerationKillAsync(sessionId, expectedAcceptedStartedAt, timeout, ct))?.Killed == true;
 
-    internal async Task<RunnerKillGenerationResult?> RequestGenerationKillAsync(
-        Guid sessionId, DateTime expectedAcceptedStartedAt, TimeSpan timeout, CancellationToken ct)
+    // First stops share the retry's compatibility latch. A runner without this feature
+    // cannot prove which process it stopped, even if a preceding List matched.
+    internal async Task<bool> RequestGenerationKillAsync(AgentSession session, CancellationToken ct)
+    {
+        var id = session.Id;
+        var generation = SessionGeneration.Normalize(session.StartedAt);
+        var result = await RequestGenerationKillAsync(id, generation,
+            TimeSpan.FromMilliseconds(Math.Max(100, _settings.KillGraceMs)), session, ct);
+        return result?.SessionId == id && SessionGeneration.Equal(result.AcceptedStartedAt, generation)
+            && result is { Killed: true, Outcome: KillGenerationOutcomes.Killed }
+                or { Outcome: KillGenerationOutcomes.AlreadyExited };
+    }
+
+    private async Task<bool> SupportsGenerationStopAsync(ISessionRunnerClient client, Guid id, CancellationToken ct)
+    {
+        if ((await client.GetCapabilitiesAsync(ct))?.Features?.Contains(
+                RunnerCapabilityFeatures.SessionGenerationV1, StringComparer.OrdinalIgnoreCase) == true)
+            return true;
+
+        if (_generationCompat.TryReportKillLegacy(id))
+        {
+            _logger.LogWarning("Stop refused for session {SessionId}: runner lacks sessionGenerationV1", id);
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            if (scope.ServiceProvider.GetService<IAlertService>() is { } alerts)
+                await alerts.RaiseAsync(new AlertRaise(AlertSeverity.Warning, "runtime",
+                    "Stop refused without sessionGenerationV1",
+                    $"Session {id} was left alone because the runner did not advertise {RunnerCapabilityFeatures.SessionGenerationV1}.",
+                    DedupKey: $"reconciler:kill-legacy:{id:D}", SessionId: id), ct);
+        }
+        return false;
+    }
+
+    internal Task<RunnerKillGenerationResult?> RequestGenerationKillAsync(
+        Guid sessionId, DateTime expectedAcceptedStartedAt, TimeSpan timeout, CancellationToken ct) =>
+        RequestGenerationKillAsync(sessionId, expectedAcceptedStartedAt, timeout, null, ct);
+
+    private async Task<RunnerKillGenerationResult?> RequestGenerationKillAsync(
+        Guid sessionId, DateTime expectedAcceptedStartedAt, TimeSpan timeout, AgentSession? firstStop, CancellationToken ct)
     {
         if (!_testAdapters.TryGetValue(sessionId, out var adapter))
-            return await _runnerClient.KillGenerationAsync(sessionId, expectedAcceptedStartedAt, ct);
+        {
+            var client = firstStop is null ? _runnerClient : _directory?.Resolve(firstStop.RunnerId) ?? _runnerClient;
+            if (firstStop is not null && !await SupportsGenerationStopAsync(client, sessionId, ct)) return null;
+            return await client.KillGenerationAsync(sessionId, expectedAcceptedStartedAt, ct);
+        }
 
         if (_testAcceptedStartedAt.TryGetValue(sessionId, out var accepted)
             && !SessionGeneration.Equal(accepted, expectedAcceptedStartedAt))

@@ -4145,7 +4145,8 @@ public partial class AgentTaskReplyIntegrationTests
         agent.Status.ShouldBe(AgentStatus.Idle);
         agent.PoolIdleSince.ShouldNotBeNull();
         (await verify.AgentSessions.SingleAsync(s => s.Id == sessionId)).Status.ShouldBe(SessionStatus.Stopping);
-        adapter.KillCount.ShouldBe(1);
+        adapter.KillGenerationCalls.ShouldHaveSingleItem();
+        adapter.KillCount.ShouldBe(0);
         adapter.Disposed.ShouldBeFalse();
         await h.Runtime.DisposeSessionAsync(sessionId);
     }
