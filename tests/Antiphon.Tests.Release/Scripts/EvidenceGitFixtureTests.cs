@@ -6,7 +6,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Scripts;
 
 [Category("Integration")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class EvidenceGitFixtureTests
 {
     [Test]

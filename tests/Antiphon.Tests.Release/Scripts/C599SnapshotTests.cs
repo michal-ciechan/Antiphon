@@ -131,7 +131,7 @@ public sealed class C599SnapshotTests
 
 /// <summary>
 /// The release-gate cases' links (New-C1731DirectoryLink, New-C1731FileLink, New-C599AEvidenceLink): a symbolic link, or on
-/// Windows - where creating one may need a privilege - a junction (mklink /J, a cmd.exe child). A linked file that cannot
+/// Windows - where creating one may need a privilege - a junction, made in process. A linked file that cannot
 /// be a symbolic link is a junction to a sibling directory named filelink-target: still a reparse point.
 /// </summary>
 internal static class EvidenceLinks
@@ -171,12 +171,6 @@ internal static class EvidenceLinks
 
     private static void Junction(string link, string target)
     {
-        var start = new ProcessStartInfo("cmd.exe") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
-        foreach (var argument in new[] { "/d", "/c", "mklink", "/J", Path.GetFullPath(link), Path.GetFullPath(target) }) start.ArgumentList.Add(argument);
-        using var process = Process.Start(start) ?? throw new IOException("cmd.exe did not start for mklink /J");
-        var output = process.StandardOutput.ReadToEndAsync();
-        var error = process.StandardError.ReadToEnd();
-        process.WaitForExit();
-        if (process.ExitCode != 0) throw new IOException("mklink /J " + link + " failed: " + output.Result + error);
+        if (DirectoryLink.TryCreate(Path.GetFullPath(link), target) is null) throw new IOException("the junction " + link + " could not be made");
     }
 }

@@ -14,7 +14,7 @@ namespace Antiphon.Tests.Scripts;
 /// since unit 12 (antiphon-scripts release-status); its identity and no-activation rows are <see cref="ReleaseStatusTests"/>.
 /// </summary>
 [Category("Integration")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class ReleaseGateStatusTests
 {
     [Test]

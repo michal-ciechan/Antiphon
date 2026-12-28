@@ -17,6 +17,14 @@ internal static class AssemblyHooks
     public static void Initialize()
     {
         RequireLimiter<RepositoryReaderSpawnLimit>(typeof(IncrementalSelectionSoundnessInvariantTests));
+        // Their only children are git, in repositories the case owns; the evidence policy, the publisher, the promoter and the
+        // release cut run in process. On the strict lane they were most of this suite's serial time, and the master nightly
+        // runs the suite as one launch of at most 60 minutes.
+        RequireLimiter<GitProcessSpawnLimit>(typeof(EvidenceApprovedFixtureGuardTests), typeof(EvidenceDeletionGuardTests),
+            typeof(EvidenceDiffGuardTests), typeof(EvidenceGitFixtureTests), typeof(EvidenceSupplementalDeletionGuardTests),
+            typeof(C1733AllocatorFixtureTests), typeof(ChangeAwareReleaseTests), typeof(ReleaseGateAuthorityContractTests),
+            typeof(ReleaseGatePublicationAuthorityTests), typeof(ReleaseGateStatusTests), typeof(ReleasePromoteTests), typeof(ReleasePublishTests),
+            typeof(ReleaseTagAllocatorTests));
     }
 
     private static void RequireLimiter<TLimit>(params MemberInfo[] members) where TLimit : TUnit.Core.Interfaces.IParallelLimit, new()

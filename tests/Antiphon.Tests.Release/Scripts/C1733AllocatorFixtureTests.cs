@@ -14,7 +14,7 @@ namespace Antiphon.Tests.Scripts;
 // and SharedSeed's clone-fresh-authority row with the promoter's PowerShell snapshot.
 [Category("Slow")]
 [Category("Integration")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class C1733AllocatorFixtureTests
 {
     [Test]

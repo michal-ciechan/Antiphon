@@ -22,7 +22,7 @@ namespace Antiphon.Tests.Scripts;
 /// sibling, and a legacy candidate with no authority each refuse with zero remote writes.</para>
 /// </summary>
 [Category("Integration")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class ReleaseGateAuthorityContractTests
 {
     [Test]

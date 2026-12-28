@@ -9,7 +9,7 @@ namespace Antiphon.Tests.Scripts;
 
 [Category("Integration")]
 [Category("Slow")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class EvidenceSupplementalDeletionGuardTests
 {
     private const string Card = "CARD-1024";

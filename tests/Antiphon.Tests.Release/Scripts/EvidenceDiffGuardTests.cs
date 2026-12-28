@@ -9,7 +9,7 @@ namespace Antiphon.Tests.Scripts;
 
 [Category("Integration")]
 [Category("Slow")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class EvidenceDiffGuardTests
 {
     private static byte[] Text(string value = "fixture") => Encoding.UTF8.GetBytes(value);

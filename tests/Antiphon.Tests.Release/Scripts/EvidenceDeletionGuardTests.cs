@@ -11,7 +11,7 @@ namespace Antiphon.Tests.Scripts;
 
 [Category("Integration")]
 [Category("Slow")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class EvidenceDeletionGuardTests
 {
     private const string Marker = "remove evidence\n\nAntiphon-Evidence-Deletion: CARD-1015";
