@@ -112,6 +112,19 @@ public class LandingGit : ILandingGit
     /// <summary>Test seam for the one call that creates the git child.</summary>
     protected virtual Process? StartProcess(ProcessStartInfo start) => Process.Start(start);
 
+    private Process StartProcess(ProcessStartInfo start, RepositoryChildJournal? journal)
+    {
+        try { return StartProcess(start) ?? throw new IOException("git_start_failed"); }
+        catch (Exception ex) when (journal is not null)
+        {
+            // Redirected stream setup can fail after creation. Leave the intent in place
+            // and close only our copy. Linux children inherit it, Windows requires explicit recovery.
+            if (CreatedNoChild(ex)) journal.NotStarted();
+            else journal.Dispose();
+            throw;
+        }
+    }
+
     /// <summary>CARD-1436: the git processes the index-lock census inspects. The host list by default;
     /// a test fixture narrows it to its own children.</summary>
     protected virtual GitIndexLock.IProcessSource GitProcesses => GitIndexLock.HostProcessSource.Instance;
@@ -479,16 +492,7 @@ public class LandingGit : ILandingGit
             start.Environment["GIT_EDITOR"] = ":";
             start.Environment["GIT_SEQUENCE_EDITOR"] = ":";
         }
-        Process? child;
-        try { child = StartProcess(start); }
-        catch (Exception ex) when (journal is not null && CreatedNoChild(ex))
-        {
-            journal.NotStarted();
-            throw;
-        }
-        // Any other start failure is ambiguous (Windows builds the redirected streams after
-        // CreateProcess), so its record stands as a fence for the recover-repository-children command.
-        var process = child ?? throw new IOException("git_start_failed");
+        var process = StartProcess(start, journal);
         owned?.Attach(process, WriteChildLog);
         var disposeProcess = true;
         try
@@ -1483,14 +1487,7 @@ public class LandingGit : ILandingGit
         using var owned = IsMutating(arguments) ? CreateOwnedMarker(WriteChildLog) : null;
         var journal = owned is null ? null : await RepositoryChildJournal.BeginGitAsync(path, tag: null, start, owned, ct);
         ServerGitProcess.SuppressOptionalLocks(start);
-        Process? started;
-        try { started = StartProcess(start); }
-        catch (Exception ex) when (journal is not null && CreatedNoChild(ex))
-        {
-            journal.NotStarted();
-            throw;
-        }
-        var child = started ?? throw new IOException("git_start_failed");
+        var child = StartProcess(start, journal);
         owned?.Attach(child, WriteChildLog);
         var output = new MemoryStream();
         var disposeChild = true;
