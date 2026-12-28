@@ -17,8 +17,15 @@ namespace Antiphon.Nightly
     public sealed class LinuxTestsOptions
     {
         public const string Name = "test-linux";
-        public const string Usage = Name + " [--only linux-only|integration] [--suites <id,id>] [--lanes 4] [--plan] [--resume <run folder>] [--no-docker] [--no-slot]";
+        public const string Usage = Name + " [--only linux-only|integration] [--suites <id,id>] [--lanes 4] [--plan] [--resume <run folder>] [--no-docker] [--no-slot]"
+            + " | " + Name + " --take-costs <run folder or its " + LinuxTestsCosts.RunFileName + ">";
         public const int DefaultLanes = 4;
+
+        /// <summary>With more reds than this something is broken, and second tries would only cost time.</summary>
+        public const int MostSecondTries = 25;
+
+        /// <summary>The second tries of one part may run this long together, without their waits for a slot.</summary>
+        public const double SecondTrySeconds = 3600;
 
         /// <summary>linux-only, integration, or empty for both; null when not given.</summary>
         public string Only { get; init; }
@@ -28,12 +35,15 @@ namespace Antiphon.Nightly
         public int Lanes { get; init; } = DefaultLanes;
         public bool Plan { get; init; }
         public string Resume { get; init; }
+
+        /// <summary>A run folder or its class-costs.json, to take the measured times over; nothing is run.</summary>
+        public string TakeCosts { get; init; }
         public bool NoDocker { get; init; }
         public bool NoSlot { get; init; }
 
         public static LinuxTestsOptions Parse(IReadOnlyList<string> arguments)
         {
-            string only = null, resume = null;
+            string only = null, resume = null, costs = null;
             string[] suites = null;
             var lanes = DefaultLanes;
             var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -42,11 +52,12 @@ namespace Antiphon.Nightly
                 var flag = arguments[i];
                 if (!seen.Add(flag)) throw new NightlyUsageException("repeated option " + flag);
                 if (flag is "--plan" or "--no-docker" or "--no-slot") continue;
-                if (flag is not ("--only" or "--suites" or "--lanes" or "--resume")) throw new NightlyUsageException("unknown option " + flag);
+                if (flag is not ("--only" or "--suites" or "--lanes" or "--resume" or "--take-costs")) throw new NightlyUsageException("unknown option " + flag);
                 if (++i == arguments.Count || string.IsNullOrWhiteSpace(arguments[i]) || arguments[i].StartsWith("--", StringComparison.Ordinal))
                     throw new NightlyUsageException(flag + " needs a value");
                 var value = arguments[i];
                 if (flag == "--resume") resume = Path.GetFullPath(value);
+                else if (flag == "--take-costs") costs = Path.GetFullPath(value);
                 else if (flag == "--suites") suites = value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                     .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(suite => suite, StringComparer.Ordinal).ToArray();
                 else if (flag == "--only") only = value is LinuxTestsList.LinuxOnly or LinuxTestsList.Integration ? value
@@ -54,9 +65,10 @@ namespace Antiphon.Nightly
                 else if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out lanes) || lanes < 1 || lanes > 16)
                     throw new NightlyUsageException("--lanes is a number from 1 to 16, not " + value);
             }
+            if (costs != null && seen.Count > 1) throw new NightlyUsageException("--take-costs runs nothing and takes no other option");
             return new LinuxTestsOptions
             {
-                Only = only, Suites = suites, Lanes = lanes, Resume = resume,
+                TakeCosts = costs, Only = only, Suites = suites, Lanes = lanes, Resume = resume,
                 Plan = seen.Contains("--plan"), NoDocker = seen.Contains("--no-docker"), NoSlot = seen.Contains("--no-slot"),
             };
         }
@@ -115,7 +127,7 @@ namespace Antiphon.Nightly
         public static LinuxTestsInputs Of(string checkout) => new LinuxTestsInputs
         {
             Policy = NightlyPolicy.Read(checkout, NightlyPolicy.PolicyPath(checkout)).Object,
-            Costs = new NightlyClassCosts(Path.Combine(checkout, "scripts", "lib", "nightly-class-costs.json")),
+            Costs = LinuxTestsCosts.Prices(checkout),
             SkipRoster = NightlyChunkVerdict.SkipRoster(Path.Combine(checkout, "tests", "expected-platform-skips.json")),
             RunsFolder = Path.Combine(checkout, "logs", "linux-tests"),
         };
@@ -135,6 +147,7 @@ namespace Antiphon.Nightly
         private LinuxTestsRunFile _run;
         private LinuxTestsPart _part;
         private LinuxTestsList _list;
+        private LinuxTestsSuite[] _compiled;
 
         private LinuxTestsRun(LinuxTestsOptions options, LinuxTestsInputs inputs, ILinuxTestsMachine machine, TextWriter output, TextWriter error,
             TimeProvider clock, CancellationToken cancellation)
@@ -227,7 +240,7 @@ namespace Antiphon.Nightly
             }
 
             _out.WriteLine(LinuxTestsOptions.Name + ": listing the tests of " + suites.Length + " assemblies");
-            var compiled = new LinuxTestsSuite[suites.Length];
+            var compiled = _compiled = new LinuxTestsSuite[suites.Length];
             Lanes(suites.Length, i => compiled[i] = new LinuxTestsSuite(suites[i].Id, suites[i].Assembly,
                 _machine.List(suites[i], Path.Combine(folder, "list", suites[i].Assembly)), _machine.Markers(suites[i])));
             if (Stopped() || !_notComplete.IsEmpty) return Finish();
@@ -267,11 +280,56 @@ namespace Antiphon.Nightly
             WriteUnfinished();
             CheckCheckout("before the first group");
             Lanes(groups.Length, i => RunGroup(groups[i], number));
+            // One lane, and only when every group ran: a resume runs the rest first.
+            if (!Stopped() && _notComplete.IsEmpty) Lanes(1, _ => SecondTries(number));
             Stopped();
             return Finish();
         }
 
-        private void RunGroup(LinuxTestGroup group, int number)
+        // What is red or without a result runs once more, alone and one after the other: tests that only disturb each other
+        // are then told from tests that are broken. The summary never calls such a test plainly passed.
+        private void SecondTries(int number)
+        {
+            var soFar = Compare(Array.Empty<string>());
+            var reds = soFar.Failed.Concat(soFar.NoResult).Select(row => row.Assembly + ":" + row.Test).ToHashSet(StringComparer.Ordinal);
+            var had = LinuxTestsFolder.Results(_folder).Where(group => group.SecondTry && group.Ended is LinuxGroupEnd.Ended or LinuxGroupEnd.OutOfTime)
+                .Select(group => group.Assembly + ":" + group.What).ToHashSet(StringComparer.Ordinal);
+            var open = _list.Tests.Where(test => reds.Contains(test.Key()) && !had.Contains(test.Key())).ToArray();
+            if (open.Length == 0) return;
+            if (reds.Count > LinuxTestsOptions.MostSecondTries)
+            {
+                Say("none: " + reds.Count + " tests are red or have no result, more than " + LinuxTestsOptions.MostSecondTries);
+                return;
+            }
+            var groups = open.Select(test => _list.Groups(_compiled, _list.Tests.Where(other => other != test).Select(other => other.Key()).ToHashSet(StringComparer.Ordinal), _inputs.Costs, "").Single())
+                .OrderBy(group => group.EstimatedSeconds).ToArray();
+            var used = 0.0;
+            for (var i = 0; i < groups.Length; i++)
+            {
+                var left = LinuxTestsOptions.SecondTrySeconds - used;
+                if (left <= 0)
+                {
+                    Say(i + " of " + groups.Length + " tests alone, then the " + LinuxTestsOptions.SecondTrySeconds / 60 + " minutes for second tries were used up");
+                    return;
+                }
+                groups[i].Id = "p" + number + "-again-" + (i + 1).ToString("00", CultureInfo.InvariantCulture);
+                groups[i].SecondTry = true;
+                groups[i].LimitSeconds = Math.Min(groups[i].LimitSeconds, left);
+                used += RunGroup(groups[i], number);
+                if (Stopped() || !_notComplete.IsEmpty) return;
+            }
+            Say(groups.Length + " tests alone, " + Minutes(used) + " min");
+
+            void Say(string text)
+            {
+                lock (_part) _part.SecondTries = text;
+                WritePart();
+                _out.WriteLine(LinuxTestsOptions.Name + ": second tries: " + text);
+            }
+        }
+
+        // Answers the host's seconds.
+        private double RunGroup(LinuxTestGroup group, int number)
         {
             var folder = LinuxTestsFolder.Group(_folder, number, group.Id);
             LinuxTestsFolder.Write(Path.Combine(folder, LinuxTestsFolder.GroupName), group);
@@ -283,6 +341,7 @@ namespace Antiphon.Nightly
             if (run.Ended == LinuxGroupEnd.NoSlot) _notComplete.Enqueue("group " + group.Id + " (" + group.Assembly + ") got no build slot");
             _out.WriteLine(group.Id + " " + run.Ended + (run.Exit.HasValue ? " with exit code " + run.Exit : "") + " after " + Minutes(run.Seconds) + " min: "
                 + result.Results.Length + " results, " + result.Results.Count(row => row.Outcome == "Failed") + " failed");
+            return run.Seconds;
         }
 
         // Runs the numbered pieces in lanes, in order. A lane's exception stops the start of new pieces, never a running one.
@@ -345,6 +404,8 @@ namespace Antiphon.Nightly
             var summary = WriteSummary(_notComplete.ToArray());
             _out.WriteLine(summary.Line());
             _out.WriteLine(LinuxTestsOptions.Name + ": summary " + Path.Combine(_folder, "summary.md"));
+            // In the run folder only: the checkout stays as it is until somebody takes the times over.
+            if (summary.MeasuredClasses > 0) LinuxTestsFolder.Write(Path.Combine(_folder, LinuxTestsCosts.RunFileName), LinuxTestsCosts.Of(_folder));
             if (summary.ExitCode == LinuxTestsSummary.NotCompleteExit)
             {
                 foreach (var reason in summary.NotComplete) _out.WriteLine(LinuxTestsOptions.Name + ": not complete: " + reason);
@@ -382,7 +443,13 @@ namespace Antiphon.Nightly
 
         private LinuxTestsSummary WriteSummary(string[] notComplete)
         {
-            var summary = LinuxTestsSummary.Compare(new LinuxTestsEvidence
+            var summary = Compare(notComplete);
+            LinuxTestsFolder.Write(Path.Combine(_folder, "summary.json"), summary);
+            LinuxTestsFolder.WriteText(Path.Combine(_folder, "summary.md"), summary.Markdown());
+            return summary;
+        }
+
+        private LinuxTestsSummary Compare(string[] notComplete) => LinuxTestsSummary.Compare(new LinuxTestsEvidence
             {
                 Sha = _run.Sha, Only = _run.Only, Suites = _run.Suites, RunFolder = _folder, HostId = _machine.HostId, List = _list,
                 Parts = LinuxTestsFolder.Parts(_folder).Select(part => LinuxTestsFolder.Read<LinuxTestsPart>(Path.Combine(LinuxTestsFolder.Part(_folder, part), "part.json")))
@@ -390,10 +457,6 @@ namespace Antiphon.Nightly
                 Results = _list == null ? Array.Empty<LinuxGroupResult>() : LinuxTestsFolder.Results(_folder),
                 SkipRoster = _inputs.SkipRoster, Costs = _inputs.Costs, NotComplete = notComplete,
             });
-            LinuxTestsFolder.Write(Path.Combine(_folder, "summary.json"), summary);
-            LinuxTestsFolder.WriteText(Path.Combine(_folder, "summary.md"), summary.Markdown());
-            return summary;
-        }
 
         private void WritePart() => LinuxTestsFolder.Write(Path.Combine(LinuxTestsFolder.Part(_folder, _part.Part), "part.json"), _part);
 

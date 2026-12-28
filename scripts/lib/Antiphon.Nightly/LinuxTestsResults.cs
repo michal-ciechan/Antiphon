@@ -8,8 +8,10 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using System.Xml;
 
 namespace Antiphon.Nightly
@@ -29,6 +31,8 @@ namespace Antiphon.Nightly
 
         /// <summary>The first line of the failure.</summary>
         public string Message { get; set; } = "";
+
+        /// <summary>0 when it is unknown.</summary>
         public double Seconds { get; set; }
     }
 
@@ -68,8 +72,12 @@ namespace Antiphon.Nightly
         /// <summary>The host wrote its whole result file.</summary>
         public bool WholeFile { get; set; }
 
-        /// <summary>How many of its tests lack a case's result here.</summary>
+        /// <summary>One test alone after the lanes (LinuxTestGroup.SecondTry).</summary>
+        public bool SecondTry { get; set; }
+
+        /// <summary>How many of its tests lack a case's result here, and which ("Namespace.Class.Method").</summary>
         public int Unfinished { get; set; }
+        public string[] WithoutResult { get; set; } = Array.Empty<string>();
         public LinuxTestResult[] Results { get; set; } = Array.Empty<LinuxTestResult>();
     }
 
@@ -82,9 +90,13 @@ namespace Antiphon.Nightly
         public const string DiagnosticsName = "diagnostics";
         public const string OutputName = "output.log";
 
+        // The host's own measure in a case's last record.
+        private static readonly Regex Duration = new Regex(@"GlobalTiming = TimingInfo \{[^{}]*Duration = (?<time>[0-9.:]+) \}", RegexOptions.CultureInvariant);
+
         private static readonly JsonSerializerOptions Json = new JsonSerializerOptions
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            NewLine = "\n", Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         };
 
         public static string Part(string run, int part) => Path.Combine(run, "parts", part.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -160,14 +172,15 @@ namespace Antiphon.Nightly
             {
                 Part = part, Group = group.Id, Suite = group.Suite, Assembly = group.Assembly, Classes = group.Classes,
                 What = group.Tests.Length == 1 ? group.Tests[0].Class + "." + group.Tests[0].Method : string.Join(", ", group.Classes.Select(NightlyClassNames.Simple)),
-                EstimatedSeconds = group.EstimatedSeconds, LimitSeconds = group.LimitSeconds, Seconds = Math.Round(seconds, 1), Ended = ended, Exit = exit,
+                SecondTry = group.SecondTry, EstimatedSeconds = group.EstimatedSeconds, LimitSeconds = group.LimitSeconds, Seconds = Math.Round(seconds, 1), Ended = ended, Exit = exit,
             };
             var whole = FromTrx(Path.Combine(folder, TrxName));
             result.WholeFile = whole != null;
             result.Results = whole ?? FromLog(Path.Combine(folder, DiagnosticsName));
             var given = result.Results.ToLookup(row => NightlyClassNames.Bare(row.Class) + "." + row.Method, StringComparer.Ordinal);
             if (ended == LinuxGroupEnd.Killed) result.Results = result.Results.Where(row => row.Outcome == "Failed").ToArray();
-            result.Unfinished = group.Tests.Count(test => given[test.Class + "." + test.Method].Count() < test.Cases);
+            result.WithoutResult = group.Tests.Where(test => given[test.Class + "." + test.Method].Count() < test.Cases).Select(test => test.Class + "." + test.Method).ToArray();
+            result.Unfinished = result.WithoutResult.Length;
             Write(Path.Combine(folder, ResultName), result);
             return result;
         }
@@ -191,7 +204,7 @@ namespace Antiphon.Nightly
                     Class = row.ClassName, Method = row.MethodName, Outcome = outcome,
                     Skip = outcome == "NotExecuted" ? row.DebugTrace : "",
                     Message = outcome == "Failed" ? FirstLine(element.SelectSingleNode(".//*[local-name()='ErrorInfo']/*[local-name()='Message']")?.InnerText) : "",
-                    Seconds = TimeSpan.TryParse(element.GetAttribute("duration"), System.Globalization.CultureInfo.InvariantCulture, out var time) ? time.TotalSeconds : 0,
+                    Seconds = Seconds(element.GetAttribute("duration")),
                 };
             }).ToArray();
         }
@@ -216,10 +229,14 @@ namespace Antiphon.Nightly
                 {
                     Class = PsValue.Str(PsValue.Prop(node, "ClassName")), Method = PsValue.Str(PsValue.Prop(node, "Method")), Outcome = state,
                     Message = state == "Failed" ? FirstLine(NightlyDiagnosticLog.FailureMessage(record, property) ?? Explanation(record, property)) : "",
+                    Seconds = Seconds(Duration.Match(record).Groups["time"].Value),
                 };
             }
             return cases.Values.ToArray();
         }
+
+        private static double Seconds(string duration) =>
+            TimeSpan.TryParse(duration, System.Globalization.CultureInfo.InvariantCulture, out var time) ? time.TotalSeconds : 0;
 
         // Where a cut record gives no exact message: the text from the explanation's start.
         private static string Explanation(string record, object property)

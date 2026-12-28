@@ -70,6 +70,9 @@ namespace Antiphon.Nightly
         /// <summary>The launch is stopped after this long.</summary>
         public double LimitSeconds { get; set; }
 
+        /// <summary>One test alone after the lanes, because it was red or had no result.</summary>
+        public bool SecondTry { get; set; }
+
         /// <summary>The methods this launch must give a result for.</summary>
         public LinuxTest[] Tests { get; set; } = Array.Empty<LinuxTest>();
     }

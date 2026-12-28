@@ -254,6 +254,7 @@ It starts only when somebody starts it: no schedule, rc or nightly run uses it.
 scripts/antiphon test-linux --only linux-only   # start here: the tests the Windows rc cannot run
 scripts/antiphon test-linux                     # those and every Integration test
 scripts/antiphon test-linux --resume <run folder>
+scripts/antiphon test-linux --take-costs <run folder or its class-costs.json>   # runs nothing
 ```
 
 The Linux-only tests took 72 minutes in three to four lanes when they were run by hand once
@@ -279,9 +280,16 @@ test hosts inherit the ignored SIGHUP and a stop test then fails.
 - **Run:** one build of the solution, then groups of about 15 minutes by the class costs, in
   four lanes (`--lanes`), each group in its own build slot: more lanes than the runner has
   slots wait for each other. The listings before the groups take no slot. A group is stopped
-  after 30 minutes and the others go on. One method that is planned over 30 minutes gets twice
-  its plan, and the summary names it under "Over 30 minutes". `--suites` names suites,
-  `--no-docker` skips the socket check, and `--no-slot` is for a host without a runner.
+  after 30 minutes and the others go on; the wait for its slot does not count. One method that
+  is planned over 30 minutes gets twice its plan, and the summary names it under "Over 30
+  minutes". `--suites` names suites, `--no-docker` skips the socket check, and `--no-slot` is
+  for a host without a runner.
+- **Second tries:** when every group has run, each test that is red or has no result runs once
+  more, alone and one after the other. Green then: it is under "Red once, then green" with its
+  first message, and the run is `UNSTABLE`, never `GREEN`. Red again: red. All second tries
+  together get 60 minutes of test time, without their waits for a slot. With more than 25 such
+  tests there are none: then something is broken. A skip, a host that ends badly or a changed
+  checkout gets no second try.
 - **Red:** a failed test, a listed test or case without a result, a skip that
   `tests/expected-platform-skips.json` does not explain, a policy row that names no compiled
   test, an assembly without a test, a checkout that changed or moved during the run, and a host
@@ -292,21 +300,30 @@ test hosts inherit the ignored SIGHUP and a stop test then fails.
   together, not policy rows one by one.
 - **Summary:** `summary.md` and `summary.json` in `logs/linux-tests/<time>-<sha>`: reds first,
   then skips by reason, times per group, the slowest classes and the SHA. Classes without a
-  price are marked; `newClassCosts` holds their measured rows for `nightly-class-costs.json`.
-- **Exit codes:** 0 green, 1 red, 2 refused or usage, 3 it did not run completely. The folder
-  says "not complete" from the start until the comparison is made. Exit 3 can hide known
-  reds: the summary lists them too.
+  price are marked.
+- **Class costs:** `class-costs.json` in the run folder has the measured times of each class
+  whose tests all passed, at the latest alone. A run never changes the checkout. `--take-costs`
+  merges them into `scripts/lib/linux-class-costs.json`; commit that file. Only this command
+  plans with it, and it uses the Windows price for a class without a Linux one. The Windows
+  nightly and rc read only `nightly-class-costs.json`, so Linux times cannot change their plan.
+- **Exit codes:** 0 green, 1 red, 2 refused or usage, 3 it did not run completely, 5 nothing
+  stayed red but a test was green only in its second try. 5 is not 0, so `test-linux && ...`
+  stops; it is not 1, so a script can allow it by its number; 4 stays the build slot wrapper's
+  "no slot". The folder says "not complete" from the start until the comparison is made. Exit 3
+  can hide known reds: the summary lists them too.
 - **Stop:** Ctrl+C, SIGTERM and a closed connection end the test hosts and their processes,
   release the slots and write the summary. After `kill -9` the hosts end too, and the runner
   reaps the leases. Test databases go about ten seconds later: Ryuk is on for these hosts.
 - **Resume:** `--resume` runs only what has no result and sums up all parts together. Each
-  group's results are on disk when it ends, after a look at the checkout. A group that Ctrl+C or
-  SIGTERM stopped keeps its finished methods. After `kill -9` nobody looked, so the group that
-  ran then keeps only its failures and runs again. A red stays red and is not run again, also a
-  changed checkout: that needs a new run. It is refused for another SHA, a changed checkout,
-  another `--only` or `--suites`, or another list, and says which differs. Another host is
-  allowed, and the summary says so. It builds again, which is quick when the outputs are
-  current. The run folder is in the checkout, so it goes when the worktree is removed.
+  group's results are on disk when it ends, after a look at the checkout. A group that Ctrl+C
+  or SIGTERM stopped keeps its finished methods. After `kill -9` nobody looked, so the group
+  that ran then keeps only its failures and runs again. A red does not run again with the
+  groups; it gets its second try if it had none. A test that already had its time without a
+  result is `UNSTABLE` when it is green in a later part. A changed checkout stays red: that
+  needs a new run. It is refused for another SHA, a changed checkout, another `--only` or
+  `--suites`, or another list, and says which differs. Another host is allowed, and the summary
+  says so. It builds again, which is quick when the outputs are current. The run folder is in
+  the checkout, so it goes when the worktree is removed.
 
 ## External tools: fakes and contract suites (owner direction 2026-12-04)
 

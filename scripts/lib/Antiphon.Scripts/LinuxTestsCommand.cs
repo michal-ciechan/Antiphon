@@ -26,6 +26,15 @@ namespace Antiphon.Scripts
             }
             var options = LinuxTestsOptions.Parse(args.Skip(1).ToArray());
             var checkout = SourceCheckout.Root() ?? Environment.CurrentDirectory;
+            if (options.TakeCosts != null)
+            {
+                try { return LinuxTestsCosts.Take(options.TakeCosts, checkout, Console.Out); }
+                catch (Exception e) when (e is NightlyRefusal || e is IOException || e is UnauthorizedAccessException)
+                {
+                    Console.Error.WriteLine(Name + ": refused: " + e.Message);
+                    return LinuxTestsSummary.RefusedExit;
+                }
+            }
             // Read before the registration below replaces what the shell set.
             var hangupIgnored = OperatingSystem.IsLinux() && LinuxTestsMachine.HangupIgnored(File.ReadAllText("/proc/self/status"));
             using var cancellation = new CancellationTokenSource();

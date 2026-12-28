@@ -28,6 +28,9 @@ namespace Antiphon.Nightly
         public int Lanes { get; set; }
         public bool NoSlot { get; set; }
 
+        /// <summary>What became of the second tries; empty when no test needed one.</summary>
+        public string SecondTries { get; set; } = "";
+
         /// <summary>What was wrong with the checkout while its tests ran. Kept here, so that a resume stays red.</summary>
         public string[] Problems { get; set; } = Array.Empty<string>();
     }
@@ -75,17 +78,6 @@ namespace Antiphon.Nightly
         public bool DefaultPrice { get; set; }
     }
 
-    /// <summary>One row in the format of nightly-class-costs.json's classes.</summary>
-    public sealed class LinuxTestsCostRow
-    {
-        public int Nodes { get; set; }
-        public double Seconds { get; set; }
-        public string Basis { get; set; } = "trx";
-        public string HostId { get; set; } = "";
-        public string Os { get; set; } = "linux";
-        public string MeasuredRunId { get; set; } = "";
-    }
-
     /// <summary>What the comparison needs.</summary>
     public sealed class LinuxTestsEvidence
     {
@@ -117,9 +109,16 @@ namespace Antiphon.Nightly
         public const int RefusedExit = 2;
         public const int NotCompleteExit = 3;
 
+        /// <summary>
+        /// Nothing stayed red, but a test was green only in its second try. Not 0, so that "test-linux and then ..." stops and
+        /// nobody reads it as green; not 1, so that a script can allow it by its number; not 4, which is the build slot
+        /// wrapper's "no slot".
+        /// </summary>
+        public const int UnstableExit = 5;
+
         public string Format { get; set; } = "antiphon-linux-tests-v1";
 
-        /// <summary>green, red or not complete.</summary>
+        /// <summary>green, unstable, red or not complete.</summary>
         public string Status { get; set; } = "";
         public int ExitCode { get; set; }
         public string Sha { get; set; } = "";
@@ -142,6 +141,9 @@ namespace Antiphon.Nightly
         public string[] Problems { get; set; } = Array.Empty<string>();
         public LinuxTestsRow[] Failed { get; set; } = Array.Empty<LinuxTestsRow>();
         public LinuxTestsRow[] NoResult { get; set; } = Array.Empty<LinuxTestsRow>();
+
+        /// <summary>Red or without a result first, green later: with the first message.</summary>
+        public LinuxTestsRow[] RedOnce { get; set; } = Array.Empty<LinuxTestsRow>();
         public LinuxTestsSkip[] UnexplainedSkips { get; set; } = Array.Empty<LinuxTestsSkip>();
         public LinuxTestsSkip[] ExplainedSkips { get; set; } = Array.Empty<LinuxTestsSkip>();
         public LinuxTestsLeftOut[] LeftOut { get; set; } = Array.Empty<LinuxTestsLeftOut>();
@@ -151,8 +153,9 @@ namespace Antiphon.Nightly
         public LinuxTestsGroupTime[] Over30Minutes { get; set; } = Array.Empty<LinuxTestsGroupTime>();
         public LinuxTestsClassTime[] SlowestClasses { get; set; } = Array.Empty<LinuxTestsClassTime>();
 
-        /// <summary>The measured classes without an entry, as rows that fit nightly-class-costs.json.</summary>
-        public SortedDictionary<string, LinuxTestsCostRow> NewClassCosts { get; set; } = new SortedDictionary<string, LinuxTestsCostRow>(StringComparer.Ordinal);
+        /// <summary>The classes with a time for every owed case (they are in class-costs.json), and the names of the others.</summary>
+        public int MeasuredClasses { get; set; }
+        public string[] PartlyMeasured { get; set; } = Array.Empty<string>();
 
         /// <summary>Longer than a group should take (30 minutes).</summary>
         internal static bool Over(double seconds) => seconds > LinuxTestsList.Prices.LoneClassBudgetSeconds;
@@ -161,7 +164,7 @@ namespace Antiphon.Nightly
         private const string WindowsGate = " [requires:windows]";
         private static bool ByWindowsGate(LinuxTestResult row) => (row.Skip ?? "").TrimEnd().EndsWith(WindowsGate, StringComparison.Ordinal);
 
-        private static bool Skipped(LinuxTestResult row) => row.Outcome == "NotExecuted" || row.Outcome == "Skipped";
+        internal static bool Skipped(LinuxTestResult row) => row.Outcome == "NotExecuted" || row.Outcome == "Skipped";
 
         /// <summary>The methods that need no other launch: failed in any launch, or with a result for every case in one launch.</summary>
         public static HashSet<string> Done(LinuxTestsList list, IReadOnlyList<LinuxGroupResult> results)
@@ -172,9 +175,9 @@ namespace Antiphon.Nightly
                 .Select(test => test.Key()), StringComparer.Ordinal);
         }
 
-        private sealed record Launch(LinuxGroupResult Group, LinuxTestResult[] Rows);
+        internal sealed record Launch(LinuxGroupResult Group, LinuxTestResult[] Rows);
 
-        private static Dictionary<string, List<Launch>> ByTest(IReadOnlyList<LinuxGroupResult> results)
+        internal static Dictionary<string, List<Launch>> ByTest(IReadOnlyList<LinuxGroupResult> results)
         {
             var tests = new Dictionary<string, List<Launch>>(StringComparer.Ordinal);
             foreach (var group in results)
@@ -189,11 +192,13 @@ namespace Antiphon.Nightly
         public static LinuxTestsSummary Compare(LinuxTestsEvidence evidence)
         {
             var listed = evidence.List?.Tests ?? Array.Empty<LinuxTest>();
-            var byTest = ByTest(evidence.Results);
+            var byTest = ByTest(evidence.Results.Where(group => !group.SecondTry).ToArray());
+            var alone = ByTest(evidence.Results.Where(group => group.SecondTry).ToArray());
             var problems = new List<string>((evidence.List?.Problems ?? Array.Empty<string>()).Concat(evidence.Parts.SelectMany(part => part.Problems)));
             if (evidence.List != null && listed.Length == 0) problems.Add("the list is empty: no test of these suites is Linux-only or Integration");
             var failed = new List<LinuxTestsRow>();
             var noResult = new List<LinuxTestsRow>();
+            var redOnce = new List<LinuxTestsRow>();
             var explained = new List<(string Reason, string Test)>();
             var unexplained = new List<(string Reason, string Test)>();
             var passed = 0;
@@ -202,28 +207,44 @@ namespace Antiphon.Nightly
             {
                 byTest.TryGetValue(test.Key(), out var launches);
                 byTest.Remove(test.Key());
-                var red = launches?.FirstOrDefault(launch => launch.Rows.Any(row => row.Outcome == "Failed"));
-                if (red != null) { failed.Add(Failure(test.Assembly, red, "")); continue; }
-                var launchOf = launches?.OrderByDescending(launch => launch.Rows.Length).ThenByDescending(launch => launch.Group.Part).First();
-                if (launchOf == null || launchOf.Rows.Length < test.Cases)
+                var name = test.Class + "." + test.Method;
+                var launchOf = Fullest(launches);
+                var red = Red(test, launches);
+                LinuxTestsRow once = null; // It was red or had no result, and has a whole result now.
+                if (red != null || launchOf == null || launchOf.Rows.Length < test.Cases)
                 {
-                    noResult.Add(new LinuxTestsRow
-                    {
-                        Test = test.Class + "." + test.Method, Assembly = test.Assembly, Detail = Why(evidence.Results, test, launchOf),
-                    });
+                    once = red ?? new LinuxTestsRow { Test = name, Assembly = test.Assembly, Detail = Why(evidence.Results, test, launchOf) };
+                    alone.TryGetValue(test.Key(), out var tries);
+                    var retry = Fullest(tries);
+                    var again = Red(test, tries);
+                    var ended = evidence.Results.LastOrDefault(group => group.SecondTry && group.Assembly == test.Assembly && group.What == name);
+                    var stays = again != null ? "; again red alone (" + again.Group + "): " + again.Detail
+                        : retry == null || retry.Rows.Length < test.Cases ? ended == null ? "" : "; no result alone (" + ended.Group + "): " + ended.Ended
+                        : red != null && retry.Rows.Any(Skipped) ? "; skipped alone (" + retry.Group.Group + ")"
+                        : null;
+                    once.Detail += stays ?? (retry.Rows.Any(Skipped) ? "; skipped alone (" : "; green alone (") + retry.Group.Group + ")";
+                    if (stays != null) { (red != null ? failed : noResult).Add(once); continue; }
+                    launchOf = retry;
+                }
+                else if (Lost(evidence.Results, test) is { } lost)
+                    once = new LinuxTestsRow { Test = name, Assembly = test.Assembly, Part = lost.Part, Group = lost.Group, Detail = Without(lost) + "; green in " + launchOf.Group.Group };
+                var skips = launchOf.Rows.Where(Skipped).ToArray();
+                if (skips.Length == 0)
+                {
+                    if (once == null) passed++;
+                    else redOnce.Add(once);
                     continue;
                 }
-                var odd = launchOf.Rows.FirstOrDefault(row => row.Outcome != "Passed" && !Skipped(row));
-                if (odd != null) { failed.Add(Row(test.Assembly, launchOf, odd, "the host gave no known outcome")); continue; }
-                var skips = launchOf.Rows.Where(Skipped).ToArray();
-                if (skips.Length == 0) { passed++; continue; }
-                var name = test.Class + "." + test.Method;
                 var gated = test.LinuxOnly ? skips.FirstOrDefault(ByWindowsGate) : null;
                 if (gated != null) { problems.Add(LinuxTestsList.RunsNowhere(test) + ": " + Said(gated)); continue; }
                 var unknown = skips.Where(row => !ByWindowsGate(row) && NightlyChunkVerdict.FindSkipEntry(PsValue.Record(("Outcome", row.Outcome),
                     ("Identity", row.Class + "." + row.Method), ("DebugTrace", row.Skip)), "linux", evidence.SkipRoster) == null).ToArray();
                 if (unknown.Length > 0) unexplained.AddRange(unknown.Select(row => Reason(row)).Distinct().Select(reason => (reason, name)));
-                else explained.AddRange(skips.Select(row => Reason(row)).Distinct().Select(reason => (reason, name)));
+                else
+                {
+                    explained.AddRange(skips.Select(row => Reason(row)).Distinct().Select(reason => (reason, name)));
+                    if (once != null) redOnce.Add(once);
+                }
             }
             // What ran without being on the list: only a failure matters.
             foreach (var launch in byTest.Values.SelectMany(launches => launches).Where(launch => launch.Rows.Any(row => row.Outcome == "Failed")))
@@ -246,7 +267,7 @@ namespace Antiphon.Nightly
                 Parts = evidence.Parts, Resumed = Math.Max(0, evidence.Parts.Length - 1), NotComplete = evidence.NotComplete,
                 Listed = listed.Length, ListedLinuxOnly = listed.Count(test => test.LinuxOnly), ListedIntegration = listed.Count(test => test.Integration),
                 ListedCases = listed.Sum(test => test.Cases), Passed = passed,
-                Problems = problems.ToArray(), Failed = failed.ToArray(), NoResult = noResult.ToArray(),
+                Problems = problems.ToArray(), Failed = failed.ToArray(), NoResult = noResult.ToArray(), RedOnce = redOnce.ToArray(),
                 UnexplainedSkips = Grouped(unexplained), ExplainedSkips = Grouped(explained),
                 LeftOut = evidence.List?.LeftOut ?? Array.Empty<LinuxTestsLeftOut>(),
                 LinuxOnlyBy = new SortedDictionary<string, int>(listed.Where(test => test.LinuxOnly).GroupBy(test => test.LinuxOnlyBy)
@@ -260,37 +281,48 @@ namespace Antiphon.Nightly
             summary.Over30Minutes = summary.Groups.Where(group => Over(group.EstimatedSeconds) || Over(group.Seconds)).ToArray();
             summary.Times(evidence);
             var reds = problems.Count + failed.Count + noResult.Count + unexplained.Count;
-            summary.ExitCode = evidence.List == null || evidence.NotComplete.Length > 0 ? NotCompleteExit : reds > 0 ? RedExit : GreenExit;
-            summary.Status = summary.ExitCode == NotCompleteExit ? "not complete" : summary.ExitCode == RedExit ? "red" : "green";
+            summary.ExitCode = evidence.List == null || evidence.NotComplete.Length > 0 ? NotCompleteExit : reds > 0 ? RedExit : redOnce.Count > 0 ? UnstableExit : GreenExit;
+            summary.Status = summary.ExitCode switch { NotCompleteExit => "not complete", RedExit => "red", UnstableExit => "unstable", _ => "green" };
             return summary;
         }
 
-        // Class times come from whole result files only: a stopped host leaves no durations.
         private void Times(LinuxTestsEvidence evidence)
         {
-            var classes = evidence.Results.Where(group => group.WholeFile)
-                .SelectMany(group => group.Results.Where(row => !Skipped(row)).Select(row => (Class: NightlyClassNames.Bare(row.Class), row.Seconds)))
-                .GroupBy(row => row.Class, StringComparer.Ordinal)
-                .Select(rows => new LinuxTestsClassTime
-                {
-                    Class = rows.Key, Seconds = Math.Round(rows.Sum(row => row.Seconds), 1), Cases = rows.Count(),
-                    DefaultPrice = evidence.Costs != null && !evidence.Costs.Table.Contains(rows.Key),
-                }).OrderByDescending(time => time.Seconds).ThenBy(time => time.Class, StringComparer.Ordinal).ToArray();
-            SlowestClasses = classes.Take(20).ToArray();
-            foreach (var time in classes.Where(time => time.DefaultPrice && time.Seconds > 0))
-                NewClassCosts[time.Class] = new LinuxTestsCostRow
-                {
-                    Nodes = time.Cases, Seconds = time.Seconds, HostId = evidence.HostId,
-                    MeasuredRunId = System.IO.Path.GetFileName(evidence.RunFolder.TrimEnd('/', '\\')),
-                };
+            var times = LinuxTestsCosts.Measure(evidence.List?.Tests ?? Array.Empty<LinuxTest>(), evidence.Results);
+            MeasuredClasses = times.Count(time => time.Whole);
+            PartlyMeasured = times.Where(time => !time.Whole).Select(time => time.Class).ToArray();
+            SlowestClasses = times.Where(time => time.Cases > 0).Select(time => new LinuxTestsClassTime
+            {
+                Class = time.Class, Seconds = time.Seconds, Cases = time.Cases, DefaultPrice = evidence.Costs != null && !evidence.Costs.Table.Contains(time.Class),
+            }).OrderByDescending(time => time.Seconds).ThenBy(time => time.Class, StringComparer.Ordinal).Take(20).ToArray();
         }
 
         private static string Why(IReadOnlyList<LinuxGroupResult> results, LinuxTest test, Launch best)
         {
-            var last = results.Where(group => group.Assembly == test.Assembly && group.Classes.Contains(test.Class, StringComparer.Ordinal))
+            var last = results.Where(group => !group.SecondTry && group.Assembly == test.Assembly && group.Classes.Contains(test.Class, StringComparer.Ordinal))
                 .OrderByDescending(group => group.Part).FirstOrDefault();
-            var where = last == null ? "its group did not start" : Name(last) + " " + (last.Ended == LinuxGroupEnd.Ended ? "ended without it" : last.Ended);
+            var where = last == null ? "its group did not start" : Without(last);
             return (best == null ? "" : best.Rows.Length + " of " + test.Cases + " cases; ") + where;
+        }
+
+        private static string Without(LinuxGroupResult group) => Name(group) + " " + (group.Ended == LinuxGroupEnd.Ended ? "ended without it" : group.Ended);
+
+        // A launch of the lanes that had its time and gave the test no whole result. A stop or a kill of the command is not the test's doing.
+        private static LinuxGroupResult Lost(IReadOnlyList<LinuxGroupResult> results, LinuxTest test) => results.FirstOrDefault(group => !group.SecondTry
+            && (group.Ended == LinuxGroupEnd.Ended || group.Ended == LinuxGroupEnd.OutOfTime) && group.Assembly == test.Assembly
+            && group.WithoutResult.Contains(test.Class + "." + test.Method, StringComparer.Ordinal));
+
+        private static Launch Fullest(List<Launch> launches) =>
+            launches?.OrderByDescending(launch => launch.Rows.Length).ThenByDescending(launch => launch.Group.Part).First();
+
+        // The test's failure in any of these launches, or an outcome nobody knows in its fullest one; null when there is none.
+        private static LinuxTestsRow Red(LinuxTest test, List<Launch> launches)
+        {
+            var red = launches?.FirstOrDefault(launch => launch.Rows.Any(row => row.Outcome == "Failed"));
+            if (red != null) return Failure(test.Assembly, red, "");
+            var fullest = Fullest(launches);
+            var odd = fullest == null || fullest.Rows.Length < test.Cases ? null : fullest.Rows.FirstOrDefault(row => row.Outcome != "Passed" && !Skipped(row));
+            return odd == null ? null : Row(test.Assembly, fullest, odd, "the host gave no known outcome");
         }
 
         private static LinuxTestsRow Failure(string assembly, Launch launch, string prefix)
@@ -333,7 +365,7 @@ namespace Antiphon.Nightly
 
         /// <summary>One line: the verdict and the counts.</summary>
         public string Line() => "test-linux: " + Verdict() + " (exit " + ExitCode + "): " + Listed + " tests listed, " + Passed + " passed, "
-            + Failed.Length + " failed, " + NoResult.Length + " without a result, " + UnexplainedSkips.Sum(skip => skip.Tests.Length) + " unexplained skips, "
+            + Failed.Length + " failed, " + NoResult.Length + " without a result, " + (RedOnce.Length == 0 ? "" : RedOnce.Length + " red once and then green, ") + UnexplainedSkips.Sum(skip => skip.Tests.Length) + " unexplained skips, "
             + ExplainedSkips.Sum(skip => skip.Tests.Length) + " explained skips, " + Problems.Length + " other problems";
 
         /// <summary>summary.md.</summary>
@@ -353,7 +385,7 @@ namespace Antiphon.Nightly
             if (Resumed > 0) Out("- Resumed " + Resumed + (Resumed == 1 ? " time" : " times") + ": a group's name starts with its part, p1 is the first run");
             foreach (var part in Parts)
                 Out("- Part " + part.Part + ": on " + part.Host + ", started " + part.StartedUtc + ", " + (part.Ended.Length == 0 ? "no end recorded" : part.Ended + " " + part.EndedUtc)
-                    + ", " + part.Lanes + " lanes" + (part.NoSlot ? ", without build slots" : ""));
+                    + ", " + part.Lanes + " lanes" + (part.NoSlot ? ", without build slots" : "") + (part.SecondTries.Length == 0 ? "" : "; second tries: " + part.SecondTries));
             var hosts = Parts.Select(part => part.Host).Distinct(StringComparer.Ordinal).ToArray();
             if (hosts.Length > 1) Out("- The parts ran on different hosts: " + string.Join(", ", hosts));
             if (NotComplete.Length > 0)
@@ -366,6 +398,7 @@ namespace Antiphon.Nightly
             if (Problems.Length > 0) { Section("Problems (" + Problems.Length + ")"); foreach (var problem in Problems) Out("- " + problem); }
             Rows("Failed", Failed);
             Rows("No result", NoResult);
+            Rows("Red once, then green", RedOnce);
             Skips("Unexplained skips", UnexplainedSkips);
             Skips("Explained skips", ExplainedSkips);
             if (LeftOut.Length > 0)
@@ -400,10 +433,12 @@ namespace Antiphon.Nightly
                 foreach (var time in SlowestClasses)
                     Out("| " + time.Class + " | " + time.Seconds.ToString("0.0", CultureInfo.InvariantCulture) + " | " + time.Cases + " | " + (time.DefaultPrice ? "default, no entry" : "class costs") + " |");
             }
-            if (NewClassCosts.Count > 0)
+            if (MeasuredClasses > 0)
             {
-                Section("Classes without an entry in the class costs");
-                Out(NewClassCosts.Count + " classes were planned at the default price. Their measured rows are `newClassCosts` in summary.json, in the format of `classes` in scripts/lib/nightly-class-costs.json.");
+                Section("Class costs");
+                Out(LinuxTestsCosts.RunFileName + " beside this file has the Linux times of " + MeasuredClasses + " classes. To plan the next runs with them, take them over and commit the changed file:");
+                Out("`scripts/antiphon test-linux --take-costs " + System.IO.Path.Combine(RunFolder, LinuxTestsCosts.RunFileName) + "`");
+                if (PartlyMeasured.Length > 0) Out("Not in it, because a test did not pass or has no time: " + string.Join(", ", PartlyMeasured));
             }
             return text.ToString();
 
