@@ -53,6 +53,7 @@ internal sealed class FakeSessionRunnerClient : ISessionRunnerClient
     /// </summary>
     public Func<CompactionContinuationStopRequest, CompactionContinuationStopResult>? CompactionStopResultFor { get; set; }
     public int KillCalls { get; private set; }
+    public Func<Guid, DateTime?, Task<RunnerKillGenerationResult>>? StopOverride { get; set; }
     public List<(Guid SessionId, DateTime Expected)> KillGenerationCalls { get; } = [];
     public List<(Guid SessionId, RunnerConditionalInputRequest Request)> ConditionalInputCalls { get; } = [];
     public RunnerConditionalInputResult? ConditionalInputResult { get; set; }
@@ -228,11 +229,12 @@ internal sealed class FakeSessionRunnerClient : ISessionRunnerClient
 
     public List<(Guid SessionId, string Reason)> SlotReleases { get; } = [];
 
-    public Task<SessionRunnerSessionDto> KillAsync(Guid sessionId, CancellationToken ct)
+    public async Task<SessionRunnerSessionDto> KillAsync(Guid sessionId, CancellationToken ct)
     {
         KillCalls++;
-        return Task.FromResult(new SessionRunnerSessionDto(
-            sessionId, null, DateTime.UtcNow, "Exited", 0, AgentExitReason.KilledByRequest, 0));
+        if (StopOverride is not null) await StopOverride(sessionId, null);
+        return new SessionRunnerSessionDto(
+            sessionId, null, DateTime.UtcNow, "Exited", 0, AgentExitReason.KilledByRequest, 0);
     }
 
     /// <summary>
@@ -250,6 +252,7 @@ internal sealed class FakeSessionRunnerClient : ISessionRunnerClient
         Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct)
     {
         KillGenerationCalls.Add((sessionId, expectedAcceptedStartedAt));
+        if (StopOverride is not null) return StopOverride(sessionId, expectedAcceptedStartedAt);
         return Task.FromResult(new RunnerKillGenerationResult(
             sessionId, true, KillGenerationOutcomes.Killed, expectedAcceptedStartedAt));
     }
