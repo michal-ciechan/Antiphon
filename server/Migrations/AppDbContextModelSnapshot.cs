@@ -1250,6 +1250,9 @@ namespace Antiphon.Server.Migrations
                     b.Property<int>("MaxAttempts")
                         .HasColumnType("integer");
 
+                    b.Property<bool?>("MayPushMaster")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("MergeTargetRef")
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
