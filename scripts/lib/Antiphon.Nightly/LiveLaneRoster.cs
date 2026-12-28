@@ -444,7 +444,7 @@ namespace Antiphon.Nightly
         /// PTY project, CP-1 otherwise), runs the matrix, and marks the export terminal only when the discovery was
         /// accepted and the matrix is clean. Each phase is appended to captureDir/phase.log ("phase=&lt;name&gt;
         /// elapsedMs=&lt;n&gt;") and written to phases when given. context null: the one ANTIPHON_LIVE_PORTABLE_CONTEXT names.
-        /// A discovery that throws or an assembly that is missing answers DiscoveryOk false and exit 1.
+        /// Discovery failure returns exit 1 before the roster can be exported.
         /// </summary>
         public static LiveLaneCaseResult RunCase(string repoRoot, string project, string assemblyPath, string captureDir = null, LiveLaneContext context = null,
             TextWriter phases = null, INightlyLauncher inner = null)
@@ -465,8 +465,8 @@ namespace Antiphon.Nightly
             }
             var discoveryMs = (int)clock.ElapsedMilliseconds;
             Phase(capture, phases, "discovery", discoveryMs);
-            if (LiveLaneJson.Same(discovery.Error, "assembly-missing"))
-                return new LiveLaneCaseResult { DiscoveryOk = false, Error = discovery.Error, DiscoveryMs = discoveryMs, ExitCode = 1 };
+            if (!discovery.Ok)
+                return new LiveLaneCaseResult { DiscoveryOk = false, Error = discovery.Error, LaunchCount = discovery.LaunchCount, DiscoveryMs = discoveryMs, ExitCode = 1 };
             var manifestCore = Entries(repoRoot);
             context ??= LiveLaneContext.FromEnvironment();
             var exportPathWritten = "";
@@ -488,7 +488,7 @@ namespace Antiphon.Nightly
             var failures = Matrix(project, discovery.Nodes, manifestCore, context, discovery.AssemblyHash, discovery.AssemblyPath, () => launches);
             var matrixMs = (int)clock.ElapsedMilliseconds;
             Phase(capture, phases, "matrix", matrixMs);
-            if (exportPathWritten.Length > 0) LiveLaneExports.Complete(exportPathWritten, failures.Count == 0 && discovery.Ok);
+            if (exportPathWritten.Length > 0) LiveLaneExports.Complete(exportPathWritten, failures.Count == 0);
             Phase(capture, phases, "final", (int)clock.ElapsedMilliseconds);
             return new LiveLaneCaseResult
             {
