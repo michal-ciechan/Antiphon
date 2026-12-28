@@ -15,7 +15,7 @@ internal static partial class AssemblyHooks
     public static Task InitializeAsync(AssemblyHookContext context)
     {
         // Check the limiter in the assembly that owns it: these cases run a session runtime and a web host.
-        foreach (var type in new[] { typeof(HerdrLabelFollowFlowTests), typeof(HerdrLabelFollowWireTests) })
+        foreach (var type in new[] { typeof(HerdrAlwaysOnChannelParityTests), typeof(HerdrLabelFollowFlowTests), typeof(HerdrLabelFollowWireTests) })
             if (!Attribute.IsDefined(type, typeof(ParallelLimiterAttribute<ProcessSpawnLimit>)))
                 throw new InvalidOperationException($"{type.Name} must carry [ParallelLimiter<ProcessSpawnLimit>].");
         return WebTestAssemblyBootstrap.InitializeAsync(context);

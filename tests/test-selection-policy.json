@@ -491,7 +491,8 @@
       "partition": "",
       "pattern": "^tests/Antiphon\\.Server\\.Herdr\\.Tests/.*$",
       "sets": [
-        "server.herdr"
+        "server.herdr",
+        "tests.assembly-census"
       ],
       "full": false,
       "id": "P-SERVER-HERDR-TESTS"

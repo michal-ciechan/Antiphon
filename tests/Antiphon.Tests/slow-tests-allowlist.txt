@@ -3,7 +3,6 @@
 ## Tripwire still accepts caller-supplied simple names. No substring or argument matching.
 ## Each single-# reason must immediately precede its class; blank lines separate complete pairs.
 
-
 # CARD-2082 checkout assertions split from the registered fixture above.
 Antiphon.Tests.Invariants.LandNonCodeSkipInvariantTests
 
@@ -66,10 +65,6 @@ Antiphon.Tests.Invariants.TestDbFixtureLazyInitializationInvariantTests
 Antiphon.Tests.Application.AgentSessionLaunchFailureTests
 # CARD-0443: real producer plus standing notification/completion workers and recipient receipt; measured 62-85s.
 Antiphon.Tests.Application.AgentTaskWorktreeLockOutcomeTests
-# CARD-0462: named migration/manual-placement database cases; measured 17.52-26.96s cold cases.
-Antiphon.Tests.Application.HerdrPlacementSettingsTests
-# CARD-0462: named before-queue refusal with real host/database startup; measured 26.81s cold case.
-Antiphon.Tests.Application.HerdrPlacementPreflightTests
 # CARD-0872: isolated queue and HTTP fixture with a real seven-second Herdr reply, 20.6s cold on Linux.
 Antiphon.Tests.Application.HerdrQueueReplyTests
 # CARD-0544: V-4 real settlement/queue/scanner delivery matrix (restart and cut rows, ~4 min).
@@ -130,8 +125,6 @@ Antiphon.Tests.Application.ReviewEvidenceConsistencyTests
 Antiphon.Tests.Application.CompletionWarningDeliveryTests
 # CARD-0788: real land refusal outbox, busy caller, and recovery-cut delivery matrix.
 Antiphon.Tests.Application.LandEvidenceWarningDeliveryTests
-
-
 
 # CARD-1043 S2: isolated PostgreSQL, real Git runner sync, and reply resettlement races.
 Antiphon.Tests.Application.ReviewEvidenceResettlementTests
@@ -198,10 +191,6 @@ Antiphon.Tests.TestHelpers.TestSchemaSnapshotTests
 
 # CARD-1514: real PostgreSQL clone, web host and scratch Git phase attribution.
 Antiphon.Tests.TestHelpers.TestTimingChokePointTests
-
-
-
-
 
 # CARD-1887: production-scale PostgreSQL seed/pins EXPLAIN and differential membership.
 Antiphon.Tests.Application.SessionStatePinQueryTests
