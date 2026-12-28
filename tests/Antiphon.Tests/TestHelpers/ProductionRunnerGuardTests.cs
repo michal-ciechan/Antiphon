@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
 using Shouldly;
@@ -58,5 +59,32 @@ public class ProductionRunnerGuardTests
         ex.Message.ShouldContain("CARD-0204");
         client.LaunchAttempts.ShouldHaveSingleItem().SessionId.ShouldBe(id);
         (await client.ListAsync(CancellationToken.None)).ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// CARD-2816: a Program boot that leaves Delegation:OrchestratorInstructions:Path empty writes
+    /// factory defaults over the operator's instructions file. The assembly guard must point that
+    /// path at this process's temp data folder before any host starts.
+    /// </summary>
+    [Test]
+    public void Every_program_boot_resolves_orchestrator_instructions_outside_the_user_data_folder()
+    {
+        var environment = OrchestratorInstructionsPaths.FromCurrentProcess();
+        var userDefault = AntiphonDataPaths.ResolveOrchestratorInstructionsPath(environment, null);
+        var configured = Environment.GetEnvironmentVariable("Delegation__OrchestratorInstructions__Path");
+        var resolved = AntiphonDataPaths.ResolveOrchestratorInstructionsPath(environment, configured);
+
+        resolved.ShouldNotBe(userDefault,
+            "CARD-2816: a test host must not resolve orchestrator instructions to the user data folder");
+        Path.IsPathRooted(resolved).ShouldBeTrue();
+        Path.GetFileName(resolved).ShouldBe(AntiphonDataPaths.OrchestratorInstructionsFileName);
+        var temp = Path.GetFullPath(Path.GetTempPath());
+        if (!temp.EndsWith(Path.DirectorySeparatorChar))
+            temp += Path.DirectorySeparatorChar;
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        Path.GetFullPath(resolved).StartsWith(temp, comparison).ShouldBeTrue(
+            $"CARD-2816: {resolved} is outside {temp}");
     }
 }
