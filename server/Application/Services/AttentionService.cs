@@ -1889,7 +1889,8 @@ public sealed partial class AttentionService
                 continue;
             if (task.ParentSessionId is not Guid parent || parent != message.AgentSessionId)
                 continue;
-            if (message.Origin == QueuedMessageOrigin.Check && AgentTaskService.IsSettled(task.Status))
+            if (message.Origin == QueuedMessageOrigin.Check && message.DeliveryAttempts == 0
+                && AgentTaskService.IsSettled(task.Status))
                 continue;
 
             var age = now - message.CreatedAt;

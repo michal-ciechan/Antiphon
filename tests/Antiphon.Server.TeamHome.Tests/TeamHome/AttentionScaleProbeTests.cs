@@ -7,6 +7,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using Shouldly;
 using TUnit.Core;
 
@@ -166,13 +167,14 @@ public sealed class AttentionScaleProbeTests(TeamHomeApiTests.Factory factory)
             var serviceTimer = Stopwatch.StartNew();
             var feed = await attention.GetAsync(default);
             Console.WriteLine($"CARD-2833 service ms={serviceTimer.Elapsed.TotalMilliseconds:F1} items={feed.Items.Count}");
-            timing.Summarize();
+            await timing.SummarizeAsync();
         }
     }
 
     private sealed class Timing(AppDbContext measured) : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
     {
         private IDisposable? _events;
+        private NpgsqlCommand? _unread;
         private readonly List<(double Duration, string Sql)> _rows = [];
         public void OnNext(DiagnosticListener source)
         {
@@ -181,18 +183,36 @@ public sealed class AttentionScaleProbeTests(TeamHomeApiTests.Factory factory)
         }
         public void OnNext(KeyValuePair<string, object?> entry)
         {
-            if (entry.Value is CommandExecutedEventData command && command.Context == measured)
-                _rows.Add((command.Duration.TotalMilliseconds, command.Command.CommandText));
+            if (entry.Value is not CommandExecutedEventData command || command.Context != measured) return;
+            var sql = command.Command.CommandText;
+            _rows.Add((command.Duration.TotalMilliseconds, sql));
+            if (sql.Contains("ReceivedReportCompletedAt") && sql.Contains("GROUP BY"))
+            {
+                _unread = new NpgsqlCommand("EXPLAIN (ANALYZE, BUFFERS, TIMING OFF) " + sql,
+                    (NpgsqlConnection)measured.Database.GetDbConnection());
+                _unread.Parameters.AddRange(command.Command.Parameters.Cast<NpgsqlParameter>().Select(p => p.Clone()).ToArray());
+            }
         }
-        public void Summarize()
+        public async Task SummarizeAsync()
         {
             Console.WriteLine($"CARD-2833 SQL n={_rows.Count} ms={_rows.Sum(r => r.Duration):F1}");
             foreach (var (ms, sql) in _rows.OrderByDescending(r => r.Duration).Where((r, i) =>
-                i < 5 || r.Sql.Contains("StageOutcomes") || r.Sql.Contains("ReceivedReportCompletedAt")))
+                i < 5 || r.Sql.Contains("StageOutcomes")))
                 Console.WriteLine($"CARD-2833 {ms:F1} ms {sql[..Math.Min(140, sql.Length)].ReplaceLineEndings(" ")}");
-            _rows.Clear();
+            if (_unread is null) return;
+            await measured.Database.OpenConnectionAsync();
+            try
+            {
+                await using var reader = await _unread.ExecuteReaderAsync();
+                while (await reader.ReadAsync()) Console.WriteLine(reader.GetString(0));
+            }
+            finally { await measured.Database.CloseConnectionAsync(); }
         }
-        public void Dispose() => _events?.Dispose();
+        public void Dispose()
+        {
+            _events?.Dispose();
+            _unread?.Dispose();
+        }
         public void OnError(Exception error) { }
         public void OnCompleted() { }
     }

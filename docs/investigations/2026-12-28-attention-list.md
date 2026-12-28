@@ -95,18 +95,18 @@ The note loop puts the **whole note body** into the evidence (`note.Body`, `Buil
 | Kind | It ends when |
 |---|---|
 | Completion note (LandOutcomeUnconfirmed) and Delegation completion note (CallerNoteUndelivered) | the caller received **this** report: `ReceivedReportCompletedAt == CompletedAt` and `ReceivedReportSessionId == ParentSessionId` |
-| Check note | its task has ended (91 of 107) |
+| Check note | its task has ended and the pending message has never been typed. An attempted message stays visible until delivery is settled |
 | Land aged | its land request is no longer pending |
 | Dispatch warning | its task has ended |
-| Late report | the caller received the report, or a later task on the same card succeeded; not merely because it was superseded |
-| ReviewEvidenceUnbound | a later Review of the same card has a verdict on a commit |
+| Late report | the notice is `Told`, a later attempt of that task succeeds, or a task created after the failure on the same card succeeds and names the failed task as its follow-up or repair source or uses the same nonblank branch. Supersession alone leaves it open |
+| ReviewEvidenceUnbound | a later successful Review on the same card has an active Clean or Found verdict on a commit for a compatible subject. Use `ReviewSubjectTaskId`, then the finding's subject, then the follow-up target. Different known subjects keep the warning open. A missing subject allows a match |
 | SessionDisagreement | the settled commit is on `origin/master`, or a person abandons it |
 | OrchestratorInvestigation | 24 hours, as today, but one row per session with a count |
 | CardPublicationReview, ParkedMessage | no new rule: only by the deed itself or a person |
 
 **Must never end by itself**
 
-- a report that the caller received by neither route, and a late report nobody was told about
+- a report that the caller received by neither route, and an untold late report without a linked success
 - a refused land without a later success
 - a message that was typed but not confirmed, or parked: it may be lost
 - Code or Merge work on a Review card that is not confirmed on master. 37 of 103 have later work on the same card, but that does not prove the first was included
