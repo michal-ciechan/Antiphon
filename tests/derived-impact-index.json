@@ -669,9 +669,9 @@
     },
     {
       "path": "AGENTS.md",
-      "classes": 280,
+      "classes": 281,
       "reason": "cap",
-      "owed": 255,
+      "owed": 256,
       "first": [
         "OrchestratorInstructionsGuidanceTests",
         "PostLandMutationContractTests",
@@ -679,8 +679,8 @@
         "StandingSessionSelectionTests",
         "BlockedTaskParkProjectionTests",
         "C2835FrozenGrokTests",
-        "ChannelContractsTests",
-        "CodexMcpBootProbeTests"
+        "C2836RepeatedEnterTests",
+        "ChannelContractsTests"
       ],
       "owedClasses": [
         "AdmissionClass53RetryTests",
@@ -741,6 +741,7 @@
         "C2685NativeMissingStartTests",
         "C2693DeafSessionTests",
         "C2835FrozenGrokTests",
+        "C2836RepeatedEnterTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityLockOrderTests",
         "CapacityObsoleteQueueTests",
