@@ -3240,12 +3240,13 @@ public sealed partial class SessionMessageQueueService
             {
                 if (retry == Retry.EnterOnly)
                     return await EnterOnlyConfirmLockedAsync(store, sessionId, run, body, ct, ceilings, boxNotEmpty: true);
-                if (UtcNow() - (head.LastDeliveryStartedAt ?? head.CreatedAt) < PersonsTextLimit
-                    || UtcNow() - _runtime.LastPersonsKeyAt(sessionId) < PersonsTextLimit)
+                if (UtcNow() - _runtime.LastPersonsKeyAt(sessionId) < PersonsTextLimit)
                 {
                     await PageHeldByDraftAsync(sessionId, head, ct);
                     return FlushResult.Nothing;
                 }
+                if (UtcNow() - (head.LastDeliveryStartedAt ?? head.CreatedAt) < PersonsTextLimit)
+                    return FlushResult.Nothing;
                 return await ParkTypedAsync(store, sessionId, run, sessionGeneration, ct);
             }
             if (retryReading.Finding != TypedComposerFinding.Clear)

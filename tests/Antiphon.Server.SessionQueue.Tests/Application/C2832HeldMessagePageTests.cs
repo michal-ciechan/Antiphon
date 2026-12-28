@@ -117,6 +117,43 @@ public class C2832HeldMessagePageTests
         (await PagesAsync(h)).ShouldHaveSingleItem().DedupKey.ShouldStartWith("supervisor:HeldByDraft:");
     }
 
+    /// <summary>
+    /// Somebody's text held the message back over an hour ago. Now a dialog covers the box and nobody types, so typing is
+    /// not what it waits for.
+    /// </summary>
+    [Test]
+    public async Task C2832_A_dialog_without_keys_does_not_page_about_typing()
+    {
+        await using var h = await CreateAsync(alwaysOn: false);
+        h.Adapter.SwallowSubmits = 1;
+        AfterEnter(h, 1, () => TypeAsync(h, Draft));
+        var write = h.Now;
+        await h.SeedPendingMessageAsync(Body, origin: QueuedMessageOrigin.Delegation, createdAtUtc: write);
+        await SweepAtAsync(h, write.AddMinutes(2));
+        h.Adapter.ComposerText.ShouldBe(Body + Draft);
+        var second = await h.SeedPendingMessageAsync("a second message for the agent",
+            origin: QueuedMessageOrigin.Delegation, createdAtUtc: write);
+        await TypeAsync(h, "\r");
+        await h.MarkWorkingAsync();
+        await SweepAtAsync(h, write.AddMinutes(75));
+        await h.MarkIdleAsync(stopReason: "end_turn");
+        h.Adapter.OnSubmitted = _ => Task.CompletedTask;
+        AfterEnter(h, h.Adapter.Inputs.Count(i => i == "\r") + 1, () =>
+        {
+            h.Adapter.RenderedScreenIncludesComposer = true;
+            h.Adapter.RenderedScreenOverride = "  Allow the command?\n\n\u203a 1. Yes\n  2. No\n\n  Press enter to confirm";
+            return Task.CompletedTask;
+        });
+
+        await SweepAtAsync(h, write.AddMinutes(76));
+        await SweepAtAsync(h, write.AddMinutes(79));
+        await SweepAtAsync(h, write.AddMinutes(82));
+
+        await using var db = BridgeQueueHarness.CreateContext();
+        (await db.SessionQueuedMessages.SingleAsync(m => m.Id == second)).DeliveryAttempts.ShouldBe(1, "it was typed and waits");
+        (await PagesAsync(h)).ShouldBeEmpty();
+    }
+
     /// <summary>Nothing types this message again by itself, so its first miss paged already. That page is the one it gets.</summary>
     [Test]
     public async Task C2832_A_message_that_paged_before_does_not_page_again()
