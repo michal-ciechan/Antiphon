@@ -258,7 +258,13 @@ public sealed class RcFullTimingContractTests
     [NotInParallel("QualificationTimingTests")]
     public void ProductionCallSitesPersistDiscoveryAndSetup(CancellationToken cancellationToken)
     {
-        var work = FreshRoot();
+        // The seamed npm install reports success but installs nothing. Supply its verified
+        // tree inside a private checkout so a cold host reaches the timing call sites too.
+        using var world = new NightlyTestsWorld("rcspeed");
+        var work = world.Root;
+        var client = Path.Combine(world.Clone, "client");
+        ClientInstallReuseTests.WriteClient(client);
+        ClientInstallReuseTests.WriteInstalled(client);
         var bin = Path.Combine(work, "bin");
         Directory.CreateDirectory(bin);
         File.WriteAllText(Path.Combine(bin, "npm"), "#!/bin/sh\nexit 0\n");
@@ -311,7 +317,7 @@ public sealed class RcFullTimingContractTests
             };
             return run.Run(new NightlyTestsOptions
             {
-                RepoRoot = C1514Support.RepoRoot(), LogRoot = logRoot, TimingRoot = timingRoot, Suites = [suite], Profile = profile,
+                RepoRoot = world.Clone, LogRoot = logRoot, TimingRoot = timingRoot, Suites = [suite], Profile = profile,
                 Sha = "9f00008facfc48e75555c08df59887019b3f8dfe", RunId = runId, Trigger = "manual", AllowSharedTree = true,
             }).Result is not null;
         }

@@ -2,6 +2,31 @@
   "schema": 1,
   "entries": [
     {
+      "platform": "linux",
+      "test": "Antiphon.Tests.Agents.OwnedPtyFixtureCleanupWindowsTests.Refusal_names_holder_and_never_stops_it",
+      "reasonPrefix": "CARD-1515 needs Windows file sharing denial and native holder diagnostics."
+    },
+    {
+      "platform": "linux",
+      "test": "Antiphon.Tests.TestHelpers.DirectoryLinkFixtureWindowsTests.C1061_Junction_fixture_creates_moves_and_disposes_owned_link",
+      "reasonPrefix": "CARD-1061 needs native NTFS junction creation and removal on Windows."
+    },
+    {
+      "platform": "linux",
+      "test": "Antiphon.Tests.Application.ChannelReplyAttachmentReaderWindowsTests.C1061_Preexisting_junction_is_refused_before_open",
+      "reasonPrefix": "CARD-1061 needs a preexisting NTFS junction on Windows."
+    },
+    {
+      "platform": "linux",
+      "test": "Antiphon.Tests.Application.ChannelReplyAttachmentReaderWindowsTests.C1061_Junction_after_validation_is_refused_by_native_open",
+      "reasonPrefix": "CARD-1061 needs Windows native open after an NTFS junction swap."
+    },
+    {
+      "platform": "linux",
+      "test": "Antiphon.Tests.Scripts.CodexTestResidueTests.T11_to_T13_a_read_only_reader_sees_the_WAL_deletion_and_the_source_is_ascii",
+      "reasonPrefix": "The production WAL reader launches python, which is missing from PATH."
+    },
+    {
       "platform": "windows",
       "test": "Antiphon.Tests.Infrastructure.RepositoryChildAdmissionTests.C2784_A_helper_that_outlives_the_server_keeps_the_entry",
       "reasonPrefix": "CARD-2784: inherited flock, subreaper and detached Linux writers."

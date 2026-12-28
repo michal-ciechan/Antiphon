@@ -426,6 +426,9 @@ public sealed class TeamHomeApiTests(TeamHomeApiTests.Factory factory)
         {
             services.PostConfigure<ReviewSettings>(s =>
             {
+                // Use sign-in's own key ring in the factory's disposable workspace. The Linux
+                // server ring cannot generate keys without a protection certificate.
+                s.Auth.KeyRingPath = Path.Combine(Path.GetDirectoryName(OperatorTokenPath)!, "review-keys");
                 s.AllowViewerHeader = true;
                 s.DefaultViewerLogin = null;
             });

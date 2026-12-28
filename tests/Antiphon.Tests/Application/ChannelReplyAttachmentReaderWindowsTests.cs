@@ -1,4 +1,5 @@
 using Antiphon.Server.Infrastructure.Files;
+using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -12,6 +13,7 @@ public sealed class ChannelReplyAttachmentReaderWindowsTests
     [Test]
     public async Task C1061_Preexisting_junction_is_refused_before_open()
     {
+        NativeWindowsGate.Require("CARD-1061 needs a preexisting NTFS junction on Windows.");
         using var scratch = new NativeJunctionScratch();
         var allowed = Directory.CreateDirectory(Path.Combine(scratch.Root, "allowed")).FullName;
         var outside = Directory.CreateDirectory(Path.Combine(scratch.Root, "outside")).FullName;
@@ -43,6 +45,7 @@ public sealed class ChannelReplyAttachmentReaderWindowsTests
     [Test]
     public async Task C1061_Junction_after_validation_is_refused_by_native_open()
     {
+        NativeWindowsGate.Require("CARD-1061 needs Windows native open after an NTFS junction swap.");
         foreach (var rootIsReplaced in new[] { false, true })
         foreach (var text in new[] { false, true })
         {
