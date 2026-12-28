@@ -1,8 +1,9 @@
-using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Domain.StateMachine;
+using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -51,68 +52,67 @@ public sealed class RunAttemptStallDetector
         var cutoff = now - TimeSpan.FromMilliseconds(_settings.StallTimeoutMs);
         var attempts = await _store.LoadStalledAsync(cutoff, ct);
 
-        var stalled = 0;
+        var stopped = new List<RunAttempt>();
         foreach (var attempt in attempts)
         {
             ct.ThrowIfCancellationRequested();
+            var unsent = attempt.Phase == RunPhase.AwaitingInput;
+            if (unsent && RunAttemptStateMachine.HasAwaitingInputDuration(attempt))
+                continue; // Someone gave the agent other work.
+            if (!RunAttemptStateMachine.CanTransition(attempt.Phase, unsent ? RunPhase.Failed : RunPhase.Stalled))
+                continue;
             try
             {
-                var unsent = attempt.Phase == RunPhase.AwaitingInput;
-                if (unsent && RunAttemptStateMachine.HasAwaitingInputDuration(attempt))
-                    continue; // Someone gave the agent other work.
-                RunAttemptStateMachine.Transition(attempt, unsent ? RunPhase.Failed : RunPhase.Stalled, now);
-                attempt.ErrorDetails = unsent ? NeverSent : "No agent output was observed before the configured stall timeout.";
-
-                if (attempt.AgentSession is not null)
-                {
-                    attempt.AgentSession.Status = SessionStatus.Failed;
-                    attempt.AgentSession.EndedAt = now;
-                    attempt.AgentSession.LastSeenAt = now;
-                    attempt.AgentSession.FailureReason = unsent ? NeverSent : "Session stalled due to idle output.";
-                    SessionTermination.Record(attempt.AgentSession, SessionTerminationSource.SystemRequest);
-
-                    await TryKillRuntimeSessionAsync(attempt.AgentSession.Id, ct);
-                    await _eventBus.PublishToGroupAsync(
-                        AgentSessionGroups.Session(attempt.AgentSession.Id),
-                        "RunAttemptStalled",
-                        new
-                        {
-                            runAttemptId = attempt.Id,
-                            sessionId = attempt.AgentSession.Id,
-                            cardId = attempt.CardId
-                        },
-                        ct);
-                }
-
-                stalled++;
+                if (attempt.AgentSession is null || await _runtime.RequestGenerationKillAsync(attempt.AgentSession, ct))
+                    stopped.Add(attempt);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                _logger.LogWarning(ex, "Failed to mark run attempt {RunAttemptId} as stalled", attempt.Id);
+                _logger.LogWarning(ex, "Failed to stop stalled run attempt {RunAttemptId}", attempt.Id);
             }
         }
 
-        if (stalled > 0)
-            await _work.SaveAsync(ct);
+        if (stopped.Count > 0)
+            await MarkStalledAsync(stopped, now, ct);
 
         // Last and side by side: typing one prompt can take a minute, and the next scan waits for this one.
         await Task.WhenAll((await _store.ListSessionsAwaitingOwnPromptAsync(ct)).Select(id => _runtime.FlushQueueIfIdleAsync(id, ct)));
-        return stalled;
+        return stopped.Count;
     }
 
-    private async Task TryKillRuntimeSessionAsync(Guid sessionId, CancellationToken ct)
+    private async Task MarkStalledAsync(List<RunAttempt> stopped, DateTime now, CancellationToken ct)
     {
-        try
+        // A resume can commit during any of the RPCs. Lock only for the final batch write
+        // and removal of runtime state, after all the runner calls have returned.
+        await using (var transaction = await _work.BeginAsync(ct))
         {
-            await _runtime.KillAsync(
-                sessionId,
-                TimeSpan.FromMilliseconds(Math.Max(100, _settings.KillGraceMs)),
-                ct);
-            await _runtime.DisposeSessionAsync(sessionId);
+            var ids = stopped.Where(a => a.AgentSession != null).Select(a => a.AgentSession!.Id).ToArray();
+            var current = await _store.LockGenerationsAsync(ids, ct);
+            stopped.RemoveAll(a => a.AgentSession is { } s &&
+                (!current.TryGetValue(s.Id, out var generation) || !SessionGeneration.Equal(generation, s.StartedAt)));
+            foreach (var attempt in stopped)
+            {
+                var unsent = attempt.Phase == RunPhase.AwaitingInput;
+                RunAttemptStateMachine.Transition(attempt, unsent ? RunPhase.Failed : RunPhase.Stalled, now);
+                attempt.ErrorDetails = unsent ? NeverSent : "No agent output was observed before the configured stall timeout.";
+                if (attempt.AgentSession is not { } session) continue;
+                session.Status = SessionStatus.Failed;
+                session.EndedAt = now;
+                session.LastSeenAt = now;
+                session.FailureReason = unsent ? NeverSent : "Session stalled due to idle output.";
+                SessionTermination.Record(session, SessionTerminationSource.SystemRequest);
+                await _runtime.DisposeSessionAsync(session.Id);
+            }
+            if (stopped.Count > 0) await _work.SaveAsync(ct);
+            await transaction.CommitAsync(ct);
         }
-        catch (NotFoundException)
+
+        foreach (var attempt in stopped)
         {
-            // Session may have exited and been removed between scans.
+            if (attempt.AgentSession is not { } session) continue;
+            await _eventBus.PublishToGroupAsync(
+                AgentSessionGroups.Session(session.Id), "RunAttemptStalled",
+                new { runAttemptId = attempt.Id, sessionId = session.Id, cardId = attempt.CardId }, ct);
         }
     }
 }

@@ -7,6 +7,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Domain.StateMachine;
 using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
+using Antiphon.Tests.TestHelpers.Ports;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -57,7 +58,7 @@ public sealed class RunAttemptStallDetectorUnitTests
     }
 
     [Test]
-    public async Task A_stalled_session_is_failed_killed_and_announced_before_the_single_save()
+    public async Task A_stalled_session_is_failed_killed_and_announced_with_a_single_save()
     {
         var session = new AgentSession { Id = Guid.NewGuid(), Status = SessionStatus.Running };
         var attempt = Attempt(session);
@@ -177,15 +178,20 @@ public sealed class RunAttemptStallDetectorUnitTests
             return Task.FromResult(Attempts.ToList());
         }
 
+        public Task<Dictionary<Guid, DateTime>> LockGenerationsAsync(Guid[] ids, CancellationToken ct) =>
+            Task.FromResult(Attempts.Select(a => a.AgentSession).OfType<AgentSession>()
+                .Where(s => ids.Contains(s.Id)).ToDictionary(s => s.Id, s => s.StartedAt));
+
         public Task<List<Guid>> ListSessionsAwaitingOwnPromptAsync(CancellationToken ct) => Task.FromResult(Awaiting.ToList());
     }
 
     private sealed class CountingWork : IUnitOfWork
     {
         public int Saves { get; private set; }
-        public bool InTransaction => false;
+        private readonly InMemoryUnitOfWork _work = new InMemoryDatabase().OpenUnitOfWork();
+        public bool InTransaction => _work.InTransaction;
         public Task<ITransactionScope> BeginAsync(CancellationToken ct, IsolationLevel? isolation = null, bool joinExisting = true) =>
-            throw new NotSupportedException();
+            _work.BeginAsync(ct, isolation, joinExisting);
         public Task SaveAsync(CancellationToken ct)
         {
             Saves++;

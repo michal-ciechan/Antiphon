@@ -13,6 +13,9 @@ public interface IRunAttemptStallStore
     /// </summary>
     Task<List<RunAttempt>> LoadStalledAsync(DateTime cutoff, CancellationToken ct);
 
+    /// <summary>Lock the sessions in id order and read their current start times outside the scan's tracker.</summary>
+    Task<Dictionary<Guid, DateTime>> LockGenerationsAsync(Guid[] ids, CancellationToken ct);
+
     /// <summary>
     /// CARD-2785: running sessions of <c>AwaitingInput</c> attempts whose own prompt was never typed: still in the
     /// queue, without an attempt or a verdict.
