@@ -65,11 +65,13 @@ public sealed class DispatchPreparationTests
         Task<AgentTaskSummaryDto>? cancel = null;
         boundary.OnClaim = async () =>
         {
+            // Observe the actual waiter without compiling an EF query during the bounded lock wait.
+            await using var blocked = new NpgsqlCommand("SELECT pg_backend_pid() = ANY(pg_blocking_pids(@pid))",
+                (NpgsqlConnection)claim.Database.GetDbConnection());
+            blocked.Parameters.AddWithValue("pid", pid);
             cancel = caller.ServiceProvider.GetRequiredService<AgentTaskService>().CancelAsync(task.Id, default);
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            while (!(await claim.Database.SqlQuery<bool>(
-                       $"SELECT pg_backend_pid() = ANY(pg_blocking_pids({pid})) AS \"Value\"")
-                       .SingleAsync(deadline.Token)))
+            while (await blocked.ExecuteScalarAsync(deadline.Token) is not true)
             {
                 if (cancel.IsCompleted) throw new InvalidOperationException($"Cancel did not wait: {await cancel}");
                 await Task.Delay(10, deadline.Token);
@@ -172,8 +174,9 @@ public sealed class DispatchPreparationTests
     {
         public Func<Task> OnClaim { private get; set; } = null!;
 
+        // The claim is saved and still locked. This launch has no capacity grant to redeem.
         public override Task ReachedAsync(string boundary, Guid taskId, Guid identity, CancellationToken ct) =>
-            boundary == "dispatch-warning-claim-before-commit" ? OnClaim() : Task.CompletedTask;
+            boundary == "capacity-consume-before" ? OnClaim() : Task.CompletedTask;
     }
 
     private sealed class ResumeAfterLaunch : DbCommandInterceptor, IAgentTaskLaunchSink
