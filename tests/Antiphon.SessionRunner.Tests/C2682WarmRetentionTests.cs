@@ -16,6 +16,50 @@ namespace Antiphon.SessionRunner.Tests;
 [NativeLinuxOnly("Linux phone-home slot cleaning uses no-follow statx and native unlink")]
 public sealed class C2682WarmRetentionTests
 {
+    [Test]
+    public async Task C2843_Late_mount_on_a_candidate_stops_the_clean_before_the_first_unlink(CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool();
+        var a = await pool.LeaseAsync(scratch.RequestA(), ct);
+        Plant(a.Path, "a.log");
+        Plant(a.Path, "nested/output");
+        var arrived = false;
+        pool.ReadMounts = () => [];
+        pool.PhaseCut = phase => arrived |= phase == "before-clean";
+        pool.ReadMountId = (fd, name) => arrived && name == "nested"
+            ? ulong.MaxValue : TempSweepNative.MountId(fd, name);
+
+        (await Release(pool, a, TaskA)).Outcome.ShouldBe("quarantined");
+
+        arrived.ShouldBeTrue();
+        pool.Ledger().QuarantinedDirectories.Single().Error.ShouldContain("mount_boundary: nested");
+        File.ReadAllText(a.Path + "/a.log").ShouldBe("x");
+        File.ReadAllText(a.Path + "/nested/output").ShouldBe("x");
+    }
+
+    [Test]
+    public async Task C2843_Automatic_cleanup_preserves_a_newly_mounted_quarantine(CancellationToken ct)
+    {
+        using var scratch = Create();
+        using var pool = scratch.Pool(Settings(s => s.LingerRetries = 0));
+        var a = await pool.LeaseAsync(scratch.RequestA(), ct);
+        scratch.Processes.Holders = _ => [new(1234, "fixture", "cwd")];
+        (await pool.ReleaseAsync(new(a.SlotId, a.Generation, TaskA, TaskSettled: true), ct)).Outcome.ShouldBe("quarantined");
+        scratch.Processes.Holders = _ => [];
+        Plant(a.Path, "nested/output");
+        var mount = a.Path + "/nested";
+        pool.ReadMounts = () => [mount];
+
+        await pool.MaintainAsync(ct);
+
+        File.ReadAllText(mount + "/output").ShouldBe("x");
+        var row = pool.Ledger().QuarantinedDirectories.Single();
+        row.IsOpen.ShouldBeTrue();
+        row.Outcome.ShouldContain("no_follow_mount: " + mount);
+        row.AutoRemovalStarted.ShouldBeFalse();
+    }
+
     private const long Residual = 211_527_139_328;
     private const long Q = 39_681_665_914;
     private const long Share = 9_546_970_745;

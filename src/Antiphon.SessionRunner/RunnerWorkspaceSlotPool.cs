@@ -101,6 +101,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     internal Action<string>? ReadingOwnerStamp { get; set; }
     /// <summary>Test seam: a clean's candidate passed its checks and is deleted next.</summary>
     internal Action<string>? BeforeCandidate { get; set; }
+    internal Func<string[]>? ReadMounts { get; set; }
+    internal Func<int, string, ulong?>? ReadMountId { get; set; }
 
     /// <summary>Test seam: invoked when a lease starts waiting for a Releasing slot (after its timer exists).</summary>
     internal Action? WaitingForRelease { get; set; }
@@ -1522,7 +1524,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                         segment is "" or "." or ".." || Protected(segment)))
                     return "clean: unsafe status path";
                 var candidate = Path.Combine(path, relative);
-                var leaf = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(candidate, requireReadableRegular: true);
+                var leaf = RunnerWorkspaceNoFollowDelete.ReadLinuxLeaf(candidate, ReadMountId, requireReadableRegular: true);
                 if (leaf.Kind is not (0x4000 or 0x8000 or 0xa000))
                     return "clean: unsupported entry type";
                 // Check every intermediate component between the slot and the candidate.
