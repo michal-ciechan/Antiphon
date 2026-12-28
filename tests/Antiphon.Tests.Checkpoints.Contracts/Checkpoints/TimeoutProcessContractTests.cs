@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using Antiphon.Checkpoints;
 using Antiphon.Tests.TestHelpers;
+using Antiphon.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
@@ -15,6 +16,28 @@ namespace Antiphon.Tests.Checkpoints;
 [ParallelLimiter<CheckpointToolSpawnLimit>]
 public sealed class TimeoutProcessContractTests : CheckpointTestBase
 {
+    [Test]
+    [Timeout(60_000)]
+    public async Task windows_quoted_command_row_reports_the_inner_failure(CancellationToken cancellationToken)
+    {
+        NativeWindowsGate.Require("The command row must go through native cmd.exe.");
+        const string command = """
+            pwsh -NoProfile -NonInteractive -Command "[Console]::WriteLine('two words'); exit 23"
+            """;
+        var directory = TempDir();
+        var result = await new RowRunner(new ProcessDriver(), new RuntimePlatform()).RunAsync(new RowRequest
+        {
+            Name = "CP-quoted",
+            Command = command,
+            WorkingDirectory = directory,
+            ResultsDirectory = directory,
+        }, TextWriter.Null, cancellationToken);
+
+        File.ReadAllLines(Path.Combine(directory, "console.log")).ShouldContain("two words");
+        result.Line.ShouldContain(" exit=23 ");
+        result.ExitCode.ShouldBe(ExitCodes.FailedTests);
+    }
+
     // Group-110 round 40: HostSnapshot's version probe is bounded even when the child keeps its stdout open (it used to
     // read to the end before its timed wait, so such a child held every caller sharing the probe). A child that writes
     // and exits gives its trimmed stdout; one that keeps running with stdout open is killed at the bound and reads as

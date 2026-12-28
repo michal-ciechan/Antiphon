@@ -7,6 +7,30 @@ namespace Antiphon.Tests.Checkpoints;
 [Category("Unit")]
 public sealed class WaitCommandTests : CheckpointTestBase
 {
+    [Test]
+    [Arguments(false, ExitCodes.Invalid)]
+    [Arguments(true, ExitCodes.StillRunning)]
+    public async Task wait_distinguishes_missing_run_from_unpublished_state(bool created, int expected)
+    {
+        var root = TempDir();
+        var run = Path.Combine(root, "run-id");
+        if (created)
+            Directory.CreateDirectory(run);
+        using var output = new StringWriter();
+
+        var exit = await Antiphon.Checkpoints.Program.RunAsync(
+            ["wait", "--repo-root", root, "--results-root", root, "--run", "run-id", "--max-wait", "0s"],
+            new CheckpointApp.Runtime { Output = output });
+
+        exit.ShouldBe(expected, output.ToString());
+        if (created)
+            output.ToString().ShouldContain("STILL RUNNING");
+        else
+        {
+            output.ToString().ShouldContain(run);
+            output.ToString().ShouldNotContain("HEARTBEAT");
+        }
+    }
 
     // case: completed state with lost/corrupt receipts; red: any reader or stop
     // returns success, or omits its named receipt refusal. Native report/stop
