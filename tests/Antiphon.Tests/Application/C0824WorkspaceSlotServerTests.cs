@@ -47,6 +47,7 @@ public sealed class C0824WorkspaceSlotServerTests
     [ParallelLimiter<ProcessSpawnLimit>]
     public async Task C2140_Production_client_authenticates_and_replays_a_lost_slot_receipt(CancellationToken ct)
     {
+        Skip.When(OperatingSystem.IsMacOS(), "the runner's direct workspace slots read their store id only on Linux and Windows");
         var task = Guid.NewGuid();
         var branch = "feat/card-task-" + task.ToString("N")[..8];
         await using var fixture = new LandingGitFixture(taskId: task, sourceBranch: branch);
@@ -131,6 +132,7 @@ public sealed class C0824WorkspaceSlotServerTests
                 ["SessionRunner:WorkspaceSlotSecretPath"] = secretPath,
                 ["Operator:TokenPath"] = operatorPath,
             });
+            builder.Services.AddSingleton(NoHolders());
             builder.AddDirectWorkspaceSlots();
             var app = builder.Build();
             app.MapDirectWorkspaceSlots();
@@ -328,6 +330,11 @@ public sealed class C0824WorkspaceSlotServerTests
     }
 
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(15);
+
+    // The scratch slots have no holders. The host-wide scan is incomplete on macOS (no /proc) and on a Linux host with
+    // another user's process, and an incomplete scan rightly quarantines a slot. That is not what these tests are about.
+    private static IWorkspaceSlotProcessProbe NoHolders() =>
+        new WindowsWorkspaceSlotProcessProbe(static _ => new HolderScan(true, []));
 
     private static RunnerCapabilitiesDto SlotRunner() =>
         new("InboxConhost", "inbox", "test", false, Features: [RunnerCapabilityFeatures.WorkspaceSlotV1], VerificationCustodyBackend: null);
@@ -770,7 +777,7 @@ public sealed class C0824WorkspaceSlotServerTests
     public async Task C0824_LeaseRecoveryAtEachHandoff(string handoff)
     {
         // V-42 (D-A). A lost reply or a runner crash mid-lease: the retry resends the same preparation and ends with one lease.
-        await using var world = await C0824SlotTransportWorld.StartAsync();
+        await using var world = await C0824SlotTransportWorld.StartAsync(slotProcesses: NoHolders());
         var taskId = await world.SeedAsync();
         var first = true;
         world.Intercept = frame =>
