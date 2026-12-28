@@ -36,7 +36,7 @@ public sealed partial class WorktreeManager : IWorktreeManager
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<WorktreeManager> _logger;
     private readonly ICardFileBoardLookup? _cardFiles;
-    internal Func<ProcessStartInfo, Process?> StartGitProcess { get; init; } = Process.Start;
+    internal Func<ProcessStartInfo, Process?> StartProcess { get; init; } = Process.Start;
 
     public WorktreeManager(
         IOptions<GitSettings> settings,
@@ -1527,8 +1527,17 @@ public sealed partial class WorktreeManager : IWorktreeManager
             budget.TotalSeconds);
 
         var journal = mutating ? await RepositoryChildJournal.BeginGitAsync(workingDirectory, null, psi, null, ct) : null;
-        using var process = StartGitProcess(psi)
-            ?? throw new InvalidOperationException("Failed to start git process.");
+        Process process;
+        try
+        {
+            process = StartProcess(psi) ?? throw new InvalidOperationException("Failed to start git process.");
+        }
+        catch (Exception ex) when (journal is not null)
+        {
+            journal.StartFailed(ex);
+            throw;
+        }
+        using var processLifetime = process;
 
         var stdoutTask = process.StandardOutput.ReadToEndAsync(cts.Token);
         var stderrTask = process.StandardError.ReadToEndAsync(cts.Token);

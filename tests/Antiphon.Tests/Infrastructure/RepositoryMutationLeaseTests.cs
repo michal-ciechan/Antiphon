@@ -743,7 +743,7 @@ public sealed class RepositoryMutationLeaseTests
         var manager = new WorktreeManager(Options.Create(new GitSettings { WorktreeBasePath = repo.WorktreeRoot }),
             TimeProvider.System, NullLogger<WorktreeManager>.Instance)
         {
-            StartGitProcess = start => start.ArgumentList is ["worktree", "add", ..]
+            StartProcess = start => start.ArgumentList is ["worktree", "add", ..]
                 ? failure.Start(start)
                 : Process.Start(start)
         };
