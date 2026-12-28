@@ -226,8 +226,14 @@ public sealed class DispatchCancellationTests
             boundary: boundary, configure: services =>
             {
                 services.AddSingleton<IAgentTaskLaunchSink>(sink);
-                services.AddSingleton<ISessionRunnerClient>(window == "stopped"
-                    ? new FakeSessionRunnerClient() : new ScriptedSessionRunnerClient());
+                // CARD-2834 sends a first stop only to a runner that advertises sessionGenerationV1. In the
+                // starting window the fake advertises it and refuses the generation kill.
+                services.AddSingleton<ISessionRunnerClient>(window switch
+                {
+                    "stopped" => new FakeSessionRunnerClient(),
+                    "starting" => new FakeSessionRunnerClient { StopOverride = (_, _) => throw new NotSupportedException() },
+                    _ => new ScriptedSessionRunnerClient(),
+                });
                 services.AddScoped<IAgentSessionStore, AgentSessionStore>();
                 services.AddScoped<AgentSessionService>();
                 services.AddScoped<IDelegateSessionStopper>(sp => sp.GetRequiredService<AgentSessionService>());

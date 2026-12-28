@@ -49,8 +49,12 @@ public class SpecialistStartIntentTests
             Delegation = settings, ConfigureServices = services =>
             {
                 services.AddSingleton<IAgentProtocolAdapterFactory>(factory);
-                if (stop != "session-stop-failed")
-                    services.AddSingleton<ISessionRunnerClient>(new FakeSessionRunnerClient());
+                // CARD-2834 sends a first stop only to a runner that advertises sessionGenerationV1. The fake
+                // advertises it, so the failed stop is that runner refusing the generation kill.
+                services.AddSingleton<ISessionRunnerClient>(new FakeSessionRunnerClient
+                {
+                    StopOverride = stop == "session-stop-failed" ? (_, _) => throw new NotSupportedException() : null,
+                });
             } });
         factory.Adapter.RegisterOnStart = h.Runtime;
         var sessionId = Guid.NewGuid();
