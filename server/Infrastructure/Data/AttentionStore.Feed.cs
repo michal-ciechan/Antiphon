@@ -368,9 +368,12 @@ public sealed partial class AttentionStore
         PendingNotesAgedQuery.ListAsync(db, cutoff, ct);
 
     public Task<List<AttentionOwedReportGroup>> ListOwedReportGroupsAsync(DateTime cutoff, CancellationToken ct) =>
-        CallerWakeStore.OwedReports(db, cutoff)
+        // Join running sessions after grouping so a nested loop cannot rescan all tasks per caller.
+        CallerWakeStore.OwedReports(db, cutoff, callerId: null)
             .GroupBy(t => t.ParentSessionId!.Value)
-            .Select(g => new AttentionOwedReportGroup(g.Key, g.Count(), g.Min(t => t.CompletedAt)))
+            .Select(g => new { SessionId = g.Key, Count = g.Count(), Oldest = g.Min(t => t.CompletedAt) })
+            .Join(db.AgentSessions.Where(s => s.Status == SessionStatus.Running), g => g.SessionId, s => s.Id,
+                (g, _) => new AttentionOwedReportGroup(g.SessionId, g.Count, g.Oldest))
             .ToListAsync(ct);
 
     public Task<List<AttentionCallerNoteRow>> ListPendingCallerNotesAsync(DateTime cutoff, CancellationToken ct) =>
