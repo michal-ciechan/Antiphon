@@ -35,6 +35,8 @@ namespace Antiphon.Tests.TestHelpers;
 /// </summary>
 internal sealed class BridgeQueueHarness : IAsyncDisposable
 {
+    private static readonly SemaphoreSlim SeedAgentGate = new(1, 1);
+
     public bool PreserveDatabaseOnDispose { get; init; }
     private SessionRuntimeActionHostedService? ActionWorker { get; init; }
     public required ServiceProvider Provider { get; init; }
@@ -435,8 +437,16 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         var workspace = Path.Combine(tempRoot, "workspace");
         Directory.CreateDirectory(workspace);
 
-        var agentDto = await scope.ServiceProvider.GetRequiredService<AgentService>()
-            .CreateAsync(new CreateAgentRequest("BridgeQueue", workspace), CancellationToken.None);
+        // Every harness asks for the same names, and most share one database. The server tries a
+        // generated name five times; more harnesses than that at once lose with a conflict.
+        AgentDetailDto agentDto;
+        await SeedAgentGate.WaitAsync();
+        try
+        {
+            agentDto = await scope.ServiceProvider.GetRequiredService<AgentService>()
+                .CreateAsync(new CreateAgentRequest("BridgeQueue", workspace), CancellationToken.None);
+        }
+        finally { SeedAgentGate.Release(); }
 
         {
             // The retained scope owns this context; CardService uses it after seeding.
