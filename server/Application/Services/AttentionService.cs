@@ -1610,9 +1610,9 @@ public sealed partial class AttentionService
                     : completion ? $"Task completion notification: {note.State}; {state}"
                     : $"Land {note.Kind} notification: {note.State}; {state}",
                 dispatch
-                    ? $"notification={note.Id:N}; destination={note.ParentSessionId:N}; error={note.LastErrorCode}; parked={parked}; {note.Body}"
+                    ? $"notification={note.Id:N}; destination={note.ParentSessionId:N}; error={note.LastErrorCode}; parked={parked}; {Excerpt(note.Body)}"
                     : $"notification={note.Id:N}; request={note.RequestId:N}; destination={note.ParentSessionId:N}; "
-                        + $"error={note.LastErrorCode}; parked={parked}; {note.Body}",
+                        + $"error={note.LastErrorCode}; parked={parked}; {Excerpt(note.Body)}",
                 note.CreatedAt, null, [AttentionAction.OpenDrawer], note.CardId,
                 ConditionKey: providerInput ? $"provider-wait:{note.Id:N}:receipt" : dispatch ? $"dispatch:{note.Id:N}:receipt" : completion ? $"completion:{note.Id:N}:receipt" : $"land:{note.Id:N}:receipt",
                 LandRequestId: dispatch ? null : note.RequestId, LandNotificationId: note.Id));
