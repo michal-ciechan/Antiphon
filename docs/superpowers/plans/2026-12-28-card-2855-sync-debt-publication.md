@@ -11,6 +11,14 @@ The [attention investigation](../../investigations/2026-12-28-attention-list.md#
 
 The [mutation candidate](../mutations/2026-12-28-card-2855-sync-debt-candidate.md) lists PC-1 through PC-8 and their arguments. All controls await SourceLanding Mutation.
 
+## R11 Code cost
+
+The ten publication arguments share the existing Git tree template and PostgreSQL seed. Each case clones an isolated checkout and database schema. The fixture commits the source and constructs the rewrite in process. Warm cases issue three to six explicit Git commands for origin setup and before/after status, plus up to two production checkout status and index commands on a candidate. The head and common-directory reads use the existing in-process Git readers where their inputs are supported. Transport helpers for the explicit push/fetch and Git for Windows launcher children add to those command counts. At the standards estimate of 0.6 seconds per child, eight Git commands through a three-process launcher alone would cost about 14 seconds on Windows. Cleanup runs in process. The new red selection took 21.3 seconds of test wall time on the loaded Linux runner.
+
+No case waits for a deadline. The existing fake clock fixes the due time, and the Git-only limiter admits independent repositories and schemas. The sweep selects at most 32 due rows in one SQL statement. It shares commit lookups and walks the difference from the recorded origin/master tracking tip once per repository. A complete receipt can settle a matching source and checkout HEAD without that walk. The walk stops after 4,096 unpublished commits, and status runs only for candidate checkouts. The HTTP feed keeps its existing database projection and starts no Git processes. The scale probe deliberately keeps its large seed, with the baseline spending 323.9 seconds in the test including setup.
+
+CP-3, CP-5 and CP-6 share one verified build. The remaining checkpoints use the owning projects. The selection names the recovery, adjacent API and publication cases, affected model and projection classes, named guards and the scale method. No whole-assembly run or platform-selected product branch is required.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Environment |
@@ -19,7 +27,7 @@ The [mutation candidate](../mutations/2026-12-28-card-2855-sync-debt-candidate.m
 | CP-2 | red, green | tests/Antiphon.Server.TeamHome.Tests | scale | `/*/*/AttentionScaleProbeTests/Time_card_linked_Reviews_over_HTTP` | V-3 | Full CARD-2833 seed | 1 | 5 | `ANTIPHON_ATTENTION_SCALE=1` |
 | CP-3 | green | tests/Antiphon.Tests | recovery | `/*/*/SettlementSyncRecoveryTests/*` | V-1, V-2, R-1 | Pass | 10 | 8 | |
 | CP-4 | green | tests/Antiphon.Server.Attention.Tests | attention | `/*/*/SettlementSyncDebtAttentionTests/*` | R-1 | Pass | 1 | 3 | |
-| CP-5 | green | tests/Antiphon.Tests | guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)/*` | R-2 | Pass | 9 | 5 | |
-| CP-6 | green | tests/Antiphon.Tests | adjacent | `/*/*/(C2531HeldSyncDebtTests*)\|(SettlementSyncRecoveryUnitTests*)\|(SettlementSyncDebtLandingTests*)\|(DispatcherSweepLifetimeRegistrationTests*)/*` | R-1 | Pass | 4 | 5 | |
+| CP-5 | green | CP-3 | guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)/*` | R-2 | Pass | 9 | 5 | |
+| CP-6 | green | CP-3 | adjacent | `/*/*/(C2531HeldSyncDebtTests*)\|(SettlementSyncRecoveryUnitTests*)\|(SettlementSyncDebtLandingTests*)\|(DispatcherSweepLifetimeRegistrationTests*)/*` | R-1 | Pass | 4 | 5 | |
 | CP-7 | green | tests/Antiphon.Server.Persistence.Tests | model | `/*/*/(AppDbContextModelTests*)\|(SessionTranscriptSummaryMigrationInvariantTests*)/*` | R-2, persistence-model-checks | Pass | 2 | 4 | |
 | CP-8 | green | tests/Antiphon.Tests.Invariants | fixture | `/*/*/TestFixtureCleanupGuardTests/*` | R-2, test-fixture-cleanup | Pass | 1 | 1 | |

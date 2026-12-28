@@ -931,7 +931,7 @@ public sealed class C2531Factory : AntiphonWebAppFactory
     {
         private readonly SettlementSyncRecoveryStore _inner = new(db);
         public bool HasPendingChanges => _inner.HasPendingChanges;
-        public Task<List<Guid>> ListDueAsync(DateTime now, CancellationToken ct) => _inner.ListDueAsync(now, ct);
+        public Task<List<DueSettlementSyncDebt>> ListDueAsync(DateTime now, CancellationToken ct) => _inner.ListDueAsync(now, ct);
         public Task<AgentTaskSyncDebt?> FindDebtAsync(Guid id, CancellationToken ct)
         {
             factory.Access(id, db, "read");

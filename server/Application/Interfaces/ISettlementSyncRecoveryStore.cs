@@ -2,11 +2,18 @@ using Antiphon.Server.Domain.Entities;
 
 namespace Antiphon.Server.Application.Interfaces;
 
+public sealed record DueSettlementSyncDebt(AgentTaskSyncDebt Debt, List<AgentTaskLanding> Landings);
+
+public interface ISettlementSyncPublicationReader
+{
+    Task<HashSet<Guid>> FindPublishedAsync(IReadOnlyList<DueSettlementSyncDebt> due, CancellationToken ct);
+}
+
 /// <summary>Detached settlement debt and task reads, with revision-fenced debt writes.</summary>
 public interface ISettlementSyncRecoveryStore
 {
     bool HasPendingChanges { get; }
-    Task<List<Guid>> ListDueAsync(DateTime now, CancellationToken ct);
+    Task<List<DueSettlementSyncDebt>> ListDueAsync(DateTime now, CancellationToken ct);
     Task<AgentTaskSyncDebt?> FindDebtAsync(Guid id, CancellationToken ct);
     Task<AgentTaskSyncDebt> GetDebtAsync(Guid id, CancellationToken ct);
     Task<AgentTask?> FindTaskAsync(Guid taskId, CancellationToken ct);

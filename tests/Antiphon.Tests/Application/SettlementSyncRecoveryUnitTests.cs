@@ -91,9 +91,9 @@ public sealed class SettlementSyncRecoveryUnitTests
         public bool HasPendingChanges => false;
         public int RetirementReads { get; private set; }
 
-        public Task<List<Guid>> ListDueAsync(DateTime now, CancellationToken ct) =>
+        public Task<List<DueSettlementSyncDebt>> ListDueAsync(DateTime now, CancellationToken ct) =>
             Task.FromResult(_rows.Snapshot().Where(d => d.NextAttemptAt is null || d.NextAttemptAt <= now)
-                .Select(d => d.Id).ToList());
+                .Select(d => new DueSettlementSyncDebt(d, [])).ToList());
 
         public Task<AgentTaskSyncDebt?> FindDebtAsync(Guid id, CancellationToken ct) =>
             Task.FromResult(_rows.FirstOrDefault(d => d.Id == id));
