@@ -296,7 +296,7 @@ function proof(f) {
   rootRun('chown -R '+applyUid+':'+applyGid+' '+q(dir)+' && chmod 0700 '+q(f.host)+' && chmod -R u=rwX,go=rX '+q(dir));
   f.started=Math.floor(Date.now()/1000)-5;
 }
-function shell(f, body, suffix='run') {
+function shell(f, body, suffix='run', milliseconds=60000) {
   // The docker shim runs as the applier and has to read the scope and append the
   // command log. Those files are written by this process, which does not own that uid.
   const calls=scope.root+'/commands.jsonl';
@@ -384,7 +384,7 @@ function shell(f, body, suffix='run') {
     'setpriv','--reuid='+applyUid,'--regid='+applyGid,'--groups',applyGroups,'--inh-caps=-all','--',
     'env','HOME='+f.host,'bash',filename];
   const started=performance.now();
-  return (f.live?liveChild(f,args):boundedChild(cli,args,{},60000,f.stem+' '+suffix)).finally(()=>{
+  return (f.live?liveChild(f,args):boundedChild(cli,args,{},milliseconds,f.stem+' '+suffix)).finally(()=>{
     if(process.env.ANTIPHON_TEST_PHASE_ROOT)fs.appendFileSync(process.env.ANTIPHON_TEST_PHASE_ROOT+'/native-commands.jsonl',
       JSON.stringify({source:scope.source,case:argv[1],operation:f.op,step:suffix,milliseconds:Math.round(performance.now()-started)})+'\n');
   });
@@ -542,9 +542,11 @@ async function n1(f) {
   const foreignNonce=crypto.randomBytes(8).toString('hex');
   const foreign=d('run','-d','--network','none','--label',label+'='+scope.prefix,'--label','io.antiphon.preview-audit='+f.op+':'+foreignNonce,'--name','c1008-preview-'+f.op+'-'+foreignNonce,scope.image,'sleep','infinity');f.ids.push(foreign);
   const cancelOffset=fs.statSync(scope.root+'/docker-calls.jsonl').size;
-  const timed=await shell(f,'c1008_git_program() { printf "exec sleep 30\\n"; }\nC1008_AUDIT_TIMEOUT_SECONDS=20\nif c1008_audit_readonly; then exit 71; fi','cancel');
+  // Twice the 20s cap and the 60s bound. Sleep still outlasts the cap, so removing
+  // the production limit still makes this case exit 71.
+  const timed=await shell(f,'c1008_git_program() { printf "exec sleep 80\\n"; }\nC1008_AUDIT_TIMEOUT_SECONDS=40\nif c1008_audit_readonly; then exit 71; fi','cancel',120000);
   assert.equal(timed.code,0,'owned helper timeout refuses and joins: '+timed.stdout+timed.stderr);
-  assert.match(timed.stdout,/audit check=preview-helper status=124 /,'N1 real client timed out after start');
+  assert.match(timed.stdout,/audit check=preview-helper status=124 /,'N1 real client timed out after start\n'+timed.stdout.slice(-500));
   const cancelCalls=fs.readFileSync(scope.root+'/docker-calls.jsonl','utf8').slice(cancelOffset).trim().split('\n').filter(Boolean).map(JSON.parse);
   const started=cancelCalls.find(c=>c.withheldCid)?.started;
   assert.match(started,/^[0-9a-f]{64}$/,'N1 timeout deliberately withholds the production CID');
