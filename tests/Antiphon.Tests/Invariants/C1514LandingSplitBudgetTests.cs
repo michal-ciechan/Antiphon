@@ -76,7 +76,8 @@ public sealed class C1514LandingSplitBudgetTests
             var exclusions = Exclusions(policy, "rc", "e2e", "windows");
             var required = nodes.Where(n => !NightlyCensus.Excluded(n, exclusions, true)).ToArray();
             var reasons = new List<string>();
-            // CARD-2818 adds the user data path check to the fixture cases. Windows rc still excludes seven.
+            // Include the shared-host isolation check, the settings row round trip and CARD-2639's fixture
+            // disk-alarm witness, the 41 ClientPageTests cases and the fixture user data path witness. Windows rc still excludes seven.
             if (nodes.Count != 249 || required.Length != 242) reasons.Add("source-census");
             // Independent conservative per-expanded-case bounds. 600 s is 1.72x the slowest supplied Windows
             // observation (348.1 s), not a p95.
