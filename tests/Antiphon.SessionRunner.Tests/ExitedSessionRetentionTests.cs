@@ -77,7 +77,6 @@ public class ExitedSessionRetentionTests
     [Test]
     public async Task Finished_transcript_stops_being_polled_and_stays_complete()
     {
-        SkipWithoutFileIdentity();
         await using var world = World.Start();
         world.WriteNeighbour();
         await world.Until(() => world.Tailer.HeldCandidates.Probes == 1, "the fork scan to look at the neighbour");
@@ -106,7 +105,6 @@ public class ExitedSessionRetentionTests
     [Test]
     public async Task Line_written_while_asleep_is_read_when_someone_asks()
     {
-        SkipWithoutFileIdentity();
         await using var world = await World.AsleepAsync();
         File.AppendAllText(world.Path, Line("written very late"));
 
@@ -131,7 +129,6 @@ public class ExitedSessionRetentionTests
     [Test]
     public async Task Unfinished_last_line_also_stops_polling_but_never_counts_as_complete()
     {
-        SkipWithoutFileIdentity();
         await using var world = World.Start("{\"partial\":");
         world.Tailer.NotifyChildExited();
         await world.UntilAsleep();
@@ -149,10 +146,6 @@ public class ExitedSessionRetentionTests
         var world = await World.AsleepAsync();
         await world.DisposeAsync().AsTask().WaitAsync(Patience);
     }
-
-    // The runner reads a file's identity on Linux and Windows only; without it no transcript is complete.
-    private static void SkipWithoutFileIdentity() =>
-        Skip.When(OperatingSystem.IsMacOS(), "the runner has no file identity on macOS, so no transcript counts as complete");
 
     private static SessionRunnerRuntime.RunnerSession NewSession(int cap)
     {

@@ -347,6 +347,15 @@ internal sealed class TerminalSeatReleaseObservation
                 throw new IOException("Cannot identify native transcript file.");
             identity = new(id.Volume, id.Low, id.High);
         }
+        else if (OperatingSystem.IsMacOS())
+        {
+            // Device and 64-bit inode of this opened descriptor, stable across appends and renames.
+            var read = RuntimeInformation.ProcessArchitecture == Architecture.X64
+                ? FStatMacX64(handle, out var stat) : FStatMac(handle, out stat);
+            if (read != 0 || (stat.Mode & 0xf000) != 0x8000)
+                throw new IOException("Cannot identify native transcript file.");
+            identity = new(stat.Device, stat.Inode, 0);
+        }
         else throw new PlatformNotSupportedException("Native transcript identity is unavailable.");
         return new(identity, File.GetLastWriteTimeUtc(handle), RandomAccess.GetLength(handle));
     }
@@ -367,6 +376,15 @@ internal sealed class TerminalSeatReleaseObservation
         [FieldOffset(140)] public uint DeviceMinor;
     }
 
+    // struct stat of macOS with 64-bit inodes: 144 bytes on arm64 and x64.
+    [StructLayout(LayoutKind.Explicit, Size = 144)]
+    private struct MacStat
+    {
+        [FieldOffset(0)] public uint Device;
+        [FieldOffset(4)] public ushort Mode;
+        [FieldOffset(8)] public ulong Inode;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct WindowsFileId
     {
@@ -377,6 +395,13 @@ internal sealed class TerminalSeatReleaseObservation
 
     [DllImport("libc", EntryPoint = "statx", SetLastError = true)]
     private static extern int Statx(SafeFileHandle file, string path, int flags, uint mask, out StatxInfo result);
+
+    [DllImport("libc", EntryPoint = "fstat", SetLastError = true)]
+    private static extern int FStatMac(SafeFileHandle file, out MacStat result);
+
+    // On x64 the plain name still has the old 32-bit inode layout.
+    [DllImport("libc", EntryPoint = "fstat$INODE64", SetLastError = true)]
+    private static extern int FStatMacX64(SafeFileHandle file, out MacStat result);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

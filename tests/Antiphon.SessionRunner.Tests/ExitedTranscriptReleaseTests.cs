@@ -24,7 +24,6 @@ public class ExitedTranscriptReleaseTests
     [Test]
     public async Task Exited_quiet_session_holds_no_entries_and_reads_them_back_unchanged()
     {
-        SkipWithoutFileIdentity();
         await using var world = World.Start(Lines(4000, textChars: 2000));
         await world.PumpUntil(() => world.Tailer.SnapshotAfter(long.MaxValue).Readiness?.Status == "Ready", "the whole file");
         var (count, digest, lastSequence) = Describe(world.Tailer);
@@ -51,7 +50,6 @@ public class ExitedTranscriptReleaseTests
     [Test]
     public async Task Cursor_and_page_reads_of_released_entries_match_the_reads_before()
     {
-        SkipWithoutFileIdentity();
         await using var world = World.Start(Lines(12, textChars: 40) + "\r\n" + Lines(3, textChars: 10).Replace("\n", "\r\n"));
         await world.PumpUntil(() => world.Tailer.SnapshotAfter(long.MaxValue).Readiness?.Status == "Ready", "the whole file");
         var after = world.Tailer.SnapshotAfter(7).Entries.ToArray();
@@ -70,7 +68,6 @@ public class ExitedTranscriptReleaseTests
     [Test]
     public async Task Late_line_after_the_release_follows_the_same_numbers()
     {
-        SkipWithoutFileIdentity();
         await using var world = await World.ReleasedAsync(Lines(5, textChars: 30));
         var before = world.Tailer.Snapshot().Entries.ToArray();
 
@@ -97,7 +94,6 @@ public class ExitedTranscriptReleaseTests
     [Arguments("rewritten")]
     public async Task File_gone_or_changed_after_the_release_never_reads_as_complete(string change)
     {
-        SkipWithoutFileIdentity();
         await using var world = await World.ReleasedAsync(Lines(5, textChars: 30));
         var before = world.Tailer.Snapshot().Entries.ToArray();
         // Within the hold a read answers from the entries it shares, as every read did before CARD-2745.
@@ -139,7 +135,6 @@ public class ExitedTranscriptReleaseTests
     [Test]
     public async Task Snapshot_route_of_an_exited_session_with_a_submitted_prompt_parses_no_transcript()
     {
-        SkipWithoutFileIdentity();
         await using var world = World.Start(Lines(200, textChars: 200));
         await world.PumpUntil(() => world.Tailer.SnapshotAfter(long.MaxValue).Readiness?.Status == "Ready", "the whole file");
         await using var runner = new Runner(world.Tailer);
@@ -169,7 +164,6 @@ public class ExitedTranscriptReleaseTests
     [Test]
     public async Task Transcript_page_walk_and_many_readers_of_an_exited_session_share_one_parse_for_a_while()
     {
-        SkipWithoutFileIdentity();
         await using var world = await World.ReleasedAsync(Lines(700, textChars: 100));
         await using var runner = new Runner(world.Tailer);
 
@@ -204,7 +198,6 @@ public class ExitedTranscriptReleaseTests
     [Test]
     public async Task Passing_read_fault_keeps_the_entries_released_and_a_later_read_gets_them()
     {
-        SkipWithoutFileIdentity();
         await using var world = await World.ReleasedAsync(Lines(5, textChars: 30));
         var before = world.Tailer.Snapshot().Entries.ToArray();
         world.Time.Advance(world.Tailer.ReleasedReadHold);
@@ -228,9 +221,6 @@ public class ExitedTranscriptReleaseTests
         read.TerminalComplete.ShouldBeTrue();
         read.Readiness!.Status.ShouldBe("Ready");
     }
-
-    private static void SkipWithoutFileIdentity() =>
-        Skip.When(OperatingSystem.IsMacOS(), "the runner has no file identity on macOS, so no transcript counts as complete");
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (int Count, string Digest, long LastSequence) Describe(TranscriptTailer tailer)
