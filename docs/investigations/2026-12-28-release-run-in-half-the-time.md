@@ -222,8 +222,9 @@ databases, browsers, or test hosts. It has no fixture hooks, polling, timers,
 limiter or shared state. Test data is supplied directly. Parsing is in process
 and shared within each scan. Each reported source is read once, and a reverse
 index propagates helper signals without walking the graph once per class.
+Namespace and project references bound that propagation to visible source types.
 
-The manual report reads tracked paths and HEAD in two Git calls. It neither
+The manual report reads tracked paths, HEAD and tracked status in three Git calls. It neither
 builds test projects nor launches tests. CP-1 selects the new scripts class.
 The eleven named policy and nightly guards share CP-2's server test build.
 There is no full-assembly selection. The invariant is that a class only becomes

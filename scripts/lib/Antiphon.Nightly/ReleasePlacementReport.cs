@@ -18,6 +18,7 @@ public static class ReleasePlacementReport
     private sealed record RunChunk(string Id, string? Chunk);
     private sealed record RunSummary(string Sha, string Platform, string CoverageScope, bool Succeeded,
         bool CoverageComplete, bool TestsPassed, string PolicyHash, RunChunk[] Suites);
+    private sealed record ProjectSources(string[] Paths, string[] References);
     private sealed record Discovered(string Name, PlacementMethod[] Methods, string[] CaseIds);
     private sealed record Totals(int Classes, int Cases, int ReleaseCases, int SourceOnlyClasses,
         int ClassesWithKnownMinutes, double KnownMinutes, int PricedClasses, double PricedMinutes);
@@ -27,6 +28,8 @@ public static class ReleasePlacementReport
     public static void Write(string root, string? discoveryDirectory, string? linuxRun, bool json, TextWriter output)
     {
         var commit = TestSelectionGit.Run(root, ["rev-parse", "HEAD"]).Stdout.Trim();
+        if (TestSelectionGit.Run(root, ["diff", "--name-only", "HEAD", "--"]).Stdout.Length != 0)
+            throw new NightlyRefusal("release placement requires a clean tracked checkout");
         var tracked = TestSelectionGit.Run(root, ["ls-files", "-z"]).Stdout.Split('\0', StringSplitOptions.RemoveEmptyEntries);
         var policy = NightlyPolicy.Read(root, "").Object;
         var profile = NightlyPolicy.Profile(policy, "rc");
@@ -42,11 +45,15 @@ public static class ReleasePlacementReport
 
         var sources = tracked.Where(path => IsTestSource(path) || productEdges.ContainsKey(path))
             .ToDictionary(path => path, path => File.ReadAllText(Path.Combine(root, path)), StringComparer.Ordinal);
-        var scanned = ReleasePlacementSources.Scan(sources, productEdges).ToArray();
+        var projects = Projects(root, tracked, sources.Keys.Where(IsTestSource).ToArray());
+        var owners = projects.SelectMany(pair => pair.Value.Paths.Select(path => (path, pair.Key)))
+            .ToLookup(pair => pair.path, pair => pair.Key, StringComparer.Ordinal);
+        var dependencies = projects.Keys.ToDictionary(project => project, project => Dependencies(project, projects), StringComparer.Ordinal);
+        bool CanReference(string caller, string helper) =>
+            owners[caller].Any(project => owners[helper].Any(dependencies[project].Contains));
+        var scanned = ReleasePlacementSources.Scan(sources, productEdges, CanReference);
         var byFile = scanned.SelectMany(type => type.Paths.Select(path => (path, type.Class)))
             .ToLookup(pair => pair.path, pair => pair.Class, StringComparer.Ordinal);
-        var testsByDirectory = tracked.Where(IsTestSource)
-            .ToLookup(path => path.Split('/', 3)[1], StringComparer.Ordinal);
         var costPath = Path.Combine(root, "scripts", "lib", "nightly-class-costs.json");
         var costs = Read<CostFile>(costPath).Classes;
         RunSummary? run = null;
@@ -66,15 +73,14 @@ public static class ReleasePlacementReport
             .ToLookup(chunk => chunk.Id, chunk => chunk.Chunk!, StringComparer.Ordinal);
         foreach (var suite in policy.Suites.Values.OrderBy(suite => suite.Id, StringComparer.Ordinal))
         {
-            var discovered = Discovery(discoveryDirectory, suite);
+            var discovered = Discovery(discoveryDirectory, suite, root);
             var linuxDiscovery = linuxRun == discoveryDirectory ? discovered : Discovery(linuxRun, suite);
             var green = linuxRun == null || linuxDiscovery.Count == 0 ? [] : LinuxGreen(linuxRun, suite, chunks[suite.Id], linuxDiscovery);
             var greenNames = green.ToHashSet(StringComparer.Ordinal);
             var suiteRows = new List<PlacementRow>();
             if (!string.IsNullOrWhiteSpace(suite.Project))
             {
-                var projectDirectory = suite.Project.Split('/')[1];
-                var paths = testsByDirectory[projectDirectory].Concat(LinkedSources(root, suite.Project, sources.Keys));
+                var paths = projects[suite.Project].Paths;
                 var sourceClasses = paths.SelectMany(path => byFile[path]).Distinct().ToDictionary(type => type.Name, StringComparer.Ordinal);
                 var inRelease = profile.RequiredSuites.Contains(suite.Id, StringComparer.OrdinalIgnoreCase);
                 var policyRows = exclusions[suite.Id].ToArray();
@@ -88,8 +94,8 @@ public static class ReleasePlacementReport
                         var sourceMethods = source.Methods.ToLookup(method => method.Name, StringComparer.Ordinal);
                         methods = methods.Select(method => method with
                         {
-                            LinuxOnly = sourceMethods[method.Name].Any(marker => marker.LinuxOnly),
-                            WindowsOnly = sourceMethods[method.Name].Any(marker => marker.WindowsOnly),
+                            LinuxOnly = method.LinuxOnly || sourceMethods[method.Name].Any(marker => marker.LinuxOnly),
+                            WindowsOnly = method.WindowsOnly || sourceMethods[method.Name].Any(marker => marker.WindowsOnly),
                         }).ToArray();
                         var discoveredNames = methods.Select(method => method.Name).ToHashSet(StringComparer.Ordinal);
                         var missing = source.Methods.Where(method => !discoveredNames.Contains(method.Name)).ToArray();
@@ -155,7 +161,7 @@ public static class ReleasePlacementReport
     private static string Format(Totals sum) => FormattableString.Invariant(
         $"{sum.Classes} classes, {sum.Cases} cases ({sum.ReleaseCases} RC), {sum.KnownMinutes:F2} known minutes across {sum.ClassesWithKnownMinutes} timed classes");
 
-    private static Dictionary<string, Discovered> Discovery(string? directory, PolicySuite suite)
+    private static Dictionary<string, Discovered> Discovery(string? directory, PolicySuite suite, string? root = null)
     {
         if (directory == null || string.IsNullOrWhiteSpace(suite.Assembly))
             return new(StringComparer.Ordinal);
@@ -163,13 +169,32 @@ public static class ReleasePlacementReport
         if (!File.Exists(path))
             return new(StringComparer.Ordinal);
         var document = NightlyDiagnosticLog.ReadDiscovery(path);
+        var markers = root == null || string.IsNullOrWhiteSpace(suite.Project)
+            ? null : LocalMarkers(root, suite, PsValue.Str(PsValue.Prop(document, "AssemblyHash")));
         var nodes = PsValue.AsArray(PsValue.Prop(document, "Nodes"));
         return nodes.GroupBy(node => NightlyClassNames.Bare(PsValue.Str(PsValue.Prop(node, "ClassName"))), StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => new Discovered(group.Key,
                 group.GroupBy(node => PsValue.Str(PsValue.Prop(node, "Method")), StringComparer.Ordinal)
-                    .Select(method => new PlacementMethod(method.Key, method.Count())).ToArray(),
+                    .Select(method =>
+                    {
+                        var identity = group.Key + "." + method.Key;
+                        return new PlacementMethod(method.Key, method.Count(), markers?.LinuxOnly.Contains(identity) == true,
+                            markers?.WindowsOnly.Contains(identity) == true);
+                    }).ToArray(),
                 group.Select(node => PsValue.Str(PsValue.Prop(node, "Uid"))).OrderBy(uid => uid, StringComparer.Ordinal).ToArray()),
                 StringComparer.Ordinal);
+    }
+
+    private static LinuxTestsMarkers? LocalMarkers(string root, PolicySuite suite, string discoveryHash)
+    {
+        var project = Path.Combine(root, suite.Project);
+        foreach (var configuration in new[] { "Debug", "Release" })
+        {
+            var assembly = Path.Combine(Path.GetDirectoryName(project)!, "bin", configuration, "net9.0", suite.Assembly + ".dll");
+            if (File.Exists(assembly) && NightlyDiagnosticLog.AssemblyHash(assembly) == discoveryHash)
+                return LinuxTestsMarkers.Read(assembly);
+        }
+        return null;
     }
 
     private static string[] LinuxGreen(string linuxRun, PolicySuite suite, IEnumerable<string> chunks, Dictionary<string, Discovered> discovery)
@@ -194,25 +219,55 @@ public static class ReleasePlacementReport
         }).Select(type => type.Name).ToArray();
     }
 
-    private static IEnumerable<string> LinkedSources(string root, string project, IEnumerable<string> trackedSources)
+    private static Dictionary<string, ProjectSources> Projects(string root, IEnumerable<string> tracked, string[] sources)
     {
-        var directory = Path.GetDirectoryName(Path.Combine(root, project))!;
-        foreach (var item in XDocument.Load(Path.Combine(root, project)).Descendants("Compile"))
+        var byDirectory = sources.ToLookup(path => path.Split('/', 3)[1], StringComparer.Ordinal);
+        var projects = new Dictionary<string, ProjectSources>(StringComparer.Ordinal);
+        foreach (var project in tracked.Where(path => path.StartsWith("tests/", StringComparison.Ordinal)
+            && path.EndsWith(".csproj", StringComparison.Ordinal) && path.Count(c => c == '/') == 2))
         {
-            if ((string?)item.Attribute("Include") is not { } include || include.Contains('$'))
-                continue;
-            var relative = Path.GetRelativePath(root, Path.GetFullPath(Path.Combine(directory, include.Replace('\\', '/')))).Replace('\\', '/');
-            if (relative.Contains('*') || relative.Contains('?'))
+            var file = Path.Combine(root, project);
+            var directory = Path.GetDirectoryName(file)!;
+            var document = XDocument.Load(file);
+            var members = byDirectory[project.Split('/')[1]].ToHashSet(StringComparer.Ordinal);
+            foreach (var include in Includes(document.Descendants("Compile")))
             {
-                var glob = ImpactedGlob.Regex(relative);
-                foreach (var path in trackedSources.Where(path => glob.IsMatch(path)))
-                    yield return path;
+                var relative = Relative(root, directory, include);
+                if (relative.Contains('*'))
+                {
+                    var glob = ImpactedGlob.Regex(relative);
+                    members.UnionWith(sources.Where(path => glob.IsMatch(path)));
+                }
+                else
+                {
+                    members.Add(relative);
+                }
             }
-            else
-            {
-                yield return relative;
-            }
+
+            var references = Includes(document.Descendants("ProjectReference").Where(element =>
+                (string?)element.Attribute("ReferenceOutputAssembly") != "false" &&
+                (string?)element.Element("ReferenceOutputAssembly") != "false"))
+                .Select(include => Relative(root, directory, include)).ToArray();
+            projects.Add(project, new ProjectSources(members.ToArray(), references));
         }
+        return projects;
+    }
+
+    private static IEnumerable<string> Includes(IEnumerable<XElement> elements) => elements
+        .Select(element => (string?)element.Attribute("Include")).OfType<string>().Where(path => !path.Contains('$'));
+
+    private static string Relative(string root, string directory, string path) =>
+        Path.GetRelativePath(root, Path.GetFullPath(Path.Combine(directory, path.Replace('\\', '/')))).Replace('\\', '/');
+
+    private static HashSet<string> Dependencies(string project, Dictionary<string, ProjectSources> projects)
+    {
+        var found = new HashSet<string>(StringComparer.Ordinal) { project };
+        var queue = new Queue<string>(projects[project].References);
+        while (queue.TryDequeue(out var dependency))
+            if (projects.TryGetValue(dependency, out var input) && found.Add(dependency))
+                foreach (var reference in input.References)
+                    queue.Enqueue(reference);
+        return found;
     }
 
     private static bool IsTestSource(string path) => path.StartsWith("tests/", StringComparison.Ordinal)

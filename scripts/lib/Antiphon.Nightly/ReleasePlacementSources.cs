@@ -21,21 +21,22 @@ internal static class ReleasePlacementSources
         ("Windows test", @"\bIsWindows(?:VersionAtLeast)?\s*\(|\bOSPlatform\s*\.\s*Windows\b"),
         ("console", @"\bConsole\s*\.\s*(?:ReadKey|KeyAvailable|TreatControlCAsInput|CancelKeyPress|SetCursorPosition|SetWindowSize|SetBufferSize|WindowWidth|WindowHeight|BufferWidth|BufferHeight|CursorVisible)\b"),
         ("job object", @"\b(?:[A-Za-z]*JobObject[A-Za-z]*|JOB_OBJECT_[A-Za-z_]+|JOBOBJECT[A-Za-z_]+)\b"),
-        ("Windows program", @"\b(?:cmd|powershell|conhost|wsl|robocopy|reg|taskkill|schtasks|where|takeown|icacls)\.exe\b|\bCOMSPEC\b"),
+        ("Windows program", @"\b(?:cmd|powershell|conhost|wsl|robocopy|reg|taskkill|schtasks|where|takeown|icacls)\.exe\b|\bCOMSPEC\b|\.(?:bat|cmd)"""),
         ("Windows path", @"\b[A-Z]:(?:\\|/)|\\\\[A-Za-z0-9_.-]+\\"),
         ("file sharing", @"\bFileShare\b"),
         ("Windows native API", @"\b(?:[A-Za-z]*PseudoConsole|ConPTY|WinPTY|PtyHost|kernel32\.dll|user32\.dll|advapi32\.dll|ntdll\.dll|GetConsoleMode|SetConsoleMode|AttachConsole)\b"),
     ];
 
     private static readonly Regex WindowsPattern = new(string.Join("|", WindowsPatterns.Select((rule, index) =>
-        $"(?<r{index}>{rule.Pattern})")), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        $"(?<r{index}>{rule.Pattern})")), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled,
         TimeSpan.FromSeconds(2));
 
-    private sealed record Declaration(string Path, string Name, string SimpleName, string[] References, string[] Bases,
+    private sealed record Declaration(string Path, string Name, string SimpleName, string Namespace, string[] Imports,
+        string[] References, string[] Bases,
         PlacementMethod[] Tests, string? Signal, bool Abstract, bool Inherits);
 
     internal static IEnumerable<PlacementSource> Scan(IReadOnlyDictionary<string, string> sources,
-        IReadOnlyDictionary<string, List<string>> productEdges)
+        IReadOnlyDictionary<string, List<string>> productEdges, Func<string, string, bool>? canReference = null)
     {
         var types = new List<Declaration>();
         var productSignals = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -54,8 +55,8 @@ internal static class ReleasePlacementSources
 
         var byName = types.ToLookup(type => type.Name, StringComparer.Ordinal);
         var bySimpleName = types.ToLookup(type => type.SimpleName, StringComparer.Ordinal);
-        var references = types.SelectMany(type => type.References.Select(dependency => (dependency, type.Name)))
-            .ToLookup(pair => pair.dependency, pair => pair.Name, StringComparer.Ordinal);
+        var references = types.SelectMany(type => type.References.Select(reference => (reference, type)))
+            .ToLookup(pair => pair.reference, pair => pair.type, StringComparer.Ordinal);
         var signals = new Dictionary<string, string>(StringComparer.Ordinal);
         var queue = new Queue<Declaration>();
         foreach (var type in types)
@@ -68,13 +69,16 @@ internal static class ReleasePlacementSources
         // (for example, in a test inventory) does not import that class's test behavior.
         while (queue.TryDequeue(out var type))
         {
-            if (byName[type.Name].Any(part => part.Tests.Length != 0 && !part.Abstract))
-                continue;
+            var parts = byName[type.Name];
+            var testClass = parts.Any(part => part.Tests.Length != 0 && !part.Abstract);
             foreach (var dependent in references[type.SimpleName])
             {
-                if (!signals.TryAdd(dependent, signals[type.Name]))
+                if (signals.ContainsKey(dependent.Name) ||
+                    (testClass && !dependent.Bases.Contains(type.SimpleName, StringComparer.Ordinal)) ||
+                    !parts.Any(part => Visible(dependent, part) && (canReference?.Invoke(dependent.Path, part.Path) ?? true)))
                     continue;
-                queue.Enqueue(byName[dependent].First());
+                signals.Add(dependent.Name, signals[type.Name]);
+                queue.Enqueue(dependent);
             }
         }
 
@@ -107,14 +111,28 @@ internal static class ReleasePlacementSources
         }
     }
 
+    private static bool Visible(Declaration caller, Declaration dependency)
+    {
+        var nested = dependency.Name.LastIndexOf('+');
+        if (nested >= 0 && caller.Name != dependency.Name[..nested] &&
+            !caller.Name.StartsWith(dependency.Name[..(nested + 1)], StringComparison.Ordinal))
+            return false;
+        return dependency.Namespace.Length == 0 || caller.Namespace == dependency.Namespace
+            || caller.Namespace.StartsWith(dependency.Namespace + ".", StringComparison.Ordinal)
+            || caller.Imports.Contains(dependency.Namespace, StringComparer.Ordinal);
+    }
+
     private static IEnumerable<Declaration> Declarations(string path, string text)
     {
-        var root = CSharpSyntaxTree.ParseText(text).GetRoot();
+        var root = (CompilationUnitSyntax)CSharpSyntaxTree.ParseText(text).GetRoot();
         foreach (var type in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
         {
-            var parents = type.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().Reverse().Select(ns => ns.Name.ToString());
+            var parents = type.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().Reverse().ToArray();
+            var scope = string.Join(".", parents.Select(ns => ns.Name.ToString()));
             var typePath = string.Join("+", type.AncestorsAndSelf().OfType<TypeDeclarationSyntax>().Reverse().Select(MetadataName));
-            var name = string.Join(".", parents.Append(typePath));
+            var name = scope.Length == 0 ? typePath : scope + "." + typePath;
+            var imports = root.Usings.Concat(parents.SelectMany(ns => ns.Usings)).Select(usingDirective => usingDirective.Name?.ToString())
+                .OfType<string>().ToArray();
             var attributes = Attributes(type.AttributeLists);
             var methods = new List<PlacementMethod>();
             foreach (var method in type.Members.OfType<MethodDeclarationSyntax>())
@@ -128,12 +146,15 @@ internal static class ReleasePlacementSources
             }
 
             var nodes = type.DescendantNodes(descendIntoChildren: node => node == type || node is not TypeDeclarationSyntax);
-            var references = nodes.OfType<SimpleNameSyntax>().Select(reference => reference.Identifier.ValueText)
+            var references = nodes.OfType<SimpleNameSyntax>()
+                .Where(reference => reference.Parent is not MemberAccessExpressionSyntax member || member.Name != reference
+                    || member.Parent is MemberAccessExpressionSyntax parent && parent.Expression == member)
+                .Select(reference => reference.Identifier.ValueText)
                 .Distinct(StringComparer.Ordinal).ToArray();
             var bases = type.BaseList?.Types.Select(parent => parent.Type.DescendantNodesAndSelf().OfType<SimpleNameSyntax>()
                 .LastOrDefault()?.Identifier.ValueText).OfType<string>().ToArray() ?? [];
             var tokens = type.DescendantTokens(descendIntoChildren: node => node == type || node is not TypeDeclarationSyntax);
-            yield return new Declaration(path, name, type.Identifier.ValueText, references, bases, methods.ToArray(),
+            yield return new Declaration(path, name, type.Identifier.ValueText, scope, imports, references, bases, methods.ToArray(),
                 Signal(path, string.Join(" ", tokens.Select(token => token.Text))),
                 type.Modifiers.Any(SyntaxKind.AbstractKeyword), attributes.Contains("InheritsTests"));
         }
