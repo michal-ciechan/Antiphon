@@ -44,12 +44,17 @@ public sealed class SettlementSyncRecoveryTests
     [Arguments("rewritten-to-release", false)]
     [Arguments("dirty-with-receipt", false)]
     [Arguments("desktop-only-commit", false)]
+    [Arguments("detached", false)]
+    [Arguments("other-branch", false)]
+    [Arguments("task-stash", false)]
+    [Arguments("other-stash", true)]
     public async Task C2855_MasterPublicationEndsOnlyTheDebtWithoutLocalResidue(string scenario, bool ends)
     {
         await using var world = await RunnerSettlementWorld.CreateAsync();
         var source = await world.Git.RunnerPushAsync("work.txt", "recorded");
         string? published = null;
-        if (scenario is "ancestor" or "pending-ancestor" or "missing-repository" or "missing-commit" or "desktop-only-commit")
+        if (scenario is "ancestor" or "pending-ancestor" or "missing-repository" or "missing-commit" or "desktop-only-commit"
+            or "detached" or "other-branch" or "task-stash" or "other-stash")
         {
             using var runner = new LibGit2Sharp.Repository(world.Git.Runner);
             var author = new LibGit2Sharp.Signature("Publisher", "publisher@example.invalid", DateTimeOffset.UnixEpoch);
@@ -70,6 +75,27 @@ public sealed class SettlementSyncRecoveryTests
         await world.Git.RunAsync(world.Git.Desktop, "fetch", "origin");
         if (scenario == "desktop-only-commit")
             await world.Git.DesktopCommitAsync("local.txt", "desktop only");
+        if (scenario is "detached" or "other-branch")
+        {
+            using var checkout = new LibGit2Sharp.Repository(world.Git.Worktree);
+            var author = new LibGit2Sharp.Signature("Desktop", "desktop@example.invalid", DateTimeOffset.UnixEpoch);
+            var local = checkout.Commit("desktop only", author, author, new() { AllowEmptyCommit = true });
+            if (scenario == "detached")
+                LibGit2Sharp.Commands.Checkout(checkout, checkout.Lookup<LibGit2Sharp.Commit>(published!));
+            else
+                LibGit2Sharp.Commands.Checkout(checkout, checkout.CreateBranch("other", published!));
+            checkout.Head.IsDetached.ShouldBe(scenario == "detached");
+            checkout.Head.Tip.Sha.ShouldBe(published);
+            checkout.Branches[world.Git.Branch].Tip.Sha.ShouldBe(local.Sha);
+        }
+        if (scenario is "task-stash" or "other-stash")
+        {
+            var path = scenario == "task-stash" ? world.Git.Worktree : world.Git.Desktop;
+            File.WriteAllText(Path.Combine(path, "README.md"), "stashed work");
+            await world.Git.RunAsync(path, "stash", "push", "-m", "desktop work");
+            using var repo = new LibGit2Sharp.Repository(world.Git.Desktop);
+            repo.Stashes.Single().Message.ShouldContain(scenario == "task-stash" ? world.Git.Branch : "master");
+        }
         if (scenario == "dirty-with-receipt")
             File.WriteAllText(Path.Combine(world.Git.Worktree, "local.txt"), "desktop only");
 
@@ -103,20 +129,84 @@ public sealed class SettlementSyncRecoveryTests
 
         var head = await world.Git.HeadAsync();
         var status = await world.Git.RunAsync(world.Git.Worktree, "status", "--porcelain");
-        (await world.SweepSettlementSyncAsync()).ShouldBe(0);
+        var pending = scenario == "pending-ancestor";
+        (await world.SweepSettlementSyncAsync()).ShouldBe(pending ? 1 : 0);
         var saved = await DebtAsync(world);
-        saved.State.ShouldBe(ends ? AgentTaskSyncDebtState.Superseded : AgentTaskSyncDebtState.Held);
-        saved.ReasonCode.ShouldBe(ends ? "settlement_sync_published_on_master" : RemoteSettlementSyncReasons.TipNotReported);
+        saved.State.ShouldBe(pending ? AgentTaskSyncDebtState.Ready
+            : ends ? AgentTaskSyncDebtState.Superseded : AgentTaskSyncDebtState.Held);
+        saved.ReasonCode.ShouldBe(pending ? RemoteSettlementSyncReasons.SettlementSyncReady
+            : ends ? "settlement_sync_published_on_master" : RemoteSettlementSyncReasons.TipNotReported);
         saved.NextAttemptAt.HasValue.ShouldBe(!ends);
-        saved.ConfirmedSha.ShouldBeNull();
-        saved.SourceReadyAt.ShouldBeNull();
+        saved.ConfirmedSha.ShouldBe(pending ? source : null);
+        saved.SourceReadyAt.HasValue.ShouldBe(pending);
         SettlementSyncDebtAttention.Build([saved], [world.Task], world.DebtClock.GetUtcNow().UtcDateTime,
             new DelegationSettings()).Count.ShouldBe(ends ? 0 : 1);
-        (await world.Git.HeadAsync()).ShouldBe(head);
+        (await world.Git.HeadAsync()).ShouldBe(pending ? source : head);
         (await world.Git.RunAsync(world.Git.Worktree, "status", "--porcelain")).ShouldBe(status);
         if (scenario == "dirty-with-receipt")
             File.ReadAllText(Path.Combine(world.Git.Worktree, "local.txt")).ShouldBe("desktop only");
     }
+
+    [Test]
+    [Arguments("deadline")]
+    [Arguments("git-timeout")]
+    public async Task C2855_SlowCheckoutCannotBlockItsNeighbour(string failure)
+    {
+        await using var world = await RunnerSettlementWorld.CreateAsync();
+        var now = world.DebtClock.GetUtcNow().UtcDateTime;
+        await using var db = world.CreateContext();
+        var slow = PublishedHeldRow(world, 1, world.Git.Worktree, now.AddMinutes(-1));
+        var healthy = PublishedHeldRow(world, 2, world.Git.Desktop, now);
+        db.AgentTaskSyncDebts.AddRange(slow, healthy);
+        await db.SaveChangesAsync();
+
+        var pacedBeforeStatus = 0;
+        var cancelled = false;
+        world.Git.Git.BeforeCommandAsync = async (path, args, token) =>
+        {
+            if (path != world.Git.Worktree || !args.Contains("status")) return;
+            pacedBeforeStatus = await db.AgentTaskSyncDebts.CountAsync(d => d.NextAttemptAt == now.AddHours(1));
+            if (failure == "git-timeout") throw new TimeoutException("git_timeout");
+            world.DebtClock.Advance(TimeSpan.FromSeconds(2));
+            cancelled = token.IsCancellationRequested;
+            token.ThrowIfCancellationRequested();
+        };
+
+        (await world.SweepSettlementSyncAsync()).ShouldBe(0);
+        pacedBeforeStatus.ShouldBe(2);
+        cancelled.ShouldBe(failure == "deadline");
+        await db.Entry(slow).ReloadAsync();
+        await db.Entry(healthy).ReloadAsync();
+        slow.State.ShouldBe(AgentTaskSyncDebtState.Held);
+        slow.NextAttemptAt.ShouldBe(now.AddHours(1));
+        healthy.State.ShouldBe(AgentTaskSyncDebtState.Superseded);
+        healthy.ReasonCode.ShouldBe("settlement_sync_published_on_master");
+        healthy.NextAttemptAt.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task C2855_PacesTheWholeBatchButLimitsPublicationWork()
+    {
+        await using var world = await RunnerSettlementWorld.CreateAsync();
+        var now = world.DebtClock.GetUtcNow().UtcDateTime;
+        await using var db = world.CreateContext();
+        for (var attempt = 1; attempt <= 4; attempt++)
+            db.AgentTaskSyncDebts.Add(PublishedHeldRow(world, attempt, world.Git.Worktree, now));
+        await db.SaveChangesAsync();
+        (await world.SweepSettlementSyncAsync()).ShouldBe(0);
+        var rows = await db.AgentTaskSyncDebts.AsNoTracking().ToListAsync();
+        rows.Count(d => d.State == AgentTaskSyncDebtState.Superseded).ShouldBe(3);
+        rows.Single(d => d.State == AgentTaskSyncDebtState.Held).NextAttemptAt.ShouldBe(now.AddHours(1));
+    }
+
+    private static AgentTaskSyncDebt PublishedHeldRow(RunnerSettlementWorld world, int attempt, string path, DateTime due) =>
+        new()
+        {
+            Id = Guid.NewGuid(), TaskId = world.TaskId, Attempt = attempt, SettlementEventId = Guid.NewGuid(),
+            WorktreePath = path, RepositoryPath = world.Git.Desktop, FullRef = world.Git.FullRef,
+            SourceSha = world.Git.Baseline, State = AgentTaskSyncDebtState.Held,
+            ReasonCode = RemoteSettlementSyncReasons.TipNotReported, NextAttemptAt = due, CreatedAt = due, UpdatedAt = due,
+        };
 
     /// <summary>
     /// V-14. A due row fast-forwards the desktop to S, ends Ready, and publishes
