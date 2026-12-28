@@ -405,6 +405,11 @@ internal sealed class DirectSessionRunnerClient : ISessionRunnerClient, IAsyncDi
         Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct) =>
         await _runtime.KillGenerationAsync(sessionId, expectedAcceptedStartedAt, TimeSpan.FromSeconds(5), ct);
 
+    public Task<RunnerKillGenerationResult> StopGenerationAsync(
+        Guid sessionId, RunnerKillGenerationRequest request, CancellationToken ct) =>
+        _runtime.KillGenerationAsync(sessionId, request.ExpectedAcceptedStartedAt, TimeSpan.FromSeconds(5), ct,
+            detachLegacyAttachment: request.DetachLegacyAttachment);
+
     public async IAsyncEnumerable<SessionRunnerEvent> StreamEventsAsync(
         [EnumeratorCancellation] CancellationToken ct)
     {

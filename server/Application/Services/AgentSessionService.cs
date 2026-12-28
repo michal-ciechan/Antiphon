@@ -2459,7 +2459,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         SessionRunnerSessionDto? exited = null;
         try
         {
-            if (await _runtime.RequestGenerationKillAsync(session, ct))
+            if (await _runtime.RequestGenerationKillAsync(session, source, ct))
                 exited = await ReadAfterKillAsync(sessionId, killed: true, ct);
         }
         catch (Exception ex)

@@ -209,6 +209,11 @@ public interface ISessionRunnerClient : IRunnerHostPollClient, IRunnerTaskTransc
         Task.FromResult(new RunnerKillGenerationResult(
             sessionId, false, KillGenerationOutcomes.Missing, null));
 
+    /// <summary>Desktop operator stop. Older clients retain strict generation matching.</summary>
+    Task<RunnerKillGenerationResult> StopGenerationAsync(
+        Guid sessionId, RunnerKillGenerationRequest request, CancellationToken ct) =>
+        KillGenerationAsync(sessionId, request.ExpectedAcceptedStartedAt, ct);
+
     /// <summary>Acknowledges both a launch fence and absence of a live process for this generation.</summary>
     Task<bool> CancelLaunchGenerationAsync(Guid sessionId, DateTime generation, Guid runnerStoreId, CancellationToken ct) =>
         Task.FromResult(false);

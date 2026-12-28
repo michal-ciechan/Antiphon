@@ -23634,23 +23634,24 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionGeneration.cs",
-      "classes": 130,
+      "classes": 131,
       "reason": "cap",
-      "owed": 105,
+      "owed": 106,
       "first": [
+        "AgentSessionRuntimeTests",
         "RemoteControlModalPersistenceTests",
         "AgentSessionServiceIntegrationTests",
         "PhoneHomeLaunchConnectionLossTests",
         "RemoteControlConditionalInputTests",
         "AgentTaskReplyIntegrationTests",
         "CodexStartupDeliveryTests",
-        "DataRetentionServiceTests",
-        "CheckNoteDeliveryHandoffTests"
+        "DataRetentionServiceTests"
       ],
       "owedClasses": [
         "AgentControlServiceIntegrationTests",
         "AgentSessionInterruptedLaunchResumeTests",
         "AgentSessionLaunchQueueOwnershipTests",
+        "AgentSessionRuntimeTests",
         "AgentSessionServiceIntegrationTests",
         "AgentTaskDeliveryWatchdogTests",
         "AgentTaskInputFallbackTests",
@@ -24402,18 +24403,18 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Herdr/HerdrPaneSidecar.cs",
-      "classes": 34,
+      "classes": 35,
       "reason": "cap",
-      "owed": 9,
+      "owed": 10,
       "first": [
+        "RunnerAbsenceEvidenceRuntimeTests",
         "ClaudeHerdrRealCliStubProxyCanaryTests",
         "CodexLaunchRefusalTests",
         "GrokRulesAdoptionTests",
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesRunnerRefusalTests",
         "GrokRulesStoreFailureTests",
-        "HerdrAttachWorkspaceGuardTests",
-        "HerdrPaneDisposalIdentityTests"
+        "HerdrAttachWorkspaceGuardTests"
       ],
       "owedClasses": [
         "ClaudeHerdrRealCliStubProxyCanaryTests",
@@ -24424,7 +24425,8 @@
         "GrokRulesStoreFailureTests",
         "HerdrAttachWorkspaceGuardTests",
         "HerdrPaneDisposalIdentityTests",
-        "HerdrPlacementCheckRouteTests"
+        "HerdrPlacementCheckRouteTests",
+        "RunnerAbsenceEvidenceRuntimeTests"
       ]
     },
     {
@@ -34790,6 +34792,7 @@
     {
       "path": "server/Application/Exceptions/RunnerLaunchDeferredException.cs",
       "classes": [
+        "AgentSessionServiceIntegrationTests",
         "AgentStartRecoveryTests",
         "HerdrLaunchReadRefusalTests",
         "RunnerLaunchReadRefusalTests",
@@ -60261,8 +60264,8 @@
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionGeneration.cs",
       "classes": [
+        "AgentAttachHerdrTests",
         "AgentSessionLaunchFailureTests",
-        "AgentSessionRuntimeTests",
         "C1677RetentionDispatchTests",
         "C1677TempSweepDispatchTests",
         "CodexProviderAuthRoutingTests",
@@ -60630,6 +60633,7 @@
     {
       "path": "src/Antiphon.SessionRunner.Herdr/HerdrPaneSidecar.cs",
       "classes": [
+        "AgentAttachHerdrTests",
         "BlockedParkWireTests",
         "Card1619LinuxStopIntentTests",
         "CodexHerdrRealCliStubProxyCanaryTests",
@@ -60650,7 +60654,6 @@
         "HerdrPaneDisposalServiceTests",
         "HerdrPaneDisposalStopRegressionTests",
         "HerdrPaneSidecarTests",
-        "RunnerAbsenceEvidenceRuntimeTests",
         "RunnerSessionGenerationTests",
         "RunnerStartupReadinessTests",
         "RunnerTaskConversationTests",
