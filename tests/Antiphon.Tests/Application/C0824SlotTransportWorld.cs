@@ -31,7 +31,7 @@ internal sealed class C0824SlotTransportWorld : IAsyncDisposable
 
     private C0824SlotTransportWorld(string root, IWorkspaceSlotProcessProbe? slotProcesses, TimeProvider? slotClock)
     {
-        _slotProcesses = slotProcesses;
+        _slotProcesses = slotProcesses ?? new WindowsWorkspaceSlotProcessProbe(static _ => new HolderScan(false, []));
         _slotClock = slotClock;
         Root = root;
         Origin = Path.Combine(root, "origin");
