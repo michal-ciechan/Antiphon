@@ -47,7 +47,6 @@ public sealed class C0824WorkspaceSlotServerTests
     [ParallelLimiter<ProcessSpawnLimit>]
     public async Task C2140_Production_client_authenticates_and_replays_a_lost_slot_receipt(CancellationToken ct)
     {
-        Skip.When(OperatingSystem.IsMacOS(), "the runner's direct workspace slots read their store id only on Linux and Windows");
         var task = Guid.NewGuid();
         var branch = "feat/card-task-" + task.ToString("N")[..8];
         await using var fixture = new LandingGitFixture(taskId: task, sourceBranch: branch);
