@@ -66,6 +66,22 @@ internal sealed class SkippingTimeProvider(DateTimeOffset? start = null) : Scale
     private readonly object _gate = new();
     private readonly List<(DateTimeOffset Moment, Func<Task> Act)> _planned = [];
     private readonly List<Timer> _deadlines = [];
+    private Timer? _delay;
+    private TimeSpan _skipped;
+    private string? _misuse;
+
+    /// <summary>More than this in one test is a wait that never ends. The longest today is half an hour.</summary>
+    internal static readonly TimeSpan MostToSkip = TimeSpan.FromHours(2);
+
+    /// <summary>
+    /// Fails when the clock refused a delay. The refusal also throws at the delay, but there a background flow may
+    /// only log it.
+    /// </summary>
+    public void ThrowIfMisused()
+    {
+        lock (_gate)
+            if (_misuse is not null) throw new InvalidOperationException(_misuse);
+    }
 
     /// <summary>
     /// Does <paramref name="act"/> when a delay takes the clock to <paramref name="moment"/>, before that delay is over.
@@ -149,6 +165,15 @@ internal sealed class SkippingTimeProvider(DateTimeOffset? start = null) : Scale
             Moment = _clock.GetUtcNow() + dueTime;
             if (!_isDeadline)
             {
+                lock (_clock._gate)
+                {
+                    if (_clock._delay is { IsOver: false })
+                        _clock._misuse = "Two flows wait on a clock that skips delays. It cannot tell who comes first. Use QueueTestClock.Advancing.";
+                    else if ((_clock._skipped += dueTime) > MostToSkip)
+                        _clock._misuse = $"The delays of this test add up to more than {MostToSkip}. A wait does not seem to end.";
+                    _clock.ThrowIfMisused();
+                    _clock._delay = this;
+                }
                 _ = Task.Run(() => _clock.SkipAsync(this, Moment));
                 return true;
             }

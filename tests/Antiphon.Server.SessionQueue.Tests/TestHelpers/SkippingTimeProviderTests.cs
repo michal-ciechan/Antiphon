@@ -18,11 +18,11 @@ public sealed class SkippingTimeProviderTests
         var clock = new SkippingTimeProvider(Start);
         var stamp = clock.GetTimestamp();
 
-        await Task.Delay(TimeSpan.FromHours(1), clock, ct);
-        await Task.Delay(TimeSpan.FromHours(2), clock, ct);
+        await Task.Delay(TimeSpan.FromMinutes(20), clock, ct);
+        await Task.Delay(TimeSpan.FromMinutes(40), clock, ct);
 
-        clock.GetUtcNow().ShouldBeInRange(Start.AddHours(3), Start.AddHours(3) + Work);
-        clock.GetElapsedTime(stamp).ShouldBeInRange(TimeSpan.FromHours(3), TimeSpan.FromHours(3) + Work);
+        clock.GetUtcNow().ShouldBeInRange(Start.AddHours(1), Start.AddHours(1) + Work);
+        clock.GetElapsedTime(stamp).ShouldBeInRange(TimeSpan.FromHours(1), TimeSpan.FromHours(1) + Work);
     }
 
     [Test]
@@ -86,6 +86,34 @@ public sealed class SkippingTimeProviderTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(50), new SkippingTimeProvider(Start));
         await Should.ThrowAsync<OperationCanceledException>(() => Task.Delay(Timeout.InfiniteTimeSpan, deadline.Token).WaitAsync(ct));
         ct.IsCancellationRequested.ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task A_second_delay_at_the_same_time_is_refused(CancellationToken ct)
+    {
+        var clock = new SkippingTimeProvider(Start);
+        var second = clock.At(Start.AddMinutes(1), () => Task.Delay(TimeSpan.FromMinutes(5), clock, ct));
+
+        await Task.Delay(TimeSpan.FromMinutes(2), clock, ct);
+
+        (await Should.ThrowAsync<InvalidOperationException>(() => second)).Message.ShouldStartWith("Two flows");
+        Should.Throw<InvalidOperationException>(clock.ThrowIfMisused).Message.ShouldStartWith("Two flows");
+    }
+
+    [Test]
+    public async Task A_wait_that_never_ends_is_refused(CancellationToken ct)
+    {
+        var clock = new SkippingTimeProvider(Start);
+        clock.ThrowIfMisused();
+
+        await Should.ThrowAsync<InvalidOperationException>(async () =>
+        {
+            while (true)
+                await Task.Delay(TimeSpan.FromMinutes(1), clock, ct);
+        });
+
+        clock.GetUtcNow().ShouldBeInRange(Start + SkippingTimeProvider.MostToSkip, Start + SkippingTimeProvider.MostToSkip + Work);
+        Should.Throw<InvalidOperationException>(clock.ThrowIfMisused).Message.ShouldContain("does not seem to end");
     }
 
     [Test]

@@ -868,6 +868,7 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
 
         if (AfterDispose is not null)
             await AfterDispose.DisposeAsync();
+        (Clock as SkippingTimeProvider)?.ThrowIfMisused();
     }
 
     /// <summary>CARD-1981. Deletes the harness temp root after cleanup, including when cleanup throws.</summary>
