@@ -18,6 +18,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -29,6 +30,186 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 public class PhoneHomeDeferredKillTests
 {
+    private const string PendingLaunch = "Waiting for the session runner to fence the canceled resume generation.";
+
+    private static AgentSession Stopping(string runner, DateTime generation) => new()
+    {
+        Id = Guid.NewGuid(), RunnerId = runner, RunnerStoreId = Guid.NewGuid(), Cwd = "/work/held",
+        RunnerCwd = "/work/held", Status = SessionStatus.Stopping, DefinitionName = "fake",
+        StartedAt = generation, LastSeenAt = generation, CreatedAt = generation,
+    };
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2144_Operator_closes_only_the_stopping_generation(bool replaced)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var clock = new FakeTimeProvider();
+        var generation = clock.GetUtcNow().UtcDateTime.AddHours(-1);
+        var session = Stopping("remote", replaced ? generation.AddSeconds(1) : generation);
+        db.Add(session);
+        var store = new RunnerSlotStore(db);
+        var intent = await RunnerSlotService.RecordDeferredKillAsync(store, new EfUnitOfWork(db),
+            "remote", session.Id, generation, "lost reply", default);
+        await RunnerSlotService.CloseIntentAsync(store, intent, "operator", "host wiped", clock, default);
+
+        var row = await db.AgentSessions.AsNoTracking().SingleAsync();
+        row.Status.ShouldBe(replaced ? SessionStatus.Stopping : SessionStatus.Stopped);
+        row.EndedAt.ShouldBe(replaced ? null : clock.GetUtcNow().UtcDateTime);
+        row.FailureReason.ShouldBe(replaced ? null : "An operator recorded that this process is gone.");
+    }
+
+    [Test]
+    [Arguments("offline")]
+    [Arguments("legacy")]
+    [Arguments("upgraded")]
+    public async Task C2144_An_unowned_launch_stop_gets_one_intent_and_keeps_all_holds_until_proved(string outcome)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        await using var host = await PhoneHomeTestHost.StartAsync(connectionString: schema.ConnectionString);
+        var clock = new FakeTimeProvider();
+        var queue = new AgentSessionLaunchQueue(host.App.Services.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<AgentSessionLaunchQueue>.Instance);
+        var scan = PhoneHomeReconciliationTests.Build(db, host.Directory, clock, queue);
+        var session = Stopping(host.AllowedRunnerId, clock.GetUtcNow().UtcDateTime.AddHours(-1));
+        session.FailureReason = PendingLaunch;
+        session.LastSeenAt = clock.GetUtcNow().UtcDateTime.AddMinutes(-10).AddTicks(10);
+        if (outcome != "upgraded")
+        {
+            var board = new Board { Project = new Project { Name = "hold" }, Name = "hold" };
+            var card = new Card { Id = Guid.NewGuid(), Board = board, Identifier = "CARD-2144",
+                BoardColumn = new BoardColumn { Board = board, StateKey = "live", Name = "Live" } };
+            db.Add(card);
+            session.CardId = card.Id;
+            db.Add(session);
+            await db.SaveChangesAsync();
+            card.OwnerSessionId = session.Id;
+        }
+        else
+            db.Add(session);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        await scan.ScanAsync(default);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        queue.TryRegister(session.Id, session.StartedAt).ShouldBeTrue();
+        await scan.ScanAsync(default);
+        var intents = db.AgentIncidents.AsNoTracking().Where(i => i.Kind == AgentIncidentKind.RunnerSlotReleaseIntent);
+        (await intents.CountAsync()).ShouldBe(0, "neither a recent stop nor an owned launch may escalate");
+        queue.Unregister(session.Id);
+        await scan.ScanAsync(default);
+        var store = new RunnerSlotStore(db);
+        var work = new EfUnitOfWork(db);
+        await using var peer = outcome == "offline" ? null : await host.ConnectPeerAsync(capabilities:
+            new RunnerCapabilitiesDto("InboxConhost", "inbox", "test", false, Features: outcome == "legacy"
+                ? [RunnerCapabilityFeatures.SessionGenerationV1] : Antiphon.SessionRunner.PhoneHomeRuntimeAdapter.StaticFeatures));
+        if (peer is not null)
+        {
+            host.Directory.MarkRecovered(await host.WaitLiveAsync());
+            peer.Reply = frame => frame.Operation == PhoneHomeOperation.KillGeneration
+                ? Reply(frame, new RunnerKillGenerationResult(session.Id, false, KillGenerationOutcomes.Missing, null)) : null;
+        }
+        await scan.ScanAsync(default);
+        var intent = (await intents.ToListAsync()).ShouldHaveSingleItem();
+        var marker = $"pending:kill-generation:{host.AllowedRunnerId}:{session.StartedAt.Ticks}";
+        intent.FailureReason.ShouldBe(marker);
+        await HeldAsync();
+        await RunnerSlotService.ReconcilePendingReleasesAsync(host.Directory, store, work, default, clock);
+        if (outcome == "legacy")
+        {
+            await HeldAsync();
+            (await intents.SingleAsync()).FailureReason.ShouldBe(marker);
+            return;
+        }
+        if (outcome == "offline")
+            await RunnerSlotService.CloseIntentAsync(store, intent.Id, "operator", "verified teardown", clock, default);
+        else
+        {
+            var kill = peer!.Incoming.Single(f => f.Operation == PhoneHomeOperation.KillGeneration);
+            kill.Payload!.Value.GetProperty("expectedAcceptedStartedAt").GetDateTime().ShouldBe(session.StartedAt);
+            (await intents.SingleAsync()).FailureReason.ShouldBe("reconciled");
+        }
+        (await db.AgentSessions.AsNoTracking().SingleAsync()).Status.ShouldBe(SessionStatus.Stopped);
+        (await new SeatOccupancyStore(db).ListLiveSessionsAsync(host.AllowedRunnerId, default)).ShouldBeEmpty();
+        (await new WorkspaceUseAdmissionStore(db).ListLiveOwnerPathsAsync(default)).ShouldBeEmpty();
+        if (session.CardId.HasValue) (await db.Cards.AsNoTracking().SingleAsync()).OwnerSessionId.ShouldBeNull();
+
+        async Task HeldAsync()
+        {
+            var row = await db.AgentSessions.AsNoTracking().SingleAsync();
+            row.Status.ShouldBe(SessionStatus.Stopping);
+            row.EndedAt.ShouldBeNull();
+            row.RunnerStoreId.ShouldBe(session.RunnerStoreId);
+            (await new SeatOccupancyStore(db).ListLiveSessionsAsync(host.AllowedRunnerId, default))
+                .ShouldContain(new SeatDesktopSession(session.Id, session.StartedAt));
+            (await new WorkspaceUseAdmissionStore(db).ListLiveOwnerPathsAsync(default)).ShouldContain(session.Cwd);
+            if (session.CardId.HasValue) (await db.Cards.AsNoTracking().SingleAsync()).OwnerSessionId.ShouldBe(session.Id);
+        }
+    }
+
+    [Test]
+    [Arguments(true, SessionStatus.Created)]
+    [Arguments(true, SessionStatus.Starting)]
+    [Arguments(true, SessionStatus.Running)]
+    [Arguments(true, SessionStatus.Stopping)]
+    [Arguments(false, SessionStatus.Created)]
+    [Arguments(false, SessionStatus.Starting)]
+    [Arguments(false, SessionStatus.Running)]
+    [Arguments(false, SessionStatus.Stopping)]
+    public async Task C2144_Release_audit_leaves_a_later_generation_alone(bool direct, SessionStatus status)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        await using var host = await PhoneHomeTestHost.StartAsync(connectionString: schema.ConnectionString);
+        await using var peer = await host.ConnectPeerAsync();
+        host.Directory.MarkRecovered(await host.WaitLiveAsync());
+        var old = DateTime.UtcNow.AddHours(-1);
+        var session = Stopping(host.AllowedRunnerId, old);
+        db.Add(session);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var store = new RunnerSlotStore(db);
+        var work = new EfUnitOfWork(db);
+        if (direct)
+        {
+            peer.ReplyAsync = async frame =>
+            {
+                if (frame.Operation != PhoneHomeOperation.ReleaseSlot) return null;
+                await ReplaceAsync();
+                return Reply(frame, new RunnerSessionDto(session.Id, null, old, "Exited", 0, "", 0, AcceptedStartedAt: old));
+            };
+            await RunnerSlotService.ReleaseAsync(host.Directory, store, work, host.AllowedRunnerId, session.Id, "lost", default);
+        }
+        else
+        {
+            await SeedIntentAsync(schema.ConnectionString, session.Id, "pending:" + host.AllowedRunnerId, old);
+            await ReplaceAsync();
+            await RunnerSlotService.ReconcilePendingReleasesAsync(host.Directory, store, work, default);
+        }
+        (await db.AgentIncidents.CountAsync(i => i.Kind == AgentIncidentKind.RunnerSlotForceReleased)).ShouldBe(1);
+        var row = await db.AgentSessions.AsNoTracking().SingleAsync();
+        row.Status.ShouldBe(status);
+        row.EndedAt.ShouldBeNull();
+        row.FailureReason.ShouldBe(status == SessionStatus.Stopping ? PendingLaunch : null);
+
+        async Task ReplaceAsync()
+        {
+            await using var other = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+            var requested = (await other.AgentIncidents.SingleAsync()).CreatedAt;
+            var replacement = await other.AgentSessions.SingleAsync();
+            replacement.StartedAt = requested.AddTicks(10);
+            replacement.Status = status;
+            replacement.FailureReason = status == SessionStatus.Stopping ? PendingLaunch : null;
+            await other.SaveChangesAsync();
+        }
+    }
+
+    private static PhoneHomeFrame Reply(PhoneHomeFrame frame, object payload) =>
+        new(PhoneHomeFrameKind.Result, frame.Epoch, frame.RequestId, frame.Operation,
+            JsonSerializer.SerializeToElement(payload, PhoneHomeFraming.Json));
+
     [Test]
     public async Task C2078_Deferred_kill_retries_share_one_intent_per_runner_and_generation()
     {
