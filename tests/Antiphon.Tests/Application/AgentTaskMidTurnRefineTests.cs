@@ -76,6 +76,44 @@ public sealed class AgentTaskMidTurnRefineTests
         (await verify.AgentTasks.SingleAsync(t => t.Id == fx.Task.Id)).Status.ShouldBe(status);
     }
 
+    /// <summary>After a compaction in the turn, the interrupt is the way in: first the rules read, then the refinement.</summary>
+    [Test]
+    public async Task C0491_InterruptOpensATurnThatHoldsBackARulesRead()
+    {
+        using var workspace = new TempWorkspace();
+        var fx = await PrepareAsync(workspace.Path, AgentTaskStatus.Working, AgentKind.Grok, SessionStatus.Running, openQuestion: false);
+        await using var db = CreateContext();
+        var read = new SessionQueuedMessage
+        {
+            Id = Guid.NewGuid(), AgentSessionId = fx.SessionId, Sequence = 1, Origin = QueuedMessageOrigin.System,
+            CreatedAt = DateTime.UtcNow, RulesRefreshKey = "compact:1", Body = "read the rules",
+        };
+        db.SessionQueuedMessages.Add(read);
+        await db.SaveChangesAsync();
+        await SetRulesAsync(GrokRulesState.Pending);
+
+        var summary = await CreateService(fx).RefineAsync(
+            fx.Task.Id, Message, CancellationToken.None, interruptCurrentTurn: true, requestId: Guid.NewGuid());
+        summary.InterruptWritten.ShouldBe("written");
+        await IngestAsync(fx, TurnEnd(fx.SessionId, 42, TranscriptKinds.StopReasons.Cancelled));
+
+        TypedOnce(fx, read.Body);
+        var refinement = await db.SessionQueuedMessages.AsNoTracking()
+            .SingleAsync(m => m.AgentSessionId == fx.SessionId && m.RulesRefreshKey == null);
+        refinement.Status.ShouldBe(QueuedMessageStatus.Pending);
+
+        await db.SessionQueuedMessages.Where(m => m.Id == read.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(m => m.RulesAcknowledgedAt, DateTime.UtcNow)
+            .SetProperty(m => m.DeliveryVerdict, DeliveryVerdict.LateConfirmed));
+        await SetRulesAsync(GrokRulesState.Ready);
+        await IngestAsync(fx, UserPrompt(fx.SessionId, 43, read.Body, DateTimeOffset.UtcNow),
+            TurnEnd(fx.SessionId, 44, TranscriptKinds.StopReasons.EndTurn));
+        fx.Runner.RawInputs.Select(raw => raw.Input).ShouldContain(PtyInputEncoding.EncodeBody(refinement.Body));
+
+        Task SetRulesAsync(GrokRulesState state) => db.AgentSessions.Where(s => s.Id == fx.SessionId)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.GrokRulesState, state));
+    }
+
     [Test]
     [Arguments("setting-disabled")]
     [Arguments("kind-claude")]

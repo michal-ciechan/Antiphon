@@ -1149,7 +1149,7 @@ public sealed partial class SessionMessageQueueService
             if (!await CanWriteResumeInputAsync(sessionId, ct))
                 throw new ConflictException("Transcript receipt readiness is pending; input was deferred.");
             await RequireImmediateAdmissionAsync(await RequireSessionAsync(sessionId, ct), ct);
-            await EnsureRulesAllowOrdinaryInputAsync(sessionId, ct);
+            await EnsureRulesAllowOrdinaryInputAsync(sessionId, ct, answer: expectedOpenQuestion is not null);
             await EnsureNoUnconfirmedExpectationBodyAsync(sessionId, ct);
             if (expectedOpenQuestion is not null)
             {
@@ -2471,12 +2471,13 @@ public sealed partial class SessionMessageQueueService
 
     internal enum FlushResult { Nothing, Delivered, Failed, LateConfirmed }
 
-    private async Task EnsureRulesAllowOrdinaryInputAsync(Guid sessionId, CancellationToken ct)
+    private async Task EnsureRulesAllowOrdinaryInputAsync(Guid sessionId, CancellationToken ct, bool answer = false)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
         var session = await store.RequireSessionUntrackedAsync(sessionId, ct);
-        if (GrokRulesRefreshService.IsClosed(session))
+        // The turn waits for the answer and a due rules read waits for the turn, so the answer goes first.
+        if (GrokRulesRefreshService.IsClosed(session) && !(answer && session.GrokRulesState == GrokRulesState.Pending))
             throw new ConflictException(session.GrokRulesFailure ?? "Rules acknowledgement is pending; queued work is retained.",
                 session.GrokRulesState == GrokRulesState.Failed
                     ? (session.GrokRulesFailure?.Split(':')[0] ?? "grok_rules_initialization_failed")
