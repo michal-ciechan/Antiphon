@@ -148,9 +148,9 @@ scripts/build-slot.ps1 -Label <what> -- <command>`); see
    fixtures green. Commit the new test red first. The CP-1 filter used in Review r3:
    `/*/*/(CodexAccountBootstrapTests*)|(CodexStartupReadinessTests*)|(CodexV0160StartupTests*)|(CodexReadyTrackerTests*)|(CodexReadyWaitTests*)/*`
    (83 tests at `bd34a7ff6`).
-2. **Alias and ladder tests** (`Antiphon.Tests`), when a slug or floor changes:
-   `CodexGpt62LadderTests`, `ModelAliasTests`, `CodexDelegateDispatchTests`,
-   `CodexCliObservationTests`, and `CodexRunnerImageContractTests` (`Antiphon.ServerStack.Tests`) for the image pin.
+2. **Alias and ladder tests**, when a slug or floor changes: `CodexGpt62LadderTests` (`Antiphon.Tests`),
+   `ModelAliasTests` and `CodexDelegateDispatchTests` (`Antiphon.Server.Routing.Tests`),
+   `CodexCliObservationTests` (`Antiphon.Tests.Tui`), and `CodexRunnerImageContractTests` (`Antiphon.ServerStack.Tests`) for the image pin.
 3. **Real-CLI boot canary** against the candidate binary. Run this in an isolated Linux
    image environment with the repository test prerequisites and test Postgres fixture. The
    same method runs on Windows with the modern ConPTY redistributable. It is an ordinary
@@ -418,7 +418,7 @@ Only after step 6 passes on the new CLI everywhere:
   `AgentTuiRunnerCatalog` keeps `grok-4.6`/`grok-4.5`.
 - Tests: readiness is `src/Antiphon.Agents.Pty/GrokStartupReadiness.cs`, covered by
   `RunnerGrokAdapterReadyTests`, `RunnerGrokAdapterTrustPromptTests` and
-  `GrokStartupReadyOrderingTests` (`Antiphon.Tests`). Real CLI: `GrokRealCliStubProxyCanaryTests`
+  `GrokStartupReadyOrderingTests` (`Antiphon.Tests.Tui`). Real CLI: `GrokRealCliStubProxyCanaryTests`
   (Windows, needs a local Grok login) and the headed `GrokCanaryTests` (`ANTIPHON_HEADED_TESTS=1`,
   Explicit). There is no version-named Grok capture set and no Linux real-CLI gate; the 1.0.41
   dashboard capture is described in agent-kinds §5. Use the same capture-then-test-then-roll order.

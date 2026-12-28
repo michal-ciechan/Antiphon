@@ -1890,21 +1890,255 @@ The table names every moved class, for repairs while a release run still reports
 | Antiphon.Tests.Invariants.PhoneHomeCompletedCardTransportInvariantTests | Antiphon.Tests | Antiphon.Server.PhoneHome.Tests |
 
 
-### After group 3a — Map of what Antiphon.Tests still holds
+### Group 3b — Sessions and providers
 
-610 classes with about 5,410 methods and 8,355 cases. The rows are the count after group 1 without the classes that left with groups 2 and 3a. The column "Names no server type" of the three rows that lost runner classes in group 3 was not counted again. MatrixChildReceiptTests, which left with group 2, is still in the row of its old area. It takes the larger of two counts, the source text and the last discovery, because a data source can run code. Seconds are the sum of the last recorded class costs, and only a third of the classes have one. Heat counts the commits since 2026-12-12, without the split commits and without commits that touch more than 30 files: quiet is below 8, warm below 20, hot from 20. It matters less now, because the landings are short and the other sessions pause for them.
+158 classes with 1,281 methods and about 1,985 cases leave Antiphon.Tests, into seven existing projects and a new one, Antiphon.Server.Sessions.Tests (suite server-sessions). Nothing of this is built or run yet.
+
+| New project | Classes | Methods | Cases | What it takes |
+|---|---:|---:|---:|---|
+| Antiphon.Server.Sessions.Tests | 80 | 732 | 1,164 | new: launch, runtime activity, session state and its projection, transcripts, reconciliation, runtime actions, the rules file for Grok sessions |
+| Antiphon.Tests.Tui | 32 | 182 | 278 | screens and adapters of Grok, Codex and Claude, input ceilings, the deliveries through a real pty |
+| Antiphon.Server.SessionQueue.Tests | 24 | 205 | 250 | watchdogs, notes, parked messages |
+| Antiphon.Server.Hosting.Tests | 9 | 28 | 29 | database rate and metrics, compiled queries, the operator shutdown |
+| Antiphon.Server.Routing.Tests | 6 | 89 | 204 | model aliases and ladders, the dispatch of Grok and Codex delegates |
+| Antiphon.Server.Herdr.Tests | 5 | 35 | 49 | placement, observation, channel parity |
+| Antiphon.Server.RemoteControl.Tests | 1 | 9 | 9 | recovery through a real pty |
+| Antiphon.Server.StandingSessions.Tests | 1 | 1 | 2 | the specialist role contract |
+
+**One project for the sessions, not two.** The limit for a cut was about 1,200 cases or a strict lane of 30 minutes. Sessions has 1,164 cases and 585 recorded seconds in the strict lane. It is close to the first limit. If it grows, the natural cut is the rules file for Grok sessions with the pty queue tests.
+
+**Against the proposal.** GrokRulesMidTurnReachTests (10 cases) came to master after the base of this stack and moved to Sessions at the rebase. WindowsDeliveryFixtureWitnessTests goes along to Tui, because it checks only fixtures of the classes that move there.
+
+**No lane change.** Every class that moved keeps its limiter, its NotInParallel keys and its platform markers. The classes in the strict lane start a pty host, a fake agent, a worker, a web host or a scratch repository.
+
+**The helper commits.** No helper is copied.
+
+- Nested in a test class before, now files of their own: GrokDelegateWorld with its recording client and API relay, DelegateLaunchSpecKit, ClaudeEffortRunner, GrokStartupFixture, OwnedPtyWitness and AgentTaskApiHost. PtyInlineCeilingTests, SubagentNotificationTests, TranscriptLocalCommandEchoTests, CompletionHeaderOverlapTests and DelegationRetryEventKindTests shared a file with classes of another area.
+- To Antiphon.Tests.Support: TranscriptHotPathFixture, SessionStateTestFixture, QueryBudget, Card0714Transcript, ConfirmedTranscript, LocalRunnerDirectory, NativePtyDiagnostics, TranscriptCommandCapture, EscalateClockHistoricalFixture, GrokRulesLaunchReadRefusalFixture, DelegateLaunchSpecKit and ScriptedClaudeInputGuard.
+- Compiled by link, because the live classes that stay use them too or because they start the session runner in process: DirectSessionRunnerClient, TestOwnedPtyHost, RemoteControlPtyLane, SessionQueueTranscriptPump, UnownedLaunches, GrokDelegateWorld, ClaudeEffortRunner, OwnedPtyWitness, C1011GrokQualification, ParallelWorlds and the two Grok frame fixtures, which stay beside their data files. AbsenceCertificateShape stays linked, because Antiphon.Server.Boot.Tests does not reference Support, and ScriptedCodexRunnerClient belongs to Sessions and is linked by Tui and Antiphon.Agents.Codex.Tests for the same reason.
+
+**What changed besides.**
+
+- Sessions, Herdr and RemoteControl start a pty host now. On Linux its executable comes from OwnedPtyHost.targets, which they import. PhoneHome and RunnerSettlement have needed it since group 3a, for Card1619NativeExitFixture; a commit of its own adds it there.
+- The assembly census reads Herdr, for the CARD-2082 row of HerdrPlacementSettingsTests, and Sessions, for the one of the live runner limiter check.
+- The Codex startup worker belongs to Sessions, with its own list of workers and WorkerModeTests. Antiphon.Tests keeps one worker, for the check compaction. ProcessSpawnLimitTests.Live_runner_send_input_method_carries_the_limiter is in WorkerModeTests of Sessions, with its class. No other method changed its class and none is lost.
+- Three checks of Antiphon.Tests read the source of a moved class instead of its type: the boot-stall and the absence-evidence documentation tests and C2068_Windows_rc_selects_native_session_launchers, which looks at suite tui now.
+- The mirror check of the resilience project finds StaleWorkingTranscriptWatchdogTests in Sessions, and so does its selection set.
+- Sessions does not compile the Linux policy witness, because none of its classes has a Linux-only exclusion. A Merge still builds two more projects, Sessions and Herdr, because the assembly census reads them.
+
+**What decides the run time.** Seconds are recorded costs and no price changed. 62 of the 158 classes have one. The chain is the work under the one-wide process limiter. The last column divides by the cap or takes the chain, whichever is longer, and leaves out the classes without a price.
+
+| Project | Moved seconds | With today's classes | Chain | Cap | At most, minutes | Without a price |
+|---|---:|---:|---:|---:|---:|---:|
+| Antiphon.Server.Sessions.Tests (new) | 1,685 | 1,685 | 585 | 4 | 10 | 44 of 80 |
+| Antiphon.Tests.Tui | 1,426 | 1,448 | 1,377 | none | 23 | 19 of 32 |
+| Antiphon.Server.SessionQueue.Tests | 386 | 856 | 6 | none | 5 | 17 of 24 |
+| Antiphon.Server.Routing.Tests | 0 | 837 | 0 | 1 | 14 | 6 of 6 |
+| Antiphon.Server.StandingSessions.Tests | 4 | 771 | 35 | 1 | 13 | 0 of 1 |
+| Antiphon.Server.Herdr.Tests | 99 | 177 | 144 | 1 | 3 | 3 of 5 |
+| Antiphon.Server.RemoteControl.Tests | 58 | 122 | 58 | 1 | 2 | 0 of 1 |
+| Antiphon.Server.Hosting.Tests | 13 | 13 | 0 | none | 1 | 7 of 9 |
+
+- CodexCliObservationTests and CodexCliObservationGapTests are 968 seconds of the chain of Tui. They run one at a time under two keys.
+- The strict lane of Sessions holds three classes without a price: CodexStartupDeliveryTests (62 cases), AgentSessionServiceIntegrationTests (25) and SessionRuntimeActionLogVolumeTests (2). Routing runs one test at a time and gets 204 cases without a price.
+- AgentTaskDeliveryWatchdogTests runs alone in its assembly for 227 seconds.
+- SessionStatePinQueryTests and TranscriptHotPathQueryTests read the statistics of the database server. Check them with the cap of four.
+
+The classes without a price:
+
+- Sessions: AgentSessionLaunchComposerUnitTests, AgentSessionLaunchQueueUnitTests, AgentSessionRuntimeBoundedReadTests, AgentSessionServiceIntegrationTests, CodexStartupDeliveryTests, GrokRulesChannelTests, GrokRulesCompositionTests, GrokRulesInitializationTests, GrokRulesLiveEvidenceTests, GrokRulesMidTurnReachTests, GrokRulesPrepareLaunchReadRefusalTests, GrokRulesQueueBarrierTests, GrokRulesReplayMatrixTests, GrokRulesResumeMigrationTests, LaunchHandoffDeadlineTests, LocalCommandRecordTests, PromptSpanOutcomeReadTests, PromptSpanOutcomeTests, RestartFailureClassificationTests, RunnerGrokAdapterReadRefusalTests, RuntimeActionClaimQueryTests, SessionHealthServiceUnitTests, SessionOwnerLookupUnitTests, SessionReAdoptionStateTests, SessionReconciliationExitEvidenceTests, SessionReconciliationPolicyTests, SessionReconciliationServiceTests, SessionRunnerCatalogueUnitTests, SessionRunnerHttpGrokRulesReadRefusalTests, SessionRuntimeActionDiscoveryTests, SessionRuntimeActionLogVolumeTests, SessionStatePinQueryTests, SessionStateSnapshotCompactionTests, SessionTranscriptRedactionTests, SessionTranscriptSummaryAppendCostTests, SessionTranscriptSummaryAppendTests, SessionTranscriptTraceServiceUnitTests, StaleWorkingTranscriptRecoveryUnitTests, StaleWorkingTranscriptWatchdogTests, SubagentNotificationTests, TranscriptLocalCommandEchoTests, TranscriptPromptSpanTests, TranscriptPromptSpanUnitTests, WorkingTranscriptRecoveryTests.
+- Tui: Card1277PtyHostFixtureTests, DialogDeliveryAdmissionTests, GrokComposerScreenTests, GrokDeliveryShapeTests, GrokFreshWorktreeQualificationTests, GrokLinuxStartupReadinessTests, GrokNativeSessionResumeTests, GrokQuestionPopupTests, GrokStartupReadiness1092Tests, GrokStartupReadinessTests, GrokStartupSizeTests, PtyDeliveryCeilingsTests, PtyInlineCeilingTests, RunnerGrokAdapterReadyTests, RunnerGrokAdapterSignInPromptTests, SessionRunnerAbsenceEvidenceClientTests, TypedBodySpillTests, UnixDelegateLaunchArgvTests, WindowsDeliveryFixtureWitnessTests.
+- SessionQueue: C2719CallerNoteCollectTests, C2719CallerNoteRouteTests, CallerWakePolicyTests, CompletionHeaderOverlapTests, CompletionNoteWorkQueueTests, DeliveryUnverifiedDiagnosticTests, DeliveryWatchdogConditionalFailTests, LegacyCheckNotePublicationUnitTests, LinkedUnattemptedQueueWakeTests, ParkedMessageSweepServiceTests, ParkedMessageSweepUnitTests, PendingNoteWithholdTests, QueuedInputWatchdogTests, QueuedInputWatchdogUnitTests, ReadyGateFailureNoticeDeliveryTests, SessionDeliveryProfileUnitTests, TurnEndGapRestartDeliveryTests.
+- Routing: ClaudeEffortByRoleDispatchTests, CodexDelegateDispatchTests, CodexGpt63AstraTests, GrokDelegateDispatchTests, ModelAliasTests, ModelLevelAliasDisplayTests.
+- Hosting: DbRateAvailabilityTests, DbRateEndpointTests, DbRateSamplerWiringTests, EfCompiledQueryCacheTests, EfProductionClockQueryTests, OperatorShutdownCoordinatorTests, OperatorShutdownCoordinatorUnitTests.
+- Herdr: HerdrLaunchReadRefusalTests, HerdrPlacementPreflightTests, HerdrRunnerObservationTests.
+
+**What stays, and why.** 30 classes with 166 cases.
+
+- 21 live canaries with 89 cases: CallerWakeTests, Card0168InteractiveProbeTests, ClaudeAdapterIntegrationTests, ClaudeEffortPromptCanaryTests, ClaudeHerdrRealCliStubProxyCanaryTests, ClaudeRealCliStubProxyCanaryTests, CodexBootPointerCanaryTests, CodexProviderEndpointProjectionTests, FakeLlmApiSelfTests, GrokRealCliStubProxyCanaryTests, GrokRulesAutoCompactionCalibrationTests, GrokRulesCompactionAcceptanceTests, GrokRulesDispatchAcceptanceTests, GrokRulesHerdrAcceptanceTests, GrokRulesLiveMappedDispatchTests, GrokRulesNativeReadWireTests, GrokSizeCaptureTests, ProviderEndpointSentinelCanaryTests, RunnerGrokAdapterReadyTestsPty, SlashCommandMenuReconciliationTests and SpecialistToolPolicyTests. The live lane catalogue, its rc exclusions, the gate scanner and the plan rows of the live lanes name Antiphon.Tests for them. They can follow as one commit that moves the catalogue too.
+- DelegateWatchDeliveryTests, 4 cases. It runs the delegate command in process and is the only queue class that needs Antiphon.Nightly; with that reference every edit there would rebuild and select the queue tests. Antiphon.OperatorCli.Tests owns the other delegate command tests but has no server and no database. SessionQueue links its API host, AgentTaskApiHost.
+- CheckCompactionCrashTests and CheckNoteDeliveryHandoffTests, 39 cases. TestDbFixtureLazyInitializationTests starts the worker of the first one, and Antiphon.Tests must keep one worker for its own checks.
+- Six classes with 34 cases that the CARD-2082 roster defers: LaunchModelArgumentAppenderTests, GrokLinuxBlockingPromptTests, UnixDeliveryCeilingTests, CodexGpt62LadderTests, SettlementSyncDebtSchemaTests and DbRateSamplerTests. The assembly census would have to load more projects for them.
+
+The table names every moved class, for repairs while a release run still reports the old project:
+
+| Class | Old project | New project |
+|---|---|---|
+| Antiphon.Tests.Agents.Card1277PtyHostFixtureTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Agents.ClaudeAdapterEffortPromptTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Agents.DirectSessionRunnerClientDisposalTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Agents.GrokFreshWorktreeQualificationTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Agents.GrokLinuxStartupReadinessTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Agents.GrokStartupReadiness1092Tests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Agents.GrokStartupReadinessTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Agents.GrokStartupSizeTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Agents.RunnerClaudeAdapterEffortPromptTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Agents.RunnerGrokAdapterReadyTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Agents.RunnerGrokAdapterSignInPromptTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Agents.RunnerGrokAdapterTrustPromptTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Agents.SessionRunnerAbsenceEvidenceClientTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Agents.SessionRunnerRuntimeTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Api.C2719CallerNoteRouteTests | Antiphon.Tests | Antiphon.Server.SessionQueue.Tests |
+| Antiphon.Tests.Api.OperatorShutdownEndpointTests | Antiphon.Tests | Antiphon.Server.Hosting.Tests |
+| Antiphon.Tests.Application.AgentSessionBackendTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.AgentSessionCancelledTurnTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.AgentSessionInterruptedLaunchResumeTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.AgentSessionLaunchComposerUnitTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.AgentSessionLaunchFailureTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.AgentSessionLaunchQueueOwnershipTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.AgentSessionLaunchQueueUnitTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.AgentSessionRuntimeActivityTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.AgentSessionRuntimeBoundedReadTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.AgentSessionRuntimeTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.AgentSessionServiceIntegrationTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.AgentSystemPromptLaunchTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.AgentTaskDeliveryWatchdogTests | Antiphon.Tests | Antiphon.Server.SessionQueue.Tests |
+| Antiphon.Tests.Application.C2719CallerNoteCollectTests | Antiphon.Tests | Antiphon.Server.SessionQueue.Tests |
+| Antiphon.Tests.Application.CallerWakePolicyTests | Antiphon.Tests | Antiphon.Server.SessionQueue.Tests |
+| Antiphon.Tests.Application.ClaudeDialogDeliveryTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Application.ClaudeEffortByRoleDispatchTests | Antiphon.Tests | Antiphon.Server.Routing.Tests |
+| Antiphon.Tests.Application.Codex.CodexCliObservationGapTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Application.Codex.CodexCliObservationTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Application.CodexDelegateDispatchTests | Antiphon.Tests | Antiphon.Server.Routing.Tests |
+| Antiphon.Tests.Application.CodexGpt63AstraTests | Antiphon.Tests | Antiphon.Server.Routing.Tests |
+| Antiphon.Tests.Application.CodexStartupDeliveryTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.CompletionHeaderOverlapTests | Antiphon.Tests | Antiphon.Server.SessionQueue.Tests |
+| Antiphon.Tests.Application.CompletionNoteDurableSweepTests | Antiphon.Tests | Antiphon.Server.SessionQueue.Tests |
+| Antiphon.Tests.Application.CompletionNoteWorkQueueTests | Antiphon.Tests | Antiphon.Server.SessionQueue.Tests |
+| Antiphon.Tests.Application.DbRateEndpointTests | Antiphon.Tests | Antiphon.Server.Hosting.Tests |
+| Antiphon.Tests.Application.DelegationBriefCeilingPtyTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Application.DeliveryUnverifiedDiagnosticTests | Antiphon.Tests | Antiphon.Server.SessionQueue.Tests |
+| Antiphon.Tests.Application.DeliveryWatchdogConditionalFailTests | Antiphon.Tests | Antiphon.Server.SessionQueue.Tests |
+| Antiphon.Tests.Application.DialogDeliveryAdmissionTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Application.EfCompiledQueryCacheTests | Antiphon.Tests | Antiphon.Server.Hosting.Tests |
+| Antiphon.Tests.Application.EfProductionClockQueryTests | Antiphon.Tests | Antiphon.Server.Hosting.Tests |
+| Antiphon.Tests.Application.GrokComposerScreenTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Application.GrokDelegateDispatchTests | Antiphon.Tests | Antiphon.Server.Routing.Tests |
+| Antiphon.Tests.Application.GrokDelegateEndToEndTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Application.GrokDeliveryShapeTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Application.GrokNativeSessionResumeTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Application.GrokQuestionPopupTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Application.GrokRulesChannelTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.GrokRulesCompactionRecoveryTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.GrokRulesCompactionTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.GrokRulesCompositionTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.GrokRulesFailureTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.GrokRulesInitializationTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.GrokRulesLaunchRefusalTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.GrokRulesLiveEvidenceTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.GrokRulesMidTurnReachTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.GrokRulesPrepareLaunchReadRefusalTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.GrokRulesQueueBarrierTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.GrokRulesReadyOrderingTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.GrokRulesReceiptTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.GrokRulesReplayMatrixTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.GrokRulesResumeMigrationTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.GrokRulesTransactionTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.GrokSignInRuntimeTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Application.GrokStartupReadyOrderingTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Application.HerdrAlwaysOnChannelParityTests | Antiphon.Tests | Antiphon.Server.Herdr.Tests |
+| Antiphon.Tests.Application.HerdrLaunchReadRefusalTests | Antiphon.Tests | Antiphon.Server.Herdr.Tests |
+| Antiphon.Tests.Application.HerdrPlacementPreflightTests | Antiphon.Tests | Antiphon.Server.Herdr.Tests |
+| Antiphon.Tests.Application.HerdrPlacementSettingsTests | Antiphon.Tests | Antiphon.Server.Herdr.Tests |
+| Antiphon.Tests.Application.HerdrRunnerObservationTests | Antiphon.Tests | Antiphon.Server.Herdr.Tests |
+| Antiphon.Tests.Application.LaunchHandoffDeadlineTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.LegacyCheckNotePublicationTests | Antiphon.Tests | Antiphon.Server.SessionQueue.Tests |
+| Antiphon.Tests.Application.LegacyCheckNotePublicationUnitTests | Antiphon.Tests | Antiphon.Server.SessionQueue.Tests |
+| Antiphon.Tests.Application.LinkedUnattemptedQueueWakeTests | Antiphon.Tests | Antiphon.Server.SessionQueue.Tests |
+| Antiphon.Tests.Application.LocalCommandRecordTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.ModelAliasTests | Antiphon.Tests | Antiphon.Server.Routing.Tests |
+| Antiphon.Tests.Application.ModelLevelAliasDisplayTests | Antiphon.Tests | Antiphon.Server.Routing.Tests |
+| Antiphon.Tests.Application.OperatorShutdownCoordinatorTests | Antiphon.Tests | Antiphon.Server.Hosting.Tests |
+| Antiphon.Tests.Application.OperatorShutdownCoordinatorUnitTests | Antiphon.Tests | Antiphon.Server.Hosting.Tests |
+| Antiphon.Tests.Application.ParkedMessageSweepServiceTests | Antiphon.Tests | Antiphon.Server.SessionQueue.Tests |
+| Antiphon.Tests.Application.ParkedMessageSweepUnitTests | Antiphon.Tests | Antiphon.Server.SessionQueue.Tests |
+| Antiphon.Tests.Application.PendingNoteWithholdTests | Antiphon.Tests | Antiphon.Server.SessionQueue.Tests |
+| Antiphon.Tests.Application.PolledCompletionNoteShrinkTests | Antiphon.Tests | Antiphon.Server.SessionQueue.Tests |
+| Antiphon.Tests.Application.PromptSpanOutcomeReadTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.PromptSpanOutcomeTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.PtyDeliveryCeilingsTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Application.PtyInlineCeilingTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Application.QueuedInputWatchdogTests | Antiphon.Tests | Antiphon.Server.SessionQueue.Tests |
+| Antiphon.Tests.Application.QueuedInputWatchdogUnitTests | Antiphon.Tests | Antiphon.Server.SessionQueue.Tests |
+| Antiphon.Tests.Application.ReadyGateFailureNoticeDeliveryTests | Antiphon.Tests | Antiphon.Server.SessionQueue.Tests |
+| Antiphon.Tests.Application.RemoteControlRecoveryPtyIntegrationTests | Antiphon.Tests | Antiphon.Server.RemoteControl.Tests |
+| Antiphon.Tests.Application.RestartFailureClassificationTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.RunnerClaudeFinalLaunchArgvTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.RunnerCodexCliEvidenceTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Application.RunnerGrokAdapterReadRefusalTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.RuntimeActionClaimQueryTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionContextUsagePersistenceTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionDeliveryProfileUnitTests | Antiphon.Tests | Antiphon.Server.SessionQueue.Tests |
+| Antiphon.Tests.Application.SessionFinishedDuplicateTests | Antiphon.Tests | Antiphon.Server.SessionQueue.Tests |
+| Antiphon.Tests.Application.SessionGenerationDeliveryOverlapTests | Antiphon.Tests | Antiphon.Server.SessionQueue.Tests |
+| Antiphon.Tests.Application.SessionGenerationExitTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionHealthServiceUnitTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionHealthTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionMessageQueueGrokPtyIntegrationTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionMessageQueuePtyIntegrationTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionOwnerLookupUnitTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionQueueReceiptPlumbingTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionReAdoptionStateTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionReconciliationExitEvidenceTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionReconciliationPolicyTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionReconciliationServiceTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionRunnerCatalogueUnitTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionRunnerEventPumpTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionRunnerHttpGrokRulesReadRefusalTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionRunnerStreamReadinessTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionRuntimeActionDeferralTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionRuntimeActionDiscoveryTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionRuntimeActionLogVolumeTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionRuntimeActionRecoveryTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionRuntimeActionRoutingTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionRuntimeActionTemporaryBlockTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionRuntimeActionTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionStateCacheReadTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionStateCommitTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionStatePinQueryTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionStateProjectionTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionStateSnapshotCompactionTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionStateWarmupTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionTerminationSourcePersistenceTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionTranscriptRedactionTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionTranscriptSummaryAppendCostTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionTranscriptSummaryAppendTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SessionTranscriptTraceServiceUnitTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SpecialistRoleContractTests | Antiphon.Tests | Antiphon.Server.StandingSessions.Tests |
+| Antiphon.Tests.Application.StaleWorkingTranscriptRecoveryUnitTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.StaleWorkingTranscriptWatchdogTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.SubagentNotificationTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.TranscriptHotPathQueryTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.TranscriptLocalCommandEchoTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.TranscriptPromptSpanTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.TranscriptPromptSpanUnitTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.TranscriptWorkingStateQueryTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Application.TurnEndGapReproductionTests | Antiphon.Tests | Antiphon.Server.SessionQueue.Tests |
+| Antiphon.Tests.Application.TurnEndGapRestartDeliveryTests | Antiphon.Tests | Antiphon.Server.SessionQueue.Tests |
+| Antiphon.Tests.Application.TypedBodySpillTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Application.UnixDelegateLaunchArgvTests | Antiphon.Tests | Antiphon.Tests.Tui |
+| Antiphon.Tests.Application.WorkingTranscriptRecoveryTests | Antiphon.Tests | Antiphon.Server.Sessions.Tests |
+| Antiphon.Tests.Infrastructure.DbCommandMetricsTests | Antiphon.Tests | Antiphon.Server.Hosting.Tests |
+| Antiphon.Tests.Infrastructure.DbRateAvailabilityTests | Antiphon.Tests | Antiphon.Server.Hosting.Tests |
+| Antiphon.Tests.Infrastructure.DbRateSamplerWiringTests | Antiphon.Tests | Antiphon.Server.Hosting.Tests |
+| Antiphon.Tests.TestHelpers.WindowsDeliveryFixtureWitnessTests | Antiphon.Tests | Antiphon.Tests.Tui |
+
+
+### After group 3b — Map of what Antiphon.Tests still holds
+
+452 classes with about 4,134 methods and 6,376 cases. The rows are the count after group 1 without the classes that left with groups 2 and 3. The column "Names no server type" of the rows that lost classes in group 3 was not counted again and is empty there. MatrixChildReceiptTests, which left with group 2, is still in the row of its old area. It takes the larger of two counts, the source text and the last discovery, because a data source can run code. Seconds are the sum of the last recorded class costs, and only a third of the classes have one. Heat counts the commits since 2026-12-12, without the split commits and without commits that touch more than 30 files: quiet is below 8, warm below 20, hot from 20. It matters less now, because the landings are short and the other sessions pause for them.
 
 | Group | Area | Classes | Methods | Cases | Names no server type | Seconds | Heat |
 |---|---|---:|---:|---:|---:|---:|---|
 | 1 | **Without the server** | done | | | | | |
 | 2 | **Landing, what is left** | 19 | 131 | 196 | | | |
 | | Classes that wait for another group | 19 | 131 | 196 | | | |
-| 3 | **Sessions and runners** | 187 | 1408 | 2137 | 99 | 3802 | |
-| | Session runtime | 69 | 675 | 953 | 16 | 1378 | hot |
-| | Grok, Codex and Claude | 76 | 391 | 741 | 78 | 1513 | hot |
-| | Runner and phone home | 2 | 10 | 10 | 3 | 62 | hot |
-| | Session queue | 33 | 292 | 354 | 2 | 746 | hot |
-| | Standing sessions and specialists | 7 | 40 | 79 | 0 | 103 | warm |
+| 3 | **Sessions and runners** | 30 | 137 | 166 |  | 131 |  |
+| | Session runtime | 2 | 9 | 9 |  | - | hot |
+| | Grok, Codex and Claude | 22 | 73 | 75 |  | 7 | hot |
+| | Runner and phone home | 1 | 1 | 1 |  | 4 | hot |
+| | Session queue | 4 | 50 | 53 |  | 120 | hot |
+| | Standing sessions and specialists | 1 | 4 | 28 |  | - | warm |
 | 4 | **Dispatch and replies** | 176 | 2035 | 3563 | 48 | 14100 | |
 | | Dispatcher | 71 | 786 | 1715 | 24 | 8856 | hot |
 | | Task reply and settlement | 30 | 487 | 719 | 0 | 1447 | hot |
@@ -1912,10 +2146,10 @@ The table names every moved class, for repairs while a release run still reports
 | | Channels and distillation | 28 | 308 | 514 | 24 | 2868 | warm |
 | | Parking and task ceilings | 2 | 27 | 27 | 0 | 201 | quiet |
 | | Delegate CLI | 1 | 1 | 4 | 0 | 20 | quiet |
-| 5 | **The rest** | 229 | 1840 | 2463 | 486 | 3394 | |
+| 5 | **The rest** | 228 | 1835 | 2455 |  | 3394 |  |
 | | Platform and hosting | 48 | 363 | 475 | 4 | 91 | hot |
 | | Review evidence | 46 | 304 | 427 | 6 | 2410 | hot |
-| | Test infrastructure | 38 | 258 | 392 | 147 | 637 | hot |
+| | Test infrastructure | 37 | 253 | 384 |  | 637 | hot |
 | | Server2 and Docker scripts | 13 | 300 | 333 | 101 | 20 | quiet |
 | | Retention and disk | 18 | 197 | 318 | 9 | 98 | warm |
 | | Repository guards | 42 | 229 | 304 | 148 | 11 | hot |
@@ -1927,92 +2161,12 @@ The table names every moved class, for repairs while a release run still reports
 | | Expectations | 1 | 8 | 9 | 0 | - | quiet |
 | | Instructions and bundles | 1 | 5 | 8 | 0 | 16 | quiet |
 
-The order is the order of the groups. Channels are in group 4, because three of their classes settle tasks with the private service harness of AgentTaskReplyIntegrationTests. What is left of group 3 is batch 3b, which needs its own helper commits first.
+The order is the order of the groups. Channels are in group 4, because three of their classes settle tasks with the private service harness of AgentTaskReplyIntegrationTests. What is left of group 3 are the 30 classes that stay, in the section above, and MatrixChildReceiptTests, which left already.
+
+**What groups 4 and 5 find in Support now.** The worlds of the review evidence and the completion (C544World and its rig), RunnerSyncKit, RemoteWorkspacePreparerFixture, RefOnlyDispatchFixture, RunnerSettlementWorld, DefaultRunnerKit, the agent control and supervision fixtures, InternalDecisionFixtures, DispatchBaseGuardFixture, DecisionQuestionTestService, and the session state, transcript and launch fixtures of 3b. LoadTimeoutParallelLimit and AbsenceCertificateShape stay compiled by link.
+
+**What group 4 has to bring itself.** DispatchSiblingSeed and SiblingInspectionDispatch (five classes each), the harness nested in AgentTaskReplyIntegrationTests (five classes and TerminalTaskResidueTests) and the one nested in AgentTaskDispatchBaseGuardTests (four and DelegateBranchDeliveryTests). It has the most recorded time by far, 8,856 of its 14,100 seconds in the dispatcher, so it needs a cut by seconds and not by cases. DelegateBranchDeliveryTests, SourceLandingCapabilityDeferTests and TerminalTaskResidueTests wait for it since group 2.
+
+**What group 5 holds.** Review evidence is the only large area (2,410 of 3,394 seconds). The checks that read this assembly, the live canaries with their catalogue and the classes that boot the whole host decide what Antiphon.Tests is at the end.
 
 These stay for good: the classes that check this assembly itself, and the six classes of the CARD-1210 audit until that audit can start another assembly.
-
-### Group 3b — Sessions and providers (proposal, nothing moved)
-
-Read on master d790681538 of 2026-12-28, before groups 1 and 2 landed, for all of group 3: 256 classes with 2,865 cases. The runners were batch 3a, above. Of the other 187 classes, 158 with 1,999 cases can leave, into seven existing projects and a new one; 29 classes with 162 cases stay. The reading of the code decides; the move has to confirm it.
-
-| Batch 3b, sessions and providers | Classes | Cases | What it takes |
-|---|---:|---:|---|
-| Antiphon.Server.Sessions.Tests (new) | 80 | 1164 | launch, runtime activity, session state and its projection, transcripts, reconciliation, runtime actions, the rules file for Grok sessions |
-| Antiphon.Server.SessionQueue.Tests | 25 | 254 | watchdogs, notes, parked messages, the delegate watch |
-| Antiphon.Tests.Tui | 31 | 288 | screens and adapters of Grok, Codex and Claude, input ceilings, the deliveries through a real pty |
-| Antiphon.Server.Routing.Tests | 6 | 204 | model aliases and ladders, the dispatch of Grok and Codex delegates |
-| Antiphon.Server.Herdr.Tests | 5 | 49 | placement, observation, channel parity |
-| Antiphon.Server.RemoteControl.Tests | 1 | 9 | recovery through a real pty |
-| Antiphon.Server.StandingSessions.Tests | 1 | 2 | the specialist role contract |
-| Antiphon.Server.Hosting.Tests | 9 | 29 | database rate and metrics, compiled queries, the operator shutdown |
-| **Together** | 158 | 1999 | |
-
-The new project is needed. No project holds the session runtime today, and SessionQueue would have 124 classes with it, so that every edit of a session rebuilds both areas.
-
-**Shared fixtures first.** Batch 3a has moved those that both batches need. None of these needs another file of Antiphon.Tests. All go to Antiphon.Tests.Support unless the table says otherwise.
-
-| Fixture | Batch | Used outside the group by |
-|---|---|---|
-| TranscriptHotPathFixture, SessionStateTestFixture, QueryBudget | 3b | DelegationDispatchRecoveryBoundaryTests (group 4), PostgresJitPolicyTests, C2622OutputWriterTests; CapacityAdmission links the first two |
-| Card0714Transcript, ConfirmedTranscript, EscalateClockHistoricalFixture | 3b | five classes of the replies and the dispatcher (group 4), TaskReportHousekeepingTests |
-| GrokRulesLaunchReadRefusalFixture with its assertions, LocalRunnerDirectory, SessionQueueTranscriptPump, NativePtyDiagnostics | 3b | LiveFixtureTextTests, two review classes with a real pty |
-| the startup helpers nested in GrokStartupReadinessTests (nine users), GrokDelegateEndToEndTests, RunnerClaudeAdapterEffortPromptTests and GrokRulesLaunchRefusalTests; GrokLinuxStartupFixture | 3b, to files of their own | WindowsDeliveryFixtureWitnessTests, two container tests, the live canaries that stay |
-| AbsenceCertificateShape | 3b | two dispatcher classes (group 4) |
-| DirectSessionRunnerClient, TestOwnedPtyHost, RemoteControlPtyLane, UnownedLaunches | stay, compiled by link as in seven projects today | ChannelOutboundRecoveryTests and DispatcherLeaseSpanTests (group 4), two review classes, 15 live canaries. They start the session runner in process, and Support must not reference it |
-| the Codex startup worker with ScriptedCodexRunnerClient | 3b, to Sessions with its class | four tests of the test database name the worker; the check compaction worker can stand in |
-
-**What group 4 needs from them.** Sixteen of its classes use fixtures of group 3, and each fixture moves once, in 3a or 3b, so group 4 finds them in Support. LoadTimeoutParallelLimit (four classes) stays compiled by link. InternalDecisionFixtures and DispatchBaseGuardFixture (nine classes each) moved with 3a. What group 4 has to bring itself: DispatchSiblingSeed and SiblingInspectionDispatch (five each), the harness nested in AgentTaskReplyIntegrationTests (five classes and TerminalTaskResidueTests) and the one nested in AgentTaskDispatchBaseGuardTests (four and DelegateBranchDeliveryTests). None of them has a user in group 3.
-
-**What decides the run time.** Seconds are recorded costs, 98 of the 227 classes of group 3 have one. The chain is the work under the one-wide process limiter. The last column divides by the cap or takes the chain, whichever is longer.
-
-| Project | Moved seconds | With today's classes | Chain | Cap | At most, minutes |
-|---|---:|---:|---:|---:|---:|
-| Antiphon.Server.Sessions.Tests (new) | 1,685 | 1,685 | 585 | 4 | 10 |
-| Antiphon.Tests.Tui | 1,426 | 1,448 | 1,367 | none | 23 |
-| Antiphon.Server.SessionQueue.Tests | 386 | 856 | 6 | none | 5 |
-
-- CodexCliObservationTests and CodexCliObservationGapTests are 968 of the 1,367 seconds in the chain of Tui. They run one at a time under two keys, so no lane change helps. Measure them first.
-- AgentTaskDeliveryWatchdogTests runs alone in its assembly for 227 seconds, more than half of what moves to SessionQueue. That project also gets its first strict lane, with the delegate watch, which has no price.
-- SessionStatePinQueryTests and TranscriptHotPathQueryTests read the statistics of the database server. Check them with a cap of four.
-- Of the 227 classes 129 have no price, among them the whole delegate watch and 44 classes of Sessions. No project comes near an hour, but the first timed run has to say it.
-
-**What stays, and why.**
-
-- 21 live canaries with 89 cases: the real CLI, headed and opt-in classes of Grok, Codex and Claude, CallerWakeTests and SpecialistToolPolicyTests. The live lane catalogue, its rc exclusions, the gate scanner and the plan rows of the live lanes name Antiphon.Tests for each of them. They share their gates and the stub server only with each other, so they can follow as one commit of their own that moves the catalogue too.
-- CheckCompactionCrashTests and CheckNoteDeliveryHandoffTests, 39 cases. TestDbFixtureLazyInitializationTests starts the first one in a child process, and Antiphon.Tests must keep one crash worker for its own checks.
-- Six classes with 34 cases that the CARD-2082 roster defers: LaunchModelArgumentAppenderTests, GrokLinuxBlockingPromptTests, UnixDeliveryCeilingTests, CodexGpt62LadderTests, SettlementSyncDebtSchemaTests, DbRateSamplerTests. The assembly census would have to load five more projects for them.
-
-**What other sessions changed in the last seven days** (38 classes, commits on master without the split; a number is the count of commits when it is more than one):
-
-- Batch 3b, 37 classes: AgentSessionLaunchFailure 6, CodexCliObservationGap 5, AgentSessionRuntime 4, C2719CallerNoteCollect 4, GrokRulesMidTurnReach 4, PtyInlineCeiling 4, SessionStatePinQuery 4, SessionStateWarmup 4, SubagentNotification 4, TranscriptLocalCommandEcho 4, GrokComposerScreen 3, SessionMessageQueueGrokPtyIntegration 3, SessionMessageQueuePtyIntegration 3, C2719CallerNoteRoute 2, DelegateWatchDelivery 2, HerdrPlacementPreflight 2, QueuedInputWatchdog 2, TranscriptWorkingStateQuery 2, AgentSessionCancelledTurn, AgentSessionInterruptedLaunchResume, AgentSystemPromptLaunch, AgentTaskDeliveryWatchdog, GrokDelegateEndToEnd, GrokRulesReadyOrdering, HerdrLaunchReadRefusal, ModelAlias, PendingNoteWithhold, QueuedInputWatchdogUnit, RestartFailureClassification, RunnerClaudeAdapterEffortPrompt, SessionReconciliationExitEvidence, SessionReconciliationPolicy, SessionReconciliationService, SessionStateSnapshotCompaction, SessionTranscriptRedaction, TranscriptHotPathQuery, TranscriptPromptSpan. PtyInlineCeiling, SubagentNotification and TranscriptLocalCommandEcho count edits of DelegationUnitTests.cs, which holds nine classes.
-- Staying: CheckNoteDeliveryHandoff 2.
-- Fixtures, 3a included: CodexCliDeliveryWorld 4, RemoteWorkspacePreparerFixture 3, SessionMessageQueuePtyIntegrationTests 3, TranscriptHotPathFixture 2, CodexCliRemoteDeliveryFixture 2, and eleven with one.
-
-The cards behind it: 2787, 2785, 2798, 2790, 2823, 2824, 2719, 2746, 2766, 2748, 2756, 2675, 2693, 0686, 0736, 1038, 2737, 2735, 2269, 2248 and 2677.
-
-**Open branches on origin** (last 21 days, commits whose subject is not on master):
-
-- CARD-2144, custody of a resume. The orchestrator said on 2026-12-28 that this branch will not land; at most a small repair comes before 3b. feat/card-task-db0f22a6 is the newest of six branches, last commit 2026-12-23. It changes AgentSessionLaunchFailureTests, SessionReconciliationServiceTests and SessionReconciliationPolicyTests, all batch 3b, and already conflicts with master.
-- CARD-2819, faster test sets: feat/card-task-d273950f of 2026-12-28 and its older copy. In group 3 it touches only Card0714Transcript. It matters more for group 2: it puts AgentTaskLandPublicationTests on the git lane too (85 passed in 189 seconds with four workers on Linux) and edits DesktopLegacyWorld, which group 2 moves to Support.
-- CARD-0668 and CARD-2495 touch CodexCliObservationTests. Their work is on master in another form.
-
-A freeze is needed for 37 classes.
-
-**Text checks before the first build.** Group 1 failed its first build and its first runs for five reasons that a text check can find. All five ran over group 2, and the last two found errors there. For group 3 they say (the counts include the runners of 3a):
-
-- Friend entries. The tools under tools/ and src/Antiphon.HostCleanup keep them in AssemblyInfo.cs or in a source file, not in the project file. Tui, Sessions and Herdr need the session runner, whose friends are in its project file.
-- Packages of moved and linked files, compared through the closure of project references with what Antiphon.Tests has.
-- `[Before(Assembly)]` in a file with `using System.Reflection` is ambiguous. A hook file that needs reflection writes `HookType.Assembly`. Seven classes that move import System.Reflection; none declares a hook.
-- Code that reads a fixed list of project folders. LiveLaneGateScan lists the projects with gates: only the canaries that stay have any. The gate check of CARD-1210 lists source folders: no class here calls its gate. ImpactedClassesSelectorTests names 17 classes of the group with their project, WindowsUnitSkipRoster four.
-- Plans that a test reads with their project. The one plan of the group, of CARD-1037, changed with 3a.
-
-The classes per project:
-
-- Antiphon.Server.Sessions.Tests (new): AgentSessionBackendTests, AgentSessionCancelledTurnTests, AgentSessionInterruptedLaunchResumeTests, AgentSessionLaunchComposerUnitTests, AgentSessionLaunchFailureTests, AgentSessionLaunchQueueOwnershipTests, AgentSessionLaunchQueueUnitTests, AgentSessionRuntimeActivityTests, AgentSessionRuntimeBoundedReadTests, AgentSessionRuntimeTests, AgentSessionServiceIntegrationTests, AgentSystemPromptLaunchTests, CodexStartupDeliveryTests, GrokRulesChannelTests, GrokRulesCompactionRecoveryTests, GrokRulesCompactionTests, GrokRulesCompositionTests, GrokRulesFailureTests, GrokRulesInitializationTests, GrokRulesLaunchRefusalTests, GrokRulesLiveEvidenceTests, GrokRulesMidTurnReachTests, GrokRulesPrepareLaunchReadRefusalTests, GrokRulesQueueBarrierTests, GrokRulesReadyOrderingTests, GrokRulesReceiptTests, GrokRulesReplayMatrixTests, GrokRulesResumeMigrationTests, GrokRulesTransactionTests, LaunchHandoffDeadlineTests, LocalCommandRecordTests, PromptSpanOutcomeReadTests, PromptSpanOutcomeTests, RestartFailureClassificationTests, RunnerClaudeFinalLaunchArgvTests, RunnerGrokAdapterReadRefusalTests, RuntimeActionClaimQueryTests, SessionContextUsagePersistenceTests, SessionGenerationExitTests, SessionHealthServiceUnitTests, SessionHealthTests, SessionMessageQueueGrokPtyIntegrationTests, SessionMessageQueuePtyIntegrationTests, SessionOwnerLookupUnitTests, SessionQueueReceiptPlumbingTests, SessionReAdoptionStateTests, SessionReconciliationExitEvidenceTests, SessionReconciliationPolicyTests, SessionReconciliationServiceTests, SessionRunnerCatalogueUnitTests, SessionRunnerEventPumpTests, SessionRunnerHttpGrokRulesReadRefusalTests, SessionRunnerStreamReadinessTests, SessionRuntimeActionDeferralTests, SessionRuntimeActionDiscoveryTests, SessionRuntimeActionLogVolumeTests, SessionRuntimeActionRecoveryTests, SessionRuntimeActionRoutingTests, SessionRuntimeActionTemporaryBlockTests, SessionRuntimeActionTests, SessionStateCacheReadTests, SessionStateCommitTests, SessionStatePinQueryTests, SessionStateProjectionTests, SessionStateSnapshotCompactionTests, SessionStateWarmupTests, SessionTerminationSourcePersistenceTests, SessionTranscriptRedactionTests, SessionTranscriptSummaryAppendCostTests, SessionTranscriptSummaryAppendTests, SessionTranscriptTraceServiceUnitTests, StaleWorkingTranscriptRecoveryUnitTests, StaleWorkingTranscriptWatchdogTests, SubagentNotificationTests, TranscriptHotPathQueryTests, TranscriptLocalCommandEchoTests, TranscriptPromptSpanTests, TranscriptPromptSpanUnitTests, TranscriptWorkingStateQueryTests, WorkingTranscriptRecoveryTests.
-- Antiphon.Server.SessionQueue.Tests: AgentTaskDeliveryWatchdogTests, C2719CallerNoteCollectTests, C2719CallerNoteRouteTests, CallerWakePolicyTests, CompletionHeaderOverlapTests, CompletionNoteDurableSweepTests, CompletionNoteWorkQueueTests, DelegateWatchDeliveryTests, DeliveryUnverifiedDiagnosticTests, DeliveryWatchdogConditionalFailTests, LegacyCheckNotePublicationTests, LegacyCheckNotePublicationUnitTests, LinkedUnattemptedQueueWakeTests, ParkedMessageSweepServiceTests, ParkedMessageSweepUnitTests, PendingNoteWithholdTests, PolledCompletionNoteShrinkTests, QueuedInputWatchdogTests, QueuedInputWatchdogUnitTests, ReadyGateFailureNoticeDeliveryTests, SessionDeliveryProfileUnitTests, SessionFinishedDuplicateTests, SessionGenerationDeliveryOverlapTests, TurnEndGapReproductionTests, TurnEndGapRestartDeliveryTests.
-- Antiphon.Tests.Tui: Card1277PtyHostFixtureTests, ClaudeAdapterEffortPromptTests, ClaudeDialogDeliveryTests, CodexCliObservationGapTests, CodexCliObservationTests, DelegationBriefCeilingPtyTests, DialogDeliveryAdmissionTests, DirectSessionRunnerClientDisposalTests, GrokComposerScreenTests, GrokDelegateEndToEndTests, GrokDeliveryShapeTests, GrokFreshWorktreeQualificationTests, GrokLinuxStartupReadinessTests, GrokNativeSessionResumeTests, GrokQuestionPopupTests, GrokSignInRuntimeTests, GrokStartupReadiness1092Tests, GrokStartupReadinessTests, GrokStartupReadyOrderingTests, GrokStartupSizeTests, PtyDeliveryCeilingsTests, PtyInlineCeilingTests, RunnerClaudeAdapterEffortPromptTests, RunnerCodexCliEvidenceTests, RunnerGrokAdapterReadyTests, RunnerGrokAdapterSignInPromptTests, RunnerGrokAdapterTrustPromptTests, SessionRunnerAbsenceEvidenceClientTests, SessionRunnerRuntimeTests, TypedBodySpillTests, UnixDelegateLaunchArgvTests.
-- Antiphon.Server.Routing.Tests: ClaudeEffortByRoleDispatchTests, CodexDelegateDispatchTests, CodexGpt63AstraTests, GrokDelegateDispatchTests, ModelAliasTests, ModelLevelAliasDisplayTests.
-- Antiphon.Server.Herdr.Tests: HerdrAlwaysOnChannelParityTests, HerdrLaunchReadRefusalTests, HerdrPlacementPreflightTests, HerdrPlacementSettingsTests, HerdrRunnerObservationTests.
-- Antiphon.Server.RemoteControl.Tests: RemoteControlRecoveryPtyIntegrationTests.
-- Antiphon.Server.StandingSessions.Tests: SpecialistRoleContractTests.
-- Antiphon.Server.Hosting.Tests: DbCommandMetricsTests, DbRateAvailabilityTests, DbRateEndpointTests, DbRateSamplerWiringTests, EfCompiledQueryCacheTests, EfProductionClockQueryTests, OperatorShutdownCoordinatorTests, OperatorShutdownCoordinatorUnitTests, OperatorShutdownEndpointTests.
