@@ -105,8 +105,10 @@ Antiphon.Tests.SmokeTests
 Antiphon.Tests.Application.AgentTaskDeliveryWatchdogTests
 # CARD-0487: historical allowance, review loop queue cost.
 Antiphon.Tests.Application.ReviewLoopTests
-# CARD-0501 review F2: first harness starts/migrates PostgreSQL (35.236s measured); real check production plus two real delivery attempts.
+# CARD-0501 review F2: isolated PostgreSQL clones, real check production and queue confirmation/recovery.
 Antiphon.Tests.Application.CheckNoteDeliveryHandoffTests
+# CARD-0739: the four legacy handoff cases launch owned crash workers.
+Antiphon.Tests.Application.CheckNoteDeliveryHandoffWorkerTests
 # CARD-0079: owned crash workers for compaction stop/resume and legacy-note recovery.
 Antiphon.Tests.Application.CheckCompactionCrashTests
 # CARD-1494: each case boots an owned crash-worker child host (10-25 s) and proves disposal ends it.

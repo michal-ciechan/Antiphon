@@ -54,10 +54,9 @@ namespace Antiphon.Tests.Application;
 /// brief, so its task row is settled directly with a reading. That boundary is named in the H-x
 /// inventory in <c>docs/investigations/2026-09-15-card-0501-code-verification.md</c>.</para>
 /// </summary>
+// Each case owns its database, scratch directory and in-process queue harness.
 [Category("Integration")]
 [Category("Slow")]
-[NotInParallel("MessageQueue")]
-[ParallelLimiter<ProcessSpawnLimit>]
 public partial class CheckNoteDeliveryHandoffTests
 {
     private const string Reading =
@@ -123,6 +122,8 @@ public partial class CheckNoteDeliveryHandoffTests
                 var harness = await ClaudeDialogFixture.CreateBridgeAsync(new()
                 {
                     ConnectionString = schema.ConnectionString,
+                    // Digest-only confirmation can advance its own clock. Interpretation keeps its real deadline.
+                    ClockSpeed = withInterpreter ? null : 2,
                     Delegation = delegation,
                     ConfigureDbContext = configureDbContext,
                     // A failed first delivery must not kill the recipient out from under the test;
