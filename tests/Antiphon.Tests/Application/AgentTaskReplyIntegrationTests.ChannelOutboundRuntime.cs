@@ -32,7 +32,7 @@ public partial class AgentTaskReplyIntegrationTests
     [Test]
     public async Task Internal_conversion_settles_with_usage_but_without_sources_or_follow_up()
     {
-        await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var isolated = ReplyDatabase!;
         using var workspace = new TempWorkspace();
         var document = Path.Combine(workspace.Path, "docs", "result.md");
         Directory.CreateDirectory(Path.GetDirectoryName(document)!);
@@ -133,7 +133,7 @@ public partial class AgentTaskReplyIntegrationTests
 
     internal async Task VerifyDeferredRuntimeAsync()
     {
-        await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var isolated = ReplyDatabase!;
         var projectId = Guid.NewGuid();
         var boardId = Guid.NewGuid();
         var converterId = Guid.NewGuid();

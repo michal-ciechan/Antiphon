@@ -36,11 +36,37 @@ namespace Antiphon.Tests.Application;
 /// a delegate's terminal can never be mistaken for that task finishing.
 /// </summary>
 [Category("Integration")]
-[ParallelLimiter<ProcessSpawnLimit>]
-// Wall recovery upserts a global kind/alias hold; its snapshot/restore must exclude all writers.
-[NotInParallel]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public partial class AgentTaskReplyIntegrationTests
 {
+    // The hold upsert and overdue sweep are database-wide. Keep the clone on the TUnit case
+    // so static seed helpers, terminal callbacks and every recreated provider use the same store.
+    // Other classes also call the helpers and retain their own explicit or default store.
+    private const string CaseKey = nameof(AgentTaskReplyIntegrationTests);
+    private static AgentTaskReplyIntegrationTests? CurrentCase =>
+        TestContext.Current?.StateBag.Items.GetValueOrDefault(CaseKey) as AgentTaskReplyIntegrationTests;
+
+    private IsolatedTestSchema? _database;
+    private readonly TempWorkspace _worktrees = new();
+    private static IsolatedTestSchema? ReplyDatabase => CurrentCase?._database;
+
+    private static string ReplyConnection => ReplyDatabase?.ConnectionString ?? TestDbFixture.ConnectionString;
+
+    [Before(Test)]
+    public async Task CreateDatabaseAsync()
+    {
+        _database = await TestDbFixture.CreateIsolatedSchemaAsync();
+        TestContext.Current!.StateBag[CaseKey] = this;
+    }
+
+    [After(Test)]
+    public async Task DropDatabaseAsync()
+    {
+        _worktrees.Dispose();
+        if (_database is not null)
+            await _database.DisposeAsync();
+    }
+
     [Test]
     public async Task a_failed_api_error_task_names_session_liveness()
     {
@@ -2561,7 +2587,7 @@ public partial class AgentTaskReplyIntegrationTests
     public async Task actual_task_done_turn_dispatches_implied_sources_by_channel_policy(
         string selected, int count)
     {
-        await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var isolated = ReplyDatabase!;
         var projectId = Guid.NewGuid();
         var boardId = Guid.NewGuid();
         var converterId = Guid.NewGuid();
@@ -4086,7 +4112,7 @@ public partial class AgentTaskReplyIntegrationTests
     [Test]
     public async Task C691_settlement_through_the_real_session_service_keeps_a_false_kill_owner()
     {
-        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = false });
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { ConnectionString = ReplyConnection, AlwaysOn = false });
         await using (var db = CreateContext())
             await db.Agents.Where(a => a.Id == h.AgentId).ExecuteUpdateAsync(u => u
                 .SetProperty(a => a.IsPoolDelegate, true).SetProperty(a => a.BoardId, (Guid?)null));
@@ -4124,7 +4150,7 @@ public partial class AgentTaskReplyIntegrationTests
     [Arguments(false)]
     public async Task C691_settlement_preserves_an_AlwaysOn_or_standing_pool_delegate(bool alwaysOn)
     {
-        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = alwaysOn });
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { ConnectionString = ReplyConnection, AlwaysOn = alwaysOn });
         await using (var db = CreateContext())
         {
             var row = await db.Agents.SingleAsync(a => a.Id == h.AgentId);
@@ -4273,10 +4299,14 @@ public partial class AgentTaskReplyIntegrationTests
         });
         await CreateWorktreeForAsync(factory, task);
         var worktree = TaskWorktreePath(task)!;
-        await Task.Delay(1100);
+        // Git records whole seconds. Give the child a commit date strictly after dispatch.
+        var date = task.DispatchedAt!.Value.AddSeconds(2).ToString("O");
         await File.WriteAllTextAsync(Path.Combine(worktree, "feature.md"), "the work\n");
         (await ScratchGitRepo.GitInAsync(worktree, "add", "feature.md")).Ok.ShouldBeTrue();
-        (await ScratchGitRepo.GitInAsync(worktree, "commit", "-m", "progress")).Ok.ShouldBeTrue();
+        (await ScratchGitRepo.GitInAsync(worktree, new Dictionary<string, string>
+        {
+            ["GIT_AUTHOR_DATE"] = date, ["GIT_COMMITTER_DATE"] = date,
+        }, "commit", "-m", "progress")).Ok.ShouldBeTrue();
 
         await SeedTurnAsync(sessionId, DelegationReportFormatter.TaskMarker(task.Id), "Wrote feature.md.");
         await CreateService(factory).OnTurnEndAsync(sessionId, CancellationToken.None);
@@ -5245,7 +5275,7 @@ public partial class AgentTaskReplyIntegrationTests
         public sealed record LogEntry(LogLevel Level, string Message, Exception? Exception);
     }
 
-    // Used only under this class's unkeyed NotInParallel: an upsert can overwrite even a Manual
+    // Within the case database an upsert can overwrite even a Manual
     // row's provenance. Snapshot before the call, capture the persisted upsert ID immediately
     // afterwards (the production caller discards its return value), and restore/delete by ID.
     // await using guarantees cleanup in finally, including assertion and handler failures.
@@ -5594,7 +5624,7 @@ public partial class AgentTaskReplyIntegrationTests
                 await SeedEntryAsync(sessionId, TranscriptKinds.TurnEnd, null, DateTime.UtcNow);
             },
         };
-        adapter.EnableClaudeDialogObservation(TestDbFixture.ConnectionString, sessionId);
+        adapter.EnableClaudeDialogObservation(ReplyConnection, sessionId);
         factory.ServiceProvider.GetRequiredService<AgentSessionRuntime>().Register(sessionId, adapter);
         return adapter;
     }
@@ -6172,7 +6202,7 @@ public partial class AgentTaskReplyIntegrationTests
     };
 
     internal static AppDbContext CreateContext(string? connectionString = null) =>
-        new(TestDbFixture.CreateDbContextOptions(connectionString));
+        new(TestDbFixture.CreateDbContextOptions(connectionString ?? ReplyConnection));
 
     /// <summary>
     /// The reply service is a singleton that opens a DI scope per operation. This supplies the two
@@ -6203,7 +6233,7 @@ public partial class AgentTaskReplyIntegrationTests
             bool freshScopes = false)
         {
             _freshScopes = freshScopes;
-            connectionString ??= TestDbFixture.ConnectionString;
+            connectionString ??= ReplyConnection;
             Stopper = new RecordingSessionStopper { StopsSessionsIn = connectionString };
             var services = new ServiceCollection();
             services.AddLogging();
@@ -6249,7 +6279,7 @@ public partial class AgentTaskReplyIntegrationTests
             services.AddScoped<IWorkspaceProgressProbe>(sp => sp.GetRequiredService<AgentFilesService>());
             services.AddDelegationWorktreeGraph(new GitSettings
             {
-                WorktreeBasePath = worktreeRoot ?? Path.Combine(Path.GetTempPath(), "antiphon-reply-wt"),
+                WorktreeBasePath = worktreeRoot ?? CurrentCase?._worktrees.Path ?? Path.Combine(Path.GetTempPath(), "antiphon-reply-wt"),
                 WorktreeStaleAfterDays = 7,
                 WorktreeJanitorIntervalHours = 24,
             }, workspaceGit: gitSpy);
