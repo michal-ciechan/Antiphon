@@ -467,6 +467,10 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
                 LastSeenAt = now,
             });
             await db.SaveChangesAsync();
+            // The project stays in the database. Under its first name each later harness would ask for "workspace",
+            // "workspace (2)" and so on until a name is free, one query each.
+            await db.Projects.Where(p => p.LocalRepositoryPath == workspace)
+                .ExecuteUpdateAsync(u => u.SetProperty(p => p.Name, Path.GetFileName(tempRoot)));
             await db.Agents.Where(a => a.Id == agentDto.Id).ExecuteUpdateAsync(u => u
                 .SetProperty(a => a.AlwaysOn, options.AlwaysOn)
                 .SetProperty(a => a.PersistentSessionId, sessionId.ToString("D")));
