@@ -244,6 +244,54 @@ returns 130 after confirmed cleanup. Check
 `$?` in a POSIX shell or `$LASTEXITCODE` in PowerShell immediately after the
 command. `--help` returns 0 and invalid arguments return 2.
 
+## Run the Linux-only tests and the Integration lane (CARD-2810)
+
+The Windows rc leaves out the tests that only Linux can run. `scripts/antiphon test-linux`
+runs them on a Linux host and says at the end whether everything that had to run did run.
+It starts only when somebody starts it: no schedule, rc or nightly run uses it.
+
+```sh
+scripts/antiphon test-linux --only linux-only   # start here: the tests the Windows rc cannot run
+scripts/antiphon test-linux                     # those and every Integration test
+scripts/antiphon test-linux --resume <run folder>
+```
+
+The Linux-only tests took 72 minutes in three to four lanes when they were run by hand once
+(902 methods). The time of the full default is unknown until it has run once.
+
+It needs a clean checkout, a normal user (as root several tests skip or prove nothing) and
+that user's access to the Docker socket. It refuses with exit 2 and says what is missing. To
+keep it running without a terminal, start it with `setsid`; it refuses `nohup`, because
+test hosts inherit the ignored SIGHUP and a stop test then fails.
+
+- **List:** the compiled tests of the policy's `rc` suites. Owed are the methods in the
+  `"platform": "windows"` exclusion rows of `tests/test-execution-policy.json` and every
+  `Integration` test, without the profile's other exclusions. `LinuxOnlyCensus` keeps the
+  rows in step with the source. The browser tests (`e2e`) are left out; the summary names
+  them with their number. `--plan` builds, prints the groups, runs nothing and ends with 3;
+  its run folder can be resumed.
+- **Run:** one build of the solution, then groups of about 15 minutes by the class costs, in
+  four lanes (`--lanes`), each group in its own build slot. The listings before the groups
+  take no slot. A group is stopped after 30 minutes and the others go on. `--suites` names
+  suites, `--no-docker` skips the socket check, and `--no-slot` is for a host without a runner.
+- **Red:** a failed test, a listed test or case without a result, a skip that
+  `tests/expected-platform-skips.json` does not explain, a policy row that names no compiled
+  test, and a host that ends badly without a failed test.
+- **Summary:** `summary.md` and `summary.json` in `logs/linux-tests/<time>-<sha>`: reds first,
+  then skips by reason, times per group, the slowest classes and the SHA. Classes without a
+  price are marked; `newClassCosts` holds their measured rows for `nightly-class-costs.json`.
+- **Exit codes:** 0 green, 1 red, 2 refused or usage, 3 it did not run completely. The folder
+  says "not complete" from the start until the comparison is made.
+- **Stop:** Ctrl+C, SIGTERM and a closed connection end the test hosts and their processes,
+  release the slots and write the summary. After `kill -9` the hosts end too, and the runner
+  reaps the leases. Test databases go about ten seconds later: Ryuk is on for these hosts.
+- **Resume:** `--resume` runs only what has no result and sums up all parts together. Each
+  group's results are on disk when it ends; from a killed group the finished methods count.
+  A red stays red and is not run again. It is refused for another SHA, a changed checkout,
+  another `--only` or `--suites`, or another list, and says which differs. It builds again,
+  which is quick when the outputs are current. The run folder is in the checkout, so it goes
+  when the worktree is removed.
+
 ## External tools: fakes and contract suites (owner direction 2026-12-04)
 
 Herdr and the Codex CLI are external tools. They are slow to run for real and rarely change, while our code
