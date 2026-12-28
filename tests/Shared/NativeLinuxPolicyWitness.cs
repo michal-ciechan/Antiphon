@@ -176,6 +176,7 @@ public static class NativeLinuxPolicyWitness
         "pty-host",
         "agents-pty",
         "server-stack",
+        "tui",
     ];
 
     public static string? KnownSuite(Assembly assembly) => assembly.GetName().Name switch
@@ -187,6 +188,7 @@ public static class NativeLinuxPolicyWitness
         "Antiphon.PtyHost.Tests" => "pty-host",
         "Antiphon.Agents.Pty.Tests" => "agents-pty",
         "Antiphon.ServerStack.Tests" => "server-stack",
+        "Antiphon.Tests.Tui" => "tui",
         _ => null,
     };
 
