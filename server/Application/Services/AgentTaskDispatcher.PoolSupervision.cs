@@ -213,30 +213,27 @@ public sealed partial class AgentTaskDispatcher
         DateTime now,
         CancellationToken ct)
     {
-        if (owners.Count == 0)
-            return 0;
-
         var ownerIds = owners.Values.Select(owner => owner.Id).ToList();
-        var tasks = await _store.ListTasksByIdsAsync(ownerIds, ct);
+        var tasks = ownerIds.Count == 0 ? [] : await _store.ListTasksByIdsAsync(ownerIds, ct);
         var released = 0;
         var attempts = 0;
-        // Give the oldest unprobed seats priority. Five unavailable runners or dirty
-        // worktrees must not monopolize every pass.
+        var probedDesktop = false;
         IEnumerable<(Agent Agent, Guid? SessionId)> candidates = parsed;
-        if (parsed.Count > GhostSeatRelease.MaxReleaseAttemptsPerSweep && _runtime is not null)
+        if (parsed.Count > 1 && _runtime is not null)
             candidates = parsed.OrderBy(p => _runtime.TerminalProbes.GetValueOrDefault(p.SessionId ?? Guid.Empty).LastProbe);
         foreach (var row in candidates)
         {
-            if (row.SessionId is not Guid sessionId || !owners.TryGetValue(sessionId, out var owner))
+            if (row.SessionId is not Guid sessionId || !sessionStartedAt.TryGetValue(sessionId, out var generation))
                 continue;
-            if (!tasks.TryGetValue(owner.Id, out var task))
-                continue;
-            var generation = sessionStartedAt[sessionId];
-            var aged = sessionRunnerIds[sessionId] is null && task.Workspace == WorkspaceMode.Worktree
-                && generation <= now - FinishedIdleLimit;
-            // A hold here also vetoes the ordinary TTL/cap path, including cap replacements.
-            if (aged) protectedAgents.Add(row.Agent);
-            if (_runners is null && _runnerClient is null || task.Status != owner.Status
+            var owner = owners.GetValueOrDefault(sessionId);
+            var task = tasks.GetValueOrDefault(owner.Id);
+            var desktopWorktree = sessionRunnerIds[sessionId] is null
+                && (task?.Workspace == WorkspaceMode.Worktree || IsWorktreeWorkingDirectory(row.Agent.WorkingDirectory));
+            var aged = desktopWorktree && generation <= now - FinishedIdleLimit;
+            // Unknown ownership must not fall back to TTL or capacity retirement.
+            if (aged || desktopWorktree && task?.AgentId != row.Agent.Id)
+                protectedAgents.Add(row.Agent);
+            if (task is null || _runners is null && _runnerClient is null || task.Status != owner.Status
                 || !aged && task.Status == AgentTaskStatus.Succeeded)
                 continue;
             if (busyAgentIds.Contains(row.Agent.Id) || sourcedOwnerIds.Contains(row.Agent.Id))
@@ -252,10 +249,13 @@ public sealed partial class AgentTaskDispatcher
 
             if (aged)
             {
-                if (missingTurnBoundary.Contains(sessionId) || attempts >= GhostSeatRelease.MaxReleaseAttemptsPerSweep
+                if (probedDesktop || task.Workspace != WorkspaceMode.Worktree || missingTurnBoundary.Contains(sessionId)
+                    || attempts >= GhostSeatRelease.MaxReleaseAttemptsPerSweep
                     || task.CompletedAt is not DateTime completed || completed >= now - FinishedIdleLimit
-                    || task.RepliedAt >= now - FinishedIdleLimit || row.Agent.PoolReservedForRootTaskId is not null)
+                    || task.RepliedAt >= now - FinishedIdleLimit || row.Agent.PoolReservedForRootTaskId is not null
+                    || _runtime?.TerminalProbes.GetValueOrDefault(sessionId).LastProbe > now.AddMinutes(-30))
                     continue;
+                probedDesktop = true;
                 attempts++;
                 try
                 {
@@ -384,8 +384,6 @@ public sealed partial class AgentTaskDispatcher
 
     private static readonly TimeSpan FinishedIdleLimit = TimeSpan.FromDays(1);
 
-    // The pool timestamp is refreshed even when the seat is held. Start with the persisted
-    // activity clocks instead. No refusal here may fall through to a less selective stop.
     private async Task<bool> ReleaseFinishedSeatAsync(
         AgentTask task, Agent agent, Guid id, DateTime generation, DateTime now, CancellationToken ct)
     {
@@ -393,39 +391,24 @@ public sealed partial class AgentTaskDispatcher
         if (_runtime is null || _runners is null || _progressGit is null) return false;
         var hint = _runtime.TerminalProbes.GetValueOrDefault(id).Binding;
         _runtime.TerminalProbes[id] = (now, hint);
-        if (!task.Ephemeral
-            || !RunnerRequestIntent.IsDesktopBinding(task.RunnerId) || task.Kind != AgentTaskKind.Worker
-            || task.AgentSessionId != id || task.AgentId != agent.Id || task.DispatchedAt != generation
+        if (!task.Ephemeral || !RunnerRequestIntent.IsDesktopBinding(task.RunnerId) || task.Kind != AgentTaskKind.Worker
+            || task.AgentSessionId != id || task.AgentId != agent.Id || task.DispatchedAt is null || task.DispatchedAt < generation
             || task.WorktreePath is null || task.RepoPath is null || task.WorktreeBranch is null)
             return false;
 
         var runner = _runners.Resolve(null);
-        var live = await runner.GetAsync(id, ct);
-        if (live.SessionId != id || live.Status != "Running" || live.Pending is not null
-            || live.ExitCode is not null || live.ExitSignal is > 0 || live.ExitStopIntent is not null
-            || live.VerificationBinding is not null || live.TranscriptBound != true
-            || !SessionGeneration.Equal(live.AcceptedStartedAt, generation)
-            || live.TaskConversations is not [.., var owner] || owner.TaskId != task.Id
+        if ((await runner.GetAsync(id, ct)).TaskConversations is not [.., var owner] || owner.TaskId != task.Id
             || owner.Attempt != task.Attempt || !SessionGeneration.Equal(owner.LaunchGeneration, generation))
             return false;
         if (await runner.GetCapabilitiesAsync(ct) is not { RunnerStoreId: Guid store, Features: { } features }
             || store == Guid.Empty || !features.Contains(RunnerCapabilityFeatures.TerminalSeatReleaseV1))
             return false;
 
-        // A fresh launch starts at file revision zero. Learn the opaque native binding on
-        // the first pass. The runner requires two stable reads of that binding and rechecks
-        // input, output and the transcript under its launch gate at the signal.
-        var request = new TerminalSeatObservationRequest(store, generation,
-            hint ?? "", 0);
+        // Learn the native binding. The runner qualifies two stable reads and rechecks at the signal.
+        var request = new TerminalSeatObservationRequest(store, generation, hint ?? "", 0);
         var observed = await runner.ObserveTerminalSeatAsync(id, request, ct);
-        if (observed.Transcript is not { Status: TerminalTranscriptReadStatus.Success,
-                Verdict: TerminalTranscriptVerdict.Idle, BindingIdentity: { Length: > 0 } binding })
-            return false;
-        if (binding != request.PromptBindingIdentity)
-        {
+        if (observed.Transcript.BindingIdentity is { Length: > 0 } binding && binding != hint)
             _runtime.TerminalProbes[id] = (now, binding);
-            return false;
-        }
         if (observed.Status != TerminalSeatQualificationStatus.Qualified || string.IsNullOrEmpty(observed.Token)
             || !await _runtime.CatchUpForCeilingAsync(id, generation, ct, allowHistoryWithoutReadiness: true))
             return false;
@@ -447,8 +430,7 @@ public sealed partial class AgentTaskDispatcher
             if (!PoolDelegateRelease.CanRelease(agent) || !StillWarm(agent, id) || agent.PoolReservedForRootTaskId is not null
                 || await _store.ReadAdmissionRevisionAsync(task.Id, task.ConcurrencyToken, task.Status, ct) is not { } current
                 || current.Attempt != task.Attempt || current.AgentSessionId != id || current.AgentId != agent.Id
-                || current.DispatchedAt != generation || current.SourceLandingOperationId is not null
-                || await _store.HasOtherSeatOwnerAsync(agent.Id, id, task.Id, ct))
+                || current.DispatchedAt != task.DispatchedAt || await _store.HasSeatHoldAsync(agent.Id, id, task.Id, cutoff, ct))
                 return false;
 
             var session = await _store.FindTrackedSessionAsync(id, ct);
@@ -470,9 +452,7 @@ public sealed partial class AgentTaskDispatcher
 
             var action = Guid.NewGuid();
             var result = await runner.ReleaseTerminalSeatAsync(id, new(action, request, observed.Token), ct);
-            if (!result.ConfirmsExit || result.SessionId != id || result.ActionId != action
-                || !SessionGeneration.Equal(result.AcceptedStartedAt, generation))
-                return false;
+            if (!result.ConfirmsExit || result.ActionId != action) return false;
             SessionTermination.Record(session, SessionTerminationSource.SystemRequest);
             session.Status = SessionStatus.Stopped;
             session.EndedAt = session.LastSeenAt = UtcNow();
@@ -484,28 +464,29 @@ public sealed partial class AgentTaskDispatcher
         finally { gate.Release(); }
     }
 
-    // True means a clean checkout and the full local branch history on origin.
-    // An empty or gone directory still has an independently readable ref in the main repo.
+    // Local trouble needs attention. An unavailable origin (null) only defers the probe.
     private async Task<bool?> CheckPublicationAsync(AgentTask task, ITaskProgressGit git, CancellationToken ct)
     {
         var path = task.WorktreePath!;
         var repo = task.RepoPath!;
         var branch = TaskCompletionProgressService.FullRef(task.WorktreeBranch);
         var local = await git.RevParseCommitAsync(repo, branch, ct);
-        if (!local.Succeeded || !GitObjectId.IsFull(local.Sha)) return null;
-
-        bool populated;
-        try { populated = Directory.EnumerateFileSystemEntries(path).Any(); }
-        catch (DirectoryNotFoundException) { populated = false; }
-        if (populated)
+        if (!local.Succeeded || !GitObjectId.IsFull(local.Sha)) return false;
+        try
         {
-            if (await git.SymbolicHeadAsync(path, ct) is not { Succeeded: true } head || head.FullRef != branch
-                || !WorkspaceReservationKey.PathsEqual(await git.CommonDirectoryAsync(path, ct),
-                    await git.CommonDirectoryAsync(repo, ct))) return null;
-            var status = await git.RunAsync(path, ["status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"], ct);
-            if (!status.Succeeded) return null;
-            if (status.Output.Length != 0) return false;
+            bool populated;
+            try { populated = Directory.EnumerateFileSystemEntries(path).Any(); }
+            catch (DirectoryNotFoundException) { populated = false; }
+            if (populated)
+            {
+                if (await git.SymbolicHeadAsync(path, ct) is not { Succeeded: true } head || head.FullRef != branch
+                    || !WorkspaceReservationKey.PathsEqual(await git.CommonDirectoryAsync(path, ct),
+                        await git.CommonDirectoryAsync(repo, ct))) return false;
+                var status = await git.RunAsync(path, ["status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"], ct);
+                if (!status.Succeeded || status.Output.Length != 0) return false;
+            }
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
 
         var remote = await git.ObserveExactRefAsync(repo, branch, null, task.Id, ct);
         if (remote.State == ProgressRemoteState.Missing)
@@ -528,8 +509,8 @@ public sealed partial class AgentTaskDispatcher
             Id = Guid.NewGuid(), AgentId = agent.Id, SessionId = session.Id, CreatedAt = now,
             Kind = AgentIncidentKind.DelegateReleaseUnresolved, Severity = AlertSeverity.Warning,
             FailureReason = IAgentTaskDispatcherStore.UnpublishedSeat,
-            Message = $"Task {DelegationReportFormatter.Short(task.Id)} has unpublished work in {task.WorktreePath}. "
-                + "Preserve the changes and push the branch before retiring the session.",
+            Message = $"Check task {DelegationReportFormatter.Short(task.Id)} for unpublished work in {task.WorktreePath}. "
+                + "Verify the checkout and local branch before retiring the session.",
         });
         await _store.SaveAsync(ct);
     }

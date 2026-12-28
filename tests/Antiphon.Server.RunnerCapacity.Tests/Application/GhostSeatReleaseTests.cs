@@ -860,7 +860,7 @@ public sealed class GhostSeatReleaseTests
         }
         public Task<TerminalSeatObservation> ObserveTerminalSeatAsync(Guid id, TerminalSeatObservationRequest request, CancellationToken ct)
         {
-            var matches = id == Live.SessionId && request.ExpectedRunnerStoreId == Store
+            var matches = id == Live.SessionId && Live.ExitCode is null && request.ExpectedRunnerStoreId == Store
                 && request.ExpectedAcceptedStartedAt == Live.AcceptedStartedAt && request.PromptBindingIdentity == "native";
             var ready = matches && _observed;
             _observed = matches;
