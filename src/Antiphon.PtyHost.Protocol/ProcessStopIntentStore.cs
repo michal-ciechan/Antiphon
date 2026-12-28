@@ -208,16 +208,17 @@ public sealed class ProcessStopIntentStore : IDisposable
     }
 
     public ProcessStopIntentDto StopProcess(Process process, Guid sessionId, DateTime generation,
-        ProcessStopTarget target, ProcessStopPath path, Guid hostInstanceId = default) => Attempt(new() {
+        ProcessStopTarget target, ProcessStopPath path, Guid hostInstanceId = default,
+        Func<bool?>? send = null) => Attempt(new() {
             RequestId = Guid.NewGuid(), SessionId = sessionId, AcceptedStartedAt = generation,
             HostInstanceId = hostInstanceId, RequestedAtUtc = _clock.GetUtcNow().UtcDateTime,
             TargetPid = process.Id, TargetStartedAtUtc = process.StartTime.ToUniversalTime(),
             Target = target, AttemptedSignal = 9, Path = path
-        }, () => {
+        }, send ?? (() => {
             if (process.HasExited) return false;
             process.Kill(entireProcessTree: true);
             return true;
-        });
+        }));
 
     /// <summary>Recovery-only IO. A file can add diagnostics, never issuer authority.</summary>
     public static ProcessStopIntentDto? ReadRecovered(string root, Guid sessionId, DateTime generation)

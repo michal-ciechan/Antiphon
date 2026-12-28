@@ -193,6 +193,8 @@ public sealed class HostSession : IAsyncDisposable
             Path.Combine(Path.GetDirectoryName(_options.ManifestDir)!, "stop-intents"), warning: _log.Warn);
         _runner.OnData += OnData;
 
+        var hostStart = TryGetProcessStartUtc(Environment.ProcessId) ?? default;
+        var hostIdentity = PtyHostProcessIdentity.TryRead(Environment.ProcessId, Environment.ProcessPath);
         LinuxPlacementAttempt? placement = null;
         try
         {
@@ -231,7 +233,7 @@ public sealed class HostSession : IAsyncDisposable
                 {
                     SessionId = _options.SessionId, HostInstanceId = _hostInstanceId, PipeName = _options.PipeName,
                     HostPid = Environment.ProcessId,
-                    HostStartTimeUtc = TryGetProcessStartUtc(Environment.ProcessId) ?? DateTime.UtcNow,
+                    HostStartTimeUtc = hostStart, HostIdentity = hostIdentity,
                     LaunchPending = true, GrokRulesReceipt = launch.GrokRulesReceipt,
                     CreatedAtUtc = DateTime.UtcNow,
                     VerificationBinding = _custody?.Binding, VerificationHost = _custody?.Identity,
@@ -299,7 +301,7 @@ public sealed class HostSession : IAsyncDisposable
             HostInstanceId = _hostInstanceId,
             PipeName = _options.PipeName,
             HostPid = hostProcess,
-            HostStartTimeUtc = TryGetProcessStartUtc(hostProcess) ?? DateTime.UtcNow,
+            HostStartTimeUtc = hostStart, HostIdentity = hostIdentity,
             ChildPid = childPid,
             ChildStartTimeUtc = childStart,
             Exe = launch.Exe,
@@ -657,7 +659,8 @@ public sealed class HostSession : IAsyncDisposable
     {
         try
         {
-            return System.Diagnostics.Process.GetProcessById(pid).StartTime.ToUniversalTime();
+            using var process = System.Diagnostics.Process.GetProcessById(pid);
+            return process.StartTime.ToUniversalTime();
         }
         catch
         {

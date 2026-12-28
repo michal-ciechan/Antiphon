@@ -29,6 +29,21 @@ public sealed class PtyHostAdoptionStopTests
         await using var world = await PtyHostStrangerWorld.StartWithHostAsync();
         var manifest = PtyHostManifest.TryLoad(world.ManifestPath)!;
         manifest.HostPid.ShouldBe(world.StandIn.Id);
+        manifest.HostIdentity.ShouldNotBeNull();
+        manifest.HostIdentity.Image.ShouldBe(world.StandIn.MainModule!.FileName);
+        manifest.HostStartTimeUtc.ShouldNotBe(default);
+        if (OperatingSystem.IsLinux())
+        {
+            var live = LinuxProcessIdentity.TryRead(world.StandIn.Id).ShouldNotBeNull();
+            manifest.HostIdentity.LinuxStartTicks.ShouldBe(live.StartTicks);
+            manifest.HostIdentity.BootId.ShouldBe(live.BootId);
+            manifest.HostIdentity.PidNamespace.ShouldBe(new FileInfo("/proc/self/ns/pid").LinkTarget);
+        }
+        else
+        {
+            manifest.HostStartTimeUtc.ShouldBe(world.StandIn.StartTime.ToUniversalTime());
+            Guid.Parse(manifest.HostIdentity.BootId).ShouldNotBe(Guid.Empty);
+        }
         world.StandIn.HasExited.ShouldBeFalse();
 
         (await world.AdoptAsync()).ShouldBe(0);
@@ -53,7 +68,7 @@ public sealed class PtyHostAdoptionStopTests
         await using var world = await PtyHostStrangerWorld.StartWithHostAsync();
         var row = JsonNode.Parse(File.ReadAllText(world.ManifestPath))!.AsObject();
         var id = world.SessionId;
-        var proof = row["hostIdentity"];
+        var proof = row["hostIdentity"].ShouldNotBeNull();
         switch (variant)
         {
             case "missing-start":
@@ -61,13 +76,13 @@ public sealed class PtyHostAdoptionStopTests
                 row.ContainsKey("hostStartTimeUtc").ShouldBeFalse();
                 break;
             case "legacy": row.Remove("hostIdentity"); break;
-            case "boot": if (proof is not null) proof["bootId"] = Guid.NewGuid().ToString(); break;
+            case "boot": proof["bootId"] = Guid.NewGuid().ToString(); break;
             case "generation":
-                if (OperatingSystem.IsLinux() && proof is not null) proof["linuxStartTicks"] = 1;
+                if (OperatingSystem.IsLinux()) proof["linuxStartTicks"] = 1;
                 else row["hostStartTimeUtc"] = world.StandIn.StartTime.ToUniversalTime().AddSeconds(-1);
                 break;
-            case "image": if (proof is not null) proof["image"] = TestShell.ShellPath; break;
-            case "namespace": if (proof is not null) proof["pidNamespace"] = "pid:[0]"; break;
+            case "image": proof["image"] = Path.Combine(world.Root, Path.GetFileName(world.StandIn.MainModule!.FileName)); break;
+            case "namespace": proof["pidNamespace"] = "pid:[0]"; break;
             case "session":
                 id = Guid.NewGuid();
                 row["sessionId"] = id;
@@ -99,6 +114,7 @@ public sealed class PtyHostAdoptionStopTests
 
         world.StandIn.HasExited.ShouldBeFalse();
         world.Logger.Text.ShouldContain("pty_host_stop_unproven");
+        File.Exists(world.ManifestPath + ".unproven").ShouldBeTrue();
     }
 
     private static void AssertSpared(PtyHostStrangerWorld world, Guid id, string path)

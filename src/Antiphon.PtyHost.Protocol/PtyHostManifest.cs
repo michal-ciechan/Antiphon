@@ -25,7 +25,8 @@ public sealed record PtyHostManifest
     public required string PipeName { get; init; }
     public int ProtocolVersion { get; init; } = PtyHostProtocol.Version;
     public required int HostPid { get; init; }
-    public required DateTime HostStartTimeUtc { get; init; }
+    public DateTime HostStartTimeUtc { get; init; }
+    public PtyHostProcessIdentity? HostIdentity { get; init; }
     public int? ChildPid { get; init; }
     public DateTime? ChildStartTimeUtc { get; init; }
     public string? Exe { get; init; }

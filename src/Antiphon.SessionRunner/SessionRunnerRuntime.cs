@@ -2060,7 +2060,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
                     WorkspaceUseGate.MarkCensusUnknown();
                     continue;
                 }
-                TryDeleteFile(file);
+                AdoptedHostStop.SetAside(file, manifest?.SessionId ?? Guid.Empty, _logger);
                 continue;
             }
 
@@ -2119,7 +2119,14 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
             using var hostAttempt = _startup.Begin("pty-host-adoption", manifest.SessionId);
             await CreationEffectAsync(manifest.SessionId, "adoption");
 
-            if (manifest.HostPid > 0 && probe.IsAlive(manifest.HostPid, manifest.HostStartTimeUtc))
+            var retainManifest = manifest.HostPid > 0 && manifest.HostStartTimeUtc == default;
+            if (retainManifest && WorkspaceUseGate is not null)
+            {
+                WorkspaceUseGate.MarkCensusUnknown();
+                _logger.LogWarning("pty_host_stop_unproven: missing host start for session {SessionId}", manifest.SessionId);
+                continue;
+            }
+            if (!retainManifest && manifest.HostPid > 0 && probe.IsAlive(manifest.HostPid, manifest.HostStartTimeUtc))
             {
                 var session = new RunnerSession(manifest.SessionId, _settings, _events, _logger, _transcriptClaims)
                     { StopIntents = StopIntents, Reconnect = ReconnectPolicy(manifest.SessionId) };
@@ -2173,8 +2180,8 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
                             manifest, _settings, _events, _logger, WorkspaceOwnershipConflictReason));
                         continue;
                     }
-                    if (manifest.VerificationBinding is null) KillPidBestEffort(manifest.HostPid, StopIntents,
-                        manifest.SessionId, manifest.AcceptedStartedAt ?? DateTime.MinValue, ProcessStopTarget.Host, null);
+                    if (manifest.VerificationBinding is null)
+                        retainManifest = !AdoptedHostStop.TryStop(manifest, StopIntents, ProcessStopPath.ProcessTree, out _);
                 }
             }
 
@@ -2191,10 +2198,15 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
                 exitedSession.SetCustody(_custody.Value, exitedBinding);
             _sessions.TryAdd(manifest.SessionId, exitedSession);
             hostAttempt.Complete(0, "terminal");
-            TryDeleteFile(file);
-            _logger.LogWarning(
-                "pty-host for session {SessionId} (pid {HostPid}) is gone; registered as Exited ({Reason})",
-                manifest.SessionId, manifest.HostPid, exitedSession.ToDto().ExitReason);
+            if (retainManifest)
+                AdoptedHostStop.SetAside(file, manifest.SessionId, _logger);
+            else
+            {
+                TryDeleteFile(file);
+                _logger.LogWarning(
+                    "pty-host for session {SessionId} (pid {HostPid}) is gone; registered as Exited ({Reason})",
+                    manifest.SessionId, manifest.HostPid, exitedSession.ToDto().ExitReason);
+            }
         }
 
         pty.Complete(adopted); sweep.Complete(adopted);

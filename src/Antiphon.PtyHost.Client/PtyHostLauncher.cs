@@ -235,8 +235,7 @@ public sealed class PtyHostLauncher(ShadowCopyStore store, string hostSourceDir)
                             // A returned PID can be recycled while failure cleanup drains. Bind
                             // the native image and exact session argument before authorizing it.
                             if (!string.Equals(host.MainModule?.FileName, Path.Combine(CurrentShadowDir, HostExeName), StringComparison.Ordinal)) return;
-                            var argv = System.Text.Encoding.UTF8.GetString(File.ReadAllBytes($"/proc/{hostPid}/cmdline")).Split('\0');
-                            if (!argv.Zip(argv.Skip(1)).Any(pair => pair.First == "--session" && pair.Second == sessionId.ToString("D"))) return;
+                            if (!NamesSession(LinuxArguments(hostPid), sessionId)) return;
                             StopIntents ??= new(Path.Combine(Path.GetDirectoryName(manifestDir)!, "stop-intents"));
                             StopIntents.StopProcess(host, sessionId, generation ?? DateTime.MinValue,
                                 ProcessStopTarget.Host, ProcessStopPath.LaunchCleanup);
@@ -254,6 +253,17 @@ public sealed class PtyHostLauncher(ShadowCopyStore store, string hostSourceDir)
         {
             // Kill failure is swallowed so it never replaces the launch exception.
         }
+    }
+
+    public static string[] LinuxArguments(int pid) =>
+        System.Text.Encoding.UTF8.GetString(File.ReadAllBytes($"/proc/{pid}/cmdline")).Split('\0');
+
+    public static bool NamesSession(IReadOnlyList<string>? argv, Guid sessionId)
+    {
+        // The detached host receives --session first, preceded only by the POSIX detach flag.
+        var index = argv is [_, "--detach", ..] ? 2 : 1;
+        return argv is not null && argv.Count > index + 1 && argv[index] == "--session"
+            && argv[index + 1] == sessionId.ToString("D");
     }
 
     private static IEnumerable<string> BuildHostArgs(
