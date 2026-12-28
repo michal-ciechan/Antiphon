@@ -375,7 +375,13 @@ public sealed class AgentTaskLandRefusedRetryTests
     {
         private TimeSpan _offset;
         public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow + _offset;
-        public void After(DateTime instant) => _offset = instant.AddSeconds(2) - DateTime.UtcNow;
+        // A rolled-back replacement leaves the original UpdatedAt unchanged. Reusing that
+        // instant must not rewind the next request behind the failure event we just observed.
+        public void After(DateTime instant)
+        {
+            var offset = instant.AddSeconds(2) - DateTime.UtcNow;
+            if (offset > _offset) _offset = offset;
+        }
     }
 
     private sealed record Command(string Repository, string[] Args, LandingGitResult Result);

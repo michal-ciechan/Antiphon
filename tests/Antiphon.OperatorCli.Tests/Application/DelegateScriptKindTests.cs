@@ -726,10 +726,7 @@ public sealed class DelegateScriptKindTests
 
         public void Dispose()
         {
-            _cts.Cancel();
-            try { _listener.Stop(); } catch (Exception) { /* already stopped */ }
-            try { _pump.Wait(TimeSpan.FromSeconds(5)); } catch (Exception) { /* pump is best-effort */ }
-            _listener.Close();
+            EphemeralHttpListener.Shutdown(_listener, _cts, _pump);
             LastBody?.Dispose();
             _cts.Dispose();
         }

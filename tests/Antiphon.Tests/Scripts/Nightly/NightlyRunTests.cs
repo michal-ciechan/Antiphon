@@ -26,14 +26,17 @@ public sealed class NightlyRunTests
     public void C487_G001()
     {
         var rows = new NightlyCaseRows();
-        foreach (var p in new[] { @"C:\src\Antiphon", @"C:\src\Antiphon\server", @"C:\Antiphon\worktrees", @"C:\Antiphon\worktrees\card-task-0233729c", @"C:\SRC\Antiphon",
-                     @"C:\src\Antiphon\.", @"C:\src\antiphon", @"C:\src\Antiphon\docs" })
+        // Keep the literal protected roots. Only the host separator makes a descendant or a dot segment.
+        const string main = @"C:\src\Antiphon";
+        const string worktrees = @"C:\Antiphon\worktrees";
+        foreach (var p in new[] { main, Path.Combine(main, "server"), worktrees, Path.Combine(worktrees, "card-task-0233729c"),
+                     @"C:\SRC\Antiphon", Path.Combine(main, "."), @"C:\src\antiphon", Path.Combine(main, "docs") })
         {
             using var w = new NightlyRunWorld("g001");
             var sentinel = Path.Combine(w.Clone, "sentinel.txt");
             File.WriteAllText(sentinel, "keep\r\n");
             var r = w.Run(o => o.CheckoutRoot = p);
-            rows.Check(r.ExitCode == 3, "G001 refuse " + p, "exit=" + r.ExitCode);
+            rows.Check(r.ExitCode == 3 && r.Refusal == "shared-tree", "G001 refuse " + p, "exit=" + r.ExitCode + " " + r.Refusal);
             rows.Check(!Regex.IsMatch(w.TraceText, "reset|clean"), "G001 no git " + p, w.TraceText);
             rows.Check(File.ReadAllText(sentinel).Trim() == "keep", "G001 sentinel " + p);
         }

@@ -64,6 +64,7 @@ internal static class ScriptHarnessProcessFixture
                     tree.EmergencyStop();
                     throw new InvalidOperationException($"Fixture readiness requires three executing processes; root={tree.Root.Executing()} child={tree.Child.Executing()} grandchild={tree.Grandchild.Executing()}.");
                 }
+                File.WriteAllText(Path.Combine(directory, "observed"), "");
                 return tree;
             }
             if (invocation.IsCompleted)
