@@ -3294,9 +3294,9 @@
     },
     {
       "path": "server/Application/Exceptions/ConflictException.cs",
-      "classes": 242,
+      "classes": 243,
       "reason": "cap",
-      "owed": 217,
+      "owed": 218,
       "first": [
         "AgentTaskReplyOverlayTests",
         "C0824RefOnlyIdentityTests",
@@ -3373,6 +3373,7 @@
         "C2685NativeMissingStartTests",
         "C2800LaunchNoteTests",
         "C2809RefocusAlwaysOnTests",
+        "C2822PersonsDraftTests",
         "CardCompletionAcceptanceUnitTests",
         "CardFileBoardLookupTests",
         "CardFilePrivacyBoundaryAcceptanceTests",
@@ -14014,9 +14015,9 @@
     },
     {
       "path": "server/Domain/Entities/SessionQueuedMessage.cs",
-      "classes": 223,
+      "classes": 225,
       "reason": "cap",
-      "owed": 198,
+      "owed": 200,
       "first": [
         "ChannelOutboundRecoveryTests",
         "GhostSeatReleaseTests",
@@ -14063,6 +14064,8 @@
         "C2785RefusedReEnterTests",
         "C2800LaunchNoteTests",
         "C2809RefocusAlwaysOnTests",
+        "C2821SendNowUnreadableScreenTests",
+        "C2822PersonsDraftTests",
         "CallerWakeTests",
         "CapacityRecoveryGrantLivenessTests",
         "CapacityRecoveryServiceUnitTests",
@@ -23192,18 +23195,18 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/ConditionalInput.cs",
-      "classes": 50,
+      "classes": 52,
       "reason": "cap",
-      "owed": 25,
+      "owed": 27,
       "first": [
         "BlockedParkWireTests",
         "RunnerClaudeAdapterTrustPromptTests",
         "RunnerTerminalSessionInputEncodingTests",
         "C2813TerminalInputMarkTests",
+        "C2821SendNowAnswerTests",
         "ExitedTranscriptReleaseTests",
         "PhoneHomeRollingRunnerTests",
-        "AgentTaskInputFallbackTests",
-        "C2126HeartbeatHostStatsTests"
+        "AgentTaskInputFallbackTests"
       ],
       "owedClasses": [
         "AgentTaskInputFallbackTests",
@@ -23215,6 +23218,8 @@
         "C2807DirectInputAnswerTests",
         "C2809RefocusAlwaysOnTests",
         "C2813TerminalInputMarkTests",
+        "C2821SendNowAnswerTests",
+        "C2821SendNowUnreadableScreenTests",
         "ClaudeAdapterLocalShellTests",
         "DelegateBranchDeliveryTests",
         "DelegationDispatchRecoveryBoundaryTests",
@@ -23742,9 +23747,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 567,
+      "classes": 568,
       "reason": "cap",
-      "owed": 542,
+      "owed": 543,
       "first": [
         "RunnerTaskConversationTests",
         "C2126HeartbeatHostStatsTests",
@@ -23859,6 +23864,7 @@
         "C2807DirectInputAnswerTests",
         "C2809RefocusAlwaysOnTests",
         "C2813TerminalInputMarkTests",
+        "C2822PersonsDraftTests",
         "CallerWakeTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
@@ -26052,9 +26058,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/BridgeQueueHarness.cs",
-      "classes": 171,
+      "classes": 173,
       "reason": "cap",
-      "owed": 146,
+      "owed": 148,
       "first": [
         "BootLivenessProbeScopeTests",
         "C2719CallerNoteCollectTests",
@@ -26108,6 +26114,8 @@
         "C2785RefusedReEnterTests",
         "C2800LaunchNoteTests",
         "C2809RefocusAlwaysOnTests",
+        "C2821SendNowUnreadableScreenTests",
+        "C2822PersonsDraftTests",
         "CallerWakeTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
@@ -26216,9 +26224,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/ClaudeDialogFixture.cs",
-      "classes": 107,
+      "classes": 109,
       "reason": "cap",
-      "owed": 82,
+      "owed": 84,
       "first": [
         "C2742RefundedTypingTests",
         "ChannelPromptCorrelationTests",
@@ -26254,6 +26262,8 @@
         "C2742UnconfirmedTypingAlarmTests",
         "C2785RefusedReEnterTests",
         "C2809RefocusAlwaysOnTests",
+        "C2821SendNowUnreadableScreenTests",
+        "C2822PersonsDraftTests",
         "CapacityObsoleteQueueTests",
         "CapacityRecoveryAcceptanceTests",
         "ChannelBatchingTests",
@@ -27646,6 +27656,18 @@
         "VerificationExecutionUnitTests",
         "WorkflowEngineUnitTests",
         "WorkspaceSlotReleaseEligibilityTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests.Support/TestHelpers/QueueTestClock.cs",
+      "classes": 26,
+      "reason": "cap",
+      "owed": 1,
+      "first": [
+        "SessionRunnerEventPumpTests"
+      ],
+      "owedClasses": [
+        "SessionRunnerEventPumpTests"
       ]
     },
     {
@@ -34616,6 +34638,7 @@
       "classes": [
         "C2785RefusedReEnterTests",
         "C2809RefocusAlwaysOnTests",
+        "C2821SendNowUnreadableScreenTests",
         "ImpactedClassesSelectorTests",
         "StandingResumeReceiptReadinessTests"
       ]
@@ -43862,6 +43885,12 @@
         "CheckCompactionContinuationTests",
         "CheckCompactionCrashTests",
         "CheckNoteDeliveryHandoffTests"
+      ]
+    },
+    {
+      "path": "server/Application/Services/ImmediateDeliveryAnswer.cs",
+      "classes": [
+        "C2822PersonsDraftTests"
       ]
     },
     {
@@ -56722,6 +56751,7 @@
         "ClaudeDialogWatchdogCanaryTests",
         "ClaudeEffortDismissalReplayTests",
         "ClaudeScreenTests",
+        "ComposerDeliveryEvidenceTests",
         "QualificationGroupTwoRegressionTests"
       ]
     },
@@ -62165,6 +62195,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Agents.Pty.Tests/C2742OverflowedComposerFixtures.cs",
+      "classes": [
+        "ComposerDeliveryEvidenceTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Agents.Pty.Tests/Card1685LinuxCustodyRunnerTests.cs",
       "classes": [
         "RcCoverageAdmissionTests"
@@ -64296,6 +64332,7 @@
         "C2797SendNowAnswerTests",
         "C2807DirectInputAnswerTests",
         "C2813TerminalInputMarkTests",
+        "C2821SendNowAnswerTests",
         "PhoneHomeImmediateSendTests",
         "PhoneHomeOutageMentionTests",
         "PhoneHomePendingInventoryTests",
@@ -67468,6 +67505,8 @@
         "C0747QueueRowExpiryTests",
         "C2719CallerNoteCollectTests",
         "C2809RefocusAlwaysOnTests",
+        "C2821SendNowUnreadableScreenTests",
+        "C2822PersonsDraftTests",
         "CapacityObsoleteQueueTests",
         "ChannelInputWithheldIncidentTests",
         "ChannelOutboundDeliveryTests",
@@ -67482,7 +67521,6 @@
         "QueueTestClockGuardTests",
         "SessionMessageQueueDeliveryVerificationTests",
         "SessionMessageQueueInterruptedAttemptTests",
-        "SessionRunnerEventPumpTests",
         "SessionRuntimeActionDeferralTests",
         "SessionRuntimeActionLogVolumeTests",
         "StandingResumeReceiptReadinessTests"
@@ -72868,6 +72906,8 @@
       "classes": [
         "C0824RefOnlyLandingTests",
         "C2809RefocusAlwaysOnTests",
+        "C2821SendNowUnreadableScreenTests",
+        "C2822PersonsDraftTests",
         "CapacityObsoleteQueueTests",
         "ChannelInboundRecoveryTests",
         "ChannelOutboundUnifiedTransportTests",
