@@ -13,7 +13,7 @@ namespace Antiphon.Tests.Application;
 
 [Category("Integration")]
 [Category("Slow")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 // CARD-0824. Nine cuts share one budget. Linux completions on server2 (24 cores, 2026-11-11):
 // 42.739s alone at loadavg 14.8 22.9 24.4 (n=1) and 26.546s beside the group-56 filter (n=1;
 // git-lane neighbors finished within 9.5s). Windows rc 6591e378 was still in this method at

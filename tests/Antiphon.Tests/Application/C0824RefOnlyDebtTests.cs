@@ -15,7 +15,7 @@ namespace Antiphon.Tests.Application;
 
 [Category("Integration")]
 [Category("Slow")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 [Timeout(80_000)] // CARD-0824 provisional restart/claim/save pack; first required samples retained.
 public sealed class C0824RefOnlyDebtTests
 {

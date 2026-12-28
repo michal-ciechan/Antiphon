@@ -13,7 +13,7 @@ namespace Antiphon.Tests.Application;
 
 [Category("Integration")]
 [Category("Slow")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 [Timeout(60_000)] // CARD-0824 provisional immutable source packs; template and migrations are assembly-shared.
 public sealed class C0824RefOnlyDeliverableTests
 {

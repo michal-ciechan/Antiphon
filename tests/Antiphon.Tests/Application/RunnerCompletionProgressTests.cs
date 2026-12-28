@@ -12,7 +12,7 @@ namespace Antiphon.Tests.Application;
 // prepared observation of the task's own pushed branch, taken before the commit matcher runs.
 // Real Git throughout: the runner clone is the only place commits are made and pushed.
 [Category("Integration")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class RunnerCompletionProgressTests
 {
     [Test]
