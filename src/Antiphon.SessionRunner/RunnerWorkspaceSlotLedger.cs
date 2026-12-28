@@ -285,7 +285,9 @@ public sealed class RunnerWorkspaceSlotLedger(string stateRoot) : IDisposable
 
     private WorkspaceSlotLedgerState Load()
     {
-        var text = File.ReadAllText(LedgerPath);
+        // A spill may be reading the previous snapshot when a sibling replaces it on Windows.
+        using var reader = new StreamReader(File.Open(LedgerPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete));
+        var text = reader.ReadToEnd();
         var state = JsonSerializer.Deserialize<WorkspaceSlotLedgerState>(text, Json)
                     ?? throw new InvalidDataException("Workspace slot ledger is unreadable.");
         DropWholePoolColdResets(state);

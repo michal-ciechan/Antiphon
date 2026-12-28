@@ -150,6 +150,7 @@ public sealed class PhoneHomeCommandDispatcher
     private int _stopScheduled;
     private readonly ILogger _logger;
     private readonly PhoneHomeLaunchGenerationStore _launchGenerations;
+    private readonly Lock _workspaceInit = new();
     private RunnerWorkspaceService? _workspace;
     private readonly RunnerWorkspaceSlotLedger? _slotLedger;
     private int _observingVolume;
@@ -268,6 +269,12 @@ public sealed class PhoneHomeCommandDispatcher
     }
 
     private RunnerWorkspaceService Workspace()
+    {
+        // Input can be the first caller alongside a slot command. Both must use the same pool.
+        lock (_workspaceInit) return GetOrCreateWorkspace();
+    }
+
+    private RunnerWorkspaceService GetOrCreateWorkspace()
     {
         _workspace ??= new RunnerWorkspaceService(_settings.RepositoryPolicy(), _settings.AllowedCwd);
         _workspace.WorkspaceUseGate = _runtime.WorkspaceUseGate;
@@ -394,16 +401,8 @@ public sealed class PhoneHomeCommandDispatcher
                 throw new PhoneHomeAdmissionException(
                     PhoneHomeProblemTypes.UnsupportedTarget, "A spill requires the session's runner cwd.", 409);
             var path = cwd.GetString()!;
-            if (IsSlotPath(path))
-            {
-                // Order only the workspace write. Sending the input still takes the session gate alone.
-                await MutateAsync(request, async () =>
-                {
-                    RequireLeasedSlot(path);
-                    await Workspace().WriteSpillAsync(path, spill, ct);
-                    return true;
-                }, ct);
-            }
+            if (SlotIdForPath(path) is { } slotId)
+                await Workspace().SlotPool!.WriteSpillAsync(slotId, path, spill, ct);
             else
                 await Workspace().WriteSpillAsync(path, spill, ct);
         }
@@ -931,7 +930,7 @@ public sealed class PhoneHomeCommandDispatcher
             RejectLinkedStandingCheckout(launch.Cwd);
             // A release can be cleaning this directory, or interrupted until the first slot command.
             // Refuse before consuming the generation, including for a retired or replaced directory.
-            if (IsSlotPath(launch.Cwd)) RequireLeasedSlot(launch.Cwd);
+            if (SlotIdForPath(launch.Cwd) is not null) RequireLeasedSlot(launch.Cwd);
             _runtime.RequireSupportedCodexModel(launch);
             var placement = launch.VerificationBinding?.Backend == VerificationCustodyBackends.LinuxCgroup;
             if (placement)
@@ -1487,9 +1486,10 @@ public sealed class PhoneHomeCommandDispatcher
     internal bool IsAdmittedCwd(string? cwd) =>
         RunnerWorkspaceCwd.IsAdmitted(cwd, _settings.AllowedCwd, OperatingSystem.IsWindows());
 
-    private bool IsSlotPath(string path) => _settings.WorkspaceSlots.Enabled
-        && RunnerWorkspaceSlotPool.IsSlotLeaf(Path.GetFileName(Path.TrimEndingDirectorySeparator(path)).ToLowerInvariant())
-        && RunnerWorkspaceSlotPool.Within(RunnerWorkspaceService.WorkspaceRoots(_settings.AllowedCwd).Worktrees, path);
+    private string? SlotIdForPath(string path) => _settings.WorkspaceSlots.Enabled
+        && RunnerWorkspaceSlotPool.SlotIdForLeaf(Path.GetFileName(Path.TrimEndingDirectorySeparator(path)).ToLowerInvariant()) is { } id
+        && RunnerWorkspaceSlotPool.Within(RunnerWorkspaceService.WorkspaceRoots(_settings.AllowedCwd).Worktrees, path)
+            ? id : null;
 
     private void RequireLeasedSlot(string path)
     {
