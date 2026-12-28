@@ -481,9 +481,9 @@
     },
     {
       "path": ".gitignore",
-      "classes": 194,
+      "classes": 195,
       "reason": "cap",
-      "owed": 169,
+      "owed": 170,
       "first": [
         "DelegationWorktreeTests",
         "LibGit2VsGitInspectionTests",
@@ -545,6 +545,7 @@
         "C2616SettledSlotHolderTests",
         "C2627AbandonedSlotScanTests",
         "C2682WarmRetentionTests",
+        "C2843WorkspaceSlotMountTests",
         "Card2060PlacementHandshakeTests",
         "CardFileBootstrapCheckTests",
         "CardFileGitFailureAcceptanceTests",
@@ -1198,9 +1199,9 @@
     },
     {
       "path": "README.md",
-      "classes": 168,
+      "classes": 169,
       "reason": "cap",
-      "owed": 143,
+      "owed": 144,
       "first": [
         "ReviewPollingApiTests",
         "WorktreeDefaultCallerTests",
@@ -1239,6 +1240,7 @@
         "C2627AbandonedSlotScanTests",
         "C2682WarmRetentionTests",
         "C2719CallerNoteRouteTests",
+        "C2843WorkspaceSlotMountTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityLockOrderTests",
         "CardGrillUpstreamWatchTests",
@@ -28582,10 +28584,11 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/DirectoryLink.cs",
-      "classes": 30,
+      "classes": 31,
       "reason": "cap",
-      "owed": 5,
+      "owed": 6,
       "first": [
+        "DelegationWorktreeTests",
         "OutputCleanupTests",
         "RepoToplevelFidelityTests",
         "RunnerChildIsolationTests",
@@ -28593,6 +28596,7 @@
         "WorktreeResidueSweepTests"
       ],
       "owedClasses": [
+        "DelegationWorktreeTests",
         "OutputCleanupTests",
         "RepoToplevelFidelityTests",
         "RunnerChildIsolationTests",
@@ -58029,6 +58033,13 @@
       ]
     },
     {
+      "path": "src/Antiphon.GitInProcess/WorktreeMounts.cs",
+      "classes": [
+        "C2682WarmRetentionTests",
+        "C2843WorkspaceSlotMountTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.HostCleanup.Native.Linux/LinuxCheckpointNativePlatform.Anchored.cs",
       "classes": [
         "ProcStatVanishedReadTests"
@@ -59779,6 +59790,7 @@
         "C1677TempSweepServerTests",
         "C1677TempSweepTests",
         "C2126EvidenceRetentionTests",
+        "C2682WarmRetentionTests",
         "LinuxStatLayoutTests"
       ]
     },
@@ -62011,6 +62023,7 @@
         "C2627AbandonedSlotScanTests",
         "C2682PendingSlotReleaseTests",
         "C2682WarmRetentionTests",
+        "C2843WorkspaceSlotMountTests",
         "C395DirectSlotLaunchGateTests",
         "NamedSlotColdResetTests",
         "SlotResetHolderScanTests"
@@ -65507,6 +65520,7 @@
         "C2616SettledSlotHolderTests",
         "C2627AbandonedSlotScanTests",
         "C2682WarmRetentionTests",
+        "C2843WorkspaceSlotMountTests",
         "NamedSlotColdResetTests",
         "RunnerInProcessGitTests",
         "SlotResetHolderScanTests"
@@ -72112,6 +72126,7 @@
         "C2440WorkspacePoolVisibilityTests",
         "C2696BuildOutputPruneNativeTests",
         "C2696BuildOutputPruneTests",
+        "C2843WorkspaceSlotMountTests",
         "C487ReadOnlyCleanupWitnessTests",
         "ChannelOutboundStorageTests",
         "ChannelReplyAttachmentReaderTests",
@@ -72120,7 +72135,6 @@
         "CheckpointWindowsAnchoredDeleteTests",
         "CheckpointWindowsAnchoredPathDeleteWitnessTests",
         "CodexSubscriptionUsageProbeTests",
-        "DelegationWorktreeTests",
         "DirectoryLinkFixtureTests",
         "DirectoryLinkFixtureWindowsTests",
         "FakeLlmApiSelfTests",
