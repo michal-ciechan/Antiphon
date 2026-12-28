@@ -1358,9 +1358,9 @@
     },
     {
       "path": "antiphon.areas.json",
-      "classes": 410,
+      "classes": 411,
       "reason": "cap",
-      "owed": 385,
+      "owed": 386,
       "first": [
         "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDeliveryWatchdogTests",
@@ -1417,6 +1417,7 @@
         "AgentTaskWorktreeBaseCreateTests",
         "AgentTaskWorktreeContinuityTests",
         "AgentWorkspaceProvisionerTests",
+        "AntiphonAppFixtureHostPathTests",
         "AreaMapContractTests",
         "AttentionServiceStoreUnitTests",
         "AttentionServiceTests",
@@ -10722,9 +10723,9 @@
     },
     {
       "path": "server/Application/Settings/DelegationSettings.cs",
-      "classes": 409,
+      "classes": 410,
       "reason": "cap",
-      "owed": 384,
+      "owed": 385,
       "first": [
         "InstructionBundleTests",
         "PostLandMutationWorktreeTests",
@@ -10795,6 +10796,7 @@
         "AgentTaskWorktreeBaseCreateTests",
         "AgentTaskWorktreeContinuityTests",
         "AgentWorkspaceProvisionerTests",
+        "AntiphonAppFixtureHostPathTests",
         "AreaMapContractTests",
         "AreaMapLoaderTests",
         "AttentionServiceStoreUnitTests",
@@ -11266,9 +11268,9 @@
     },
     {
       "path": "server/Application/Settings/PhoneHomeRunnerSettings.cs",
-      "classes": 78,
+      "classes": 80,
       "reason": "cap",
-      "owed": 53,
+      "owed": 55,
       "first": [
         "NativeWindowsRunnerProjectionTests",
         "PhoneHomePendingInventoryTests",
@@ -11282,6 +11284,7 @@
       "owedClasses": [
         "AdvisoryChangePolicyTests",
         "AgentProtocolAdapterFactoryTests",
+        "AntiphonAppFixtureHostPathTests",
         "BlockedTaskParkReclaimTests",
         "C0824RefOnlyConsumerTests",
         "C1677RetentionServerTests",
@@ -11317,6 +11320,7 @@
         "PhoneHomeTranscriptIncidentTests",
         "PipelineHandoffPilotTests",
         "PolicyRefreshServiceTests",
+        "ProductionRunnerIsolationTests",
         "ProjectCascadeForeignKeyTests",
         "PtyConditionalReadClientTests",
         "RemoteWorkspacePreparerTests",
@@ -22874,17 +22878,18 @@
     },
     {
       "path": "server/Infrastructure/Security/OperatorTokenFile.cs",
-      "classes": 32,
+      "classes": 35,
       "reason": "cap",
-      "owed": 7,
+      "owed": 10,
       "first": [
+        "ProjectCascadeForeignKeyTests",
+        "ReviewEvidenceRecoveryEndpointTests",
+        "StandingSessionRecoveryHttpTests",
         "VerificationCleanupPostgresTests",
         "AgentPinnedInstructionEndpointTests",
         "C2531HeldSyncDebtTests",
         "LiveStartupIntegrationTests",
-        "PermissionWaitTests",
-        "PhoneHomeConnectionTests",
-        "SessionQueueAbandonTests"
+        "PermissionWaitTests"
       ],
       "owedClasses": [
         "AgentPinnedInstructionEndpointTests",
@@ -22892,7 +22897,10 @@
         "LiveStartupIntegrationTests",
         "PermissionWaitTests",
         "PhoneHomeConnectionTests",
+        "ProjectCascadeForeignKeyTests",
+        "ReviewEvidenceRecoveryEndpointTests",
         "SessionQueueAbandonTests",
+        "StandingSessionRecoveryHttpTests",
         "VerificationCleanupPostgresTests"
       ]
     },
@@ -28427,20 +28435,21 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs",
-      "classes": 168,
+      "classes": 171,
       "reason": "cap",
-      "owed": 143,
+      "owed": 146,
       "first": [
+        "AgentTaskLandRefusedRetryTests",
         "AgentTaskLandRegistrationSafetyTests",
         "AgentTaskLandRemoteSourceRetentionATests",
         "AgentTaskLandRemoteSourceRetentionBTests",
         "AgentTaskLandRemoteSourceRetentionCTests",
         "AgentTaskLandRemovalMatrixTests",
         "AgentTaskLandSweepTests",
-        "AgentTaskLandTargetRaceTests",
-        "AgentTaskLocalMergeSafetyTests"
+        "AgentTaskLandTargetRaceTests"
       ],
       "owedClasses": [
+        "AgentTaskLandRefusedRetryTests",
         "AgentTaskLandRegistrationSafetyTests",
         "AgentTaskLandRemoteSourceRetentionATests",
         "AgentTaskLandRemoteSourceRetentionBTests",
@@ -28449,6 +28458,7 @@
         "AgentTaskLandSweepTests",
         "AgentTaskLandTargetRaceTests",
         "AgentTaskLocalMergeSafetyTests",
+        "AgentTaskReplyIntegrationTests",
         "AgentTaskScopeOverlapCreateTests",
         "AgentTaskWorktreeBaseCreateTests",
         "AgentTaskWorktreeBaseResolverTests",
@@ -28576,6 +28586,7 @@
         "TaskProgressGitFidelityTests",
         "TaskProgressGitTests",
         "TaskWorktreeRetirementTests",
+        "VerificationRoundDeliveryTests",
         "VerificationRoundDispatchTests",
         "VerificationRoundSettlementTests",
         "WorktreeDefaultAdmissionTests",
@@ -32421,6 +32432,7 @@
     {
       "path": "server/Application/Core/AntiphonDataPaths.cs",
       "classes": [
+        "AntiphonAppFixtureHostPathTests",
         "LiveStartupIntegrationTests",
         "LocalStoreTests",
         "OrchestratorInstructionsPathTests",
@@ -44438,6 +44450,7 @@
     {
       "path": "server/Application/Services/OrchestratorInstructionsService.cs",
       "classes": [
+        "AntiphonAppFixtureHostPathTests",
         "OrchestratorInstructionsEndpointTests",
         "OrchestratorInstructionsRefreshTests",
         "OrchestratorInstructionsServiceUnitTests",
@@ -47312,9 +47325,12 @@
       "path": "server/Application/Settings/DataProtectionSettings.cs",
       "classes": [
         "AgentTuiSecretProtectorTests",
+        "AntiphonAppFixtureHostPathTests",
         "DataProtectionKeyRingStatusTests",
         "DataProtectionKeyRingTests",
-        "DataProtectionSettingsBinderTests"
+        "DataProtectionSettingsBinderTests",
+        "ProductionRunnerGuardTests",
+        "ProductionRunnerIsolationTests"
       ]
     },
     {
@@ -48379,8 +48395,10 @@
       "path": "server/Application/Settings/TeamHomeSettings.cs",
       "classes": [
         "AfterMergeApiTests",
+        "AntiphonAppFixtureHostPathTests",
         "FlowApiTests",
         "GuidesApiTests",
+        "ProductionRunnerIsolationTests",
         "ScreensApiTests",
         "TeamHomeUnitTests"
       ]
@@ -56314,8 +56332,10 @@
         "AgentTuiMetricsUnitTests",
         "AgentTuiSecretMigratorTests",
         "AgentTuiSecretProtectorTests",
+        "AntiphonAppFixtureHostPathTests",
         "ApiKeyProtectorTests",
-        "DataProtectionKeyRingStatusTests"
+        "DataProtectionKeyRingStatusTests",
+        "ProductionRunnerIsolationTests"
       ]
     },
     {
@@ -56345,6 +56365,7 @@
       "classes": [
         "AdvisoryChangePolicyTests",
         "AgentTaskRetryLivingSessionTests",
+        "AntiphonAppFixtureHostPathTests",
         "C0747LandNoteExpireEndpointTests",
         "C0747LandNoteExpireOffSwitchEndpointTests",
         "C0824WorkspaceSlotServerTests",
@@ -56363,19 +56384,20 @@
         "PhoneHomeRollingRunnerTests",
         "PipelineHandoffPilotTests",
         "PipelineSpeedIntegrationTests",
-        "ProjectCascadeForeignKeyTests",
-        "ReviewEvidenceRecoveryEndpointTests",
+        "ProductionRunnerGuardTests",
+        "ProductionRunnerIsolationTests",
         "RunnerSlotEndpointTests",
-        "StandingSessionRecoveryHttpTests",
         "TaskCeilingControlTests"
       ]
     },
     {
       "path": "server/Infrastructure/Store/LocalStore.cs",
       "classes": [
+        "AntiphonAppFixtureHostPathTests",
         "CodeHostCallSpendingTests",
         "CodeOwnersRefreshTests",
         "LocalStoreTests",
+        "ProductionRunnerIsolationTests",
         "ReviewCodeOwnersResolveTests"
       ]
     },
@@ -64340,6 +64362,20 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.PhoneHome.Tests/TestHelpers/PhoneHomeQueueLimit.cs",
+      "classes": [
+        "C0682CorrectionTests",
+        "C2797InputWriteTraceTests",
+        "C2797SendNowAnswerTests",
+        "PhoneHomeImmediateSendTests",
+        "PhoneHomeOutageMentionTests",
+        "PhoneHomePendingInventoryTests",
+        "PhoneHomeQueuedTurnTests",
+        "PhoneHomeSchedulePreviewTests",
+        "PhoneHomeStrandedQueueTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.PostLandMutation.Tests/Antiphon.Server.PostLandMutation.Tests.csproj",
       "classes": [
         "TestSelectionCatalogTests"
@@ -72006,7 +72042,7 @@
         "AgentTaskLandNestedRepositoryCleanupTests",
         "AgentTaskLandPersistenceFailureTests",
         "AgentTaskLandPreparationIdentityTests",
-        "AgentTaskLandRefusedRetryTests",
+        "AgentTaskLandPublicationTests",
         "CapacityAdmissionLifecycleTests",
         "NightlyCoreGoldenTests",
         "ProjectReadinessTests"
@@ -72801,6 +72837,7 @@
       "path": "tests/Antiphon.Tests/TestHelpers/RepositoryReaderSpawnLimit.cs",
       "classes": [
         "C1729LayeringGuardTests",
+        "ExpectedPlatformSkipRosterInvariantTests",
         "GrokRunnerImageContractTests",
         "HistoricalCheckpointCaseSelectionTests",
         "IncrementalSelectionSoundnessInvariantTests",
