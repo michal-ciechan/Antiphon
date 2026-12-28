@@ -90,7 +90,9 @@ namespace Antiphon.Nightly
             }
         }
 
-        private static bool TerminalFailure(JsonElement row) => True(row, "timedOut") || Text(row, "result") is "FAIL" or "TIMEOUT";
+        private static bool TerminalFailure(JsonElement row) =>
+            True(row, "timedOut") || Text(row, "result") is "FAIL" or "TIMEOUT"
+            || Number(row, "exitCode") is int code && !TestHostExit.Accepted(code, True(row, "processExitTolerated"));
 
         internal Verdict Resolve(string suite, string chunk, string attempt, string planDigest, string assemblyDigest, string[] plannedIds, string[] classes)
         {
@@ -137,7 +139,7 @@ namespace Antiphon.Nightly
                 && journal.TryGetValue(key, out var row) && Text(row, "contentDigest") == content
                 && JournalMatches(row, runId, sourceSha, attempt, key, digest, Text(marked, "launchId"))
                 && (passed ? Text(row, "result") == "pass" && !True(row, "timedOut")
-                    && (Number(row, "exitCode") == 0 || True(row, "processExitTolerated")) : TerminalFailure(row))
+                    && TestHostExit.Accepted(Number(row, "exitCode"), True(row, "processExitTolerated")) : TerminalFailure(row))
                 && (digest.Length == 0 || ReceiptPath(row, root, rootTrx));
             Verdict Broken(string reason) => new(Failed, reason, Portable: true, Last: Time(marked, "finishedAt")
                 ?? Time(timing, "lastPhaseUtc") ?? started ?? runEnd, Observed: observed,
