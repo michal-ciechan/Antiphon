@@ -258,39 +258,51 @@ scripts/antiphon test-linux --resume <run folder>
 
 The Linux-only tests took 72 minutes in three to four lanes when they were run by hand once
 (902 methods). The time of the full default is unknown until it has run once.
+A run with `--only` or `--suites` says so in its verdict: only a plain `GREEN` is all of them.
 
 It needs a clean checkout, a normal user (as root several tests skip or prove nothing) and
 that user's access to the Docker socket. It refuses with exit 2 and says what is missing. To
 keep it running without a terminal, start it with `setsid`; it refuses `nohup`, because
 test hosts inherit the ignored SIGHUP and a stop test then fails.
 
-- **List:** the compiled tests of the policy's `rc` suites. Owed are the methods in the
-  `"platform": "windows"` exclusion rows of `tests/test-execution-policy.json` and every
-  `Integration` test, without the profile's other exclusions. `LinuxOnlyCensus` keeps the
-  rows in step with the source. The browser tests (`e2e`) are left out; the summary names
-  them with their number. `--plan` builds, prints the groups, runs nothing and ends with 3;
-  its run folder can be resumed.
+- **List:** the compiled tests of the policy's `rc` suites. Owed are the Linux-only tests and
+  every `Integration` test, without the profile's other exclusions. Linux-only is a method in a
+  `"platform": "windows"` exclusion row of `tests/test-execution-policy.json`, with a compiled
+  `[NativeLinuxOnly]` or `[LinuxOnly]`, or with an accepted Windows platform skip in
+  `tests/expected-platform-skips.json`. `LinuxOnlyCensus` asks for a row for every marker. While
+  it is red, a marked method without a row still runs here, and the summary names it as a red.
+  A Linux-only test without a row, marker or skip entry is not known to this command. What is left
+  out is in the summary with its reason and number: the browser tests (`e2e`), other
+  exclusions, and the suites outside `rc` with their Linux-only tests by name. `--plan` builds,
+  prints the groups, runs nothing and ends with 3; its run folder can be resumed.
 - **Run:** one build of the solution, then groups of about 15 minutes by the class costs, in
-  four lanes (`--lanes`), each group in its own build slot. The listings before the groups
-  take no slot. A group is stopped after 30 minutes and the others go on. `--suites` names
-  suites, `--no-docker` skips the socket check, and `--no-slot` is for a host without a runner.
+  four lanes (`--lanes`), each group in its own build slot: more lanes than the runner has
+  slots wait for each other. The listings before the groups take no slot. A group is stopped
+  after 30 minutes and the others go on. One method that is planned over 30 minutes gets twice
+  its plan, and the summary names it under "Over 30 minutes". `--suites` names suites,
+  `--no-docker` skips the socket check, and `--no-slot` is for a host without a runner.
 - **Red:** a failed test, a listed test or case without a result, a skip that
   `tests/expected-platform-skips.json` does not explain, a policy row that names no compiled
-  test, and a host that ends badly without a failed test.
+  test, an assembly without a test, a checkout that changed or moved during the run, and a host
+  that ends badly without a failed test. A skip by `NativeWindowsGate` or `[WindowsOnly]` counts
+  as explained. Any other "requires Windows" skip is only text, so it is red.
 - **Summary:** `summary.md` and `summary.json` in `logs/linux-tests/<time>-<sha>`: reds first,
   then skips by reason, times per group, the slowest classes and the SHA. Classes without a
   price are marked; `newClassCosts` holds their measured rows for `nightly-class-costs.json`.
 - **Exit codes:** 0 green, 1 red, 2 refused or usage, 3 it did not run completely. The folder
-  says "not complete" from the start until the comparison is made.
+  says "not complete" from the start until the comparison is made. Exit 3 can hide known
+  reds: the summary lists them too.
 - **Stop:** Ctrl+C, SIGTERM and a closed connection end the test hosts and their processes,
   release the slots and write the summary. After `kill -9` the hosts end too, and the runner
   reaps the leases. Test databases go about ten seconds later: Ryuk is on for these hosts.
 - **Resume:** `--resume` runs only what has no result and sums up all parts together. Each
-  group's results are on disk when it ends; from a killed group the finished methods count.
-  A red stays red and is not run again. It is refused for another SHA, a changed checkout,
-  another `--only` or `--suites`, or another list, and says which differs. It builds again,
-  which is quick when the outputs are current. The run folder is in the checkout, so it goes
-  when the worktree is removed.
+  group's results are on disk when it ends, after a look at the checkout. A group that Ctrl+C or
+  SIGTERM stopped keeps its finished methods. After `kill -9` nobody looked, so the group that
+  ran then keeps only its failures and runs again. A red stays red and is not run again, also a
+  changed checkout: that needs a new run. It is refused for another SHA, a changed checkout,
+  another `--only` or `--suites`, or another list, and says which differs. Another host is
+  allowed, and the summary says so. It builds again, which is quick when the outputs are
+  current. The run folder is in the checkout, so it goes when the worktree is removed.
 
 ## External tools: fakes and contract suites (owner direction 2026-12-04)
 
