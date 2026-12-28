@@ -81,6 +81,15 @@ public class DelegateBundleLaunchTests
         task.RemoteWorkspaceSlotId = "slot-1";
         var desktop = DelegationReportFormatter.BuildBrief(task, settings);
         desktop.ShouldContain("--- desktop slot branch contract ---");
+        const string progress = "If you pushed master, put the pushed master SHA into this line instead; send only one line.";
+        brief.ShouldNotContain(progress);
+        brief.ShouldContain("Conflicting or malformed claims confer no credit.");
+        foreach (var text in new[] { runner, desktop })
+        {
+            text.ShouldContain(progress);
+            text.ShouldNotContain("Conflicting or malformed claims confer no credit.");
+            text.Split($"[antiphon-progress:{task.Id:D} ").Length.ShouldBe(2);
+        }
         const string recovery = "If the push is refused, repeat fetch, rebase and push, at most three times, then report blocked. "
             + "Remove the landing checkout afterwards.";
         runner.ShouldContain(recovery);

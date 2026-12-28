@@ -8,6 +8,36 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 public sealed class DelegateScriptLandStatusTests
 {
+    [Test]
+    [Arguments(null)]
+    [Arguments("claimed commit was on master before the task")]
+    [Arguments("commit not on master")]
+    [Arguments("master could not be checked")]
+    [Arguments("no commit claimed")]
+    public async Task C2851_status_shows_the_master_check_before_the_report(string? reason)
+    {
+        var commit = new string('b', 40);
+        var body = JsonSerializer.Serialize(new
+        {
+            summary = new { status = "Succeeded", title = "landing", kind = "Worker", role = "Code", modelLevel = "High" },
+            mayPushMaster = true,
+            progressEvidence = new
+            {
+                assessment = reason is null ? "ProgressObserved" : "NoAttributedProgress",
+                reason,
+                sources = reason is null ? new[] { new { origin = "PublishedMaster", commit } } : null,
+            },
+            result = "ACTUAL REPORT",
+        });
+        await using var server = LandApiStub.Compatible(commit, taskStatusBody: body);
+        var status = await DelegateScriptRunner.RunAsync(server.Url, "status", Guid.NewGuid().ToString());
+        status.ExitCode.ShouldBe(0, status.Output);
+        var fact = reason is null ? $"Master: landed {commit}" : $"Warning: {reason}";
+        status.Output.ShouldContain(fact);
+        status.Output.IndexOf(fact, StringComparison.Ordinal)
+            .ShouldBeLessThan(status.Output.IndexOf("ACTUAL REPORT", StringComparison.Ordinal));
+    }
+
     /// <summary>CARD-1136 / F5 V-15: render the delegate status command (in process) against the task-detail wire.</summary>
     [Test]
     [Arguments("pending-with-debt")]
