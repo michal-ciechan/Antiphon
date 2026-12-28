@@ -450,7 +450,7 @@ public sealed partial class ImpactedClassesSelectorTests
     ];
 
     private static readonly string[] ReceiptScanClasses =
-        ["LandNotificationDestinationUnitTests", "LandReceiptScanCacheTests"];
+        ["LandNotificationDestinationUnitTests", "LandReceiptScanCacheTests", "ReceiptScanDestinationIntegrationTests"];
 
     private static readonly string[] LandDeliveryClasses =
     [
@@ -464,7 +464,6 @@ public sealed partial class ImpactedClassesSelectorTests
     [
         "AgentTaskLandNotificationRecoveryTests",
         "PreDispatchFailureDeliveryTests",
-        "ReceiptScanDestinationIntegrationTests",
     ];
 
     private static readonly string[] ExpectationClasses = ["ExpectationDebtTests"];
@@ -483,7 +482,7 @@ public sealed partial class ImpactedClassesSelectorTests
         + "|(LandEvidenceWarningDeliveryTests*)"
         + "|(LegacyCheckNotePublicationTests*)|(LinkedUnattemptedQueueWakeTests*)|(PendingSettlementDeliveryTests*)"
         + "|(PreDispatchFailureDeliveryTests*)"
-        + "|(ReceiptScanDestinationIntegrationTests*)|(RunnerTaskSettlementTests*)"
+        + "|(RunnerTaskSettlementTests*)"
         + "|(SessionRuntimeActionRoutingTests*)|(VerificationRoundDeliveryTests*)/*";
 
     private const string LandDeliveryDerivedFilter =
@@ -616,7 +615,7 @@ public sealed partial class ImpactedClassesSelectorTests
             ("tests/Antiphon.Server.Expectations.Tests", "/*/*/(ExpectationDebtTests*)/*"),
             ("tests/Antiphon.Server.LandDelivery.Tests", LandDeliveryDerivedFilter),
             ("tests/Antiphon.Server.PostLandMutation.Tests", "/*/*/(PostLandMutationDeliveryTests*)/*"),
-            ("tests/Antiphon.Server.ReceiptScan.Tests", "/*/*/(LandNotificationDestinationUnitTests*)|(LandReceiptScanCacheTests*)/*"),
+            ("tests/Antiphon.Server.ReceiptScan.Tests", "/*/*/(LandNotificationDestinationUnitTests*)|(LandReceiptScanCacheTests*)|(ReceiptScanDestinationIntegrationTests*)/*"),
             ("tests/Antiphon.Server.TaskParking.Tests", "/*/*/(BlockedTaskParkDeliveryTests*)/*"),
             ("tests/Antiphon.Server.WorktreeCleanup.Tests", "/*/*/(WorktreeLandingCleanupRetryTests*)/*"),
             ("tests/Antiphon.Tests", LandNotificationDerivedFilter),

@@ -4573,8 +4573,8 @@
         "browser": false,
         "desktopUi": false,
         "nativePty": false,
-        "postgres": false,
-        "docker": false,
+        "postgres": true,
+        "docker": true,
         "broker": false
       }
     },
