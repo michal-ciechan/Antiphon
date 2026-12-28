@@ -27,9 +27,14 @@ public sealed class DetachedLauncher
             WorkingDirectory = request.WorkingDirectory,
         };
         psi.ArgumentList.Add("--");
-        psi.ArgumentList.Add(request.FileName);
+        // As on Windows, the executor inherits none of the starter's handles: a caller that pipes the starter's output
+        // would otherwise wait for the whole detached run (CARD-0774). setsid itself still reports to the starter.
+        foreach (var argument in new[] { "/bin/sh", "-c", "exec \"$0\" \"$@\" </dev/null >/dev/null 2>&1", request.FileName })
+            psi.ArgumentList.Add(argument);
         foreach (var argument in request.Arguments)
             psi.ArgumentList.Add(argument);
+        // The detached run is not a member of the row that starts it.
+        psi.Environment.Remove(UnixRowProcessTable.Variable);
         using var process = Process.Start(psi) ?? throw new InvalidOperationException("setsid did not start");
         // Process.Start confirms exec of the utility, before it necessarily calls setsid(2).
         // Until the child leads its own session, a signal to the starter group can kill it.

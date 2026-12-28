@@ -91,6 +91,19 @@ public sealed class DetachedLauncherTests : CheckpointTestBase
         finally { await StopAsync(starter); }
     }
 
+    // CARD-0774: the executor kept the starter's stdout, so a caller that piped the starter waited for the whole run.
+    [Test]
+    public async Task executor_holds_none_of_its_starters_streams()
+    {
+        var dir = TempDir();
+        var streams = Path.Combine(dir, "streams");
+        new DetachedLauncher(new FakePlatform { IsWindows = false }).Start(new LaunchRequest("/bin/sh",
+            ["-c", "s=$(readlink /proc/$$/fd/0 /proc/$$/fd/1 /proc/$$/fd/2); echo \"$s\" > \"$1.part\"; mv \"$1.part\" \"$1\"; sleep 1", "sh", streams], dir));
+        for (var wait = Stopwatch.StartNew(); !File.Exists(streams) && wait.Elapsed < TimeSpan.FromSeconds(20);)
+            await Task.Delay(50);
+        (await File.ReadAllLinesAsync(streams)).ShouldBe(["/dev/null", "/dev/null", "/dev/null"]);
+    }
+
     private static async Task StopAsync(Process process)
     {
         if (!process.HasExited) process.Kill(entireProcessTree: true);
