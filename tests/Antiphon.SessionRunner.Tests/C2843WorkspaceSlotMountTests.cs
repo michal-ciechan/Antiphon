@@ -150,7 +150,7 @@ public sealed class C2843WorkspaceSlotMountTests
         var start = Stopwatch.GetTimestamp();
         WorktreeMounts table = await restarted.CaptureMountsAsync(null);
         var refusal = table.Refusal(a.Path);
-        Console.WriteLine($"Mount snapshot and lookup ms={Stopwatch.GetElapsedTime(start).TotalMilliseconds:F4}");
+        Console.WriteLine("Mount snapshot and lookup ms={0:F4}", Stopwatch.GetElapsedTime(start).TotalMilliseconds);
         refusal.ShouldBeNull();
         (await restarted.LeaseAsync(scratch.RequestB(), ct)).Path.ShouldNotBe(a.Path);
         ReportStarts(scratch);
