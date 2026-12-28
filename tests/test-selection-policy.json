@@ -6,7 +6,7 @@
         "tests/Shared/TestTraceOtlp.cs",
         "tests/Antiphon.Tests/TestHelpers/ProductionRunnerGuard.cs",
         "tests/Antiphon.Tests/TestHelpers/RequestedModelAliasSchema.cs",
-        "tests/Antiphon.Tests/TestHelpers/SessionTranscriptSummaryMigrationFixture.cs",
+        "tests/Antiphon.Server.Sessions.Tests/TestHelpers/SessionTranscriptSummaryMigrationFixture.cs",
         "tests/Antiphon.Tests/TestHelpers/SharedStoreWarmup.cs",
         "tests/Antiphon.Tests/TestHelpers/TestDbBakedImages.cs",
         "tests/Antiphon.Tests/TestHelpers/TestDbClonePool.cs",
@@ -587,6 +587,16 @@
       ],
       "full": false,
       "id": "P-SERVER-TASK-PARKING"
+    },
+    {
+      "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.Sessions\\.Tests/.*$",
+      "sets": [
+        "server.sessions",
+        "tests.assembly-census"
+      ],
+      "full": false,
+      "id": "P-SERVER-SESSIONS"
     },
     {
       "partition": "",
@@ -5465,6 +5475,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.Sessions.Tests/Antiphon.Server.Sessions.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds group 3b selects the session launch, runtime, state and transcript tests on edits of their project. Server edits stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.sessions",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.Server.RunnerSettlement.Tests/Antiphon.Server.RunnerSettlement.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -6158,149 +6196,149 @@
         "tests/Antiphon.Resilience.Tests/Antiphon.Resilience.Tests.csproj"
       ],
       "sourceInputs": [
-        "tests/Antiphon.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs"
+        "tests/Antiphon.Server.Sessions.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs"
       ],
-      "reason": "CARD-1829: edits under the Resilience project or its mirror select the covering tests that stayed in Antiphon.Tests. The mirrored project is the remainder.",
+      "reason": "CARD-1829: edits under the Resilience project or its mirror select the covering tests that compile in Antiphon.Server.Sessions.Tests. The mirrored project is the remainder.",
       "owner": "CARD-1829",
       "members": [
         {
           "method": "C1205_Interval_boundary_controls_probe_and_log",
           "class": "Antiphon.Tests.Application.StaleWorkingTranscriptWatchdogTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
+          "project": "tests/Antiphon.Server.Sessions.Tests/Antiphon.Server.Sessions.Tests.csproj",
+          "source": "tests/Antiphon.Server.Sessions.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
           "script": ""
         },
         {
           "method": "C1205_Wall_clock_jumps_do_not_change_due_time",
           "class": "Antiphon.Tests.Application.StaleWorkingTranscriptWatchdogTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
+          "project": "tests/Antiphon.Server.Sessions.Tests/Antiphon.Server.Sessions.Tests.csproj",
+          "source": "tests/Antiphon.Server.Sessions.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
           "script": ""
         },
         {
           "method": "C1205_Healthy_keepalives_do_not_reset_probe_debt",
           "class": "Antiphon.Tests.Application.StaleWorkingTranscriptWatchdogTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
+          "project": "tests/Antiphon.Server.Sessions.Tests/Antiphon.Server.Sessions.Tests.csproj",
+          "source": "tests/Antiphon.Server.Sessions.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
           "script": ""
         },
         {
           "method": "C1205_Fair_pages_and_single_flight_bound_work",
           "class": "Antiphon.Tests.Application.StaleWorkingTranscriptWatchdogTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
+          "project": "tests/Antiphon.Server.Sessions.Tests/Antiphon.Server.Sessions.Tests.csproj",
+          "source": "tests/Antiphon.Server.Sessions.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
           "script": ""
         },
         {
           "method": "C1205_Concurrency_and_generation_are_bounded",
           "class": "Antiphon.Tests.Application.StaleWorkingTranscriptWatchdogTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
+          "project": "tests/Antiphon.Server.Sessions.Tests/Antiphon.Server.Sessions.Tests.csproj",
+          "source": "tests/Antiphon.Server.Sessions.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
           "script": ""
         },
         {
           "method": "C1205_Capacity_overflow_remains_visible",
           "class": "Antiphon.Tests.Application.StaleWorkingTranscriptWatchdogTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
+          "project": "tests/Antiphon.Server.Sessions.Tests/Antiphon.Server.Sessions.Tests.csproj",
+          "source": "tests/Antiphon.Server.Sessions.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
           "script": ""
         },
         {
           "method": "C1205_Failed_probe_retains_debt_and_retries",
           "class": "Antiphon.Tests.Application.StaleWorkingTranscriptWatchdogTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
+          "project": "tests/Antiphon.Server.Sessions.Tests/Antiphon.Server.Sessions.Tests.csproj",
+          "source": "tests/Antiphon.Server.Sessions.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
           "script": ""
         },
         {
           "method": "C1205_Overdue_operation_is_logged_and_joined",
           "class": "Antiphon.Tests.Application.StaleWorkingTranscriptWatchdogTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
+          "project": "tests/Antiphon.Server.Sessions.Tests/Antiphon.Server.Sessions.Tests.csproj",
+          "source": "tests/Antiphon.Server.Sessions.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
           "script": ""
         },
         {
           "method": "C1205_Hosted_restart_discovers_working_sessions_immediately",
           "class": "Antiphon.Tests.Application.StaleWorkingTranscriptWatchdogTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
+          "project": "tests/Antiphon.Server.Sessions.Tests/Antiphon.Server.Sessions.Tests.csproj",
+          "source": "tests/Antiphon.Server.Sessions.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
           "script": ""
         },
         {
           "method": "C1205_Disabled_setting_logs_the_missing_bound",
           "class": "Antiphon.Tests.Application.StaleWorkingTranscriptWatchdogTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
+          "project": "tests/Antiphon.Server.Sessions.Tests/Antiphon.Server.Sessions.Tests.csproj",
+          "source": "tests/Antiphon.Server.Sessions.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
           "script": ""
         },
         {
           "method": "C1205_Invalid_settings_are_rejected",
           "class": "Antiphon.Tests.Application.StaleWorkingTranscriptWatchdogTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
+          "project": "tests/Antiphon.Server.Sessions.Tests/Antiphon.Server.Sessions.Tests.csproj",
+          "source": "tests/Antiphon.Server.Sessions.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
           "script": ""
         },
         {
           "method": "C1205_Valid_settings_limits_are_accepted",
           "class": "Antiphon.Tests.Application.StaleWorkingTranscriptWatchdogTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
+          "project": "tests/Antiphon.Server.Sessions.Tests/Antiphon.Server.Sessions.Tests.csproj",
+          "source": "tests/Antiphon.Server.Sessions.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
           "script": ""
         },
         {
           "method": "C1205_Discovery_requires_positive_local_working_evidence",
           "class": "Antiphon.Tests.Application.StaleWorkingTranscriptWatchdogTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
+          "project": "tests/Antiphon.Server.Sessions.Tests/Antiphon.Server.Sessions.Tests.csproj",
+          "source": "tests/Antiphon.Server.Sessions.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
           "script": ""
         },
         {
           "method": "C1205_Discovery_failure_retains_visible_debt",
           "class": "Antiphon.Tests.Application.StaleWorkingTranscriptWatchdogTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
+          "project": "tests/Antiphon.Server.Sessions.Tests/Antiphon.Server.Sessions.Tests.csproj",
+          "source": "tests/Antiphon.Server.Sessions.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
           "script": ""
         },
         {
           "method": "C1205_Probe_budget_covers_headers_body_and_retries",
           "class": "Antiphon.Tests.Application.StaleWorkingTranscriptWatchdogTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
+          "project": "tests/Antiphon.Server.Sessions.Tests/Antiphon.Server.Sessions.Tests.csproj",
+          "source": "tests/Antiphon.Server.Sessions.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
           "script": ""
         },
         {
           "method": "C1205_Recovered_idle_schedules_only_coalesced_work",
           "class": "Antiphon.Tests.Application.StaleWorkingTranscriptWatchdogTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
+          "project": "tests/Antiphon.Server.Sessions.Tests/Antiphon.Server.Sessions.Tests.csproj",
+          "source": "tests/Antiphon.Server.Sessions.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
           "script": ""
         },
         {
           "method": "C1205_Ownership_cleanup_is_bounded_and_conservative",
           "class": "Antiphon.Tests.Application.StaleWorkingTranscriptWatchdogTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
+          "project": "tests/Antiphon.Server.Sessions.Tests/Antiphon.Server.Sessions.Tests.csproj",
+          "source": "tests/Antiphon.Server.Sessions.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
           "script": ""
         },
         {
           "method": "C1205_Recovery_does_not_manufacture_idle_or_release",
           "class": "Antiphon.Tests.Application.StaleWorkingTranscriptWatchdogTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
+          "project": "tests/Antiphon.Server.Sessions.Tests/Antiphon.Server.Sessions.Tests.csproj",
+          "source": "tests/Antiphon.Server.Sessions.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
           "script": ""
         },
         {
           "method": "C1205_Reconciliation_preserves_owned_recovery_wakeup",
           "class": "Antiphon.Tests.Application.StaleWorkingTranscriptWatchdogTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
+          "project": "tests/Antiphon.Server.Sessions.Tests/Antiphon.Server.Sessions.Tests.csproj",
+          "source": "tests/Antiphon.Server.Sessions.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
           "script": ""
         },
         {
           "method": "C1205_Hosted_backlog_bound_includes_poll_refill",
           "class": "Antiphon.Tests.Application.StaleWorkingTranscriptWatchdogTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
+          "project": "tests/Antiphon.Server.Sessions.Tests/Antiphon.Server.Sessions.Tests.csproj",
+          "source": "tests/Antiphon.Server.Sessions.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs",
           "script": ""
         }
       ],

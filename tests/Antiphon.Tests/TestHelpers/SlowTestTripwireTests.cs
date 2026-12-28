@@ -12,8 +12,8 @@ public sealed class SlowTestTripwireTests
         var path = Path.Combine(RepoRoot, "tests", "Antiphon.Tests", "slow-tests-allowlist.txt");
         File.Exists(path).ShouldBeTrue();
         var entries = SlowTestTripwire.LoadAllowlist(path);
-        entries.ShouldContain(e => e.Equals("SessionMessageQueuePtyIntegrationTests", StringComparison.OrdinalIgnoreCase)
-            || e.EndsWith(".SessionMessageQueuePtyIntegrationTests", StringComparison.OrdinalIgnoreCase));
+        entries.ShouldContain(e => e.Equals("CheckCompactionCrashTests", StringComparison.OrdinalIgnoreCase)
+            || e.EndsWith(".CheckCompactionCrashTests", StringComparison.OrdinalIgnoreCase));
         var probePath = Path.Combine(RepoRoot, "tests", "Antiphon.Server.AgentTui.Tests", "slow-tests-allowlist.txt");
         SlowTestTripwire.LoadAllowlist(probePath).ShouldContain(e => e.Equals("RunnerProcessProbeTests", StringComparison.OrdinalIgnoreCase)
             || e.EndsWith(".RunnerProcessProbeTests", StringComparison.OrdinalIgnoreCase));

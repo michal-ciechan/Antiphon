@@ -129,7 +129,7 @@
     <Compile Include="../Antiphon.Tests/Agents/RealCliStubClaudeConfig.cs" Link="Agents/RealCliStubClaudeConfig.cs" />
     <Compile Include="../Antiphon.Tests/Agents/RealCliStubGate.cs" Link="Agents/RealCliStubGate.cs" />
     <Compile Include="../Antiphon.Tests/Agents/RealCliStubProcess.cs" Link="Agents/RealCliStubProcess.cs" />
-    <Compile Include="../Antiphon.Tests/Agents/ScriptedCodexRunnerClient.cs" Link="Agents/ScriptedCodexRunnerClient.cs" />
+    <Compile Include="../Antiphon.Server.Sessions.Tests/Agents/ScriptedCodexRunnerClient.cs" Link="Agents/ScriptedCodexRunnerClient.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/DirectSessionRunnerClient.cs" Link="TestHelpers/DirectSessionRunnerClient.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/HerdrDisposalHttpFixture.cs" Link="TestHelpers/HerdrDisposalHttpFixture.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />

@@ -58,7 +58,8 @@ public sealed class ResilienceAssemblyTests
         CountClass(antiphon, "ResilienceTestHost").ShouldBe(0);
         CountClass(mirror, "ResilienceAssemblyTests").ShouldBe(1);
         CountClass(antiphon, "ResilienceAssemblyTests").ShouldBe(0);
-        CountClass(antiphon, "StaleWorkingTranscriptWatchdogTests").ShouldBe(1);
+        CountClass(SourceFiles(Path.Combine(root, "tests", "Antiphon.Server.Sessions.Tests")), "StaleWorkingTranscriptWatchdogTests").ShouldBe(1);
+        CountClass(antiphon, "StaleWorkingTranscriptWatchdogTests").ShouldBe(0);
         CountClass(mirror, "StaleWorkingTranscriptWatchdogTests").ShouldBe(0);
         File.Exists(Path.Combine(root, "tests", "Antiphon.E2E", "Fixtures", "PipelineContractScenario.cs")).ShouldBeTrue();
 

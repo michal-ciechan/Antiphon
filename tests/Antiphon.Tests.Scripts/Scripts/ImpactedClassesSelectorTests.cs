@@ -87,15 +87,9 @@ public sealed partial class ImpactedClassesSelectorTests
         using var json = JsonDocument.Parse(selected.Stdout);
         Strings(json.RootElement, "kinds").ShouldContain("input-delivery-uncertainty", path);
         var filters = FilterRows(json.RootElement, "filters");
-        foreach (var name in new[]
-        {
-            "AgentTaskMidTurnRefineTests",
-            "GrokRulesCompactionRecoveryTests",
-            "GrokRulesReadyOrderingTests",
-        })
-            filters.Any(row => row.Item1 == "tests/Antiphon.Tests"
-                && row.Filter.Contains("(" + name + "*)", StringComparison.Ordinal))
-                .ShouldBeTrue(path + " selects " + name);
+        AssertProjectOf(filters, "AgentTaskMidTurnRefineTests", "tests/Antiphon.Tests");
+        AssertProjectOf(filters, "GrokRulesCompactionRecoveryTests", "tests/Antiphon.Server.Sessions.Tests");
+        AssertProjectOf(filters, "GrokRulesReadyOrderingTests", "tests/Antiphon.Server.Sessions.Tests");
         AssertProjectOf(filters, "AttentionServiceTests", "tests/Antiphon.Server.Attention.Tests");
         AssertProjectOf(filters, "CodexCliObservationGapTests", "tests/Antiphon.Tests.Tui");
         AssertProjectOf(filters, "SessionQueueAbandonTests", "tests/Antiphon.Server.Hosting.Tests");
@@ -478,7 +472,6 @@ public sealed partial class ImpactedClassesSelectorTests
         + "|(DispatchBaseNotificationTests*)"
         + "|(LandEvidenceWarningDeliveryTests*)"
         + "|(PreDispatchFailureDeliveryTests*)"
-        + "|(SessionRuntimeActionRoutingTests*)"
         + "|(VerificationRoundDeliveryTests*)/*";
 
     private const string LandDeliveryDerivedFilter =
@@ -618,6 +611,7 @@ public sealed partial class ImpactedClassesSelectorTests
                 "/*/*/(C0824RefOnlyLandingTests*)|(C0824RefOnlyReceiptTests*)|(PendingSettlementDeliveryTests*)|(RunnerTaskSettlementTests*)/*"),
             ("tests/Antiphon.Server.SessionQueue.Tests",
                 "/*/*/(C2878PruneTests*)|(CompletionNoteDurableSweepTests*)|(LegacyCheckNotePublicationTests*)|(LinkedUnattemptedQueueWakeTests*)/*"),
+            ("tests/Antiphon.Server.Sessions.Tests", "/*/*/(SessionRuntimeActionRoutingTests*)/*"),
             ("tests/Antiphon.Server.TaskParking.Tests", "/*/*/(BlockedTaskParkDeliveryTests*)/*"),
             ("tests/Antiphon.Server.WorktreeCleanup.Tests", "/*/*/(WorktreeLandingCleanupRetryTests*)/*"),
             ("tests/Antiphon.Tests", LandNotificationDerivedFilter),
@@ -738,8 +732,8 @@ public sealed partial class ImpactedClassesSelectorTests
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.GitInProcess.Tests", "InProcessGitCommandsTests");
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Agents.Pty.Tests", "ProcessSpawnLimitTests");
         AssertWhyMissedClassFilter(windows, "tests/Antiphon.E2E", "AgentTaskLandDeliveryE2ETests");
-        AssertWhyMissedClassFilter(windows, "tests/Antiphon.Tests",
-            "AgentSessionServiceIntegrationTests", "ServerImagePushCredentialTests");
+        AssertWhyMissedClassFilter(windows, "tests/Antiphon.Tests", "ServerImagePushCredentialTests");
+        AssertWhyMissedClassFilter(windows, "tests/Antiphon.Server.Sessions.Tests", "AgentSessionServiceIntegrationTests");
         AssertWhyMissedClassFilter(windows, "tests/Antiphon.Server.RunnerSettlement.Tests", "C0824WorkspaceSlotRoleGateTests");
         AssertWhyMissedClassFilter(windows, "tests/Antiphon.Server.PhoneHome.Tests", "Card1761RunnerReadPollTests");
         AssertWhyMissedClassFilter(windows, "tests/Antiphon.ServerStack.Tests", "ServerRepositoryMirrorsTests");
@@ -1792,7 +1786,7 @@ public sealed partial class ImpactedClassesSelectorTests
             AssertProjectOf(resilience, "ResilienceCircuitTests", "tests/Antiphon.Resilience.Tests");
             AssertMirrorAssemblyProject(root, merge, resilience, "tests/Antiphon.Resilience.Tests", "ResilienceAssemblyTests",
                 "Assembly_hook_is_local_to_the_mirror", "Mirror_holds_the_resilience_tests");
-            AssertProjectOf(resilience, "StaleWorkingTranscriptWatchdogTests", "tests/Antiphon.Tests");
+            AssertProjectOf(resilience, "StaleWorkingTranscriptWatchdogTests", "tests/Antiphon.Server.Sessions.Tests");
 
             var git = await ProjectRowsAsync(root, merge, "src/Antiphon.Server.GitOperations/ServerGitProcess.cs");
             AssertProjectOf(git, "GitIndexLockTests", "tests/Antiphon.Server.Git.Tests");

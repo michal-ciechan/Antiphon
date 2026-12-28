@@ -83,6 +83,7 @@
       "server-post-land-mutation",
       "server-standing-sessions",
       "server-task-parking",
+      "server-sessions",
       "server-runner-settlement",
       "server-task-commits",
       "server-instruction-bundles",

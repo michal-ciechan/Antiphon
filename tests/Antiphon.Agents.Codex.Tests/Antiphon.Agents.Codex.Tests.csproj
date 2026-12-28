@@ -48,7 +48,7 @@
     <Compile Include="..\Antiphon.SessionRunner.Tests\PowershellProcessProbe.cs" Link="TestSupport\PowershellProcessProbe.cs" />
     <Compile Include="..\Antiphon.Agents.Pty.Tests\CxSession.cs" Link="TestSupport\CxSession.cs" />
     <Compile Include="..\Antiphon.Agents.Pty.Tests\CodexStartupFixtures.cs" Link="TestSupport\CodexStartupFixtures.cs" />
-    <Compile Include="..\Antiphon.Tests\Agents\ScriptedCodexRunnerClient.cs" Link="TestSupport\ScriptedCodexRunnerClient.cs" />
+    <Compile Include="../Antiphon.Server.Sessions.Tests/Agents/ScriptedCodexRunnerClient.cs" Link="TestSupport\ScriptedCodexRunnerClient.cs" />
     <Compile Include="..\Antiphon.Tests\Agents\PtyTempBatch.cs" Link="TestSupport\PtyTempBatch.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\PtyBackendEnvGuard.cs" Link="TestSupport\PtyBackendEnvGuard.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\LiveFixtureText.cs" Link="TestSupport\LiveFixtureText.cs" />

@@ -26,7 +26,7 @@
         "server/Application/Services/AgentSessionService*.cs",
         "server/Infrastructure/Agents/**",
         "src/Antiphon.Server.Codex/**",
-        "tests/Antiphon.Tests/Application/AgentSessionLaunch*"
+        "tests/Antiphon.Server.Sessions.Tests/Application/AgentSessionLaunch*"
       ]
     },
     "session-lifecycle": {

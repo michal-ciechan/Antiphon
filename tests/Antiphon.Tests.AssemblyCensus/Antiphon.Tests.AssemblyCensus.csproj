@@ -46,6 +46,7 @@
     <ProjectReference Include="../Antiphon.Server.Core.Tests/Antiphon.Server.Core.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../Antiphon.Server.DataRetention.Tests/Antiphon.Server.DataRetention.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../Antiphon.Server.Herdr.Tests/Antiphon.Server.Herdr.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../Antiphon.Server.Sessions.Tests/Antiphon.Server.Sessions.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../Antiphon.Server.InstructionBundles.Tests/Antiphon.Server.InstructionBundles.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../Antiphon.Server.LandProtocol.Tests/Antiphon.Server.LandProtocol.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />

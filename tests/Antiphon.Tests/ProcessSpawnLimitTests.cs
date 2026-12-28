@@ -33,15 +33,11 @@ public class ProcessSpawnLimitTests
         // the CodexContractTests round-trip row (stub provider), both in Antiphon.Agents.Codex.Tests.
         typeof(ClaudeAdapterIntegrationTests),
         // Antiphon.Server.AgentTui.Tests checks RunnerProcessProbeTests in its assembly hook.
-        typeof(AgentSessionServiceIntegrationTests),
-        typeof(SessionMessageQueuePtyIntegrationTests),
-        typeof(SessionMessageQueueGrokPtyIntegrationTests),
         typeof(SlashCommandMenuReconciliationTests),
         typeof(ClaudeRealCliStubProxyCanaryTests),
         typeof(GrokRealCliStubProxyCanaryTests),
         typeof(CodexProviderEndpointProjectionTests), // slice 18: the real-CLI CodexRealCliStubProxyCanaryTests moved to Antiphon.Agents.Codex.Tests
         // Unit 33: TestDurationTripwireTests runs the tripwire in process (no pwsh child) and left this floor.
-        typeof(SessionQueueReceiptPlumbingTests),
         typeof(TestClassificationPolicyTests),
         typeof(TestDbFixtureLazyInitializationTests),
         typeof(CheckCompactionCrashTests),
@@ -904,16 +900,5 @@ public class ProcessSpawnLimitTests
             }
         }
         return false;
-    }
-
-    [Test]
-    public void Live_runner_send_input_method_carries_the_limiter()
-    {
-        var method = typeof(AgentSessionRuntimeTests).GetMethod(
-            nameof(AgentSessionRuntimeTests.Backend_runtime_can_send_input_to_live_runner_session_after_restart),
-            BindingFlags.Instance | BindingFlags.Public);
-        method.ShouldNotBeNull();
-        Attribute.GetCustomAttribute(method, typeof(ParallelLimiterAttribute<ProcessSpawnLimit>))
-            .ShouldNotBeNull("the one method that starts a pty-host must carry the limiter; the rest of the class is fakes");
     }
 }

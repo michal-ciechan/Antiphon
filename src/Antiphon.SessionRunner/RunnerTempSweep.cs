@@ -88,7 +88,7 @@ public sealed class RunnerTempSweep
             "tests/Antiphon.Tests/TestHelpers/RemoteControlPtyLane.cs", "$\"antiphon-c514-pty-{sessionId:N}\"",
             "antiphon-c514-pty-0123456789abcdef0123456789abcdef"),
         new("c502-exit-cap", "^c502-exit-cap-[0-9a-f]{32}\\z",
-            "tests/Antiphon.Tests/Application/SessionGenerationExitTests.cs", "$\"c502-exit-cap-{Guid.NewGuid():N}\"",
+            "tests/Antiphon.Server.Sessions.Tests/Application/SessionGenerationExitTests.cs", "$\"c502-exit-cap-{Guid.NewGuid():N}\"",
             "c502-exit-cap-0123456789abcdef0123456789abcdef"),
         new("c1514", "^c1514-[0-9a-f]{32}\\z",
             "tests/Antiphon.Tests.Support.Core/TestHelpers/C1514Support.cs", "\"c1514-\" + Guid.NewGuid().ToString(\"N\")",

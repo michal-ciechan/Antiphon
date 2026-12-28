@@ -189,12 +189,12 @@ public sealed class RcInputOwnersMapTests : IDisposable
     {
         var baseline = seeded;
         EnsureProject(ServerGit, EmptyProject);
-        const string sample = "tests/Antiphon.Tests/Application/StaleWorkingTranscriptWatchdogTests.cs";
+        const string sample = "tests/Antiphon.Tests/Application/ContinuationSettlementTests.cs";
         const string migration = "src/Antiphon.Messaging.Service/Migrations/20990101000000_Example.cs";
-        repo.Put(sample, "class StaleWorkingTranscriptWatchdogTests { void Body() { int x = 1; } }");
+        repo.Put(sample, "class ContinuationSettlementTests { void Body() { int x = 1; } }");
         repo.Put(migration, "migration");
         baseline = repo.Commit();
-        repo.Put(sample, "class StaleWorkingTranscriptWatchdogTests { void Body() { int x = 2; } }");
+        repo.Put(sample, "class ContinuationSettlementTests { void Body() { int x = 2; } }");
         var s = Select(baseline, repo.Commit());
         s.DirtySuites.ShouldNotContain(Resilience, "d1a-body-skips-resilience:" + Shown(s));
         s.DirtySuites.ShouldNotContain(ServerGit, "d1a-body-skips-server-git");

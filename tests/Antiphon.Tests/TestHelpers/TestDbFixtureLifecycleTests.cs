@@ -590,7 +590,6 @@ public sealed class TestDbFixtureLifecycleTests
             .OrderBy(marker => marker, StringComparer.Ordinal)
             .ToArray();
         declared.ShouldContain(CheckCompactionCrashWorker.Marker);
-        declared.ShouldContain(CodexStartupDeliveryWorker.Marker);
         TestWorkerModes.Modes.All.Select(mode => mode.Marker).OrderBy(marker => marker, StringComparer.Ordinal).ToArray()
             .ShouldBe(declared, "all-owned-worker-markers-registered");
     }
