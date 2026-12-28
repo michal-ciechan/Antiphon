@@ -120,6 +120,39 @@ public class ProductionRunnerIsolationTests
     }
 
     /// <summary>
+    /// CARD-2816: the shared host writes its instructions file under its own workspace.
+    /// The assembly guard's temp path is only the belt for a bare Program boot.
+    /// </summary>
+    [Test]
+    public async Task The_orchestrator_instructions_file_stays_inside_this_hosts_workspace()
+    {
+        using var client = _factory.CreateClient();
+        (await client.GetAsync("/api/version")).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var delegation = _factory.Services.GetRequiredService<IOptions<DelegationSettings>>().Value;
+        var workspace = _factory.Services.GetRequiredService<IConfiguration>()["Git:WorkspacePath"];
+        workspace.ShouldNotBeNullOrWhiteSpace();
+        var path = delegation.OrchestratorInstructions.Path;
+        path.ShouldNotBeNullOrWhiteSpace();
+        var full = Path.GetFullPath(path);
+        var root = Path.GetFullPath(workspace);
+        if (!root.EndsWith(Path.DirectorySeparatorChar))
+            root += Path.DirectorySeparatorChar;
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        full.StartsWith(root, comparison).ShouldBeTrue($"{path} is outside {workspace}");
+        var userDefault = AntiphonDataPaths.ResolveOrchestratorInstructionsPath(
+            OrchestratorInstructionsPaths.FromCurrentProcess(), null);
+        full.ShouldNotBe(userDefault);
+
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+        while (!File.Exists(full) && DateTime.UtcNow < deadline)
+            await Task.Delay(100);
+        File.Exists(full).ShouldBeTrue(full);
+    }
+
+    /// <summary>
     /// rc run acca11ba (2026-11-24): the shared host booted in Development, whose defaults add the
     /// server assembly's <c>dotnet user-secrets</c> store (<c>antiphon-server</c>). On the desktop that
     /// store holds the operator's review settings (<c>scripts/review-github-setup.ps1</c> writes

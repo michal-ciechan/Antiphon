@@ -154,7 +154,30 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
         }
 
         if (row is not null && string.Equals(row.Version, version, StringComparison.Ordinal))
+        {
+            // CARD-2816: the row still matches after something else replaces the file. The sweep
+            // puts the last written text back and does not bump the revision or queue a notice.
+            var matchedPath = AntiphonDataPaths.ResolveOrchestratorInstructionsPath(
+                OrchestratorInstructionsPaths.FromCurrentProcess(),
+                settings.OrchestratorInstructions.Path);
+            var expected = FileText(row.Version, row.Revision, row.Body);
+            try
+            {
+                if (File.Exists(matchedPath)
+                    && string.Equals(File.ReadAllText(matchedPath, Utf8), expected, StringComparison.Ordinal))
+                    return version;
+                WriteAtomically(matchedPath, expected);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                var failedAt = provider.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
+                await RecordWriteFailureAsync(store, work, row, clippedReason, ex, failedAt, ct).ConfigureAwait(false);
+                return row.Version;
+            }
+
+            LogDiskRestored(matchedPath);
             return version;
+        }
 
         var path = AntiphonDataPaths.ResolveOrchestratorInstructionsPath(
             OrchestratorInstructionsPaths.FromCurrentProcess(),
@@ -402,6 +425,22 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
         catch (JsonException)
         {
             return null;
+        }
+    }
+
+    private void LogDiskRestored(string path)
+    {
+        try
+        {
+            using var scope = _scopes.CreateScope();
+            scope.ServiceProvider.GetService<ILogger<OrchestratorInstructionsService>>()
+                ?.LogWarning(
+                    "Orchestrator instructions file at {Path} did not match the last write; wrote it again.",
+                    path);
+        }
+        catch (Exception logEx) when (logEx is not OutOfMemoryException)
+        {
+            // The file is already restored. A log failure must not fail the sweep.
         }
     }
 
