@@ -382,7 +382,7 @@ public sealed class ReleaseImpactScriptTests
         Walk(new DirectoryInfo(Path.Combine(root, "scripts")));
         foreach (var path in new[]
         {
-            Project, Tests + "ScriptHarness.cs",
+            Project, "tests/Antiphon.Tests.Support.Core/Scripts/ScriptHarness.cs",
             Tests + "Nightly/AntiphonCliLauncherTests.cs",
         })
             files[path] = File.ReadAllText(Path.Combine(root, path));

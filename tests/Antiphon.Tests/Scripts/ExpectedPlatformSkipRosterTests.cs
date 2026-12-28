@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Antiphon.Nightly;
@@ -240,7 +241,8 @@ public sealed class ExpectedPlatformSkipRosterTests
         const string cleanup = "Antiphon.Tests.Application.C0824RefOnlyCleanupTests.Remote_cleanup_still_uses_its_binding_and_generation";
         var digest = new string('a', 64);
         using var fixture = NightlyFixture.Create("eps-report");
-        var summary = NightlyReportTests.Save(new JsonObject
+        var summary = Path.Combine(fixture.Root, "summary.json");
+        File.WriteAllText(summary, new JsonObject
         {
             ["startedAt"] = "2026-11-10T00:00:00Z", ["succeeded"] = false, ["outcome"] = "TESTS", ["sha"] = "abc", ["gitRef"] = "rc/test", ["profile"] = "rc",
             ["durationSeconds"] = 1, ["builds"] = new JsonArray(),
@@ -249,7 +251,7 @@ public sealed class ExpectedPlatformSkipRosterTests
                 new JsonObject { ["id"] = "antiphon", ["name"] = "antiphon chunk-b", ["result"] = "FAIL", ["exitCode"] = 1, ["skipped"] = false, ["failed"] = 2 }),
             ["expectedSkipRosterDigest"] = digest,
             ["toleratedSkips"] = new JsonArray(new JsonObject { ["identity"] = cleanup, ["reasonClass"] = "platform" }),
-        }, fixture.Root);
+        }.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         NightlyReportHttpResponse Board(string method, string uri, IReadOnlyDictionary<string, string> headers, string? body)
         {
             if (uri.EndsWith("/api/boards", StringComparison.Ordinal)) return new(200, "{\"id\":\"board-1\",\"name\":\"Antiphon\"}");

@@ -91,7 +91,7 @@ public sealed class RunnerTempSweep
             "tests/Antiphon.Tests/Application/SessionGenerationExitTests.cs", "$\"c502-exit-cap-{Guid.NewGuid():N}\"",
             "c502-exit-cap-0123456789abcdef0123456789abcdef"),
         new("c1514", "^c1514-[0-9a-f]{32}\\z",
-            "tests/Antiphon.Tests/TestHelpers/C1514Support.cs", "\"c1514-\" + Guid.NewGuid().ToString(\"N\")",
+            "tests/Antiphon.Tests.Support.Core/TestHelpers/C1514Support.cs", "\"c1514-\" + Guid.NewGuid().ToString(\"N\")",
             "c1514-0123456789abcdef0123456789abcdef"),
         new("land-verify", "^antiphon-land-verify-[0-9a-f]{32}\\z",
             "server/Application/Services/AgentTaskLandService.cs", "\"antiphon-land-verify-\" + Guid.NewGuid().ToString(\"N\")",
