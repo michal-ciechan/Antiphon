@@ -25,6 +25,8 @@ namespace Antiphon.Nightly
     /// </summary>
     public sealed record HerdrContractResult(bool Ran, int Passed, int Failed, int Skipped, IReadOnlyList<string> FailedRows, string Note)
     {
+        public bool HostFailed { get; init; }
+
         public static HerdrContractResult NotRun(string note) => new HerdrContractResult(false, 0, 0, 0, Array.Empty<string>(), note);
     }
 
@@ -123,7 +125,7 @@ namespace Antiphon.Nightly
             var failed = Count("failed");
             var skipped = Count("skipped");
             if (exitCode != 0 && !(exitCode == TestHostExit.TestFailed && (failed > 0 || failedRows.Count > 0)))
-                return HerdrContractResult.NotRun(TestHostExit.Describe(exitCode, output));
+                return HerdrContractResult.NotRun(TestHostExit.Describe(exitCode, output)) with { HostFailed = true };
             var note = exitCode == 0 ? "contract rows passed" : failed > 0 ? "contract rows failed" : "the contract run exited " + exitCode;
             return new HerdrContractResult(true, passed, Math.Max(failed, failedRows.Count), skipped, failedRows, note);
         }
@@ -164,7 +166,7 @@ namespace Antiphon.Nightly
             catch (OperationCanceledException)
             {
                 try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
-                return HerdrContractResult.NotRun("the contract run did not finish within " + Timeout.TotalMinutes + " minutes and was stopped");
+                return HerdrContractResult.NotRun("the contract run did not finish within " + Timeout.TotalMinutes + " minutes and was stopped") with { HostFailed = true };
             }
 
             lock (output)
