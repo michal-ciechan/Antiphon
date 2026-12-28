@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner.Tests;
 using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -44,7 +45,7 @@ public class SpecialistToolPolicyLaunchTests
                         Definitions = { ["fake"] = new AgentDefinition
                         {
                             Kind = effectiveKind.ToString(),
-                            Exe = Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+                            Exe = TestShell.ShellPath,
                         } },
                     }));
                 services.AddSingleton<IAgentProtocolAdapterFactory>(sp =>
