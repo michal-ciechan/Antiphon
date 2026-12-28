@@ -1287,15 +1287,6 @@
           "until": "2027-02-21"
         },
         {
-          "suite": "session-runner",
-          "class": "LinuxStatLayoutTests",
-          "platform": "windows",
-          "reason": "Linux-only by construction: struct stat and the open flags are read natively on Linux only. The case remains required on Linux.",
-          "owner": "CARD-1677",
-          "runsOn": "test-linux",
-          "until": "2027-02-25"
-        },
-        {
           "suite": "server-stack",
           "class": "GithubCredentialHelperTests",
           "platform": "windows",

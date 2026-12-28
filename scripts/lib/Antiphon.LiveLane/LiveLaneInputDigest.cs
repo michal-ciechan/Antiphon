@@ -216,6 +216,7 @@ namespace Antiphon.LiveLane
         /// Moving VolumeRetirementMetadataReadTests onto the server-stack suite reseals the policy hash and this pin.
         /// CARD-2810 names where a Linux-only exclusion runs, and an until date on every other exclusion, and reseals this pin.
         /// CARD-2810 review repair: until dates are in February and March 2027 with at most fifteen rows a day, and the three Linux-only rows name platform windows. This reseals the pin.
+        /// Dropping the session-runner LinuxStatLayoutTests class exclusion, while keeping its five marked methods, reseals the policy hash and this pin.
         /// </summary>
         public const string Pinned = "dc3f693a6c3762ad3d3b0b7f883f9cc49d5c5898db6a30a4ee244e2b945e2775";
 
