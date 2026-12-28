@@ -28,7 +28,8 @@ public sealed class MergeHighRadiusSubsetTests
             "tests/Antiphon.Agents.Pty.Tests", "tests/Antiphon.E2E", "tests/Antiphon.GitInProcess.Tests",
             "tests/Antiphon.MarkdownPdf.Tests", "tests/Antiphon.Messaging.Tests", "tests/Antiphon.PtyHost.Tests",
             "tests/Antiphon.Resilience.Tests", "tests/Antiphon.Server.Git.Tests", "tests/Antiphon.ServerStack.Tests",
-            "tests/Antiphon.SessionRunner.Tests", "tests/Antiphon.Tests", "tests/Antiphon.Tests.AssemblyCensus", "tests/Antiphon.Tests.Invariants",
+            "tests/Antiphon.SessionRunner.Tests", "tests/Antiphon.Tests", "tests/Antiphon.Tests.AssemblyCensus",
+            "tests/Antiphon.Tests.Invariants", "tests/Antiphon.Tests.Scripts", "tests/Antiphon.Tests.Tui",
         ];
         var standaloneRun = await RunAsync(root, "--repository-invariants", "--json");
         standaloneRun.Exit.ShouldBe(0, standaloneRun.Text);
@@ -491,13 +492,20 @@ public sealed class MergeHighRadiusSubsetTests
         var filters = root.GetProperty("filters").EnumerateArray().ToList();
         // CARD-2082 follow-up: the invariant project adds an invariant row and the migration range selects the
         // persistence model checks in Antiphon.Server.Persistence.Tests. The migrations derive pattern skips
-        // MigrateAsync(<token>) calls, so AgentTuiSecretMigratorTests (a data migrator, not EF) adds no Tui row.
+        // MigrateAsync(<token>) calls, so AgentTuiSecretMigratorTests (a data migrator, not EF) adds no ordinary
+        // Tui row. NativeLinuxPolicyWitnessTests is linked into Tests.Tui and Tests.Scripts, so each adds one
+        // CP-invariants row. Ids drops those rows, so the non-invariant count stays 14.
         // Ten rows: e2e, messaging, migrations, agenttui, persistence, land-1, land-2, tests, checkpoints and the census
         // pair. The classes whose migration code the squash removed left the migrations row, so no land-3 row follows.
         // AgentTuiSecretMigrationPolicyTests moved to Antiphon.Server.AgentTui.Tests (1d79767914, 2026-12-20), so the
         // range's AgentTui selection is its own project row instead of joining the tests row.
         Ids(root, "filters").Count.ShouldBe(14); // Plus the four CARD-2691 cut companion rows.
-        filters.Count(row => row.GetProperty("project").GetString() == "tests/Antiphon.Tests.Tui").ShouldBe(0);
+        filters.Count(row => row.GetProperty("project").GetString() == "tests/Antiphon.Tests.Tui"
+            && row.GetProperty("id").GetString()!.StartsWith("CP-invariants-", StringComparison.Ordinal)).ShouldBe(1);
+        filters.Count(row => row.GetProperty("project").GetString() == "tests/Antiphon.Tests.Scripts"
+            && row.GetProperty("id").GetString()!.StartsWith("CP-invariants-", StringComparison.Ordinal)).ShouldBe(1);
+        filters.Count(row => row.GetProperty("project").GetString() == "tests/Antiphon.Tests.Tui"
+            && !row.GetProperty("id").GetString()!.StartsWith("CP-invariants-", StringComparison.Ordinal)).ShouldBe(0);
         filters.Count(row => row.GetProperty("project").GetString() == "tests/Antiphon.Server.AgentTui.Tests").ShouldBe(1);
         filters.Count(row => row.GetProperty("project").GetString() == "tests/Antiphon.Migrations.Tests").ShouldBe(1);
         foreach (var row in filters)

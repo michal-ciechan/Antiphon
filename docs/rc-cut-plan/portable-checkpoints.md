@@ -1,12 +1,16 @@
 # Portable checkpoints for rc/2026-12-28
 
-Run on native server2 Linux at `bcf02d06578261e5b535ea7ab85922ecc902d159`. The plan commit is for handoff only. Keep HEAD pinned and use fresh proof throughout. Outside changes to this worktree or its evidence are unsupported and can invalidate the result.
+Run on native server2 Linux at `7501a3243271c5f54ef7e415ed87eef1f628a957`. The plan commit is for handoff only. Keep HEAD pinned and use fresh proof throughout. Outside changes to this worktree or its evidence are unsupported and can invalidate the result.
+
+## Final pin
+
+The executable pin is `7501a3243271c5f54ef7e415ed87eef1f628a957` (`refs/heads/rc-pin28c-ready`), `bcf02d06578261e5b535ea7ab85922ecc902d159` plus five test-repair commits only. Comparison base remains `746d22b4e9ce137f221df0728e0d6b0e5e4abde9`. No carry. The merge subset was regenerated for that base through this pin: `ok`, `migrations` true, 47 portable filters and 6 Windows filters. Those filters match the existing 47 selector rows. The 48 table rows are unchanged and none were added. Row TSV `43b3c571c6f62138e1900d1751859aad610313ae68e6fd69f129ae16615e7af1`, manifest rows TSV `62d310f4d9a038e895c3d1b8b8b44984f25e033eb700c9a8c1f76bfa44aa979f`, expected-platform-skips 128 entries `081b7434609fdb1d7111eaf1ceb2d87a7897651c1f130363643a5f5936eda59f`.
 
 ## What changed since the former pin of this line
 
 The later plan of the cut of `746d22b4e9ce137f221df0728e0d6b0e5e4abde9` is `feat/card-task-98b0a5f4-plan` at `68ba5c7dd33b57d3543a28650dc6ee332cc23a50` (111 rows, 2026-12-26 15:19Z). It is later than `feat/card-task-79046c0d-plan` at `6b6cf15dcf2f77b81d44ac6e71b83680ac5ea974` and carries the same selector digests. `bcf998c0fdc984ffe2c81964a64a81de76d466a1` (109 rows), the commit named by the morning plan, is a different history and is not an ancestor of that tip.
 
-This document starts from the morning plan of this line, `feat/card-task-d78b520b-plan` at `db27e239ffd9e9f3ab0bea4f8666022e20041666` (119 rows: main 33, other 86, selector 46). That plan was for pin `0a8cb3d3633ca42e44b56d81f755204215a7cae8`, which is not an ancestor of this pin. This pin is master `65bdf5ec24112d3d9f7af4a47dd0cd868603c218` merged with `746d22b4e9ce137f221df0728e0d6b0e5e4abde9`. Its tree is master's tree. Comparison base is `746d22b4e9ce137f221df0728e0d6b0e5e4abde9` (815 commits). No carry. The merge subset was regenerated for `746d22b4e9ce137f221df0728e0d6b0e5e4abde9..bcf02d06578261e5b535ea7ab85922ecc902d159`. No previous digest was copied.
+This document starts from the morning plan of this line, `feat/card-task-d78b520b-plan` at `db27e239ffd9e9f3ab0bea4f8666022e20041666` (119 rows: main 33, other 86, selector 46). That plan was for pin `0a8cb3d3633ca42e44b56d81f755204215a7cae8`, which is not an ancestor of `bcf02d06578261e5b535ea7ab85922ecc902d159`. That pin is master `65bdf5ec24112d3d9f7af4a47dd0cd868603c218` merged with `746d22b4e9ce137f221df0728e0d6b0e5e4abde9`. Its tree is master's tree. Comparison base is `746d22b4e9ce137f221df0728e0d6b0e5e4abde9` (815 commits). No carry. The merge subset was regenerated for `746d22b4e9ce137f221df0728e0d6b0e5e4abde9..bcf02d06578261e5b535ea7ab85922ecc902d159`. No previous digest was copied.
 
 The selector now emits 47 portable rows and 6 Windows rows. `migrations` is true. The 46 filters from the morning plan are unchanged. The one added selector row is `CP-invariants-antiphon.tests.scripts` (`/*/*.Invariants/*/*` on `tests/Antiphon.Tests.Scripts`), minimum 1, estimate 3, the same shape as the other small invariant rows. Expected-platform-skips grew from 119 entries to 128. Windows still owns the same 6 rows: `CP-merge-windows-e2e`, `CP-merge-windows-antiphon.operatorcli.tests`, `CP-merge-windows-antiphon.serverstack.tests`, `CP-merge-windows-tests`, `CP-merge-windows-antiphon.tests.checkpoints.contracts-AnchoredPathDeleteWitnessTests`, `CP-merge-windows-antiphon.tests.checkpoints.contracts`.
 
@@ -109,7 +113,7 @@ Use Bash at the worktree root. Set `plan_sha` to the docs commit on `feat/card-t
 ```bash
 set -euo pipefail
 export TUNIT_MAX_PARALLEL_TESTS=8
-pin=bcf02d06578261e5b535ea7ab85922ecc902d159
+pin=7501a3243271c5f54ef7e415ed87eef1f628a957
 base=746d22b4e9ce137f221df0728e0d6b0e5e4abde9
 test "$(uname -s)" = Linux
 test "$PWD" = "$(git rev-parse --show-toplevel)"

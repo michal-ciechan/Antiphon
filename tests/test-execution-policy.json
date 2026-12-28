@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "604ed14e6bc834e0c47f5c784b88c0c264a60743ec1b0eb01152743f4b466025",
+  "policyHash": "299e7302f06b325b131b0fd9fe3fb01567ead889ce251c42d49715b14bbf6752",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -1121,13 +1121,6 @@
           "platform": "windows",
           "reason": "Linux-only by construction: the paused agent is a Unix shell script. The CARD-2786 stuck-session cases live in this class. The case remains required on Linux.",
           "owner": "CARD-2780"
-        },
-        {
-          "suite": "session-runner",
-          "class": "LinuxStatLayoutTests",
-          "platform": "windows",
-          "reason": "Linux-only by construction: struct stat and the open flags are read natively on Linux only. The case remains required on Linux.",
-          "owner": "CARD-1677"
         },
         {
           "suite": "server-stack",
