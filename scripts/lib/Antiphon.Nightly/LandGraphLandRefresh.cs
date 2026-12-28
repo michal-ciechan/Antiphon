@@ -5,7 +5,9 @@
 // bare land-graph-audit --update stays forbidden; --land-refresh on the audit is only for this command. The owner
 // document is the land-graph refresh rule of docs/orchestration-loop.md (#land-graph-refresh).
 //
-// Steps, each refusal one "LAND-GRAPH-NOTICE action=refuse reason=<reason>" line and exit 1: the base must name a commit
+// Steps, each refusal one "LAND-GRAPH-NOTICE action=refuse reason=<reason>" line and exit 1. A refusal that
+// follows a child (update-failed, pin-printer-failed, commit-failed, check-after-refresh) also prints that
+// child's last lines. Credential lines are left out. The base must name a commit
 // (bad-base); the audit's --check (land-graph-audit in process, its tool output captured, 900 s) exit 0 is
 // "action=current" (exit 0); a property or construct the audit cannot approve (property-or-construct), a malformed
 // manifest (malformed-manifest) and any other check failure than a record mismatch (unapproved-check) refuse. The
@@ -109,6 +111,9 @@ namespace Antiphon.Nightly
 
         /// <summary>Each git and pin-printer wait.</summary>
         public const int ChildTimeoutMilliseconds = 120000;
+
+        /// <summary>Trailing child lines printed after a refusal. A long audit stays off the notice.</summary>
+        public const int RefusalTailLines = 12;
 
         /// <summary>
         /// The refresh: lines (the notice or the refusal) to host.Out and NotePath, "land-graph refresh failed" to host.Error.
@@ -297,7 +302,7 @@ namespace Antiphon.Nightly
                 var existingText = _files.File.Exists(pinsPath) ? _files.File.ReadAllText(pinsPath, Utf8) : "";
                 var printed = _printPins(_repo);
                 if (printed.Missing) Refuse("pin-printer-missing");
-                if (printed.Code != 0) Refuse("pin-printer-failed");
+                if (printed.Code != 0) Refuse("pin-printer-failed", printed.Text);
                 var existingPins = ReadPins(existingText);
                 var printedPins = ReadPins(printed.Text ?? "");
                 if (existingPins == null || printedPins == null) Refuse("invalid-pins");
@@ -344,12 +349,14 @@ namespace Antiphon.Nightly
                 if (update.Code != 0)
                 {
                     if (wrotePins && originalPins != null) _files.File.WriteAllBytes(pinsPath, originalPins);
-                    Refuse("update-failed");
+                    Refuse("update-failed", update.Text);
                 }
 
-                if (Git("commit", "-m", CommitSubject, "--", manifestRelative, evaluationRelative, pinsRelative).Code != 0) Refuse("commit-failed");
+                var committed = Git("commit", "-m", CommitSubject, "--", manifestRelative, evaluationRelative, pinsRelative);
+                if (committed.Code != 0) Refuse("commit-failed", committed.Text);
 
-                if (_audit(AuditOptions(update: false)).Code != 0) Refuse("check-after-refresh");
+                var after = _audit(AuditOptions(update: false));
+                if (after.Code != 0) Refuse("check-after-refresh", after.Text);
 
                 var newPins = Git("rev-parse", "HEAD:" + pinsRelative);
                 if (newPins.Code != 0) Refuse("unapproved-check");
@@ -380,17 +387,49 @@ namespace Antiphon.Nightly
                 _files.File.WriteAllText(_options.NotePath, text, Utf8);
             }
 
-            private void Refuse(string reason)
+            private void Refuse(string reason, string childText = null)
             {
-                WriteOut("LAND-GRAPH-NOTICE action=refuse reason=" + reason + "\n");
+                var notice = new StringBuilder();
+                notice.Append("LAND-GRAPH-NOTICE action=refuse reason=").Append(reason).Append('\n');
+                foreach (var line in Tail(childText))
+                    notice.Append(line).Append('\n');
+                WriteOut(notice.ToString());
                 throw new RefreshStop(1);
             }
 
-            // One git call: its exit code (124 when it timed out) and its stdout.
+            // The child's last non-empty lines, without credential lines. Earlier audit noise stays off the notice.
+            private static List<string> Tail(string text)
+            {
+                var kept = new List<string>();
+                if (string.IsNullOrEmpty(text)) return kept;
+                foreach (var raw in text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+                {
+                    var line = raw.Trim();
+                    if (line.Length == 0 || IsSecretLine(line)) continue;
+                    if (line.Length > 500) line = line.Substring(0, 500);
+                    kept.Add(line);
+                }
+                if (kept.Count > RefusalTailLines) kept.RemoveRange(0, kept.Count - RefusalTailLines);
+                return kept;
+            }
+
+            private static bool IsSecretLine(string line)
+            {
+                if (line.IndexOf("ANTIPHON_TASK_TOKEN", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+                if (line.IndexOf("Authorization:", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+                if (line.IndexOf("Bearer ", StringComparison.Ordinal) >= 0) return true;
+                if (line.IndexOf("password=", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+                return false;
+            }
+
+            // One git call: its exit code (124 when it timed out) and its stdout. A failure also keeps stderr,
+            // which is where git commit writes the reason.
             private LandGraphStep Git(params string[] arguments)
             {
                 var run = _host.Launch(new NightlyLaunch("git", arguments, _repo, TimeoutMilliseconds: ChildTimeoutMilliseconds, Environment: _environment, CaptureOutput: true));
-                return run.TimedOut ? new LandGraphStep(124, "") : new LandGraphStep(run.ExitCode, run.StandardOutputText ?? "");
+                var text = run.StandardOutputText ?? "";
+                if (run.TimedOut || run.ExitCode != 0) text += run.StandardErrorText ?? "";
+                return run.TimedOut ? new LandGraphStep(124, text) : new LandGraphStep(run.ExitCode, text);
             }
 
             // Get-SelectedRows: the tree's ls-tree rows whose path is a build definition, ordinal sorted.
