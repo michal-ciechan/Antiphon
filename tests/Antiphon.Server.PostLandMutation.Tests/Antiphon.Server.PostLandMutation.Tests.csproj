@@ -17,6 +17,7 @@
     <!-- The custody case starts this child on Windows, from its own output folder (TestHelperOutput). -->
     <ProjectReference Include="../Antiphon.CustodyTestChild/Antiphon.CustodyTestChild.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../Antiphon.Tests.Support/Antiphon.Tests.Support.csproj" />
+    <ProjectReference Include="../Antiphon.Tests.Support.Scripts/Antiphon.Tests.Support.Scripts.csproj" />
     <ProjectReference Include="../Antiphon.Tests.Support.Web/Antiphon.Tests.Support.Web.csproj" />
   </ItemGroup>
   <Import Project="../Shared/TestHelpers.targets" />
