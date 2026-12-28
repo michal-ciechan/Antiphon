@@ -63,7 +63,7 @@ public sealed class PostLandEarlyWarningTests
         var root = OwnedTempRoot.CreateOwned();
         try
         {
-            var payload = new PostLandPayload { TipSha = new string('a', 40), BaseSha = new string('b', 40),
+            var payload = new PostLandPayload { State = "run", TipSha = new string('a', 40), BaseSha = new string('b', 40),
                 Shards = [new PostLandShard { Id = "one", Exit = exit }] };
             var folder = Directory.CreateDirectory(Path.Combine(root, payload.TipSha));
             File.WriteAllText(Path.Combine(folder.FullName, "one.trx"), Trx(("Ns.Tests", "Ok", "Passed")));
