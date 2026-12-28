@@ -37,6 +37,8 @@ Use the shared PostgreSQL template and isolated clones for competing scopes, one
 | CP-16 | green | tests/Antiphon.Server.Attention.Tests | attention | `/*/*/AttentionServiceTests/*` | R-2 | pass | 1 | 5 |
 | CP-17 | green | tests/Antiphon.Server.PhoneHome.Tests | mention | `/*/*/PhoneHomeOutageMentionTests/*` | R-2 | pass | 1 | 5 |
 | CP-18 | green | tests/Antiphon.Server.Hosting.Tests | abandon | `/*/*/SessionQueueAbandonTests/*` | R-2 | pass | 1 | 5 |
+| CP-19 | green | tests/Antiphon.Server.Runners.Tests | wire | `/*/*/SessionRunnerGenerationWireTests/*` | D-1 | pass | 10 | 4 |
+| CP-20 | green | tests/Antiphon.SessionRunner.Tests | generation | `/*/*/RunnerSessionGenerationTests/*` | D-1, R-1 | pass | 4 | 4 |
 
 ### Review 47947192 repair
 

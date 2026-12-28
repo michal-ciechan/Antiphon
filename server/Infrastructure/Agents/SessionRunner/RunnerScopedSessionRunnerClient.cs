@@ -184,6 +184,10 @@ public sealed class RunnerScopedSessionRunnerClient : ISessionRunnerClient, IVer
         Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct) =>
         Current.KillGenerationAsync(sessionId, expectedAcceptedStartedAt, ct);
 
+    public Task<RunnerKillGenerationResult> StopGenerationAsync(
+        Guid sessionId, RunnerKillGenerationRequest request, CancellationToken ct) =>
+        Current.StopGenerationAsync(sessionId, request, ct);
+
     public Task<CompactionContinuationStopResult> StopCompactionContinuationAsync(
         Guid sessionId, CompactionContinuationStopRequest request, CancellationToken ct) =>
         Current.StopCompactionContinuationAsync(sessionId, request, ct);

@@ -48,11 +48,13 @@ public static class KillGenerationOutcomes
     public const string Mismatch = "mismatch";
     public const string Missing = "missing";
     public const string AlreadyExited = "already-exited";
+    public const string LegacyAttachmentDetached = "legacy-attachment-detached";
 }
 
 public sealed record RunnerKillGenerationRequest(
     DateTime ExpectedAcceptedStartedAt,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PreventLaunch = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PreventLaunch = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool DetachLegacyAttachment = false);
 
 public sealed record RunnerKillGenerationResult(
     Guid SessionId,

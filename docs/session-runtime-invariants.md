@@ -1874,6 +1874,12 @@ isolates each item and reports errors after processing the remaining batch.
   CARD-2834: the first stop and stall scan hold the matching session row through status writes
   and runtime removal, outside runner calls. A new scan ignores silence from before a resume.
   A missing feature raises one warning per session per server uptime, shared with the retry.
+  A failed capability read propagates to the operator and leaves the warning available.
+  Herdr attach sends the saved start, advancing the generation on same-pane reattach.
+  Only an active operator stop on Herdr opts into legacy detach on the generation route.
+  Under the launch lock the runner must see both a null generation and the explicit
+  attached origin restored from the sidecar. It detaches without closing the pane and
+  reports a separate detach outcome. An unbound launched session stays protected.
 
 - **Startup diagnostics do not relax readiness (CARD-0420).** The runner restores
   transcript claims, completes the existing Herdr pass (including Pending/terminal

@@ -367,7 +367,8 @@ app.MapPost("/sessions/{id:guid}/kill-generation", async (
     CancellationToken cancellationToken) =>
 {
     var result = await runtime.KillGenerationAsync(
-        id, request.ExpectedAcceptedStartedAt, TimeSpan.FromSeconds(5), cancellationToken);
+        id, request.ExpectedAcceptedStartedAt, TimeSpan.FromSeconds(5), cancellationToken,
+        detachLegacyAttachment: request.DetachLegacyAttachment);
     return Results.Ok(result);
 });
 
