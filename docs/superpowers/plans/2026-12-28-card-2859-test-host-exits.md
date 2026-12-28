@@ -23,7 +23,9 @@ with the existing drivers, including the parallel CARD-0774 repairs.
   pre-repair group for readers found during the audit.
 - V-6 follows the result through the live roster command and Herdr state
   publication. CP-16 is the focused red and repair group for these two
-  additional callers. CP-14 also verifies the native witness source after making
+  additional callers. It takes HerdrUpstreamCheckTests from CP-3 and
+  LiveLaneDiscoveryTests from CP-7 to run each class just once in the
+  repair group with one shared build. CP-14 verifies the native witness after making
   its literals readable by the OS witness checker. Its Windows cases remain
   caller-owned.
 - Manual audit covers credit, held pipes, progress and process ownership.
@@ -45,11 +47,11 @@ are unsupported.
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S2 | tests/Antiphon.Tests.Checkpoints | exits-1 | `/*/*/(RowRunnerTests*)\|(RerunPolicyTests*)/*` | V-1 | pass after repairs | 2 | 3 |
 | CP-2 | S2 | tests/Antiphon.Tests.Checkpoints.Contracts | exits-2 | `/*/*/CheckpointTempLifecycleTests/*` | V-2 | pass after repairs | 1 | 3 |
-| CP-3 | S2 | tests/Antiphon.Tests.Scripts | exits-3 | `/*/*/(NightlyChunkRunnerTests*)\|(NightlyDiscoveryParserTests*)\|(NightlyReportTests*)\|(LinuxTestsRunTests*)\|(PostLandEarlyWarningTests*)\|(HerdrUpstreamCheckTests*)\|(WatchedTestRunTests*)\|(ServerTestsCommandTests*)/*` | V-3 | pass after repairs | 8 | 3 |
+| CP-3 | S2 | tests/Antiphon.Tests.Scripts | exits-3 | `/*/*/(NightlyChunkRunnerTests*)\|(NightlyDiscoveryParserTests*)\|(NightlyReportTests*)\|(LinuxTestsRunTests*)\|(PostLandEarlyWarningTests*)\|(WatchedTestRunTests*)\|(ServerTestsCommandTests*)/*` | V-3 | pass after repairs | 8 | 3 |
 | CP-4 | S2 | tests/Antiphon.Tests | exits-4 | `/*/*/(LiveLaneEvidenceTests*)\|(LandVerificationBuildSlotTests*)/*` | V-4 | pass after repairs | 2 | 3 |
 | CP-5 | S2 | tests/Antiphon.Tests.Checkpoints | exits-5 | `/*/*/CheckpointReceiptSafetyTests/*` | R-1 | pass after repairs | 1 | 3 |
 | CP-6 | S2 | tests/Antiphon.Tests.Checkpoints.Contracts | exits-6 | `/*/*/(C1981LeaseTempDriverTests*)\|(CheckpointBoundedReaderTests*)\|(CheckpointFixtureGitEnvironmentTests*)\|(CheckpointFixtureProcessTests*)\|(CheckpointLargeStampTests*)\|(CheckpointRecoveryFixtureTests*)\|(CheckpointRecoveryLinuxTests*)\|(CheckpointRepeatHostTests*)\|(CheckpointShadowCustodyTests*)\|(CheckpointSourceGitBoundsTests*)\|(CheckpointStatePublicationTests*)\|(CheckpointStepDeadlineProcessContractTests*)\|(CheckpointTerminalReceiptTests*)\|(DetachedLauncherTests*)\|(RerunFilterHostTests*)\|(SafeDeleteProcessBoundaryTests*)\|(TempRootSweepAnchoredDeleteTests*)/*` | R-1 | pass after repairs | 17 | 6 |
-| CP-7 | S2 | tests/Antiphon.Tests.Scripts | exits-7 | `/*/*/(LiveLaneRunnerTests*)\|(NightlyCoreGoldenTests*)\|(LiveLaneDiscoveryTests*)\|(NightlyProbeSupervisorTests*)/*` | R-2 | pass after repairs | 4 | 3 |
+| CP-7 | S2 | tests/Antiphon.Tests.Scripts | exits-7 | `/*/*/(LiveLaneRunnerTests*)\|(NightlyCoreGoldenTests*)\|(NightlyProbeSupervisorTests*)/*` | R-2 | pass after repairs | 4 | 3 |
 | CP-8 | S2 | tests/Antiphon.Tests | exits-8 | `/*/*/(HostCleanupCheckpointReceiptTests*)\|(ProcessSpawnLimitTests*)\|(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)/*` | R-2 | pass after repairs | 11 | 3 |
 | CP-9 | S2 | tests/Antiphon.Tests.Invariants | exits-9 | `/*/*/(CheckpointToolProjectContractTests*)\|(TestFixtureCleanupGuardTests*)/*` | R-2 | pass after repairs | 2 | 3 |
 | CP-10 | S2 | tests/Antiphon.SessionRunner.Tests | exits-10 | `/*/*/(C1677TempFamilyRegistryTests*)\|(ProcessSpawnLimitTests*)/*` | R-2 | pass after repairs | 2 | 3 |
@@ -58,4 +60,4 @@ are unsupported.
 | CP-13 | S2 | tests/Antiphon.Tests.Release | credit | `/*/*/(QualificationRestartTests*)\|(RcExpectedSkipHistoryTests*)\|(ReleaseGateAuthorityContractTests*)/*` | V-5 | pass after repair | 3 | 2 |
 | CP-14 | S2 | tests/Antiphon.Tests.Scripts | exact | `/*/*/(TestSelectionExecutionTests*)\|(NightlyNativeOwnershipTests*)\|(NightlyExecutionDiagnosticTests*)/*` | V-5 | pass after repair | 3 | 2 |
 | CP-15 | S2 | tests/Antiphon.Tests | live | `/*/*/ReviewEngineScriptsTests/*` | V-5 | pass after repair | 1 | 1 |
-| CP-16 | S3 | tests/Antiphon.Tests.Scripts | commands | `/*/*/(LiveLaneDiscoveryTests*)\|(HerdrUpstreamCheckTests*)/*` | V-6 | pass after repairs | 2 | 1 |
+| CP-16 | S2 | tests/Antiphon.Tests.Scripts | commands | `/*/*/(LiveLaneDiscoveryTests*)\|(HerdrUpstreamCheckTests*)/*` | V-6 | pass after repairs | 2 | 1 |
