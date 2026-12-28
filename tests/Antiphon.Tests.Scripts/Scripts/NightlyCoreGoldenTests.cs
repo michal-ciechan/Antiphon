@@ -851,8 +851,8 @@ public sealed class NightlyCoreGoldenTests
     // ---- Evidence files: path identity, bounded read, queued writes (Test-NCEvidenceFilesMatchFallback). ----
 
     /// <summary>
-    /// The Windows goldens hold &lt;root&gt;\\nc-files\\... paths. Off Windows the path separators are folded, and a file
-    /// the host could not mark Hidden reports its real length (Get-Item without -Force read 0 for a hidden file).
+    /// The Windows goldens hold &lt;root&gt;\\nc-files\\... paths. Off Windows the path separators are folded, and the file
+    /// marked Hidden reports its real length, also on macOS, which keeps the mark (Get-Item without -Force read 0).
     /// </summary>
     private static string WindowsPathText(string text, string root) =>
         OperatingSystem.IsWindows() ? text : Normalize(text, root).Replace("<root>/nc-files/nope/", "<root>\\\\nc-files\\\\nope\\\\", StringComparison.Ordinal)
@@ -873,7 +873,6 @@ public sealed class NightlyCoreGoldenTests
             File.WriteAllBytes(Path.Combine(dir, "exact.bin"), Enumerable.Range(1, 64).Select(b => (byte)b).ToArray());
             File.WriteAllText(Path.Combine(dir, "hidden.json"), "hidden");
             File.SetAttributes(Path.Combine(dir, "hidden.json"), File.GetAttributes(Path.Combine(dir, "hidden.json")) | FileAttributes.Hidden);
-            var hiddenKept = (File.GetAttributes(Path.Combine(dir, "hidden.json")) & FileAttributes.Hidden) != 0;
             File.WriteAllText(Path.Combine(dir, "readonly.json"), "ro");
             File.SetAttributes(Path.Combine(dir, "readonly.json"), FileAttributes.ReadOnly);
             var names = new[] { "", "missing.json", "sub", "small.json", "empty.json", "big.bin", "exact.bin", "hidden.json", "readonly.json", "nope/x.json" };
@@ -885,7 +884,7 @@ public sealed class NightlyCoreGoldenTests
                 return (object?)Ordered(("path", p), ("kind", PsValue.Prop(i, "Kind")), ("size", PsValue.Prop(i, "Size")));
             }).ToList());
             var expectedIdentity = Read("pathIdentity");
-            if (!hiddenKept) expectedIdentity = expectedIdentity.Replace("hidden.json\",\"kind\":\"regular\",\"size\":0", "hidden.json\",\"kind\":\"regular\",\"size\":6", StringComparison.Ordinal);
+            if (!OperatingSystem.IsWindows()) expectedIdentity = expectedIdentity.Replace("hidden.json\",\"kind\":\"regular\",\"size\":0", "hidden.json\",\"kind\":\"regular\",\"size\":6", StringComparison.Ordinal);
             WindowsPathText(Normalize(identity, root), root).ShouldBe(expectedIdentity, "pathIdentity");
             // Read-TestPhaseBoundedBytes (compiled for a real stopwatch) against the golden its PowerShell body produced.
             var rows = new List<object?>();
