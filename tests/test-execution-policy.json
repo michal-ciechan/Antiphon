@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "50f85f8221a2e02c5240ec97e840122791cd22caf43e3b7c1776425d74b26e31",
+  "policyHash": "df2edc33a3ba0cfda701956681a76b7c094ba270fda44db9c2462e17d8518c61",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -263,21 +263,21 @@
           "class": "DelegationPipelineE2ETests",
           "reason": "real headed provider / distiller approval; owned by its canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-07"
         },
         {
           "suite": "e2e",
           "class": "DelegationSequencingE2ETests",
           "reason": "real headed provider / distiller approval; owned by its canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-07"
         },
         {
           "suite": "e2e",
           "class": "OutputDistillationApplyCanaryTests",
           "reason": "real headed provider / distiller approval; owned by its canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-07"
         },
         {
           "suite": "antiphon",
@@ -287,161 +287,161 @@
           ],
           "reason": "Explicit native caller canary requires an installed Claude CLI and the opt-in local model stub.",
           "owner": "CARD-2074",
-          "until": "2027-03-17"
+          "until": "2027-03-25"
         },
         {
           "suite": "antiphon",
           "class": "Card0168InteractiveProbeTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-07"
         },
         {
           "suite": "antiphon",
           "class": "ClaudeAdapterIntegrationTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-07"
         },
         {
           "suite": "antiphon",
           "class": "ClaudeHerdrRealCliStubProxyCanaryTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-07"
         },
         {
           "suite": "antiphon",
           "class": "ClaudeRealCliStubProxyCanaryTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-07"
         },
         {
           "suite": "codex",
           "class": "CodexRealServiceAdapterTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-07"
         },
         {
           "suite": "codex",
           "class": "CodexContractTests",
           "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite.",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-07"
         },
         {
           "suite": "codex",
           "class": "CodexBootWedgeProbeTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-07"
         },
         {
           "suite": "antiphon",
           "class": "CodexBootPointerCanaryTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-07"
         },
         {
           "suite": "codex",
           "class": "CodexCommandLengthSessionTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-07"
         },
         {
           "suite": "herdr",
           "class": "CodexHerdrRealCliStubProxyCanaryTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-07"
         },
         {
           "suite": "codex",
           "class": "CodexRealCliStubProxyCanaryTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-07"
         },
         {
           "suite": "herdr",
           "class": "GrokHerdrRealCliStubProxyCanaryTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-07"
         },
         {
           "suite": "antiphon",
           "class": "GrokRealCliStubProxyCanaryTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-08"
         },
         {
           "suite": "antiphon",
           "class": "SpecialistToolPolicyTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-08"
         },
         {
           "suite": "antiphon",
           "class": "GrokRulesAutoCompactionCalibrationTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-08"
         },
         {
           "suite": "antiphon",
           "class": "GrokRulesCompactionAcceptanceTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-08"
         },
         {
           "suite": "antiphon",
           "class": "GrokRulesDispatchAcceptanceTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-08"
         },
         {
           "suite": "antiphon",
           "class": "GrokRulesHerdrAcceptanceTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-08"
         },
         {
           "suite": "antiphon",
           "class": "GrokRulesLiveMappedDispatchTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-08"
         },
         {
           "suite": "antiphon",
           "class": "GrokRulesNativeReadWireTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-08"
         },
         {
           "suite": "antiphon",
           "class": "SlashCommandMenuReconciliationTests",
           "reason": "opt-in real-provider or interactive workflow; needs a live CLI session",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-08"
         },
         {
           "suite": "antiphon",
           "class": "RcManifestScaleTests",
           "reason": "manual scale benchmark run by hand (CARD-1514 M3, W2-nightly S08): class-level [Explicit] with a one-hour timeout per method, so a Full class filter never runs it",
           "owner": "CARD-1514",
-          "until": "2027-02-02"
+          "until": "2027-02-24"
         },
         {
           "suite": "antiphon",
@@ -451,7 +451,7 @@
           ],
           "reason": "body invokes the live gates despite the class lacking OptIn metadata",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-08"
         },
         {
           "suite": "antiphon",
@@ -462,7 +462,7 @@
           ],
           "reason": "opt-in live GitHub App check: posts to a real labelled scratch PR, run only by the review-live-github command with the app key in its environment; skips without it",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-08"
         },
         {
           "suite": "antiphon",
@@ -472,7 +472,7 @@
           ],
           "reason": "opt-in real claude -p call that spends subscription quota, run only with ANTIPHON_LIVE_CLAUDE_CLI=1; skips without it",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-08"
         },
         {
           "suite": "antiphon",
@@ -484,238 +484,238 @@
           ],
           "reason": "child-only case launched and asserted by its parent method",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-08"
         },
         {
           "suite": "agents-pty",
           "class": "ClaudeAppendSystemPromptCanaryTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-08"
         },
         {
           "suite": "agents-pty",
           "class": "ClaudeCompactionCanaryTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-08"
         },
         {
           "suite": "agents-pty",
           "class": "ClaudeComposerCaptureProbeTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-09"
         },
         {
           "suite": "agents-pty",
           "class": "ClaudeComposerRenderCanaryTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-09"
         },
         {
           "suite": "agents-pty",
           "class": "ClaudeDangerousTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-09"
         },
         {
           "suite": "agents-pty",
           "class": "ClaudeHeadedTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-09"
         },
         {
           "suite": "agents-pty",
           "class": "ClaudeHookAdditionalContextCanaryTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-09"
         },
         {
           "suite": "agents-pty",
           "class": "ClaudeInputProbeCanaryTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-09"
         },
         {
           "suite": "agents-pty",
           "class": "ClaudeInteractionTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-09"
         },
         {
           "suite": "agents-pty",
           "class": "ClaudeInterruptCanaryTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-09"
         },
         {
           "suite": "agents-pty",
           "class": "ClaudeLocalCommandCanaryTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-09"
         },
         {
           "suite": "agents-pty",
           "class": "ClaudeOverlayCanaryTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-09"
         },
         {
           "suite": "agents-pty",
           "class": "ClaudePasteLossCanaryTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-09"
         },
         {
           "suite": "agents-pty",
           "class": "ClaudeRemoteControlAtStartupCanaryTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-09"
         },
         {
           "suite": "agents-pty",
           "class": "ClaudeRemoteControlMenuCanaryTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-09"
         },
         {
           "suite": "agents-pty",
           "class": "ClaudeSignalCanaryTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-09"
         },
         {
           "suite": "agents-pty",
           "class": "ClaudeSubmitConfirmCanaryTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-09"
         },
         {
           "suite": "agents-pty",
           "class": "ClaudeSubmitContractLiveTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-10"
         },
         {
           "suite": "agents-pty",
           "class": "ClaudeTrustPromptCanaryTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-10"
         },
         {
           "suite": "agents-pty",
           "class": "ClaudeTuiModeTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-10"
         },
         {
           "suite": "codex",
           "class": "CodexCanaryTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-10"
         },
         {
           "suite": "codex",
           "class": "CodexComposerContractTests",
           "reason": "Codex contract suite (slice 18): its real rows need ANTIPHON_REAL_CLI_STUB_TESTS=1 and an installed codex CLI against an owned stub provider and CODEX_HOME; its fake rows need neither and run in the manual codex suite.",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-10"
         },
         {
           "suite": "codex",
           "class": "CodexDoneDetectionCanaryTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-10"
         },
         {
           "suite": "codex",
           "class": "CodexMcpBootProbeTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-10"
         },
         {
           "suite": "codex",
           "class": "CodexOverlayCanaryTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-10"
         },
         {
           "suite": "agents-pty",
           "class": "FakeVsRealClipParityTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-10"
         },
         {
           "suite": "agents-pty",
           "class": "GrokCanaryTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-10"
         },
         {
           "suite": "agents-pty",
           "class": "GrokNativeSessionCanaryTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-10"
         },
         {
           "suite": "agents-pty",
           "class": "GrokQuestionPopupCanaryTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-10"
         },
         {
           "suite": "agents-pty",
           "class": "GrokSignInCanaryTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-10"
         },
         {
           "suite": "agents-pty",
           "class": "GrokSubmitWhileWorkingCanaryTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-10"
         },
         {
           "suite": "agents-pty",
           "class": "GrokUsageOverlayCanaryTests",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-10"
         },
         {
           "suite": "agents-pty",
           "class": "PtyInputLossExperiments",
           "reason": "headed or real-provider experiment owned by its own canary workflow",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-11"
         },
         {
           "suite": "agents-pty",
@@ -728,7 +728,7 @@
             "Real_claude_delivery_envelope",
             "Real_claude_inbox_envelope_on_current_windows"
           ],
-          "until": "2027-01-27"
+          "until": "2027-02-20"
         },
         {
           "suite": "agents-pty",
@@ -738,7 +738,7 @@
           ],
           "reason": "ClSession real Claude TUI gate; fake-native method remains required.",
           "owner": "CARD-1313",
-          "until": "2027-01-27"
+          "until": "2027-02-20"
         },
         {
           "suite": "agents-pty",
@@ -751,35 +751,35 @@
           ],
           "reason": "Two live Claude TUI methods and two real executable oracles gated by ANTIPHON_PTY_PROVIDER_ORACLES=1; no API in Codex/Grok oracles.",
           "owner": "CARD-1313",
-          "until": "2027-01-27"
+          "until": "2027-02-20"
         },
         {
           "suite": "agents-pty",
           "class": "Card0490NativeCustodyTests",
           "reason": "QEMU/native placeholder control",
           "owner": "CARD-0490",
-          "until": "2027-01-10"
+          "until": "2027-02-04"
         },
         {
           "suite": "herdr",
           "class": "HerdrGrokNativeSessionLiveTests",
           "reason": "live desktop session",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-11"
         },
         {
           "suite": "herdr",
           "class": "HerdrContractTests",
           "reason": "Herdr contract suite (slice 17b): its real rows need ANTIPHON_HEADED_TESTS=1 and an installed stock Herdr in an owned isolated session; its fake rows need neither and run in the manual herdr suite.",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-11"
         },
         {
           "suite": "herdr",
           "class": "HerdrWireContractTests",
           "reason": "Herdr contract suite (slice 17b): its real rows need ANTIPHON_HEADED_TESTS=1 and an installed stock Herdr in an owned isolated session; its fake rows need neither and run in the manual herdr suite.",
           "owner": "CARD-0599",
-          "until": "2027-01-13"
+          "until": "2027-02-11"
         },
         {
           "suite": "session-runner",
@@ -788,7 +788,7 @@
           "reason": "Native Linux Unix PtyHost argv qualification; remains required on Linux.",
           "owner": "CARD-0863",
           "runsOn": "test-linux",
-          "until": "2027-01-18"
+          "until": "2027-02-14"
         },
         {
           "suite": "session-runner",
@@ -797,7 +797,7 @@
           "reason": "Native Linux pin publication qualification requires POSIX filesystem primitives; remains required on Linux.",
           "owner": "CARD-0262",
           "runsOn": "test-linux",
-          "until": "2027-01-06"
+          "until": "2027-02-01"
         },
         {
           "suite": "session-runner",
@@ -806,23 +806,25 @@
           "reason": "Native Linux pin inspection qualification requires POSIX paths and mkfifo; remains required on Linux.",
           "owner": "CARD-0262",
           "runsOn": "test-linux",
-          "until": "2027-01-06"
+          "until": "2027-02-01"
         },
         {
           "suite": "session-runner",
           "class": "LinuxPhoneHomeRunnerTests",
+          "platform": "windows",
           "reason": "Linux-only qualification; this profile is the automated Windows lane",
           "owner": "CARD-0590",
           "runsOn": "test-linux",
-          "until": "2027-01-12"
+          "until": "2027-02-05"
         },
         {
           "suite": "pty-host",
           "class": "LinuxPtyHostLauncherTests",
+          "platform": "windows",
           "reason": "Linux-only qualification; this profile is the automated Windows lane",
           "owner": "CARD-0590",
           "runsOn": "test-linux",
-          "until": "2027-01-12"
+          "until": "2027-02-05"
         },
         {
           "suite": "pty-host",
@@ -830,10 +832,11 @@
           "methods": [
             "Linux_copy_preserves_execute_mode"
           ],
+          "platform": "windows",
           "reason": "Linux-only qualification; this profile is the automated Windows lane",
           "owner": "CARD-0590",
           "runsOn": "test-linux",
-          "until": "2027-01-12"
+          "until": "2027-02-05"
         },
         {
           "suite": "pty-host",
@@ -851,14 +854,14 @@
           "class": "Card0490NativeHandoffTests",
           "reason": "QEMU/native placeholder control",
           "owner": "CARD-0490",
-          "until": "2027-01-10"
+          "until": "2027-02-04"
         },
         {
           "suite": "pty-host",
           "class": "Card0490NativeGuestGuardTests",
           "reason": "QEMU/native placeholder control",
           "owner": "CARD-0490",
-          "until": "2027-01-10"
+          "until": "2027-02-04"
         },
         {
           "suite": "pty-host",
@@ -872,35 +875,35 @@
           ],
           "reason": "QEMU/native placeholder control",
           "owner": "CARD-0490",
-          "until": "2027-01-10"
+          "until": "2027-02-04"
         },
         {
           "reason": "ClSession: Windows, ANTIPHON_HEADED_TESTS, real Claude TUI; long live canary.",
           "suite": "agents-pty",
           "class": "ClaudeHeadedLongTests",
           "owner": "CARD-1313",
-          "until": "2027-01-27"
+          "until": "2027-02-20"
         },
         {
           "reason": "GkSession: Windows, ANTIPHON_HEADED_TESTS, real Grok TUI and model API.",
           "suite": "agents-pty",
           "class": "GrokMidTurnInterruptCanaryTests",
           "owner": "CARD-1313",
-          "until": "2027-01-27"
+          "until": "2027-02-20"
         },
         {
           "reason": "C861_CAPTURE=1 and installed real Grok/native PTY; no model input.",
           "suite": "antiphon",
           "class": "GrokSizeCaptureTests",
           "owner": "CARD-1313",
-          "until": "2027-01-27"
+          "until": "2027-02-20"
         },
         {
           "reason": "HerdrLiveSession flag and installed stock Herdr; dummy child, no real provider.",
           "suite": "herdr",
           "class": "HerdrPaneDisposalGuardedLiveTests",
           "owner": "CARD-1313",
-          "until": "2027-01-27"
+          "until": "2027-02-20"
         },
         {
           "reason": "Non-Windows filesystem behaviour; does not earn Windows behaviour credit.",
@@ -910,7 +913,7 @@
             "Symlinked_staged_document_is_refused_before_browser_launch"
           ],
           "owner": "CARD-1313",
-          "until": "2027-01-27"
+          "until": "2027-02-20"
         },
         {
           "reason": "Non-Windows shell browser fixture; does not earn Windows behaviour credit.",
@@ -921,21 +924,21 @@
             "Browser_nonzero_exit_cannot_reuse_a_stale_pdf"
           ],
           "owner": "CARD-1313",
-          "until": "2027-01-27"
+          "until": "2027-02-20"
         },
         {
           "reason": "Linux Docker browser image plus ANTIPHON_HEADED_TESTS=1.",
           "suite": "markdown-pdf",
           "class": "MarkdownPdfRealBrowserTests",
           "owner": "CARD-1313",
-          "until": "2027-01-27"
+          "until": "2027-02-20"
         },
         {
           "reason": "F-5 isolated canary skips unless ANTIPHON_HEADED_TESTS, ANTIPHON_BROKER_TESTS and ANTIPHON_CHANNEL_OUTBOUND_ISOLATED are all 1",
           "suite": "e2e",
           "class": "ChannelOutboundIsolatedTests",
           "owner": "CARD-1305",
-          "until": "2027-01-25"
+          "until": "2027-02-19"
         },
         {
           "suite": "herdr",
@@ -947,7 +950,7 @@
           "platform": "windows",
           "reason": "The unlocked snapshot read and Unix sweep-timer witnesses remain required on Linux.",
           "owner": "CARD-0462",
-          "until": "2027-01-09",
+          "until": "2027-02-03",
           "runsOn": "test-linux"
         },
         {
@@ -993,7 +996,7 @@
           "reason": "Remote snapshot arm: RemoteVerificationWorkspace admits only POSIX runner paths (the remote runner is Linux-only). C1213_SourceLandingKeepsLegacyIdentity keeps the local arm required on Windows.",
           "owner": "CARD-1415",
           "runsOn": "test-linux",
-          "until": "2027-01-30"
+          "until": "2027-02-22"
         },
         {
           "suite": "antiphon",
@@ -1004,7 +1007,7 @@
           "platform": "windows",
           "reason": "The #!/bin/sh sleep post-checkout hook does not delay git worktree add under Git for Windows, so the timeout boundary is proven only off Windows.",
           "owner": "CARD-1415",
-          "until": "2027-01-30",
+          "until": "2027-02-22",
           "runsOn": "test-linux"
         },
         {
@@ -1106,7 +1109,7 @@
           "platform": "windows",
           "reason": "Real phone-home recipient fixture requires Linux; these 27 methods remain required in the Linux lane (CARD-1017/CARD-1032). Separate Windows handle qualification remains owed.",
           "owner": "CARD-1561",
-          "until": "2027-02-06",
+          "until": "2027-02-27",
           "runsOn": "test-linux"
         },
         {
@@ -1116,7 +1119,7 @@
           "reason": "Linux-only by construction: CP-21 phone-home join requires Linux FIFOs and Unix file modes. The case remains required on Linux.",
           "owner": "CARD-1032",
           "runsOn": "test-linux",
-          "until": "2027-01-19"
+          "until": "2027-02-15"
         },
         {
           "suite": "antiphon",
@@ -1125,7 +1128,7 @@
           "reason": "Linux-only by construction: CP-18 op-48 delivery runs in the CARD-1032 phone-home join world (Linux FIFOs and Unix file modes). The case remains required on Linux.",
           "owner": "CARD-0824",
           "runsOn": "test-linux",
-          "until": "2027-01-16"
+          "until": "2027-02-13"
         },
         {
           "suite": "antiphon",
@@ -1134,7 +1137,7 @@
           "reason": "Linux-only by construction: CP-17 runs the real CARD-1008 recycle audit (bash, flock, real Git and POSIX mounts). The case remains required on Linux.",
           "owner": "CARD-0824",
           "runsOn": "test-linux",
-          "until": "2027-01-16"
+          "until": "2027-02-13"
         },
         {
           "suite": "antiphon",
@@ -1143,7 +1146,7 @@
           "reason": "Linux-only by construction: Unix PTY argv witness. The case remains required on Linux.",
           "owner": "CARD-0590",
           "runsOn": "test-linux",
-          "until": "2027-01-12"
+          "until": "2027-02-05"
         },
         {
           "suite": "checkpoint-contracts",
@@ -1152,7 +1155,7 @@
           "reason": "Linux-only by construction: Linux FIFO and process-group qualification. The case remains required on Linux.",
           "owner": "CARD-0590",
           "runsOn": "test-linux",
-          "until": "2027-01-12"
+          "until": "2027-02-05"
         },
         {
           "suite": "antiphon",
@@ -1164,7 +1167,7 @@
           ],
           "reason": "Explicit CARD-2368 witnesses run by exact method in the required native Linux rc companion.",
           "owner": "CARD-2368",
-          "until": "2027-03-21"
+          "until": "2027-03-28"
         },
         {
           "suite": "antiphon",
@@ -1173,7 +1176,7 @@
           "reason": "Linux-only by construction: the Linux workspace slot reset guard and the /proc holder observer judge real checkpoint output. The case remains required on Linux.",
           "owner": "CARD-2368",
           "runsOn": "test-linux",
-          "until": "2027-03-21"
+          "until": "2027-03-28"
         },
         {
           "suite": "checkpoint-contracts",
@@ -1182,7 +1185,7 @@
           "reason": "Linux-only by construction: Linux inherited-pipe custody proof. The case remains required on Linux.",
           "owner": "CARD-0590",
           "runsOn": "test-linux",
-          "until": "2027-01-12"
+          "until": "2027-02-05"
         },
         {
           "suite": "checkpoint-contracts",
@@ -1191,7 +1194,7 @@
           "reason": "Linux-only by construction: Linux FIFO and process-group qualification. The case remains required on Linux.",
           "owner": "CARD-0590",
           "runsOn": "test-linux",
-          "until": "2027-01-12"
+          "until": "2027-02-05"
         },
         {
           "suite": "checkpoint-contracts",
@@ -1200,7 +1203,7 @@
           "reason": "Linux-only by construction: setsid proof. The case remains required on Linux.",
           "owner": "CARD-0590",
           "runsOn": "test-linux",
-          "until": "2027-01-12"
+          "until": "2027-02-05"
         },
         {
           "suite": "checkpoint-contracts",
@@ -1209,7 +1212,7 @@
           "reason": "Linux-only by construction: FIFO-held monitor and process-group qualification. The case remains required on Linux.",
           "owner": "CARD-0590",
           "runsOn": "test-linux",
-          "until": "2027-01-12"
+          "until": "2027-02-05"
         },
         {
           "suite": "antiphon",
@@ -1218,7 +1221,7 @@
           "reason": "Linux-only by construction: native Linux pin qualification. The case remains required on Linux.",
           "owner": "CARD-1210",
           "runsOn": "test-linux",
-          "until": "2027-01-22"
+          "until": "2027-02-17"
         },
         {
           "suite": "server-stack",
@@ -1227,7 +1230,7 @@
           "reason": "Linux-only by construction: the POSIX credential helper runs on Linux. The case remains required on Linux.",
           "owner": "CARD-0590",
           "runsOn": "test-linux",
-          "until": "2027-01-12"
+          "until": "2027-02-05"
         },
         {
           "suite": "antiphon",
@@ -1236,7 +1239,7 @@
           "reason": "Linux-only by construction: native Linux git floor. The case remains required on Linux.",
           "owner": "CARD-1260",
           "runsOn": "test-linux",
-          "until": "2027-01-24"
+          "until": "2027-02-18"
         },
         {
           "suite": "antiphon",
@@ -1245,7 +1248,7 @@
           "reason": "Linux-only by construction: native Linux host contracts (bash, flock and POSIX filesystem semantics). The case remains required on Linux.",
           "owner": "CARD-1050",
           "runsOn": "test-linux",
-          "until": "2027-01-21"
+          "until": "2027-02-16"
         },
         {
           "suite": "antiphon",
@@ -1254,7 +1257,7 @@
           "reason": "Linux-only by construction: native Linux host contracts (bash, flock and POSIX filesystem semantics). The case remains required on Linux.",
           "owner": "CARD-1050",
           "runsOn": "test-linux",
-          "until": "2027-01-21"
+          "until": "2027-02-16"
         },
         {
           "suite": "antiphon",
@@ -1263,7 +1266,7 @@
           "reason": "Linux-only by construction: host jq contracts require native Linux (bash, flock, /proc and GNU coreutils). The case remains required on Linux.",
           "owner": "CARD-1210",
           "runsOn": "test-linux",
-          "until": "2027-01-22"
+          "until": "2027-02-17"
         },
         {
           "suite": "antiphon",
@@ -1272,7 +1275,7 @@
           "reason": "Linux-only by construction: procfs, setsid and POSIX signals. The case remains required on Linux.",
           "owner": "CARD-0590",
           "runsOn": "test-linux",
-          "until": "2027-01-12"
+          "until": "2027-02-05"
         },
         {
           "suite": "antiphon",
@@ -1281,7 +1284,7 @@
           "reason": "Linux-only by construction: native Linux process-tree deadline. The case remains required on Linux.",
           "owner": "CARD-1375",
           "runsOn": "test-linux",
-          "until": "2027-01-28"
+          "until": "2027-02-21"
         },
         {
           "suite": "server-stack",
@@ -1290,7 +1293,7 @@
           "reason": "Linux-only by construction: native Linux docker lifecycle. The case remains required on Linux.",
           "owner": "CARD-1050",
           "runsOn": "test-linux",
-          "until": "2027-01-21"
+          "until": "2027-02-16"
         },
         {
           "suite": "server-stack",
@@ -1299,7 +1302,7 @@
           "reason": "Linux-only by construction: native Linux docker comparison. The case remains required on Linux.",
           "owner": "CARD-1050",
           "runsOn": "test-linux",
-          "until": "2027-01-21"
+          "until": "2027-02-16"
         },
         {
           "suite": "server-stack",
@@ -1308,7 +1311,7 @@
           "reason": "Linux-only by construction: native Linux container census. The case remains required on Linux.",
           "owner": "CARD-1050",
           "runsOn": "test-linux",
-          "until": "2027-01-21"
+          "until": "2027-02-16"
         },
         {
           "suite": "antiphon",
@@ -1317,7 +1320,7 @@
           "reason": "Linux-only by construction: native Linux production mount contracts. The case remains required on Linux.",
           "owner": "CARD-1050",
           "runsOn": "test-linux",
-          "until": "2027-01-21"
+          "until": "2027-02-16"
         },
         {
           "suite": "checkpoint-contracts",
@@ -1326,7 +1329,7 @@
           "reason": "Linux-only by construction: native Linux custody proof. The case remains required on Linux.",
           "owner": "CARD-0590",
           "runsOn": "test-linux",
-          "until": "2027-01-12"
+          "until": "2027-02-05"
         },
         {
           "suite": "checkpoint-contracts",
@@ -1335,7 +1338,7 @@
           "reason": "Linux-only by construction: native SIGINT, shell and executor/waiter receipt witnesses. The class remains required on Linux.",
           "owner": "CARD-1734",
           "runsOn": "test-linux",
-          "until": "2027-02-28"
+          "until": "2027-03-14"
         },
         {
           "suite": "pty-host",
@@ -1344,7 +1347,7 @@
           "reason": "Linux-only by construction: the linux-cgroup-v1 backend executes on Linux only. The case remains required on Linux.",
           "owner": "CARD-0590",
           "runsOn": "test-linux",
-          "until": "2027-01-12"
+          "until": "2027-02-05"
         },
         {
           "suite": "agents-pty",
@@ -1353,7 +1356,7 @@
           "reason": "Linux-only by construction: Unix PTY argv contract requires a Unix PTY and node. The case remains required on Linux.",
           "owner": "CARD-0590",
           "runsOn": "test-linux",
-          "until": "2027-01-12"
+          "until": "2027-02-05"
         },
         {
           "suite": "agents-pty",
@@ -1365,7 +1368,7 @@
           "reason": "Linux-only by construction: Unix file modes exist only on Unix. The case remains required on Linux.",
           "owner": "CARD-1792",
           "runsOn": "test-linux",
-          "until": "2027-03-03"
+          "until": "2027-03-16"
         },
         {
           "suite": "session-runner",
@@ -1374,7 +1377,7 @@
           "reason": "Linux-only by construction: Linux custody lifecycle executes on Linux only. The case remains required on Linux.",
           "owner": "CARD-1614",
           "runsOn": "test-linux",
-          "until": "2027-02-15"
+          "until": "2027-03-05"
         },
         {
           "suite": "session-runner",
@@ -1383,7 +1386,7 @@
           "reason": "Linux-only by construction: the real runner admits Linux cgroup placement on Linux only.",
           "owner": "CARD-2084",
           "runsOn": "test-linux",
-          "until": "2027-03-18"
+          "until": "2027-03-26"
         },
         {
           "suite": "session-runner",
@@ -1392,7 +1395,7 @@
           "reason": "Linux-only by construction: Linux custody namespace shell executes on Linux only. The case remains required on Linux.",
           "owner": "CARD-1614",
           "runsOn": "test-linux",
-          "until": "2027-02-15"
+          "until": "2027-03-05"
         },
         {
           "suite": "antiphon",
@@ -1401,7 +1404,7 @@
           "reason": "Linux-only by construction: real Linux PTY signal exits and child identity drive the server consumers. The case remains required on Linux.",
           "owner": "CARD-1619",
           "runsOn": "test-linux",
-          "until": "2027-02-17"
+          "until": "2027-03-06"
         },
         {
           "suite": "antiphon",
@@ -1410,7 +1413,7 @@
           "reason": "Linux-only by construction: real Linux PTY signal exits and child identity drive committed server storage. The case remains required on Linux.",
           "owner": "CARD-1619",
           "runsOn": "test-linux",
-          "until": "2027-02-17"
+          "until": "2027-03-06"
         },
         {
           "suite": "antiphon",
@@ -1419,7 +1422,7 @@
           "reason": "Linux-only by construction: stop attribution requires actual Linux PTY signals and child identity. The case remains required on Linux.",
           "owner": "CARD-1619",
           "runsOn": "test-linux",
-          "until": "2027-02-17"
+          "until": "2027-03-06"
         },
         {
           "suite": "session-runner",
@@ -1428,7 +1431,7 @@
           "reason": "Linux-only by construction: native cgroup-v1 pids/freezer custody and /proc descendant checks require Linux. The case remains required on Linux.",
           "owner": "CARD-1619",
           "runsOn": "test-linux",
-          "until": "2027-02-17"
+          "until": "2027-03-06"
         },
         {
           "suite": "session-runner",
@@ -1437,7 +1440,7 @@
           "reason": "Linux-only by construction: the fake pty-host source is a /bin/sh script plus a copied /usr/bin/sleep. The case remains required on Linux.",
           "owner": "CARD-1653",
           "runsOn": "test-linux",
-          "until": "2027-02-19"
+          "until": "2027-03-08"
         },
         {
           "suite": "session-runner",
@@ -1446,7 +1449,7 @@
           "reason": "Linux-only by construction: statx, SO_PEERCRED, Unix socket files and the /bin/sh fake pty-host. The case remains required on Linux.",
           "owner": "CARD-1653",
           "runsOn": "test-linux",
-          "until": "2027-02-19"
+          "until": "2027-03-08"
         },
         {
           "suite": "session-runner",
@@ -1455,7 +1458,7 @@
           "reason": "Linux-only by construction: the workspace slot process scan reads /proc/*/cwd and /proc/*/fd of real children. The case remains required on Linux.",
           "owner": "CARD-0824",
           "runsOn": "test-linux",
-          "until": "2027-01-16"
+          "until": "2027-02-13"
         },
         {
           "suite": "session-runner",
@@ -1467,7 +1470,7 @@
           "reason": "Linux-only by construction: ESRCH on a reaped /proc stat file is how a slot process that exits during the read is seen. The case remains required on Linux.",
           "owner": "CARD-0824",
           "runsOn": "test-linux",
-          "until": "2027-01-16"
+          "until": "2027-02-13"
         },
         {
           "suite": "antiphon",
@@ -1479,7 +1482,7 @@
           "reason": "Linux-only by construction: the inherited output-drain deadline witness uses Git's shell alias and a native sleep child on Linux. The case remains required on Linux.",
           "owner": "CARD-0824",
           "runsOn": "test-linux",
-          "until": "2027-01-16"
+          "until": "2027-02-13"
         },
         {
           "suite": "session-runner",
@@ -1491,7 +1494,7 @@
           "reason": "Linux-only by construction: native Unix permissions, symbolic links and control-character filenames inside a scratch nested repository. The case remains required on Linux.",
           "owner": "CARD-1718",
           "runsOn": "test-linux",
-          "until": "2027-02-27"
+          "until": "2027-03-13"
         },
         {
           "suite": "session-runner",
@@ -1500,7 +1503,7 @@
           "reason": "Linux-only by construction: the retention holder scan reads /proc/*/cwd and /proc/*/fd of real children and an unreadable proc root. The case remains required on Linux.",
           "owner": "CARD-1677",
           "runsOn": "test-linux",
-          "until": "2027-02-21"
+          "until": "2027-03-09"
         },
         {
           "suite": "session-runner",
@@ -1520,7 +1523,7 @@
           "reason": "Linux-only by construction: Linux runner evidence custody and native .NET diagnostic IPC fixtures remain required on Linux.",
           "owner": "CARD-2126",
           "runsOn": "test-linux",
-          "until": "2027-03-20"
+          "until": "2027-03-27"
         },
         {
           "suite": "session-runner",
@@ -1538,7 +1541,7 @@
           "reason": "Linux-only by construction: each sweep sends an evidence policy (live owners), which RunnerTempSweep refuses off Linux as request_invalid. The cases remain required on Linux.",
           "owner": "CARD-2126",
           "runsOn": "test-linux",
-          "until": "2027-03-20"
+          "until": "2027-03-27"
         },
         {
           "suite": "antiphon",
@@ -1557,7 +1560,7 @@
           "reason": "Linux-only by construction: verified terminal release needs the Linux protected workspace inventory and runner capability.",
           "owner": "CARD-2549",
           "runsOn": "test-linux",
-          "until": "2027-03-23"
+          "until": "2027-03-29"
         },
         {
           "suite": "antiphon",
@@ -1571,7 +1574,7 @@
           "reason": "Linux-only by construction: shipped options drive the real Linux temp sweep over owned fixture files.",
           "owner": "CARD-2126",
           "runsOn": "test-linux",
-          "until": "2027-03-20"
+          "until": "2027-03-27"
         },
         {
           "suite": "session-runner",
@@ -1580,7 +1583,7 @@
           "reason": "Linux-only by construction: a real symlinked /tmp entry and a real /proc cwd holder. The case remains required on Linux.",
           "owner": "CARD-1677",
           "runsOn": "test-linux",
-          "until": "2027-02-21"
+          "until": "2027-03-09"
         },
         {
           "suite": "antiphon",
@@ -1596,7 +1599,7 @@
           "reason": "Linux-only by construction: the V-39 transport world runs the real runner retention engine, whose holder scan reads /proc; off Linux the scan is incomplete and retention keeps the tree (holder_scan_unknown). The case remains required on Linux.",
           "owner": "CARD-1677",
           "runsOn": "test-linux",
-          "until": "2027-02-21"
+          "until": "2027-03-09"
         },
         {
           "suite": "session-runner",
@@ -1605,7 +1608,7 @@
           "reason": "Linux-only by construction: a Unix 0555 directory makes the real git clean fail for the runner uid. The case remains required on Linux.",
           "owner": "CARD-0824",
           "runsOn": "test-linux",
-          "until": "2027-01-16"
+          "until": "2027-02-13"
         },
         {
           "suite": "session-runner",
@@ -1614,7 +1617,7 @@
           "reason": "Linux-only by construction: CARD-0824 S1 workspace slots ship for Linux/server2 runners only (Windows desktop slots are S3) and the scripted git faults run /bin/sh. The case remains required on Linux.",
           "owner": "CARD-0824",
           "runsOn": "test-linux",
-          "until": "2027-01-16"
+          "until": "2027-02-13"
         },
         {
           "suite": "session-runner",
@@ -1623,7 +1626,7 @@
           "reason": "Linux-only by construction: CARD-0824 S1 workspace slots ship for Linux/server2 runners only (Windows desktop slots are S3). The case remains required on Linux.",
           "owner": "CARD-0824",
           "runsOn": "test-linux",
-          "until": "2027-01-16"
+          "until": "2027-02-13"
         },
         {
           "suite": "session-runner",
@@ -1632,7 +1635,7 @@
           "reason": "Linux-only by construction: CARD-0824 S1 workspace slots ship for Linux/server2 runners only (Windows desktop slots are S3) and the scripted git faults run /bin/sh. The case remains required on Linux.",
           "owner": "CARD-0824",
           "runsOn": "test-linux",
-          "until": "2027-01-16"
+          "until": "2027-02-13"
         },
         {
           "suite": "session-runner",
@@ -1641,7 +1644,7 @@
           "reason": "Linux-only by construction: phone-home slot trimming uses no-follow statx and native unlink. The class remains required on Linux.",
           "owner": "CARD-2682",
           "runsOn": "test-linux",
-          "until": "2027-03-26"
+          "until": "2027-03-31"
         },
         {
           "suite": "session-runner",
@@ -1650,7 +1653,7 @@
           "reason": "Linux-only by construction: the holder scans around a slot clean exist only in the no-follow Linux clean; Windows runs git clean. The class remains required on Linux.",
           "owner": "CARD-2744",
           "runsOn": "test-linux",
-          "until": "2027-03-27"
+          "until": "2027-02-03"
         },
         {
           "suite": "session-runner",
@@ -1663,7 +1666,7 @@
           "reason": "Linux-only by construction: off Linux the abandoned-row recheck returns protected_removal_unsupported, so the row never closes. The case remains required on Linux.",
           "owner": "CARD-2627",
           "runsOn": "test-linux",
-          "until": "2027-03-24"
+          "until": "2027-03-30"
         },
         {
           "suite": "session-runner",
@@ -1672,7 +1675,7 @@
           "reason": "Linux-only by construction: runner stop routes launch /bin/sh and validate Linux /proc process identity and signals. The case remains required on Linux.",
           "owner": "CARD-1619",
           "runsOn": "test-linux",
-          "until": "2027-02-17"
+          "until": "2027-03-06"
         },
         {
           "suite": "session-runner",
@@ -1681,7 +1684,7 @@
           "reason": "Linux-only by construction: real detached Linux PTY exits require /bin/sh, /proc start ticks and libc signals. The case remains required on Linux.",
           "owner": "CARD-1619",
           "runsOn": "test-linux",
-          "until": "2027-02-17"
+          "until": "2027-03-06"
         },
         {
           "suite": "agents-pty",
@@ -1690,7 +1693,7 @@
           "reason": "Linux-only by construction: the native Linux Porta PTY wait path launches /bin/sh and observes libc signals. The case remains required on Linux.",
           "owner": "CARD-1619",
           "runsOn": "test-linux",
-          "until": "2027-02-17"
+          "until": "2027-03-06"
         },
         {
           "suite": "agents-pty",
@@ -1699,7 +1702,7 @@
           "reason": "Linux-only by construction: the Linux pty master hangup (EIO) is classified from the root's /proc/<pid>/stat. The case remains required on Linux.",
           "owner": "CARD-1681",
           "runsOn": "test-linux",
-          "until": "2027-02-22"
+          "until": "2027-03-10"
         },
         {
           "suite": "pty-host",
@@ -1708,7 +1711,7 @@
           "reason": "Linux-only by construction: detached Linux PTY exit observation requires /bin/sh, /proc start ticks and libc signals. The case remains required on Linux.",
           "owner": "CARD-1619",
           "runsOn": "test-linux",
-          "until": "2027-02-17"
+          "until": "2027-03-06"
         },
         {
           "suite": "pty-host",
@@ -1717,7 +1720,7 @@
           "reason": "Linux-only by construction: real Linux stop boundaries require /bin/sh, libc signals and /proc storage refusal. The case remains required on Linux.",
           "owner": "CARD-1619",
           "runsOn": "test-linux",
-          "until": "2027-02-17"
+          "until": "2027-03-06"
         },
         {
           "suite": "pty-host",
@@ -1726,7 +1729,7 @@
           "reason": "Linux-only by construction: CloseStdioAliases reads /proc/self/fd and closes only pipe:[ and socket:[ identities. The case remains required on Linux.",
           "owner": "CARD-0608",
           "runsOn": "test-linux",
-          "until": "2027-01-15"
+          "until": "2027-02-12"
         },
         {
           "suite": "session-runner",
@@ -1739,7 +1742,7 @@
           "reason": "Linux-only by construction: a real /bin/sh child sampled through /proc by SystemProcessCpuProbe proves the Linux runner watchdog. The case remains required on Linux.",
           "owner": "CARD-1650",
           "runsOn": "test-linux",
-          "until": "2027-02-18"
+          "until": "2027-03-07"
         },
         {
           "suite": "session-runner",
@@ -1751,7 +1754,7 @@
           "reason": "Linux-only by construction: the relaunch kill checks the host start time only on Linux, and the recycled-pid stand-in is a copied /usr/bin/sleep. The case remains required on Linux.",
           "owner": "CARD-1653",
           "runsOn": "test-linux",
-          "until": "2027-02-19"
+          "until": "2027-03-08"
         },
         {
           "suite": "server-stack",
@@ -1760,7 +1763,7 @@
           "reason": "Linux-only by construction: Close exemption runs the Linux retirement shell, /proc start ticks, and a fake ssh. The case remains required on Linux.",
           "owner": "CARD-1609",
           "runsOn": "test-linux",
-          "until": "2027-02-14"
+          "until": "2027-03-04"
         },
         {
           "suite": "server-stack",
@@ -1769,7 +1772,7 @@
           "reason": "Linux-only by construction: content retirement proofs require native Linux (bash, flock, real Git and POSIX mounts). The case remains required on Linux.",
           "owner": "CARD-1609",
           "runsOn": "test-linux",
-          "until": "2027-02-14"
+          "until": "2027-03-04"
         },
         {
           "suite": "server-stack",
@@ -1778,7 +1781,7 @@
           "reason": "Linux-only by construction: git metadata inventory proofs require native Linux (bash, GNU stat, sha256sum and POSIX links). The case remains required on Linux.",
           "owner": "CARD-2778",
           "runsOn": "test-linux",
-          "until": "2027-03-29"
+          "until": "2027-02-12"
         },
         {
           "suite": "server-stack",
@@ -1787,7 +1790,7 @@
           "reason": "Linux-only by construction: content retirement proofs require native Linux (bash, flock, real Git and POSIX mounts). The case remains required on Linux.",
           "owner": "CARD-1609",
           "runsOn": "test-linux",
-          "until": "2027-02-14"
+          "until": "2027-03-04"
         },
         {
           "suite": "server-stack",
@@ -1796,7 +1799,7 @@
           "reason": "Linux-only by construction: native Docker retirement witnesses require Linux inside the owned daemon. The case remains required on Linux.",
           "owner": "CARD-1609",
           "runsOn": "test-linux",
-          "until": "2027-02-14"
+          "until": "2027-03-04"
         },
         {
           "suite": "antiphon",
@@ -1808,7 +1811,7 @@
           "reason": "Linux-only by construction: real phone-home runner join. The case remains required on Linux.",
           "owner": "CARD-1032",
           "runsOn": "test-linux",
-          "until": "2027-01-19"
+          "until": "2027-02-15"
         },
         {
           "suite": "antiphon",
@@ -1820,7 +1823,7 @@
           "reason": "Linux-only by construction: Unix mode 000 has no Windows equivalent. The case remains required on Linux.",
           "owner": "CARD-1483",
           "runsOn": "test-linux",
-          "until": "2027-01-31"
+          "until": "2027-02-23"
         },
         {
           "suite": "antiphon",
@@ -1832,7 +1835,7 @@
           "reason": "Linux-only by construction: the slow evaluator uses an executable POSIX shell shim named dotnet. The case remains required on Linux.",
           "owner": "CARD-1483",
           "runsOn": "test-linux",
-          "until": "2027-01-31"
+          "until": "2027-02-23"
         },
         {
           "suite": "checkpoints",
@@ -1844,7 +1847,7 @@
           "reason": "Linux-only by construction: Linux FIFO qualification. The case remains required on Linux.",
           "owner": "CARD-0590",
           "runsOn": "test-linux",
-          "until": "2027-01-12"
+          "until": "2027-02-05"
         },
         {
           "suite": "checkpoint-contracts",
@@ -1858,7 +1861,7 @@
           "reason": "Linux-only by construction: Linux file-name, hard-link and ancestor-symlink proofs. The case remains required on Linux.",
           "owner": "CARD-0590",
           "runsOn": "test-linux",
-          "until": "2027-01-12"
+          "until": "2027-02-06"
         },
         {
           "suite": "checkpoints",
@@ -1871,7 +1874,7 @@
           "reason": "Linux-only by construction: Linux link(2) and mkfifo sentinels. The case remains required on Linux.",
           "owner": "CARD-0590",
           "runsOn": "test-linux",
-          "until": "2027-01-12"
+          "until": "2027-02-06"
         },
         {
           "suite": "checkpoints",
@@ -1884,7 +1887,7 @@
           "reason": "Linux-only by construction: reading /proc after reaping the process returns ESRCH. The live process check reads the Linux /proc starttime field. The cases remain required on Linux.",
           "owner": "CARD-0590",
           "runsOn": "test-linux",
-          "until": "2027-01-12"
+          "until": "2027-02-06"
         },
         {
           "suite": "antiphon",
@@ -1897,7 +1900,7 @@
           "reason": "Linux-only by construction: Linux unshare namespaces. The case remains required on Linux.",
           "owner": "CARD-1210",
           "runsOn": "test-linux",
-          "until": "2027-01-22"
+          "until": "2027-02-17"
         },
         {
           "suite": "antiphon",
@@ -1914,7 +1917,7 @@
           "reason": "Linux-only by construction: Linux /proc or the Linux no-follow evidence writer. The case remains required on Linux.",
           "owner": "CARD-1539",
           "runsOn": "test-linux",
-          "until": "2027-02-03"
+          "until": "2027-02-25"
         },
         {
           "suite": "antiphon",
@@ -1930,7 +1933,7 @@
           "reason": "Linux-only by construction: native Linux jq image contract. The case remains required on Linux.",
           "owner": "CARD-1210",
           "runsOn": "test-linux",
-          "until": "2027-01-22"
+          "until": "2027-02-17"
         },
         {
           "suite": "server-stack",
@@ -1951,7 +1954,7 @@
           "reason": "Linux-only by construction: native Linux recycle host contracts. The case remains required on Linux.",
           "owner": "CARD-1050",
           "runsOn": "test-linux",
-          "until": "2027-01-21"
+          "until": "2027-02-16"
         },
         {
           "suite": "server-stack",
@@ -1965,7 +1968,7 @@
           "reason": "Linux-only by construction: native Linux retire-temp host contracts. The case remains required on Linux.",
           "owner": "CARD-1050",
           "runsOn": "test-linux",
-          "until": "2027-01-21"
+          "until": "2027-02-16"
         },
         {
           "suite": "antiphon",
@@ -1978,7 +1981,7 @@
           "reason": "Linux-only by construction: Linux SIGINT behavior (CARD-0590), and the build-slot lease confines the child SDK scratch to a private /tmp/aslot-<8 hex> TMPDIR and removes that directory with the lease (CARD-1981). Windows %TEMP% stays unchanged. The cases remain required on Linux.",
           "owner": "CARD-0590",
           "runsOn": "test-linux",
-          "until": "2027-01-12"
+          "until": "2027-02-06"
         },
         {
           "suite": "antiphon",
@@ -1995,7 +1998,7 @@
           "reason": "Linux-only by construction: native Linux recycle wait proof. The case remains required on Linux.",
           "owner": "CARD-1050",
           "runsOn": "test-linux",
-          "until": "2027-01-21"
+          "until": "2027-02-16"
         },
         {
           "suite": "server-stack",
@@ -2050,7 +2053,7 @@
           "reason": "Linux-only by construction: native Linux host contracts (bash, flock and POSIX filesystem semantics). The case remains required on Linux.",
           "owner": "CARD-1050",
           "runsOn": "test-linux",
-          "until": "2027-01-21"
+          "until": "2027-02-16"
         },
         {
           "suite": "server-stack",
@@ -2062,7 +2065,7 @@
           "reason": "Linux-only by construction: the C1105 resume extraction closure check runs the native Linux audit fixture (bash, flock and POSIX filesystem semantics). The case remains required on Linux.",
           "owner": "CARD-1050",
           "runsOn": "test-linux",
-          "until": "2027-01-21"
+          "until": "2027-02-16"
         },
         {
           "suite": "server-stack",
@@ -2074,7 +2077,7 @@
           "reason": "Linux-only by construction: native Linux recycle host proof contract (bash, flock and POSIX filesystem semantics). The case remains required on Linux.",
           "owner": "CARD-1050",
           "runsOn": "test-linux",
-          "until": "2027-01-21"
+          "until": "2027-02-16"
         },
         {
           "suite": "server-stack",
@@ -2094,7 +2097,7 @@
           "reason": "Linux-only by construction: native Linux volume retirement apply-gate host contracts (bash, flock and POSIX filesystem semantics). The case remains required on Linux.",
           "owner": "CARD-1050",
           "runsOn": "test-linux",
-          "until": "2027-01-21"
+          "until": "2027-02-16"
         },
         {
           "suite": "checkpoints",
@@ -2106,7 +2109,7 @@
           "reason": "Linux-only by construction: a FIFO is the stand-in for a Linux dotnet-diagnostic socket. The case remains required on Linux.",
           "owner": "CARD-0590",
           "runsOn": "test-linux",
-          "until": "2027-01-12"
+          "until": "2027-02-06"
         },
         {
           "suite": "checkpoints",
@@ -2118,7 +2121,7 @@
           "reason": "Linux-only by construction: outside-project FIFO read sentinel requires Linux mkfifo. The case remains required on Linux.",
           "owner": "CARD-0590",
           "runsOn": "test-linux",
-          "until": "2027-01-12"
+          "until": "2027-02-06"
         },
         {
           "suite": "session-runner",
@@ -2131,7 +2134,7 @@
           "reason": "Linux-only by construction: Unix executable-bit witness and Linux named-pipe inventory. The case remains required on Linux.",
           "owner": "CARD-1032",
           "runsOn": "test-linux",
-          "until": "2027-01-19"
+          "until": "2027-02-15"
         },
         {
           "suite": "session-runner",
@@ -2143,7 +2146,7 @@
           "reason": "Linux-only by construction: CARD-1514 production /proc factory and spool proof. CP-7 remains required on Linux.",
           "owner": "CARD-1514",
           "runsOn": "test-linux",
-          "until": "2027-02-02"
+          "until": "2027-02-24"
         },
         {
           "suite": "session-runner",
@@ -2155,7 +2158,7 @@
           "reason": "Linux-only by construction: CARD-1514 full-runner overhead experiment. CP-7 remains required on Linux.",
           "owner": "CARD-1514",
           "runsOn": "test-linux",
-          "until": "2027-02-02"
+          "until": "2027-02-24"
         },
         {
           "suite": "session-runner",
@@ -2167,7 +2170,7 @@
           "reason": "Linux-only by construction: Linux /proc probe. The case remains required on Linux.",
           "owner": "CARD-0590",
           "runsOn": "test-linux",
-          "until": "2027-01-12"
+          "until": "2027-02-06"
         },
         {
           "suite": "session-runner",
@@ -2180,7 +2183,7 @@
           "reason": "Linux-only by construction: CARD-1884 reads /proc for the production factory and the live scan. The cases remain required on Linux.",
           "owner": "CARD-1884",
           "runsOn": "test-linux",
-          "until": "2027-03-06"
+          "until": "2027-03-18"
         },
         {
           "suite": "session-runner",
@@ -2201,7 +2204,7 @@
           ],
           "reason": "Explicit live-provider WQ-3 manual obligation; requires a separately commissioned headed real-provider run (CARD-1011), never unattended qualification.",
           "owner": "CARD-1566",
-          "until": "2027-02-08"
+          "until": "2027-02-28"
         },
         {
           "suite": "pty-host",
@@ -2210,7 +2213,7 @@
           "reason": "Linux-only by construction: Inbox PTY launch and Linux custody host witnesses.",
           "owner": "CARD-1614",
           "runsOn": "test-linux",
-          "until": "2027-02-15"
+          "until": "2027-03-05"
         },
         {
           "suite": "pty-host",
@@ -2234,7 +2237,7 @@
           "reason": "Linux-only by construction: the tracked custody requests use real Unix pipes and the Linux PTY, and the placement exchange uses abstract Unix sockets, peer credentials and procfs. Portable codec and validator cases remain required.",
           "owner": "CARD-2060",
           "runsOn": "test-linux",
-          "until": "2027-03-14"
+          "until": "2027-03-23"
         },
         {
           "suite": "agents-pty",
@@ -2246,7 +2249,7 @@
           "reason": "Linux-only by construction: Native Linux mechanisms retained by the selected runtime gates; portable siblings remain required.",
           "owner": "CARD-1685",
           "runsOn": "test-linux",
-          "until": "2027-02-24"
+          "until": "2027-03-11"
         },
         {
           "suite": "agents-pty",
@@ -2258,7 +2261,7 @@
           "reason": "Linux-only by construction: Native Linux mechanisms retained by the selected runtime gates; portable siblings remain required.",
           "owner": "CARD-1614",
           "runsOn": "test-linux",
-          "until": "2027-02-15"
+          "until": "2027-03-05"
         },
         {
           "suite": "checkpoint-contracts",
@@ -2267,7 +2270,7 @@
           "reason": "Linux-only by construction: Linux symlink, FIFO, socket, link(2), unlinkat and device-boundary witnesses.",
           "owner": "CARD-1596",
           "runsOn": "test-linux",
-          "until": "2027-02-09"
+          "until": "2027-03-01"
         },
         {
           "suite": "antiphon",
@@ -2292,7 +2295,7 @@
           "reason": "Linux-only by construction: POSIX pipe-holder/process stand-ins and mode-bit status witnesses; native Windows landing acceptance remains required.",
           "owner": "CARD-0448",
           "runsOn": "test-linux",
-          "until": "2027-01-07"
+          "until": "2027-02-02"
         },
         {
           "suite": "antiphon",
@@ -2309,7 +2312,7 @@
           "reason": "Linux-only by construction: native managed pipes, setsid orphan, procfs permissions and late-fork containment; Windows transport is owed by S3.",
           "owner": "CARD-1850",
           "runsOn": "test-linux",
-          "until": "2027-03-05"
+          "until": "2027-03-17"
         },
         {
           "suite": "antiphon",
@@ -2322,7 +2325,7 @@
           "reason": "Linux-only by construction: Native Linux mechanisms retained by the selected runtime gates; portable siblings remain required.",
           "owner": "CARD-0448",
           "runsOn": "test-linux",
-          "until": "2027-01-07"
+          "until": "2027-02-02"
         },
         {
           "suite": "checkpoints",
@@ -2334,7 +2337,7 @@
           "reason": "Linux-only by construction: Native Linux mechanisms retained by the selected runtime gates; portable siblings remain required.",
           "owner": "CARD-1601",
           "runsOn": "test-linux",
-          "until": "2027-02-11"
+          "until": "2027-03-02"
         },
         {
           "suite": "antiphon",
@@ -2346,7 +2349,7 @@
           "reason": "Linux-only by construction: Native Linux mechanisms retained by the selected runtime gates; portable siblings remain required.",
           "owner": "CARD-1605",
           "runsOn": "test-linux",
-          "until": "2027-02-12"
+          "until": "2027-03-03"
         },
         {
           "suite": "antiphon",
@@ -2358,7 +2361,7 @@
           "reason": "Linux-only by construction: POSIX unreadable-directory status witness; the long-path-config sibling remains required.",
           "owner": "CARD-0824",
           "runsOn": "test-linux",
-          "until": "2027-01-16"
+          "until": "2027-02-13"
         },
         {
           "suite": "antiphon",
@@ -2370,7 +2373,7 @@
           "reason": "Linux-only by construction: observes a real /proc working-directory holder during slot release.",
           "owner": "CARD-2061",
           "runsOn": "test-linux",
-          "until": "2027-03-15"
+          "until": "2027-03-24"
         },
         {
           "suite": "antiphon",
@@ -2380,7 +2383,7 @@
           ],
           "reason": "Separate CARD-1545 producer/consumer parity workflow: exact-filter consumer requires an owned portable context and source/run/build-bound PTY producer capture receipt; commissioned via the live-lane-isolation-rows command, never the RC wildcard.",
           "owner": "CARD-1545",
-          "until": "2027-02-05"
+          "until": "2027-02-26"
         },
         {
           "suite": "antiphon",
@@ -2390,7 +2393,7 @@
           ],
           "reason": "Separate manual CARD-1605 measurement obligation: commission ANTIPHON_REPORT_STORE_MEASUREMENTS=1 on native Linux and retain normal/contended phase samples; enabling it on Windows cannot run its Linux executable.",
           "owner": "CARD-1605",
-          "until": "2027-02-12"
+          "until": "2027-03-03"
         },
         {
           "suite": "antiphon",
@@ -2409,7 +2412,7 @@
           "reason": "Linux-only by construction: the no-follow walk exercises Linux inode reuse, directory descriptors, inotify and renameat2. The Windows deny-write witness remains required on Windows.",
           "owner": "CARD-1717",
           "runsOn": "test-linux",
-          "until": "2027-02-25"
+          "until": "2027-03-12"
         },
         {
           "suite": "antiphon",
@@ -2421,7 +2424,7 @@
           "reason": "Linux-only by construction: real statx, no-follow directory descriptors and unlinkat are required; Windows has a separate native witness.",
           "owner": "CARD-1737",
           "runsOn": "test-linux",
-          "until": "2027-03-02"
+          "until": "2027-03-15"
         },
         {
           "suite": "antiphon",
@@ -2433,7 +2436,7 @@
           "reason": "Linux-only by construction: mode-000 raw-reflog denial requires an unprivileged Linux process; Windows needs separate permission evidence.",
           "owner": "CARD-1737",
           "runsOn": "test-linux",
-          "until": "2027-03-02"
+          "until": "2027-03-15"
         },
         {
           "suite": "antiphon",
@@ -2442,7 +2445,7 @@
           "reason": "Linux-only by construction: deployment grammar and Compose rendering use bash and POSIX fixture paths; the native PTY inheritance witness requires Linux. No daemon is contacted.",
           "owner": "CARD-1906",
           "runsOn": "test-linux",
-          "until": "2027-03-09"
+          "until": "2027-03-20"
         },
         {
           "suite": "antiphon",
@@ -2454,7 +2457,7 @@
           "reason": "Linux-only by construction: the public RC connection probe is an unmeasured omission on Linux. The case remains required on Linux.",
           "owner": "CARD-1907",
           "runsOn": "test-linux",
-          "until": "2027-03-11"
+          "until": "2027-03-21"
         },
         {
           "suite": "antiphon",
@@ -2467,7 +2470,7 @@
           "reason": "Linux-only by construction: off-Windows zombie census omission is observed on Linux. The case remains required on Linux.",
           "owner": "CARD-1907",
           "runsOn": "test-linux",
-          "until": "2027-03-11"
+          "until": "2027-03-21"
         },
         {
           "suite": "antiphon",
@@ -2482,7 +2485,7 @@
           "reason": "Linux-only by construction: /proc stat and kill(pid, 0) presence are Linux. The case remains required on Linux.",
           "owner": "CARD-1907",
           "runsOn": "test-linux",
-          "until": "2027-03-11"
+          "until": "2027-03-21"
         },
         {
           "suite": "agents-pty",
@@ -2491,7 +2494,7 @@
           "reason": "Linux-only by construction: the Unix PTY delivery envelope measures a real Linux PTY. The case remains required on Linux.",
           "owner": "CARD-1907",
           "runsOn": "test-linux",
-          "until": "2027-03-11"
+          "until": "2027-03-21"
         },
         {
           "suite": "antiphon",
@@ -2574,7 +2577,7 @@
           "reason": "Linux-only by construction: full retirement audit requires Bash and POSIX mounts; H1-H3 host writers remain required on both platforms.",
           "owner": "CARD-1901",
           "runsOn": "test-linux",
-          "until": "2027-03-08"
+          "until": "2027-03-19"
         },
         {
           "suite": "server-stack",
@@ -2587,7 +2590,7 @@
           "reason": "Linux-only by construction: the real wrapper renewal witness requires native Linux Bash and POSIX mounts.",
           "owner": "CARD-1901",
           "runsOn": "test-linux",
-          "until": "2027-03-08"
+          "until": "2027-03-19"
         },
         {
           "suite": "antiphon",
@@ -2600,7 +2603,7 @@
           "reason": "Linux-only by construction: the probes must run at the same time to prove ScriptModelSpawnLimit is at least 2 wide, and CARD-1984 D-3 makes the lane 1 wide on Windows, so the second probe cannot start until the first gives up. W-1 pins the Windows width of 1. The case remains required on Linux.",
           "owner": "CARD-1514",
           "runsOn": "test-linux",
-          "until": "2027-02-02"
+          "until": "2027-02-24"
         },
         {
           "suite": "checkpoint-contracts",
@@ -2616,7 +2619,7 @@
           "reason": "Linux-only by construction: a checkpoint-tool dotnet child must see /tmp/aslot-<8 hex> as TMPDIR, the lease removes that directory and the six-character SDK scratch, and dispose must not follow a symlink that replaced the lease directory. A lease also goes when SIGTERM ends its process or stop kills it. Windows %TEMP% stays unchanged. The cases remain required on Linux.",
           "owner": "CARD-1981",
           "runsOn": "test-linux",
-          "until": "2027-03-12"
+          "until": "2027-03-22"
         },
         {
           "suite": "review-extensions-scripts",
@@ -2637,7 +2640,7 @@
           "platform": "windows",
           "reason": "Requires the Linux bubblewrap selection path.",
           "owner": "GitHub #103",
-          "until": "2027-03-30",
+          "until": "2027-02-14",
           "runsOn": "test-linux"
         }
       ]

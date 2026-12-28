@@ -550,12 +550,17 @@ namespace Antiphon.Nightly
             }
             if (!anyExclusion) sb.AppendLine("- none");
             sb.AppendLine("");
-            // Advisory only. The whole warning stays when it fits before the reserved Commits line.
+            // Advisory only. The whole warning stays when it fits before Commits and the longest commit footer.
             // When it does not, the first line stays if that line fits. Publication still proceeds.
+            var range = Blank(previousTag) ? M("sha") : previousTag + ".." + M("sha");
             if (!Blank(unrunWarning))
             {
                 var warning = unrunWarning.EndsWith("\n", StringComparison.Ordinal) ? unrunWarning : unrunWarning + Environment.NewLine;
-                var reserved = ("Commits" + Environment.NewLine).EnumerateRunes().Count();
+                var reserveCount = rows.Length;
+                var footerReserve = reserveCount == 0
+                    ? "- none recorded" + Environment.NewLine
+                    : "- and " + reserveCount + " more commit" + (reserveCount == 1 ? "" : "s") + " (" + range + ")" + Environment.NewLine;
+                var reserved = ("Commits" + Environment.NewLine + footerReserve).EnumerateRunes().Count();
                 var used = sb.ToString().EnumerateRunes().Count();
                 if (used + warning.EnumerateRunes().Count() + reserved < NotesLimit)
                     sb.Append(warning);
@@ -584,7 +589,6 @@ namespace Antiphon.Nightly
                 listed++;
             }
             var footer = "";
-            var range = Blank(previousTag) ? M("sha") : previousTag + ".." + M("sha");
             while (listed < rows.Length)
             {
                 var omitted = rows.Length - listed;
