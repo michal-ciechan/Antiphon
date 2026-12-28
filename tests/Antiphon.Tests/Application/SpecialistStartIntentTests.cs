@@ -104,4 +104,53 @@ public class SpecialistStartIntentTests
                 .StartAsync(h.AgentId, new(), CancellationToken.None, automatic: true))).Code.ShouldBe("specialist_start_refused");
         }
     }
+
+    [Test]
+    public async Task pool_delegate_with_the_default_check_slug_and_no_standing_role_starts()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var factory = new Factory();
+        await using var h = await BridgeQueueHarness.CreateAsync(new()
+        {
+            ConnectionString = schema.ConnectionString,
+            ConfigureServices = services =>
+            {
+                services.AddSingleton<IAgentProtocolAdapterFactory>(factory);
+                services.AddSingleton<ISessionRunnerClient>(new FakeSessionRunnerClient());
+            },
+        });
+        factory.Adapter.RegisterOnStart = h.Runtime;
+        var sessionId = Guid.NewGuid();
+        string cwd;
+        await using (var scope = h.Provider.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var agent = await db.Agents.SingleAsync(a => a.Id == h.AgentId);
+            agent.IsPoolDelegate = true;
+            agent.Slug = CheckInterpreterProvisioner.DefaultSlug;
+            agent.StandingSpecialistRole = null;
+            agent.StandingSpecialistOwnerId = null;
+            agent.Kind = AgentKind.ClaudeCode;
+            agent.PersistentSessionId = sessionId.ToString();
+            agent.Status = AgentStatus.Running;
+            cwd = agent.WorkingDirectory;
+            var now = DateTime.UtcNow;
+            db.AgentSessions.Add(new()
+            {
+                Id = sessionId, AgentKind = AgentKind.ClaudeCode, Cwd = cwd,
+                Status = SessionStatus.Starting, CreatedAt = now, StartedAt = now, LastSeenAt = now,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await using var launchScope = h.Provider.CreateAsyncScope();
+        await launchScope.ServiceProvider.GetRequiredService<AgentSessionService>().LaunchInteractiveAsync(
+            sessionId, h.AgentId, new("owned-test", AgentKind.ClaudeCode, "synthetic-no-process", [],
+                new Dictionary<string, string>(), cwd, 120, 30), null, false, null, CancellationToken.None);
+
+        await using var verifyScope = h.Provider.CreateAsyncScope();
+        var session = await verifyScope.ServiceProvider.GetRequiredService<AppDbContext>()
+            .AgentSessions.SingleAsync(s => s.Id == sessionId);
+        session.Status.ShouldBe(SessionStatus.Running);
+    }
 }
