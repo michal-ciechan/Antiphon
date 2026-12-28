@@ -38,7 +38,7 @@ internal static class QueuedReceiptAssertions
                 if (busy)
                     await SetWorkingAsync(h.ConnectionString, sessionId, true, h.Runtime);
                 else
-                    await ConfirmQueuedReceiptAsync(h.ConnectionString, h, queued, sessionId, false, cut);
+                    await ConfirmLiveReceiptAsync(h.ConnectionString, h, queued, sessionId, false, cut, false);
             }
             finally
             {
@@ -61,7 +61,7 @@ internal static class QueuedReceiptAssertions
             pending.DeliveryAttempts.ShouldBe(0);
         }
         if (h.Adapter.ReadyHold is null || busy)
-            await ConfirmQueuedReceiptAsync(h.ConnectionString, h, queued, sessionId, busy, cut, busyBeforeDelivery: busy);
+            await ConfirmLiveReceiptAsync(h.ConnectionString, h, queued, sessionId, busy, cut, busyBeforeDelivery: busy);
     }
 
     public static async Task ConfirmQueuedReceiptAsync(
@@ -73,12 +73,20 @@ internal static class QueuedReceiptAssertions
         string cut = "after-receipt",
         bool busyBeforeDelivery = false)
     {
+        // Only fixtures without a real launch need to supply a live adapter and session.
+        if (!h.Runtime.ListLiveSessions().Contains(sessionId))
+            h.Runtime.Register(sessionId, h.Adapter);
+        await MarkRecipientLiveAsync(connection, sessionId);
+        await ConfirmLiveReceiptAsync(connection, h, queued, sessionId, busy, cut, busyBeforeDelivery);
+    }
+
+    private static async Task ConfirmLiveReceiptAsync(
+        string connection, BridgeQueueHarness h, SessionQueuedMessage queued, Guid sessionId,
+        bool busy, string cut, bool busyBeforeDelivery)
+    {
         var adapter = h.Adapter;
         await adapter.EnableClaudeDialogObservationAsync(connection, sessionId);
         BindRuntimeTranscript(adapter, sessionId, connection);
-        if (!h.Runtime.ListLiveSessions().Contains(sessionId))
-            h.Runtime.Register(sessionId, adapter);
-        await MarkRecipientLiveAsync(connection, sessionId);
 
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connection));
         queued = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == queued.Id);
@@ -103,7 +111,6 @@ internal static class QueuedReceiptAssertions
                 });
                 BindRuntimeTranscript(adapter, sessionId, connection);
                 recovered.Runtime.Register(sessionId, adapter);
-                await MarkRecipientLiveAsync(connection, sessionId);
                 queue = recovered.Queue;
             }
 
