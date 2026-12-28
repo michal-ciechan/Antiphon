@@ -939,7 +939,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 453,
+      "classes": 452,
       "reason": "allowlist"
     },
     {
@@ -28020,9 +28020,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Infrastructure/DockerStackDocuments.cs",
-      "classes": 147,
+      "classes": 146,
       "reason": "cap",
-      "owed": 122,
+      "owed": 121,
       "first": [
         "RunnerLinuxCompilerPolicyTests",
         "ScheduleCardActionTests",
@@ -28037,7 +28037,6 @@
         "AdditiveMigrationRuleWitnessTests",
         "AdvisoryChangePolicyTests",
         "AgentTaskGetPollMetricsTests",
-        "AgentTaskMidTurnRefineTests",
         "AntiphonTestsProjectReferenceGuardTests",
         "BootstrapCheckInvariantTests",
         "C1960WorkspaceSlotsScriptTests",
@@ -71934,6 +71933,13 @@
         "RunnerWorkspaceBindingTests",
         "RunnerWorkspaceServiceTests",
         "WorkspaceParkPublicationTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Tests/TestHelpers/GrokScreens.cs",
+      "classes": [
+        "AgentTaskMidTurnRefineTests",
+        "GrokComposerScreenTests"
       ]
     },
     {
