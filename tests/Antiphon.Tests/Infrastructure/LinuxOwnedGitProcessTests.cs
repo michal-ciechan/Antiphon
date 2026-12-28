@@ -68,6 +68,14 @@ public sealed class LinuxOwnedGitProcessTests
         start.ArgumentList.Add("120");
         safety.Apply(start);
         marker.Apply(start);
+        // A process of another user (a container that starts on the same host) stays unreadable for its whole life.
+        // The census must then answer unknown, and this test is only about its own child.
+        var read = marker.ReadEnviron;
+        marker.ReadEnviron = path =>
+        {
+            try { return read(path); }
+            catch (UnauthorizedAccessException) { return []; }
+        };
         using var child = Process.Start(start);
         child.ShouldNotBeNull();
         try
@@ -77,21 +85,56 @@ public sealed class LinuxOwnedGitProcessTests
             marker.AnyAlive().ShouldBe(true);
             child.Kill();
             await child.WaitForExitAsync(ct);
-            // Unknown is a legal answer while the child dies. Empty is the settled membership.
-            bool? alive;
-            do
-            {
-                alive = marker.AnyAlive();
-                if (alive is null) await Task.Delay(50, ct);
-            }
-            while (alive is null);
-            alive.ShouldBe(false);
+            marker.AnyAlive().ShouldBe(false);
         }
         finally
         {
             if (!child.HasExited) child.Kill();
             await child.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
         }
+    }
+
+    /// <summary>
+    /// Linux answers ESRCH for the environ of a process that is exiting. The release of a journal asks only once, so one
+    /// foreign process that dies during that look must not leave the answer open.
+    /// </summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void A_process_that_dies_during_the_look_does_not_decide_the_marker_answer(bool ownedHolder)
+    {
+        const int owned = 500;
+        var looks = 0;
+        var io = new FakeProc();
+        // Each of the first two looks meets another short-lived process.
+        io.Entries = Looks();
+        IEnumerable<string> Looks()
+        {
+            looks++;
+            if (looks <= 2) yield return (100 + looks).ToString(CultureInfo.InvariantCulture);
+            else if (ownedHolder) yield return owned.ToString(CultureInfo.InvariantCulture);
+        }
+        io.EnvironmentRead = _ => looks <= 2 ? throw new IOException("No such process") : io.EnvironmentBytes;
+
+        OwnedChildMarker.AnyEnvironCarries("mine", 50, io).ShouldBe(ownedHolder);
+        looks.ShouldBe(3);
+    }
+
+    [Test]
+    [Arguments("denied")]
+    [Arguments("dying")]
+    [Arguments("hidden")]
+    public void A_marker_answer_that_stays_unknown_is_never_empty(string fault)
+    {
+        var io = new FakeProc { Hidden = fault == "hidden", EnvironmentBytes = [] };
+        if (fault == "denied") io.EnvironmentRead = _ => throw new UnauthorizedAccessException();
+        if (fault == "dying") io.EnvironmentRead = _ => throw new IOException("No such process");
+        var watch = Stopwatch.StartNew();
+
+        OwnedChildMarker.AnyEnvironCarries("mine", 50, io).ShouldBeNull();
+
+        io.StatReads.ShouldBeGreaterThan(1, "it looks again");
+        watch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(10), "it does not look forever");
     }
 
     [Test]

@@ -18,6 +18,8 @@ internal sealed class OwnedChildMarker : IDisposable
 {
     internal const string Variable = "ANTIPHON_REPOSITORY_CHILD";
 
+    private static readonly TimeSpan LookAgainFor = TimeSpan.FromSeconds(1);
+
     private IntPtr _job;
 
     private OwnedChildMarker(string value, IntPtr job)
@@ -96,7 +98,7 @@ internal sealed class OwnedChildMarker : IDisposable
         if (JobProbe is not null) return JobVerdict(AssignedBeforeSpawn, JobProbe());
         if (OperatingSystem.IsWindows())
             return _job == IntPtr.Zero ? null : JobVerdict(AssignedBeforeSpawn, ActiveJobProcesses());
-        if (OperatingSystem.IsLinux()) return AnyEnvironCarries(Value, RootStartTime, ReadEnviron);
+        if (OperatingSystem.IsLinux()) return AnyEnvironCarries(Value, RootStartTime, new LinuxProcOperations(ReadEnviron));
         return null;
     }
 
@@ -112,14 +114,23 @@ internal sealed class OwnedChildMarker : IDisposable
     /// an empty environ and is not a writer. An environ that cannot be read (another uid, an
     /// undumpable or setuid descendant) is "cannot tell" unless that process started before the
     /// root, which no descendant can (review bd90f6b5 D-1). A process that is gone by the read is skipped.</summary>
-    internal static bool? AnyEnvironCarries(string value, long? rootStartTime, Func<string, byte[]> readEnviron)
+    internal static bool? AnyEnvironCarries(string value, long? rootStartTime, ILinuxProcOperations proc)
     {
-        using var members = new LinuxOwnedGitMembers(new LinuxProcOperations(readEnviron));
+        using var members = new LinuxOwnedGitMembers(proc);
         members.SetMarker(value);
-        var result = members.ProbeAsync(new OwnedGitRoot(0, null, rootStartTime),
-            new OwnedGitDeadline(TimeProvider.System, TimeSpan.FromSeconds(6)), CancellationToken.None)
-            .AsTask().GetAwaiter().GetResult();
-        return result.Survivors > 0 ? true : result.State == OwnedGitMembershipState.Empty ? false : null;
+        // A process that is exiting has no readable environ (ESRCH), so on a busy host one look often meets one.
+        // Look again for a short time. Only a complete later census answers "none"; the time limit never does.
+        var again = new OwnedGitDeadline(TimeProvider.System, LookAgainFor);
+        while (true)
+        {
+            var result = members.ProbeAsync(new OwnedGitRoot(0, null, rootStartTime),
+                new OwnedGitDeadline(TimeProvider.System, TimeSpan.FromSeconds(6)), CancellationToken.None)
+                .AsTask().GetAwaiter().GetResult();
+            if (result.Survivors > 0) return true;
+            if (result.State == OwnedGitMembershipState.Empty) return false;
+            if (again.Remaining == TimeSpan.Zero) return null;
+            Thread.Sleep(25);
+        }
     }
 
     private static long? StartTime(string entry)
