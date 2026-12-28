@@ -153,12 +153,12 @@ public sealed class TestDbFixtureLazyInitializationTests
         var run = await LaunchProcessAsync(
             root,
             "/*/*/ProcessSpawnLimitTests/Caps_concurrent_process_spawning_tests_at_one",
-            extraEnv: new Dictionary<string, string?> { [LandQueueRaceWorker.Marker] = settings });
+            extraEnv: new Dictionary<string, string?> { [LandQueueRaceWorker.Marker] = settings },
+            report: false);
         sw.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(60));
         run.Exit.ShouldBe(1, run.Stderr + run.Stdout);
         (run.Stderr + run.Stdout).ShouldContain("InvalidOperationException");
-        if (File.Exists(run.Trx))
-            ReadExecuted(run.Trx).Count.ShouldBe(0);
+        run.Stdout.ShouldNotContain("Test run summary");
         File.Exists(Path.Combine(root, "lifecycle.json")).ShouldBeFalse();
     }
 
@@ -179,10 +179,11 @@ public sealed class TestDbFixtureLazyInitializationTests
         var run = await LaunchProcessAsync(
             root,
             "/*/*/CheckCompactionCrashTests/" + nameof(Application.CheckCompactionCrashTests.Resume_reservation_survives_crash_without_a_second_launch),
-            extraEnv: new Dictionary<string, string?> { [marker] = "{" });
+            extraEnv: new Dictionary<string, string?> { [marker] = "{" },
+            report: false);
         run.Exit.ShouldBe(1, run.Stderr + run.Stdout);
         run.Stderr.ShouldContain(marker + " failed (dbLifecycle=never-requested)", Case.Sensitive, run.Stderr + run.Stdout);
-        ReadExecuted(run.Trx).Count.ShouldBe(0);
+        run.Stdout.ShouldNotContain("Test run summary");
         File.Exists(Path.Combine(root, "lifecycle.json")).ShouldBeFalse();
     }
 
@@ -389,10 +390,13 @@ public sealed class TestDbFixtureLazyInitializationTests
         return root;
     }
 
+    // A TRX report puts a controller above the test host (MTP 2.4+), and the controller answers 7 for a host that
+    // ends itself. A worker child runs no test, so it goes without the report and its own exit code arrives here.
     private static async Task<ChildRun> LaunchProcessAsync(
         string root,
         string filter,
-        Dictionary<string, string?> extraEnv)
+        Dictionary<string, string?> extraEnv,
+        bool report = true)
     {
         var start = new ProcessStartInfo("dotnet")
         {
@@ -405,9 +409,12 @@ public sealed class TestDbFixtureLazyInitializationTests
         start.ArgumentList.Add(typeof(TestDbFixtureLazyInitializationTests).Assembly.Location);
         start.ArgumentList.Add("--treenode-filter");
         start.ArgumentList.Add(filter);
-        start.ArgumentList.Add("--report-trx");
-        start.ArgumentList.Add("--report-trx-filename");
-        start.ArgumentList.Add("child.trx");
+        if (report)
+        {
+            start.ArgumentList.Add("--report-trx");
+            start.ArgumentList.Add("--report-trx-filename");
+            start.ArgumentList.Add("child.trx");
+        }
         start.ArgumentList.Add("--results-directory");
         start.ArgumentList.Add(root);
         // CARD-1420 D-7: the C476 child contract is a statement about the migrate path, so neither
