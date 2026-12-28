@@ -743,20 +743,27 @@ public sealed partial class AttentionStore
         // checking its verdict so a newer Found or a rebind clears the warning.
         var active = StageOutcomeStore.ActiveQuery(db.StageOutcomes.AsNoTracking(), db)
             .Where(o => o.Stage == OrchestrationStage.Review);
-        return (from review in db.AgentTasks.AsNoTracking()
-                where review.Status == AgentTaskStatus.Succeeded && review.Role == AgentTaskRole.Review
-                    && review.Stage == OrchestrationStage.Review
+        var reviews = from task in db.AgentTasks.AsNoTracking()
+                      where task.Status == AgentTaskStatus.Succeeded && task.Role == AgentTaskRole.Review
+                          && task.Stage == OrchestrationStage.Review
+                      from current in active.Where(o => o.StageTaskId == task.Id)
+                          .OrderByDescending(o => o.RecordedAt).ThenByDescending(o => o.Id)
+                          .Select(o => new { o.Id, o.RecordedAt, o.Source, o.Outcome, o.ReviewedSourceSha }).Take(1)
+                      select new { task.Id, task.CardId, task.CompletedAt, task.Title, Finding = current };
+        return (from review in reviews
+                let finding = review.Finding
                 join linked in db.Cards.AsNoTracking() on review.CardId equals linked.Id into cards
                 from card in cards.DefaultIfEmpty()
-                from finding in active.Where(o => o.StageTaskId == review.Id)
-                    .OrderByDescending(o => o.RecordedAt).ThenByDescending(o => o.Id)
-                    .Select(o => new { o.Id, o.RecordedAt, o.Source, o.Outcome, o.ReviewedSourceSha }).Take(1)
                 where finding.Source == StageOutcomeSource.Delegate && finding.Outcome == StageOutcomeKind.Clean
                     && finding.ReviewedSourceSha == null
                 where review.CardId == null
                     ? (review.CompletedAt ?? finding.RecordedAt) >= cardlessSince
                     : card != null && card.ArchivedAt == null
                         && card.Status != CardStatus.Done && card.Status != CardStatus.Canceled
+                        && !reviews.Any(later => later.CardId == review.CardId
+                            && later.CompletedAt > (review.CompletedAt ?? finding.RecordedAt)
+                            && later.Finding.ReviewedSourceSha != null
+                            && (later.Finding.Outcome == StageOutcomeKind.Clean || later.Finding.Outcome == StageOutcomeKind.Found))
                 select new AttentionUnboundReviewRow(review.Id, finding.Id, review.CardId,
                     card == null ? null : card.BoardId, review.Title, finding.RecordedAt)).ToListAsync(ct);
     }
