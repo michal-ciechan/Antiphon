@@ -23,6 +23,7 @@ public sealed class RcCoverageAdmissionTests
         ("pty-host", "LinuxCustodyReleaseHostTests", "C1614_Released_launch_failure_exits_within_ttl", "CARD-1614"),
         ("pty-host", "LinuxCustodyReleaseHostTests", "C1614_Root_exit_with_live_descendants_does_not_terminate", "CARD-1614"),
         ("pty-host", "LinuxCustodyReleaseHostTests", "C1614_Missing_tree_ordinary_read_stays_unknown", "CARD-1614"),
+        ("pty-host", "LinuxCustodyReleaseHostTests", "C1614_A_release_that_found_no_tree_is_recorded_by_the_next_request", "CARD-1614"),
         ("pty-host", "LinuxCustodyReleaseHostTests", "C1617_Explicit_seal_reads_terminate_once_after_success", "CARD-1614"),
         ("pty-host", "LinuxCustodyReleaseHostTests", "C1617_Failed_termination_retries_on_capped_backoff", "CARD-1614"),
         ("pty-host", "LinuxCustodyReleaseHostTests", "C1617_Bounded_release_still_finalizes", "CARD-1614"),
