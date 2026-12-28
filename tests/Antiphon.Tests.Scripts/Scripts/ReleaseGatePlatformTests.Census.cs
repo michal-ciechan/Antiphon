@@ -196,7 +196,7 @@ public sealed partial class ReleaseGatePlatformTests
             "Antiphon.Server.ReviewWeb.Tests/Review/ReviewPollingApiTests.DisputedGate.cs",
             "Antiphon.Server.ReviewWeb.Tests/Review/ReviewPollingApiTests.SummaryRecovery.cs",
             "Antiphon.SessionRunner.Tests/FakeHerdrServer.cs",
-            "Antiphon.Tests/TestHelpers/AgentSupervisionHarness.cs",
+            "Antiphon.Tests.Support/TestHelpers/AgentSupervisionHarness.cs",
             "Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.cs",
             "Antiphon.Server.TaskCommits.Tests/Application/DelegationWorktreeMergeBranchLandTests.cs",
             "Antiphon.Tests/TestHelpers/BootStallWorld.cs",

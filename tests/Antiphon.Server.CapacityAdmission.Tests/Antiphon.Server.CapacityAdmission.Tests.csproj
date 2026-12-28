@@ -21,8 +21,6 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/ProductionRunnerGuardAssemblyHook.cs" Link="TestHelpers/ProductionRunnerGuardAssemblyHook.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolation.cs" Link="TestHelpers/LibGit2ConfigIsolation.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" Link="TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/AgentControlServiceFixture.cs" Link="TestHelpers/AgentControlServiceFixture.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/AgentSupervisionHarness.cs" Link="TestHelpers/AgentSupervisionHarness.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/DispatchBaseGuardFixture.cs" Link="TestHelpers/DispatchBaseGuardFixture.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/SiblingInspectionDispatch.cs" Link="TestHelpers/SiblingInspectionDispatch.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs" Link="TestHelpers/GitProcessSpawnLimit.cs" />

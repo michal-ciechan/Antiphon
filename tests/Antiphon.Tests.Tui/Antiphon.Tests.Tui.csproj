@@ -120,7 +120,6 @@
     <Compile Include="../Antiphon.Tests/Agents/RealCliStubProcess.cs" Link="Agents/RealCliStubProcess.cs" />
     <Compile Include="../Antiphon.Tests/Agents/ScriptedClaudeInputGuard.cs" Link="Agents/ScriptedClaudeInputGuard.cs" />
     <Compile Include="../Antiphon.Tests/Agents/ScriptedCodexRunnerClient.cs" Link="Agents/ScriptedCodexRunnerClient.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/AgentControlServiceFixture.cs" Link="TestHelpers/AgentControlServiceFixture.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/DirectSessionRunnerClient.cs" Link="TestHelpers/DirectSessionRunnerClient.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/EffortFixtureCompletion.cs" Link="TestHelpers/EffortFixtureCompletion.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/EffortFixtureComposer.cs" Link="TestHelpers/EffortFixtureComposer.cs" />
