@@ -8,6 +8,7 @@ public static class Program
 {
     public static Task<int> Main(string[] args)
     {
+        DetachedLauncher.LeaveStarterSession();
         // Group-110 round 41: the git config/var probes of the in-process reads share this process's console where it
         // has one, as every other git child of the tool does (CheckpointProcessRunner.ChildNeedsOwnConsole): no
         // conhost.exe each. The server and the session runner never opt in (GitProbeConsole).

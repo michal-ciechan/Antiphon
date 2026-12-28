@@ -319,6 +319,38 @@ public sealed class HeldPipeProcessContractTests : CheckpointTestBase
         protected override (IReadOnlyList<string> Arguments, IReadOnlyList<string>? Environment) Strings(int pid) => ([], null);
     }
 
+    // The starter is gone, its pipe is closed, and the executor goes on in a session of its own.
+    [Test]
+    [Timeout(60_000)]
+    public async Task a_detached_executor_outlives_its_starter(CancellationToken cancellationToken)
+    {
+        var dir = TempDir();
+        var done = Path.Combine(dir, "done");
+        using var starter = Process.Start(new ProcessStartInfo("dotnet")
+        {
+            ArgumentList = { typeof(DetachedLauncher).Assembly.Location, "smoke-detach", done },
+            RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = dir,
+        })!;
+        RegisterCheckpointChild(starter);
+        try
+        {
+            var error = starter.StandardError.ReadToEndAsync(cancellationToken);
+            var line = await starter.StandardOutput.ReadLineAsync(cancellationToken).AsTask().WaitAsync(Prompt, cancellationToken);
+            if (line is null) throw new InvalidOperationException("no executor: " + await error.WaitAsync(Prompt, cancellationToken));
+            var executor = int.Parse(line["executor=".Length..], CultureInfo.InvariantCulture);
+            getsid(executor).ShouldBe(executor);
+            File.Exists(done).ShouldBeFalse("the executor writes a second after its start");
+            starter.Kill();
+            (await starter.StandardOutput.ReadToEndAsync(cancellationToken).WaitAsync(Prompt, cancellationToken)).ShouldBeEmpty();
+            for (var wait = Stopwatch.StartNew(); !File.Exists(done) && wait.Elapsed < Prompt;) await Task.Delay(50, cancellationToken);
+            (await File.ReadAllTextAsync(done, cancellationToken)).ShouldBe("ok\n");
+        }
+        finally { if (!starter.HasExited) starter.Kill(); }
+    }
+
+    [System.Runtime.InteropServices.DllImport("libc")]
+    private static extern int getsid(int pid);
+
     // 4096 bytes in one write, one of them the first half of a character: the runtime's text reader asks for more bytes
     // before it hands over the block.
     [Test]

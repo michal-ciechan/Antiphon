@@ -15,6 +15,8 @@ public sealed class DetachedLauncher
     /// <summary>The executor's stderr in its run directory: all there is when it cannot start at all.</summary>
     internal const string ErrorFileName = "executor-start.log";
 
+    private const string OwnSession = "ANTIPHON_CHECKPOINT_OWN_SESSION";
+
     private readonly IPlatform _platform;
 
     public DetachedLauncher(IPlatform platform) => _platform = platform;
@@ -28,15 +30,21 @@ public sealed class DetachedLauncher
 
     private static int StartLinux(LaunchRequest request)
     {
-        var psi = new ProcessStartInfo("setsid")
+        // macOS has no setsid utility. There the tool, which is the only program it launches, makes its own session first.
+        var own = OperatingSystem.IsMacOS();
+        var psi = new ProcessStartInfo(own ? "/bin/sh" : "setsid")
         {
             UseShellExecute = false,
             WorkingDirectory = request.WorkingDirectory,
         };
-        psi.ArgumentList.Add("--");
+        if (!own)
+        {
+            psi.ArgumentList.Add("--");
+            psi.ArgumentList.Add("/bin/sh");
+        }
         // As on Windows, the executor inherits none of the starter's handles: a caller that pipes the starter's output
         // would otherwise wait for the whole detached run (CARD-0774). setsid itself still reports to the starter.
-        foreach (var argument in new[] { "/bin/sh", "-c", "exec \"$@\" </dev/null >/dev/null 2>\"$0\"", request.ErrorFile ?? "/dev/null", request.FileName })
+        foreach (var argument in new[] { "-c", (own ? $"export {OwnSession}=$$; " : "") + "exec \"$@\" </dev/null >/dev/null 2>\"$0\"", request.ErrorFile ?? "/dev/null", request.FileName })
             psi.ArgumentList.Add(argument);
         foreach (var argument in request.Arguments)
             psi.ArgumentList.Add(argument);
@@ -73,8 +81,22 @@ public sealed class DetachedLauncher
         return pid;
     }
 
+    /// <summary>The first step of a detached executor on macOS, as in the pty-host: the launcher waits for the new session.
+    /// The variable names the one process that it is for, so no child of the executor follows it.</summary>
+    internal static void LeaveStarterSession()
+    {
+        if (!OperatingSystem.IsMacOS() || Environment.GetEnvironmentVariable(OwnSession) is not { } pid) return;
+        Environment.SetEnvironmentVariable(OwnSession, null);
+        if (pid != Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) || setsid() >= 0) return;
+        Console.Error.WriteLine("setsid failed: " + new Win32Exception(Marshal.GetLastPInvokeError()).Message);
+        Environment.Exit(ExitCodes.Invalid);
+    }
+
     [DllImport("libc")]
     private static extern int getsid(int pid);
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int setsid();
 
     private static int StartWindows(LaunchRequest request)
     {
