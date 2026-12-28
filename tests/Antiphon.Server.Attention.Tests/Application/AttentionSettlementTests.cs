@@ -41,23 +41,61 @@ public sealed class AttentionSettlementTests
     }
 
     [Test]
-    public async Task Only_a_later_success_on_the_same_card_resolves_an_untold_late_report()
+    public async Task Only_a_linked_success_after_failure_resolves_an_untold_late_report()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        var resolved = AddTask(db, AgentTaskStatus.Failed, AddCard(db));
+        var followUp = AddTask(db, AgentTaskStatus.Failed, AddCard(db));
+        var repair = AddTask(db, AgentTaskStatus.Failed, AddCard(db));
+        var branch = AddTask(db, AgentTaskStatus.Failed, AddCard(db));
+        var retry = AddTask(db, AgentTaskStatus.Failed, AddCard(db));
         var open = AddTask(db, AgentTaskStatus.Failed, AddCard(db));
         var cardless = AddTask(db, AgentTaskStatus.Failed);
-        foreach (var task in new[] { resolved, open, cardless })
+        foreach (var task in new[] { followUp, repair, branch, retry, open, cardless })
             Late(db, task, TaskSupervisionNoticeState.Superseded);
-        AddTask(db, AgentTaskStatus.Succeeded, resolved.CardId, 10);
-        AddTask(db, AgentTaskStatus.Failed, open.CardId, 10);
-        AddTask(db, AgentTaskStatus.Succeeded, open.CardId, -10);
+        AddTask(db, AgentTaskStatus.Succeeded, followUp.CardId, 10).FollowUpOfTaskId = followUp.Id;
+        AddTask(db, AgentTaskStatus.Succeeded, repair.CardId, 10).RepairSourceTaskId = repair.Id;
+        branch.WorktreeBranch = AddTask(db, AgentTaskStatus.Succeeded, branch.CardId, 10).WorktreeBranch = "feat/fix";
+        retry.Attempt++;
+        retry.Status = AgentTaskStatus.Succeeded;
+        retry.DispatchedAt = At.AddMinutes(1);
+        retry.CompletedAt = At.AddMinutes(10);
+        AddTask(db, AgentTaskStatus.Failed, open.CardId, 10).RepairSourceTaskId = open.Id;
+        AddTask(db, AgentTaskStatus.Succeeded, open.CardId, -10).FollowUpOfTaskId = open.Id;
+        AddTask(db, AgentTaskStatus.Succeeded, open.CardId, 1).FollowUpOfTaskId = open.Id; // Created at failure.
         AddTask(db, AgentTaskStatus.Succeeded, null, 10);
         await db.SaveChangesAsync();
 
         var items = await Service(db).BuildSupervisionNoticeItemsAsync(default);
         items.Select(i => i.TaskId!.Value).ShouldBe([open.Id, cardless.Id], ignoreOrder: true);
+    }
+
+    [Test]
+    [Arguments("other-review")]
+    [Arguments("already-running")]
+    [Arguments("report-after-success")]
+    public async Task Unrelated_or_overlapping_success_leaves_the_late_report_visible(string scenario)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var failed = AddTask(db, AgentTaskStatus.Failed, AddCard(db));
+        failed.Role = AgentTaskRole.Code;
+        failed.WorktreeBranch = "feat/slice-5";
+        var notice = Late(db, failed, TaskSupervisionNoticeState.Superseded);
+        var sibling = AddTask(db, AgentTaskStatus.Succeeded, failed.CardId, 10);
+        sibling.Role = scenario == "other-review" ? AgentTaskRole.Review : AgentTaskRole.Code;
+        sibling.WorktreeBranch = "feat/slice-6";
+        if (scenario == "already-running")
+        {
+            sibling.CreatedAt = At.AddSeconds(-30);
+            sibling.WorktreeBranch = failed.WorktreeBranch;
+        }
+        if (scenario == "report-after-success")
+            notice.CreatedAt = At.AddMinutes(11);
+        await db.SaveChangesAsync();
+
+        var items = await Service(db).BuildSupervisionNoticeItemsAsync(default);
+        items.ShouldHaveSingleItem().TaskId.ShouldBe(failed.Id);
     }
 
     [Test]
@@ -186,6 +224,20 @@ public sealed class AttentionSettlementTests
     }
 
     [Test]
+    public async Task A_once_typed_pending_Check_stays_visible_after_failure()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var task = AddTask(db, AgentTaskStatus.Failed);
+        var message = Message(db, task, QueuedMessageOrigin.Check, AgentTaskCheckService.ConversationKey(task.Id));
+        message.DeliveryAttempts = 1;
+        await db.SaveChangesAsync();
+
+        var items = (await Service(db).GetAsync(default, includeProgressProbe: false)).Items;
+        items.Single(i => i.MessageId == message.Id).Kind.ShouldBe(AttentionKind.CallerNoteUndelivered);
+    }
+
+    [Test]
     public async Task Investigations_count_only_recent_incidents_and_show_the_latest_per_session()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -288,7 +340,8 @@ public sealed class AttentionSettlementTests
     private static TaskSupervisionNotice Late(AppDbContext db, AgentTask task, TaskSupervisionNoticeState state) =>
         db.TaskSupervisionNotices.Add(new TaskSupervisionNotice
         {
-            Id = Guid.NewGuid(), TaskId = task.Id, SourceEventId = Guid.NewGuid(), RecipientSessionId = task.ParentSessionId,
+            Id = Guid.NewGuid(), TaskId = task.Id, Attempt = task.Attempt, SourceEventId = AddEvent(db, task, AgentTaskEventType.Failed),
+            RecipientSessionId = task.ParentSessionId,
             Purpose = TaskSupervisionNoticePurpose.LateFailedParent, State = state, CreatedAt = At, NextAttemptAt = At,
         }).Entity;
 
@@ -307,11 +360,11 @@ public sealed class AttentionSettlementTests
                 ? AgentTaskEventType.LandRefused : AgentTaskEventType.Completed),
         }).Entity;
 
-    private static void Message(AppDbContext db, AgentTask task, QueuedMessageOrigin origin, string key) =>
+    private static SessionQueuedMessage Message(AppDbContext db, AgentTask task, QueuedMessageOrigin origin, string key) =>
         db.SessionQueuedMessages.Add(new SessionQueuedMessage
         {
             Id = Guid.NewGuid(), AgentSessionId = task.ParentSessionId!.Value, Sequence = 1, Origin = origin,
             CreatedAt = At, Body = "caller note", ConversationKey = key,
             SourceTaskId = origin == QueuedMessageOrigin.Check ? null : task.Id,
-        });
+        }).Entity;
 }

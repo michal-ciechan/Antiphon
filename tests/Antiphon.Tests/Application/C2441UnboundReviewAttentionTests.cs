@@ -9,6 +9,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
+using Npgsql;
 using Shouldly;
 using TUnit.Core;
 
@@ -172,7 +173,86 @@ public sealed class C2441UnboundReviewAttentionTests
             Warnings(feed).ShouldBeEmpty();
             feed.Items.ShouldNotContain(i => i.ConditionKey == Key(old));
             Census(feed).ShouldBeEmpty();
-        });
+        }, expectedReviewReads: 1);
+    }
+
+    [Test]
+    public async Task Later_verdicts_must_agree_with_known_Review_subjects()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var card = AddCard(db);
+        var owner = AddTask(db, card, AgentTaskRole.Code);
+        var sibling = AddTask(db, card, AgentTaskRole.Code);
+        AgentTask Unbound()
+        {
+            var review = AddTask(db, card);
+            review.CompletedAt = Now.AddHours(-1);
+            AddFinding(db, review);
+            return review;
+        }
+        var other = Unbound();
+        other.ReviewSubjectTaskId = sibling.Id;
+        var legacy = Unbound();
+        legacy.FollowUpOfTaskId = sibling.Id;
+        Unbound().ReviewSubjectTaskId = owner.Id;
+        Unbound(); // No named subject or evidence of a different one.
+        var later = AddTask(db, card);
+        later.ReviewSubjectTaskId = owner.Id;
+        var verdict = AddFinding(db, later);
+        verdict.ReviewedSourceSha = Sha;
+        await db.SaveChangesAsync(Ct);
+
+        var store = new AttentionStore(db);
+        var rows = await store.ListUnboundReviewsAsync(Now.AddDays(-1), Ct);
+        rows.Select(r => r.ReviewId).ShouldBe([other.Id, legacy.Id], ignoreOrder: true);
+
+        later.ReviewSubjectTaskId = null;
+        verdict.SubjectTaskId = owner.Id;
+        await db.SaveChangesAsync(Ct);
+        rows = await store.ListUnboundReviewsAsync(Now.AddDays(-1), Ct);
+        rows.Select(r => r.ReviewId).ShouldBe([other.Id, legacy.Id], ignoreOrder: true);
+    }
+
+    [Test]
+    public async Task Card_linked_warnings_do_not_rescan_all_verdicts_per_Review()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var capture = new TranscriptCommandCapture();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString, capture));
+        const int warnings = 16, reviews = 128;
+        var cards = Enumerable.Range(0, warnings).Select(_ => AddCard(db)).ToArray();
+        for (int i = 0; i < reviews; i++)
+        {
+            var review = AddTask(db, cards[i % warnings]);
+            if (i >= warnings) review.CompletedAt = Now.AddMinutes(i % 2 == 0 ? 1 : -1);
+            var finding = AddFinding(db, review);
+            if (i >= warnings) finding.ReviewedSourceSha = Sha;
+        }
+        await db.SaveChangesAsync(Ct);
+        await db.Database.ExecuteSqlRawAsync("ANALYZE \"StageOutcomes\"; ANALYZE \"AgentTasks\"; ANALYZE \"Cards\"", Ct);
+        capture.Clear();
+        var rows = await new AttentionStore(db).ListUnboundReviewsAsync(Now.AddDays(-1), Ct);
+        rows.Select(r => r.CardId!.Value).ShouldBe(cards.Where((_, i) => i % 2 == 1), ignoreOrder: true);
+
+        await using var connection = new NpgsqlConnection(schema.ConnectionString);
+        await connection.OpenAsync(Ct);
+        long visits = 0;
+        foreach (var read in capture.Commands)
+        {
+            await using var explain = new NpgsqlCommand("EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) " + read.Sql, connection);
+            explain.Parameters.AddRange(read.Parameters);
+            using var plan = JsonDocument.Parse((string)(await explain.ExecuteScalarAsync(Ct))!);
+            foreach (var node in TranscriptPlanAssertions.Nodes(plan.RootElement)
+                .Where(n => TranscriptPlanAssertions.Property(n, "Relation Name") == "StageOutcomes"))
+            {
+                var filtered = node.TryGetProperty("Rows Removed by Filter", out var value) ? value.GetDouble() : 0;
+                visits += (long)((node.GetProperty("Actual Rows").GetDouble() + filtered) * node.GetProperty("Actual Loops").GetDouble());
+            }
+        }
+        // Allow a scan and a supersession check in each query, plus two passes of planner headroom.
+        visits.ShouldBeInRange(1L, 6L * reviews);
+        capture.Commands.Count.ShouldBe(2);
     }
 
     [Test]
@@ -271,7 +351,8 @@ public sealed class C2441UnboundReviewAttentionTests
     private static int[] Census(AttentionDto feed) =>
         feed.KindCounts!.Where(c => c.Kind.ToString() == Kind).Select(c => c.Count).ToArray();
 
-    private async Task ReadAsync(IsolatedTestSchema schema, Action<AttentionDto> check, AlertSeverity? floor = null)
+    private async Task ReadAsync(IsolatedTestSchema schema, Action<AttentionDto> check, AlertSeverity? floor = null,
+        int expectedReviewReads = 2)
     {
         var counter = new FullCommandCounter();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString, counter));
@@ -283,11 +364,15 @@ public sealed class C2441UnboundReviewAttentionTests
         db.ChangeTracker.HasChanges().ShouldBeFalse("feed-has-changes");
         db.ChangeTracker.Entries<StageOutcome>().ShouldBeEmpty();
         (runner.StartCalls, runner.InputCalls, runner.KillCalls).ShouldBe((0, 0, 0));
-        var query = counter.Commands.Where(sql => sql.Contains("\"StageOutcomes\"")).ShouldHaveSingleItem();
-        query.ShouldContain("\"AgentTasks\"");
-        query.ShouldContain("\"Cards\"");
-        query.ShouldNotContain("\"Result\"");
-        query.ShouldNotContain("\"Detail\"");
+        var queries = counter.Commands.Where(sql => sql.Contains("\"StageOutcomes\"")).ToArray();
+        queries.Length.ShouldBe(expectedReviewReads);
+        queries[0].ShouldContain("\"Cards\"");
+        foreach (var query in queries)
+        {
+            query.ShouldContain("\"AgentTasks\"");
+            query.ShouldNotContain("\"Result\"");
+            query.ShouldNotContain("\"Detail\"");
+        }
         counter.Commands.ShouldNotContain(sql => IsWrite(sql));
     }
 
