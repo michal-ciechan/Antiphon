@@ -91,3 +91,6 @@ scripts/nightly-watchdog/*.local.json
 
 # docker-compose.review.yml settings: the GitHub App key and the Claude token (docker/review.env.example)
 /review.env
+
+# TUnit writes this report into the results directory of a run.
+*-net[0-9]*-report.html
