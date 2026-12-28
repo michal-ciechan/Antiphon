@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import type { HubConnection } from '@microsoft/signalr'
 import { act, waitFor } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
@@ -157,4 +158,34 @@ it('C506 V07 changed-event', () => {
   expect(view.queryClient.getQueryState(['runnerDefaults'])?.isInvalidated).toBe(false)
   view.unmount()
   expect(connection.off).toHaveBeenCalledWith('DispatchConcurrencyChanged', expect.any(Function))
+})
+
+it('lets each attention result arrive and queues one refresh per burst while fetching', async () => {
+  const callbacks = new Map<string, (p: object) => void>()
+  const ref = { current: { on: (name: string, fn: (p: object) => void) => callbacks.set(name, fn), off: vi.fn() } as unknown as HubConnection }
+  const responses: Array<(value: number) => void> = []
+  const view = renderHookWithProviders(() => {
+    useSignalRInvalidation(ref)
+    return useQuery({
+      queryKey: ['attention'],
+      initialData: 0,
+      staleTime: 0,
+      queryFn: () => new Promise<number>(resolve => responses.push(resolve)),
+    })
+  })
+  await waitFor(() => expect(responses).toHaveLength(1))
+  for (const version of [1, 2]) {
+    act(() => {
+      for (const event of ['CardChanged', 'AgentTaskChanged', 'AgentChanged', 'ScheduleChanged'])
+        callbacks.get(event)!({})
+    })
+    expect(responses).toHaveLength(version)
+    await act(async () => responses[version - 1](version))
+    await waitFor(() => expect(view.result.current.data).toBe(version))
+    expect(responses).toHaveLength(version + 1)
+  }
+  await act(async () => responses[2](3))
+  await waitFor(() => expect(view.result.current.data).toBe(3))
+  expect(responses).toHaveLength(3)
+  view.unmount()
 })

@@ -1545,7 +1545,7 @@ public sealed partial class AttentionService
         return items;
     }
 
-    private async Task<List<AttentionItemDto>> BuildLandItemsAsync(DateTime now, CancellationToken ct)
+    internal async Task<List<AttentionItemDto>> BuildLandItemsAsync(DateTime now, CancellationToken ct)
     {
         var items = new List<AttentionItemDto>();
         var requests = await _store.ListPendingLandRequestsAsync(ct);

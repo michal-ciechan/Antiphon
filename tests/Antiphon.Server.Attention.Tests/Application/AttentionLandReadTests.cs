@@ -1,0 +1,161 @@
+using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
+using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
+using Microsoft.EntityFrameworkCore;
+using Shouldly;
+using TUnit.Core;
+using static Antiphon.Tests.Application.AttentionServiceFixture;
+
+namespace Antiphon.Tests.Application;
+
+[Category("Integration")]
+public sealed class AttentionLandReadTests
+{
+    private static readonly DateTime Now = new(2026, 12, 28, 12, 0, 0, DateTimeKind.Utc);
+
+    [Test]
+    public async Task Mixed_notes_keep_the_original_entries_with_a_fixed_query_budget()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var counter = new FullCommandCounter();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString, counter));
+        var busy = Caller(TranscriptKinds.UserPrompt);
+        var idle = Caller(TranscriptKinds.UserPrompt, TranscriptKinds.TurnEnd);
+        var restarted = Caller(TranscriptKinds.UserPrompt, TranscriptKinds.SessionRestartBoundary);
+        var busyNote = Note(db, busy, 1);
+        var idleNote = Note(db, idle, 2, kind: LandNotificationKind.DispatchBase);
+        var restartedNote = Note(db, restarted, 3, kind: LandNotificationKind.ProviderInputWait);
+        var parked = Note(db, idle, 4, attempts: 3, minutes: 1);
+        var typed = Note(db, busy, 5, attempts: 1, sent: true);
+        Note(db, idle, 6, minutes: 1); // Below warning age and still deliverable.
+        Note(db, busy, 7).ConfirmedAt = Now;
+        await db.SaveChangesAsync();
+        counter.Reset();
+
+        var items = await BuildService(new FakeRunnerClient(), db: db).BuildLandItemsAsync(Now, default);
+
+        // Characterized on the per-note implementation. Check membership and each caller's
+        // own verdict before checking the SQL budget, including two rows for the same caller.
+        items.Count.ShouldBe(5);
+        Check(busyNote, AttentionKind.LandOutcomeUnconfirmed, "Task completion", "queued; caller busy");
+        Check(idleNote, AttentionKind.DispatchWarningUnconfirmed, "Dispatch warning", "queued; caller idle");
+        Check(restartedNote, AttentionKind.CallerNoteUndelivered, "Provider input decision", "queued; caller idle");
+        Check(parked, AttentionKind.LandOutcomeUnconfirmed, "Task completion", "attempted; receipt unconfirmed", true);
+        Check(typed, AttentionKind.LandOutcomeUnconfirmed, "Task completion", "attempted; receipt unconfirmed");
+        counter.Total.ShouldBeLessThanOrEqualTo(6, counter.Roster()); // requests, intents, joined notes, busy, history (up to two)
+
+        void Check(AgentTaskLandNotification note, AttentionKind kind, string label, string state, bool isParked = false)
+        {
+            var item = items.Single(i => i.LandNotificationId == note.Id);
+            (item.Kind, item.TaskId, item.SessionId, item.MessageId, item.Title, item.SinceUtc)
+                .ShouldBe((kind, note.TaskId, note.ParentSessionId, note.QueueMessageId, note.Body, note.CreatedAt));
+            item.Headline.ShouldBe($"{label} notification: AwaitingReceipt; {state}");
+            item.Severity.ShouldBe(isParked ? AlertSeverity.Error : AlertSeverity.Warning);
+            item.Evidence.ShouldEndWith($"parked={isParked}; {note.Body}");
+            item.Actions.ShouldBe([AttentionAction.OpenDrawer]);
+        }
+
+        Guid Caller(params string[] kinds)
+        {
+            var id = Guid.NewGuid();
+            db.AgentSessions.Add(new AgentSession { Id = id, CreatedAt = Now.AddHours(-1), Status = SessionStatus.Running });
+            for (var i = 0; i < kinds.Length; i++)
+                db.TranscriptEntries.Add(new TranscriptEntry
+                {
+                    Id = Guid.NewGuid(), AgentSessionId = id, Sequence = i + 1, Kind = kinds[i], CreatedAt = Now,
+                });
+            return id;
+        }
+    }
+
+    [Test]
+    public async Task Evidence_limits_the_body_but_keeps_the_routing_and_the_original_note()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var id = Guid.NewGuid();
+        db.AgentSessions.Add(new AgentSession { Id = id, CreatedAt = Now });
+        var head = new string('x', 400);
+        var completion = Note(db, id, 1);
+        var warning = Note(db, id, 2, kind: LandNotificationKind.DispatchBase);
+        completion.Body = warning.Body = head + "tail";
+        await db.SaveChangesAsync();
+
+        var items = await BuildService(new FakeRunnerClient(), db: db).BuildLandItemsAsync(Now, default);
+
+        foreach (var note in new[] { completion, warning })
+        {
+            var item = items.Single(i => i.LandNotificationId == note.Id);
+            item.Evidence.ShouldContain($"notification={note.Id:N}");
+            item.Evidence.ShouldEndWith($"parked=False; {head}…");
+            (await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == note.Id)).Body.ShouldBe(head + "tail");
+        }
+    }
+
+    [Test]
+    public async Task Mixed_historical_groups_need_one_read_including_folded_evidence()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var counter = new FullCommandCounter();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString, counter));
+        for (int i = 0; i < 3; i++)
+        {
+            var task = AddTask(db, $"group-{i}");
+            Event(db, task.Id, AgentTaskEventType.Landed, Now.AddMinutes(-10));
+            Event(db, task.Id, AgentTaskEventType.LandRefused, Now.AddMinutes(-5));
+        }
+        await db.SaveChangesAsync();
+        counter.Reset();
+
+        var items = await BuildService(new FakeRunnerClient(), db: db).BuildLandItemsAsync(Now, default);
+
+        items.Count.ShouldBe(3);
+        foreach (var item in items)
+        {
+            item.Kind.ShouldBe(AttentionKind.LandLegacyUnverified);
+            item.SinceUtc.ShouldBe(Now.AddMinutes(-5));
+            item.Evidence.ShouldEndWith("receipts=2.\nLanded");
+        }
+        counter.Total.ShouldBe(4, counter.Roster()); // requests, intents, empty notes, history
+    }
+
+    private static AgentTaskLandNotification Note(AppDbContext db, Guid caller, int sequence, int attempts = 0,
+        bool sent = false, int minutes = 10, LandNotificationKind kind = LandNotificationKind.TaskCompletion)
+    {
+        var task = AddTask(db, $"note-{sequence}");
+        var at = Now.AddMinutes(-minutes);
+        var source = Event(db, task.Id, AgentTaskEventType.Completed, at);
+        var note = db.AgentTaskLandNotifications.Add(new AgentTaskLandNotification
+        {
+            Id = Guid.NewGuid(), TaskId = task.Id, SourceEventId = source.Id, Kind = kind,
+            ParentSessionId = caller, ReplyTo = AgentTaskReplyTo.Session, CreatedAt = at, NextAttemptAt = at,
+            Body = task.Title, QueueMessageId = Guid.NewGuid(), State = LandNotificationState.AwaitingReceipt,
+        }).Entity;
+        db.SessionQueuedMessages.Add(new SessionQueuedMessage
+        {
+            Id = note.QueueMessageId.Value, SourceLandNotificationId = note.Id, AgentSessionId = caller,
+            Sequence = sequence, Body = note.Body, CreatedAt = at, DeliveryAttempts = attempts,
+            Status = sent ? QueuedMessageStatus.Sent : QueuedMessageStatus.Pending,
+        });
+        return note;
+    }
+
+    private static AgentTask AddTask(AppDbContext db, string title)
+    {
+        var id = Guid.NewGuid();
+        return db.AgentTasks.Add(new AgentTask
+        {
+            Id = id, RootTaskId = id, Title = title, CreatedAt = Now.AddHours(-1),
+            Status = AgentTaskStatus.Succeeded, ReplyTo = AgentTaskReplyTo.Session,
+        }).Entity;
+    }
+
+    private static AgentTaskEvent Event(AppDbContext db, Guid task, AgentTaskEventType type, DateTime at) =>
+        db.AgentTaskEvents.Add(new AgentTaskEvent
+        {
+            Id = Guid.NewGuid(), AgentTaskId = task, At = at, Type = type, Detail = type.ToString(),
+        }).Entity;
+}
