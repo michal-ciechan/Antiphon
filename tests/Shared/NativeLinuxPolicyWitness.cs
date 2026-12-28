@@ -109,6 +109,7 @@ public static class NativeLinuxPolicyWitness
     // Smaller builds step 5bc moves the CARD-0824 posix-directory record from suite antiphon to suite server-desktop-legacy-release.
     // It is a prefixed row, so this digest does not change.
     // CARD-2810: linux-owed rows name runsOn, and every other row names until. Those fields are inside this digest.
+    // CARD-2810 review repair: non-witnessed rows name test-linux or a spread until date, and platform linux rows carry no date.
     public const string LegacyExclusionDigest = "dc7705d9045e5d6301b5a480128e28d2f69e1fca6f7dc618effd346324652edb";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";

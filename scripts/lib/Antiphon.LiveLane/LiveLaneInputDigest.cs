@@ -215,6 +215,7 @@ namespace Antiphon.LiveLane
         /// CARD-2778 adds the git metadata inventory read to the Windows exclusions and reseals this pin.
         /// Moving VolumeRetirementMetadataReadTests onto the server-stack suite reseals the policy hash and this pin.
         /// CARD-2810 names where a Linux-only exclusion runs, and an until date on every other exclusion, and reseals this pin.
+        /// CARD-2810 review repair: runsOn names the unscheduled test-linux command, until dates are spread by owner, and platform linux rows carry no date. A windows exclusion keeps its platform on the row the release reads. This reseals the pin.
         /// </summary>
         public const string Pinned = "a401b491b8f613165d7d107ba3db58c22f7e59245313f76403579a18379febb3";
 

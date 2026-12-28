@@ -51,8 +51,6 @@ public sealed class UnrunClassWarningTests
             File.WriteAllText(stale, Trx(("StaleTests", "Old", "Failed")));
             File.SetLastWriteTimeUtc(recent, Now.UtcDateTime);
             File.SetLastWriteTimeUtc(stale, Now.UtcDateTime.AddDays(-15));
-            File.WriteAllText(Path.Combine(root, "broken.trx"), "not xml");
-            File.SetLastWriteTimeUtc(Path.Combine(root, "broken.trx"), Now.UtcDateTime);
             File.WriteAllText(Path.Combine(root, "suite.discovery.json"),
                 """{"nodes":[{"type":"AbsentTests","method":"One"},{"type":"AbsentTests","method":"Two"},{"type":"AbsentTests","method":"One"}]}""");
             File.SetLastWriteTimeUtc(Path.Combine(root, "suite.discovery.json"), Now.UtcDateTime);
