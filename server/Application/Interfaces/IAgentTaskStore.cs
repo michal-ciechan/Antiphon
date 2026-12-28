@@ -146,8 +146,8 @@ public interface IAgentTaskStore
 
     Task<AgentTask?> FindTaskTrackedAsync(Guid id, CancellationToken ct);
 
-    /// <summary>Lock the task in the caller's transaction and return its current recipient. A long claim is a conflict.</summary>
-    Task<Guid?> LockCancellationRecipientAsync(Guid id, CancellationToken ct);
+    /// <summary>Lock the task before reading the attempt and recipient. A long claim is a conflict.</summary>
+    Task<AgentTask?> LockForCancellationAsync(Guid id, CancellationToken ct);
 
     Task<bool> TryLockQueuedRevisionAsync(Guid id, Guid revision, CancellationToken ct);
 
