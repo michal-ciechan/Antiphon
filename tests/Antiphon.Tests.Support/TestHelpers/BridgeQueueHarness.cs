@@ -151,7 +151,7 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         if (options.AttachSessionId is not null && options.AttachAgentId is null)
             throw new InvalidOperationException("AttachSessionId requires AttachAgentId.");
 
-        var tempRoot = Path.Combine(Path.GetTempPath(), $"antiphon-bridge-queue-{Guid.NewGuid():N}");
+        var tempRoot = TempRootCleanup.NewRoot();
 
         IServiceCollection services = new ServiceCollection();
         services.AddDbContext<AppDbContext>(o =>
@@ -859,6 +859,25 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
     /// <summary>CARD-1981. Deletes the harness temp root after cleanup, including when cleanup throws.</summary>
     internal static class TempRootCleanup
     {
+        // A harness on a preserved database can have a successor that still uses the folder, so it stays until the
+        // test process ends.
+        private static readonly ConcurrentDictionary<string, byte> AtExit = new();
+
+        static TempRootCleanup() => AppDomain.CurrentDomain.ProcessExit += static (_, _) =>
+        {
+            foreach (var root in AtExit.Keys)
+                TryDelete(root);
+        };
+
+        internal static string NewRoot()
+        {
+            var root = Path.Combine(Path.GetTempPath(), $"antiphon-bridge-queue-{Guid.NewGuid():N}");
+            AtExit[root] = 1;
+            return root;
+        }
+
+        internal static bool IsRemovedAtExit(string root) => AtExit.ContainsKey(root);
+
         internal static async Task FinishAsync(string root, bool preserveDatabase, Func<Task> cleanup)
         {
             try
