@@ -57,6 +57,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     // Per invocation so concurrent launches cannot exchange cleanup obligations.
     private sealed class LaunchFailure : IAsyncDisposable
     {
+        public bool DesktopPool { get; set; }
+        public WorkspaceReservationSnapshot? Reservation { get; set; }
         public LaunchCleanupKill? Cleanup { get; set; }
         public string? StartupOutcome { get; set; }
         public IAgentProtocolAdapter? ExitWatcher { get; set; }
@@ -447,6 +449,9 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         var generation = acceptedGeneration ?? session.StartedAt;
         generation = new DateTime(generation.Ticks - generation.Ticks % 10, generation.Kind);
         if (session.StartedAt.Ticks / 10 != generation.Ticks / 10) return;
+        // A completed cancel may already have retired the agent by the time this queue item runs.
+        if (string.IsNullOrWhiteSpace(session.RunnerId) && session.Status is SessionStatus.Stopping or SessionStatus.Stopped)
+            return;
 
         await using var failure = new LaunchFailure();
         try
@@ -471,9 +476,26 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             // Cleanup's exit observer has its own context. Re-read before merging typed
             // evidence so an unrelated catch cannot overwrite its proven timeout.
             await _store.ReloadAsync(session, CancellationToken.None);
-            // Superseded work has settled. Do not turn its failure into evidence or
-            // a queued-launch alert attached to the newer generation.
-            if (session.StartedAt != generation) return;
+            // Superseded work has settled. Never attach launch evidence to its replacement.
+            if (session.StartedAt != generation)
+            {
+                if (failure.DesktopPool && failure.Cleanup is { KilledThisGeneration: true })
+                    await ReleaseLaunchReservationAsync(failure.Reservation);
+                return;
+            }
+            // A confirmed generation kill completes the outstanding stop. Leave an
+            // unconfirmed exit in Stopping with its workspace for reconciliation.
+            if (failure.DesktopPool && session.Status is SessionStatus.Stopping or SessionStatus.Stopped)
+            {
+                if (session.Status == SessionStatus.Stopped || failure.Cleanup is not { KilledThisGeneration: true } killed)
+                    return;
+                var exit = new SessionRunnerSessionDto(sessionId, null, generation, "Exited", killed.ObservedExitCode,
+                    killed.ObservedReason ?? AgentExitReason.Unknown, 0, ExitSignal: killed.ObservedExitSignal);
+                await RecordKillCompletionAsync(_store, session, true, exit, CancellationToken.None);
+                if (evidenceTransaction is not null) await evidenceTransaction.CommitAsync(CancellationToken.None);
+                if (!_store.InTransaction) await PublishKillCompletionAsync(_store, session, exit, CancellationToken.None);
+                return;
+            }
             var stoppedCheck = session.TerminationSource == SessionTerminationSource.OperatorRequest;
             // The Start API already flipped the agent to Running before this background launch ran.
             // Roll that back even when the stop owns the session's terminal write.
@@ -581,7 +603,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         IAgentProtocolAdapter? adapter = null;
         try
         {
-            await RequireCurrentCheckLaunchAsync(session, agentId, acceptedGeneration, ct);
+            var owner = await RequireCurrentCheckLaunchAsync(session, agentId, acceptedGeneration, ct);
+            failure.DesktopPool = owner.IsPoolDelegate && string.IsNullOrWhiteSpace(session.RunnerId);
             // Standing resume preserves native identity even when local storage cannot be inspected.
             if (session.CardId is not null || session.WorktreeId is not null)
                 resumeMode = ApplyEffectiveResumeMode(session, launchSpec, resumeMode);
@@ -596,8 +619,15 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             }
 
             EnsureHerdrLaunchAllowed(session, spec);
-            await RequireCurrentCheckLaunchAsync(session, agentId, acceptedGeneration, ct);
-            await AdmitWorkspaceAsync(session, ct);
+            if (!failure.DesktopPool)
+                await RequireCurrentCheckLaunchAsync(session, agentId, acceptedGeneration, ct);
+            failure.Reservation = await AdmitWorkspaceAsync(session, ct);
+            if (failure.DesktopPool && !await _store.IsCurrentGenerationStatusAsync(
+                session.Id, acceptedGeneration, SessionStatus.Starting, ct))
+            {
+                await ReleaseLaunchReservationAsync(failure.Reservation);
+                return;
+            }
             adapter = _adapterFactory.Create(session.AgentKind, session.RunnerId);
 
             // CARD-0679 D-8: for a remote session the Start-to-ready segment survives a lost
@@ -722,10 +752,22 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 }
             }
 
-            await RequireCurrentCheckLaunchAsync(session, agentId, acceptedGeneration, ct);
-            session.Status = SessionStatus.Running;
-            session.LastSeenAt = UtcNow();
-            await _store.SaveAsync(ct);
+            if (failure.DesktopPool)
+            {
+                // A stop can win during Start or readiness. The launch catch kills only
+                // the adapter's accepted generation before disposing it.
+                var runningAt = UtcNow();
+                if (await _store.MarkStartingSessionRunningAsync(session.Id, acceptedGeneration, runningAt, ct) != 1)
+                    throw new ConflictException("The pool session was stopped or replaced during launch.");
+                _store.AdoptRunningStamp(session, runningAt);
+            }
+            else
+            {
+                await RequireCurrentCheckLaunchAsync(session, agentId, acceptedGeneration, ct);
+                session.Status = SessionStatus.Running;
+                session.LastSeenAt = UtcNow();
+                await _store.SaveAsync(ct);
+            }
 
             _channelInboundWake?.Signal(agentId);
 
@@ -1029,18 +1071,19 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         }
     }
 
-    private async Task RequireCurrentCheckLaunchAsync(AgentSession expected, Guid agentId, DateTime acceptedGeneration, CancellationToken ct)
+    private async Task<Agent> RequireCurrentCheckLaunchAsync(AgentSession expected, Guid agentId, DateTime acceptedGeneration, CancellationToken ct)
     {
         var agent = await _store.FindAgentSingleUntrackedAsync(agentId, ct);
         if (agent is null) throw new NotFoundException(nameof(Agent), agentId);
         var check = StandingSpecialistSeatPolicy.IsCheck(agent);
-        if (agent.IsPoolDelegate && !check) return;
+        if (agent.IsPoolDelegate && !check) return agent;
         var current = await _store.FindSessionSingleUntrackedAsync(expected.Id, ct);
         if (agent.PersistentSessionId != expected.Id.ToString("D") || current?.StartedAt != acceptedGeneration
             || current.Status is not (SessionStatus.Starting or SessionStatus.Running)
             || current.TerminationSource == SessionTerminationSource.OperatorRequest
             || (check && await StandingSpecialistSeatPolicy.StartRefusalAsync(_store.SpecialistSeatPolicy, agent, _delegationSettings, true, ct) is not null))
             throw new ConflictException("The standing launch is no longer authorized for this generation.", "specialist_start_intent_revoked");
+        return agent;
     }
 
     /// <summary>
@@ -2756,12 +2799,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         {
             try
             {
-                if (releaseReservation && reservation is not null)
-                {
-                    await using var scope = _scopeFactory.CreateAsyncScope();
-                    await scope.ServiceProvider.GetRequiredService<WorkspaceUseAdmission>()
-                        .ReleaseAsync(reservation, CancellationToken.None);
-                }
+                if (releaseReservation) await ReleaseLaunchReservationAsync(reservation);
             }
             finally
             {
@@ -4317,6 +4355,14 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             return WorkflowDefinitionParser.ParseYamlDefinition(activeDefinition.Content).Hooks;
 
         return WorkflowDefinitionParser.ParseYamlHooks(activeDefinition.Content);
+    }
+
+    private async Task ReleaseLaunchReservationAsync(WorkspaceReservationSnapshot? reservation)
+    {
+        if (reservation is null) return;
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<WorkspaceUseAdmission>()
+            .ReleaseAsync(reservation, CancellationToken.None);
     }
 
     /// <summary>CARD-0664 D-2/D-3: best-effort release of an ended session's Launch rows after its commit.</summary>
