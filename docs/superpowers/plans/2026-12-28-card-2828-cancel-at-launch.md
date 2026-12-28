@@ -11,6 +11,9 @@ The card, Code brief 58b28cbd and Review 8ccab520 note B specify this repair. Ke
 - R-2 covers the parallel Antiphon.Tests invariant namespace, policy, generated index, cleanup, platform, mechanical contracts and layering. Classification and index consistency span the tracked tree and discovered classes. Budget eight minutes for the namespace.
 - R-3 covers the task store and persistence model glob. No migration.
 - R-4 covers reviewer retirement and dispatch concurrency. Check the diff selectors, evidence, merge tree and analyzer-enabled solution build at the end.
+- V-4 holds the task row through the interactive deadline for card settlement, sweep and reviewer timeout. A separate database deadline exercises a refusal for each. A closed or archived card prevents dispatch under the claim, including a claim resumed after checkout. Post-close work stays eligible.
+- V-5 uses the real desktop session service with in-process runner and adapter doubles. Cancel after claim commit, stop before the queue runs and stop during start. Check the generation, workspace and pool owner.
+- V-6 checks the card command's distinction between a working task and a refused cancellation. Its transport runs in process.
 
 ### Cost
 
@@ -28,3 +31,5 @@ Reuse the assembly database and seed template, isolate schemas, and use the Git 
 | CP-6 | green | tests/Antiphon.Server.Persistence.Tests | store | `/*/*/(Phase9AgentTaskStoreTests*)\|(AppDbContextModelTests*)\|(SessionTranscriptSummaryMigrationInvariantTests*)/*` | R-3 | pass | 4 | 4 |
 | CP-7 | green | tests/Antiphon.Server.ReviewWeb.Tests | retirement | `/*/*/ReviewSignInApiTests/(Refresh_retires*)\|(Retirement_sweep*)` | R-4 | pass | 4 | 5 |
 | CP-8 | green | tests/Antiphon.Server.DispatchConcurrency.Tests | dispatch | `/*/*/(DispatchConcurrencyDispatchTests*)\|(AgentTaskConcurrencyLimitTests*)/*` | R-4 | pass | 9 | 4 |
+| CP-9 | green | CP-1 | cancel-races | `/*/*/DispatchCancellationTests/*` | V-4, V-5 | pass | 12 | 2 |
+| CP-10 | green | tests/Antiphon.Tests.Scripts | close-result | `/*/*/CardCloseDeploymentPromptScriptTests/*` | V-6 | pass | 5 | 2 |
