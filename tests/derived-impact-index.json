@@ -3305,9 +3305,9 @@
     },
     {
       "path": "server/Application/Exceptions/ConflictException.cs",
-      "classes": 239,
+      "classes": 240,
       "reason": "cap",
-      "owed": 214,
+      "owed": 215,
       "first": [
         "AgentTaskReplyOverlayTests",
         "C0824RefOnlyIdentityTests",
@@ -3383,6 +3383,7 @@
         "C2683StandingRecoveryTests",
         "C2685NativeMissingStartTests",
         "C2800LaunchNoteTests",
+        "C2809RefocusAlwaysOnTests",
         "CardCompletionAcceptanceUnitTests",
         "CardFileBoardLookupTests",
         "CardFilePrivacyBoundaryAcceptanceTests",
@@ -14111,9 +14112,9 @@
     },
     {
       "path": "server/Domain/Entities/SessionQueuedMessage.cs",
-      "classes": 222,
+      "classes": 223,
       "reason": "cap",
-      "owed": 197,
+      "owed": 198,
       "first": [
         "ChannelOutboundRecoveryTests",
         "GhostSeatReleaseTests",
@@ -14159,6 +14160,7 @@
         "C2742RefundedTypingTests",
         "C2785RefusedReEnterTests",
         "C2800LaunchNoteTests",
+        "C2809RefocusAlwaysOnTests",
         "CallerWakeTests",
         "CapacityRecoveryGrantLivenessTests",
         "CapacityRecoveryServiceUnitTests",
@@ -23346,9 +23348,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/ConditionalInput.cs",
-      "classes": 49,
+      "classes": 50,
       "reason": "cap",
-      "owed": 24,
+      "owed": 25,
       "first": [
         "BlockedParkWireTests",
         "RunnerClaudeAdapterTrustPromptTests",
@@ -23367,6 +23369,7 @@
         "C2785RefusedReEnterTests",
         "C2797InputWriteTraceTests",
         "C2807DirectInputAnswerTests",
+        "C2809RefocusAlwaysOnTests",
         "C2813TerminalInputMarkTests",
         "ClaudeAdapterLocalShellTests",
         "DelegateBranchDeliveryTests",
@@ -23895,9 +23898,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 566,
+      "classes": 567,
       "reason": "cap",
-      "owed": 541,
+      "owed": 542,
       "first": [
         "RunnerTaskConversationTests",
         "C2126HeartbeatHostStatsTests",
@@ -24010,6 +24013,7 @@
         "C2797SendNowAnswerTests",
         "C2800LaunchNoteTests",
         "C2807DirectInputAnswerTests",
+        "C2809RefocusAlwaysOnTests",
         "C2813TerminalInputMarkTests",
         "CallerWakeTests",
         "CapacityAdmissionLifecycleTests",
@@ -26220,9 +26224,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/BridgeQueueHarness.cs",
-      "classes": 169,
+      "classes": 170,
       "reason": "cap",
-      "owed": 144,
+      "owed": 145,
       "first": [
         "BootLivenessProbeScopeTests",
         "C2719CallerNoteCollectTests",
@@ -26275,6 +26279,7 @@
         "C2742UnconfirmedTypingAlarmTests",
         "C2785RefusedReEnterTests",
         "C2800LaunchNoteTests",
+        "C2809RefocusAlwaysOnTests",
         "CallerWakeTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
@@ -26382,9 +26387,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/ClaudeDialogFixture.cs",
-      "classes": 107,
+      "classes": 108,
       "reason": "cap",
-      "owed": 82,
+      "owed": 83,
       "first": [
         "C2742RefundedTypingTests",
         "ChannelPromptCorrelationTests",
@@ -26420,6 +26425,7 @@
         "C2742SwallowedEnterTests",
         "C2742UnconfirmedTypingAlarmTests",
         "C2785RefusedReEnterTests",
+        "C2809RefocusAlwaysOnTests",
         "CapacityObsoleteQueueTests",
         "CapacityRecoveryAcceptanceTests",
         "ChannelBatchingTests",
@@ -34772,6 +34778,7 @@
       "path": "server/Application/Exceptions/InputDeliveryUncertainException.cs",
       "classes": [
         "C2785RefusedReEnterTests",
+        "C2809RefocusAlwaysOnTests",
         "ImpactedClassesSelectorTests",
         "StandingResumeReceiptReadinessTests"
       ]
@@ -43484,6 +43491,12 @@
         "DispatchModelAliasUnitTests",
         "ModelAvailabilityCreateTests",
         "OutputDistillationApplyCanaryTests"
+      ]
+    },
+    {
+      "path": "server/Application/Services/DispatchRefocusIdentity.cs",
+      "classes": [
+        "C2809RefocusAlwaysOnTests"
       ]
     },
     {
@@ -67370,6 +67383,7 @@
         "AgentTaskLandNotificationRescanTests",
         "C0747QueueRowExpiryTests",
         "C2719CallerNoteCollectTests",
+        "C2809RefocusAlwaysOnTests",
         "CapacityObsoleteQueueTests",
         "ChannelInputWithheldIncidentTests",
         "ChannelOutboundDeliveryTests",
@@ -67542,6 +67556,7 @@
       "path": "tests/Antiphon.Tests.Support/TestHelpers/StoreAwareTranscript.cs",
       "classes": [
         "AgentTaskWorktreeLockOutcomeTests",
+        "C2809RefocusAlwaysOnTests",
         "ChannelOutboundUnifiedTransportTests",
         "CheckCompactionReceiptTests",
         "CodexCliObservationTests",
@@ -72982,6 +72997,7 @@
       "path": "tests/Antiphon.Tests/TestHelpers/ScaledTimeProvider.cs",
       "classes": [
         "C0824RefOnlyLandingTests",
+        "C2809RefocusAlwaysOnTests",
         "CapacityObsoleteQueueTests",
         "ChannelInboundRecoveryTests",
         "ChannelOutboundUnifiedTransportTests",
