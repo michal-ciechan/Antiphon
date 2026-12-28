@@ -23,12 +23,11 @@ public static class PublishedBranchDeletionDependents
         return [branch, "refs/heads/" + branch, "origin/" + branch, "refs/remotes/origin/" + branch];
     }
 
-    public static async Task<BranchDependent?> FindAsync(
-        IPublishedBranchDeletionDependentsStore store, AgentTaskLanding op, CancellationToken ct)
+    /// <summary>The terms about open tasks alone. CARD-2829 asks them for a branch that was never landed.</summary>
+    public static async Task<BranchDependent?> FindOpenAsync(
+        IPublishedBranchDeletionDependentsStore store, Guid owner, string sourceFullRef, CancellationToken ct)
     {
-        var names = BranchNames(op.SourceFullRef);
-        var owner = op.TaskId;
-
+        var names = BranchNames(sourceFullRef);
         var hit = await store.FindOpenOwnerAsync(owner, ct);
         if (hit is { } reopened) return new(reopened, "owner_open");
         hit = await store.FindOpenOnBaseBranchAsync(owner, names, ct);
@@ -42,10 +41,20 @@ public static class PublishedBranchDeletionDependents
         if (hit is { } repair) return new(repair, "repair_source_open");
         hit = await store.FindOpenOnSameBranchAsync(owner, names, ct);
         if (hit is { } sameBranch) return new(sameBranch, "same_branch_open");
+        return null;
+    }
+
+    public static async Task<BranchDependent?> FindAsync(
+        IPublishedBranchDeletionDependentsStore store, AgentTaskLanding op, CancellationToken ct)
+    {
+        var names = BranchNames(op.SourceFullRef);
+        var owner = op.TaskId;
+
+        if (await FindOpenAsync(store, owner, op.SourceFullRef, ct) is { } open) return open;
         // Review 370083f1 A-3: the owner's own pending requests count too (a new land of the same unchanged branch,
         // for example to another target, still needs its source). A completed land's request is no longer pending, so
         // this holds only while some land of the branch is unfinished; it fails closed, never deletes early.
-        hit = await store.FindPendingLandRequestAsync(owner, names, ct);
+        var hit = await store.FindPendingLandRequestAsync(owner, names, ct);
         if (hit is { } pendingLand) return new(pendingLand, "pending_land_request");
         // The brief's card rule: a branch bound to a card that is not Done is kept until the card is Done.
         hit = await store.FindCardNotDoneAsync(owner, names, ct);

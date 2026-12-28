@@ -31,6 +31,11 @@ public sealed class PublishedBranchDeletionDependentsStore(AppDbContext db) : IP
         OpenTasks.Where(t => t.Id != owner && t.WorktreeBranch != null && names.Contains(t.WorktreeBranch))
             .Select(t => (Guid?)t.Id).FirstOrDefaultAsync(ct);
 
+    public Task<List<OpenTaskBranchLinks>> ListOpenLinksAsync(Guid owner, CancellationToken ct) =>
+        OpenTasks.Where(t => t.Id != owner).Select(t => new OpenTaskBranchLinks(t.Id, t.ParentTaskId, t.FollowUpOfTaskId,
+            t.ReviewSubjectTaskId, t.VerificationSubjectTaskId, t.MergeTargetRef, t.WorktreeBaseRequestedRef, t.WorktreeBaseRef,
+            t.WorktreeBaseBranch)).ToListAsync(ct);
+
     public Task<Guid?> FindPendingLandRequestAsync(Guid owner, string[] names, CancellationToken ct) =>
         db.AgentTaskLandRequests.AsNoTracking()
             .Where(r => r.IsPending)

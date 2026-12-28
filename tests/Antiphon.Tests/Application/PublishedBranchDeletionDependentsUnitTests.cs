@@ -68,6 +68,7 @@ public sealed class PublishedBranchDeletionDependentsUnitTests
         public Task<Guid?> FindOpenRequestingBaseTaskAsync(Guid owner, CancellationToken ct) => Ask("requested_worktree_base_task", owner);
         public Task<Guid?> FindOpenRepairAsync(Guid owner, CancellationToken ct) => Ask("repair_source_open", owner);
         public Task<Guid?> FindOpenOnSameBranchAsync(Guid owner, string[] names, CancellationToken ct) => Ask("same_branch_open", owner, names);
+        public Task<List<OpenTaskBranchLinks>> ListOpenLinksAsync(Guid owner, CancellationToken ct) => throw new NotSupportedException();
         public Task<Guid?> FindPendingLandRequestAsync(Guid owner, string[] names, CancellationToken ct) => Ask("pending_land_request", owner, names);
         public Task<Guid?> FindCardNotDoneAsync(Guid owner, string[] names, CancellationToken ct) => Ask("card_not_done", owner, names);
     }

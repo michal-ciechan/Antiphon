@@ -25,9 +25,17 @@ public interface IPublishedBranchDeletionDependentsStore
     /// <summary>Another open task on one of <paramref name="names"/>.</summary>
     Task<Guid?> FindOpenOnSameBranchAsync(Guid owner, string[] names, CancellationToken ct);
 
+    /// <summary>What every other open task says about a task or a branch and none of the reads above asks for.</summary>
+    Task<List<OpenTaskBranchLinks>> ListOpenLinksAsync(Guid owner, CancellationToken ct);
+
     /// <summary>A pending land request of the owner or of any task on one of <paramref name="names"/>.</summary>
     Task<Guid?> FindPendingLandRequestAsync(Guid owner, string[] names, CancellationToken ct);
 
     /// <summary>The owner or a task on one of <paramref name="names"/> bound to a card that is not Done.</summary>
     Task<Guid?> FindCardNotDoneAsync(Guid owner, string[] names, CancellationToken ct);
 }
+
+/// <summary>The tasks and the refs, in any spelling git resolves, that one open task names.</summary>
+public sealed record OpenTaskBranchLinks(Guid Id, Guid? ParentTaskId, Guid? FollowUpOfTaskId, Guid? ReviewSubjectTaskId,
+    Guid? VerificationSubjectTaskId, string? MergeTargetRef, string? WorktreeBaseRequestedRef, string? WorktreeBaseRef,
+    string? WorktreeBaseBranch);

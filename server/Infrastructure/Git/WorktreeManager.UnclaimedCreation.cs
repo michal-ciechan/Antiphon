@@ -32,7 +32,7 @@ public sealed partial class WorktreeManager
     {
         static WorktreeRemoval Hold(string reason, string? detail = null) => new(false, false, false, reason) { Detail = detail };
         if (_guardedRemoval is null) return Hold("removal_evidence_reader_required");
-        if (request.CreationId is null || request.LiveAuthorization is null) return Hold("creation_receipt_required");
+        if (request is not { CreationId: not null, LiveAuthorization: not null, RegistrationSettledBefore: not null }) return Hold("creation_receipt_required");
         var root = ResolveWorktreeRoot(create: false);
         var path = request.Source.WorktreePath;
         FileStream creationLock;
@@ -88,6 +88,9 @@ public sealed partial class WorktreeManager
                 : (null, null, null);
         if (!present) return Hold("creation_folder_missing");
         if (here.Length != 1 || FindAdminDirectories(common, path) is not [var admin]) return Hold("creation_registration_unclear");
+        // The creation is long over. Who unlocked the worktree or added it again since then did it by hand and works in it.
+        if (new DirectoryInfo(admin).EnumerateFileSystemInfos().Append(new DirectoryInfo(admin))
+            .Any(entry => entry.LastWriteTimeUtc > request.RegistrationSettledBefore!.Value.UtcDateTime)) return Hold("creation_registration_recent");
         if (DescribeForeignFolder(path, admin) is { } foreign) return Hold("creation_folder_foreign", foreign);
         if (!PathsEqual(await _creationGit.CanonicalDirectoryAsync(path, ct), path)
             || !PathsEqual(await _creationGit.CanonicalDirectoryAsync(root, ct), root)) return Hold("worktree_confinement_changed");
@@ -112,6 +115,8 @@ public sealed partial class WorktreeManager
     private async Task<string?> FinishCheckoutAsync(WorktreeRemovalRequest request, string admin, CancellationToken ct)
     {
         var path = request.Source.WorktreePath;
+        // The guarded removal asks this too, but only once the missing files are written: into a volume mounted here.
+        WorktreeNoFollowDelete.RejectUndeletable(path);
         var index = Path.Combine(admin, "index");
         // An index of our own until the folder has proved itself: a held folder keeps its registration as it was.
         var own = File.Exists(index) ? null : index + ".antiphon";

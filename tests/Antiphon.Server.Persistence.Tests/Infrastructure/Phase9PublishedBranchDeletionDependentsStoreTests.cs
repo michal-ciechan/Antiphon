@@ -41,6 +41,15 @@ public sealed class Phase9PublishedBranchDeletionDependentsStoreTests
         (await store.FindOpenRepairAsync(owner.Id, default)).ShouldBe(repair);
         (await store.FindOpenOnSameBranchAsync(owner.Id, Names, default)).ShouldBe(same);
 
+        var subject = Guid.NewGuid();
+        var links = await AddAsync(db, t => (t.ParentTaskId, t.FollowUpOfTaskId, t.ReviewSubjectTaskId, t.VerificationSubjectTaskId,
+            t.MergeTargetRef, t.WorktreeBaseRequestedRef, t.WorktreeBaseRef, t.WorktreeBaseBranch)
+            = (owner.Id, baseTask, repair, subject, "merge", "asked", "used", "base"));
+        var open = await store.ListOpenLinksAsync(owner.Id, default);
+        open.Select(t => t.Id).ShouldBe([baseBranch, baseTask, requested, repair, same, links], ignoreOrder: true, "not the ended one");
+        open.Single(t => t.Id == links).ShouldBe(new(links, owner.Id, baseTask, repair, subject, "merge", "asked", "used", "base"));
+        (await store.ListOpenLinksAsync(links, default)).ShouldNotContain(t => t.Id == links, "never the owner itself");
+
         (await store.FindPendingLandRequestAsync(owner.Id, Names, default)).ShouldBeNull();
         var request = new AgentTaskLandRequest
         {

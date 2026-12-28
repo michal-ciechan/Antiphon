@@ -6,6 +6,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Git;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -120,6 +121,23 @@ public sealed class UnclaimedWorktreeCreationTests
     [Arguments("same-short-id", "creation_owner_ambiguous")]
     [Arguments("mutation", "creation_owner_special")]
     [Arguments("live-task-works-in-it", "creation_in_use")]
+    [Arguments("slot-not-released", "creation_in_use")]
+    [Arguments("other-repository", "creation_owner_special")]
+    [Arguments("ref-only-desktop", "creation_owner_special")]
+    [Arguments("source-landing", "creation_owner_special")]
+    [Arguments("verification-creation", "creation_owner_special")]
+    [Arguments("open:merges-into-it", "creation_in_use")]
+    [Arguments("open:merges-into-its-full-name", "creation_in_use")]
+    [Arguments("open:asks-to-start-from-it", "creation_in_use")]
+    [Arguments("open:started-from-it", "creation_in_use")]
+    [Arguments("open:base-branch", "creation_in_use")]
+    [Arguments("open:asks-for-the-owner-as-base", "creation_in_use")]
+    [Arguments("open:owner-was-the-base", "creation_in_use")]
+    [Arguments("open:repairs-the-owner", "creation_in_use")]
+    [Arguments("open:follows-the-owner", "creation_in_use")]
+    [Arguments("open:child-of-the-owner", "creation_in_use")]
+    [Arguments("open:reviews-the-owner", "creation_in_use")]
+    [Arguments("open:verifies-the-owner", "creation_in_use")]
     public async Task A_possible_owner_keeps_the_folder(string owner, string reason)
     {
         await using var world = await World.CreateAsync();
@@ -144,6 +162,22 @@ public sealed class UnclaimedWorktreeCreationTests
                     other.WorkingDirectory = Path.Combine(task.Path, "sub");
                     db.AgentTasks.Add(other);
                     break;
+                case "slot-not-released": row.RemoteWorkspaceSlotId = "slot-1"; break;
+                case "other-repository": row.RepoPath = world.Repository + "-other"; break;
+                case "ref-only-desktop": row.DesktopWorkspaceKind = DesktopWorkspaceKind.RefOnly; break;
+                case "verification-creation": row.VerificationCreationJson = "{}"; break;
+                case "source-landing":
+                    var landing = new AgentTaskLanding { Id = Guid.NewGuid(), TaskId = task.Id };
+                    db.AgentTaskLandings.Add(landing);
+                    await db.SaveChangesAsync();
+                    // The model lets nobody change it on a row that exists.
+                    await db.AgentTasks.Where(t => t.Id == task.Id)
+                        .ExecuteUpdateAsync(set => set.SetProperty(t => t.SourceLandingOperationId, landing.Id));
+                    break;
+                case "record-just-written": break;
+                default:
+                    db.AgentTasks.Add(OpenTask(world, task, owner));
+                    break;
             }
         });
         var before = await world.SnapshotAsync(task);
@@ -152,6 +186,118 @@ public sealed class UnclaimedWorktreeCreationTests
 
         (result.Outcome, result.ReasonCode).ShouldBe(("Held", reason));
         (await world.SnapshotAsync(task)).ShouldBe(before);
+    }
+
+    /// <summary>The same links of a task that has ended keep nothing.</summary>
+    [Test]
+    public async Task Links_of_an_ended_task_do_not_keep_the_folder()
+    {
+        await using var world = await World.CreateAsync();
+        var task = await world.CreateTreeAsync(await world.AddTaskAsync());
+        world.CutOff(task, "half-filled");
+        world.Settle();
+        await world.EditAsync(db =>
+        {
+            foreach (var link in new[] { "open:merges-into-it", "open:started-from-it", "open:follows-the-owner", "open:reviews-the-owner" })
+            {
+                var ended = OpenTask(world, task, link);
+                (ended.Status, ended.CompletedAt) = (AgentTaskStatus.Succeeded, world.Now);
+                db.AgentTasks.Add(ended);
+            }
+            return Task.CompletedTask;
+        });
+
+        (await world.SweepAsync(task)).Outcome.ShouldBe("Removed");
+    }
+
+    private static AgentTask OpenTask(World world, Creation owner, string link)
+    {
+        var open = World.Row(Guid.NewGuid(), AgentTaskStatus.Queued, world.Repository, world.Now);
+        switch (link)
+        {
+            case "open:merges-into-it": open.MergeTargetRef = owner.Branch; break;
+            case "open:merges-into-its-full-name": open.MergeTargetRef = "refs/heads/" + owner.Branch; break;
+            case "open:asks-to-start-from-it": open.WorktreeBaseRequestedRef = owner.Branch + "^{commit}"; break;
+            case "open:started-from-it": open.WorktreeBaseRef = "origin/" + owner.Branch; break;
+            case "open:base-branch": open.WorktreeBaseBranch = owner.Branch; break;
+            case "open:asks-for-the-owner-as-base": open.RequestedWorktreeBaseTaskId = owner.Id; break;
+            case "open:owner-was-the-base": open.WorktreeBaseTaskId = owner.Id; break;
+            case "open:repairs-the-owner": open.RepairSourceTaskId = owner.Id; break;
+            case "open:follows-the-owner": open.FollowUpOfTaskId = owner.Id; break;
+            case "open:child-of-the-owner": open.ParentTaskId = owner.Id; break;
+            case "open:reviews-the-owner": open.ReviewSubjectTaskId = owner.Id; break;
+            case "open:verifies-the-owner": open.VerificationSubjectTaskId = owner.Id; break;
+            default: throw new ArgumentOutOfRangeException(nameof(link), link, null);
+        }
+        return open;
+    }
+
+    /// <summary>A person made the worktree usable by hand and has not changed a file yet.</summary>
+    [Test]
+    [Arguments("unlock")]
+    [Arguments("add")]
+    public async Task Folder_that_a_person_took_over_by_hand_is_kept(string how)
+    {
+        await using var world = await World.CreateAsync();
+        var task = await world.CreateTreeAsync(await world.AddTaskAsync());
+        world.CutOff(task, how == "add" ? "branch-only" : "checkout-done-still-locked");
+        world.Settle();
+        await world.ReadAsync(world.Repository, how == "add" ? ["worktree", "add", task.Path, task.Branch] : ["worktree", "unlock", task.Path]);
+        // Git stamps by the system's clock; the world's is hours ahead.
+        var admin = InterruptedWorktreeCreation.AdminDirectory(task.Path);
+        foreach (var file in how == "add" ? Directory.GetFiles(admin) : []) File.SetLastWriteTimeUtc(file, world.Now.AddMinutes(-5));
+        Directory.SetLastWriteTimeUtc(admin, world.Now.AddMinutes(-5));
+        var before = await world.SnapshotAsync(task);
+
+        var row = await world.SweepAsync(task);
+
+        (row.Outcome, row.ReasonCode).ShouldBe(("Refused", "creation_registration_recent"));
+        (await world.SnapshotAsync(task)).ShouldBe(before);
+    }
+
+    /// <summary>The missing files would be written into the volume before the removal finds it.</summary>
+    [Test]
+    public async Task Volume_in_an_unfinished_checkout_gets_no_file()
+    {
+        await using var world = await World.CreateAsync();
+        var task = await world.CreateTreeAsync(await world.AddTaskAsync());
+        world.CutOff(task, "half-filled");
+        world.Settle();
+        using var mount = TestMount.AttachOrSkip(world.Desktop.Fixture.Root, "volume", Path.Combine(task.Path, "sub"));
+        File.Delete(mount.Kept);
+        var before = await world.SnapshotAsync(task);
+
+        var row = await world.SweepAsync(task);
+
+        (await world.SnapshotAsync(task)).ShouldBe(before);
+        (row.Outcome, row.ReasonCode).ShouldBe(("Refused", "creation_check_failed"));
+    }
+
+    [Test]
+    public async Task Action_budget_goes_to_the_creation_not_tried_for_the_longest_time()
+    {
+        await using var world = await World.CreateAsync();
+        world.Residue.MaxActionsPerRun = 1;
+        Creation[] tasks = [await world.CreateTreeAsync(await world.AddTaskAsync()), await world.CreateTreeAsync(await world.AddTaskAsync())];
+        foreach (var task in tasks) await world.SpoilAsync(task, "untracked-file");
+        world.Settle();
+
+        var first = await world.RunAsync();
+        var refused = tasks.Single(t => first.Single(r => r.Branch == t.Branch).Outcome == "Refused");
+        var waiting = tasks.Single(t => t != refused);
+        var row = first.Single(r => r.Branch == waiting.Branch);
+        (row.Outcome, row.ReasonCode).ShouldBe(("Held", "creation_unclaimed"), "one action a run");
+        File.Delete(Path.Combine(waiting.Path, "note.txt"));
+        // The daily run: the refused one is due again and still cannot be removed.
+        world.Desktop.Clock.Advance(TimeSpan.FromHours(24));
+
+        var second = await world.RunAsync();
+
+        second.Single(r => r.Branch == waiting.Branch).Outcome.ShouldBe("Removed");
+        second.Single(r => r.Branch == refused.Branch).Outcome.ShouldBe("Held");
+        world.Residue.MaxActionsPerRun = 0;
+        world.Desktop.Clock.Advance(TimeSpan.FromHours(24));
+        (await world.SweepAsync(refused)).ReasonCode.ShouldBe("creation_unclaimed", "no actions, no removal");
     }
 
     [Test]
@@ -590,7 +736,11 @@ public sealed class UnclaimedWorktreeCreationTests
         }
 
         /// <summary>One run of the sweep; the one row of this creation's folder.</summary>
-        public async Task<WorktreeResidueRunCandidate> SweepAsync(Creation task, bool preview = false)
+        public async Task<WorktreeResidueRunCandidate> SweepAsync(Creation task, bool preview = false) =>
+            (await RunAsync(preview)).Single(r => r.Branch == task.Branch);
+
+        /// <summary>One run of the sweep; its rows of folders and branches that no task records.</summary>
+        public async Task<List<WorktreeResidueRunCandidate>> RunAsync(bool preview = false)
         {
             await using (var scope = Desktop.Host.Services.CreateAsyncScope())
             {
@@ -600,8 +750,7 @@ public sealed class UnclaimedWorktreeCreationTests
             }
             await using var db = Desktop.Db();
             var run = (await db.WorktreeResidueRuns.AsNoTracking().ToListAsync()).Single(r => _runs.Add(r.Id));
-            var rows = await db.WorktreeResidueRunCandidates.AsNoTracking().Where(c => c.RunId == run.Id).ToListAsync();
-            return rows.Single(r => r.Lane == "Inventory" && r.Branch == task.Branch);
+            return await db.WorktreeResidueRunCandidates.AsNoTracking().Where(c => c.RunId == run.Id && c.Lane == "Inventory").ToListAsync();
         }
 
         public ValueTask DisposeAsync()

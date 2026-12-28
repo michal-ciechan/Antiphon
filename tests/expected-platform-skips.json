@@ -696,6 +696,16 @@
       "platform": "linux",
       "test": "Antiphon.Tests.Application.DelegationWorktreeTests.C2838_a_mount_in_the_folder_left_aside_keeps_all_of_it",
       "reasonPrefix": "CARD-2838: this host cannot make this mount"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Application.UnclaimedWorktreeCreationTests.Volume_in_an_unfinished_checkout_gets_no_file",
+      "reasonPrefix": "CARD-2838: this host cannot make this mount"
+    },
+    {
+      "platform": "linux",
+      "test": "Antiphon.Tests.Application.UnclaimedWorktreeCreationTests.Volume_in_an_unfinished_checkout_gets_no_file",
+      "reasonPrefix": "CARD-2838: this host cannot make this mount"
     }
   ]
 }

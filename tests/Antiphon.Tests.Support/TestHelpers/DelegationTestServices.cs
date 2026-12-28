@@ -146,6 +146,7 @@ internal static class DelegationTestServices
         services.TryAddScoped<ITaskWorktreeRetirementStore, TaskWorktreeRetirementStore>();
         services.TryAddScoped<ITaskWorkspaceContextReader, TaskWorkspaceContextResolver>();
         services.TryAddScoped<TaskWorktreeRetirementService>();
+        services.TryAddScoped<IPublishedBranchDeletionDependentsStore, PublishedBranchDeletionDependentsStore>();
         services.TryAddScoped<UnclaimedWorktreeCreationCleanup>();
         // CARD-1729 Phase 9: every dispatcher harness comes through here (DelegationHarnessCensusTests RuleB), and the
         // dispatcher takes its partial files' store over the same scoped context.

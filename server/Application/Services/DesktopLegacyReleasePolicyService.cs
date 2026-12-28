@@ -1102,7 +1102,7 @@ public sealed class DesktopLegacyReleasePolicyService
     /// an origin remote-tracking prefix, ignoring case: a Windows loose-ref store resolves a ref case-insensitively.
     /// Every doubtful reading holds the tree, so a dependent can never lose its local base branch.
     /// </summary>
-    private static bool NamesBranch(string? value, string branch)
+    internal static bool NamesBranch(string? value, string branch)
     {
         if (string.IsNullOrWhiteSpace(value)) return false;
         var name = value.Trim();

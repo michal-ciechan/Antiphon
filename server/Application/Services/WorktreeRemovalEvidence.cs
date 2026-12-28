@@ -197,10 +197,20 @@ public sealed class WorktreeRemovalEvidence(IServiceScopeFactory scopes) : IWork
         if (services.GetService<WorkspaceUseAdmission>() is not { } admission)
             return Keep("creation_use_unknown");
         if (task.RemoteWorkspaceSlotId is not null && task.RemoteWorkspaceSlotReleasedAt is null
-            || await admission.HasLiveUseAsync(saved.WorktreePath, "refs/heads/" + saved.Branch, saved.RepositoryPath, task.Id, ct))
+            || await admission.HasLiveUseAsync(saved.WorktreePath, "refs/heads/" + saved.Branch, saved.RepositoryPath, task.Id, ct)
+            || await IsNamedByOpenTaskAsync(services.GetRequiredService<IPublishedBranchDeletionDependentsStore>(), task.Id, saved.Branch, ct))
             return Keep("creation_in_use");
         return new(task.Id, null);
     }
+
+    /// <summary>An open task that merges into the branch, starts from it, or follows, repairs or reviews its owner.</summary>
+    private static async Task<bool> IsNamedByOpenTaskAsync(
+        IPublishedBranchDeletionDependentsStore store, Guid owner, string branch, CancellationToken ct) =>
+        await PublishedBranchDeletionDependents.FindOpenAsync(store, owner, "refs/heads/" + branch, ct) is not null
+        || (await store.ListOpenLinksAsync(owner, ct)).Exists(t =>
+            t.ParentTaskId == owner || t.FollowUpOfTaskId == owner || t.ReviewSubjectTaskId == owner || t.VerificationSubjectTaskId == owner
+            || new[] { t.MergeTargetRef, t.WorktreeBaseRequestedRef, t.WorktreeBaseRef, t.WorktreeBaseBranch }
+                .Any(name => DesktopLegacyReleasePolicyService.NamesBranch(name, branch)));
 
     public async Task<bool> CanDisposeCardDoneAsync(WorktreeRemovalRequest request, CancellationToken ct)
     {

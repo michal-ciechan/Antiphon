@@ -30,7 +30,9 @@ public sealed record WorktreeRemovalRequest(WorktreeRemovalPurpose Purpose,
     // HEAD reflog or its branch reflog reaches gets refs/antiphon/salvage/<SalvageScope>/<sha>; a failure refuses.
     string? SalvageScope = null,
     // CARD-2829. The creation record an UnclaimedCreation removal is about; it is read again before each step.
-    Guid? CreationId = null)
+    Guid? CreationId = null,
+    // CARD-2829. A registration of that creation that changed after this moment is in someone's hands.
+    DateTimeOffset? RegistrationSettledBefore = null)
 {
     internal Services.RetirementLeaseScope? Retirement { get; init; }
 }

@@ -3148,7 +3148,11 @@ names no folder and no branch. The daily scan reads the creation record of such 
 
 - exactly one task has the short id, it has ended, and it and the record are older than
   `WorktreeResidue:MinSettledMinutes`;
-- no task records the folder or the branch, and no open task, session or reservation uses it;
+- no task records the folder or the branch, and no open task, session or reservation uses it: an open task also
+  does when it merges into the branch, starts from it, or is a child, follow-up, repair, review or verification of
+  its owner;
+- its registration in `.git/worktrees` has not changed within `MinSettledMinutes`: a person who unlocked the
+  worktree or added it again works in it (`creation_registration_recent`);
 - the repository lease is free (a creation holds it to its end, in any server) and stays held to the end;
 - branch and HEAD never left the commit they started at, another branch or tag still has that commit, and the
   folder holds nothing of its own.
@@ -3156,7 +3160,8 @@ names no folder and no branch. The daily scan reads the creation record of such 
 A checkout that git still marks `locked initializing` is first finished: there a missing file is git's own
 unfinished work. A file that is changed, cut short, added or ignored keeps the folder. Without that mark a
 missing file counts as a change. The `Inventory` row names the task and says `creation_unclaimed` when a run with
-`Execute` would try the removal, otherwise why it is held. A refused one waits 24 hours. A folder without a
+`Execute` would try the removal, otherwise why it is held. A refused one waits 24 hours, so the next daily run
+tries it again. The run's action budget goes first to those not tried for the longest time. A folder without a
 record stays `identity_unknown`.
 
 **Removal siblings (CARD-2401).** Each preview and daily scan records every matching

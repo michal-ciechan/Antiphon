@@ -16,7 +16,8 @@ public sealed record UnclaimedCreationResult(Guid CreationId, Guid? TaskId, Work
 /// evidence decides whether anyone can still claim it, and the guarded removal whether it holds anything.
 /// </summary>
 public sealed class UnclaimedWorktreeCreationCleanup(IWorktreeManager worktrees, IWorktreeRemovalEvidence evidence,
-    IRepositoryMutationLease leases, ILandingGit git, IOptions<GitSettings> settings, ILogger<UnclaimedWorktreeCreationCleanup> logger)
+    IRepositoryMutationLease leases, ILandingGit git, IOptions<GitSettings> settings,
+    IOptions<WorktreeResidueSettings> residue, TimeProvider clock, ILogger<UnclaimedWorktreeCreationCleanup> logger)
 {
     public const string Removable = "creation_unclaimed";
 
@@ -49,7 +50,8 @@ public sealed class UnclaimedWorktreeCreationCleanup(IWorktreeManager worktrees,
                 common, creation.GitDirectory ?? Path.Combine(common, "worktrees", Path.GetFileName(creation.WorktreePath)),
                 creation.StartSha, creation.StartSha, null, lease,
                 LiveAuthorization: async token => (await evidence.ReadUnclaimedCreationAsync(creation, token)).Reason,
-                SalvageScope: taskId.ToString("D"), CreationId: creation.CreationId);
+                SalvageScope: taskId.ToString("D"), CreationId: creation.CreationId,
+                RegistrationSettledBefore: clock.GetUtcNow().AddMinutes(-residue.Value.MinSettledMinutes));
             var folder = Path.Exists(creation.WorktreePath);
             started = true;
             var removal = await worktrees.TryRemoveAsync(request, ct);

@@ -382,7 +382,17 @@ public sealed class WorktreeResidueSweepService
             run.Candidates++;
         }
 
-        foreach (var entry in scan)
+        var scanned = scan.Select(entry => (Entry: entry, Matched: entry.IsSetAside ? 0 : tasks.Count(t =>
+            PathsEqual(t.WorktreePath, entry.Path) || BranchesEqual(t.WorktreeBranch, entry.Branch)))).ToList();
+        // CARD-2829: only the creation record can tell whose an unmatched folder is. A project's preview sees that
+        // project's tasks only, so there it means nothing.
+        var creations = _creations is null || projectId is not null ? []
+            : await SweepCreationsAsync(_creations,
+                scanned.Where(s => !s.Entry.IsSetAside && s.Matched == 0 && s.Entry.Path.Length > 0).Select(s => s.Entry.Path),
+                execute && !preview ? run.ActionBudget - actions : 0, now, ct);
+        actions += creations.Values.Count(IsAction);
+
+        foreach (var (entry, matched) in scanned)
         {
             var path = entry.Path;
             string? branch = entry.Branch;
@@ -400,16 +410,9 @@ public sealed class WorktreeResidueSweepService
             }
             else
             {
-                var matched = tasks.Count(t => PathsEqual(t.WorktreePath, entry.Path)
-                    || BranchesEqual(t.WorktreeBranch, entry.Branch));
                 if (matched == 1) continue;
                 reason = matched == 0 ? "identity_unknown" : "identity_ambiguous";
-                // CARD-2829: only the creation record can tell whose this is. A project's preview sees that project's
-                // tasks only, so there an unmatched folder means nothing.
-                if (matched == 0 && projectId is null && path.Length > 0 && _creations is not null)
-                    creation = await SweepCreationAsync(_creations, path, execute && !preview && actions < run.ActionBudget, now, ct);
-                if (creation is not null) reason = creation.Reason;
-                if (creation is { Outcome: not (WorktreeResidueCandidateOutcome.Held or WorktreeResidueCandidateOutcome.Deferred) }) actions++;
+                if (creations.Remove(path, out creation)) reason = creation.Reason;
             }
             _store.AddCandidate(new Domain.Entities.WorktreeResidueRunCandidate
             {
@@ -455,25 +458,43 @@ public sealed class WorktreeResidueSweepService
     }
 
     /// <summary>
-    /// CARD-2829. Null when no creation record describes the path. A refused one waits like a refused retirement, so
-    /// that it does not use up the actions of the next run.
+    /// CARD-2829. What each path with a creation record is, after at most <paramref name="budget"/> removals. The wait of
+    /// a refused one is over when the next daily run comes, so the ones not tried for the longest time go first: those
+    /// that are refused every day would take all the actions otherwise.
     /// </summary>
-    private async Task<UnclaimedCreationResult?> SweepCreationAsync(
-        UnclaimedWorktreeCreationCleanup creations, string path, bool remove, DateTime now, CancellationToken ct)
+    private async Task<Dictionary<string, UnclaimedCreationResult>> SweepCreationsAsync(
+        UnclaimedWorktreeCreationCleanup creations, IEnumerable<string> paths, int budget, DateTime now, CancellationToken ct)
     {
-        var found = await creations.EvaluateAsync(path, ct);
-        if (found is null || !remove || found.Reason != UnclaimedWorktreeCreationCleanup.Removable) return found;
-        var key = "creation:" + found.CreationId.ToString("N");
-        var cursors = await LoadCursorsAsync([key], ct);
-        if (cursors.GetValueOrDefault(key)?.NotBefore is DateTime notBefore && notBefore > now) return found with { Reason = "cooldown" };
-        var result = await creations.RemoveAsync(path, found, ct);
-        if (result.Outcome is WorktreeResidueCandidateOutcome.Refused or WorktreeResidueCandidateOutcome.Partial)
+        static string Key(UnclaimedCreationResult creation) => "creation:" + creation.CreationId.ToString("N");
+        var found = new Dictionary<string, UnclaimedCreationResult>(PathComparer);
+        foreach (var path in paths.Distinct(PathComparer))
+            if (await creations.EvaluateAsync(path, ct) is { } creation) found[path] = creation;
+        if (budget <= 0) return found;
+        var removable = found.Where(pair => pair.Value.Reason == UnclaimedWorktreeCreationCleanup.Removable).ToList();
+        var cursors = await LoadCursorsAsync(removable.Select(pair => Key(pair.Value)).ToList(), ct);
+        foreach (var (path, creation) in removable
+            .OrderBy(pair => cursors.GetValueOrDefault(Key(pair.Value))?.LastEvaluatedAt ?? DateTime.MinValue).ToList())
         {
-            StampTaskCooldown(cursors, key, now);
-            cursors[key].LastOutcomeKey = OutcomeKey(nameof(WorktreeResidueLane.Inventory), result.Outcome, result.Reason);
+            var key = Key(creation);
+            if (cursors.GetValueOrDefault(key)?.NotBefore is DateTime notBefore && notBefore > now)
+            {
+                found[path] = creation with { Reason = "cooldown" };
+                continue;
+            }
+            if (budget == 0) continue;
+            var result = found[path] = await creations.RemoveAsync(path, creation, ct);
+            if (IsAction(result)) budget--;
+            if (result.Outcome is WorktreeResidueCandidateOutcome.Refused or WorktreeResidueCandidateOutcome.Partial)
+            {
+                StampTaskCooldown(cursors, key, now);
+                cursors[key].LastOutcomeKey = OutcomeKey(nameof(WorktreeResidueLane.Inventory), result.Outcome, result.Reason);
+            }
         }
-        return result;
+        return found;
     }
+
+    private static bool IsAction(UnclaimedCreationResult creation) =>
+        creation.Outcome is not (WorktreeResidueCandidateOutcome.Held or WorktreeResidueCandidateOutcome.Deferred);
 
     /// <summary>
     /// CARD-1446 D-4 (S4c): a queued cleanup retry paces the next one by <c>CleanupRetryCooldownDays</c>
