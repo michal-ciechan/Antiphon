@@ -34538,6 +34538,7 @@
         "C0824DesktopLegacyReleaseSwitchTests",
         "C0824RefOnlyCleanupTests",
         "CardWorktreeMirrorCleanupTests",
+        "DelegationWorktreeTests",
         "LandingRemovalPolicyControlTests",
         "PostLandMutationCleanupTests",
         "RetirementLeaseTests",
@@ -34555,6 +34556,7 @@
         "C0824DesktopLegacyReleaseSwitchTests",
         "C0824RefOnlyBoundaryTests",
         "C0824RefOnlyCleanupTests",
+        "DelegationWorktreeTests",
         "LandingRemovalPolicyControlTests",
         "RetirementLeaseTests",
         "SettledWorktreeRemovalTests",
@@ -43293,6 +43295,7 @@
         "C0824RefOnlyCleanupTests",
         "C1708ReflogSalvageTests",
         "C2244WorktreeRootResolutionTests",
+        "C2696BuildOutputPruneTests",
         "DesktopLegacyReleasePolicyUnitTests",
         "ReportedWorktreeReleaseTests"
       ]
@@ -70628,6 +70631,7 @@
     {
       "path": "tests/Antiphon.Tests/Infrastructure/TestMount.cs",
       "classes": [
+        "C2696BuildOutputPruneTests",
         "DelegationWorktreeTests",
         "UnclaimedWorktreeCreationTests",
         "WorktreeNoFollowDeleteUnixTests"
@@ -71118,6 +71122,7 @@
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/StoppedSeedCases.cs",
       "classes": [
+        "DelegationWorktreeTests",
         "RcStoppedRunSeedTests"
       ]
     },
