@@ -18,7 +18,7 @@ public sealed class MergeArtifactGuardTests
     {
         MergeArtifactPaths.Find(
         [
-            "tests/Antiphon.Tests/Application/LandingProtocolGuardTests.cs",
+            "tests/Antiphon.Server.LandProtocol.Tests/Application/LandingProtocolGuardTests.cs",
             "file.original",
             "file.rejection",
             "file.cs.newest",

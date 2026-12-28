@@ -107,7 +107,7 @@
       "tests/Antiphon.Tests/Application/LandGraphEvaluationProbeTests.cs": "",
       "tests/Antiphon.Tests/Application/LandGraphEvaluationScriptTests.cs": "",
       "tests/Antiphon.Tests/Application/LandGraphSdkRemovalPolicyTests.cs": "",
-      "tests/Antiphon.Tests/Application/LandNonCodeSkipTests.cs": "",
+      "tests/Antiphon.Server.LandProtocol.Tests/Application/LandNonCodeSkipTests.cs": "",
       "tools/Antiphon.LandGraphAudit.Core/LandGraphPrecheck.cs": "",
       "tools/Antiphon.LandGraphAudit.Core/PowerShellSemantics.cs": "",
       "tools/Antiphon.LandGraphAudit/Program.cs": ""

@@ -122,11 +122,10 @@ public class ProcessSpawnLimitTests
         }
     }
 
-    // CARD-1439: confirmed to start no child. The landing class only uses the controlled harness (ControlledLandingGit);
-    // Antiphon.Server.LandProtocol.Tests checks its own controlled classes. The migration class uses the in-process EF migrator.
+    // CARD-1439: confirmed to start no child. Antiphon.Server.LandProtocol.Tests checks its own controlled landing classes.
+    // The migration class uses the in-process EF migrator.
     private static readonly (string Relative, string Name)[] SpawnFreeClasses =
     [
-        ("Antiphon.Tests/Application/AgentTaskLandBoundaryControlledTests.cs", "AgentTaskLandBoundaryControlledTests"),
         // W2-nightly S11: the launch-budget cases plan in-process (NightlyTestsPlan); no pwsh harness child.
         ("Antiphon.Tests.Invariants/C1514LandingSplitBudgetTests.cs", "C1514LandingSplitBudgetTests"),
         // W2 slice S21: the live lane's run and outcome cases run in process (Antiphon.LiveLane); no pwsh harness child.

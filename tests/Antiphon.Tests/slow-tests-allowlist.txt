@@ -40,8 +40,6 @@ Antiphon.Tests.Application.C0824RefOnlyDebtTests
 Antiphon.Tests.Application.C0824RefOnlyBoundaryTests
 
 
-# CARD-1537: real Git graph seeding and isolated PostgreSQL landing; native Windows cases take 35-83s.
-Antiphon.Tests.Application.LandNonCodeSkipTests
 # CARD-2082 checkout assertions split from the registered fixture above.
 Antiphon.Tests.Invariants.LandNonCodeSkipInvariantTests
 
@@ -289,9 +287,6 @@ Antiphon.Tests.Application.LandMergeBranchWitnessTests
 
 # CARD-0824 S5b-1: real Git, isolated PostgreSQL, full desktop consumer matrix and real loopback mirror queue/recovery.
 Antiphon.Tests.Application.C0824RefOnlyCleanupTests
-
-# real Git scratch repositories compare index, commit-tree and blob reads across staging and source set-aside.
-Antiphon.Tests.TestHelpers.ControlledLandingRemovalReadTests
 
 
 # CARD-1887: production-scale PostgreSQL seed/pins EXPLAIN and differential membership.

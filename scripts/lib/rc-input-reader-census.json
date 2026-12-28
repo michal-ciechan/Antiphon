@@ -254,7 +254,7 @@
     },
     {
       "group": "scan-28",
-      "paths": ["tests/Antiphon.Tests/Infrastructure/LandingGitBatchingTests.cs"],
+      "paths": ["tests/Antiphon.Server.LandProtocol.Tests/Infrastructure/LandingGitBatchingTests.cs"],
       "suites": ["tests/Antiphon.GitInProcess.Tests/Antiphon.GitInProcess.Tests.csproj"]
     },
     {
