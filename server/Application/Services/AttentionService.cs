@@ -1593,7 +1593,7 @@ public sealed partial class AttentionService
         // disappears for that read. Snapshot first, suppress by the note ids this same pass saw.
         var pendingIntents = await _store.ListPendingDispatchWarningIntentsAsync(ct);
         // CARD-0747: an aged note settled LegacyUnverified is closed, not an unconfirmed receipt.
-        var notes = await _store.ListUnconfirmedLandNotesAsync(EvidenceChars, ct);
+        var notes = await _store.ListUnconfirmedLandNotesAsync(EvidenceChars, LandNotificationPayload.HeaderCharAllowance, ct);
         var noteIds = notes.Select(n => n.Id).ToHashSet();
         var destinations = notes.Where(n => n.DeliveryAttempts == 0)
             .Select(n => n.ParentSessionId).OfType<Guid>().Distinct().ToArray();
@@ -1614,6 +1614,7 @@ public sealed partial class AttentionService
             var providerInput = note.Kind == LandNotificationKind.ProviderInputWait;
             var dispatch = note.Kind == LandNotificationKind.DispatchBase;
             var completion = note.Kind == LandNotificationKind.TaskCompletion;
+            var bodyEvidence = LandNoteExcerpt(note.Body);
             items.Add(new AttentionItemDto(
                 providerInput ? AttentionKind.CallerNoteUndelivered : dispatch ? AttentionKind.DispatchWarningUnconfirmed : AttentionKind.LandOutcomeUnconfirmed,
                 age >= _delegation.LandErrorSeconds || note.LastErrorCode is not null || parked ? AlertSeverity.Error : AlertSeverity.Warning,
@@ -1623,9 +1624,9 @@ public sealed partial class AttentionService
                     : completion ? $"Task completion notification: {note.State}; {state}"
                     : $"Land {note.Kind} notification: {note.State}; {state}",
                 dispatch
-                    ? $"notification={note.Id:N}; destination={note.ParentSessionId:N}; error={note.LastErrorCode}; parked={parked}; {Excerpt(note.Body)}"
+                    ? $"notification={note.Id:N}; destination={note.ParentSessionId:N}; error={note.LastErrorCode}; parked={parked}; {bodyEvidence}"
                     : $"notification={note.Id:N}; request={note.RequestId:N}; destination={note.ParentSessionId:N}; "
-                        + $"error={note.LastErrorCode}; parked={parked}; {Excerpt(note.Body)}",
+                        + $"error={note.LastErrorCode}; parked={parked}; {bodyEvidence}",
                 note.CreatedAt, null, [AttentionAction.OpenDrawer], note.CardId,
                 ConditionKey: providerInput ? $"provider-wait:{note.Id:N}:receipt" : dispatch ? $"dispatch:{note.Id:N}:receipt" : completion ? $"completion:{note.Id:N}:receipt" : $"land:{note.Id:N}:receipt",
                 LandRequestId: dispatch ? null : note.RequestId, LandNotificationId: note.Id));
@@ -3350,6 +3351,18 @@ public sealed partial class AttentionService
         return string.IsNullOrWhiteSpace(head)
             ? $"{label}\n{check.Text}"
             : $"{head}\n\n{label}\n{check.Text}";
+    }
+
+    private static string LandNoteExcerpt(string body)
+    {
+        if (body.StartsWith(LandNotificationPayload.HeaderPrefix, StringComparison.Ordinal))
+        {
+            var lines = body.ReplaceLineEndings("\n").Split('\n', 4);
+            if (lines.Length == 4)
+                return $"{lines[0]}\n{lines[1]}\n{lines[2]}\n{Excerpt(lines[3])}";
+        }
+
+        return Excerpt(body);
     }
 
     private static string Excerpt(string? text)

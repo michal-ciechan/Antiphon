@@ -269,7 +269,7 @@ public sealed partial class AttentionStore
             .Where(i => i.MaterializedAt == null && i.ReplyTo != AgentTaskReplyTo.None)
             .ToListAsync(ct);
 
-    public Task<List<AttentionLandNote>> ListUnconfirmedLandNotesAsync(int evidenceChars, CancellationToken ct) =>
+    public Task<List<AttentionLandNote>> ListUnconfirmedLandNotesAsync(int evidenceChars, int landHeaderChars, CancellationToken ct) =>
         (from n in db.AgentTaskLandNotifications.AsNoTracking()
          where !n.IsLegacy && n.ConfirmedAt == null && n.State != LandNotificationState.NotRequired
              && n.State != LandNotificationState.LegacyUnverified
@@ -278,8 +278,8 @@ public sealed partial class AttentionStore
          from m in messages.DefaultIfEmpty()
          select new AttentionLandNote(n.Id, n.TaskId, n.ParentSessionId, n.RequestId, n.QueueMessageId,
              n.Kind, n.State, n.CreatedAt, n.LastErrorCode,
-             // Bound the wire text before normalization. Allow a CRLF pair per character plus the truncation witness.
-             n.Body.Substring(0, 2 * (evidenceChars + 1)),
+             // Leave room for the land envelope, plus a CRLF pair per excerpt character and the truncation witness.
+             n.Body.Substring(0, (n.RequestId == null ? 0 : landHeaderChars) + 2 * (evidenceChars + 1)),
              t.AgentId, t.CardId, t.Title, (int?)m.DeliveryAttempts)).ToListAsync(ct);
 
     public async Task<List<AttentionHistoricalLandGroup>> ListHistoricalLandGroupsAsync(

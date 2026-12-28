@@ -7,6 +7,9 @@ namespace Antiphon.Server.Application.Services;
 
 internal static class LandNotificationPayload
 {
+    internal const string HeaderPrefix = "[land ";
+    // The three header lines fit here even with four 64-character SHAs.
+    internal const int HeaderCharAllowance = 512;
     private const int EnvelopeBytes = 1024;
     // Leaves room for a sibling count even with four distinct 64-character SHAs.
     private const int DiagnosticReserveBytes = 448;
@@ -16,7 +19,7 @@ internal static class LandNotificationPayload
         string? cleanupReason = null)
     {
         var id = Guid.NewGuid();
-        var header = $"[land {id:N} request={request.Id:N} task={request.TaskId:N} outcome={source.Type}]";
+        var header = $"{HeaderPrefix}{id:N} request={request.Id:N} task={request.TaskId:N} outcome={source.Type}]";
         var approval = $"expected={request.ExpectedSourceSha ?? "null"}; local={request.LocalBeforeSha ?? "null"}; remote={request.RemoteSourceSha ?? "null"}; candidate={request.CandidateSourceSha ?? "null"}";
         var body = $"{header}\npublication={source.LandingPublication?.ToString() ?? "Unconfirmed"}; cleanup={source.LandingCleanup?.ToString() ?? "NotStarted"}\n{approval}\n{source.Detail}";
         if (cleanupCapture is not null)
