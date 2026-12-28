@@ -1012,6 +1012,12 @@ namespace Antiphon.Nightly
                     if (!IsNull(BoardCli.Get(summary, "interruptWritten"))) Out.WriteLine(T(summary, "interruptWritten"));
                     if (Same(T(summary, "interruptWritten"), "refused:rules-read-running"))
                         Out.WriteLine("Grok is reading its rules, and an interrupt would break that read. Wait: the message is queued and goes out after it. The read ends or fails within GrokRules:RefreshTimeoutSeconds (default 8 minutes).");
+                    else if (Same(T(summary, "interruptWritten"), "refused:composer-unreadable"))
+                        Out.WriteLine("No key was sent: Grok's input box could not be read, and a dialog or somebody's text may be there. The message is queued. Look at the session's terminal: if the turn just runs, press Ctrl+C there once, and the message goes out when the turn ends.");
+                    else if (Same(T(summary, "interruptWritten"), "refused:interrupt-unanswered"))
+                        Out.WriteLine("No second key was sent: an earlier Ctrl+C has not ended the turn yet, and two of them can end Grok. The message is queued and goes out when the turn ends. If the turn goes on for minutes, look at the session's terminal.");
+                    else if (Same(T(summary, "interruptWritten"), "not-confirmed:stale-observation"))
+                        Out.WriteLine("No key was sent: the screen changed at every try. The message is queued. Run the command again.");
                     if (!IsNull(BoardCli.Get(summary, "refinementDelivered"))) Out.WriteLine(T(summary, "refinementDelivered"));
                 }
                 return 0;

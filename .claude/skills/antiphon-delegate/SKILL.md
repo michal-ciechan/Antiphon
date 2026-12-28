@@ -367,7 +367,9 @@ automatically — see "What the delegate is told" below; don't type them into `-
   `--interrupt` on that `refine` asks for one conditional Ctrl+C before the message is typed.
   Ctrl+C stops the current turn or tool. It does not stop the session, and it can leave partial
   tool output or files. `refused:rules-read-running` means Grok is reading its rules: wait, the
-  message is queued and goes out after that read. `interruptWritten` and `refinementDelivered` are separate: the key can be
+  message is queued and goes out after that read. `refused:composer-unreadable` means the input box could
+  not be read, so no key was sent: look at the session's terminal, and press Ctrl+C there once if the turn just
+  runs. `refused:interrupt-unanswered` means an earlier Ctrl+C has not ended the turn yet: wait. `interruptWritten` and `refinementDelivered` are separate: the key can be
   written while delivery stays pending until a complete UserPrompt confirms the row. `refine`
   without `--interrupt` stays the non-interruptive path.
 - **Trust the full report.** A `[task … done]` note may be a distillation (CARD-0330) with a

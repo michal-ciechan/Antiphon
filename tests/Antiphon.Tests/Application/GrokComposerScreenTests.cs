@@ -1,5 +1,6 @@
 using Antiphon.Server.Application.Services;
 using Antiphon.Tests.Infrastructure;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 
@@ -24,6 +25,12 @@ public sealed class GrokComposerScreenTests
     [Arguments("square-empty-1.0.92", GrokComposerState.Empty)]
     [Arguments("square-draft-1.0.92", GrokComposerState.Draft)]
     [Arguments("square-prompt-not-last-1.0.92", GrokComposerState.Unreadable)]
+    [Arguments("linux-empty-1.0.41", GrokComposerState.Empty)]
+    [Arguments("linux-draft-1.0.41", GrokComposerState.Draft)]
+    [Arguments("linux-draft-of-two-lines", GrokComposerState.Unreadable)]
+    [Arguments("working-1.0.41", GrokComposerState.Empty)]
+    [Arguments("working-queue-hint", GrokComposerState.Empty)]
+    [Arguments("working-queue-hint-draft", GrokComposerState.Draft)]
     public void C0491_ClassifiesTheComposer(string arm, GrokComposerState expected)
     {
         GrokComposerScreen.Classify(Screen(arm)).ShouldBe(expected, arm);
@@ -42,6 +49,12 @@ public sealed class GrokComposerScreenTests
         "square-empty-1.0.92" => SquareFixture(),
         "square-draft-1.0.92" => WithPrompt(SquareFixture(), "GK-DRAFT"),
         "square-prompt-not-last-1.0.92" => SquareFixture() + "\nstill on screen\n",
+        "linux-empty-1.0.41" => GrokScreens.LinuxEmpty(),
+        "linux-draft-1.0.41" => GrokScreens.LinuxEmpty().Replace("\u276f         ", "\u276f GK-DRAFT"),
+        "linux-draft-of-two-lines" => GrokScreens.LinuxDraftOfTwoLines(),
+        "working-1.0.41" => GrokScreens.Working(),
+        "working-queue-hint" => Fixture().Replace(GrokScreens.IdleHint, GrokScreens.QueueHint),
+        "working-queue-hint-draft" => WithPrompt(Fixture(), "GK-DRAFT").Replace(GrokScreens.IdleHint, GrokScreens.QueueHint),
         _ => throw new ArgumentOutOfRangeException(nameof(arm), arm, "unmapped composer row"),
     };
 

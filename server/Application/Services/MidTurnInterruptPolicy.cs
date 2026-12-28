@@ -28,7 +28,13 @@ public sealed record MidTurnInterruptFacts
     public required bool RulesReadRunning { get; init; }
     public required bool QuestionOpen { get; init; }
     public required bool ModalBlocked { get; init; }
+    /// <summary>A Ctrl+C was sent for this task, and the transcript shows no end of a turn since then.</summary>
+    public required bool InterruptUnanswered { get; init; }
     public required GrokComposerState Composer { get; init; }
+    /// <summary>Grok's own last line offers Ctrl+c to cancel the turn, and no composer is drawn.</summary>
+    public required bool CancelOffered { get; init; }
+    /// <summary>The server's record of the typed keys leaves a person's text possible.</summary>
+    public required bool TextPossible { get; init; }
     public required bool ConditionalCapability { get; init; }
 }
 
@@ -49,6 +55,7 @@ public readonly record struct MidTurnInterruptDecision(string? Reason)
 public static class MidTurnInterruptPolicy
 {
     public const string ConversationKeyPrefix = "refine:";
+    public const string ComposerUnreadable = "composer-unreadable";
 
     public static string ConversationKey(Guid taskId, Guid requestId) =>
         $"{ConversationKeyPrefix}{taskId:N}:{requestId:N}";
@@ -105,10 +112,13 @@ public static class MidTurnInterruptPolicy
             return MidTurnInterruptDecision.Refuse("question-open");
         if (facts.ModalBlocked)
             return MidTurnInterruptDecision.Refuse("modal-blocked");
+        // Two of them can end Grok.
+        if (facts.InterruptUnanswered)
+            return MidTurnInterruptDecision.Refuse("interrupt-unanswered");
         if (facts.Composer == GrokComposerState.Draft)
             return MidTurnInterruptDecision.Refuse("composer-not-empty");
-        if (facts.Composer != GrokComposerState.Empty)
-            return MidTurnInterruptDecision.Refuse("composer-unreadable");
+        if (facts.Composer != GrokComposerState.Empty && (!facts.CancelOffered || facts.TextPossible))
+            return MidTurnInterruptDecision.Refuse(ComposerUnreadable);
         if (!facts.ConditionalCapability)
             return MidTurnInterruptDecision.Refuse("conditional-input-unsupported");
         return MidTurnInterruptDecision.Admit;
@@ -119,6 +129,10 @@ public static class MidTurnInterruptPolicy
 internal static class MidTurnInterruptStamp
 {
     private const string Prefix = "[card-0491 ";
+
+    /// <summary>The key left, or may have left. After every other outcome it certainly did not.</summary>
+    public const string KeyWritten = Prefix + "interruptWritten=" + ConditionalInputOutcomes.Written + " ";
+    public const string KeyUnknown = Prefix + "interruptWritten=not-confirmed:" + ConditionalInputOutcomes.Unknown + " ";
 
     public static string Format(string interruptWritten, string? refinementDelivered, Guid requestId)
     {

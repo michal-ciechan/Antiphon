@@ -71,13 +71,17 @@ public sealed class DelegateScriptInterruptSwitchTests
     }
 
     [Test]
-    public void A_refusal_because_of_a_rules_read_says_to_wait()
+    [Arguments("refused:rules-read-running", "Wait: the message is queued and goes out after it.")]
+    [Arguments("refused:composer-unreadable", "press Ctrl+C there once")]
+    [Arguments("refused:interrupt-unanswered", "two of them can end Grok")]
+    [Arguments("not-confirmed:stale-observation", "Run the command again.")]
+    public void An_interrupt_that_sent_no_key_says_what_to_do(string outcome, string advice)
     {
-        var http = Answer("""{"status":"Working","interruptWritten":"refused:rules-read-running","refinementDelivered":"pending"}""");
+        var http = Answer($$"""{"status":"Working","interruptWritten":"{{outcome}}","refinementDelivered":"pending"}""");
         var run = DelegateCommandRun.Run(http.Transport, ["refine", TaskId, "steer it", "--interrupt"]);
 
         run.Exit.ShouldBe(0, run.All);
-        run.Output.ShouldContain("Wait: the message is queued and goes out after it.");
+        run.Output.ShouldContain(advice);
     }
 
     private static RecordingOperatorHttp Answer(string body) => new(_ => new NightlyReportHttpResponse(200, body));

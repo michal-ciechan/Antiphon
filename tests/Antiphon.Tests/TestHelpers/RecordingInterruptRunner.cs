@@ -16,6 +16,9 @@ internal sealed class RecordingInterruptRunner : ISessionRunnerClient
     public long LastSequence { get; set; } = 41;
     public Exception? ThrowOnGet { get; set; }
     public bool ThrowOnSnapshot { get; set; }
+    public int FailSnapshots { get; set; }
+    /// <summary>A screen that repaints: so many conditional writes meet newer output and are refused.</summary>
+    public int StaleWrites { get; set; }
     public string? RenderedScreen { get; set; }
     public DateTime? SnapshotAcceptedStartedAt { get; set; }
     public bool AdvertiseConditional { get; set; } = true;
@@ -55,7 +58,7 @@ internal sealed class RecordingInterruptRunner : ISessionRunnerClient
     public Task<SessionRunnerSnapshotDto> GetSnapshotAsync(Guid sessionId, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (ThrowOnSnapshot)
+        if (ThrowOnSnapshot || FailSnapshots-- > 0)
             throw new InvalidOperationException("snapshot unavailable");
         return Task.FromResult(new SessionRunnerSnapshotDto(
             sessionId,
@@ -98,6 +101,13 @@ internal sealed class RecordingInterruptRunner : ISessionRunnerClient
             await OnConditional(ct);
         if (ThrowOnConditional is not null)
             throw ThrowOnConditional;
+        if (StaleWrites-- > 0)
+        {
+            LastSequence++;
+            return new RunnerConditionalInputResult(
+                sessionId, ConditionalInputOutcomes.StaleObservation, request.ExpectedAcceptedStartedAt, LastSequence);
+        }
+
         var outcome = ConditionalOutcomeOverride ?? ConditionalInputOutcomes.Written;
         return new RunnerConditionalInputResult(
             sessionId, outcome, request.ExpectedAcceptedStartedAt, request.ExpectedLastSequence);

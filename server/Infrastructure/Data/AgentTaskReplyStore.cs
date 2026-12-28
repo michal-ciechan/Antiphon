@@ -220,9 +220,6 @@ public sealed class AgentTaskReplyStore(AppDbContext db) : IAgentTaskReplyStore
     public Task<AgentSession?> FindSessionUntrackedFirstAsync(Guid sessionId, CancellationToken ct) =>
         db.AgentSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sessionId, ct);
 
-    public Task<DateTime> ReadSessionStartedAtAsync(Guid sessionId, CancellationToken ct) =>
-        db.AgentSessions.AsNoTracking().Where(s => s.Id == sessionId).Select(s => s.StartedAt).SingleAsync(ct);
-
     public async Task<List<ReplyIncidentStamp>> ListUncorrelatedStampsAsync(Guid sessionId, CancellationToken ct)
     {
         var rows = await db.AgentIncidents
@@ -333,6 +330,16 @@ public sealed class AgentTaskReplyStore(AppDbContext db) : IAgentTaskReplyStore
             .Where(e => e.AgentTaskId == taskId && e.Type == AgentTaskEventType.Refined)
             .Select(e => e.Detail)
             .ToListAsync(ct);
+
+    public async Task<bool> HasUnansweredInterruptAsync(
+        Guid taskId, Guid sessionId, DateTime generation, string written, string unknown, CancellationToken ct) =>
+        await db.AgentTaskEvents
+            .Where(e => e.AgentTaskId == taskId && e.AgentSessionId == sessionId
+                && e.Type == AgentTaskEventType.Refined && e.At >= generation
+                && (e.Detail.StartsWith(written) || e.Detail.StartsWith(unknown)))
+            .MaxAsync(e => (DateTime?)e.At, ct) is { } sent
+        && !await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == sessionId
+            && t.Kind == TranscriptKinds.TurnEnd && t.CreatedAt > sent, ct);
 
     public Task<bool> HasWarningContainingAsync(Guid taskId, string needle, CancellationToken ct) =>
         db.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == taskId

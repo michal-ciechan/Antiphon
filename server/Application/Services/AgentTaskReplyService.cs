@@ -917,6 +917,10 @@ public sealed partial class AgentTaskReplyService
         };
     }
 
+    private const int InterruptLooks = 3;
+    private const int InterruptWrites = 10;
+    private static readonly TimeSpan InterruptLookPause = TimeSpan.FromMilliseconds(400);
+
     private async Task<(string InterruptWritten, string? RefinementDelivered)> EvaluateInterruptAsync(
         IServiceProvider services, IAgentTaskReplyStore db, SessionMessageQueueService queue,
         Guid taskId, Guid sessionId, Guid requestId, CancellationToken ct)
@@ -927,33 +931,51 @@ public sealed partial class AgentTaskReplyService
         await gate.WaitAsync(ct);
         try
         {
-            // Catch-up persists only. OnTurnEndAsync would take this same lock and deadlock,
-            // and it can settle the task. Flush the pending row here when the new entries
-            // show the turn has ended.
-            var stored = await runtime.CatchUpTranscriptAsync(sessionId, ct);
-            var working = await db.IsWorkingAsync(sessionId, ct);
-            if (stored && !working)
-                await queue.FlushPendingUnderHeldLockAsync(sessionId, ct);
-
-            var (facts, lastSequence) = await ReadInterruptFactsAsync(
-                services, db, queue, taskId, sessionId, key, working, ct);
-            var decision = MidTurnInterruptPolicy.Decide(facts);
             string interruptWritten;
-            if (!decision.Admitted)
+            for (int looks = 1, writes = 1; ; )
             {
-                interruptWritten = decision.Reason == "already-sent"
-                    ? "already-sent"
-                    : $"refused:{decision.Reason}";
-            }
-            else
-            {
-                var startedAt = await db.ReadSessionStartedAtAsync(sessionId, ct);
+                // Catch-up persists only. OnTurnEndAsync would take this same lock and deadlock,
+                // and it can settle the task. Flush the pending row here when the new entries
+                // show the turn has ended.
+                var stored = await runtime.CatchUpTranscriptAsync(sessionId, ct);
+                var working = await db.IsWorkingAsync(sessionId, ct);
+                if (stored && !working)
+                    await queue.FlushPendingUnderHeldLockAsync(sessionId, ct);
+
+                var (facts, lastSequence) = await ReadInterruptFactsAsync(
+                    services, db, queue, taskId, sessionId, key, working, ct);
+                var decision = MidTurnInterruptPolicy.Decide(facts);
+                // The screen may have been read in the middle of a repaint.
+                if (facts.Composer == GrokComposerState.Unreadable && looks < InterruptLooks
+                    && (decision.Admitted || decision.Reason == MidTurnInterruptPolicy.ComposerUnreadable))
+                {
+                    looks++;
+                    await Task.Delay(InterruptLookPause, ct);
+                    continue;
+                }
+
+                if (!decision.Admitted)
+                {
+                    interruptWritten = decision.Reason == "already-sent"
+                        ? "already-sent"
+                        : $"refused:{decision.Reason}";
+                    break;
+                }
+
                 try
                 {
                     var result = await runtime.SendConditionalInputAsync(
                         sessionId,
-                        new RunnerConditionalInputRequest(startedAt, lastSequence, "\x03"),
+                        new RunnerConditionalInputRequest(facts.SessionStartedAt!.Value, lastSequence, "\x03"),
                         ct);
+                    // A working Grok repaints every 50 ms. A stale reading is the one refusal that says both: nothing was
+                    // written, and a new reading can succeed. Judge everything again; any other outcome is final.
+                    if (result.Outcome == ConditionalInputOutcomes.StaleObservation && writes < InterruptWrites)
+                    {
+                        writes++;
+                        continue;
+                    }
+
                     interruptWritten = result.Outcome == ConditionalInputOutcomes.Written
                         ? ConditionalInputOutcomes.Written
                         : $"not-confirmed:{result.Outcome}";
@@ -962,8 +984,10 @@ public sealed partial class AgentTaskReplyService
                 {
                     _logger.LogWarning(ex,
                         "Mid-turn interrupt write was not confirmed for session {SessionId}", sessionId);
-                    interruptWritten = "not-confirmed:unknown";
+                    interruptWritten = $"not-confirmed:{ConditionalInputOutcomes.Unknown}";
                 }
+
+                break;
             }
 
             var row = await db.FindQueuedByConversationKeyAsync(key, ct);
@@ -1016,25 +1040,33 @@ public sealed partial class AgentTaskReplyService
             conditional = false;
         }
 
+        var questionOpen = session is not null && await HasOpenQuestionToolAsync(db, sessionId, ct);
+        var rulesReadRunning = session?.GrokRulesState == GrokRulesState.Pending && await GrokRulesRefreshService.IsReadRunningAsync(
+            services.GetRequiredService<IGrokRulesStore>(), session, UtcNow(), ct);
+        var modalBlocked = await queue.IsModalBlockedAsync(sessionId, ct);
+        var unanswered = session is not null && await db.HasUnansweredInterruptAsync(
+            taskId, sessionId, session.StartedAt, MidTurnInterruptStamp.KeyWritten, MidTurnInterruptStamp.KeyUnknown, ct);
+
+        // Last, and with its own sequence: the key is refused when the screen has changed since this reading.
         var composer = GrokComposerState.Unreadable;
+        var cancelOffered = false;
         try
         {
             var snap = await client.GetSnapshotAsync(sessionId, ct);
             if (snap is not null
                 && session is not null
                 && SessionGeneration.Equal(session.StartedAt, snap.AcceptedStartedAt))
+            {
                 composer = GrokComposerScreen.Classify(snap.RenderedScreen);
+                cancelOffered = GrokComposerScreen.OffersCancelWithoutComposer(snap.RenderedScreen);
+                lastSequence = snap.LastSequence;
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogDebug(ex, "Mid-turn interrupt snapshot read failed for session {SessionId}", sessionId);
-            composer = GrokComposerState.Unreadable;
         }
 
-        var questionOpen = session is not null && await HasOpenQuestionToolAsync(db, sessionId, ct);
-        var rulesReadRunning = session?.GrokRulesState == GrokRulesState.Pending && await GrokRulesRefreshService.IsReadRunningAsync(
-            services.GetRequiredService<IGrokRulesStore>(), session, UtcNow(), ct);
-        var modalBlocked = await queue.IsModalBlockedAsync(sessionId, ct);
         var facts = new MidTurnInterruptFacts
         {
             Enabled = _settings.GrokMidTurnInterruptEnabled,
@@ -1054,7 +1086,12 @@ public sealed partial class AgentTaskReplyService
             RulesReadRunning = rulesReadRunning,
             QuestionOpen = questionOpen,
             ModalBlocked = modalBlocked,
+            InterruptUnanswered = unanswered,
             Composer = composer,
+            CancelOffered = cancelOffered,
+            // The keys typed in a herdr pane do not pass through this server.
+            TextPossible = session?.SessionBackend == SessionBackend.Herdr
+                || services.GetRequiredService<AgentSessionRuntime>().HasPendingTerminalInput(sessionId),
             ConditionalCapability = conditional,
         };
         return (facts, lastSequence);

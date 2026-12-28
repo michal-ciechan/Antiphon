@@ -48,7 +48,10 @@ public sealed class MidTurnInterruptPolicyTests
     [Arguments("open-question")]
     [Arguments("modal-blocked")]
     [Arguments("composer-draft")]
+    [Arguments("interrupt-unanswered")]
     [Arguments("composer-unreadable")]
+    [Arguments("cancel-offered")]
+    [Arguments("cancel-offered-text-possible")]
     [Arguments("conditional-unsupported")]
     public void C0491_AdmitsTheKeyOnlyWhenEveryPositiveHolds(string flip)
     {
@@ -76,7 +79,10 @@ public sealed class MidTurnInterruptPolicyTests
         RulesReadRunning = false,
         QuestionOpen = false,
         ModalBlocked = false,
+        InterruptUnanswered = false,
         Composer = GrokComposerState.Empty,
+        CancelOffered = false,
+        TextPossible = true,
         ConditionalCapability = true,
     };
 
@@ -117,7 +123,10 @@ public sealed class MidTurnInterruptPolicyTests
             "open-question" => facts with { QuestionOpen = true },
             "modal-blocked" => facts with { ModalBlocked = true },
             "composer-draft" => facts with { Composer = GrokComposerState.Draft },
-            "composer-unreadable" => facts with { Composer = GrokComposerState.Unreadable },
+            "interrupt-unanswered" => facts with { InterruptUnanswered = true },
+            "composer-unreadable" => facts with { Composer = GrokComposerState.Unreadable, TextPossible = false },
+            "cancel-offered" => facts with { Composer = GrokComposerState.Unreadable, CancelOffered = true, TextPossible = false },
+            "cancel-offered-text-possible" => facts with { Composer = GrokComposerState.Unreadable, CancelOffered = true },
             "conditional-unsupported" => facts with { ConditionalCapability = false },
             _ => throw new ArgumentOutOfRangeException(nameof(flip), flip, "unmapped policy row"),
         };
@@ -125,7 +134,8 @@ public sealed class MidTurnInterruptPolicyTests
 
     private static MidTurnInterruptDecision Expected(string flip) => flip switch
     {
-        "positive" or "positive-dispatched" => MidTurnInterruptDecision.Admit,
+        "positive" or "positive-dispatched" or "cancel-offered" => MidTurnInterruptDecision.Admit,
+        "interrupt-unanswered" => MidTurnInterruptDecision.Refuse("interrupt-unanswered"),
         "not-requested" => MidTurnInterruptDecision.Refuse("not-requested"),
         "setting-disabled" => MidTurnInterruptDecision.Refuse("disabled"),
         "status-queued" or "status-blocked" or "status-succeeded" or "status-failed" or "status-canceled"
@@ -148,7 +158,7 @@ public sealed class MidTurnInterruptPolicyTests
         "open-question" => MidTurnInterruptDecision.Refuse("question-open"),
         "modal-blocked" => MidTurnInterruptDecision.Refuse("modal-blocked"),
         "composer-draft" => MidTurnInterruptDecision.Refuse("composer-not-empty"),
-        "composer-unreadable" => MidTurnInterruptDecision.Refuse("composer-unreadable"),
+        "composer-unreadable" or "cancel-offered-text-possible" => MidTurnInterruptDecision.Refuse("composer-unreadable"),
         "conditional-unsupported" => MidTurnInterruptDecision.Refuse("conditional-input-unsupported"),
         _ => throw new ArgumentOutOfRangeException(nameof(flip), flip, "unmapped policy decision"),
     };

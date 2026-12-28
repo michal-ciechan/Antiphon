@@ -151,8 +151,6 @@ public interface IAgentTaskReplyStore
 
     Task<AgentSession?> FindSessionUntrackedFirstAsync(Guid sessionId, CancellationToken ct);
 
-    Task<DateTime> ReadSessionStartedAtAsync(Guid sessionId, CancellationToken ct);
-
     Task<List<ReplyIncidentStamp>> ListUncorrelatedStampsAsync(Guid sessionId, CancellationToken ct);
 
     Task<bool> IncidentKindExistsAsync(Guid sessionId, AgentIncidentKind kind, CancellationToken ct);
@@ -186,6 +184,13 @@ public interface IAgentTaskReplyStore
     Task<List<Guid>> ListRefinedEventIdsAsync(Guid taskId, CancellationToken ct);
 
     Task<List<string>> ListRefinedDetailsAsync(Guid taskId, CancellationToken ct);
+
+    /// <summary>
+    /// CARD-2824: a Refined event of this session start says by one of the two stamps that an interrupt key left or may
+    /// have left, and no turn has ended since.
+    /// </summary>
+    Task<bool> HasUnansweredInterruptAsync(
+        Guid taskId, Guid sessionId, DateTime generation, string written, string unknown, CancellationToken ct);
 
     Task<bool> HasWarningContainingAsync(Guid taskId, string needle, CancellationToken ct);
 

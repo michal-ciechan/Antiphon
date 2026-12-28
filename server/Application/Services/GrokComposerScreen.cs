@@ -2,8 +2,8 @@ namespace Antiphon.Server.Application.Services;
 
 /// <summary>
 /// CARD-0491. Fail-closed read of a Grok ready screen. Empty is the measured composer box
-/// row (<c>│ &gt;</c> with only spaces before the closing border). The Shift+Tab / Ctrl+x
-/// footer is chrome and is not the prompt.
+/// row (<c>│ &gt;</c>, on Linux <c>│ ❯</c>, with only spaces before the closing border). The Shift+Tab / Ctrl+x
+/// or Ctrl+c:cancel footer is chrome and is not the prompt.
 /// </summary>
 public enum GrokComposerState
 {
@@ -21,6 +21,8 @@ public static class GrokComposerScreen
     // CARD-2390: Grok 1.0.92 draws the same box with square corners.
     private const char SquareTopLeft = '\u250C';
     private const char SquareBottomLeft = '\u2514';
+
+    private const string CancelHint = "Ctrl+c:cancel";
 
     public static GrokComposerState Classify(string? rendered)
     {
@@ -52,6 +54,19 @@ public static class GrokComposerScreen
             : GrokComposerState.Draft;
     }
 
+    /// <summary>
+    /// CARD-2824: no prompt row is on the screen, but its last line says that Ctrl+c cancels the turn. A prompt row with
+    /// something unknown below it can be a draft of several lines, and does not count.
+    /// </summary>
+    public static bool OffersCancelWithoutComposer(string? rendered)
+    {
+        var lines = (rendered ?? "").Split('\n');
+        return !lines.Any(IsPromptLine)
+            && lines.LastOrDefault(line => !string.IsNullOrWhiteSpace(line))?.Contains(CancelHint, StringComparison.Ordinal) == true;
+    }
+
+    private static bool IsPromptMark(char c) => c is '>' or '\u276f';
+
     private static bool IsPromptLine(string line)
     {
         var box = line.IndexOf(Box);
@@ -60,7 +75,7 @@ public static class GrokComposerScreen
         var i = box + 1;
         while (i < line.Length && line[i] == ' ')
             i++;
-        return i < line.Length && line[i] == '>';
+        return i < line.Length && IsPromptMark(line[i]);
     }
 
     private static bool IsChrome(string line)
@@ -68,7 +83,8 @@ public static class GrokComposerScreen
         var trimmed = line.TrimStart();
         if (trimmed.Length > 0 && trimmed[0] is TopLeft or BottomLeft or SquareTopLeft or SquareBottomLeft)
             return true;
-        return line.Contains("Shift+Tab", StringComparison.Ordinal)
+        return line.Contains(CancelHint, StringComparison.Ordinal)
+            || line.Contains("Shift+Tab", StringComparison.Ordinal)
             && line.Contains("Ctrl+x", StringComparison.Ordinal);
     }
 
@@ -78,7 +94,7 @@ public static class GrokComposerScreen
         var i = box + 1;
         while (i < line.Length && line[i] == ' ')
             i++;
-        if (i < line.Length && line[i] == '>')
+        if (i < line.Length && IsPromptMark(line[i]))
             i++;
         var rest = line[i..];
         var close = rest.LastIndexOf(Box);
