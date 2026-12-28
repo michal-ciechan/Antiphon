@@ -22,6 +22,32 @@ public sealed class SlotResetHolderScanTests
     private static readonly HolderScan Held = new(true, [new WorkspaceSlotHolder(4242, "fixture", "cwd")]);
     private static readonly HolderScan Incomplete = new(false, []);
 
+    [Test]
+    public async Task An_unreadable_live_process_keeps_the_slot_leased(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var proc = Path.Combine(scratch.Root, "proc");
+        var self = Directory.CreateDirectory(Path.Combine(proc, Environment.ProcessId.ToString())).FullName;
+        Directory.CreateSymbolicLink(Path.Combine(self, "cwd"), scratch.Root);
+        Directory.CreateDirectory(Path.Combine(self, "fd"));
+        var probe = new ProcWorkspaceSlotProcessProbe(proc);
+        using var pool = scratch.Pool(processes: probe);
+        var lease = await pool.LeaseAsync(scratch.RequestA(), ct);
+        probe.Scan(lease.Path, ct).Complete.ShouldBeTrue("the fixture can read every entry before adding the unreadable process");
+
+        // A live /proc entry whose cwd cannot be read. A missing cwd is harmless only for an exited process.
+        var unreadable = Directory.CreateDirectory(Path.Combine(proc, int.MaxValue.ToString())).FullName;
+        File.WriteAllText(Path.Combine(unreadable, "stat"), $"{int.MaxValue} (fixture) S");
+
+        (await pool.ReleaseAsync(new(lease.SlotId, lease.Generation, TaskA), ct)).Outcome.ShouldBe("deferred");
+
+        var held = pool.Ledger().Slot(lease.SlotId).ShouldNotBeNull();
+        (held.State, held.TaskId, held.LeaseGeneration, held.Path)
+            .ShouldBe((WorkspaceSlotStates.Leased, (Guid?)TaskA, lease.Generation, lease.Path));
+        held.Detail.ShouldBe("scan incomplete");
+        Directory.Exists(lease.Path).ShouldBeTrue();
+    }
+
     // Each number is how many folders the slot still had when the probe ran. The clean's own two scans are the last
     // full one and the first empty one; the others are the callers' checks, which run before and after the clean.
     [Test]
