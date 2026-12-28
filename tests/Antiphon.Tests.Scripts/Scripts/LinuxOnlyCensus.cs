@@ -29,7 +29,7 @@ internal static class LinuxOnlyCensus
     public const string Prefix = "Linux-only by construction:";
 
     /// <summary>This file: the census, which a selection rule must route to the census set.</summary>
-    public const string SourcePath = "tests/Antiphon.Tests/Scripts/LinuxOnlyCensus.cs";
+    public const string SourcePath = "tests/Antiphon.Tests.Scripts/Scripts/LinuxOnlyCensus.cs";
 
     /// <summary>The selection set that runs the census.</summary>
     public const string CensusSet = "release-gate.platform";

@@ -1,6 +1,6 @@
 // The live-lane gate scan of live-lane-manifest.ps1 (CARD-1545 S1a, V-3), compiled in W2-nightly S23. A gate is a
 // test in tests/Antiphon.Tests, tests/Antiphon.Tests.Checkpoints, tests/Antiphon.Tests.Checkpoints.Contracts,
-// tests/Antiphon.Server.ApiKeys.Tests, tests/Antiphon.Agents.Pty.Tests,
+// tests/Antiphon.Server.ApiKeys.Tests, tests/Antiphon.Tests.Release, tests/Antiphon.Agents.Pty.Tests,
 // tests/Antiphon.Agents.Codex.Tests and tests/Antiphon.Herdr.Tests (the opt-in Codex and Herdr assemblies of the
 // Herdr/Codex extraction, slices 2 and 1: their real-Codex canaries and headed Herdr live classes stay catalogued) or
 // tests/Antiphon.LiveClaude.Tests (the live Claude
@@ -161,7 +161,7 @@ namespace Antiphon.Nightly
         private static readonly string[] Projects =
         {
             "Antiphon.Tests", "Antiphon.Tests.Checkpoints", "Antiphon.Tests.Checkpoints.Contracts", "Antiphon.Agents.Pty.Tests", CodexProject, HerdrProject,
-            ApiKeysProject, LiveLaneRoster.LiveClaudeProject,
+            ApiKeysProject, ReleaseProject, LiveLaneRoster.LiveClaudeProject,
         };
         // Herdr/Codex extraction slices 1 and 2: the opt-in assemblies that hold the real-Codex canaries and the headed
         // Herdr live classes. Their gates stay catalogued with the dispositions of their rc exclusion rows.
@@ -169,6 +169,8 @@ namespace Antiphon.Nightly
         private const string HerdrProject = "Antiphon.Herdr.Tests";
         private static readonly string[] OptInSuiteProjects = { CodexProject, HerdrProject };
         private const string ApiKeysProject = "Antiphon.Server.ApiKeys.Tests";
+        // Smaller builds group 1: the [Explicit] RcManifestScaleTests benchmarks are in this project.
+        private const string ReleaseProject = "Antiphon.Tests.Release";
         private const string HeadedFlag = "ANTIPHON_HEADED_TESTS";
 
         // The text a gate needs, as git grep's extended regular expression (ignoring case): an [Explicit( / [Explicit] /
@@ -257,6 +259,8 @@ namespace Antiphon.Nightly
                 project = "Antiphon.Tests.Checkpoints.Contracts";
             if (normalized.Contains("/" + ApiKeysProject + "/", StringComparison.OrdinalIgnoreCase))
                 project = ApiKeysProject;
+            if (normalized.Contains("/" + ReleaseProject + "/", StringComparison.OrdinalIgnoreCase))
+                project = ReleaseProject;
             if (PtyName.IsMatch(path)) project = "Antiphon.Agents.Pty.Tests";
             if (CodexName.IsMatch(path)) project = CodexProject;
             if (HerdrName.IsMatch(path)) project = HerdrProject;

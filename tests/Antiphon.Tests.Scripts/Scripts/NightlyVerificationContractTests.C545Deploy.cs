@@ -475,7 +475,7 @@ public sealed partial class NightlyVerificationContractTests
             if (!Path.GetFileName(file).EndsWith(".local.json", StringComparison.OrdinalIgnoreCase)) yield return file;
         yield return Path.Combine(repo, "scripts", "lib", "Antiphon.Nightly", "NightlyWatchdogDeploy.cs");
         yield return Path.Combine(repo, "scripts", "lib", "Antiphon.Scripts", "DeployNightlyWatchdogCommand.cs");
-        yield return Path.Combine(repo, "tests", "Antiphon.Tests", "Scripts", "NightlyVerificationContractTests.C545Deploy.cs");
+        yield return Path.Combine(repo, "tests", "Antiphon.Tests.Scripts", "Scripts", "NightlyVerificationContractTests.C545Deploy.cs");
         yield return Path.Combine(repo, "docs", "nightly-watchdog.md");
         foreach (var file in Directory.EnumerateFiles(Path.Combine(repo, "scripts", "windmill"), "antiphon-nightly-readiness*.json")) yield return file;
     }

@@ -477,7 +477,7 @@
     {
       "id": "land-graph-land-refresh",
       "globs": [
-        "tests/Antiphon.Tests/Application/LandGraphLandRefreshTests.cs",
+        "tests/Antiphon.Tests.Release/Application/LandGraphLandRefreshTests.cs",
         "scripts/lib/Antiphon.Nightly/LandGraphLandRefresh.cs",
         "scripts/lib/Antiphon.Scripts/LandGraphLandRefreshCommand.cs"
       ],
@@ -489,7 +489,7 @@
     {
       "id": "test-selection",
       "globs": [
-        "tests/Antiphon.Tests/Scripts/TestSelectionTests.cs"
+        "tests/Antiphon.Tests.Scripts/Scripts/TestSelectionTests.cs"
       ],
       "classes": [
         "TestSelectionTests"
@@ -601,6 +601,7 @@
       "id": "land-graph-audit-project",
       "globs": [
         "tests/Antiphon.Tests/Antiphon.Tests.csproj",
+        "tests/Antiphon.Tests.Release/Antiphon.Tests.Release.csproj",
         "Antiphon.sln",
         "tools/Antiphon.LandGraphAudit/**"
       ],
@@ -707,7 +708,7 @@
         "tests/Antiphon.Tests.Support.Core/TestHelpers/C1514Support.cs",
         "server/Application/Services/AgentTaskLandService.cs",
         "tests/Antiphon.Tests.Support/TestHelpers/BridgeQueueHarness.cs",
-        "tests/Antiphon.Tests/Scripts/RcFullTimingContractTests.cs"
+        "tests/Antiphon.Tests.Release/Scripts/RcFullTimingContractTests.cs"
       ],
       "added": {
         "glob": "tests/**",

@@ -3039,7 +3039,7 @@
       "reason": "live-claude diagnostic gate"
     },
     {
-      "project": "Antiphon.Tests",
+      "project": "Antiphon.Tests.Release",
       "namespace": "Antiphon.Tests.TestHelpers",
       "class": "RcManifestScaleTests",
       "method": "ScaleReplay",
@@ -3052,7 +3052,7 @@
       "reason": "manual scale benchmark run by hand (CARD-1514 M3, W2-nightly S08): class-level [Explicit] with a one-hour timeout per method, so a Full class filter never runs it"
     },
     {
-      "project": "Antiphon.Tests",
+      "project": "Antiphon.Tests.Release",
       "namespace": "Antiphon.Tests.TestHelpers",
       "class": "RcManifestScaleTests",
       "method": "ScaleSamples",

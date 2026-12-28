@@ -234,10 +234,6 @@
     <!-- The CLI's git and rc project graph seams for the live lane's fingerprint and status (W2 slice S22); the CLI binds the same. -->
     <Compile Include="../../scripts/lib/Antiphon.Scripts/LiveLaneNightlySources.cs" Link="Scripts/LiveLaneNightlySources.cs" />
     <Compile Include="../../tools/Antiphon.LandGraphAudit/ReleaseCompilerInputs.cs" Link="Scripts/ReleaseCompilerInputs.cs" />
-    <Compile Include="../../scripts/lib/Antiphon.Nightly/RcTagBacking.cs" Link="Scripts/RcTagBacking.cs" />
-    <Compile Include="../../scripts/lib/Antiphon.Nightly/RcPort.cs" Link="Scripts/RcPort.cs" />
-    <Compile Include="../../scripts/lib/Antiphon.Nightly/RcShadowSample.cs" Link="Scripts/RcShadowSample.cs" />
-    <Compile Include="../../scripts/lib/Antiphon.Nightly/RcDirtyOrder.cs" Link="Scripts/RcDirtyOrder.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Antiphon.Tests.Support/Antiphon.Tests.Support.csproj" />
@@ -287,8 +283,6 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Remove="Checkpoints/**/*.cs" />
-    <Compile Include="Checkpoints/BuildSlotBrokerFixture.cs" />
-    <Compile Include="Checkpoints/CheckpointRepeatFixture.cs" />
     <Compile Remove="C1816OutsideFolderProbe.cs" />
     <Compile Remove="Scripts/WindowsUnitSkipRoster.cs" />
     <Compile Remove="TestHelpers/CheckpointReportFixture.cs" />

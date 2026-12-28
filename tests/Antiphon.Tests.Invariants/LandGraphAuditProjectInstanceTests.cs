@@ -32,20 +32,26 @@ public sealed class LandGraphAuditProjectInstanceTests
         lineEnd.ShouldBeGreaterThan(0);
         block[(lineEnd + 1)..].TrimStart().ShouldStartWith("EndProject");
 
-        var reference = XDocument.Parse(DockerStackDocuments.Read("tests/Antiphon.Tests/Antiphon.Tests.csproj"))
+        foreach (var project in new[] { "tests/Antiphon.Tests/Antiphon.Tests.csproj", "tests/Antiphon.Tests.Release/Antiphon.Tests.Release.csproj" })
+            Reference_selects_no_framework(project);
+    }
+
+    private static void Reference_selects_no_framework(string project)
+    {
+        var reference = XDocument.Parse(DockerStackDocuments.Read(project))
             .Descendants("ProjectReference")
             .Single(element => IncludePath(element).EndsWith(ToolProject, StringComparison.Ordinal));
 
         // Skip keeps the net9.0 test project from selecting a framework. The tool's own
         // TargetFramework then applies, which is the same unset global property the solution uses.
-        ((string?)reference.Attribute("SkipGetTargetFrameworkProperties")).ShouldBe("true");
+        ((string?)reference.Attribute("SkipGetTargetFrameworkProperties")).ShouldBe("true", project);
 
         var referenceGlobals = GlobalAssignments(reference, "SetTargetFramework")
             .Concat(GlobalAssignments(reference, "AdditionalProperties"))
             .Concat(GlobalAssignments(reference, "Properties"))
             .ToList();
         referenceGlobals.Any(assignment => assignment.Name.Equals("TargetFramework", StringComparison.OrdinalIgnoreCase))
-            .ShouldBeFalse("SetTargetFramework on this single-targeted reference is a second project instance: "
+            .ShouldBeFalse(project + ": SetTargetFramework on this single-targeted reference is a second project instance: "
                 + string.Join("; ", referenceGlobals.Select(assignment => assignment.Name + "=" + assignment.Value)));
     }
 

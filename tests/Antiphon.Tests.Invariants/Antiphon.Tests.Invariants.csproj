@@ -40,6 +40,8 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs" Link="TestHelpers/GitProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/CheckoutWarmup.cs" Link="TestHelpers/CheckoutWarmup.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/DerivedImpactIndexBuilder.cs" Link="Scripts/DerivedImpactIndexBuilder.cs" />
+    <Compile Include="../Antiphon.Tests.Scripts/Scripts/DerivedImpactIndexFacts.cs" Link="Scripts/DerivedImpactIndexFacts.cs" />
     <Compile Include="../Shared/TestTimingAttribute.cs" Link="Shared/TestTimingAttribute.cs" />
     <Compile Include="../Shared/TestTimingRegistration.cs" Link="Shared/TestTimingRegistration.cs" />
     <Compile Include="../Shared/NativeLinuxOnlyAttribute.cs" Link="Shared/NativeLinuxOnlyAttribute.cs" />

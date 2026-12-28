@@ -16,6 +16,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Antiphon.LandGraphAudit" />
     <InternalsVisibleTo Include="Antiphon.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Release" />
   </ItemGroup>
 
 </Project>

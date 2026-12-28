@@ -23,10 +23,9 @@ public sealed class QualificationInvariantPreflightTests
 
     // CARD-2691: the plan-row guard joins the main row as one named method; the rest of its class stays out.
     private const string MainFilter = "/*/Antiphon.Tests.Invariants/"
-        + "(TestLaneCategoryGuardTests*)|(DerivedImpactIndexInvariantTests*)|(PlanCheckpointClassSelectionGuardTests*)/"
+        + "(TestLaneCategoryGuardTests*)|(PlanCheckpointClassSelectionGuardTests*)/"
         + "(every_test_class_is_tagged_unit_xor_integration*)|(source_census_reports_the_real_untagged_class_among_fixture_text*)"
-        + "|(committed_index_matches_the_builder*)|(merge_process_names_the_regenerate_step*)"
-        + "|(solution_build_produces_the_regenerate_driver*)|(Plan_checkpoint_rows_select_declared_test_classes_or_are_retired*)";
+        + "|(Plan_checkpoint_rows_select_declared_test_classes_or_are_retired*)";
 
     [Test]
     public void Merge_selects_seven_cases()
@@ -36,19 +35,20 @@ public sealed class QualificationInvariantPreflightTests
         var main = run.Rows.Single(row => row.Project == Main);
         main.TreenodeFilter.ShouldBe(MainFilter, "merge-filter");
         var cleanup = run.Rows.Single(row => row.Project == Standalone);
-        cleanup.TreenodeFilter.ShouldBe("/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*");
+        cleanup.TreenodeFilter.ShouldBe(
+            "/*/Antiphon.Tests.Invariants/(TestFixtureCleanupGuardTests*)|(DerivedImpactIndexInvariantTests*)/*");
         main.Id.ShouldNotBe(cleanup.Id);
-        run.Manifest!.Checkpoints.Single(row => row.Id == main.Id).MinExecuted.ShouldBe(6);
-        run.Manifest.Checkpoints.Single(row => row.Id == cleanup.Id).MinExecuted.ShouldBe(1);
+        run.Manifest!.Checkpoints.Single(row => row.Id == main.Id).MinExecuted.ShouldBe(3);
+        run.Manifest.Checkpoints.Single(row => row.Id == cleanup.Id).MinExecuted.ShouldBe(4);
         run.Code.ShouldBe(0);
 
         string[] cases = [
             "TestLaneCategoryGuardTests/every_test_class_is_tagged_unit_xor_integration",
             "TestLaneCategoryGuardTests/source_census_reports_the_real_untagged_class_among_fixture_text",
+            "PlanCheckpointClassSelectionGuardTests/Plan_checkpoint_rows_select_declared_test_classes_or_are_retired",
             "DerivedImpactIndexInvariantTests/committed_index_matches_the_builder",
             "DerivedImpactIndexInvariantTests/merge_process_names_the_regenerate_step",
             "DerivedImpactIndexInvariantTests/solution_build_produces_the_regenerate_driver",
-            "PlanCheckpointClassSelectionGuardTests/Plan_checkpoint_rows_select_declared_test_classes_or_are_retired",
             "TestFixtureCleanupGuardTests/Git_fixtures_use_read_only_safe_directory_cleanup",
             "UnrelatedTests/Other",
             "PlanCheckpointClassSelectionGuardTests/Audit_reports_a_deleted_class_until_its_row_is_repaired_or_retired"
@@ -61,7 +61,7 @@ public sealed class QualificationInvariantPreflightTests
             var selected = cases.Where(name => matcher.MatchesFilter(
                 "/" + Path.GetFileName(row.Project) + "/Antiphon.Tests.Invariants/" + name, new PropertyBag()));
 #pragma warning restore TPEXP
-            selected.ToArray().ShouldBe(row.Project == Main ? cases[..6] : cases[6..7]);
+            selected.ToArray().ShouldBe(row.Project == Main ? cases[..3] : cases[3..7]);
         }
     }
 

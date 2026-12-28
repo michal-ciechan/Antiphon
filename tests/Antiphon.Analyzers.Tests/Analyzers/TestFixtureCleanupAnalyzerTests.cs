@@ -16,7 +16,7 @@ namespace Antiphon.Tests.Analyzers;
 public sealed class TestFixtureCleanupAnalyzerTests
 {
     // A real row: one raw delete of "timing" in the nightly golden tests.
-    private const string RowPath = "tests/Antiphon.Tests/Scripts/NightlyCoreGoldenTests.cs";
+    private const string RowPath = "tests/Antiphon.Tests.Scripts/Scripts/NightlyCoreGoldenTests.cs";
 
     private static async Task<string[]> Reported(string path, string body, bool gitFixture = true)
     {

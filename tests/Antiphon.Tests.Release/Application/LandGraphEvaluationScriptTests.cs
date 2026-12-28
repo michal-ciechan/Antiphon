@@ -707,6 +707,35 @@ public sealed partial class LandGraphEvaluationTests
         }
     }
 
+    [Test]
+    [Arguments("10.0.300", null)]
+    [Arguments("10.0.402", null)]
+    [Arguments("10.0.403", null)]
+    [Arguments("malformed-sdk", "SDK provenance")]
+    [Arguments("digest", "digest")]
+    [Arguments("pins", "pins SHA")]
+    [Arguments("missing-line", "three lines")]
+    public async Task EvaluationRecordPreservesSdkProvenanceWithoutBindingTheCheckingHost(string variant, string? refusal)
+    {
+        // Every case starts from the same updated fixture (one real -Update, shared); each still runs its own -Check.
+        await using var repo = await UpdatedScriptRepoAsync(new()
+        {
+            ["App/App.csproj"] = """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net9.0</TargetFramework></PropertyGroup></Project>""",
+        });
+        var recordPath = repo.Full("server/Application/Services/LandVerificationBuildGraph.evaluation.txt");
+        var record = await File.ReadAllLinesAsync(recordPath);
+        record[1] = refusal is null ? variant : record[1];
+        if (variant == "malformed-sdk") record[1] = variant;
+        if (variant == "digest") record[0] = new string('0', 64);
+        if (variant == "pins") record[2] = new string('0', 40);
+        if (variant == "missing-line") record = record[..2];
+        await File.WriteAllLinesAsync(recordPath, record);
+
+        var checkedRecord = await RunScriptAsync(repo.Root, "-Check");
+        checkedRecord.ExitCode.ShouldBe(refusal is null ? 0 : 1, checkedRecord.Text);
+        if (refusal is not null) checkedRecord.Text.ShouldContain(refusal);
+    }
+
     // A fixture repository for the land-graph-audit command: the empty pins file and the staged tool copied to the default
     // bin-land-audit folder. It has no tool project, so the command uses that DLL as given and never rebuilds it.
     internal static async Task<AuditRepo> ScriptRepoAsync(Dictionary<string, string> files)

@@ -193,6 +193,7 @@ public sealed class ReleaseImpactRuntimeTests
         var paths = new[]
         {
             "tests/selector-runtime-inputs.json", "tests/Antiphon.Tests/Antiphon.Tests.csproj",
+            "tests/Antiphon.Tests.Release/Antiphon.Tests.Release.csproj",
             "tests/Antiphon.Server.Byoa.Tests/Antiphon.Server.Byoa.Tests.csproj",
             "tests/Antiphon.Server.TeamHome.Tests/Antiphon.Server.TeamHome.Tests.csproj",
             "tests/Antiphon.Server.ApiSettings.Tests/Antiphon.Server.ApiSettings.Tests.csproj",
@@ -224,7 +225,7 @@ public sealed class ReleaseImpactRuntimeTests
             "tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs",
             "tests/Antiphon.Tests/Agents/GrokStartupReadinessTests.cs",
             "tests/Antiphon.Tests/Agents/Fixtures/card0778/startup-frames.json",
-            "tests/Antiphon.Tests/Scripts/ReleaseImpactRuntimeTests.cs",
+            "tests/Antiphon.Tests.Release/Scripts/ReleaseImpactRuntimeTests.cs",
             "server/Antiphon.Server.csproj", "server/Program.cs", "server/appsettings.json",
         };
         var inputs = paths.ToDictionary(p => p, p => File.ReadAllText(Path.Combine(root, p)), StringComparer.Ordinal);
@@ -234,10 +235,12 @@ public sealed class ReleaseImpactRuntimeTests
             .Order(StringComparer.Ordinal).ShouldBe(["agenttui-host", "apikeys-host", "apisettings-host", "byoa-host", "channels-host", "distillation-host", "grok-startup-fixture", "hosting-host", "phonehome-host", "quotas-host", "reviewweb-host", "routing-host", "server-host", "teamhome-host"]);
         var graph = Build(inputs);
         graph.IncompleteReasons.Where(r => r.StartsWith("runtime-declaration", StringComparison.Ordinal)).ShouldBeEmpty();
+        // This class names the paths below itself, so its own project is in every edge beside the declared ones.
+        const string release = "tests/Antiphon.Tests.Release/Antiphon.Tests.Release.csproj";
         string[] expected =
         [
+            release + "::Antiphon.Tests.Scripts.ReleaseImpactRuntimeTests",
             "tests/Antiphon.Tests/Antiphon.Tests.csproj::Antiphon.Tests.Agents.GrokStartupReadinessTests",
-            "tests/Antiphon.Tests/Antiphon.Tests.csproj::Antiphon.Tests.Scripts.ReleaseImpactRuntimeTests",
         ];
         foreach (var path in new[] { "server/Program.cs", "server/appsettings.json" })
         {
@@ -281,6 +284,7 @@ public sealed class ReleaseImpactRuntimeTests
                     channels => "runtimeInput:channels-host",
                     distillation => "runtimeInput:distillation-host",
                     quotas => "runtimeInput:quotas-host",
+                    release => "path",
                     _ => "runtimeInput:server-host"
                 });
         }

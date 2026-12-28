@@ -25,11 +25,11 @@ public sealed class MergeHighRadiusSubsetTests
         var root = Root();
         string[] expectedOwners =
         [
-            "tests/Antiphon.Agents.Pty.Tests", "tests/Antiphon.E2E", "tests/Antiphon.GitInProcess.Tests",
-            "tests/Antiphon.MarkdownPdf.Tests", "tests/Antiphon.Messaging.Tests", "tests/Antiphon.PtyHost.Tests",
-            "tests/Antiphon.Resilience.Tests", "tests/Antiphon.Server.DesktopLegacyRelease.Tests", "tests/Antiphon.Server.Git.Tests", "tests/Antiphon.ServerStack.Tests",
-            "tests/Antiphon.SessionRunner.Tests", "tests/Antiphon.Tests", "tests/Antiphon.Tests.AssemblyCensus",
-            "tests/Antiphon.Tests.Invariants", "tests/Antiphon.Tests.Scripts", "tests/Antiphon.Tests.Tui",
+            "tests/Antiphon.Agents.Pty.Tests", "tests/Antiphon.E2E", "tests/Antiphon.GitInProcess.Tests", "tests/Antiphon.MarkdownPdf.Tests",
+            "tests/Antiphon.Messaging.Tests", "tests/Antiphon.PtyHost.Tests", "tests/Antiphon.Resilience.Tests",
+            "tests/Antiphon.Server.DesktopLegacyRelease.Tests", "tests/Antiphon.Server.Git.Tests", "tests/Antiphon.ServerStack.Tests",
+            "tests/Antiphon.SessionRunner.Tests", "tests/Antiphon.Tests", "tests/Antiphon.Tests.AssemblyCensus", "tests/Antiphon.Tests.Invariants",
+            "tests/Antiphon.Tests.Release", "tests/Antiphon.Tests.Scripts", "tests/Antiphon.Tests.Tui",
         ];
         var standaloneRun = await RunAsync(root, "--repository-invariants", "--json");
         standaloneRun.Exit.ShouldBe(0, standaloneRun.Text);
@@ -181,12 +181,11 @@ public sealed class MergeHighRadiusSubsetTests
         "/*/*/(AgentTaskLandNotificationRecoveryTests*)|(HostCleanupCheckpointReceiptTests*)"
         + "|(ReceiptScanDestinationIntegrationTests*)|(TestTimingOperationLabelTests*)/*";
 
-    // dcb973d8 edits the policy file and Antiphon.Tests sources, selecting the nightly lane,
+    // dcb973d8 edits the policy file and Antiphon.Tests sources, selecting the nightly lane (in Antiphon.Tests.Scripts),
     // the lane-category guard, and the fixture cleanup guard.
-    private const string QuietTestsFilter =
-        "/*/*/(AgentTaskLandNotificationRecoveryTests*)|(HostCleanupCheckpointReceiptTests*)"
-        + "|(LiveLaneRunnerTests*)|(NightlyCoreGoldenTests*)|(ReceiptScanDestinationIntegrationTests*)"
-        + "|(TestTimingOperationLabelTests*)/*";
+    private const string ScriptsId = "CP-merge-subset-antiphon.tests.scripts";
+    private const string ScriptsProject = "tests/Antiphon.Tests.Scripts";
+    private const string QuietScriptsFilter = "/*/*/(LiveLaneRunnerTests*)|(NightlyCoreGoldenTests*)/*";
 
     // a54a6d4f edits Antiphon.Tests sources, selecting the lane-category and fixture cleanup guards.
     // Its c346 Compose fixture also selects timing-labels; the fixed subset already runs that class.
@@ -239,7 +238,7 @@ public sealed class MergeHighRadiusSubsetTests
         (CheckpointsId, "tests/Antiphon.Tests.Checkpoints", CheckpointsFilter, 10),
         (Land1Id, LandDeliveryProject, LandFilter1, MeasuredLand1Min),
         (Land2Id, LandDeliveryProject, LandFilter2, MeasuredLand2Min),
-        ("CP-merge-subset-ReleaseGatePlatformTests", "tests/Antiphon.Tests", CensusPairFilter, 2),
+        ("CP-merge-subset-ReleaseGatePlatformTests", ScriptsProject, CensusPairFilter, 2),
         ("CP-merge-subset-e2e", "tests/Antiphon.E2E", E2EFilter, 5),
         ("CP-merge-subset-messaging", "tests/Antiphon.Messaging.Tests", MessagingFilter, 1),
     ];
@@ -494,12 +493,12 @@ public sealed class MergeHighRadiusSubsetTests
         // persistence model checks in Antiphon.Server.Persistence.Tests. The migrations derive pattern skips
         // MigrateAsync(<token>) calls, so AgentTuiSecretMigratorTests (a data migrator, not EF) adds no ordinary
         // Tui row. NativeLinuxPolicyWitnessTests is linked into Tests.Tui and Tests.Scripts, so each adds one
-        // CP-invariants row. Ids drops those rows, so the non-invariant count stays 14.
-        // Ten rows: e2e, messaging, migrations, agenttui, persistence, land-1, land-2, tests, checkpoints and the census
-        // pair. The classes whose migration code the squash removed left the migrations row, so no land-3 row follows.
+        // CP-invariants row. Ids drops those rows, so they do not change the count of the ordinary rows.
+        // Eleven rows: e2e, messaging, migrations, agenttui, persistence, land-1, land-2, tests, scripts (the selector tests
+        // moved to Antiphon.Tests.Scripts), checkpoints and the census pair. The classes whose migration code the squash removed left the migrations row, so no land-3 row follows.
         // AgentTuiSecretMigrationPolicyTests moved to Antiphon.Server.AgentTui.Tests (1d79767914, 2026-12-20), so the
         // range's AgentTui selection is its own project row instead of joining the tests row.
-        Ids(root, "filters").Count.ShouldBe(14); // Plus the four CARD-2691 cut companion rows.
+        Ids(root, "filters").Count.ShouldBe(15); // Plus the four CARD-2691 cut companion rows.
         filters.Count(row => row.GetProperty("project").GetString() == "tests/Antiphon.Tests.Tui"
             && row.GetProperty("id").GetString()!.StartsWith("CP-invariants-", StringComparison.Ordinal)).ShouldBe(1);
         filters.Count(row => row.GetProperty("project").GetString() == "tests/Antiphon.Tests.Scripts"
@@ -568,7 +567,7 @@ public sealed class MergeHighRadiusSubsetTests
         Filter(root, Land2Id).ShouldBe(LandFilter2);
         Filter(root, "CP-merge-subset-ReleaseGatePlatformTests").ShouldBe(CensusPairFilter);
         Filter(root, "CP-merge-subset-e2e").ShouldBe(E2EFilter);
-        Project(root, "CP-merge-subset-ReleaseGatePlatformTests").ShouldBe("tests/Antiphon.Tests");
+        Project(root, "CP-merge-subset-ReleaseGatePlatformTests").ShouldBe(ScriptsProject);
         Ids(root, "windowsFilters").ShouldBeEmpty();
     }
 
@@ -598,12 +597,14 @@ public sealed class MergeHighRadiusSubsetTests
         Ids(root, "filters").ShouldBe(
             [
                 "CP-merge-subset-e2e", Land1Id, Land2Id, "CP-merge-subset-tests",
-                CheckpointsId, "CP-merge-subset-ReleaseGatePlatformTests",
+                CheckpointsId, ScriptsId, "CP-merge-subset-ReleaseGatePlatformTests",
                 .. CutCompanionRows.Select(row => row.Id),
             ],
             ignoreOrder: false);
         AssertCutCompanions(root);
-        Filter(root, "CP-merge-subset-tests").ShouldBe(QuietTestsFilter);
+        Filter(root, "CP-merge-subset-tests").ShouldBe(TestsFilter);
+        Project(root, ScriptsId).ShouldBe(ScriptsProject);
+        Filter(root, ScriptsId).ShouldBe(QuietScriptsFilter);
         Project(root, CheckpointsId).ShouldBe("tests/Antiphon.Tests.Checkpoints");
         Filter(root, CheckpointsId).ShouldBe(CheckpointsFilter);
         Project(root, Land1Id).ShouldBe(LandDeliveryProject);

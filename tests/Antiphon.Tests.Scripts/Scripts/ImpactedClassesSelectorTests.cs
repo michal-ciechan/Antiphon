@@ -442,9 +442,9 @@ public sealed partial class ImpactedClassesSelectorTests
         ("server/Infrastructure/Agents/SessionRunner/RunnerTerminalSession.cs", "runner-read-poll", "Card1761RunnerReadPollTests", true),
         ("tests/Antiphon.Server.HostLoad.Tests/TestHelpers/C1514HostLoadFixture.cs", "task-load-window", "C1514TaskLoadWindowTests", false),
         ("tests/Antiphon.Tests/Application/C0824SlotTransportWorld.cs", "workspace-slot-role-gate", "C0824WorkspaceSlotRoleGateTests", true),
-        ("tests/Antiphon.Tests/Application/LandGraphLandRefreshTests.cs", "land-graph-land-refresh", "LandGraphLandRefreshTests", true),
+        ("tests/Antiphon.Tests.Release/Application/LandGraphLandRefreshTests.cs", "land-graph-land-refresh", "LandGraphLandRefreshTests", true),
         // The note named scripts/lib/nightly-core.ps1; unit 62 of the remaining-ps1 plan deleted it, so the row's path is the class's own file.
-        ("tests/Antiphon.Tests/Scripts/TestSelectionTests.cs", "test-selection", "TestSelectionTests", false),
+        ("tests/Antiphon.Tests.Scripts/Scripts/TestSelectionTests.cs", "test-selection", "TestSelectionTests", false),
         ("tests/Antiphon.Tests/Checkpoints/PhaseJournalKillDiagnosticTests.cs", "spawn-limit-rosters", "ProcessSpawnLimitTests", false),
     ];
 
@@ -630,8 +630,10 @@ public sealed partial class ImpactedClassesSelectorTests
     {
         var root = Root();
         using (var added = await SelectAsync(root, MarkerCommit + "^.." + MarkerCommit))
-            AssertCensusPair(added.RootElement);
+            AssertCensusPair(added.RootElement, "tests/Antiphon.Tests.Scripts");
 
+        // The scratch repository has no selection catalog, so its classes run in the default project.
+        const string scratchProject = "tests/Antiphon.Tests";
         // A removed marker selects the pair too. No commit on master removes one, so a scratch repository does,
         // read through the real table's row.
         var table = await File.ReadAllTextAsync(Path.Combine(root, "tests", "impacted-classes.json"));
@@ -651,7 +653,7 @@ public sealed partial class ImpactedClassesSelectorTests
             var removed = await RunAsync(root, "--repo", scratch, "--table", tablePath, "--range", "HEAD^..HEAD", "--json");
             removed.Exit.ShouldBe(0, removed.Text);
             using (var selected = JsonDocument.Parse(removed.Stdout))
-                AssertCensusPair(selected.RootElement);
+                AssertCensusPair(selected.RootElement, scratchProject);
 
             var addedOnly = kind.Replace("\"removed\": true", "\"removed\": false", StringComparison.Ordinal);
             addedOnly.ShouldNotBe(kind);
@@ -659,7 +661,7 @@ public sealed partial class ImpactedClassesSelectorTests
             var missed = await RunAsync(root, "--repo", scratch, "--table", tablePath, "--range", "HEAD^..HEAD", "--json");
             missed.Exit.ShouldBe(0, missed.Text);
             using var notSelected = JsonDocument.Parse(missed.Stdout);
-            Should.Throw<ShouldAssertException>(() => AssertCensusPair(notSelected.RootElement));
+            Should.Throw<ShouldAssertException>(() => AssertCensusPair(notSelected.RootElement, scratchProject));
         }
         finally
         {
@@ -722,8 +724,10 @@ public sealed partial class ImpactedClassesSelectorTests
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.LandDelivery.Tests", LandDeliveryClasses);
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.ReceiptScan.Tests", ReceiptScanClasses);
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Tests",
-            [.. LandNotificationClasses, "ServerGitProcessTests", "TestSelectionTests", "ProcessSpawnLimitTests"]);
-        filters.ShouldContain(("tests/Antiphon.Tests", LinuxOnlyCensusFilter));
+            [.. LandNotificationClasses, "ServerGitProcessTests", "ProcessSpawnLimitTests"]);
+        AssertWhyMissedClassFilter(filters, "tests/Antiphon.Tests.Release", "LandGraphLandRefreshTests");
+        AssertWhyMissedClassFilter(filters, "tests/Antiphon.Tests.Scripts", "TestSelectionTests");
+        filters.ShouldContain(("tests/Antiphon.Tests.Scripts", LinuxOnlyCensusFilter));
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.SessionRunner.Tests",
             "RunnerCapabilitiesTests", "ProcessSpawnLimitTests");
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.Git.Tests",
@@ -733,7 +737,8 @@ public sealed partial class ImpactedClassesSelectorTests
         AssertWhyMissedClassFilter(windows, "tests/Antiphon.E2E", "AgentTaskLandDeliveryE2ETests");
         AssertWhyMissedClassFilter(windows, "tests/Antiphon.Tests",
             "AgentSessionServiceIntegrationTests", "C0824WorkspaceSlotRoleGateTests", "Card1761RunnerReadPollTests",
-            "LandGraphLandRefreshTests", "ServerImagePushCredentialTests", "ServerRepositoryMirrorsTests");
+            "ServerImagePushCredentialTests", "ServerRepositoryMirrorsTests");
+        AssertWhyMissedClassFilter(windows, "tests/Antiphon.Tests.Release", "LandGraphLandRefreshTests");
     }
 
     private static void AssertWhyMissedClassFilter(
@@ -758,10 +763,10 @@ public sealed partial class ImpactedClassesSelectorTests
             .ToHashSet(StringComparer.Ordinal);
     }
 
-    private static void AssertCensusPair(JsonElement root)
+    private static void AssertCensusPair(JsonElement root, string project)
     {
         root.GetProperty("kinds").EnumerateArray().Select(row => row.GetString() ?? "").ShouldContain("linux-only-policy");
-        FilterRows(root, "filters").ShouldContain(("tests/Antiphon.Tests", LinuxOnlyCensusFilter));
+        FilterRows(root, "filters").ShouldContain((project, LinuxOnlyCensusFilter));
     }
 
     private static List<(string Project, string Filter)> FilterRows(JsonElement root, string property) =>

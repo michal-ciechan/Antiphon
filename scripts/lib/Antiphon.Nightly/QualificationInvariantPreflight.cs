@@ -18,16 +18,15 @@ public static class QualificationInvariantPreflight
 
     private sealed record Selection(bool Ok, Row[] Filters, Row[] WindowsFilters);
 
-    // CARD-2691: the main row names its six methods, so the plan-row guard joins without the rest of its class.
+    // CARD-2691: the main row names its three methods, so the plan-row guard joins without the rest of its class.
     private static readonly Row[] MergeRows =
     [
         new("CP-invariants-merge-main", "tests/Antiphon.Tests",
-            "/*/Antiphon.Tests.Invariants/(TestLaneCategoryGuardTests*)|(DerivedImpactIndexInvariantTests*)|(PlanCheckpointClassSelectionGuardTests*)/"
+            "/*/Antiphon.Tests.Invariants/(TestLaneCategoryGuardTests*)|(PlanCheckpointClassSelectionGuardTests*)/"
             + "(every_test_class_is_tagged_unit_xor_integration*)|(source_census_reports_the_real_untagged_class_among_fixture_text*)"
-            + "|(committed_index_matches_the_builder*)|(merge_process_names_the_regenerate_step*)"
-            + "|(solution_build_produces_the_regenerate_driver*)|(Plan_checkpoint_rows_select_declared_test_classes_or_are_retired*)") { Min = 6 },
+            + "|(Plan_checkpoint_rows_select_declared_test_classes_or_are_retired*)") { Min = 3 },
         new("CP-invariants-merge-cleanup", "tests/Antiphon.Tests.Invariants",
-            "/*/Antiphon.Tests.Invariants/TestFixtureCleanupGuardTests/*")
+            "/*/Antiphon.Tests.Invariants/(TestFixtureCleanupGuardTests*)|(DerivedImpactIndexInvariantTests*)/*") { Min = 4 }
     ];
 
     public static int Run(string[] args, string checkout, IFileSystem files, NightlyHost host,

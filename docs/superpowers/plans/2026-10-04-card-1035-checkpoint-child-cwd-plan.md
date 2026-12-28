@@ -264,10 +264,12 @@ namespace census update is needed: the new test is in `Antiphon.Tests.Scripts`.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial |
 |---|---|---|---|---|---|---|---:|---:|---|
-| CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1035/` | script-integration-source | `/*/Antiphon.Tests.Scripts/RunCheckpointSourceScriptTests*/*` | V-1, R-1, R-2 | exactly 6 executed/passed, 0 failed/skipped | 6 | 8 | true |
-| CP-2 | S1 | CP-1 | script-integration-compatibility | `/*/*/(RowVerbTests*)\|(CheckpointLauncherTests*)/(C585_no_build_reuses_a_verified_build_and_never_builds*)\|(C671_a_property_reaches_the_build_the_run_and_a_no_build_run*)\|(The_launchers_are_thin_ascii_and_parse*)` | R-3 | exactly 3 executed/passed, 0 failed/skipped | 3 | 1 | true |
+| CP-1 | S1 | `tests/Antiphon.Tests.Scripts -> bin-c1035/` | script-integration-source | `/*/Antiphon.Tests.Scripts/RunCheckpointSourceScriptTests*/*` | V-1, R-1, R-2 | exactly 6 executed/passed, 0 failed/skipped | 6 | 8 | true |
+| CP-2 | S1 | CP-1 | script-integration-compatibility | `/*/*/CheckpointLauncherTests*/The_launchers_are_thin_ascii_and_parse*` | R-3 | exactly 1 executed/passed, 0 failed/skipped | 1 | 1 | true |
+| CP-3 | S1 | `tests/Antiphon.Tests -> bin-c1035-rows/` | row-verb-compatibility | `/*/*/RowVerbTests*/(C585_no_build_reuses_a_verified_build_and_never_builds*)\|(C671_a_property_reaches_the_build_the_run_and_a_no_build_run*)` | R-3 | exactly 2 executed/passed, 0 failed/skipped | 2 | 1 | true |
 
-Unit 20 retired `RunCheckpointScriptTests`. The CP-2 filter above selects its
+Smaller builds group 1 moved the source-script and launcher tests to `Antiphon.Tests.Scripts`, so the row verb
+tests have a row of their own (CP-3). Unit 20 retired `RunCheckpointScriptTests`. The CP-2 and CP-3 filters above select its
 Unit no-build and property-forwarding witnesses and its Integration launcher
 ASCII witness. R-3 records the original S1 selection for the receipts already
 produced.
