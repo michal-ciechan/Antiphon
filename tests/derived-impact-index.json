@@ -14883,14 +14883,14 @@
       "reason": "cap",
       "owed": 962,
       "first": [
+        "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
-        "PostLandMutationDeliveryTests",
-        "ProjectCascadeForeignKeyTests"
+        "PostLandMutationDeliveryTests"
       ],
       "owedClasses": [
         "AddReviewRunExecutorClaimMigrationTests",
@@ -15963,14 +15963,14 @@
       "reason": "cap",
       "owed": 960,
       "first": [
+        "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
-        "PostLandMutationDeliveryTests",
-        "ProjectCascadeForeignKeyTests"
+        "PostLandMutationDeliveryTests"
       ],
       "owedClasses": [
         "AddReviewRunExecutorClaimMigrationTests",
@@ -16953,14 +16953,14 @@
       "reason": "cap",
       "owed": 960,
       "first": [
+        "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
-        "PostLandMutationDeliveryTests",
-        "ProjectCascadeForeignKeyTests"
+        "PostLandMutationDeliveryTests"
       ],
       "owedClasses": [
         "AddReviewRunExecutorClaimMigrationTests",
@@ -17934,11 +17934,11 @@
         "AgentTaskPipelineStatusTests",
         "AgentTaskReviewEvidenceTests",
         "C394DuplicateQueueRowRetentionTests",
+        "PhoneHomeDeferredKillTests",
         "ProjectSetupServiceTests",
         "ReviewEvidenceRebindingTests",
         "SessionRuntimeActionDeferralTests",
-        "SessionRuntimeActionTests",
-        "StandingResumeReceiptReadinessTests"
+        "SessionRuntimeActionTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -18390,14 +18390,14 @@
       "reason": "cap",
       "owed": 962,
       "first": [
+        "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
-        "PostLandMutationDeliveryTests",
-        "ProjectCascadeForeignKeyTests"
+        "PostLandMutationDeliveryTests"
       ],
       "owedClasses": [
         "AddReviewRunExecutorClaimMigrationTests",
@@ -19414,14 +19414,14 @@
       "reason": "cap",
       "owed": 961,
       "first": [
+        "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
-        "PostLandMutationDeliveryTests",
-        "ProjectCascadeForeignKeyTests"
+        "PostLandMutationDeliveryTests"
       ],
       "owedClasses": [
         "AddReviewRunExecutorClaimMigrationTests",
@@ -20393,14 +20393,14 @@
       "reason": "cap",
       "owed": 960,
       "first": [
+        "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
-        "PostLandMutationDeliveryTests",
-        "ProjectCascadeForeignKeyTests"
+        "PostLandMutationDeliveryTests"
       ],
       "owedClasses": [
         "AddReviewRunExecutorClaimMigrationTests",
@@ -21694,14 +21694,14 @@
       "reason": "cap",
       "owed": 960,
       "first": [
+        "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
         "AgentTaskDispatchBaseGuardTests",
         "CapacityLockOrderTests",
         "ChannelOutboundDispatchIntegrationTests",
         "PhoneHomeQueuedTurnTests",
-        "PostLandMutationDeliveryTests",
-        "ProjectCascadeForeignKeyTests"
+        "PostLandMutationDeliveryTests"
       ],
       "owedClasses": [
         "AddReviewRunExecutorClaimMigrationTests",
@@ -28679,7 +28679,7 @@
         "ComplexityDispatcherTests",
         "DefaultRunnerRerouteTests",
         "StandingResumeReceiptReadinessTests",
-        "AgentTaskConcurrencyLimitTests"
+        "PhoneHomeDeferredKillTests"
       ],
       "owedClasses": [
         "AdmissionClass53RetryTests",
