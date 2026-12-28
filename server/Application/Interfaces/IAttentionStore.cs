@@ -252,11 +252,8 @@ public interface IAttentionStore
     /// <summary>Dispatch-warning intents not yet materialized, with a reply target.</summary>
     Task<List<AgentTaskDispatchWarningIntent>> ListPendingDispatchWarningIntentsAsync(CancellationToken ct) => throw new NotSupportedException();
 
-    /// <summary>Non-legacy land notes that are unconfirmed and not closed.</summary>
-    Task<List<AgentTaskLandNotification>> ListUnconfirmedLandNotesAsync(CancellationToken ct) => throw new NotSupportedException();
-
-    /// <summary>The queue row, or null.</summary>
-    Task<SessionQueuedMessage?> FindQueuedMessageAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>Open non-legacy notes with their task and optional queue evidence.</summary>
+    Task<List<AttentionLandNote>> ListUnconfirmedLandNotesAsync(CancellationToken ct) => throw new NotSupportedException();
 
     /// <summary>Per-task counts of <paramref name="types"/> events that have no land request, with the newest event.</summary>
     Task<List<AttentionHistoricalLandGroup>> ListHistoricalLandGroupsAsync(AgentTaskEventType[] types, CancellationToken ct) => throw new NotSupportedException();
@@ -509,6 +506,11 @@ public sealed record AttentionTurnEndRow(
 public sealed record AttentionReportTextRow(Guid AgentSessionId, string? Text);
 
 public sealed record AttentionHoldEventRow(Guid AgentTaskId, DateTime At, Guid Id, AgentTaskEventType Type, string Detail);
+
+public sealed record AttentionLandNote(
+    Guid Id, Guid TaskId, Guid? ParentSessionId, Guid? RequestId, Guid? QueueMessageId,
+    LandNotificationKind Kind, LandNotificationState State, DateTime CreatedAt, string? LastErrorCode,
+    string Body, Guid? AgentId, Guid? CardId, string Title, int? DeliveryAttempts);
 
 public sealed record AttentionHistoricalLandGroup(int Count, AgentTaskEvent Newest);
 

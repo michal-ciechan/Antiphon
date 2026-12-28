@@ -128,15 +128,16 @@ public sealed class AttentionLandReadTests
         var task = AddTask(db, $"note-{sequence}");
         var at = Now.AddMinutes(-minutes);
         var source = Event(db, task.Id, AgentTaskEventType.Completed, at);
+        var messageId = Guid.NewGuid();
         var note = db.AgentTaskLandNotifications.Add(new AgentTaskLandNotification
         {
             Id = Guid.NewGuid(), TaskId = task.Id, SourceEventId = source.Id, Kind = kind,
             ParentSessionId = caller, ReplyTo = AgentTaskReplyTo.Session, CreatedAt = at, NextAttemptAt = at,
-            Body = task.Title, QueueMessageId = Guid.NewGuid(), State = LandNotificationState.AwaitingReceipt,
+            Body = task.Title, QueueMessageId = messageId, State = LandNotificationState.AwaitingReceipt,
         }).Entity;
         db.SessionQueuedMessages.Add(new SessionQueuedMessage
         {
-            Id = note.QueueMessageId.Value, SourceLandNotificationId = note.Id, AgentSessionId = caller,
+            Id = messageId, SourceLandNotificationId = note.Id, AgentSessionId = caller,
             Sequence = sequence, Body = note.Body, CreatedAt = at, DeliveryAttempts = attempts,
             Status = sent ? QueuedMessageStatus.Sent : QueuedMessageStatus.Pending,
         });

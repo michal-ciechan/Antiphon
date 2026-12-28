@@ -1582,25 +1582,29 @@ public sealed partial class AttentionService
         // CARD-0747: an aged note settled LegacyUnverified is closed, not an unconfirmed receipt.
         var notes = await _store.ListUnconfirmedLandNotesAsync(ct);
         var noteIds = notes.Select(n => n.Id).ToHashSet();
+        var destinations = notes.Where(n => n.DeliveryAttempts == 0)
+            .Select(n => n.ParentSessionId).OfType<Guid>().Distinct().ToArray();
+        var working = await _store.IsWorkingBatchAsync(destinations, WorkingReadCaller(), ct);
         foreach (var note in notes)
         {
             var age = (now - note.CreatedAt).TotalSeconds;
-            var row = note.QueueMessageId is Guid id ? await _store.FindQueuedMessageAsync(id, ct) : null;
-            var parked = row?.DeliveryAttempts >= Math.Max(1, _supervision.DeliveryVerification.MaxDeliveryAttempts);
+            var parked = note.DeliveryAttempts >= Math.Max(1, _supervision.DeliveryVerification.MaxDeliveryAttempts);
             if (age < _delegation.LandWarningSeconds && note.LastErrorCode is null && !parked) continue;
-            var task = await _store.FindTaskAsync(note.TaskId, ct);
-            var busy = note.ParentSessionId is Guid destination
-                && (await _store.IsWorkingBatchAsync([destination], WorkingReadCaller(), ct))[destination];
             // A note waiting to be enqueued (e.g. behind the caller's in-flight delivery) has no row
             // yet; only a linked row that is gone is missing.
-            var state = note.QueueMessageId is null ? "not yet enqueued" : row is null ? "missing queue row" : row.DeliveryAttempts == 0 ? (busy ? "queued; caller busy" : "queued; caller idle") : "attempted; receipt unconfirmed";
+            var state = note.DeliveryAttempts switch
+            {
+                null => note.QueueMessageId is null ? "not yet enqueued" : "missing queue row",
+                0 => note.ParentSessionId is Guid id && working[id] ? "queued; caller busy" : "queued; caller idle",
+                _ => "attempted; receipt unconfirmed",
+            };
             var providerInput = note.Kind == LandNotificationKind.ProviderInputWait;
             var dispatch = note.Kind == LandNotificationKind.DispatchBase;
             var completion = note.Kind == LandNotificationKind.TaskCompletion;
             items.Add(new AttentionItemDto(
                 providerInput ? AttentionKind.CallerNoteUndelivered : dispatch ? AttentionKind.DispatchWarningUnconfirmed : AttentionKind.LandOutcomeUnconfirmed,
                 age >= _delegation.LandErrorSeconds || note.LastErrorCode is not null || parked ? AlertSeverity.Error : AlertSeverity.Warning,
-                task.Id, note.ParentSessionId, task.AgentId, note.QueueMessageId, task.Title,
+                note.TaskId, note.ParentSessionId, note.AgentId, note.QueueMessageId, note.Title,
                 providerInput ? $"Provider input decision notification: {note.State}; {state}" : dispatch
                     ? $"Dispatch warning notification: {note.State}; {state}"
                     : completion ? $"Task completion notification: {note.State}; {state}"
@@ -1609,7 +1613,7 @@ public sealed partial class AttentionService
                     ? $"notification={note.Id:N}; destination={note.ParentSessionId:N}; error={note.LastErrorCode}; parked={parked}; {note.Body}"
                     : $"notification={note.Id:N}; request={note.RequestId:N}; destination={note.ParentSessionId:N}; "
                         + $"error={note.LastErrorCode}; parked={parked}; {note.Body}",
-                note.CreatedAt, null, [AttentionAction.OpenDrawer], task.CardId,
+                note.CreatedAt, null, [AttentionAction.OpenDrawer], note.CardId,
                 ConditionKey: providerInput ? $"provider-wait:{note.Id:N}:receipt" : dispatch ? $"dispatch:{note.Id:N}:receipt" : completion ? $"completion:{note.Id:N}:receipt" : $"land:{note.Id:N}:receipt",
                 LandRequestId: dispatch ? null : note.RequestId, LandNotificationId: note.Id));
         }
