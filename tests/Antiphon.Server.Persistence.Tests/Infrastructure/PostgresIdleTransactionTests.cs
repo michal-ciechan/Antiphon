@@ -74,7 +74,7 @@ public sealed class PostgresIdleTransactionTests
         var socket = connector.GetType().GetField("_socket", BindingFlags.Instance | BindingFlags.NonPublic)
             ?.GetValue(connector).ShouldBeOfType<Socket>() ?? throw new InvalidOperationException("Npgsql socket missing");
         socket.RemoteEndPoint.ShouldBeOfType<System.Net.IPEndPoint>();
-        ((int)socket.GetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive)!).ShouldBe(1);
+        ((int)socket.GetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive)!).ShouldNotBe(0); // on: Linux and Windows answer 1, macOS the flag SO_KEEPALIVE (8)
     }
 
     [Test]
