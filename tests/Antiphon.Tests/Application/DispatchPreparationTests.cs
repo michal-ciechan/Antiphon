@@ -59,6 +59,11 @@ public sealed class DispatchPreparationTests
             configure: services =>
             {
                 services.AddSingleton<IAgentTaskLaunchSink>(sink);
+                // Retry can retire the first agent only after the stop closes its session.
+                services.AddSingleton<IDelegateSessionStopper>(new RecordingSessionStopper
+                {
+                    StopsSessionsIn = schema.ConnectionString,
+                });
                 services.AddScoped<ICardTaskSettlementStore, CardTaskSettlementStore>();
                 services.AddScoped<CardTaskSettlement>();
                 services.AddSingleton<ITaskProgressGit>(sp => new ControlledTaskProgressGit(
