@@ -233,6 +233,17 @@ public sealed class AgentTaskMidTurnRefineTests
     public Task C2824_TheLinuxComposerIsReadable() => InterruptAsync("written", 1, fx => fx.Runner.RenderedScreen = GrokScreens.LinuxEmpty());
 
     /// <summary>
+    /// During a shell command the last line looks like that of an idle Grok. The transcript says that the turn runs, and
+    /// the drawn box says whether there is a draft; the last line is not needed.
+    /// </summary>
+    [Test]
+    [Arguments("", "written", 1)]
+    [Arguments("without-tasks", "written", 1)]
+    [Arguments("draft", "refused:composer-not-empty", 0)]
+    public Task C2824_AShellCommandIsInterrupted(string variant, string expected, int writes) =>
+        InterruptAsync(expected, writes, fx => fx.Runner.RenderedScreen = GrokScreens.LinuxShellCommand(variant));
+
+    /// <summary>
     /// A working Grok repaints every 50 ms, so the output is often newer than the reading. The runner then writes
     /// nothing, and the server reads everything again.
     /// </summary>

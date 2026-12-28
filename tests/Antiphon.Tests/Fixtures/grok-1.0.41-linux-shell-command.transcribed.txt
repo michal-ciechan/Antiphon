@@ -1,0 +1,29 @@
+
+  feat/card-task-00000000 worktree /w/worktrees/task-00000000                                131K / 256K │ [Dashboard]
+
+
+     ◆ Run Run the long command
+
+
+
+
+
+
+
+
+
+
+
+                                                                                                                       █
+
+   ⠦ Run the long command… 59m16s                                                                  2h52m ⇣96.1k [stop]
+
+   ▾ Tasks 1
+   ⸬ Run Run the long command                                                                                    2h34m
+
+  ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ ❯                                                                                                                │
+  ╰─────────────────────────────────────────────────────────────────────────────── Grok 4.7 (high) · always-approve ─╯
+
+  Shift+Tab:mode  │  Ctrl+x:shortcuts
+

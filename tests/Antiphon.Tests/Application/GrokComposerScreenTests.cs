@@ -28,6 +28,9 @@ public sealed class GrokComposerScreenTests
     [Arguments("linux-empty-1.0.41", GrokComposerState.Empty)]
     [Arguments("linux-draft-1.0.41", GrokComposerState.Draft)]
     [Arguments("linux-draft-of-two-lines", GrokComposerState.Unreadable)]
+    [Arguments("linux-shell-command", GrokComposerState.Empty)]
+    [Arguments("linux-shell-command-without-tasks", GrokComposerState.Empty)]
+    [Arguments("linux-shell-command-draft", GrokComposerState.Draft)]
     [Arguments("working-1.0.41", GrokComposerState.Empty)]
     [Arguments("working-queue-hint", GrokComposerState.Empty)]
     [Arguments("working-queue-hint-draft", GrokComposerState.Draft)]
@@ -52,6 +55,9 @@ public sealed class GrokComposerScreenTests
         "linux-empty-1.0.41" => GrokScreens.LinuxEmpty(),
         "linux-draft-1.0.41" => GrokScreens.LinuxEmpty().Replace("\u276f         ", "\u276f GK-DRAFT"),
         "linux-draft-of-two-lines" => GrokScreens.LinuxDraftOfTwoLines(),
+        "linux-shell-command" => GrokScreens.LinuxShellCommand(),
+        "linux-shell-command-without-tasks" => GrokScreens.LinuxShellCommand("without-tasks"),
+        "linux-shell-command-draft" => GrokScreens.LinuxShellCommand("draft"),
         "working-1.0.41" => GrokScreens.Working(),
         "working-queue-hint" => Fixture().Replace(GrokScreens.IdleHint, GrokScreens.QueueHint),
         "working-queue-hint-draft" => WithPrompt(Fixture(), "GK-DRAFT").Replace(GrokScreens.IdleHint, GrokScreens.QueueHint),

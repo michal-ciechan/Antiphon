@@ -25,7 +25,25 @@ internal static class GrokScreens
         return string.Join('\n', lines);
     }
 
-    /// <summary>Recorded on Windows while the model answers. No frame of a running shell command is recorded.</summary>
+    /// <summary>
+    /// Transcribed, not recorded: the lower part was typed off a Grok 1.0.41 (4220f3b224a6) on server2 whose shell command
+    /// had run for an hour, and rebuilt to 120x30 with neutral names. The rows above the status line are filled in.
+    /// The box is drawn, and the last line is the one of an idle Grok: it does not offer Ctrl+c:cancel.
+    /// </summary>
+    public static string LinuxShellCommand(string variant = "")
+    {
+        var screen = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "tests", "Antiphon.Tests", "Fixtures",
+            "grok-1.0.41-linux-shell-command.transcribed.txt")).ReplaceLineEndings("\n");
+        return variant switch
+        {
+            "" => screen,
+            "without-tasks" => string.Join('\n', screen.Split('\n').Select((line, row) => row is 20 or 21 ? "" : line)),
+            "draft" => screen.Replace("\u276f         ", "\u276f GK-DRAFT"),
+            _ => throw new ArgumentOutOfRangeException(nameof(variant), variant, "unmapped variant"),
+        };
+    }
+
+    /// <summary>Recorded on Windows while the model answers.</summary>
     public static string Working()
     {
         using var json = JsonDocument.Parse(File.ReadAllText(Fixture("card0778", "startup-frames.json")));
