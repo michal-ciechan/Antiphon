@@ -44,7 +44,17 @@ public sealed partial class AgentTaskDispatcher
 
         public bool OwnsTracking(object entity) => tracking.OwnsTracking(entity);
 
-        public void ResetTracking() => tracking.Reset(ClaimCommitted);
+        private bool _checkoutCommitted;
+
+        public void CheckoutCommitted(Guid revision)
+        {
+            // Faults now belong to the recorded checkout's queued revision. Its save
+            // also committed the pass's pending writes, which must not be replayed.
+            ClaimRevision = revision;
+            _checkoutCommitted = true;
+        }
+
+        public void ResetTracking() => tracking.Reset(_checkoutCommitted || ClaimCommitted);
     }
 
     private async Task<TickResult> RunAdmissionPassAsync(IReadOnlyList<Guid>? ready, CancellationToken ct)
