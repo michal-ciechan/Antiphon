@@ -55779,6 +55779,7 @@
         "LandingRemovalPolicyControlTests",
         "WorktreeGuardedCleanupTests",
         "WorktreeNoFollowDeleteTests",
+        "WorktreeNoFollowDeleteUnixTests",
         "WorktreeTreeListingTests"
       ]
     },
