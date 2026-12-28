@@ -668,6 +668,14 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   Idle retirement requires Free. A failed clean returns to the lock for quarantine and re-home.
   The live writer disappears on interruption, leaving the durable transition for recovery.
   Direct slots and the separate terminal inventory release keep their existing gates.
+- CARD-2843. Slot cleanup checks the mount table before discarding any part of an existing
+  generation. A mount at the slot or below it, including a single-file bind, keeps the
+  directory in quarantine. The reason names the mount. An unreadable table also holds
+  cleanup. Unmount it before asking to release the quarantine, even with `AcceptLoss`.
+  Phone-home reads the table with the dispatcher gate lent, before selecting a target or
+  with the release reserved. Linux also checks mount IDs during the existing descriptor
+  walk. Outside changes after admission are unsupported. A late mount may leave a partial
+  clean or affect a subsequent Git command.
 - CARD-2546. After an interruption a matching release can resume Releasing or Rehoming
   for that exact slot, generation and task. A slot mirror first checks all three interrupted
   states, including Leasing, since a lost reply may leave the server without coordinates.

@@ -7,16 +7,16 @@ Keep the pool's reservation, custody and release journal. Reject the entire affe
 before destructive work. Preserve the Linux descriptor checks during inventory and deletion.
 
 - V-1 covers root, directory and file hits, retention of earlier names, an unlocked dispatcher,
-  quarantine in place and a fresh generation. A sibling prefix and a parent mount allow normal cleanup.
+  quarantine in place failed reads on restart and a fresh generation. A sibling prefix and a parent mount allow normal cleanup.
 - V-2 covers cold lease and named cold reset, plus explicit loss acceptance on a locked quarantine.
-- V-3 covers a late change of mount ID before the first unlink and automatic quarantine disposal.
+- V-3 covers a late change of mount ID before the first unlink idle retirement and automatic quarantine disposal.
 - V-4 covers release, deferred/restart recovery, trim, custody, and the server's original guard.
   Use the existing real mount fixtures only where mount creation is permitted.
 - R-1 covers classification, layering, platform and mechanical checks and the Git leaf's two
   explicit impact groups. Inspect deletion sites and measure the production lookup separately.
 
 There is no commissioned mutation table. The red slice runs CP-1 alone. The repair runs the
-closed table. The final analyzer build uses the same checkout and the build-slot wrapper.
+closed table including a new restart case in CP-1 (seven cases at red, eight at green). The final analyzer build uses the same checkout and the build-slot wrapper.
 
 ## Performance budget
 
@@ -26,14 +26,14 @@ Estimate 5–25 Git calls per lease/release case, roughly 3–15 seconds on slow
 additional launcher processes. Use the existing 60 s Git floor (CARD-1722). The estimates are
 provisional under CARD-1404. Retain the first ordinary receipts, TRX and build, queue and row
 times in the checkpoint directory. No app host or external database in the new cases.
-The requested gate allowance is 3600 s. Reuse the runner build within a slice.
+The requested execution allowance is 3600 s per row. Admission uses the tool’s 45 minute bound. Reuse the runner build within a slice.
 
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---|---|
-| CP-1 | all | tests/Antiphon.SessionRunner.Tests | mounts | `/*/*/C2843WorkspaceSlotMountTests/*` | V-1 V-2 | all listed, 0 failed | 7 | 3 |
+| CP-1 | all | tests/Antiphon.SessionRunner.Tests | mounts | `/*/*/C2843WorkspaceSlotMountTests/*` | V-1 V-2 | all listed, 0 failed | 8 | 3 |
 | CP-2 | all | CP-1 | cleanup | `/*/*/(C2682WarmRetentionTests*)\|(C2546WorkspaceSlotRecoveryTests*)\|(C0824WorkspaceSlotCustodyTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestClassificationGuardTests*)/*` | V-3 V-4 R-1 | all listed, 0 failed | 5 | 4 |
-| CP-3 | all | tests/Antiphon.Tests | server | `/*/*/(WorktreeNoFollowDeleteUnixTests*)\|(LandingGitBatchingTests*)\|(ServerGitProcessTests*)\|(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(TestLaneCategoryGuardTests*)/*` | V-4 R-1 | all listed, 0 failed | 12 | 8 |
+| CP-3 | all | tests/Antiphon.Tests | server | `/*/*/(C2549TerminalLeaseReleaseTests*)\|(WorktreeNoFollowDeleteUnixTests*)\|(LandingGitBatchingTests*)\|(ServerGitProcessTests*)\|(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(TestLaneCategoryGuardTests*)/*` | V-4 R-1 | all listed, 0 failed | 13 | 8 |
 | CP-4 | all | tests/Antiphon.GitInProcess.Tests | git-leaf | `/*/*/(GitInProcessAssemblyTests*)\|(InProcessGitCommandsTests*)\|(LibGit2VsGitDifferentialTests*)\|(LibGit2VsGitJunctionTests*)\|(LibGit2VsGitWorkingTreeVerdictTests*)\|(LibGit2VsGitWorktreeListTests*)/*` | R-1 | all listed, 0 failed | 6 | 4 |
 | CP-5 | all | tests/Antiphon.Tests.Checkpoints.Contracts | git-contracts | `/*/*/(CheckpointAdmissionGitContractTests*)\|(CheckpointGitExecutableTests*)\|(CheckpointGitFidelityTests*)\|(CheckpointHeadSourceInProcessTests*)\|(CheckpointSourceStateTests*)\|(EvidenceFolderGitContractTests*)\|(SafeDeleteTrackedPathDifferentialTests*)/*` | R-1 | all listed, 0 failed | 7 | 4 |

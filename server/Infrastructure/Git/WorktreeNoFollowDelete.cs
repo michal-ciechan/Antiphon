@@ -4,6 +4,7 @@ using System.IO.Enumeration;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using Antiphon.GitInProcess;
 using Microsoft.Win32.SafeHandles;
 
 namespace Antiphon.Server.Infrastructure.Git;
@@ -42,10 +43,8 @@ internal static class WorktreeNoFollowDelete
     /// </summary>
     internal static void RejectUndeletable(string path)
     {
-        if (OperatingSystem.IsLinux())
-            foreach (var mount in DriveInfo.GetDrives())
-                if (mount.Name == path || mount.Name.StartsWith(path + "/", StringComparison.Ordinal))
-                    throw new IOException("no_follow_mount: " + mount.Name);
+        if (OperatingSystem.IsLinux() && WorktreeMounts.Read(Path.GetDirectoryName(path) ?? path).Refusal(path) is { } refusal)
+            throw new IOException(refusal);
         if (!Mac || Statx(AtFdCwd, path, AtSymlinkNoFollow, StatxBasicStats, out var root) != 0 || KindOf(root) != "dir") return;
         var parent = Path.GetDirectoryName(path) ?? path;
         if (Statx(AtFdCwd, parent, 0, StatxBasicStats, out var above) != 0) throw Failure("stat", parent);

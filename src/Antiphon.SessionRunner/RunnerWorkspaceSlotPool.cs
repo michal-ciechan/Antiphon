@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Antiphon.GitInProcess;
 using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.SessionRunner;
@@ -220,7 +221,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     // ---------------------------------------------------------------- lease
 
-    public async Task<WorkspaceSlotLease> LeaseAsync(WorkspaceSlotLeaseRequest request, CancellationToken ct)
+    public Task<WorkspaceSlotLease> LeaseAsync(WorkspaceSlotLeaseRequest request, CancellationToken ct) =>
+        LeaseAsync(request, null, ct);
+
+    internal async Task<WorkspaceSlotLease> LeaseAsync(WorkspaceSlotLeaseRequest request, WorktreeMounts? mounts, CancellationToken ct)
     {
         PhaseCut?.Invoke("enter");
         var current = _ledger.Read();
@@ -257,7 +261,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                     continue;
                 }
             }
-            else if (await PreflightFreeAsync(slot, ct) is { } failure)
+            else if (await PreflightFreeAsync(slot, mounts, ct) is { } failure)
             {
                 await QuarantineAndRehomeAsync(slot, failure.Class, failure.Reason, failure.Detail, ct);
                 continue;
@@ -715,8 +719,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     // Called only inside the phone-home dispatcher's mutation lock. A historical
     // receipt can answer without inspecting or acquiring a successor's tree.
     internal async Task<PhoneHomeWorkspaceSlotReleaseResponse> ReleaseTerminalAsync(TerminalSlotRelease lease,
-        Func<string, bool> inUse, Func<CancellationToken, Task> requireAuthority, CancellationToken ct)
+        Func<string, bool> inUse, Func<CancellationToken, Task> requireAuthority, CancellationToken ct,
+        RunSlotCleanup? outside = null)
     {
+        var mounts = await CaptureMountsAsync(outside);
         var request = new PhoneHomeWorkspaceSlotReleaseRequest(lease.SlotId, lease.Generation, lease.TaskId, true);
         var state = _ledger.Read();
         if (state.Settlement(request) is { } prior)
@@ -769,7 +775,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 return BeginSettlement(selected);
             }, ct);
             PhaseCut?.Invoke("releasing");
-            await FinishSettlementAsync(releasing, published, ct);
+            if (MountFailure(releasing, mounts) is { } hit)
+                await QuarantineAndRehomeAsync(releasing, hit.Class, hit.Reason, hit.Detail, ct);
+            else
+                await FinishSettlementAsync(releasing, published, ct);
         }
         return Confirm(_ledger.Read().Settlement(request));
 
@@ -872,6 +881,14 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         if (alreadyQuarantined)
         {
             await RehomeQuarantinedSlotAsync(slot.Id, quarantine: null, ct);
+            return quarantined;
+        }
+
+        // The Releasing reservation and branch survive while the dispatcher lends its gate.
+        var mounts = await CaptureMountsAsync(_cleaning.GetValueOrDefault(slot.Id)?.Outside);
+        if (MountFailure(slot, mounts) is { } hit)
+        {
+            await QuarantineAndRehomeAsync(slot, hit.Class, hit.Reason, hit.Detail, ct);
             return quarantined;
         }
 
@@ -1263,6 +1280,24 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     private sealed record Failure(string Class, string Reason, string Detail);
 
+    // CARD-2843. Read the mount table outside the dispatcher gate. Except for a reserved
+    // release, lend it before selecting any slot, branch or quarantine to act on.
+    internal async Task<WorktreeMounts> CaptureMountsAsync(RunSlotCleanup? outside)
+    {
+        if (outside is null) return WorktreeMounts.Read(_service.WorktreeRoot, ReadMounts);
+        WorktreeMounts? mounts = null;
+        await outside(() =>
+        {
+            mounts = WorktreeMounts.Read(_service.WorktreeRoot, ReadMounts);
+            return Task.CompletedTask;
+        });
+        return mounts!;
+    }
+
+    private Failure? MountFailure(WorkspaceSlotRecord slot, WorktreeMounts? mounts) =>
+        (mounts ?? WorktreeMounts.Read(_service.WorktreeRoot, ReadMounts)).Refusal(slot.Path) is { } refusal
+            ? new Failure("filesystem", "mount", refusal) : null;
+
     private sealed record Owned(string Path, string AdminDir, bool NeedsStamp = false, StampedLease? Lease = null);
 
     /// <summary>The lease that an owner stamp names. No task and generation 0: the directory was never leased.</summary>
@@ -1372,8 +1407,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     /// D-1/D-2 read-only preflight before any destructive work on a Free slot (lease, cold reset, retirement):
     /// the ownership proof and free invariant, then no commit outside origin in the slot's HEAD reflog.
     /// </summary>
-    private async Task<Failure?> PreflightFreeAsync(WorkspaceSlotRecord slot, CancellationToken ct)
+    private async Task<Failure?> PreflightFreeAsync(WorkspaceSlotRecord slot, WorktreeMounts? mounts, CancellationToken ct)
     {
+        if (MountFailure(slot, mounts) is { } hit)
+            return hit;
         if (await CheckFreeAsync(slot, ct) is { } failure)
             return failure;
         var (owned, broken) = ProveOwnership(slot);
@@ -1984,7 +2021,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             ? (ExitCode: 1, Stdout: "", Stderr: "slot path is a link or unreadable; not locked")
             : await RepositoryGitAsync(ct, "worktree", "lock", "--reason", lockReason, slot.Path);
         long bytes = 0;
-        if (!linked && CanonicalRoot(slot.Path, slot.Id, slot.DirectoryGeneration))
+        if (reason != "mount" && !linked && CanonicalRoot(slot.Path, slot.Id, slot.DirectoryGeneration))
             await RunCleanupAsync(slot, () =>
             {
                 bytes = _disk.Measure(slot.Path, new(_clock, TimeSpan.FromSeconds(60), ct)).Bytes ?? 0;
@@ -1999,7 +2036,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             DirectoryGeneration = slot.DirectoryGeneration,
             DirectoryIdentity = _ledger.IsDirect ? ReadDirectoryIdentity(slot.Path) : null,
             Class = cls,
-            Reason = reason,
+            Reason = reason == "mount" ? storedError : reason,
             Error = storedError,
             Branch = slot.SettledRelease ? slot.Branch ?? branch : branch ?? slot.Branch,
             Head = head,
@@ -2133,9 +2170,14 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         Attention(state, WorkspaceSlotCodes.RehomeFailed, record.Id, record.Path, detail);
     }
 
-    public async Task<PhoneHomeWorkspaceSlotQuarantineReleaseResponse> ReleaseQuarantineAsync(
-        PhoneHomeWorkspaceSlotQuarantineReleaseRequest request, CancellationToken ct, bool requireGeneration = false)
+    public Task<PhoneHomeWorkspaceSlotQuarantineReleaseResponse> ReleaseQuarantineAsync(
+        PhoneHomeWorkspaceSlotQuarantineReleaseRequest request, CancellationToken ct, bool requireGeneration = false) =>
+        ReleaseQuarantineAsync(request, null, ct, requireGeneration);
+
+    internal async Task<PhoneHomeWorkspaceSlotQuarantineReleaseResponse> ReleaseQuarantineAsync(
+        PhoneHomeWorkspaceSlotQuarantineReleaseRequest request, RunSlotCleanup? outside, CancellationToken ct, bool requireGeneration = false)
     {
+        var mounts = await CaptureMountsAsync(outside);
         var entry = _ledger.Read().QuarantinedDirectories.FirstOrDefault(item => item.DirId == request.DirId && item.IsOpen)
                     ?? throw Refuse("Quarantined directory " + request.DirId + " is not open.");
         if (requireGeneration)
@@ -2144,6 +2186,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 throw Refuse(WorkspaceSlotCodes.GenerationMismatch);
             RequireQuarantineOwner(entry);
         }
+        if (mounts.Refusal(entry.Path) is { } hit)
+            return new(entry.DirId, "refused", hit);
         if (request.Disposition is "Pushed" or "Removed")
         {
             if (await RestoreLeaseGenerationAsync(entry) is not { } known)
@@ -2322,7 +2366,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     private static string? QuarantineBranch(QuarantinedDirectoryRecord entry) =>
         entry.SettledLeaseGeneration is null ? null : entry.Branch;
 
-    private async Task RecheckSettledQuarantinesAsync(CancellationToken ct)
+    private async Task RecheckSettledQuarantinesAsync(WorktreeMounts mounts, CancellationToken ct)
     {
         var entries = _ledger.Read().QuarantinedDirectories
             .Where(IsAutoRecheckable)
@@ -2334,7 +2378,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             string? held;
             try
             {
-                held = await CheckAndRemoveSettledQuarantineAsync(entry, ct);
+                held = mounts.Refusal(entry.Path) ?? await CheckAndRemoveSettledQuarantineAsync(entry, ct);
             }
             catch (PhoneHomeAdmissionException)
             {
@@ -2772,12 +2816,16 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     // ---------------------------------------------------------------- cold reset
 
-    public async Task<PhoneHomeWorkspaceSlotColdResetResponse> ColdResetAsync(
-        PhoneHomeWorkspaceSlotColdResetRequest request, CancellationToken ct)
+    public Task<PhoneHomeWorkspaceSlotColdResetResponse> ColdResetAsync(
+        PhoneHomeWorkspaceSlotColdResetRequest request, CancellationToken ct) => ColdResetAsync(request, null, ct);
+
+    internal async Task<PhoneHomeWorkspaceSlotColdResetResponse> ColdResetAsync(
+        PhoneHomeWorkspaceSlotColdResetRequest request, RunSlotCleanup? outside, CancellationToken ct)
     {
         // An older server can still ask for more. Refuse it before anything is recorded.
         if (request.All || request.Slots is not { Count: 1 } targets || string.IsNullOrWhiteSpace(targets[0]))
             throw Refuse(WorkspaceSlotCodes.ColdResetNeedsOneSlot + ": a cold reset names exactly one slot.");
+        var mounts = await CaptureMountsAsync(outside);
         var outcomes = new List<PhoneHomeWorkspaceSlotColdResetOutcome>();
         var run = new List<WorkspaceSlotRecord>();
         // D-10: a held or unreadable qualification lock records pending and does not consume the request.
@@ -2840,7 +2888,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         foreach (var slot in run)
         {
             PhaseCut?.Invoke("cold-resetting");
-            var (failure, _) = await CleanColdSlotAsync(slot, ct, direct: false);
+            var (failure, _) = await CleanColdSlotAsync(slot, ct, direct: false, mounts: mounts);
             if (failure is not null)
             {
                 await QuarantineAndRehomeAsync(slot, failure.Class, failure.Reason, failure.Detail, ct);
@@ -2975,11 +3023,11 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     // Cold reset uses the lease's preflight and preserves any directory the lease would quarantine.
     private async Task<(Failure? Failure, bool Fenced)> CleanColdSlotAsync(
-        WorkspaceSlotRecord slot, CancellationToken ct, bool direct, ResetMode? mode = null)
+        WorkspaceSlotRecord slot, CancellationToken ct, bool direct, ResetMode? mode = null, WorktreeMounts? mounts = null)
     {
         if (direct && _fence.Held())
             return (null, true);
-        var failure = await PreflightFreeAsync(slot, ct);
+        var failure = await PreflightFreeAsync(slot, mounts, ct);
         if (failure is not null)
             return (failure, false);
 
@@ -3027,11 +3075,12 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         foreach (var slot in PendingSlots(outside, slot => slot.State == WorkspaceSlotStates.Leased
                      && slot.ReleaseRequested && slot.NextLingerAt <= now))
             await SettleAsync(slot.Id, allowDefer: true, ct, outside);
-        await RecheckSettledQuarantinesAsync(ct);
+        var mounts = await CaptureMountsAsync(outside);
+        await RecheckSettledQuarantinesAsync(mounts, ct);
         if (OperatingSystem.IsLinux() && !_fence.Held())
         {
-            if (Settings.ScheduledExecute) await RetireIdleAsync(ct);
-            if (!_ledger.IsDirect) await TrimFreeAsync(ct);
+            if (Settings.ScheduledExecute) await RetireIdleAsync(mounts, ct);
+            if (!_ledger.IsDirect) await TrimFreeAsync(mounts, ct);
         }
     }
 
@@ -3043,7 +3092,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     // The executor serializes maintenance. Size before reserving, then compare the exact Free
     // generation under the pool lock so a lease that won during the walk always takes priority.
-    private async Task TrimFreeAsync(CancellationToken ct)
+    private async Task TrimFreeAsync(WorktreeMounts mounts, CancellationToken ct)
     {
         var state = _ledger.Read();
         if (!state.Slots.Any(MayTrim) || !DistinctRoots(state)) return;
@@ -3101,7 +3150,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             // From here an interruption leaves ColdResetting for recovery on reconnect or restart.
             started = true;
             PhaseCut?.Invoke("before-trim-clean");
-            var (failure, _) = await CleanColdSlotAsync(winner, ct, direct: false, new(false, output));
+            var (failure, _) = await CleanColdSlotAsync(winner, ct, direct: false, new(false, output), mounts);
             if (failure is not null)
                 await QuarantineAndRehomeAsync(winner, failure.Class, failure.Reason, failure.Detail, ct);
             else
@@ -3113,7 +3162,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         }
     }
 
-    private async Task RetireIdleAsync(CancellationToken ct)
+    private async Task RetireIdleAsync(WorktreeMounts mounts, CancellationToken ct)
     {
         while (true)
         {
@@ -3142,7 +3191,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 return;
             }
 
-            var failure = await PreflightFreeAsync(candidate, ct);
+            var failure = await PreflightFreeAsync(candidate, mounts, ct);
             if (failure is null && await DisposeScheduledWorktreeAsync(candidate, ct) is { } refusal)
                 failure = new Failure("custody", "retire", refusal);
 
