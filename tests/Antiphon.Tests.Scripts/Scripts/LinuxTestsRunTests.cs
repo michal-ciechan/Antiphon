@@ -1,0 +1,707 @@
+using System.Collections;
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using Antiphon.Nightly;
+using Microsoft.Extensions.Time.Testing;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Scripts;
+
+/// <summary>
+/// CARD-2810: scripts/antiphon test-linux on a machine without processes. The fake machine gives the compiled tests and
+/// writes the files a real test host writes (a TRX, or the diagnostic log of a host that was stopped), so the list, the
+/// groups, the comparison, the summary and the resume are the real ones.
+/// </summary>
+[Category("Unit")]
+public sealed class LinuxTestsRunTests
+{
+    private const string Alpha = "Antiphon.Alpha.Tests";
+    private const string Beta = "Antiphon.Beta.Tests";
+
+    // ---- the list -------------------------------------------------------------------------------------------------
+
+    [Test]
+    public void The_list_is_the_policy_rows_and_the_integration_tests_of_the_compiled_assemblies()
+    {
+        using var world = World.WithTwoSuites();
+
+        var list = world.List();
+
+        list.Tests.Select(test => test.Key()).ShouldBe([
+            $"{Alpha}:Ns.Database.Reads", $"{Alpha}:Ns.Mixed.Only_linux", $"{Alpha}:Ns.Signals.First", $"{Alpha}:Ns.Signals.Second",
+            $"{Beta}:Ns.Paths.Integration_and_linux",
+        ]);
+        list.Tests.Single(test => test.Method == "Reads").Cases.ShouldBe(3);
+        list.Tests.Single(test => test.Method == "Reads").LinuxOnly.ShouldBeFalse();
+        list.Tests.Single(test => test.Method == "Integration_and_linux").ShouldSatisfyAllConditions(
+            test => test.LinuxOnly.ShouldBeTrue(), test => test.Integration.ShouldBeTrue());
+        list.Problems.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void The_list_can_be_the_linux_only_or_the_integration_tests()
+    {
+        using var world = World.WithTwoSuites();
+
+        world.List(LinuxTestsList.LinuxOnly).Tests.Select(test => test.Method)
+            .ShouldBe(["Only_linux", "First", "Second", "Integration_and_linux"]);
+        world.List(LinuxTestsList.Integration).Tests.Select(test => test.Method).ShouldBe(["Reads", "Integration_and_linux"]);
+    }
+
+    [Test]
+    public void Excluded_and_browser_tests_are_left_out_by_name_and_number()
+    {
+        using var world = World.WithTwoSuites();
+        world.Compiled[Alpha].AddRange(Tests("Ns.Provider", "Signs_in", 1, "Integration"));
+        world.Exclusions.Add("""{ "suite": "alpha", "class": "Provider", "reason": "a real account", "owner": "CARD-1" }""");
+        world.AddSuite("e2e", "Antiphon.E2E", Tests("Ns.Page", "Opens", 2, "Integration"));
+
+        var list = world.List();
+
+        list.Tests.ShouldNotContain(test => test.Class == "Ns.Provider" || test.Class == "Ns.Page");
+        list.LeftOut.Select(row => (row.Suite, row.Reason, row.Tests)).ShouldBe([
+            ("alpha", "a real account", 1), ("e2e", "browser tests are not part of this command", 1)], ignoreOrder: true);
+    }
+
+    [Test]
+    public void A_policy_row_without_a_compiled_test_is_a_red_with_its_name()
+    {
+        using var world = World.WithTwoSuites();
+        world.Exclusions.Add(LinuxRow("alpha", "Gone"));
+        world.Exclusions.Add(LinuxRow("beta", "Paths", "Renamed_away"));
+
+        world.Run().ShouldBe(LinuxTestsSummary.RedExit);
+
+        world.Summary().Problems.ShouldBe([
+            "policy row alpha/Gone names no compiled test class", "policy row beta/Paths.Renamed_away names no compiled test"]);
+    }
+
+    // ---- the groups -----------------------------------------------------------------------------------------------
+
+    [Test]
+    public void The_groups_hold_every_owed_test_once_and_keep_to_the_target()
+    {
+        using var world = new World();
+        // 30 classes of 40 cases at 3 s: an hour of work.
+        var tests = Enumerable.Range(0, 30).SelectMany(i => Tests($"Ns.Class{i:00}Tests", "Works", 40, "Integration")).ToArray();
+        world.AddSuite("alpha", Alpha, tests);
+        foreach (var i in Enumerable.Range(0, 30)) world.Costs[$"Ns.Class{i:00}Tests"] = 3.0;
+
+        var list = world.List();
+        var groups = list.Groups(world.Suites(), new HashSet<string>(), world.CostTable, "p1-");
+
+        groups.Length.ShouldBeGreaterThanOrEqualTo(4);
+        groups.ShouldAllBe(group => group.EstimatedSeconds <= 900);
+        groups.SelectMany(group => group.Tests).Select(test => test.Key()).ShouldBe(list.Tests.Select(test => test.Key()), ignoreOrder: true);
+        groups.Select(group => group.Id).ShouldBe(groups.Select((_, i) => "p1-" + (i + 1).ToString("000", CultureInfo.InvariantCulture)));
+    }
+
+    [Test]
+    public void A_class_over_thirty_minutes_is_split_by_method()
+    {
+        using var world = new World();
+        world.AddSuite("alpha", Alpha, Enumerable.Range(0, 8).SelectMany(i => Tests("Ns.Huge", $"Method_{i}_ends", 10, "Integration")).ToArray());
+        world.Costs["Ns.Huge"] = 30.0; // 80 cases: 40 minutes.
+
+        var groups = world.List().Groups(world.Suites(), new HashSet<string>(), world.CostTable, "p1-");
+
+        groups.Length.ShouldBeGreaterThan(1);
+        groups.ShouldAllBe(group => group.EstimatedSeconds <= 900 && (group.MethodFilter + group.ExactFilter).Length > 0);
+        groups.Sum(group => group.Tests.Length).ShouldBe(8);
+    }
+
+    [Test]
+    public void A_group_selects_only_owed_methods()
+    {
+        using var world = World.WithTwoSuites();
+
+        var groups = world.List().Groups(world.Suites(), new HashSet<string> { $"{Alpha}:Ns.Signals.First" }, world.CostTable, "p2-");
+
+        groups.SelectMany(group => group.Tests).Select(test => test.Method).ShouldBe(["Reads", "Only_linux", "Second", "Integration_and_linux"], ignoreOrder: true);
+        groups.Single(group => group.Tests.Any(test => test.Method == "Only_linux")).ExactFilter.ShouldBe("/*/Ns/Mixed/Only_linux");
+        groups.Single(group => group.Tests.Any(test => test.Method == "Second")).ExactFilter.ShouldBe("/*/Ns/Signals/Second");
+    }
+
+    // ---- the comparison and the summary ---------------------------------------------------------------------------
+
+    [Test]
+    public void A_run_with_every_result_is_green()
+    {
+        using var world = World.WithTwoSuites();
+
+        world.Run().ShouldBe(LinuxTestsSummary.GreenExit, world.Output);
+
+        var summary = world.Summary();
+        summary.Status.ShouldBe("green");
+        summary.Sha.ShouldBe(World.Sha);
+        summary.Passed.ShouldBe(5);
+        summary.ListedCases.ShouldBe(7);
+        summary.Resumed.ShouldBe(0);
+        world.Markdown().ShouldStartWith("# test-linux: GREEN");
+        world.Machine.Builds.ShouldBe(1);
+    }
+
+    [Test]
+    public void A_failed_test_is_red_and_named_with_its_message_before_the_skips()
+    {
+        using var world = World.WithTwoSuites();
+        world.Machine.Outcomes["Ns.Database.Reads"] = Outcome.Failed("[Test Failure] no database\n  at line 3");
+        world.Machine.Outcomes["Ns.Signals.First"] = Outcome.Skipped("needs a tty");
+
+        world.Run().ShouldBe(LinuxTestsSummary.RedExit);
+
+        var failed = world.Summary().Failed.ShouldHaveSingleItem();
+        failed.Test.ShouldBe("Ns.Database.Reads");
+        failed.Detail.ShouldBe("3 of 3 cases: [Test Failure] no database");
+        failed.Group.ShouldStartWith("p1-");
+        var text = world.Markdown();
+        text.ShouldStartWith("# test-linux: RED");
+        text.IndexOf("## Failed", StringComparison.Ordinal).ShouldBeInRange(0, text.IndexOf("## Unexplained skips", StringComparison.Ordinal));
+        text.IndexOf("## Unexplained skips", StringComparison.Ordinal).ShouldBeLessThan(text.IndexOf("## Groups", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public void A_listed_test_without_a_result_or_with_too_few_cases_is_red_with_its_name()
+    {
+        using var world = World.WithTwoSuites();
+        world.Machine.Outcomes["Ns.Signals.Second"] = Outcome.Missing;
+        world.Machine.Outcomes["Ns.Database.Reads"] = new Outcome("Passed", "", "", 2);
+
+        world.Run().ShouldBe(LinuxTestsSummary.RedExit);
+
+        world.Summary().NoResult.Select(row => row.Test).ShouldBe(["Ns.Database.Reads", "Ns.Signals.Second"]);
+        world.Summary().NoResult[0].Detail.ShouldStartWith("2 of 3 cases; ");
+        world.Summary().Failed.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void Skips_are_grouped_by_reason_and_only_the_rosters_reasons_are_no_red()
+    {
+        using var world = World.WithTwoSuites();
+        world.Roster("Ns.Mixed.Only_linux", "needs systemd");
+        world.Machine.Outcomes["Ns.Mixed.Only_linux"] = Outcome.Skipped("needs systemd");
+
+        world.Run().ShouldBe(LinuxTestsSummary.GreenExit, world.Output);
+        world.Summary().ExplainedSkips.ShouldHaveSingleItem().Reason.ShouldBe("needs systemd");
+
+        world.NewRun();
+        world.Machine.Outcomes["Ns.Mixed.Only_linux"] = Outcome.Skipped("needs a printer");
+        world.Machine.Outcomes["Ns.Signals.First"] = Outcome.Skipped("needs a printer");
+        world.Run().ShouldBe(LinuxTestsSummary.RedExit);
+        var skip = world.Summary().UnexplainedSkips.ShouldHaveSingleItem();
+        skip.Reason.ShouldBe("needs a printer");
+        skip.Tests.ShouldBe(["Ns.Mixed.Only_linux", "Ns.Signals.First"]);
+    }
+
+    [Test]
+    public void A_group_out_of_time_names_its_open_tests_and_the_other_groups_still_run()
+    {
+        using var world = World.WithTwoSuites();
+        world.Machine.Stop = (group, finished) => group.Assembly == Alpha && finished == 1 ? LinuxGroupEnd.OutOfTime : null;
+
+        world.Run().ShouldBe(LinuxTestsSummary.RedExit);
+
+        var summary = world.Summary();
+        summary.NoResult.ShouldNotBeEmpty();
+        summary.NoResult.ShouldAllBe(row => row.Assembly == Alpha && row.Detail.Contains("out of time"));
+        summary.Groups.ShouldContain(group => group.Assembly == Beta && group.Ended == LinuxGroupEnd.Ended);
+        summary.NoResult.Length.ShouldBe(summary.Listed - summary.Passed);
+        world.Machine.Launched.Count.ShouldBe(summary.Groups.Length);
+    }
+
+    [Test]
+    public void A_test_stopped_between_its_cases_has_no_result_but_a_hang_after_the_last_one_is_a_problem()
+    {
+        using var world = new World();
+        world.AddSuite("alpha", Alpha, Tests("Ns.Database", "Reads", 3, "Integration"));
+        world.Machine.Stop = (_, _) => LinuxGroupEnd.OutOfTime;
+        world.Run().ShouldBe(LinuxTestsSummary.RedExit);
+        world.Summary().NoResult.ShouldHaveSingleItem().Detail.ShouldBe($"1 of 3 cases; group p1-001 ({Alpha}) out of time");
+        world.Summary().Problems.ShouldBeEmpty();
+
+        world.Machine.Stop = null;
+        world.Machine.HangsAtTheEnd = true;
+        world.Run().ShouldBe(LinuxTestsSummary.RedExit);
+        world.Summary().NoResult.ShouldBeEmpty();
+        world.Summary().Problems.ShouldHaveSingleItem().ShouldContain("gave every result and then did not end");
+    }
+
+    [Test]
+    public void A_host_that_ends_badly_without_a_failed_test_is_red()
+    {
+        using var world = World.WithTwoSuites();
+        world.Machine.Exit = group => group.Assembly == Beta ? 134 : 0;
+
+        world.Run().ShouldBe(LinuxTestsSummary.RedExit);
+
+        world.Summary().Problems.ShouldHaveSingleItem().ShouldContain("(" + Beta + ") ended with exit code 134 and no failed test");
+    }
+
+    [Test]
+    public void Classes_without_a_price_are_marked_and_their_rows_fit_the_class_costs()
+    {
+        using var world = World.WithTwoSuites();
+        world.Costs["Ns.Database"] = 2.0;
+
+        world.Run().ShouldBe(LinuxTestsSummary.GreenExit, world.Output);
+
+        var summary = world.Summary();
+        summary.SlowestClasses.Single(time => time.Class == "Ns.Database").DefaultPrice.ShouldBeFalse();
+        summary.SlowestClasses.Single(time => time.Class == "Ns.Signals").DefaultPrice.ShouldBeTrue();
+        using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(world.Folder, "summary.json")));
+        var file = Path.Combine(world.Root, "costs.json");
+        File.WriteAllText(file, $$"""{ "format": "{{NightlyTestsPlan.ClassCostFormat}}", "classes": {{json.RootElement.GetProperty("newClassCosts")}} }""");
+        var table = NightlyTestsPlan.ClassCostTable(file);
+        table.Keys.Cast<string>().ShouldBe(["Ns.Mixed", "Ns.Paths", "Ns.Signals"], ignoreOrder: true);
+        Convert.ToDouble(table["Ns.Signals"], CultureInfo.InvariantCulture).ShouldBe(1.5);
+    }
+
+    // ---- a run that does not reach its end ------------------------------------------------------------------------
+
+    [Test]
+    public void The_folder_says_not_complete_while_the_run_goes_on()
+    {
+        using var world = World.WithTwoSuites();
+        var during = "";
+        world.Machine.Launching = _ => during = world.Markdown() + world.Summary().ExitCode;
+
+        world.Run().ShouldBe(LinuxTestsSummary.GreenExit, world.Output);
+
+        during.ShouldStartWith("# test-linux: NOT COMPLETE");
+        during.ShouldEndWith("3");
+    }
+
+    [Test]
+    public void An_interrupted_run_is_not_complete_and_starts_no_other_group()
+    {
+        using var world = World.WithTwoSuites();
+        world.Machine.Stop = (_, finished) => { world.Cancel.Cancel(); return finished == 1 ? LinuxGroupEnd.Interrupted : null; };
+
+        world.Run("--lanes", "1").ShouldBe(LinuxTestsSummary.NotCompleteExit);
+
+        world.Machine.Launched.Count.ShouldBe(1);
+        world.Summary().NotComplete.ShouldBe(["it was interrupted"]);
+        world.Markdown().ShouldContain("--resume " + world.Folder);
+    }
+
+    [Test]
+    public void A_failed_build_or_listing_is_not_complete()
+    {
+        using var world = World.WithTwoSuites();
+        world.Machine.BuildExit = 1;
+        world.Run().ShouldBe(LinuxTestsSummary.NotCompleteExit);
+        world.Machine.Launched.ShouldBeEmpty();
+        world.Summary().NotComplete.ShouldHaveSingleItem().ShouldContain("build ended with exit code 1");
+
+        world.NewRun();
+        world.Machine.BuildExit = 0;
+        world.Compiled.Remove(Beta);
+        world.Run().ShouldBe(LinuxTestsSummary.NotCompleteExit);
+        world.Summary().NotComplete.ShouldHaveSingleItem().ShouldContain(Beta);
+    }
+
+    // ---- resume ---------------------------------------------------------------------------------------------------
+
+    [Test]
+    public void A_run_killed_during_a_group_resumes_with_only_what_has_no_result()
+    {
+        using var world = World.WithTwoSuites();
+        world.Machine.Copy = (group, finished) => group.Assembly == Alpha && finished == 1;
+        world.Run("--lanes", "1").ShouldBe(LinuxTestsSummary.GreenExit, world.Output);
+        var before = world.UseCopy();
+
+        world.Run("--resume", world.Folder).ShouldBe(LinuxTestsSummary.GreenExit, world.Output);
+
+        // The killed group's finished method and the groups before it are kept.
+        before.ShouldNotBeEmpty();
+        world.Machine.LaunchedTests.Intersect(before).ShouldBeEmpty();
+        world.Machine.LaunchedTests.Concat(before).ShouldBe(world.List().Tests.Select(test => test.Class + "." + test.Method), ignoreOrder: true);
+        var summary = world.Summary();
+        summary.Resumed.ShouldBe(1);
+        summary.Parts.Select(part => (part.Part, part.Ended)).ShouldBe([(1, ""), (2, "ran to its end")]);
+        summary.Groups.ShouldContain(group => group.Part == 1 && group.Ended == LinuxGroupEnd.Killed);
+        summary.Groups.ShouldContain(group => group.Part == 2 && group.Group.StartsWith("p2-"));
+        world.Markdown().ShouldContain("Resumed 1 time");
+    }
+
+    [Test]
+    public void A_file_cut_off_by_the_kill_is_no_result()
+    {
+        using var world = World.WithTwoSuites();
+        world.Machine.Copy = (group, finished) => group.Assembly == Alpha && finished == 1;
+        world.Run("--lanes", "1");
+        var before = world.UseCopy();
+        var folder = Directory.GetDirectories(Path.Combine(world.Folder, "parts", "1", "groups")).Single(path => !File.Exists(Path.Combine(path, "result.json")));
+        // Killed while the host wrote its TRX, and while the command wrote a result.
+        var whole = Trx(world.List().Tests.Where(test => test.Assembly == Alpha).Select(test => (test.Class, test.Method, test.Cases, Outcome.Passed)));
+        File.WriteAllText(Path.Combine(folder, "tests.trx"), whole[..(whole.Length - 40)]);
+        File.WriteAllText(Path.Combine(folder, "result.json.tmp"), """{ "part": 1, "results": [ { "class": "Ns.Signals",""");
+
+        world.Run("--resume", world.Folder).ShouldBe(LinuxTestsSummary.GreenExit, world.Output);
+
+        // Only the log of the killed host counts: what had ended is kept, the rest runs.
+        world.Machine.LaunchedTests.Concat(before).ShouldBe(world.List().Tests.Select(test => test.Class + "." + test.Method), ignoreOrder: true);
+    }
+
+    [Test]
+    public void A_red_of_the_first_part_stays_red_and_is_not_run_again()
+    {
+        using var world = World.WithTwoSuites();
+        world.Machine.Outcomes["Ns.Database.Reads"] = Outcome.Failed("first run");
+        world.Machine.Outcomes["Ns.Signals.Second"] = Outcome.Missing;
+        world.Run().ShouldBe(LinuxTestsSummary.RedExit);
+        world.Machine.Forget();
+
+        world.Run("--resume", world.Folder).ShouldBe(LinuxTestsSummary.RedExit);
+
+        world.Machine.LaunchedTests.ShouldBe(["Ns.Signals.Second"]);
+        world.Summary().NoResult.ShouldBeEmpty();
+        var red = world.Summary().Failed.ShouldHaveSingleItem();
+        red.Test.ShouldBe("Ns.Database.Reads");
+        red.Part.ShouldBe(1);
+        red.Detail.ShouldContain("first run");
+    }
+
+    [Test]
+    public void A_failure_in_the_log_of_a_killed_group_is_a_red_of_the_first_part()
+    {
+        using var world = World.WithTwoSuites();
+        world.Machine.Outcomes["Ns.Database.Reads"] = Outcome.Failed("before the kill");
+        // Killed after the first of three cases, which had failed.
+        world.Machine.Copy = (group, finished) => finished == 0 && group.Tests[0].Method == "Reads";
+        world.Run("--lanes", "1");
+        world.UseCopy();
+        world.Machine.Outcomes.Clear();
+
+        world.Run("--resume", world.Folder).ShouldBe(LinuxTestsSummary.RedExit);
+
+        world.Machine.LaunchedTests.ShouldNotContain("Ns.Database.Reads");
+        var red = world.Summary().Failed.ShouldHaveSingleItem();
+        red.Test.ShouldBe("Ns.Database.Reads");
+        red.Detail.ShouldBe("before the kill");
+    }
+
+    [Test]
+    public void Resume_is_refused_for_another_commit_a_changed_checkout_another_scope_or_another_list()
+    {
+        using var world = World.WithTwoSuites();
+        world.Run().ShouldBe(LinuxTestsSummary.GreenExit, world.Output);
+        world.Machine.Forget();
+
+        world.Machine.HeadSha = new string('b', 40);
+        Refused(["--resume", world.Folder], new string('b', 40), World.Sha);
+        world.Machine.HeadSha = World.Sha;
+        world.Machine.Changed = ["server/Program.cs"];
+        Refused(["--resume", world.Folder], "server/Program.cs");
+        world.Machine.Changed = [];
+        Refused(["--resume", world.Folder, "--only", "linux-only"], "--only linux-only", "no --only");
+        Refused(["--resume", world.Folder, "--suites", "alpha"], "--suites alpha", "no --suites");
+        Refused(["--resume", world.Root], "is no run folder");
+        world.Machine.Builds.ShouldBe(0, "none of these needs a build to be seen");
+        world.Compiled[Alpha].AddRange(Tests("Ns.Database", "Writes", 1, "Integration"));
+        Refused(["--resume", world.Folder], "Ns.Database.Writes (1 cases)");
+
+        void Refused(string[] arguments, params string[] named)
+        {
+            world.Run(arguments).ShouldBe(LinuxTestsSummary.RefusedExit);
+            foreach (var text in named) world.Errors.ShouldContain(text);
+            world.Machine.Launched.ShouldBeEmpty();
+        }
+    }
+
+    // ---- the command line and the checks --------------------------------------------------------------------------
+
+    [Test]
+    public void What_the_host_lacks_is_said_and_nothing_starts()
+    {
+        using var world = World.WithTwoSuites();
+        world.Machine.Lacks = ["it runs as root", "no access to Docker"];
+
+        world.Run().ShouldBe(LinuxTestsSummary.RefusedExit);
+
+        world.Errors.ShouldContain("refused: it runs as root");
+        world.Errors.ShouldContain("refused: no access to Docker");
+        world.Machine.Builds.ShouldBe(0);
+        Directory.Exists(world.Runs).ShouldBeFalse();
+    }
+
+    [Test]
+    public void A_plan_lists_the_groups_and_runs_none()
+    {
+        using var world = World.WithTwoSuites();
+
+        world.Run("--plan").ShouldBe(LinuxTestsSummary.NotCompleteExit);
+
+        world.Machine.Launched.ShouldBeEmpty();
+        world.Machine.AskedForDocker.ShouldBeFalse();
+        world.Output.ShouldContain("p1-001");
+        world.Output.ShouldContain("Signals");
+    }
+
+    [Test]
+    [Arguments("--only", "unit")]
+    [Arguments("--lanes", "0")]
+    [Arguments("--resume")]
+    [Arguments("--suites", "--plan")]
+    [Arguments("--plan", "--plan")]
+    [Arguments("--what")]
+    public void Wrong_arguments_are_a_usage_error(params string[] arguments) =>
+        Should.Throw<NightlyUsageException>(() => LinuxTestsOptions.Parse(arguments));
+
+    [Test]
+    public void An_unknown_suite_is_a_usage_error()
+    {
+        using var world = World.WithTwoSuites();
+        Should.Throw<NightlyUsageException>(() => world.Run("--suites", "alpha,gamma")).Message.ShouldContain("gamma");
+        world.Machine.Builds.ShouldBe(0);
+    }
+
+    [Test]
+    public void A_shell_that_ignores_the_hangup_signal_is_seen()
+    {
+        LinuxTestsMachine.HangupIgnored("Name:\tdotnet\nSigIgn:\t0000000000001001\nSigCgt:\t0000000000000000\n").ShouldBeTrue();
+        LinuxTestsMachine.HangupIgnored("Name:\tdotnet\nSigIgn:\t0000000000001000\nSigCgt:\t0000000000000001\n").ShouldBeFalse();
+    }
+
+    // ---- the fake world -------------------------------------------------------------------------------------------
+
+    private static object[] Tests(string className, string method, int cases, params string[] categories) =>
+        Enumerable.Range(0, cases).Select(i => PsValue.Record(("Uid", $"{className}.{method}.{i}"), ("Namespace", className[..className.LastIndexOf('.')]),
+            ("Type", className[(className.LastIndexOf('.') + 1)..]), ("ClassName", className), ("Method", method),
+            ("Categories", categories.Cast<object>().ToArray()))).ToArray();
+
+    private static string LinuxRow(string suite, string className, params string[] methods) => JsonSerializer.Serialize(new
+    {
+        suite, @class = className, methods, platform = "windows", reason = "Linux-only by construction: a fixture.", owner = "CARD-2810",
+    });
+
+    /// <summary>Cases: null for as many as the test has.</summary>
+    private sealed record Outcome(string Word, string Skip, string Message, int? Cases)
+    {
+        internal static Outcome Passed { get; } = new("Passed", "", "", null);
+        internal static Outcome Missing { get; } = new("Passed", "", "", 0);
+        internal static Outcome Failed(string message) => new("Failed", "", message, null);
+        internal static Outcome Skipped(string reason) => new("NotExecuted", "Skipped: " + reason, "", null);
+    }
+
+    // The TRX of the listed methods, 1.5 s a case.
+    private static string Trx(IEnumerable<(string Class, string Method, int Cases, Outcome Outcome)> methods)
+    {
+        var results = new StringBuilder();
+        var definitions = new StringBuilder();
+        foreach (var (className, method, cases, outcome) in methods)
+            for (var i = 0; i < (outcome.Cases ?? cases); i++)
+            {
+                var id = Guid.NewGuid();
+                var output = outcome.Skip.Length > 0 ? $"<Output><DebugTrace>{outcome.Skip}</DebugTrace></Output>"
+                    : outcome.Message.Length > 0 ? $"<Output><ErrorInfo><Message>{outcome.Message}</Message></ErrorInfo></Output>" : "";
+                results.Append($"""<UnitTestResult testId="{id}" testName="{method}" outcome="{outcome.Word}" duration="00:00:01.5000000">{output}</UnitTestResult>""");
+                definitions.Append($"""<UnitTest id="{id}" name="{method}"><TestMethod className="{className}" name="{method}" /></UnitTest>""");
+            }
+        return $"""<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results>{results}</Results><TestDefinitions>{definitions}</TestDefinitions></TestRun>""";
+    }
+
+    // One record of the pinned diagnostic log, as a host writes it when a case changes its state.
+    private static string LogRecord(string className, string method, int index, string state, string explanation)
+    {
+        var dot = className.LastIndexOf('.');
+        return "TestNodeUpdateMessage { DisplayName = TestNode update, Description = This data is used to report a TestNode state change., Properties = [], ParentTestNodeUid = <null>, TestNode = "
+            + $"TestNode {{ Uid = TestNodeUid {{ Value = {className}.{method}.{index} }}, DisplayName = {method}, Properties = [ TestMethodIdentifierProperty {{ AssemblyFullName = Fixture, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null, "
+            + $"Namespace = {className[..dot]}, TypeName = {className[(dot + 1)..]}, MethodName = {method}, MethodArity = 0, ParameterTypeFullNames = [], ReturnTypeFullName = System.Void }}, "
+            + $"TestFileLocationProperty {{ FilePath = /src/Fixture.cs, LineSpan = LinePositionSpan {{ Start = LinePosition {{ Line = 1, Column = 0 }}, End = LinePosition {{ Line = 1, Column = 0 }} }} }}, "
+            + $"{state}TestNodeStateProperty {{ Explanation = {explanation}{(state == "Failed" ? ", Exception = <null>" : "")} }} ] }} }}\n";
+    }
+
+    private sealed class World : IDisposable
+    {
+        internal const string Sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        private readonly List<(string Id, string Assembly)> _suites = [];
+        private readonly List<object> _roster = [];
+        private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 28, 6, 0, 0, TimeSpan.Zero));
+        private StringWriter _output = new();
+        private StringWriter _errors = new();
+
+        internal World() => Machine = new FakeMachine(this);
+
+        internal static World WithTwoSuites()
+        {
+            var world = new World();
+            world.AddSuite("alpha", Alpha, [
+                .. Tests("Ns.Database", "Reads", 3, "Integration"), .. Tests("Ns.Mixed", "Only_linux", 1), .. Tests("Ns.Mixed", "Everywhere", 1),
+                .. Tests("Ns.Signals", "First", 1, "Unit"), .. Tests("Ns.Signals", "Second", 1, "Unit"), .. Tests("Ns.Plain", "Adds", 1, "Unit")]);
+            world.AddSuite("beta", Beta, Tests("Ns.Paths", "Integration_and_linux", 1, "Integration"));
+            world.Exclusions.AddRange([LinuxRow("alpha", "Signals"), LinuxRow("alpha", "Mixed", "Only_linux"), LinuxRow("beta", "Paths", "Integration_and_linux")]);
+            return world;
+        }
+
+        internal string Root { get; } = Directory.CreateTempSubdirectory("linux-tests-").FullName;
+        internal string Runs => Path.Combine(Root, "runs");
+        internal string Folder { get; private set; } = "";
+        internal string? Copied { get; set; }
+        internal FakeMachine Machine { get; }
+        internal CancellationTokenSource Cancel { get; } = new();
+        internal List<string> Exclusions { get; } = [];
+        internal Dictionary<string, List<object>> Compiled { get; } = [];
+        internal Hashtable Costs { get; } = new(StringComparer.OrdinalIgnoreCase);
+        internal NightlyClassCosts CostTable => NightlyClassCosts.Of(Costs);
+        internal string Output => _output.ToString() + _errors;
+        internal string Errors => _errors.ToString();
+
+        internal void AddSuite(string id, string assembly, object[] tests)
+        {
+            _suites.Add((id, assembly));
+            Compiled[assembly] = [.. tests];
+        }
+
+        internal void Roster(string test, string reason) =>
+            _roster.Add(PsValue.Record(("platform", "linux"), ("test", test), ("reasonPrefix", reason)));
+
+        internal ExecutionPolicy Policy() => ExecutionPolicy.Parse($$"""
+            {
+              "schemaVersion": 4,
+              "suites": { {{string.Join(",", _suites.Select(suite => $$"""  "{{suite.Id}}": { "name": "{{suite.Assembly}}", "assembly": "{{suite.Assembly}}", "mode": "unattended" } """))}} },
+              "profiles": { "rc": { "requiredSuites": [{{string.Join(",", _suites.Select(suite => $"\"{suite.Id}\""))}}], "exclusions": [{{string.Join(",", Exclusions)}}] } }
+            }
+            """);
+
+        internal LinuxTestsSuite[] Suites() => _suites.Select(suite => new LinuxTestsSuite(suite.Id, suite.Assembly, Compiled[suite.Assembly].ToArray())).ToArray();
+        internal LinuxTestsList List(string only = "") => LinuxTestsList.Build(Policy(), Suites(), only, allSuites: true);
+
+        internal int Run(params string[] arguments)
+        {
+            _output = new StringWriter();
+            _errors = new StringWriter();
+            _clock.Advance(TimeSpan.FromMinutes(1));
+            var inputs = new LinuxTestsInputs { Policy = Policy(), Costs = CostTable, SkipRoster = _roster.ToArray(), RunsFolder = Runs };
+            var options = LinuxTestsOptions.Parse(arguments);
+            var exit = LinuxTestsRun.Execute(options, inputs, Machine, _output, _errors, _clock, Cancel.Token);
+            if (options.Resume == null && exit != LinuxTestsSummary.RefusedExit) Folder = Newest();
+            return exit;
+        }
+
+        private string Newest() => Directory.GetDirectories(Runs).Order(StringComparer.Ordinal).Last();
+
+        internal void NewRun() => Machine.Outcomes.Clear();
+
+        internal LinuxTestsSummary Summary() => LinuxTestsFolder.Read<LinuxTestsSummary>(Path.Combine(Current(), "summary.json"));
+        internal string Markdown() => File.ReadAllText(Path.Combine(Current(), "summary.md"));
+        private string Current() => Folder.Length > 0 && Newest() == Folder || Copied != null ? Folder : Newest();
+
+        /// <summary>The run folder as it is on disk now: what a kill at this moment leaves.</summary>
+        internal void CopyNow()
+        {
+            var source = Newest();
+            Copied = Path.Combine(Root, "copy");
+            foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+            {
+                if (Path.GetFileName(file) == "run.lock") continue; // Held by the run.
+                var target = Path.Combine(Copied, Path.GetRelativePath(source, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(file, target);
+            }
+        }
+
+        /// <summary>Goes on from the copy; answers the tests that had a result in it.</summary>
+        internal string[] UseCopy()
+        {
+            Folder = Copied.ShouldNotBeNull("no group reached the state to copy");
+            var kept = Machine.FinishedAtCopy;
+            Machine.Forget();
+            return kept;
+        }
+
+        public void Dispose()
+        {
+            Cancel.Dispose();
+            Directory.Delete(Root, recursive: true);
+        }
+    }
+
+    private sealed class FakeMachine(World world) : ILinuxTestsMachine
+    {
+        private readonly object _gate = new();
+        private readonly List<string> _finished = [];
+
+        internal Dictionary<string, Outcome> Outcomes { get; } = [];
+        internal List<LinuxTestGroup> Launched { get; } = [];
+        internal IEnumerable<string> LaunchedTests => Launched.SelectMany(group => group.Tests).Select(test => test.Class + "." + test.Method);
+        internal string[] FinishedAtCopy { get; private set; } = [];
+        internal string HeadSha { get; set; } = World.Sha;
+        internal string[] Changed { get; set; } = [];
+        internal string[] Lacks { get; set; } = [];
+        internal int Builds { get; private set; }
+        internal int BuildExit { get; set; }
+        internal bool AskedForDocker { get; private set; }
+        internal Action<LinuxTestGroup>? Launching { get; set; }
+        internal bool HangsAtTheEnd { get; set; }
+        internal Func<LinuxTestGroup, int> Exit { get; set; } = _ => 0;
+
+        /// <summary>Asked before each method with the number finished: how the group is stopped there, or null.</summary>
+        internal Func<LinuxTestGroup, int, string?>? Stop { get; set; }
+
+        /// <summary>Asked likewise: copy the run folder at this moment.</summary>
+        internal Func<LinuxTestGroup, int, bool>? Copy { get; set; }
+
+        public string HostId => "fixture";
+
+        private Outcome Of(LinuxTest test) => Outcomes.GetValueOrDefault(test.Class + "." + test.Method, Outcome.Passed);
+
+        internal void Forget()
+        {
+            Launched.Clear();
+            Outcomes.Remove("Ns.Signals.Second");
+            Builds = 0;
+            Copy = null;
+        }
+
+        public IReadOnlyList<string> Missing(bool docker) { AskedForDocker = docker; return Lacks; }
+        public string Head() => HeadSha;
+        public IReadOnlyList<string> Changes() => Changed;
+        public int Build(string log, bool noSlot) { Builds++; return BuildExit; }
+
+        public object[] List(PolicySuite suite, string folder) => world.Compiled.TryGetValue(suite.Assembly, out var tests) ? tests.ToArray()
+            : throw new NightlyRefusal("the tests of " + suite.Assembly + " could not be listed");
+
+        public LinuxGroupRun Run(LinuxTestGroup group, string folder, bool noSlot)
+        {
+            lock (_gate)
+            {
+                Launched.Add(group);
+                Launching?.Invoke(group);
+                var log = Path.Combine(folder, LinuxTestsFolder.DiagnosticsName, "log_1.diag");
+                Directory.CreateDirectory(Path.GetDirectoryName(log)!);
+                File.WriteAllText(log, "2026-12-28T06:00:00.0000000+00:00 Microsoft.Testing.Platform.Builder.TestApplication INFORMATION Version: 2.2.2\n");
+                for (var done = 0; done < group.Tests.Length; done++)
+                {
+                    var test = group.Tests[done];
+                    // The next method has begun and only some of its cases have ended.
+                    var cut = LogRecord(test.Class, test.Method, 0, "InProgress", "") + (test.Cases > 1 ? LogRecord(test.Class, test.Method, 0, Of(test).Word, Of(test).Message) : "");
+                    if (Copy?.Invoke(group, done) == true)
+                    {
+                        var text = File.ReadAllText(log);
+                        File.AppendAllText(log, cut + cut[..120]);
+                        world.CopyNow();
+                        FinishedAtCopy = [.. _finished];
+                        File.WriteAllText(log, text);
+                    }
+                    if (Stop?.Invoke(group, done) is { } end)
+                    {
+                        File.AppendAllText(log, cut);
+                        return new LinuxGroupRun(end, null, 1800);
+                    }
+                    var outcome = Of(test);
+                    for (var i = 0; i < test.Cases; i++)
+                        File.AppendAllText(log, LogRecord(test.Class, test.Method, i, outcome.Word == "NotExecuted" ? "Skipped" : outcome.Word, outcome.Message));
+                    _finished.Add(test.Class + "." + test.Method);
+                }
+                if (HangsAtTheEnd) return new LinuxGroupRun(LinuxGroupEnd.OutOfTime, null, 1800);
+                File.WriteAllText(Path.Combine(folder, LinuxTestsFolder.TrxName),
+                    Trx(group.Tests.Select(test => (test.Class, test.Method, test.Cases, Of(test)))));
+                var failed = group.Tests.Any(test => Outcomes.TryGetValue(test.Class + "." + test.Method, out var outcome) && outcome.Word == "Failed");
+                return new LinuxGroupRun(LinuxGroupEnd.Ended, failed ? 2 : Exit(group), 12);
+            }
+        }
+    }
+}
