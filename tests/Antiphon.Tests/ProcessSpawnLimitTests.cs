@@ -100,7 +100,6 @@ public class ProcessSpawnLimitTests
         typeof(AgentTaskLandStageOutcomeTests),
         typeof(RepairSourceSettlementTests),
         typeof(LandConflictResolverSpawnTests),
-        typeof(LandRefRetentionTests),
         typeof(LandMergeBranchWitnessTests),
     ];
 
