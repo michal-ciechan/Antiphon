@@ -1,0 +1,74 @@
+using Antiphon.Server.Domain.Enums;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Application;
+
+/// <summary>CARD-2814. The caller hears of a wait once per start of the session, not once per session.</summary>
+public partial class DelegationDispatchRecoveryBoundaryTests
+{
+    [Test]
+    [Arguments("runner-a", "silent")]
+    [Arguments("runner-a", "living")]
+    [Arguments("runner-a", "no records")]
+    [Arguments(null, "no records")]
+    public async Task C2814_A_new_start_of_the_session_gets_its_own_note(string? runnerId, string wait)
+    {
+        await using var world = await OwnerWorld.OpenAsync();
+        var task = await world.SeedAsync(runnerId, Unknown, AgentTaskStatus.Working, deliveryAttempts: 1);
+        world.Runner.ReadTranscript = _ => NoRecords(world, "throws");
+        StartedAt(task.StartedAt);
+
+        await WaitAsync(world, minutes: 30);
+        // Blocked for a moment is no new start.
+        await world.EditTaskAsync(task, row => row.Status = AgentTaskStatus.Blocked);
+        await WaitAsync(world, minutes: 1);
+        await world.EditTaskAsync(task, row => row.Status = AgentTaskStatus.Working);
+        await WaitAsync(world, minutes: 30);
+        (await world.NotesAsync(task)).Count.ShouldBe(1);
+
+        await world.EditSessionAsync(task, row => row.StartedAt = task.StartedAt.AddMinutes(1));
+        StartedAt(task.StartedAt.AddMinutes(1));
+        await WaitAsync(world, minutes: 30);
+
+        (await world.NotesAsync(task)).Count.ShouldBe(2);
+        (await world.TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Working);
+
+        void StartedAt(DateTime generation)
+        {
+            world.Runner.Sessions.Clear();
+            if (wait == "silent")
+                world.Directory.Silent(runnerId!, "unavailable", world.Clock);
+            else
+                world.OwnerLists(runnerId, Listed(task.SessionId, wait == "living" ? "Running" : "Exited", generation, null, generation));
+        }
+    }
+
+    /// <summary>The delivery watchdog does not know the start. Its note counts for the start that the sweep sees next.</summary>
+    [Test]
+    public async Task C2814_The_sweep_does_not_repeat_the_note_of_the_watchdog()
+    {
+        await using var world = await OwnerWorld.OpenAsync();
+        var task = await world.SeedAsync("runner-a", null, session: SessionStatus.Starting, deliveryAttempts: 1);
+        world.Directory.Silent("runner-a", "unavailable", world.Clock);
+        await WaitAsync(world, minutes: 15);
+        (await world.NotesAsync(task)).Count.ShouldBe(1);
+
+        await world.EditSessionAsync(task, row => (row.Status, row.FailureReason, row.EndedAt) = (SessionStatus.Failed, Unknown, DateTime.UtcNow));
+        await WaitAsync(world, minutes: 30);
+        (await world.NotesAsync(task)).Count.ShouldBe(1);
+
+        await world.EditSessionAsync(task, row => row.StartedAt = row.StartedAt.AddMinutes(1));
+        await WaitAsync(world, minutes: 30);
+        (await world.NotesAsync(task)).Count.ShouldBe(2);
+    }
+
+    private static async Task WaitAsync(OwnerWorld world, int minutes)
+    {
+        for (var i = 0; i < minutes; i++)
+        {
+            await world.TickAsync();
+            world.Clock.Advance(TimeSpan.FromMinutes(1));
+        }
+    }
+}
