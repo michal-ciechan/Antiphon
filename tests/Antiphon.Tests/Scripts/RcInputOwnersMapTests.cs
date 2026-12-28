@@ -859,6 +859,28 @@ public sealed class RcInputOwnersMapTests : IDisposable
         StaysShadow(s, "e2e-fail-closed-stays-shadow");
     }
 
+    // A trailing // on an attribute line is still between that attribute and the method.
+    [Test]
+    public void A_line_comment_between_an_attribute_and_its_method_keeps_the_argument_row()
+    {
+        const string text = """
+            namespace Sample;
+            public class ClientPageTests {
+                [Test]
+                [Arguments("changed")]
+                [Arguments("x")] // changed and changed back
+                public void A_source_saved_during_the_build_is_built_again_by_the_same_run(string content) { }
+            }
+            """;
+        var parse = RcTestIdentity.Parse(text);
+        parse.Incomplete.ShouldBeFalse();
+        parse.Identities.Keys.ShouldBe(new[]
+        {
+            "Sample.ClientPageTests|A_source_saved_during_the_build_is_built_again_by_the_same_run|\"changed\"",
+            "Sample.ClientPageTests|A_source_saved_during_the_build_is_built_again_by_the_same_run|\"x\"",
+        }, ignoreOrder: true);
+    }
+
     // Every E2E file's parsed tests match an independent [Test] count, and none is incomplete.
     [Test]
     public void RealE2EParseMatchesRegex()

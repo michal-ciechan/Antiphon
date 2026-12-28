@@ -248,9 +248,20 @@ namespace Antiphon.Nightly
             return true;
         }
 
+        // A // comment may sit between an attribute and its method. Whole-line comments are already gone.
         private static int SkipWhitespace(string text, int index)
         {
-            while (index < text.Length && char.IsWhiteSpace(text[index])) index++;
+            while (index < text.Length)
+            {
+                if (char.IsWhiteSpace(text[index])) { index++; continue; }
+                if (index + 1 < text.Length && text[index] == '/' && text[index + 1] == '/')
+                {
+                    index += 2;
+                    while (index < text.Length && text[index] != '\n') index++;
+                    continue;
+                }
+                break;
+            }
             return index;
         }
 
