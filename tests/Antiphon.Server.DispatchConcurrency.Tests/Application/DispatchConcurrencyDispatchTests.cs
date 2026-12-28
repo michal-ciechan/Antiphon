@@ -477,9 +477,19 @@ public class DispatchConcurrencyDispatchTests
         (await PromptCountAsync(world, sessionId)).ShouldBe(before, "complete-recipient-prompt");
         await CloseTurnAsync(world, sessionId);
         await world.Queue.OnTurnEndAsync(sessionId, CancellationToken.None);
+        // The unrelated task first refocuses the pooled Claude session. That manual
+        // boundary ends its own turn. Only the subsequent brief is a user prompt.
+        await using (var read = world.Shop.Db())
+        {
+            var boundary = await read.TranscriptEntries.Where(e => e.AgentSessionId == sessionId)
+                .OrderByDescending(e => e.Sequence).FirstAsync();
+            TranscriptKinds.IsManualCompactBoundary(boundary.Kind, boundary.Text).ShouldBeTrue();
+        }
+        await world.Queue.OnTurnEndAsync(sessionId, CancellationToken.None);
         var prompt = await world.LatestPromptAsync(sessionId);
         prompt.ShouldNotBeNull("complete-recipient-prompt");
         prompt.Text.ShouldContain("path-busy", Case.Sensitive, "complete-recipient-prompt");
+        prompt.Text.ShouldContain(DelegationReportFormatter.Short(candidate.Id), Case.Sensitive, "complete-recipient-prompt");
         (await PromptCountAsync(world, sessionId)).ShouldBe(before + 1, "complete-recipient-prompt");
         await world.SetStatusAsync(candidate.Id, AgentTaskStatus.Succeeded);
         await RestoreIdleAsync(world, agentId);
@@ -527,6 +537,7 @@ public class DispatchConcurrencyDispatchTests
         var prompt = await world.LatestPromptAsync(sessionId);
         prompt.ShouldNotBeNull("complete-recipient-prompt");
         prompt.Text.ShouldContain("path-fault", Case.Sensitive, "complete-recipient-prompt");
+        prompt.Text.ShouldContain(DelegationReportFormatter.Short(candidate.Id), Case.Sensitive, "complete-recipient-prompt");
         await world.SetStatusAsync(candidate.Id, AgentTaskStatus.Succeeded);
         await RestoreIdleAsync(world, agentId);
     }
