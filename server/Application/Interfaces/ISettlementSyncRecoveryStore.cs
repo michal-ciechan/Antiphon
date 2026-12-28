@@ -6,7 +6,7 @@ public sealed record DueSettlementSyncDebt(AgentTaskSyncDebt Debt, List<AgentTas
 
 public interface ISettlementSyncPublicationReader
 {
-    Task<HashSet<Guid>> FindPublishedAsync(IReadOnlyList<DueSettlementSyncDebt> due, CancellationToken ct);
+    Task<HashSet<Guid>> FindPublishedAsync(IReadOnlyList<DueSettlementSyncDebt> due, TimeProvider clock, CancellationToken ct);
 }
 
 /// <summary>Detached settlement debt and task reads, with revision-fenced debt writes.</summary>
