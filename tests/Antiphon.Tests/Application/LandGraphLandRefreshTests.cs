@@ -321,6 +321,33 @@ public sealed class LandGraphLandRefreshTests
 
     [Test]
     [Timeout(60_000)]
+    public void failed_update_prints_the_inner_audit_reason()
+    {
+        using var fixture = new Fixture();
+        var pins = PinLine("App/App.csproj", "Build", new string('A', 64));
+        fixture.Seed(pins, ("App/App.csproj", Project("net9.0")));
+        fixture.Write("App/App.csproj", Project("net10.0"));
+        fixture.Commit("batch");
+        var reason = "evaluation-failed: evaluating Antiphon.sln pass 1 exceeded 120 s (elapsed 119.1 s)";
+        var inner = new StringBuilder();
+        inner.Append("early-marker-not-a-reason\n");
+        for (var i = 0; i < 20; i++) inner.Append("not-built: App/App.csproj\n");
+        inner.Append("Authorization: Bearer super-secret-token\n");
+        inner.Append(reason).Append('\n');
+        var result = fixture.Run(Check("refused: App/App.csproj Target Build (changed pin)"),
+            PinLine("App/App.csproj", "Build", new string('B', 64)), updateCode: 1, updateText: inner.ToString());
+
+        result.Code.ShouldBe(1, result.Text);
+        result.Text.ShouldContain("action=refuse reason=update-failed");
+        result.Text.ShouldContain(reason);
+        result.Text.ShouldNotContain("early-marker-not-a-reason");
+        result.Text.ShouldNotContain("Bearer");
+        result.Text.ShouldNotContain("super-secret-token");
+        AssertNoQuestion(result.Text);
+    }
+
+    [Test]
+    [Timeout(60_000)]
     public void unknown_base_and_dirty_worktree_refuse_before_any_update()
     {
         using var fixture = new Fixture();
@@ -810,6 +837,7 @@ public sealed class LandGraphLandRefreshTests
             string? notePath = null,
             string? card = null,
             int updateCode = 0,
+            string? updateText = null,
             string? baseSha = null,
             string token = "",
             NightlyReportHttp? board = null)
@@ -834,7 +862,7 @@ public sealed class LandGraphLandRefreshTests
                     if (options.Update)
                     {
                         File.AppendAllText(_log, "update landrefresh=" + (options.LandRefresh ? "True" : "False") + "\n");
-                        if (updateCode != 0) return new LandGraphStep(updateCode, "");
+                        if (updateCode != 0) return new LandGraphStep(updateCode, updateText ?? "");
                         File.WriteAllText(Path.Combine(Repo, Manifest.Replace('/', Path.DirectorySeparatorChar)), newManifest, utf8);
                         File.WriteAllText(Path.Combine(Repo, Evaluation.Replace('/', Path.DirectorySeparatorChar)), newEvaluation, utf8);
                         return new LandGraphStep(0, "");
