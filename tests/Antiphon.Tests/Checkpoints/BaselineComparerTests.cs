@@ -41,13 +41,20 @@ public sealed class BaselineComparerTests : CheckpointTestBase
         {
             Failures("CP-1", "bin-a", "N.Kept.bad", "N.Fresh.good", "N.Missing.gone"),
         };
+        var run = TempDir();
         var kinds = await new BaselineComparer(driver).CompareAsync(
-            TempDir(), TempDir(), "origin/master", rows,
+            TempDir(), run, "origin/master", rows,
             [new BuildSpec { Id = "bin-a", Project = "tests/Antiphon.Tests", OutputPath = "bin-a/" }],
             CancellationToken.None);
         kinds.Single(item => item.Name == "N.Kept.bad").Kind.ShouldBe("INHERITED");
-        kinds.Single(item => item.Name == "N.Fresh.good").Kind.ShouldBe("INTRODUCED");
+        kinds.Single(item => item.Name == "N.Fresh.good").Kind.ShouldBe("UNPROVEN");
         kinds.Single(item => item.Name == "N.Missing.gone").Kind.ShouldBe("NEW");
+        driver.Calls.Count(call => CheckpointFixtures.IsRun(call)
+            && call.Arguments.Any(arg => arg.Contains("N.Fresh", StringComparison.Ordinal))).ShouldBe(1);
+        File.ReadAllLines(Path.Combine(run, "baseline", "classification.txt")).ShouldContain("N.Fresh.good UNPROVEN");
+        var report = new ReportModel { Rows = rows };
+        ReportWriter.JsonText(report).ShouldContain("\"baseline\": \"UNPROVEN\"");
+        ReportWriter.Markdown(report).ShouldContain("FAILED N.Fresh.good (CP-1) UNPROVEN:");
     }
 
     [Test]

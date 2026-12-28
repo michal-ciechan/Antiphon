@@ -8,6 +8,40 @@ namespace Antiphon.Tests.Checkpoints;
 public sealed class RowRunnerTests : CheckpointTestBase
 {
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task command_row_preserves_quotes_at_the_shell_boundary(bool windows)
+    {
+        const string command = """echo "two words" & exit 23""";
+        var directory = TempDir();
+        var processes = new ScriptedBuildProcessFactory { Other = _ => 23 };
+        var runner = new RowRunner(processes.Driver(), new FakePlatform { IsWindows = windows });
+
+        var result = await runner.RunAsync(new RowRequest
+        {
+            Name = "CP-quoted",
+            Command = command,
+            ResultsDirectory = directory,
+            WorkingDirectory = directory,
+        }, TextWriter.Null, CancellationToken.None);
+
+        result.ExitCode.ShouldBe(ExitCodes.FailedTests);
+        var start = processes.Children.Single().StartInfo;
+        if (windows)
+        {
+            start.FileName.ShouldBe("cmd.exe");
+            start.Arguments.ShouldBe("/d /s /c \"" + command + "\"");
+            start.ArgumentList.ShouldBeEmpty();
+        }
+        else
+        {
+            start.FileName.ShouldBe("/bin/sh");
+            start.ArgumentList.ShouldBe(new[] { "-lc", command });
+            start.Arguments.ShouldBeEmpty();
+        }
+    }
+
+    [Test]
     public async Task Attachment_refusal_keeps_the_trx_counts_and_failure_identity()
     {
         var driver = new FakeDriver();
