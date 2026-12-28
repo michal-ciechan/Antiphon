@@ -127,8 +127,13 @@ public class ReleaseGateIsolationTests
         runnerDirectory.ShouldNotBeNullOrWhiteSpace("C599 G-cleanup: the owned runner has a run directory");
         Directory.Exists(runnerDirectory).ShouldBeTrue($"C599 G-cleanup: the owned run directory exists: {runnerDirectory}");
 
-        // The runner directory is owned by this run, not a shared or production location.
-        runnerDirectory.ShouldNotContain(@"C:\src\Antiphon", Case.Insensitive, "C599 G-cleanup: the run directory is not the canonical checkout");
+        // The runner directory is owned by this run, not a shared or production location. Inside the canonical
+        // checkout is the folder or below it: a sibling worktree such as C:\src\antiphon-wt-e is not the checkout.
+        const string canonical = @"C:\src\Antiphon";
+        var runFolder = Path.GetFullPath(runnerDirectory);
+        (runFolder.Equals(canonical, StringComparison.OrdinalIgnoreCase)
+            || runFolder.StartsWith(canonical + @"\", StringComparison.OrdinalIgnoreCase))
+            .ShouldBeFalse($"C599 G-cleanup: the run directory {runFolder} is not in the canonical checkout");
 
         using var client = _app.CreateClient();
         var health = await client.GetAsync("/health");
