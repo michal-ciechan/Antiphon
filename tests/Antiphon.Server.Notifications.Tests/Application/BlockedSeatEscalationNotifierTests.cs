@@ -54,6 +54,25 @@ public class BlockedSeatEscalationNotifierTests
     }
 
     [Test]
+    public async Task A_report_receipt_does_not_answer_a_blocked_question_or_prevent_escalation()
+    {
+        await using var h = await Harness.CreateAsync();
+        await h.SeedChannelAsync();
+        var id = await h.SeedAsync();
+        var task = await h.Db.AgentTasks.SingleAsync(t => t.Id == id);
+        task.ReceivedReportCompletedAt = task.CompletedAt = h.Clock.GetUtcNow().UtcDateTime.AddHours(-6);
+        task.ReceivedReportSessionId = task.ParentSessionId;
+        (await h.Db.SessionQueuedMessages.SingleAsync(m => m.SourceTaskId == id)).ConversationKey = $"task:{id:N}";
+        await h.Db.SaveChangesAsync();
+
+        await h.Notifier.SweepAsync(CancellationToken.None);
+
+        PagesFor(h, id).Count.ShouldBe(1);
+        (await h.EventsAsync(id)).Count(IsSeatStamp).ShouldBe(1);
+        (await h.TaskAsync(id)).Status.ShouldBe(AgentTaskStatus.Blocked);
+    }
+
+    [Test]
     public async Task C1803_UnderTheBoundDoesNotPage()
     {
         await using var h = await Harness.CreateAsync();
