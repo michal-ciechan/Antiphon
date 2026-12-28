@@ -31,7 +31,6 @@ namespace Antiphon.Tests.Application;
 // the real phone-home directory, the recovery pump runs a real catch-up over a real WebSocket, and
 // the scripted runner records each typed prompt the way a real session's transcript would.
 [Category("Integration")]
-[NotInParallel("MessageQueue")]
 public class PhoneHomeStrandedQueueTests
 {
     [Test]
