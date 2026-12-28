@@ -30,13 +30,11 @@ namespace Antiphon.Tests.Application;
 [Category("Slow")]
 public partial class SessionMessageQueueDeliveryVerificationTests
 {
-    private const double TestClockSpeed = 5;
+    // Re-press every 1 s. The time that the queue's own work takes counts, so a host that stands still for the second
+    // between the last Enter and the usual deadline of 3 s would drop that Enter. SubmitAttempts caps the count.
+    private const int RePressConfirmTimeoutSeconds = 15;
 
-    // Re-press every 1s virtual inside a 3s deadline. At speed 5 that last Enter is due
-    // 200ms of real time before the deadline, and a host stall drops it. These tests scale
-    // only the deadline so the window stays 3s real. The interval stays on the fast clock
-    // and SubmitAttempts still caps the count. Grace rows keep the 3s virtual deadline.
-    private static int RePressConfirmTimeoutSeconds => (int)(3 * TestClockSpeed);
+    private static SkippingTimeProvider Clock(BridgeQueueHarness h) => (SkippingTimeProvider)h.Clock;
 
     private static AppDbContext CreateContext() => BridgeQueueHarness.CreateContext();
 
@@ -44,12 +42,11 @@ public partial class SessionMessageQueueDeliveryVerificationTests
     private static Task<BridgeQueueHarness> CreateClaudeHarnessAsync(BridgeQueueHarness.HarnessOptions options) =>
         BridgeQueueHarness.CreateAsync(options with { ClaudeDialogObservation = true });
 
-    // secondFlow: the test itself waits on the clock beside the queue, so the time between the two has to pass.
-    private static Task<BridgeQueueHarness> CreateHarnessAsync(bool alwaysOn, bool rePressMargin = false, bool secondFlow = false) =>
+    private static Task<BridgeQueueHarness> CreateHarnessAsync(bool alwaysOn, bool rePressMargin = false) =>
         CreateClaudeHarnessAsync(new BridgeQueueHarness.HarnessOptions
         {
             AlwaysOn = alwaysOn,
-            TimeProvider = secondFlow ? QueueTestClock.Advancing(TestClockSpeed) : QueueTestClock.SkippingDelays(),
+            TimeProvider = QueueTestClock.SkippingDelays(),
             ConfigureDeliveryVerification = rePressMargin
                 ? v => v.TranscriptConfirmTimeoutSeconds = RePressConfirmTimeoutSeconds
                 : null,
@@ -539,9 +536,9 @@ public partial class SessionMessageQueueDeliveryVerificationTests
     // states are reproducible — SwallowSubmits (redraw, no submit, composer keeps the body) and
     // StaleSubmitBody (someone else's body goes in, ours stays behind).
 
-    private static async Task<BridgeQueueHarness> ObservableHarnessAsync(bool alwaysOn = true, bool rePressMargin = false, bool secondFlow = false)
+    private static async Task<BridgeQueueHarness> ObservableHarnessAsync(bool alwaysOn = true, bool rePressMargin = false)
     {
-        var h = await CreateHarnessAsync(alwaysOn, rePressMargin, secondFlow);
+        var h = await CreateHarnessAsync(alwaysOn, rePressMargin);
         // The observability gate wants a bound, ingesting transcript. One completed turn is the
         // cheapest honest way to say "this session's transcript is live" — and it leaves the
         // session idle, so a WhenIdle enqueue delivers straight away.
@@ -987,7 +984,7 @@ public partial class SessionMessageQueueDeliveryVerificationTests
     // class rode the fallback for a day after CARD-0180 S3 made it an incident, because the
     // harness stamped no timestamp and the loop treats a null stamp as no evidence — this pins
     // the boundary by pull count. The unobservable deadline loop is the only path here that
-    // calls CatchUpTranscriptAsync; scaled elapsed time also counts cold JIT and database work.
+    // calls CatchUpTranscriptAsync; cold JIT and database work count too.
     [Test]
     public async Task A_pre_first_turn_delivery_whose_record_is_timestamped_confirms_by_transcript_not_the_fallback()
     {
@@ -1423,16 +1420,12 @@ public partial class SessionMessageQueueDeliveryVerificationTests
     [Test]
     public async Task A_record_that_lands_just_after_the_deadline_confirms_instead_of_killing()
     {
-        await using var h = await ObservableHarnessAsync(secondFlow: true);
+        await using var h = await ObservableHarnessAsync();
         // Submitted for real, but the row shows up after the confirm deadline (3s) and inside the
         // grace (3s) — modelling ingestion lag, not a failed submit.
         h.Adapter.OnSubmitted = body =>
         {
-            _ = Task.Run(async () =>
-            {
-                await Task.Delay(TimeSpan.FromSeconds(4), h.Clock);
-                await h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, body);
-            });
+            _ = Clock(h).At(h.Now + TimeSpan.FromSeconds(4), () => h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, body));
             return Task.CompletedTask;
         };
 
@@ -2305,20 +2298,14 @@ public partial class SessionMessageQueueDeliveryVerificationTests
     public async Task Card0164_unobservable_matching_complete_row_with_fresh_timestamp_confirms()
     {
         // (i) Headline false-negative pin — RED without B2 (NoSubmitOutput).
-        await using var h = await CreateHarnessAsync(alwaysOn: false, secondFlow: true);
+        await using var h = await CreateHarnessAsync(alwaysOn: false);
         h.Adapter.SubmitAck = ""; // sequence never advances
         const string body = "CARD0164 unobservable confirm body that is long enough";
         h.Adapter.OnSubmitted = b =>
         {
             // Fire-and-forget insert mid-confirm-window (same shape as the grace-lag pin).
-#pragma warning disable CS4014
-            Task.Run(async () =>
-            {
-                await Task.Delay(TimeSpan.FromMilliseconds(400), h.Clock);
-                await h.InsertTranscriptEntryAsync(
-                    TranscriptKinds.UserPrompt, b, timestamp: h.Now);
-            });
-#pragma warning restore CS4014
+            _ = Clock(h).At(h.Now + TimeSpan.FromMilliseconds(400), () => h.InsertTranscriptEntryAsync(
+                TranscriptKinds.UserPrompt, b, timestamp: h.Now));
             return Task.CompletedTask;
         };
 
@@ -2393,21 +2380,15 @@ public partial class SessionMessageQueueDeliveryVerificationTests
     public async Task Card0164_unobservable_identity_without_completeness_is_Truncated()
     {
         // (iii) CARD-0024 Truncated from zero baseline.
-        await using var h = await CreateHarnessAsync(alwaysOn: false, secondFlow: true);
+        await using var h = await CreateHarnessAsync(alwaysOn: false);
         h.Adapter.SubmitAck = "";
         // Body longer than MatchWindowChars so a head-only record identity-matches but is incomplete.
         var body = "CARD0164 truncation head " + new string('X', 220) + " TAIL-MARKER-MUST-BE-ABSENT";
         var clipped = body[..220]; // contains head needle, missing TAIL
-        h.Adapter.OnSubmitted = _ =>
+        h.Adapter.OnSubmitted = sent =>
         {
-#pragma warning disable CS4014
-            Task.Run(async () =>
-            {
-                await Task.Delay(TimeSpan.FromMilliseconds(300), h.Clock);
-                await h.InsertTranscriptEntryAsync(
-                    TranscriptKinds.UserPrompt, clipped, timestamp: h.Now);
-            });
-#pragma warning restore CS4014
+            _ = Clock(h).At(h.Now + TimeSpan.FromMilliseconds(300), () => h.InsertTranscriptEntryAsync(
+                TranscriptKinds.UserPrompt, clipped, timestamp: h.Now));
             return Task.CompletedTask;
         };
 
@@ -2447,19 +2428,13 @@ public partial class SessionMessageQueueDeliveryVerificationTests
     public async Task Card0164_unobservable_weak_arm_confirms_on_fresh_timestamp()
     {
         // (v) Short body: any fresh-timestamped row confirms.
-        await using var h = await CreateHarnessAsync(alwaysOn: false, secondFlow: true);
+        await using var h = await CreateHarnessAsync(alwaysOn: false);
         h.Adapter.SubmitAck = "";
         const string body = "ok"; // under MinMatchChars
-        h.Adapter.OnSubmitted = _ =>
+        h.Adapter.OnSubmitted = sent =>
         {
-#pragma warning disable CS4014
-            Task.Run(async () =>
-            {
-                await Task.Delay(TimeSpan.FromMilliseconds(200), h.Clock);
-                await h.InsertTranscriptEntryAsync(
-                    TranscriptKinds.UserPrompt, "any fresh row", timestamp: h.Now);
-            });
-#pragma warning restore CS4014
+            _ = Clock(h).At(h.Now + TimeSpan.FromMilliseconds(200), () => h.InsertTranscriptEntryAsync(
+                TranscriptKinds.UserPrompt, "any fresh row", timestamp: h.Now));
             return Task.CompletedTask;
         };
 
@@ -2548,20 +2523,14 @@ public partial class SessionMessageQueueDeliveryVerificationTests
     public async Task Card0164_ModeNow_grace_confirms_late_record_without_409()
     {
         // (vii) Record lands during PostFailureConfirmGraceSeconds after NoSubmitOutput.
-        await using var h = await CreateHarnessAsync(alwaysOn: false, secondFlow: true);
+        await using var h = await CreateHarnessAsync(alwaysOn: false);
         h.Adapter.SubmitAck = "";
         const string body = "CARD0164 ModeNow grace body that is long enough";
         h.Adapter.OnSubmitted = b =>
         {
-#pragma warning disable CS4014
             // Past the 3s confirm timeout, inside the 3s grace.
-            Task.Run(async () =>
-            {
-                await Task.Delay(TimeSpan.FromSeconds(4), h.Clock);
-                await h.InsertTranscriptEntryAsync(
-                    TranscriptKinds.UserPrompt, b, timestamp: h.Now);
-            });
-#pragma warning restore CS4014
+            _ = Clock(h).At(h.Now + TimeSpan.FromSeconds(4), () => h.InsertTranscriptEntryAsync(
+                TranscriptKinds.UserPrompt, b, timestamp: h.Now));
             return Task.CompletedTask;
         };
 

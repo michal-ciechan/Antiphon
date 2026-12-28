@@ -108,14 +108,21 @@ public class C2835FrozenGrokTests
     [Test, MatrixDataSource]
     public async Task C2835_The_last_moment_can_prevent_the_restart([Matrix] LastMoment sign)
     {
-        await using var h = await CreateAsync(secondFlow: true);
+        await using var h = await CreateAsync();
         var typed = await TypeAsync(h);
         await SweepEachMinuteAsync(h, typed, from: 2, to: 6);
-        // The parked row is saved right before that wait, which takes a second here.
-        var watch = Task.Run(async () =>
+        // The parked row is saved right before that wait.
+        var clock = (SkippingTimeProvider)h.Clock;
+        var given = false;
+        LookIn(1);
+        void LookIn(int seconds) => _ = clock.At(clock.GetUtcNow().AddSeconds(seconds), async () =>
         {
-            while ((await RowAsync(h)).DeliveryAttempts < 3)
-                await Task.Delay(5);
+            if ((await RowAsync(h)).DeliveryAttempts < 3)
+            {
+                LookIn(1);
+                return;
+            }
+            given = true;
             if (sign == LastMoment.Output)
                 await h.Runtime.ObserveOutputAsync(h.SessionId, h.Runtime.GetDeltaSequenceOrDefault(h.SessionId) + 1, "x", Ct);
             else if (sign == LastMoment.Record)
@@ -125,7 +132,7 @@ public class C2835FrozenGrokTests
         });
 
         await SweepEachMinuteAsync(h, typed, from: 7, to: 8);
-        await watch.WaitAsync(TimeSpan.FromSeconds(10));
+        given.ShouldBeTrue();
 
         h.Adapter.KillGenerationCalls.ShouldBeEmpty();
         (await RowAsync(h)).DeliveryAttempts.ShouldBe(3);
@@ -190,12 +197,12 @@ public class C2835FrozenGrokTests
         }
     }
 
-    private static async Task<BridgeQueueHarness> CreateAsync(bool alwaysOn = true, bool secondFlow = false)
+    private static async Task<BridgeQueueHarness> CreateAsync(bool alwaysOn = true)
     {
         var h = await BridgeQueueHarness.CreateAsync(new()
         {
             AlwaysOn = alwaysOn,
-            TimeProvider = secondFlow ? QueueTestClock.Advancing(20) : QueueTestClock.SkippingDelays(),
+            TimeProvider = QueueTestClock.SkippingDelays(),
             ConfigureDeliveryVerification = v =>
             {
                 v.PollIntervalMs = 500;
