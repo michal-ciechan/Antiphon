@@ -60,10 +60,12 @@ internal sealed class ListedInventoryRunner : ISessionRunnerClient
             : Task.FromResult(Transcript?.Invoke(sessionId) ?? new SessionRunnerTranscriptDto(sessionId, [], 0));
     }
 
+    public Exception? InputFailure { get; set; }
+
     public Task SendInputAsync(Guid sessionId, string input, CancellationToken ct)
     {
         Inputs++;
-        return Task.CompletedTask;
+        return InputFailure is { } failure ? Task.FromException(failure) : Task.CompletedTask;
     }
 
     public Task ClearLiveBufferAsync(Guid sessionId, CancellationToken ct) => Task.CompletedTask;

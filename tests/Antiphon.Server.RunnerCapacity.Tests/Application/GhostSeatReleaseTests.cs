@@ -96,6 +96,25 @@ public sealed class GhostSeatReleaseTests
     }
 
     [Test]
+    [Arguments(AgentTaskStatus.Failed)]
+    [Arguments(AgentTaskStatus.Succeeded)]
+    public async Task C2813_A_draft_whose_Enter_was_refused_keeps_a_used_seat(AgentTaskStatus status, CancellationToken ct)
+    {
+        await using var world = await World.StartAsync();
+        await world.SeedFailedAsync(60, Mirror("equal", false), failure: null, status: status);
+        await world.Runtime.SendInteractiveInputAsync(world.SessionId, "draft", ct, trackManualTurn: false);
+        world.Runner.InputFailure = new HttpRequestException(HttpRequestError.ConnectionError, "Connection refused");
+        await Should.ThrowAsync<HttpRequestException>(() =>
+            world.Runtime.SendInteractiveInputAsync(world.SessionId, "\r", ct, trackManualTurn: false));
+
+        await world.RetireAsync();
+
+        world.Client.SlotReleases.ShouldBeEmpty();
+        world.Stopper.Killed.ShouldBeEmpty();
+        (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Running);
+    }
+
+    [Test]
     [Arguments(AgentKind.Codex, false)]
     [Arguments(AgentKind.Codex, true)]
     [Arguments(AgentKind.Grok, false)]
