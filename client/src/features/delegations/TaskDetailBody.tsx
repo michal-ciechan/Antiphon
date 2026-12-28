@@ -238,6 +238,9 @@ function TaskDetail({ detail, onClose }: { detail: AgentTaskDetailDto; onClose: 
           {summary.workingDirectory}
           {summary.scope ? ` · scope ${summary.scope}` : ''}
         </Text>
+        <Text size="xs" c="dimmed">
+          May push master: {detail.mayPushMaster ? 'yes' : 'no'}
+        </Text>
         {detail.mergeTargetRef && (
           <Text size="xs" c="dimmed">
             merges into {detail.mergeTargetRef}

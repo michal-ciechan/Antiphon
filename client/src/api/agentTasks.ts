@@ -407,6 +407,7 @@ export interface AgentTaskDetailDto {
   deliverableRef?: string | null
   failureReason: string | null
   mergeTargetRef: string | null
+  mayPushMaster?: boolean
   requestedWorktreeBaseMode?: 'Auto' | 'Target' | 'Task'
   requestedWorktreeBaseTaskId?: string | null
   worktreeBaseTaskId?: string | null

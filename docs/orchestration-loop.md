@@ -2173,6 +2173,15 @@ curl -s localhost:17202/api/sessions/<sessionId>/transcript
 
 ## 5. Order the landings and read the outcome lines
 
+**Direct master landing (operator, 2026-12-28, CARD-2851).** The holder of the tested change aims to land it within 15 minutes.
+Only a standing orchestrator credential can grant `scripts/antiphon delegate create --may-push-master` for a writable Worktree task.
+It defaults off, stays with retries and reroutes, and never passes to children. Check `delegate status` or task details.
+Keep task checkpoints in the assigned checkout. In a detached checkout of `origin/master`, cherry-pick the content commits,
+run `scripts/antiphon regenerate-derived-impact-index` once and commit any change, then `scripts/antiphon land-graph-audit --check`.
+Use `build-slot` for one warm build and the affected tests. On success fetch master, rebase only the detached checkout if master moved,
+push `git push origin HEAD:refs/heads/master` fast-forward only and report the SHA. Never force, skip hooks, rewrite published history
+or push tags, release refs or other branches. Review, Interim and snapshot restrictions still apply.
+
 ### Runner sync outcomes (CARD-0779)
 
 The task's dispatch baseline is B, origin's exact owned-branch tip is S, and its runner mirror

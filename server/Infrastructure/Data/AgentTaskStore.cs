@@ -82,6 +82,15 @@ public sealed class AgentTaskStore(AppDbContext db) : IAgentTaskStore
     public Task<AgentSession?> FindSessionByDelegationHashAsync(string hash, CancellationToken ct) =>
         db.AgentSessions.Where(session => session.DelegationTokenHash == hash).AsNoTracking().FirstOrDefaultAsync(ct);
 
+    public Task<bool> IsStandingOrchestratorSessionAsync(Guid agentId, Guid sessionId, string bundle, CancellationToken ct)
+    {
+        var persistentId = sessionId.ToString("D");
+        return CallerWakeStore.StandingOrchestrators(db, bundle, StandingSpecialistSeats.Role)
+            .AnyAsync(a => a.Id == agentId && a.PersistentSessionId == persistentId
+                && !db.AgentTasks.Any(t => t.AgentSessionId == sessionId
+                    && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working)), ct);
+    }
+
     public Task<bool> DelegationHashMatchesSessionAsync(string hash, CancellationToken ct) =>
         db.AgentSessions.Where(session => session.DelegationTokenHash == hash).AnyAsync(ct);
 

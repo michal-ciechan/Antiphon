@@ -7835,9 +7835,12 @@ public sealed partial class AgentTaskDispatcher
         // launch at all (see ReuseOutcome), so a warm delegate keeps the bundles it started with until
         // it retires — bounded by PoolIdleRetireMinutes, and deliberately not "fixed" by typing
         // bundles into a live session.
-        var composed = InstructionBundleComposer.Compose(
-            InstructionBundles.ForDelegate(task.Kind, task.Role, attachedBundleKeys,
-                InstructionBundles.ResolveRoleToolBundles(task.Role, _settings)));
+        var bundles = InstructionBundles.ForDelegate(task.Kind, task.Role, attachedBundleKeys,
+            InstructionBundles.ResolveRoleToolBundles(task.Role, _settings));
+        var composed = task.MayPushMaster == true
+            ? InstructionBundleComposer.Compose(bundles, null, null, InstructionBundles.Get,
+                [.. InstructionFragments.All.Values.Select(InstructionFragments.WithMasterLanding)])
+            : InstructionBundleComposer.Compose(bundles);
         var subject = $"Task {DelegationReportFormatter.Short(task.Id)} ({task.Kind}/{task.Role})";
         // Guarded BEFORE anything is added: over-budget throws at compose time and the launch fails
         // loudly. Truncating would run the delegate under half a contract with nothing to show it.

@@ -216,6 +216,8 @@ public sealed class AgentTaskService
     {
         /// <summary>Only an orchestrator (or the UI) may create tasks. A worker gets 403.</summary>
         public bool MayDelegate => Task is null || Task.Kind == AgentTaskKind.Orchestrator;
+        // Only authentication of a running standing session sets this. A reply address is not a credential.
+        internal Guid? AuthenticatedStandingAgentId { get; init; }
         public TaskWorkspaceContext? WorkspaceContext { get; init; }
         public string? FrozenSourceSha { get; init; }
     }
@@ -268,7 +270,10 @@ public sealed class AgentTaskService
         var session = await _store.FindSessionByDelegationHashAsync(hash, ct);
         if (session is not null)
         {
-            return new Caller(null, session.Id, OrchestratorWorkspaceMarkerPaths.FollowMarkerOrSelf(session.Cwd));
+            return new Caller(null, session.Id, OrchestratorWorkspaceMarkerPaths.FollowMarkerOrSelf(session.Cwd))
+            {
+                AuthenticatedStandingAgentId = session.Status == SessionStatus.Running ? session.StandingAgentId : null,
+            };
         }
 
         // CARD-0398: a named Delegation Capability principal. Same header, hashed at rest.
@@ -368,6 +373,12 @@ public sealed class AgentTaskService
         ReviewPackTaskBinding? reviewerBinding = null,
         Func<AgentTask, CancellationToken, Task>? pickup = null)
     {
+        if (request.MayPushMaster && (caller.AuthenticatedStandingAgentId is not Guid agentId
+            || caller.SessionId is not Guid callerSessionId
+            || !await _store.IsStandingOrchestratorSessionAsync(agentId, callerSessionId, InstructionBundles.Orchestrator, ct)))
+            throw new ForbiddenException("Only a standing orchestrator credential may grant a master push.",
+                "master_push_principal_denied");
+
         if (handoffActionId is not null && !acceptSpend)
             throw new ConflictException("The caller must explicitly accept this child request's spend.", "handoff_spend_held");
         if (handoffActionId is not null && (request.IgnoreConcurrencyLimit || request.IgnoreSubscriptionQuota
@@ -1689,6 +1700,7 @@ public sealed class AgentTaskService
             RequestedModelAlias = requestedModelAlias,
             Workspace = workspace,
             DenyDirectEdits = request.DenyDirectEdits,
+            MayPushMaster = request.MayPushMaster,
             WorkingDirectory = reusedDirectory ?? resolved.WorkingDirectory,
             RepoPath = resolved.RepoPath,
             Scope = string.IsNullOrWhiteSpace(request.Scope) ? null : request.Scope.Trim(),
@@ -1745,6 +1757,15 @@ public sealed class AgentTaskService
             WorkspaceColdReset = request.WorkspaceColdReset,
             OwnWorktree = request.OwnWorktree,
         };
+
+        // Worktree launches get their own instructions. Shared sessions may already be warm and later reused.
+        if (task.MayPushMaster == true && (task.Workspace != WorkspaceMode.Worktree
+            || task.CommitOnSettle == CommitOnSettlePolicy.Never || task.SourceLandingOperationId is not null
+            || task.Role is AgentTaskRole.Review or AgentTaskRole.Mutation || AgentTaskRoles.IsSpecialist(task.Role)
+            || task.VerificationRound == VerificationRound.Interim || task.MergeTargetRef is not (null or "master" or "refs/heads/master")))
+            throw new ValidationException(nameof(request.MayPushMaster),
+                "A master push requires a writable Worktree task targeting master outside Review, Mutation or Interim verification.",
+                "master_push_mode");
 
         if (storedPolicy is not null)
         {
@@ -3178,6 +3199,7 @@ public sealed class AgentTaskService
                     n.Attempt, n.RecipientSessionId, n.QueueMessageId, n.ToldAt, n.ConfirmingPromptSequence, n.ReportDigest,
                     n.ReportFromSequence is { } from ? $"/api/sessions/{n.SessionId:D}/transcript?since={from - 1}" : null)).ToList())
         {
+            MayPushMaster = task.MayPushMaster == true,
             CorrectionWaiting = events.Any(e => e.Type == AgentTaskEventType.Refined)
                 ? await AgentTaskReplyService.CorrectionWaitingAsync(_replyStore, task, UtcNow(), ct)
                 : null,

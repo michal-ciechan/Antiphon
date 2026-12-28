@@ -125,6 +125,8 @@ public interface IAgentTaskStore
 
     Task<AgentSession?> FindSessionByDelegationHashAsync(string hash, CancellationToken ct);
 
+    Task<bool> IsStandingOrchestratorSessionAsync(Guid agentId, Guid sessionId, string bundle, CancellationToken ct);
+
     Task<bool> DelegationHashMatchesSessionAsync(string hash, CancellationToken ct);
 
     Task<DelegationCapability?> FindCapabilityByTokenHashAsync(string hash, CancellationToken ct);
