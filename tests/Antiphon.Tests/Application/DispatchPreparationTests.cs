@@ -124,12 +124,14 @@ public sealed class DispatchPreparationTests
             if (stored.Status == AgentTaskStatus.Queued)
                 (await DispatchAsync(stored)).ShouldBe(AgentTaskDispatcher.DispatchOneResult.Dispatched);
             var body = (await db.SessionQueuedMessages.SingleAsync()).Body;
-            var path = Path.Combine(checkout.Path, ".antiphon", $"task-{DelegationReportFormatter.Short(task.Id)}-brief.md");
+            // FitBriefForTyping writes a local spill in the task's working directory.
+            var path = Path.Combine(stored.WorkingDirectory, ".antiphon", $"task-{DelegationReportFormatter.Short(task.Id)}-brief.md");
             if (File.Exists(path))
             {
                 body.ShouldContain(path);
                 body = await File.ReadAllTextAsync(path);
             }
+            body.ShouldContain("Read the notes.");
             body.ShouldContain(Message);
         }
         else (await dispatch).ShouldBe(AgentTaskDispatcher.DispatchOneResult.Dispatched);
