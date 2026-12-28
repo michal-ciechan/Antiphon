@@ -294,7 +294,9 @@ public static class DelegationReportFormatter
         }
 
         if (mayLand)
-            sb.AppendLine(InstructionFragments.MasterLanding).AppendLine();
+            sb.AppendLine(InstructionFragments.MasterLanding)
+                .AppendLine("If the push is refused, repeat fetch, rebase and push, at most three times, then report blocked. "
+                    + "Remove the landing checkout afterwards.").AppendLine();
 
         if (task.WorktreeBaseSource == WorktreeBaseSource.CardCurrent
             && task.WorktreeBaseTaskId is Guid sourceTaskId)
