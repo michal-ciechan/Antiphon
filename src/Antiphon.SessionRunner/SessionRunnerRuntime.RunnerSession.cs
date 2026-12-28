@@ -98,6 +98,7 @@ public sealed partial class SessionRunnerRuntime
         private IHerdrRunnerSessionState? _herdrState;
         private int _hostPid;
         private DateTime? _hostStartTimeUtc;
+        private PtyHostManifest? _adoptedHost;
         private string? _pwshCache;
         // CARD-1653: a held pending row keeps the manifest host's start and manifest path so the
         // vanish sweep can release it once that exact host is dead.
@@ -962,6 +963,7 @@ public sealed partial class SessionRunnerRuntime
                     .VerifyAsync(_sessionId, receipt, ct))
                 GrokRulesReceipt = receipt;
             _hostPid = manifest.HostPid;
+            _adoptedHost = manifest;
             _hostStartTimeUtc = null;
             _childPid = manifest.ChildPid;
             _adopted = true;
@@ -973,8 +975,7 @@ public sealed partial class SessionRunnerRuntime
                 manifest.Rows > 0 ? manifest.Rows : 30);
 
             // CARD-1653 S2: a host launched before Owned keeps its /tmp path and gets the same checks.
-            // No setting may throw here (D-1): this runs before the proof, and a throw would reach the
-            // sweep arm that kills. A setting that names no directory is not the legacy comparison.
+            // No setting may throw here (D-1). A setting that names no directory is not the legacy comparison.
             if (_settings.PtyHostSocketDirMode == PtyHostSocketDirMode.Owned && OperatingSystem.IsLinux()
                 && _settings.TryResolvePtyHostSocketDir(out var ownedDir)
                 && !string.Equals(Path.GetDirectoryName(manifest.PipeName), ownedDir, StringComparison.Ordinal))
@@ -982,17 +983,9 @@ public sealed partial class SessionRunnerRuntime
             _pipeName = manifest.PipeName;
             _client = await ConnectProvenAsync("adoption", manifest.HostStartTimeUtc, probe, TimeSpan.FromSeconds(5),
                 hello => HelloNamesManifestHost(hello, manifest), ct);
-            if (OperatingSystem.IsLinux())
-            {
-                using var connectedHost = System.Diagnostics.Process.GetProcessById(_hostPid);
-                _hostStartTimeUtc = connectedHost.StartTime.ToUniversalTime();
-            }
-            else
-            {
-                // CARD-2626 Review D-1: the exited-host wait and kill need the start time on every OS;
-                // one that cannot be read stays unknown, and unknown never waits on or kills the pid.
-                _hostStartTimeUtc = TryReadHostStartTimeUtc(_hostPid);
-            }
+            // Use the runner's local clock conversion for reconnect liveness only. A forced stop
+            // must use the original host evidence even if this PID now names a different process.
+            _hostStartTimeUtc = TryReadHostStartTimeUtc(_hostPid);
             if (VerificationBinding is { } binding)
             {
                 var identity = manifest.VerificationHost
@@ -2074,7 +2067,7 @@ public sealed partial class SessionRunnerRuntime
         /// </summary>
         private async Task KillUnresponsiveHostAsync()
         {
-            _logger.LogWarning("pty-host {HostPid} of session {SessionId} did not confirm a kill; killing its process tree",
+            _logger.LogWarning("pty-host {HostPid} of session {SessionId} did not confirm a kill, checking ownership",
                 _hostPid, _sessionId);
             KillHostIfStillOurs();
             var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(2);
@@ -2461,6 +2454,15 @@ public sealed partial class SessionRunnerRuntime
 
         private void KillHostIfStillOurs()
         {
+            if (_adopted)
+            {
+                // Pending and adopted-dead records have no connected host to escalate against.
+                if (_adoptedHost is not { } manifest || VerificationBinding is not null) return;
+                if (!AdoptedHostStop.TryStop(manifest, StopIntents, ProcessStopPath.OwnerShutdown, out var stop))
+                    AdoptedHostStop.SetAside(PtyHostManifest.PathFor(_settings.PtyHostManifestDir, _sessionId), _sessionId, _logger);
+                lock (_gate) _exitStopIntent ??= stop;
+                return;
+            }
             try
             {
                 using var host = System.Diagnostics.Process.GetProcessById(_hostPid);

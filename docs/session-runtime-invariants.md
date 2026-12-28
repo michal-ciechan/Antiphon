@@ -218,8 +218,8 @@ first-write path. Other providers and ordinary messages retain their existing ru
 ## pty-host rendezvous and peer proof (CARD-1653 S2)
 
 Two runner settings, both default off. With the defaults the pipe names, the client
-`PipeOptions.Asynchronous`, the frame order, the catch routing, the kill path and the log lines
-are unchanged, and no statx, getsockopt or `GetNamedPipeServerProcessId` call runs.
+`PipeOptions.Asynchronous` and the frame order are unchanged, and no statx, getsockopt or
+`GetNamedPipeServerProcessId` call runs. Forced stops use the independent check below in every mode.
 
 - `SessionRunner:PtyHostSocketDirMode` = `Legacy` (default) | `Owned`; `SessionRunner:PtyHostSocketDir`
   overrides `<PtyHostDir>/sock`; null, empty and whitespace-only (an empty environment variable
@@ -260,6 +260,23 @@ Every line names the session and a fixed token only, never a claimed pid, uid or
 flag to Off or Legacy is a runner restart; no host change is involved. S2 changes no protocol
 message, host code or manifest schema. Witnesses: `Card1653SocketDirTests` (Linux),
 `Card1653PeerCheckTests` (portable).
+
+### Forced stops after adoption (CARD-0829)
+
+The liveness window only selects candidates for reconnect. Before a forced stop the runner
+pins the process, matches the host executable path and name and checks the exact session
+argument. Linux uses the recorded boot ID, PID namespace and kernel start ticks with a
+pidfd. Windows uses the boot identifier, exact UTC creation time and a process handle.
+Both require a recorded start time. Only the proven host receives the signal. Closing the
+pty may end its child, but a host stop does not establish the child's exit.
+
+A missing socket, status error or later shutdown timeout cannot turn a PID observed on
+restart into proof. A failed unbound adoption without a confirmed stop registers the
+manifest's exit as before, warns with `pty_host_stop_unproven` and moves the record to
+`<session>.json.unproven` outside the active sweep. If the move fails the original is
+retained with a warning. A surviving process may need operator cleanup. Legacy hosts
+can still reconnect and receive protocol requests on their established pipe. Peer and
+workspace refusals retain their existing pending rows and custody keeps its own stop rules.
 
 ## Ceiling supervision (CARD-1610 S2)
 
