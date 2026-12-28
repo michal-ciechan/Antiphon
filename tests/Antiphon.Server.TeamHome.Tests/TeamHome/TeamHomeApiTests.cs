@@ -50,6 +50,33 @@ public sealed class TeamHomeApiTests(TeamHomeApiTests.Factory factory)
     }
 
     [Test]
+    public async Task Count_keeps_my_questions_and_skips_the_fleet_sweep_even_for_an_operator()
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var id = Guid.NewGuid();
+        db.AgentTasks.Add(new AgentTask
+        {
+            Id = id, RootTaskId = id, Title = "Which branch?", CreatedAt = DateTime.UtcNow,
+            Status = AgentTaskStatus.Blocked, Result = "Which branch?", OwnerLogin = "admin",
+        });
+        await db.SaveChangesAsync();
+        using var admin = As(null);
+        using var other = As("th2833.other");
+        var page = (await admin.GetFromJsonAsync<NeedsMeDto>("/api/needs-me", Json))!;
+        page.IsOperator.ShouldBeTrue();
+        page.Items.ShouldContain(i => i.Id == $"task:{id:D}");
+        var before = factory.SessionRunner.ListCalls;
+
+        var count = (await admin.GetFromJsonAsync<NeedsMeCountDto>("/api/needs-me/count", Json))!;
+        count.Count.ShouldBe(page.Count);
+        count.Ids.ShouldBe(page.Items.Select(i => i.Id));
+        count.Newest.ShouldContain(i => i.Id == $"task:{id:D}" && i.Title == "Which branch?");
+        (await other.GetFromJsonAsync<NeedsMeCountDto>("/api/needs-me/count", Json))!.Ids.ShouldNotContain($"task:{id:D}");
+        factory.SessionRunner.ListCalls.ShouldBe(before);
+    }
+
+    [Test]
     public async Task A_proxy_named_person_owns_the_card_they_create_and_the_owner_is_editable()
     {
         var board = await SeedBoardAsync("th235 owner board");
