@@ -2422,7 +2422,7 @@
     },
     {
       "path": "global.json",
-      "classes": 56,
+      "classes": 57,
       "reason": "allowlist"
     },
     {
@@ -2522,9 +2522,9 @@
     },
     {
       "path": "server/Application/Dtos/AgentLaunchSpec.cs",
-      "classes": 149,
+      "classes": 150,
       "reason": "cap",
-      "owed": 124,
+      "owed": 125,
       "first": [
         "GrokRulesReadyOrderingTests",
         "LiveLaneIsolationTests",
@@ -2583,6 +2583,7 @@
         "DesktopLaunchMemoryAdmissionTests",
         "DiagnosticsBundleServiceTests",
         "DispatchBaseNotificationTests",
+        "DispatchPreparationTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "FakeLlmApiSelfTests",
         "GhostSeatReleaseTests",
@@ -2845,9 +2846,9 @@
     },
     {
       "path": "server/Application/Dtos/AgentTaskDtos.cs",
-      "classes": 117,
+      "classes": 118,
       "reason": "cap",
-      "owed": 92,
+      "owed": 93,
       "first": [
         "MutationAdmissionTests",
         "RemotePoolFollowUpAdmissionTests",
@@ -2904,6 +2905,7 @@
         "DelegationWorktreeTests",
         "DispatchConcurrencyDispatchTests",
         "DispatchConcurrencyPipelineTests",
+        "DispatchPreparationTests",
         "GitHubReviewPickupAdmissionTests",
         "GrokDelegateEndToEndTests",
         "InterimVerificationAdmissionUnitTests",
@@ -5185,14 +5187,14 @@
       "reason": "cap",
       "owed": 124,
       "first": [
+        "DispatchPreparationTests",
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
         "SpecialistQualificationTests",
         "AgentTaskRetryLivingSessionTests",
         "AgentTaskReuseEnqueueTests",
         "BlockedTaskParkReleaseTests",
-        "LaunchHandoffDeadlineTests",
-        "PoolProviderProjectionStampTests"
+        "LaunchHandoffDeadlineTests"
       ],
       "owedClasses": [
         "AdmissionClass53RetryTests",
@@ -5327,14 +5329,14 @@
       "reason": "cap",
       "owed": 124,
       "first": [
+        "DispatchPreparationTests",
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
         "SpecialistQualificationTests",
         "AgentTaskRetryLivingSessionTests",
         "AgentTaskReuseEnqueueTests",
         "BlockedTaskParkReleaseTests",
-        "LaunchHandoffDeadlineTests",
-        "PoolProviderProjectionStampTests"
+        "LaunchHandoffDeadlineTests"
       ],
       "owedClasses": [
         "AdmissionClass53RetryTests",
@@ -5469,14 +5471,14 @@
       "reason": "cap",
       "owed": 124,
       "first": [
+        "DispatchPreparationTests",
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
         "SpecialistQualificationTests",
         "AgentTaskRetryLivingSessionTests",
         "AgentTaskReuseEnqueueTests",
         "BlockedTaskParkReleaseTests",
-        "LaunchHandoffDeadlineTests",
-        "PoolProviderProjectionStampTests"
+        "LaunchHandoffDeadlineTests"
       ],
       "owedClasses": [
         "AdmissionClass53RetryTests",
@@ -5611,14 +5613,14 @@
       "reason": "cap",
       "owed": 124,
       "first": [
+        "DispatchPreparationTests",
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
         "SpecialistQualificationTests",
         "AgentTaskRetryLivingSessionTests",
         "AgentTaskReuseEnqueueTests",
         "BlockedTaskParkReleaseTests",
-        "LaunchHandoffDeadlineTests",
-        "PoolProviderProjectionStampTests"
+        "LaunchHandoffDeadlineTests"
       ],
       "owedClasses": [
         "AdmissionClass53RetryTests",
@@ -5753,14 +5755,14 @@
       "reason": "cap",
       "owed": 124,
       "first": [
+        "DispatchPreparationTests",
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
         "SpecialistQualificationTests",
         "AgentTaskRetryLivingSessionTests",
         "AgentTaskReuseEnqueueTests",
         "BlockedTaskParkReleaseTests",
-        "LaunchHandoffDeadlineTests",
-        "PoolProviderProjectionStampTests"
+        "LaunchHandoffDeadlineTests"
       ],
       "owedClasses": [
         "AdmissionClass53RetryTests",
@@ -5895,14 +5897,14 @@
       "reason": "cap",
       "owed": 124,
       "first": [
+        "DispatchPreparationTests",
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
         "SpecialistQualificationTests",
         "AgentTaskRetryLivingSessionTests",
         "AgentTaskReuseEnqueueTests",
         "BlockedTaskParkReleaseTests",
-        "LaunchHandoffDeadlineTests",
-        "PoolProviderProjectionStampTests"
+        "LaunchHandoffDeadlineTests"
       ],
       "owedClasses": [
         "AdmissionClass53RetryTests",
@@ -6037,14 +6039,14 @@
       "reason": "cap",
       "owed": 124,
       "first": [
+        "DispatchPreparationTests",
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
         "SpecialistQualificationTests",
         "AgentTaskRetryLivingSessionTests",
         "AgentTaskReuseEnqueueTests",
         "BlockedTaskParkReleaseTests",
-        "LaunchHandoffDeadlineTests",
-        "PoolProviderProjectionStampTests"
+        "LaunchHandoffDeadlineTests"
       ],
       "owedClasses": [
         "AdmissionClass53RetryTests",
@@ -6179,14 +6181,14 @@
       "reason": "cap",
       "owed": 124,
       "first": [
+        "DispatchPreparationTests",
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
         "SpecialistQualificationTests",
         "AgentTaskRetryLivingSessionTests",
         "AgentTaskReuseEnqueueTests",
         "BlockedTaskParkReleaseTests",
-        "LaunchHandoffDeadlineTests",
-        "PoolProviderProjectionStampTests"
+        "LaunchHandoffDeadlineTests"
       ],
       "owedClasses": [
         "AdmissionClass53RetryTests",
@@ -6321,14 +6323,14 @@
       "reason": "cap",
       "owed": 124,
       "first": [
+        "DispatchPreparationTests",
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
         "SpecialistQualificationTests",
         "AgentTaskRetryLivingSessionTests",
         "AgentTaskReuseEnqueueTests",
         "BlockedTaskParkReleaseTests",
-        "LaunchHandoffDeadlineTests",
-        "PoolProviderProjectionStampTests"
+        "LaunchHandoffDeadlineTests"
       ],
       "owedClasses": [
         "AdmissionClass53RetryTests",
@@ -6463,14 +6465,14 @@
       "reason": "cap",
       "owed": 124,
       "first": [
+        "DispatchPreparationTests",
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
         "SpecialistQualificationTests",
         "AgentTaskRetryLivingSessionTests",
         "AgentTaskReuseEnqueueTests",
         "BlockedTaskParkReleaseTests",
-        "LaunchHandoffDeadlineTests",
-        "PoolProviderProjectionStampTests"
+        "LaunchHandoffDeadlineTests"
       ],
       "owedClasses": [
         "AdmissionClass53RetryTests",
@@ -6605,14 +6607,14 @@
       "reason": "cap",
       "owed": 127,
       "first": [
+        "DispatchPreparationTests",
         "DispatcherLockedQueueTests",
         "PostLandMutationWorktreeTests",
         "SpecialistQualificationTests",
         "AgentTaskRetryLivingSessionTests",
         "AgentTaskReuseEnqueueTests",
         "BlockedTaskParkReleaseTests",
-        "LaunchHandoffDeadlineTests",
-        "PoolProviderProjectionStampTests"
+        "LaunchHandoffDeadlineTests"
       ],
       "owedClasses": [
         "AdmissionClass53RetryTests",
@@ -8269,9 +8271,9 @@
     },
     {
       "path": "server/Application/Services/LandDeliveryBoundary.cs",
-      "classes": 40,
+      "classes": 41,
       "reason": "cap",
-      "owed": 15,
+      "owed": 16,
       "first": [
         "DispatcherSiblingInspectionSchedulingTests",
         "PipelineSpeedIntegrationTests",
@@ -8289,6 +8291,7 @@
         "AgentTaskLandPublicationTests",
         "AgentTaskLandReceiptTests",
         "AgentTaskLandReceiptWatermarkSafetyTests",
+        "DispatchPreparationTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "LandRestartReplayTests",
         "LinkedUnattemptedQueueWakeTests",
@@ -27650,9 +27653,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/RecordingSessionStopper.cs",
-      "classes": 142,
+      "classes": 143,
       "reason": "cap",
-      "owed": 117,
+      "owed": 118,
       "first": [
         "BlockedTaskSyncRecoveryTests",
         "ChannelOutboundDispatchIntegrationTests",
@@ -27729,6 +27732,7 @@
         "DispatchBaseNotificationTests",
         "DispatchConcurrencyAdmissionTests",
         "DispatchHoldVisibilityTests",
+        "DispatchPreparationTests",
         "DispatcherRemotePrepStarvationTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "DispatcherSweepLifetimeTests",
@@ -29652,10 +29656,11 @@
     },
     {
       "path": "tests/test-execution-policy.json",
-      "classes": 32,
+      "classes": 33,
       "reason": "cap",
-      "owed": 7,
+      "owed": 8,
       "first": [
+        "ReleasePromoteTests",
         "ReleasePublishTests",
         "ReleaseSelectionHopSeedTests",
         "ReleaseTagAllocatorTests",
@@ -29666,6 +29671,7 @@
       ],
       "owedClasses": [
         "ReleaseGatePlatformTests",
+        "ReleasePromoteTests",
         "ReleasePublishTests",
         "ReleaseSelectionHopSeedTests",
         "ReleaseTagAllocatorTests",
@@ -31761,6 +31767,7 @@
         "AntiphonCliLauncherTests",
         "C2607ImpactReleaseTests",
         "ChangeAwareReleaseTests",
+        "DispatchPreparationTests",
         "LinuxTestsRunTests",
         "NightlyRunParityTests",
         "NightlyScriptsTests",
@@ -31784,6 +31791,7 @@
         "AntiphonCliLauncherTests",
         "C2607ImpactReleaseTests",
         "ChangeAwareReleaseTests",
+        "DispatchPreparationTests",
         "LinuxTestsRunTests",
         "NightlyRunParityTests",
         "NightlyScriptsTests",
@@ -31807,6 +31815,7 @@
         "AntiphonCliLauncherTests",
         "C2607ImpactReleaseTests",
         "ChangeAwareReleaseTests",
+        "DispatchPreparationTests",
         "LinuxTestsRunTests",
         "NightlyRunParityTests",
         "NightlyScriptsTests",
@@ -31830,6 +31839,7 @@
         "AntiphonCliLauncherTests",
         "C2607ImpactReleaseTests",
         "ChangeAwareReleaseTests",
+        "DispatchPreparationTests",
         "LinuxTestsRunTests",
         "NightlyRunParityTests",
         "NightlyScriptsTests",
@@ -65858,6 +65868,7 @@
     {
       "path": "tests/Antiphon.Tests.Scripts/Scripts/Nightly/NightlyRunParityTests.cs",
       "classes": [
+        "DispatchPreparationTests",
         "LinuxTestsRunTests"
       ]
     },
@@ -74030,6 +74041,7 @@
         "C1733AllocatorFixtureTests",
         "C2607ImpactReleaseTests",
         "ChangeAwareReleaseTests",
+        "DispatchPreparationTests",
         "ImpactedClassesSelectorTests",
         "LinuxTestsRunTests",
         "LiveLaneCensusTests",
@@ -74047,7 +74059,6 @@
         "ReleaseGateRunTests",
         "ReleaseGateStatusTests",
         "ReleaseImpactEnvelopeTests",
-        "ReleasePromoteTests",
         "TestSelectionTests",
         "TimeoutAuditTests",
         "WindowsUnitPlatformAdmissionInvariantTests"
@@ -74059,6 +74070,7 @@
         "AntiphonCliLauncherTests",
         "C2607ImpactReleaseTests",
         "ChangeAwareReleaseTests",
+        "DispatchPreparationTests",
         "LinuxTestsRunTests",
         "NightlyPolicyTests",
         "NightlyRunParityTests",
