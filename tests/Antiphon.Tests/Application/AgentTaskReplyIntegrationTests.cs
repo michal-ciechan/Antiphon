@@ -4484,6 +4484,98 @@ public partial class AgentTaskReplyIntegrationTests
     }
 
     [Test]
+    [Arguments(false, false, AgentTaskStatus.Succeeded)]
+    [Arguments(false, true, AgentTaskStatus.Succeeded)]
+    [Arguments(true, true, AgentTaskStatus.Succeeded)]
+    [Arguments(true, false, AgentTaskStatus.Failed)]
+    public async Task C2851_permitted_code_settlement_checks_the_landed_claim(
+        bool claimsLanding, bool landed, AgentTaskStatus expected)
+    {
+        const string master = "refs/heads/master";
+        var baseline = new string('a', 40);
+        var ownTip = claimsLanding ? new string('b', 40) : baseline;
+        var claimed = new string('c', 40);
+        var masterTip = landed ? new string('d', 40) : baseline;
+        using var workspace = new TempWorkspace();
+        var git = new FakeTaskProgressGit();
+        git.AddCommit(baseline);
+        if (claimsLanding)
+            git.AddCommit(ownTip, baseline);
+        if (claimsLanding || landed)
+            git.AddCommit(claimed, baseline);
+        if (landed)
+            git.AddCommit(masterTip, claimed);
+        git.RemoteRefs[master] = masterTip;
+        var parent = await SeedSessionAsync(workspace.Path);
+        var (task, session) = await SeedDispatchedTaskAsync(workspace.Path, parent, t =>
+        {
+            t.Role = AgentTaskRole.Code;
+            t.MayPushMaster = true;
+            t.Workspace = WorkspaceMode.Worktree;
+            t.RepoPath = t.WorktreePath = workspace.Path;
+            t.WorktreeBaseSha = baseline;
+            t.WorktreeBranch = $"feat/card-task-{t.Id:N}"[..23];
+            t.RunnerId = "fixture";
+            t.RemoteWorktreePath = "/mirror/fixture";
+            t.ProgressBaselineJson = TaskProgressJson.SerializeBaseline(new(1, t.CreatedAt, t.CreatedAt,
+                new(workspace.Path, git.CommonDirectory, t.Id, workspace.Path,
+                    "refs/heads/" + t.WorktreeBranch, baseline, new(ProgressRemoteState.Present, baseline)), null));
+        });
+        var fullRef = "refs/heads/" + task.WorktreeBranch;
+        git.SymbolicHeads[workspace.Path] = fullRef;
+        git.LocalRefs["HEAD"] = ownTip;
+        git.RemoteRefs[fullRef] = ownTip;
+        var prepared = new RemoteSettlementSyncResult(
+            claimsLanding ? RemoteSettlementSyncState.Synchronized : RemoteSettlementSyncState.NoPushedProgress,
+            FullRef: fullRef, BaselineSha: baseline, RemoteSha: ownTip, DesktopAfterSha: ownTip);
+        var workspaceGit = new RecordingGitWorkspaceService
+        {
+            OverrideRun = args => args.ElementAtOrDefault(1) switch
+            {
+                "rev-list" => (0, claimsLanding ? "1\n" : "0\n", ""),
+                "diff" => (0, "", ""),
+                _ => null,
+            },
+        };
+        using var factory = new TestScopeFactory(gitSpy: workspaceGit, configureServices: services =>
+        {
+            services.AddSingleton<ITaskProgressGit>(git);
+            services.AddSingleton<IRemoteSettlementSync>(new PreparedSettlementSync(prepared));
+        });
+        var report = landed ? $"Published on master at {claimed}." : "Finished the investigation.";
+        if (claimsLanding)
+            report += $"\n[antiphon-progress:{task.Id:D} commit={claimed}]";
+        await SeedTurnAsync(session, DelegationReportFormatter.TaskMarker(task.Id), report);
+        await CreateService(factory).OnTurnEndAsync(session, CancellationToken.None);
+
+        await using var verify = CreateContext();
+        var settled = await verify.AgentTasks.SingleAsync(t => t.Id == task.Id);
+        settled.Status.ShouldBe(expected, settled.FailureReason);
+        var note = await verify.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == parent);
+        if (!claimsLanding)
+        {
+            note.Body.ShouldContain("produced no commits");
+        }
+        else if (landed)
+        {
+            note.Body.ShouldContain("git=landed");
+            note.Body.ShouldNotContain("produced no commits");
+        }
+        else
+        {
+            settled.FailureCode.ShouldBe(AgentTaskFailureCode.CompletedWithoutProgress);
+            note.Body.ShouldNotContain("git=landed");
+        }
+    }
+
+    private sealed class PreparedSettlementSync(RemoteSettlementSyncResult prepared) : IRemoteSettlementSync
+    {
+        public Task<RemoteSettlementSyncResult> SyncAsync(
+            AgentTask task, CancellationToken ct, IReadOnlyCollection<string>? reportedTips = null) =>
+            Task.FromResult(prepared);
+    }
+
+    [Test]
     public async Task a_plan_task_with_no_commits_does_not_warn()
     {
         using var repo = new ScratchGitRepo("antiphon-reply-plan-no-commits");
