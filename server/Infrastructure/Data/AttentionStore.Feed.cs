@@ -385,7 +385,7 @@ public sealed partial class AttentionStore
                 || !ReceivedReports.Any(r => r.Id == m.SourceTaskId && r.ParentSessionId == m.AgentSessionId
                     && r.CompletedAt <= m.CreatedAt))
             .Select(m => new AttentionCallerNoteRow(
-                m.Id, m.AgentSessionId, m.Origin, m.SourceTaskId, m.ConversationKey, m.CreatedAt))
+                m.Id, m.AgentSessionId, m.Origin, m.SourceTaskId, m.ConversationKey, m.CreatedAt, m.DeliveryAttempts))
             .ToListAsync(ct);
 
     public Task<Dictionary<Guid, AttentionCallerNoteTaskRow>> LoadCallerNoteTasksAsync(
@@ -737,7 +737,7 @@ public sealed partial class AttentionStore
             .Where(d => d.State == AgentTaskSyncDebtState.Held || d.State == AgentTaskSyncDebtState.Pending)
             .ToListAsync(ct);
 
-    public Task<List<AttentionUnboundReviewRow>> ListUnboundReviewsAsync(DateTime cardlessSince, CancellationToken ct)
+    public async Task<List<AttentionUnboundReviewRow>> ListUnboundReviewsAsync(DateTime cardlessSince, CancellationToken ct)
     {
         // An override can belong to another task. Choose the latest active finding before
         // checking its verdict so a newer Found or a rebind clears the warning.
@@ -748,9 +748,13 @@ public sealed partial class AttentionStore
                           && task.Stage == OrchestrationStage.Review
                       from current in active.Where(o => o.StageTaskId == task.Id)
                           .OrderByDescending(o => o.RecordedAt).ThenByDescending(o => o.Id)
-                          .Select(o => new { o.Id, o.RecordedAt, o.Source, o.Outcome, o.ReviewedSourceSha }).Take(1)
-                      select new { task.Id, task.CardId, task.CompletedAt, task.Title, Finding = current };
-        return (from review in reviews
+                          .Select(o => new { o.Id, o.RecordedAt, o.Source, o.Outcome, o.ReviewedSourceSha, o.SubjectTaskId }).Take(1)
+                      select new
+                      {
+                          task.Id, task.CardId, task.CompletedAt, task.Title, Finding = current,
+                          Subject = task.ReviewSubjectTaskId ?? current.SubjectTaskId ?? task.FollowUpOfTaskId,
+                      };
+        var unbound = await (from review in reviews
                 let finding = review.Finding
                 join linked in db.Cards.AsNoTracking() on review.CardId equals linked.Id into cards
                 from card in cards.DefaultIfEmpty()
@@ -760,11 +764,33 @@ public sealed partial class AttentionStore
                     ? (review.CompletedAt ?? finding.RecordedAt) >= cardlessSince
                     : card != null && card.ArchivedAt == null
                         && card.Status != CardStatus.Done && card.Status != CardStatus.Canceled
-                        && !reviews.Any(later => later.CardId == review.CardId
-                            && later.CompletedAt > (review.CompletedAt ?? finding.RecordedAt)
-                            && later.Finding.ReviewedSourceSha != null
-                            && (later.Finding.Outcome == StageOutcomeKind.Clean || later.Finding.Outcome == StageOutcomeKind.Found))
-                select new AttentionUnboundReviewRow(review.Id, finding.Id, review.CardId,
-                    card == null ? null : card.BoardId, review.Title, finding.RecordedAt)).ToListAsync(ct);
+                select new
+                {
+                    Row = new AttentionUnboundReviewRow(review.Id, finding.Id, review.CardId,
+                        card == null ? null : card.BoardId, review.Title, finding.RecordedAt),
+                    review.Subject,
+                    At = review.CompletedAt ?? finding.RecordedAt,
+                }).ToListAsync(ct);
+
+        // A correlated Any ranks the entire outcome history once per warning. Rank once for the batch.
+        var cardIds = unbound.Where(u => u.Row.CardId != null).Select(u => u.Row.CardId!.Value).Distinct().ToArray();
+        if (cardIds.Length == 0) return unbound.Select(u => u.Row).ToList();
+        var earliest = unbound.Min(u => u.At);
+        var verdicts = await reviews
+            .Where(r => r.CardId != null && cardIds.Contains(r.CardId.Value) && r.CompletedAt > earliest
+                && r.Finding.ReviewedSourceSha != null
+                && (r.Finding.Outcome == StageOutcomeKind.Clean || r.Finding.Outcome == StageOutcomeKind.Found))
+            .GroupBy(r => new { Card = r.CardId!.Value, r.Subject })
+            .Select(g => new { g.Key.Card, g.Key.Subject, At = g.Max(r => r.CompletedAt!.Value) })
+            .ToListAsync(ct);
+
+        // Legacy Reviews with no subject can match any subject on the card. Known subjects must agree.
+        var byCard = verdicts.GroupBy(v => v.Card).ToDictionary(g => g.Key, g => g.Max(v => v.At));
+        var bySubject = verdicts.ToDictionary(v => (v.Card, v.Subject), v => v.At);
+        return unbound.Where(u => u.Row.CardId is not Guid card || (u.Subject == null
+                ? byCard.GetValueOrDefault(card) <= u.At
+                : bySubject.GetValueOrDefault((card, u.Subject)) <= u.At
+                    && bySubject.GetValueOrDefault((card, null)) <= u.At))
+            .Select(u => u.Row).ToList();
     }
 }
