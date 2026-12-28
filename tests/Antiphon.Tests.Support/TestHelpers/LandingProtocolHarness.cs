@@ -12,6 +12,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Npgsql;
 
 namespace Antiphon.Tests.TestHelpers;
 
@@ -24,6 +25,8 @@ internal sealed class LandingProtocolHarness : IAsyncDisposable
     public ControlledLandingGit Git { get; }
     public ProtocolFixture Fixture { get; }
     public IsolatedTestSchema Schema { get; private set; } = null!;
+    public int? ConnectionTimeoutSeconds { get; init; }
+    private string? _customConnectionString;
     public ServiceProvider Services { get; private set; } = null!;
     public TimeProvider Clock { get; set; } = TimeProvider.System;
     public bool WorkspaceFence { get; init; }
@@ -52,6 +55,8 @@ internal sealed class LandingProtocolHarness : IAsyncDisposable
     {
         using var span = TestTrace.ChunkSpan("LandingProtocolHarness initialize");
         Schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        if (ConnectionTimeoutSeconds is int timeout)
+            _customConnectionString = new NpgsqlConnectionStringBuilder(Schema.ConnectionString) { Timeout = timeout }.ConnectionString;
         BuildServices();
         await SeedAsync();
     }
@@ -108,7 +113,8 @@ internal sealed class LandingProtocolHarness : IAsyncDisposable
     }
 
     public AppDbContext CreateContext() => new(new DbContextOptionsBuilder<AppDbContext>(
-        TestDbFixture.CreateDbContextOptions(Schema.ConnectionString)).AddInterceptors(Fault, new TransactionFault(Fault)).AddInterceptors(Interceptors).Options);
+        TestDbFixture.CreateDbContextOptions(_customConnectionString ?? Schema.ConnectionString))
+        .AddInterceptors(Fault, new TransactionFault(Fault)).AddInterceptors(Interceptors).Options);
 
     public Task<LandRunResult> RunAsync() => RunAsync(CancellationToken.None);
 
@@ -226,6 +232,12 @@ internal sealed class LandingProtocolHarness : IAsyncDisposable
     {
         using var span = TestTrace.ChunkSpan("LandingProtocolHarness dispose");
         if (Services is not null) await Services.DisposeAsync();
+        if (_customConnectionString is not null)
+        {
+            // The clone fixture only clears the pool keyed by its original connection string.
+            using var connection = new NpgsqlConnection(_customConnectionString);
+            NpgsqlConnection.ClearPool(connection);
+        }
         if (Schema is not null) await Schema.DisposeAsync();
         Git.Dispose();
     }
