@@ -1,6 +1,7 @@
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Tests.TestHelpers;
+using Microsoft.EntityFrameworkCore;
 using Shouldly;
 using TUnit.Core;
 using Antiphon.Server.Infrastructure.Data;
@@ -11,6 +12,26 @@ namespace Antiphon.Tests.Application;
 [Category("Slow")]
 public class TranscriptWorkingStateQueryTests
 {
+    [Test]
+    public async Task Attention_callers_seek_activity_when_one_owns_the_entire_transcript()
+    {
+        await using var f = await TranscriptHotPathFixture.CreateAsync();
+        await using var db = f.CreateDb();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "TranscriptEntries" ("Id","AgentSessionId","Kind","Sequence","CreatedAt","Timestamp","Text")
+            SELECT gen_random_uuid(), {f.SessionIds[0]}, CASE WHEN n % 20 = 0 THEN 'TurnEnd' ELSE 'AssistantText' END,
+                n, now(), now(), 'text' FROM generate_series(1, 10000) n;
+            ANALYZE "TranscriptEntries";
+            """);
+        f.Capture.Clear();
+        var working = await new AttentionStore(db).IsWorkingBatchAsync(
+            [f.SessionIds[0], f.SessionIds[1]], "attention", default);
+        working[f.SessionIds[0]].ShouldBeFalse();
+        working[f.SessionIds[1]].ShouldBeFalse();
+        var plan = await f.ExplainAsync(f.Capture.Reads.ShouldHaveSingleItem());
+        TranscriptPlanAssertions.WorkingSeeks(plan);
+    }
+
     [Test]
     public async Task Empty_input_emits_no_sql()
     {
