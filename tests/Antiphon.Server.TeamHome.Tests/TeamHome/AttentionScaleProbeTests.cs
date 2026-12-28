@@ -33,11 +33,12 @@ public sealed class AttentionScaleProbeTests(AttentionScaleProbeTests.Factory fa
     public sealed class Timings : DbCommandInterceptor
     {
         public Stopwatch? Request;
+        public readonly System.Collections.Concurrent.ConcurrentQueue<string> Reads = new();
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
             DbCommand command, CommandEventData data, InterceptionResult<DbDataReader> result, CancellationToken ct = default)
         {
             if (Request is {} timer)
-                Console.WriteLine($"SQL-2833 start={timer.ElapsedMilliseconds} from={string.Join(' ', System.Text.RegularExpressions.Regex.Matches(command.CommandText, @"(?:FROM|JOIN) ""(\w+)""").Select(m => m.Groups[1].Value).Distinct())}");
+                Reads.Enqueue($"SQL-2833 start={timer.ElapsedMilliseconds} from={string.Join(' ', System.Text.RegularExpressions.Regex.Matches(command.CommandText, @"(?:FROM|JOIN) ""(\w+)""").Select(m => m.Groups[1].Value).Distinct())}");
             return ValueTask.FromResult(result);
         }
 
@@ -45,7 +46,7 @@ public sealed class AttentionScaleProbeTests(AttentionScaleProbeTests.Factory fa
             InterceptionResult result)
         {
             if (Request is {} timer)
-                Console.WriteLine($"SQL-2833 end={timer.ElapsedMilliseconds} rows={data.ReadCount}");
+                Reads.Enqueue($"SQL-2833 end={timer.ElapsedMilliseconds} rows={data.ReadCount}");
             return result;
         }
     }
@@ -137,7 +138,9 @@ public sealed class AttentionScaleProbeTests(AttentionScaleProbeTests.Factory fa
             var timer = Stopwatch.StartNew();
             factory.Reader.Request = timer;
             var data = await client.GetByteArrayAsync(path);
+            timer.Stop();
             factory.Reader.Request = null;
+            while (factory.Reader.Reads.TryDequeue(out var line)) Console.WriteLine(line);
             Console.WriteLine($"CARD-2833 {path} ms={timer.Elapsed.TotalMilliseconds:F1} bytes={data.Length}");
             using var json = JsonDocument.Parse(data);
             if (path == "/api/attention")

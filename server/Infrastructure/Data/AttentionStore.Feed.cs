@@ -269,7 +269,7 @@ public sealed partial class AttentionStore
             .Where(i => i.MaterializedAt == null && i.ReplyTo != AgentTaskReplyTo.None)
             .ToListAsync(ct);
 
-    public Task<List<AttentionLandNote>> ListUnconfirmedLandNotesAsync(CancellationToken ct) =>
+    public Task<List<AttentionLandNote>> ListUnconfirmedLandNotesAsync(int evidenceChars, CancellationToken ct) =>
         (from n in db.AgentTaskLandNotifications.AsNoTracking()
          where !n.IsLegacy && n.ConfirmedAt == null && n.State != LandNotificationState.NotRequired
              && n.State != LandNotificationState.LegacyUnverified
@@ -277,8 +277,10 @@ public sealed partial class AttentionStore
          join message in db.SessionQueuedMessages on n.QueueMessageId equals message.Id into messages
          from m in messages.DefaultIfEmpty()
          select new AttentionLandNote(n.Id, n.TaskId, n.ParentSessionId, n.RequestId, n.QueueMessageId,
-             n.Kind, n.State, n.CreatedAt, n.LastErrorCode, n.Body, t.AgentId, t.CardId, t.Title,
-             (int?)m.DeliveryAttempts)).ToListAsync(ct);
+             n.Kind, n.State, n.CreatedAt, n.LastErrorCode,
+             // Leave one character for Excerpt to detect truncation after normalizing CRLF.
+             n.Body.Replace("\r\n", "\n").Trim().Substring(0, evidenceChars + 1),
+             t.AgentId, t.CardId, t.Title, (int?)m.DeliveryAttempts)).ToListAsync(ct);
 
     public async Task<List<AttentionHistoricalLandGroup>> ListHistoricalLandGroupsAsync(
         AgentTaskEventType[] types, int visibleLines, CancellationToken ct)
