@@ -45,13 +45,19 @@ public static class RepositoryChildLock
             using var handle = new SafeFileHandle(Open(path, readOnly, 0), ownsHandle: true);
             if (handle.IsInvalid) return ChildLockState.Unknown;
             if (Flock(handle, LockShared | NonBlocking) == 0) return ChildLockState.Free;
-            return Marshal.GetLastPInvokeError() == 11 ? ChildLockState.Held : ChildLockState.Unknown; // EAGAIN
+            return IsHeldCode(Marshal.GetLastPInvokeError()) ? ChildLockState.Held : ChildLockState.Unknown;
         }
         catch (FileNotFoundException) { return ChildLockState.Missing; }
         catch (DirectoryNotFoundException) { return ChildLockState.Missing; }
-        catch (IOException ex) when (ex.HResult == unchecked((int)0x80070020)) { return ChildLockState.Held; }
+        catch (IOException ex) when (IsHeldCode(ex.HResult)) { return ChildLockState.Held; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ChildLockState.Unknown; }
     }
+
+    // The one code by which each system says that another handle holds the lock. Every other failure stays Unknown.
+    private static bool IsHeldCode(int code) => code == (
+        OperatingSystem.IsWindows() ? unchecked((int)0x80070020) // ERROR_SHARING_VIOLATION
+        : OperatingSystem.IsMacOS() ? 35 // EWOULDBLOCK
+        : 11); // EAGAIN
 
     // Called only after removing the entry. A leftover empty lock file has no effect.
     public static void Delete(string entry)
