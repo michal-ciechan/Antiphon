@@ -931,7 +931,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 454,
+      "classes": 453,
       "reason": "allowlist"
     },
     {
@@ -8271,9 +8271,9 @@
     },
     {
       "path": "server/Application/Services/LandDeliveryBoundary.cs",
-      "classes": 41,
+      "classes": 40,
       "reason": "cap",
-      "owed": 16,
+      "owed": 15,
       "first": [
         "DispatcherSiblingInspectionSchedulingTests",
         "PipelineSpeedIntegrationTests",
@@ -8291,7 +8291,6 @@
         "AgentTaskLandPublicationTests",
         "AgentTaskLandReceiptTests",
         "AgentTaskLandReceiptWatermarkSafetyTests",
-        "ClosingReportNudgeLifecycleTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "LandRestartReplayTests",
         "LinkedUnattemptedQueueWakeTests",
@@ -68580,7 +68579,6 @@
         "BlockedTaskParkDeliveryTests",
         "C1744G2PlacementTests",
         "CardPlatformTests",
-        "ClosingReportNudgeLifecycleTests",
         "DefaultRunnerEligibilityTests",
         "DefaultRunnerPinTests",
         "DefaultRunnerRerouteTests",
