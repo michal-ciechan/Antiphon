@@ -924,7 +924,7 @@ namespace Antiphon.Nightly
             if (counts.Count != 1 || counts[0] is not XmlElement counters) return false;
             var outcome = summary.GetAttribute("outcome");
             // MTP may report Failed for exit 8 (zero tests ran). A mixed class must finish normally.
-            var completed = exit == 8 ? passed == 0 && outcome is "Failed" or "Completed"
+            var completed = exit == TestHostExit.ZeroTests ? passed == 0 && outcome is "Failed" or "Completed"
                                       : exit == 0 && passed > 0 && outcome == "Completed";
             bool Count(string field, int expected) => counters.GetAttribute(field) == expected.ToString(CultureInfo.InvariantCulture);
             return completed && Count("total", passed + skipped) && Count("notExecuted", skipped)
@@ -1210,7 +1210,7 @@ namespace Antiphon.Nightly
                     if (!Window(R("startedAt"), R("completedAt"))) reasons.Add("chunk-timestamps:" + cid);
                     if (FutureWindow(R("startedAt"), R("completedAt"))) reasons.Add("evidence-future:chunk:" + cid);
                     var exit = AuthorityValue.IsInteger(R("exitCode")) ? AuthorityValue.Long(R("exitCode")) : -1;
-                    if (exit != 0 && exit != 8) reasons.Add("chunk-exit:" + cid);
+                    if (exit != 0 && exit != TestHostExit.ZeroTests) reasons.Add("chunk-exit:" + cid);
                     var trx = ResolveEvidencePath(candidateRoot, AuthorityValue.Text(R("trx")));
                     if (string.IsNullOrWhiteSpace(trx)) { reasons.Add("chunk-evidence-escape:" + cid); continue; }
                     if (!File.Exists(trx)) { reasons.Add("chunk-evidence-missing:" + cid); continue; }
@@ -1232,8 +1232,8 @@ namespace Antiphon.Nightly
                         if (listed) accepted++;
                         terminal[uid] = t.Outcome == "Passed" || listed;
                     }
-                    var allSkipped = exit == 8 && accepted > 0 && accepted == results.Length;
-                    if (exit == 8 && !allSkipped) reasons.Add("chunk-exit:" + cid);
+                    var allSkipped = exit == TestHostExit.ZeroTests && accepted > 0 && accepted == results.Length;
+                    if (exit == TestHostExit.ZeroTests && !allSkipped) reasons.Add("chunk-exit:" + cid);
                     foreach (var name in chunk.CountMismatches(row)) reasons.Add("chunk-count-" + name + ":" + cid);
                     if (chunk.Executed == 0 && !allSkipped) reasons.Add("chunk-zero-executed:" + cid);
                     executed += chunk.Executed;

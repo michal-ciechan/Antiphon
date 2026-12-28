@@ -98,7 +98,7 @@ namespace Antiphon.Nightly
 
         // The original run checked its platform, roster and skip reasons. Never infer tolerance from exit 8 alone.
         internal static bool IsToleratedSkipExit(object row) =>
-            PsOps.Base(PsValue.Prop(row, "processExitTolerated")) is true && PsValue.Eq(8, PsValue.Prop(row, "exitCode"), false);
+            PsOps.Base(PsValue.Prop(row, "processExitTolerated")) is true && PsValue.Eq(TestHostExit.ZeroTests, PsValue.Prop(row, "exitCode"), false);
 
         private static void NoLink(string path)
         {
