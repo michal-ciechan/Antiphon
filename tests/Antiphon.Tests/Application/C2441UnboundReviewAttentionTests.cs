@@ -210,7 +210,8 @@ public sealed class C2441UnboundReviewAttentionTests
         manual.SubjectTaskId = owner.Id;
         manual.RecordedAt = Now;
         AddFinding(db, AddTask(db, card)).Source = StageOutcomeSource.Orchestrator;
-        var bound = AddFinding(db, AddTask(db, card));
+        // A later bound verdict on the same card would now resolve followUp too.
+        var bound = AddFinding(db, AddTask(db, AddCard(db)));
         bound.ReviewedSourceSha = Sha;
         bound.ReviewedSourceClean = false;
 
