@@ -266,8 +266,9 @@ public class RunnerSlotEndpointTests
         var claimedId = Guid.NewGuid();
         var goneId = Guid.NewGuid();
         var now = DateTime.UtcNow;
-        await SeedRunningSessionAsync(schema.ConnectionString, claimedId, now, host.StoreId);
-        await SeedRunningSessionAsync(schema.ConnectionString, goneId, now, host.StoreId);
+        var beforeRelease = now.AddMinutes(-4);
+        await SeedRunningSessionAsync(schema.ConnectionString, claimedId, beforeRelease, host.StoreId);
+        await SeedRunningSessionAsync(schema.ConnectionString, goneId, beforeRelease, host.StoreId);
         await SeedOpenTaskAsync(schema.ConnectionString, claimedId, now);
         await SeedIntentAsync(schema.ConnectionString, unreachableId, "pending:ghost-runner", now.AddMinutes(-3));
         await SeedIntentAsync(schema.ConnectionString, claimedId, "pending:orphan:grok-linux", now.AddMinutes(-2));
@@ -453,8 +454,9 @@ public class RunnerSlotEndpointTests
         var blockedId = Guid.NewGuid();
         var succeededId = Guid.NewGuid();
         var now = DateTime.UtcNow;
-        await SeedRunningSessionAsync(schema.ConnectionString, blockedId, now, host.StoreId);
-        await SeedRunningSessionAsync(schema.ConnectionString, succeededId, now, host.StoreId);
+        var beforeRelease = now.AddMinutes(-3);
+        await SeedRunningSessionAsync(schema.ConnectionString, blockedId, beforeRelease, host.StoreId);
+        await SeedRunningSessionAsync(schema.ConnectionString, succeededId, beforeRelease, host.StoreId);
         await SeedOpenTaskAsync(schema.ConnectionString, blockedId, now, status: AgentTaskStatus.Blocked, attempt: 2);
         await SeedOpenTaskAsync(schema.ConnectionString, succeededId, now, status: AgentTaskStatus.Succeeded);
         await SeedIntentAsync(schema.ConnectionString, blockedId, "pending:orphan:grok-linux", now.AddMinutes(-2));
