@@ -2451,11 +2451,75 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         return true;
     }
 
+    // CARD-2847: a dispatch lost before launch has no runner record to GET. Only a
+    // generation stop can distinguish Missing from an unconfirmed exit or a mismatch.
+    private async Task StopStartingDesktopGenerationAsync(
+        IAgentSessionStore store, AgentSession session, CancellationToken ct)
+    {
+        var id = session.Id;
+        var generation = session.StartedAt;
+        async Task<bool> LockCurrentAsync(SessionStatus status)
+        {
+            await store.LockSessionRowAsync(id, ct);
+            return await store.ReloadStillTrackedAsync(session, ct) && session.Status == status
+                && SessionGeneration.Equal(session.StartedAt, generation);
+        }
+
+        await using (var transaction = await store.BeginAsync(ct))
+        {
+            if (!await LockCurrentAsync(SessionStatus.Starting)) return;
+            SessionTermination.Record(session, SessionTerminationSource.SystemRequest);
+            session.Status = SessionStatus.Stopping;
+            session.LastSeenAt = UtcNow();
+            await store.SaveAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+
+        if ((await _directory!.Local.ReadLaunchCapabilitiesAsync(ct))?.Features?.Contains(
+                RunnerCapabilityFeatures.SessionGenerationV1, StringComparer.OrdinalIgnoreCase) != true)
+            return;
+        var result = await _runtime.RequestGenerationKillAsync(id, generation,
+            TimeSpan.FromMilliseconds(Math.Max(100, _settings.KillGraceMs)), ct);
+        if (result?.SessionId != id) return;
+
+        SessionRunnerSessionDto? exited = null;
+        if (result is { Outcome: KillGenerationOutcomes.Missing, Killed: false, AcceptedStartedAt: null })
+        {
+            // A launch still in preflight can be absent from the runner.
+            if (_launchOwnership?.Owns(id) != false) return;
+        }
+        else
+        {
+            if (!SessionGeneration.Equal(result.AcceptedStartedAt, generation)
+                || result is not ({ Killed: true, Outcome: KillGenerationOutcomes.Killed }
+                    or { Outcome: KillGenerationOutcomes.AlreadyExited })) return;
+            exited = await ReadAfterKillAsync(id, killed: true, ct);
+            if (exited.SessionId != id || EarlierSessionGuard.Lives(exited)
+                || exited.AcceptedStartedAt is { } accepted && !SessionGeneration.Equal(accepted, generation))
+                return;
+        }
+
+        await using (var transaction = await store.BeginAsync(ct))
+        {
+            if (!await LockCurrentAsync(SessionStatus.Stopping)) return;
+            await RecordKillCompletionAsync(store, session, killed: exited is not null, exited, ct);
+            await transaction.CommitAsync(ct);
+        }
+        await PublishKillCompletionAsync(store, session, exited, ct);
+    }
+
     private async Task KillOnAsync(
         IAgentSessionStore store, Guid sessionId, SessionTerminationSource source, CancellationToken ct)
     {
         var session = await store.FindSessionAsync(sessionId, ct)
             ?? throw new NotFoundException(nameof(AgentSession), sessionId);
+
+        if (session is { Status: SessionStatus.Starting, RunnerId: null, CardId: null, StandingAgentId: null }
+            && source == SessionTerminationSource.SystemRequest && _directory is not null && _launchOwnership is not null)
+        {
+            await StopStartingDesktopGenerationAsync(store, session, ct);
+            return;
+        }
 
         if (_directory is not null && !string.IsNullOrWhiteSpace(session.RunnerId))
         {

@@ -2966,7 +2966,10 @@ public sealed partial class AgentTaskDispatcher
                 // KillOnAsync writes FailureReason=null on a clean kill. The row is the only
                 // evidence left once RemoveEphemeralAgentAsync deletes the agent (CARD-0340).
                 var killedSession = await _store.FindTrackedSessionAsync(sessionId, ct);
-                if (killedSession is not null)
+                // A lost launch already records absence or the runner's launch fence.
+                // Preserve that evidence instead of claiming a process was killed.
+                if (killedSession is not null && SessionGeneration.Equal(killedSession.StartedAt, sessionSnap?.StartedAt)
+                    && killedSession.FailureReason is not (AgentSessionService.MissingRuntimeReason or SessionEndProof.Runner))
                     killedSession.FailureReason = "Killed by the delivery watchdog: " + reason;
             }
 

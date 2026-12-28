@@ -559,6 +559,11 @@ public sealed class CodexCliObservationGapTests
                 await w.EligibleAsync(retried.AgentSessionId!.Value); await w.FlushAsync(retried.AgentSessionId.Value);
                 await AssertReceiptAsync(w, retried, observed, "preinsert-retry/remote=" + remote);
                 await using var finalDb = w.Context();
+                var lost = await finalDb.AgentSessions.SingleAsync(s => s.Id == oldSession);
+                lost.Status.ShouldBe(remote ? SessionStatus.Stopped : SessionStatus.Failed);
+                lost.FailureReason.ShouldBe(remote ? SessionEndProof.Runner : AgentSessionService.MissingRuntimeReason);
+                lost.ExitCode.ShouldBeNull();
+                (await finalDb.WorkspaceUseReservations.AnyAsync(r => r.SessionId == oldSession)).ShouldBeFalse();
                 (await finalDb.AgentTaskEvents.CountAsync(e => e.AgentTaskId == id && e.Type == AgentTaskEventType.Retried)).ShouldBe(1);
                 (await finalDb.TranscriptEntries.CountAsync(e => e.AgentSessionId == oldSession && e.Kind == TranscriptKinds.UserPrompt)).ShouldBe(0);
             }
