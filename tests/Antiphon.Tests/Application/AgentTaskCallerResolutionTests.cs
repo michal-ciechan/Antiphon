@@ -32,6 +32,88 @@ namespace Antiphon.Tests.Application;
 public class AgentTaskCallerResolutionTests
 {
     [Test]
+    public async Task C2851_only_a_standing_orchestrator_can_grant_landing_and_attempts_keep_it()
+    {
+        var ct = CancellationToken.None;
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        using var checkout = new FakeRepoToplevel().CreateCheckout("c2851");
+        var service = new AgentTaskService(new AgentTaskStore(db), checkout.CreateResolver(),
+            Options.Create(new DelegationSettings()), new MockEventBus(), new RecordingSessionStopper(),
+            TimeProvider.System, NullLogger<AgentTaskService>.Instance);
+        var (token, hash) = AgentTaskService.NewToken();
+        var sessionId = Guid.NewGuid();
+        var agentId = Guid.NewGuid();
+        db.Agents.Add(new Agent { Id = agentId, Name = "caller", Slug = "caller", PersistentSessionId = sessionId.ToString() });
+        db.AgentSessions.Add(new AgentSession
+        {
+            Id = sessionId, StandingAgentId = agentId, DelegationTokenHash = hash, Cwd = checkout.Path,
+            DefinitionName = "caller", Status = SessionStatus.Running, StartedAt = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync(ct);
+        var request = new CreateAgentTaskRequest("publish tested work", MayPushMaster: true);
+        var ordinary = await service.AuthenticateAsync(token, ct);
+        foreach (var caller in new[] { ordinary, new AgentTaskService.Caller(null, null, checkout.Path),
+            new AgentTaskService.Caller(null, null, checkout.Path, CapabilityId: Guid.NewGuid()) })
+            await Should.ThrowAsync<ForbiddenException>(() => service.CreateAsync(request, caller, ct));
+        (await db.AgentTasks.AnyAsync(ct)).ShouldBeFalse();
+
+        db.AgentBundleAttachments.Add(new AgentBundleAttachment { AgentId = agentId, BundleKey = InstructionBundles.Orchestrator });
+        await db.SaveChangesAsync(ct);
+        var orchestrator = await service.AuthenticateAsync(token, ct);
+        await Should.ThrowAsync<ValidationException>(() => service.CreateAsync(
+            request with { Workspace = WorkspaceMode.ReadOnly }, orchestrator, ct));
+        await Should.ThrowAsync<ValidationException>(() => service.CreateAsync(
+            request with { CommitOnSettle = "Never" }, orchestrator, ct));
+        var created = await service.CreateAsync(request, orchestrator, ct);
+        db.ChangeTracker.Clear();
+        (await service.GetAsync(created.Id, ct)).MayPushMaster.ShouldBeTrue();
+        var task = await db.AgentTasks.SingleAsync(t => t.Id == created.Id, ct);
+        task.MayPushMaster.ShouldBe(true);
+        task.Status = AgentTaskStatus.Failed;
+        await db.SaveChangesAsync(ct);
+        await service.RetryAsync(task.Id, ct);
+        db.ChangeTracker.Clear();
+        (await service.GetAsync(task.Id, ct)).MayPushMaster.ShouldBeTrue();
+        await service.RerouteAsync(task.Id, AgentKind.Codex, AgentModelLevel.High, ct);
+        db.ChangeTracker.Clear();
+        var rerouted = await service.GetAsync(task.Id, ct);
+        rerouted.Summary.AgentKind.ShouldBe(AgentKind.Codex);
+        rerouted.MayPushMaster.ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task C2851_a_delegated_orchestrator_may_create_children_but_cannot_pass_on_landing()
+    {
+        var ct = CancellationToken.None;
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        using var checkout = new FakeRepoToplevel().CreateCheckout("c2851");
+        var service = new AgentTaskService(new AgentTaskStore(db), checkout.CreateResolver(),
+            Options.Create(new DelegationSettings()), new MockEventBus(), new RecordingSessionStopper(),
+            TimeProvider.System, NullLogger<AgentTaskService>.Instance);
+        var (token, hash) = AgentTaskService.NewToken();
+        var id = Guid.NewGuid();
+        var parent = new AgentTask
+        {
+            Id = id, RootTaskId = id, Kind = AgentTaskKind.Orchestrator, MayPushMaster = true,
+            WorkingDirectory = checkout.Path, TokenHash = hash, Status = AgentTaskStatus.Working,
+        };
+        db.AgentTasks.Add(parent);
+        await db.SaveChangesAsync(ct);
+        var caller = await service.AuthenticateAsync(token, ct);
+        var request = new CreateAgentTaskRequest("child");
+        var child = await service.CreateAsync(request, caller, ct);
+        (await service.GetAsync(child.Id, ct)).MayPushMaster.ShouldBeFalse();
+        var grant = request with { MayPushMaster = true };
+        await Should.ThrowAsync<ForbiddenException>(() => service.CreateAsync(grant, caller, ct));
+        parent.Kind = AgentTaskKind.Worker;
+        await db.SaveChangesAsync(ct);
+        await Should.ThrowAsync<ForbiddenException>(() => service.CreateAsync(grant, caller, ct));
+        (await db.AgentTasks.CountAsync(t => t.ParentTaskId == id, ct)).ShouldBe(1);
+    }
+
+    [Test]
     public async Task a_request_with_no_token_inherits_no_directory()
     {
         // The no-token branch returns before it ever touches the service, which is why it can be

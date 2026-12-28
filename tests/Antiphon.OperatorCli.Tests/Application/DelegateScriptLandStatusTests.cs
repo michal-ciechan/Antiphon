@@ -29,6 +29,7 @@ public sealed class DelegateScriptLandStatusTests
             summary = new { status = scenario == "pending-without-debt" ? "Blocked" : "Succeeded",
                 title = "sync status", kind = "Worker", role = "Code", modelLevel = "High" },
             result = report,
+            mayPushMaster = synchronized,
             landing = new { publication = "Unconfirmed", cleanup = "NotStarted" },
             progressEvidence = new
             {
@@ -56,6 +57,7 @@ public sealed class DelegateScriptLandStatusTests
         // Compare complete output lines, with independent expected values. In particular,
         // Pending has no confirmed SHA and a different mirror SHA: neither can stand in for origin.
         var lines = status.Output.Replace("\r\n", "\n").Split('\n');
+        lines.ShouldContain(synchronized ? "May push master: yes" : "May push master: no");
         var syncLine = synchronized
             ? $"Runner sync: Synchronized runner_sync_synchronized; mirror={mirror} Equal pushed=False dirty=False"
             : $"Runner sync: Pending runner_sync_lease_busy; origin={observed}";

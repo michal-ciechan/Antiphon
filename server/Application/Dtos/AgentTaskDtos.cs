@@ -240,7 +240,9 @@ public sealed partial record CreateAgentTaskRequest(
     /// reusable desktop slot. Omitted when false so a default request serializes, and its handoff digest hashes, as before the field.
     /// </summary>
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    bool OwnWorktree = false);
+    bool OwnWorktree = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool MayPushMaster = false);
 
 /// <summary>
 /// CARD-0544 D-3. A committed <c>docs/**/*.md</c> selection table: repository-relative path, full
@@ -537,6 +539,8 @@ public sealed partial record AgentTaskDetailDto(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TaskWorkspaceSlotDto? WorkspaceSlot { get; init; }
+
+    public bool MayPushMaster { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CorrectionWaiting { get; init; }
