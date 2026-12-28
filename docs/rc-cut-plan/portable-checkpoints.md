@@ -250,7 +250,7 @@ Require strict clean source, verified builds with analyzers, exact filters and f
 
 These names apply only where the selection holds the class or the named case. The dropped whole-class rows are not required here.
 
-- In `CP-merge-subset-tests` name `TestTimingOperationLabelTests.C1620_EveryCallSiteOperationLabelIsKept` as passing. The selection holds that class whole.
+- In `CP-merge-subset-tests` name `TestTimingOperationLabelTests.C1620_EveryVocabularyLabelIsKept` and `C1620_UnlistedOperationTextStaysOmitted` as passing. The selection holds that class whole. This pin does not contain `C1620_EveryCallSiteOperationLabelIsKept`.
 - In `CP-merge-subset-DelegationDispatchRecoveryBoundaryTests` require the selected case `C1149_C1150_Statement_budgets` to pass. The selection does not hold the rest of the class.
 - In `CP-invariants-antiphon.tests.invariants` name `AgentContextContractTests.task_checkpoint_guides_use_the_assigned_worktree` as passing.
 - In `CP-merge-subset-antiphon.resilience.tests` report the full `ResilienceOptionsAndTelemetryTests` class with discovery and passing counts, zero skipped or missing, naming `Retry_terminal_and_circuit_signals_are_exported_once` separately.
