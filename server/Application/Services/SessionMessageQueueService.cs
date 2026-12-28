@@ -665,7 +665,7 @@ public sealed partial class SessionMessageQueueService
             await nowLock.WaitAsync(ct);
             DeliveryOutcome outcome;
             var written = InputWriteTrace.BeginWrite();
-            (string Body, TranscriptBaseline Baseline)? unfinishedCompact = null;
+            (string Body, TranscriptBaseline Baseline)? unfinished = null;
             try
             {
                 if (!await CanWriteResumeInputAsync(sessionId, ct))
@@ -691,10 +691,17 @@ public sealed partial class SessionMessageQueueService
 
                 var capturedGeneration = await CaptureSessionGenerationAsync(sessionId, ct);
                 if (IsCompactCommand(kind, nowBody))
-                    unfinishedCompact = (nowBody, nowBaseline);
+                    unfinished = (nowBody, nowBaseline);
                 outcome = await DeliverAsync(sessionId, nowBody, ct, nowBaseline);
-                if (outcome.Verdict != DeliveryVerdict.NoTranscriptRecord && !outcome.SubmitWithheld)
-                    unfinishedCompact = null;
+                if (outcome.SubmitWithheld)
+                {
+                    // CARD-2821: a screen that nobody could read says nothing about the session. As a row, the
+                    // attempt gets its record or its Enter later, and a terminal that takes none is found then.
+                    unfinished = (nowBody, nowBaseline);
+                    throw new InputDeliveryUncertainException(sessionId);
+                }
+                if (outcome.Verdict != DeliveryVerdict.NoTranscriptRecord)
+                    unfinished = null;
                 if (outcome.ScreenEnters is int enters)
                     await ReportScreenOnlyAsync(sessionId, enters, ct);
                 if (outcome.Verdict == DeliveryVerdict.ForbiddenBody)
@@ -722,7 +729,7 @@ public sealed partial class SessionMessageQueueService
                     return (await GetQueueAsync(sessionId, ct)) with
                     {
                         ModalBlocked = true,
-                        ModalBlockedReason = "Automated input is held by current dialog evidence",
+                        ModalBlockedReason = outcome.RecordText ?? "Automated input is held by current dialog evidence",
                     };
                 }
 
@@ -756,20 +763,20 @@ public sealed partial class SessionMessageQueueService
                         }
                     }
 
-                    if (unfinishedCompact is not null && !await ClaudeBoxHoldsAsync(sessionId, nowBody, ct))
+                    if (unfinished is not null && !await ClaudeBoxHoldsAsync(sessionId, nowBody, ct))
                         throw new InputDeliveryUncertainException(sessionId);
-                    unfinishedCompact = null;
+                    unfinished = null;
                     await HandleDeliveryFailureAsync(sessionId, null, outcome.Verdict, ct, capturedGeneration, pointerConsumed: outcome.PointerConsumed);
                     throw new ConflictException(
                         "Message delivery could not be verified — the terminal did not accept it "
                         + $"({Describe(outcome.Verdict)}). See the agent's incidents.");
                 }
             }
-            catch (Exception ex) when (unfinishedCompact is not null && written.MayHaveLeft
+            catch (Exception ex) when (unfinished is not null && written.MayHaveLeft
                 && InputDeliveryUncertainException.Is(ex))
             {
                 // Also when the caller has gone or the connection broke during the wait: Claude compacts all the same.
-                await KeepUnfinishedCompactAsync(sessionId, unfinishedCompact.Value.Body, origin, unfinishedCompact.Value.Baseline);
+                await KeepUnfinishedAsync(sessionId, unfinished.Value.Body, origin, unfinished.Value.Baseline);
                 throw;
             }
             finally
@@ -4259,9 +4266,9 @@ public sealed partial class SessionMessageQueueService
 
     /// <param name="SubmitWithheld">
     /// CARD-2488: the body was typed and the submitting Enter was refused for want of an
-    /// observation or by a dialog. The verdict stays <see cref="DeliveryVerdict.NoComposerEvidence"/>
-    /// for callers without a row; a caller with rows keeps them <c>Sent</c> with no verdict, so
-    /// interrupted-delivery recovery settles them from the transcript or presses Enter only.
+    /// observation or by a dialog. The rows stay <c>Sent</c> with no verdict, so interrupted-delivery
+    /// recovery settles them from the transcript or presses Enter only. "Send now", which has no row,
+    /// adds one (CARD-2821).
     /// </param>
     private readonly record struct DeliveryOutcome(
         DeliveryVerdict Verdict, string? RecordText = null, string ConfirmedBy = DeliveryConfirmedBy.None,
@@ -4470,7 +4477,8 @@ public sealed partial class SessionMessageQueueService
 
     // CARD-2809: Mode:Now has no row. Without one nothing would wait for the boundary of a /compact that outlasts the
     // confirm window, and the next message would be typed into the compaction. Keep the attempt as the queue does.
-    private async Task KeepUnfinishedCompactAsync(
+    // CARD-2821: the same for a message whose Enter was withheld. It may still stand in the box.
+    private async Task KeepUnfinishedAsync(
         Guid sessionId, string body, QueuedMessageOrigin origin, TranscriptBaseline baseline)
     {
         var ct = CancellationToken.None; // The caller may be gone.
@@ -4774,15 +4782,18 @@ public sealed partial class SessionMessageQueueService
                 PointerMilestone(sessionId, pointerAttempt, "write-return", trimmed.Length);
                 return await SubmitConsumedPointerAsync(sessionId, trimmed, pointerAttempt, ceilings, firstInputDeadlineAt, ct);
             }
-            if (verify && !await WaitForComposerEvidenceAsync(sessionId, before.RenderedScreen, trimmed, ct))
+            var shown = verify ? await WaitForComposerEvidenceAsync(sessionId, before.RenderedScreen, trimmed, ct) : true;
+            // CARD-2821: only Claude's box can be read later to finish the attempt; elsewhere a second typing could follow.
+            bool Unread() => shown is null && kind == AgentKind.ClaudeCode;
+            if (shown != true)
             {
                 // CARD-0137 S5: reactive overlay recovery. One-shot, idle-gated Esc-and-retype.
                 // The Esc is gated on working == false AFTER a fresh CatchUpTranscriptAsync pull —
                 // a session parked on a tool-permission modal is mid-turn, so working is true and
                 // no Esc is sent. Re-typing is legal here: Enter was withheld, so nothing submitted.
-                var recovered = false;
                 if (overlayRecovery
                     && !overlayDismissed
+                    && !Unread()
                     && kind is { } recoverKind
                     && await TryDismissOverlayAsync(sessionId, recoverKind, ct))
                 {
@@ -4796,9 +4807,9 @@ public sealed partial class SessionMessageQueueService
                     {
                         return DeliveryOutcome.Of(DeliveryVerdict.SpillBodyMissing);
                     }
-                    recovered = await WaitForComposerEvidenceAsync(
+                    shown = await WaitForComposerEvidenceAsync(
                         sessionId, before.RenderedScreen, trimmed, ct);
-                    if (recovered)
+                    if (shown == true)
                     {
                         _logger.LogInformation(
                             "Overlay recovery restored composer evidence for session {SessionId} after one Esc",
@@ -4806,7 +4817,16 @@ public sealed partial class SessionMessageQueueService
                     }
                 }
 
-                if (!recovered)
+                if (Unread())
+                {
+                    _logger.LogWarning(
+                        "Submit Enter for session {SessionId} was withheld: the screen could not be read after the body was "
+                        + "typed; the body keeps custody and a later pass presses Enter only", sessionId);
+                    return new DeliveryOutcome(DeliveryVerdict.NoComposerEvidence,
+                        ConditionalInputOutcomes.ObservationUnknown, SubmitWithheld: true);
+                }
+
+                if (shown != true)
                 {
                     _logger.LogWarning(
                         "Delivery verification failed for session {SessionId}: body ({Length} chars) produced no "
@@ -5448,20 +5468,19 @@ public sealed partial class SessionMessageQueueService
         return selected;
     }
 
-    private async Task<bool> WaitForComposerEvidenceAsync(
+    /// <summary>Null when the last look at the deadline could not read the screen: that is no evidence either way.</summary>
+    private async Task<bool?> WaitForComposerEvidenceAsync(
         Guid sessionId, string screenBefore, string body, CancellationToken ct)
     {
         var deadline = UtcNow() + TimeSpan.FromSeconds(_verification.EvidenceTimeoutSeconds);
         while (true)
         {
-            if (await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } after
-                && ComposerDeliveryEvidence.IsVisible(screenBefore, after.RenderedScreen, body))
-            {
+            var after = await _runtime.TryGetLiveSnapshotAsync(sessionId, ct);
+            if (after is not null && ComposerDeliveryEvidence.IsVisible(screenBefore, after.RenderedScreen, body))
                 return true;
-            }
 
             if (UtcNow() >= deadline)
-                return false;
+                return after is null ? null : false;
 
             await Task.Delay(TimeSpan.FromMilliseconds(_verification.PollIntervalMs), _timeProvider, ct);
         }
@@ -6597,7 +6616,7 @@ public sealed partial class SessionMessageQueueService
 
         await _runtime.SendInputAsync(sessionId, command, ct, trackManualTurn: false);
 
-        if (!await WaitForComposerEvidenceAsync(sessionId, before.RenderedScreen, command, ct))
+        if (await WaitForComposerEvidenceAsync(sessionId, before.RenderedScreen, command, ct) != true)
             return LocalCommandTypeResult.NotAccepted;
 
         long sequenceBefore = 0;

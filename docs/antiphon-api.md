@@ -506,8 +506,10 @@ GET    /api/sessions/{id}/commands           the slash-command catalogue for thi
 GET    /api/sessions/{id}/messages           the delivery queue
 GET    /api/sessions/{id}/pending-notes?since={sequence}&limit={n}  pending notes after since, read only (CARD-1591)
 POST   /api/sessions/{id}/messages           enqueue (Now / WhenIdle). Now: 409 input_delivery_unknown as below;
-                                             it leaves no row, so read the session's transcript.
-                                             503 input_not_sent: nothing was sent or queued.
+                                             read the session's transcript, and its queue, which keeps
+                                             a message whose Enter was withheld and finishes it (CARD-2821).
+                                             503 input_not_sent: nothing was sent or queued, because the
+                                             runner was away or the screen held input (the detail says why).
                                              413 input_too_long: the same, and a second try does not help.
 DELETE /api/sessions/{id}/messages/{messageId}
 POST   /api/sessions/{id}/messages/{messageId}/abandon  { "reason": "..." }; X-Antiphon-Operator-Token required

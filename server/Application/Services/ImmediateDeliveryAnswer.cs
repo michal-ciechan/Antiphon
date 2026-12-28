@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 
 namespace Antiphon.Server.Application.Services;
@@ -16,6 +17,13 @@ internal static class ImmediateDeliveryAnswer
     public const string NoRow = "The message is not queued either. Send it again later.";
     public const string HasRow = "The message is still in the session's queue, so do not add it a second time.";
     public const string MayHaveRow = "Send the message again later, unless the session's queue shows it.";
+
+    /// <summary>CARD-2821: a message without a row that was held before the typing is gone, so its caller must hear it.</summary>
+    public static SessionQueueDto RequireTyped(SessionQueueDto queue) =>
+        queue is { ModalBlocked: true, LastDelivery: null }
+            ? throw new ServiceUnavailableException(
+                $"Nothing was sent. {queue.ModalBlockedReason ?? "The session's screen holds input"}. {NoRow}", NotSentCode)
+            : queue;
 
     /// <param name="notSent">What becomes of a message of which nothing was sent.</param>
     /// <param name="unknown">What else is known of a message that may have been sent.</param>

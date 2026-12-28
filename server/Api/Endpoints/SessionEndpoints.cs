@@ -131,7 +131,8 @@ public static class SessionEndpoints
         {
             Task<SessionQueueDto> Enqueue() => queue.EnqueueAsync(id, request.Body, request.Mode, cancellationToken);
             return Results.Ok(await (request.Mode == MessageSendMode.Now
-                ? ImmediateDeliveryAnswer.ForAsync(ImmediateDeliveryAnswer.NoRow, Enqueue) : Enqueue()));
+                ? ImmediateDeliveryAnswer.ForAsync(ImmediateDeliveryAnswer.NoRow,
+                    async () => ImmediateDeliveryAnswer.RequireTyped(await Enqueue())) : Enqueue()));
         });
 
         sessions.MapDelete("/{id:guid}/messages/{messageId:guid}", async (
