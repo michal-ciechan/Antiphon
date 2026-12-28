@@ -92,7 +92,7 @@ public partial class AgentTaskReplyIntegrationTests
     private static Task<BridgeQueueHarness> CreateReleaseEvictingHarnessAsync(ReleaseEvictingRunner runner) =>
         ClaudeDialogFixture.CreateBridgeAsync(new()
         {
-            AlwaysOn = false,
+            ConnectionString = ReplyConnection, AlwaysOn = false,
             ConfigureServices = services => services.AddSingleton<ISessionRunnerClient>(runner),
         });
 

@@ -47,6 +47,8 @@ public partial class AgentTaskReplyIntegrationTests
                 DeliveryVerification = new DeliveryVerificationSettings
                 {
                     Enabled = true,
+                    // AttachTerminal records the submitted prompt before it returns.
+                    PostEvidenceSettleMs = 0,
                     EvidenceTimeoutSeconds = 1,
                     PollIntervalMs = 50,
                     PostSubmitAdvanceTimeoutSeconds = 1,

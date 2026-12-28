@@ -11,7 +11,7 @@ namespace Antiphon.Tests.Application;
 
 // CARD-0547 S3 end to end: a real gated commit whose settlement save failed, the overdue watchdog
 // from OverdueSweepHarness over the same database, and the parent's terminal on the reply side.
-// The class is global NotInParallel + ProcessSpawnLimit, which a fleet-global sweep needs.
+// The sweep sees only the current case’s database.
 public partial class AgentTaskReplyIntegrationTests
 {
     private const string C547Report = "Wrote `a.md`.";
@@ -56,7 +56,7 @@ public partial class AgentTaskReplyIntegrationTests
         // Git is live: the CARD-0085 bind-refusal gate could find the gated commit by its
         // "task <short>:" subject, so this proves the watchdog skips that recovery for a task
         // holding an obligation and reaches the abandonment instead.
-        var sweep = OverdueSweepHarness.Create(gitSpy: spy);
+        var sweep = OverdueSweepHarness.Create(gitSpy: spy, connectionString: ReplyConnection);
         await using (sweep.Provider)
             await sweep.Dispatcher.FailOverdueTasksAsync(CancellationToken.None);
 
@@ -113,7 +113,7 @@ public partial class AgentTaskReplyIntegrationTests
                 && e.Type == AgentTaskEventType.CommitRecoveryStarted)).At;
         }
 
-        var sweep = OverdueSweepHarness.Create(gitSpy: spy);
+        var sweep = OverdueSweepHarness.Create(gitSpy: spy, connectionString: ReplyConnection);
         await using (sweep.Provider)
             await sweep.Dispatcher.FailOverdueTasksAsync(CancellationToken.None);
 
