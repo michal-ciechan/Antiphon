@@ -285,7 +285,9 @@ test hosts inherit the ignored SIGHUP and a stop test then fails.
   `tests/expected-platform-skips.json` does not explain, a policy row that names no compiled
   test, an assembly without a test, a checkout that changed or moved during the run, and a host
   that ends badly without a failed test. A skip by `NativeWindowsGate` or `[WindowsOnly]` counts
-  as explained. Any other "requires Windows" skip is only text, so it is red.
+  as explained. Any other "requires Windows" skip is only text, so it is red. The
+  known ones (41 on 2026-12-28) stay red until the first full run has shown the rest; then they
+  all get a readable marker together, not policy rows one by one.
 - **Summary:** `summary.md` and `summary.json` in `logs/linux-tests/<time>-<sha>`: reds first,
   then skips by reason, times per group, the slowest classes and the SHA. Classes without a
   price are marked; `newClassCosts` holds their measured rows for `nightly-class-costs.json`.

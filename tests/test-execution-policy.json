@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "bb37439f655426f52f554be38924655a93074175d7533d927db4e1a5ffe01d77",
+  "policyHash": "604ed14e6bc834e0c47f5c784b88c0c264a60743ec1b0eb01152743f4b466025",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -2240,6 +2240,32 @@
           "platform": "windows",
           "reason": "Linux-only by construction: the Unix PTY delivery envelope measures a real Linux PTY. The case remains required on Linux.",
           "owner": "CARD-1907"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "FakeClaudeContractTests",
+          "methods": [
+            "A_body_spanning_two_chunks_arrives_as_its_final_whole_chunk",
+            "Keep_first_models_the_first_chunk_only_shape",
+            "Non_ascii_input_reaches_a_dotnet_peer_narrowed_to_one_byte_per_char",
+            "Deterministic_clipping_gives_identical_survivors_on_three_identical_trials",
+            "Random_clipping_with_one_turn_keeps_exactly_one_whole_chunk"
+          ],
+          "platform": "linux",
+          "reason": "These methods pin the inbox conhost of Windows builds before 26300 and need ConPTY. They remain required on Windows.",
+          "owner": "CARD-2810"
+        },
+        {
+          "suite": "agents-pty",
+          "class": "PtyBracketedPasteContractTests",
+          "methods": [
+            "The_inbox_conhost_delivers_no_bracketed_paste_markers",
+            "Envelope_sized_pastes_arrive_whole_and_marked_on_current_windows",
+            "The_inbox_conhost_on_current_windows_delivers_the_markers_to_a_vt_input_client"
+          ],
+          "platform": "linux",
+          "reason": "These methods pin how the Windows inbox conhost handles paste markers and need ConPTY. They remain required on Windows.",
+          "owner": "CARD-2810"
         },
         {
           "suite": "antiphon",

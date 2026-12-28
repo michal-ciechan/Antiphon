@@ -104,7 +104,9 @@ public static class NativeLinuxPolicyWitness
     // CARD-2810 adds "platform": "windows" to five records whose tests only Linux (or a Unix shell) can run: LinuxPhoneHomeRunnerTests,
     // LinuxPtyHostLauncherTests, the ShadowCopyStoreTests method, and the MarkdownPdfCommandTests and MarkdownPdfRendererTests
     // methods. The Windows profile excluded them before, too. Record count, order and every other field are unchanged.
-    public const string LegacyExclusionDigest = "a4e06c34a10828ffe97f566660f0ed80b7b986ceb9de862e04d314d70c411ffd";
+    // CARD-2810 also adds two Linux exclusions for the inbox-conhost methods of FakeClaudeContractTests (five) and
+    // PtyBracketedPasteContractTests (three). They need ConPTY and remain required on Windows.
+    public const string LegacyExclusionDigest = "dc7705d9045e5d6301b5a480128e28d2f69e1fca6f7dc618effd346324652edb";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
     public const string BaselineResourceName = "Antiphon.TestSupport.NativeLinuxWindowsBaseline.json";
