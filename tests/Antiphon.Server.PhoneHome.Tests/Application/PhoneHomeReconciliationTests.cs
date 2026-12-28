@@ -129,7 +129,8 @@ public class PhoneHomeReconciliationTests
         return session;
     }
 
-    private static SessionReconciliationService Build(AppDbContext db, ISessionRunnerDirectory directory) =>
+    internal static SessionReconciliationService Build(AppDbContext db, ISessionRunnerDirectory directory,
+        TimeProvider? clock = null, ILaunchOwnership? ownership = null) =>
         new(
             new SessionReconciliationStore(db), new EfUnitOfWork(db), new EfRowLocks(db),
             HerdrLane.ForContext(new HerdrLaneStore(db)),
@@ -142,8 +143,9 @@ public class PhoneHomeReconciliationTests
             new NullCensus(),
             new PtyHostCensusAlertState(),
             Options.Create(new SessionReconciliationSettings { Enabled = true, StartingGraceMs = 0 }),
-            TimeProvider.System,
+            clock ?? TimeProvider.System,
             NullLogger<SessionReconciliationService>.Instance,
+            ownership: ownership,
             directory: directory);
 
     private sealed class InventoryDirectory(RunnerInventory inventory) : ISessionRunnerDirectory
