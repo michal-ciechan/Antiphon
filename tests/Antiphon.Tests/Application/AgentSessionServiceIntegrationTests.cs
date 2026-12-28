@@ -1501,7 +1501,7 @@ public class AgentSessionServiceIntegrationTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = schema.CreateDbContext();
         var cwd = Directory.GetCurrentDirectory();
-        var (_, first) = await AddStoppedClaudeSessionAsync(db, cwd, cwd);
+        var (_, first) = await AddStoppedClaudeSessionAsync(db, cwd, Path.Combine(cwd, "first"));
         var (_, later) = await AddStoppedClaudeSessionAsync(db, cwd, cwd);
         var now = DateTime.UtcNow;
         foreach (var session in new[] { first, later })
