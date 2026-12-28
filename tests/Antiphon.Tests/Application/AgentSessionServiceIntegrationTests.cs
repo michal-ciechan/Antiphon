@@ -1247,7 +1247,8 @@ public class AgentSessionServiceIntegrationTests
         await using var verify = CreateContext();
         (await verify.Agents.AnyAsync(a => a.Id == h.AgentId)).ShouldBeTrue();
         (await verify.AgentSessions.SingleAsync(s => s.Id == h.SessionId)).Status.ShouldBe(SessionStatus.Stopping);
-        h.Adapter.KillCount.ShouldBe(1);
+        h.Adapter.KillGenerationCalls.ShouldHaveSingleItem();
+        h.Adapter.KillCount.ShouldBe(0);
         h.Adapter.Disposed.ShouldBeFalse();
     }
 
@@ -1496,7 +1497,9 @@ public class AgentSessionServiceIntegrationTests
     }
 
     [Test]
-    public async Task C2834_Stall_scan_waiting_for_an_earlier_stop_spares_a_resumed_later_entry()
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C2834_Stall_scan_spares_a_resumed_later_entry(bool duringEarlierStop)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = schema.CreateDbContext();
@@ -1528,8 +1531,9 @@ public class AgentSessionServiceIntegrationTests
         var (service, runtime) = BuildServiceWithFakes(db, events, provider, replacement, cwd, settings, runner: runner);
         runner.StopOverride = async (id, expected) =>
         {
-            // The first RPC cannot return until the other session has resumed.
-            if (id == first.Id) await ResumeAfterExitAsync(db, service, later);
+            // Block either the earlier RPC, or G1's successful response, until G2 is live.
+            if (id == (duringEarlierStop ? first.Id : later.Id))
+                await ResumeAfterExitAsync(db, service, later);
             return new(id, true, KillGenerationOutcomes.Killed, expected);
         };
         await using var scan = schema.CreateDbContext();
@@ -1541,8 +1545,11 @@ public class AgentSessionServiceIntegrationTests
 
         await AssertReplacementAsync(db, later.Id, original, replacement, runtime);
         runner.KillCalls.ShouldBe(0);
-        runner.KillGenerationCalls.ShouldBe([(first.Id, SessionGeneration.Normalize(first.StartedAt))]);
-        replacement.KillGenerationCalls.ShouldBe([original]);
+        runner.KillGenerationCalls.First().ShouldBe((first.Id, SessionGeneration.Normalize(first.StartedAt)));
+        if (duringEarlierStop)
+            replacement.KillGenerationCalls.ShouldBe([original]);
+        else
+            runner.KillGenerationCalls.Last().ShouldBe((later.Id, original));
         count.ShouldBe(1);
         events.PublishedEvents.Single(e => e.EventName == "RunAttemptStalled")
             .Group.ShouldBe(AgentSessionGroups.Session(first.Id));

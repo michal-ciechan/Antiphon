@@ -620,7 +620,8 @@ public class DeliveryFailurePageTests
         await AssertSessionReportAsync(h, AgentIncidentKind.BootWedged);
         await h.Queue.FlushStrandedQueuesAsync(default);
         await AssertSessionReportAsync(h, AgentIncidentKind.BootWedged);
-        h.Adapter.KillCount.ShouldBe(1);
+        h.Adapter.KillGenerationCalls.ShouldHaveSingleItem();
+        h.Adapter.KillCount.ShouldBe(0);
         h.Adapter.Inputs.ShouldBeEmpty();
     }
 

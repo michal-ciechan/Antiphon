@@ -134,6 +134,7 @@ public sealed class AgentSessionCancelledTurnTests
         afterEcho.Attempt.PhaseDurationsJson.ShouldBe(echoFirst.Durations);
         afterEcho.Session.Status.ShouldBe(SessionStatus.Running);
         afterEcho.Session.EndedAt.ShouldBeNull();
+        echoFirst.Adapter.KillGenerationCalls.ShouldBeEmpty();
         echoFirst.Adapter.KillCount.ShouldBe(0);
 
         var wrapperFirst = await world.StartCancelledAsync();
@@ -146,13 +147,16 @@ public sealed class AgentSessionCancelledTurnTests
         afterWrapper.Attempt.Phase.ShouldBe(RunPhase.AwaitingInput);
         afterWrapper.Attempt.LastEventAt.ShouldBe(wrapperFirst.InputWaitAt);
         afterWrapper.Attempt.PhaseStartedAt.ShouldBe(wrapperFirst.PhaseStartedAt);
+        wrapperFirst.Adapter.KillGenerationCalls.ShouldBeEmpty();
         wrapperFirst.Adapter.KillCount.ShouldBe(0);
         afterWrapper.Session.Status.ShouldBe(SessionStatus.Running);
 
         world.Clock.Advance(TimeSpan.FromMinutes(10));
         (await world.ScanAsync()).ShouldBe(0);
+        echoFirst.Adapter.KillGenerationCalls.ShouldBeEmpty();
         echoFirst.Adapter.KillCount.ShouldBe(0);
         echoFirst.Adapter.Disposed.ShouldBeFalse();
+        wrapperFirst.Adapter.KillGenerationCalls.ShouldBeEmpty();
         wrapperFirst.Adapter.KillCount.ShouldBe(0);
         (await world.ReloadAsync(echoFirst)).Session.EndedAt.ShouldBeNull();
         (await world.ReloadAsync(wrapperFirst)).Session.EndedAt.ShouldBeNull();
@@ -168,12 +172,14 @@ public sealed class AgentSessionCancelledTurnTests
         (await world.ScanAsync()).ShouldBe(0);
         world.Clock.Advance(TimeSpan.FromMinutes(10));
         var stalled = await world.ScanAsync();
-        echoFirst.Adapter.KillCount.ShouldBe(1);
+        echoFirst.Adapter.KillGenerationCalls.ShouldHaveSingleItem();
+        echoFirst.Adapter.KillCount.ShouldBe(0);
         stalled.ShouldBe(1);
         echoFirst.Adapter.Disposed.ShouldBeTrue();
         armed.Attempt.Phase.ShouldBe(RunPhase.StreamingTurn);
         armedAt.ShouldBe(followUpAt);
         replayed.Attempt.PhaseDurationsJson.ShouldContain("\"AwaitingInput\"");
+        wrapperFirst.Adapter.KillGenerationCalls.ShouldBeEmpty();
         wrapperFirst.Adapter.KillCount.ShouldBe(0);
 
         var explain = await world.StartCancelledAsync();
@@ -191,8 +197,11 @@ public sealed class AgentSessionCancelledTurnTests
         explained.Attempt.PhaseDurationsJson.ShouldNotContain("\"AwaitingInput\"");
         world.Clock.Advance(TimeSpan.FromMinutes(10));
         (await world.ScanAsync()).ShouldBe(1);
-        explain.Adapter.KillCount.ShouldBe(1);
-        echoFirst.Adapter.KillCount.ShouldBe(1);
+        explain.Adapter.KillGenerationCalls.ShouldHaveSingleItem();
+        explain.Adapter.KillCount.ShouldBe(0);
+        echoFirst.Adapter.KillGenerationCalls.ShouldHaveSingleItem();
+        echoFirst.Adapter.KillCount.ShouldBe(0);
+        wrapperFirst.Adapter.KillGenerationCalls.ShouldBeEmpty();
         wrapperFirst.Adapter.KillCount.ShouldBe(0);
     }
 
@@ -357,6 +366,7 @@ public sealed class AgentSessionCancelledTurnTests
         drained.Attempt.PhaseStartedAt.ShouldBe(waiting.Attempt.PhaseStartedAt);
         drained.Attempt.LastEventAt.ShouldBe(waiting.Attempt.LastEventAt);
         drained.Session.Status.ShouldBe(SessionStatus.Running);
+        session.Adapter.KillGenerationCalls.ShouldBeEmpty();
         session.Adapter.KillCount.ShouldBe(0);
         PhaseChanges(world).ShouldBeEmpty();
 
@@ -505,8 +515,10 @@ public sealed class AgentSessionCancelledTurnTests
         await ArmRealPromptAsync(world, real);
         world.Clock.Advance(TimeSpan.FromMinutes(10));
         (await world.ScanAsync()).ShouldBe(1);
-        real.Adapter.KillCount.ShouldBe(1);
+        real.Adapter.KillGenerationCalls.ShouldHaveSingleItem();
+        real.Adapter.KillCount.ShouldBe(0);
         real.Adapter.Disposed.ShouldBeTrue();
+        wrapper.Adapter.KillGenerationCalls.ShouldBeEmpty();
         wrapper.Adapter.KillCount.ShouldBe(0);
         wrapper.Adapter.Disposed.ShouldBeFalse();
         var stillWaiting = await world.ReloadAsync(wrapper);
@@ -538,7 +550,8 @@ public sealed class AgentSessionCancelledTurnTests
         echoed.Attempt.LastEventAt.ShouldBe(promptAt);
         world.Clock.Advance(TimeSpan.FromMinutes(1) + TimeSpan.FromSeconds(1));
         (await world.ScanAsync()).ShouldBe(1);
-        session.Adapter.KillCount.ShouldBe(1);
+        session.Adapter.KillGenerationCalls.ShouldHaveSingleItem();
+        session.Adapter.KillCount.ShouldBe(0);
         session.Adapter.Disposed.ShouldBeTrue();
     }
 
@@ -568,6 +581,7 @@ public sealed class AgentSessionCancelledTurnTests
         (await world.ScanAsync()).ShouldBe(0);
         foreach (var session in sessions)
         {
+            session.Adapter.KillGenerationCalls.ShouldBeEmpty();
             session.Adapter.KillCount.ShouldBe(0);
             (await world.ReloadAsync(session)).Attempt.Phase.ShouldBe(RunPhase.StreamingTurn);
         }
@@ -576,7 +590,8 @@ public sealed class AgentSessionCancelledTurnTests
         (await world.ScanAsync()).ShouldBe(sessions.Length);
         foreach (var session in sessions)
         {
-            session.Adapter.KillCount.ShouldBe(1);
+            session.Adapter.KillGenerationCalls.ShouldHaveSingleItem();
+            session.Adapter.KillCount.ShouldBe(0);
             session.Adapter.Disposed.ShouldBeTrue();
             var stalled = await world.ReloadAsync(session);
             stalled.Attempt.Phase.ShouldBe(RunPhase.Stalled);
@@ -590,6 +605,7 @@ public sealed class AgentSessionCancelledTurnTests
         (await world.ScanAsync()).ShouldBe(0);
         foreach (var session in sessions)
         {
+            session.Adapter.KillGenerationCalls.ShouldBeEmpty();
             session.Adapter.KillCount.ShouldBe(0);
             session.Adapter.Disposed.ShouldBeFalse();
             var reloaded = await world.ReloadAsync(session);
@@ -690,11 +706,13 @@ public sealed class AgentSessionCancelledTurnTests
                         new RunAttemptStallStore(scanDb), new EfUnitOfWork(scanDb), runtime, events, settings, clock,
                         NullLogger<RunAttemptStallDetector>.Instance);
                     var stalled = await scan.ScanAsync(CancellationToken.None);
+                    adapter.KillGenerationCalls.ShouldBeEmpty();
                     adapter.KillCount.ShouldBe(0,
                         "a cancelled boundary must not become an automatic stall kill after five minutes");
                     adapter.Disposed.ShouldBeFalse();
                     stalled.ShouldBe(1, "only the genuinely streaming control is eligible");
-                    control.KillCount.ShouldBe(1);
+                    control.KillGenerationCalls.ShouldHaveSingleItem();
+                    control.KillCount.ShouldBe(0);
                     control.Disposed.ShouldBeTrue();
                 }
 
@@ -707,6 +725,7 @@ public sealed class AgentSessionCancelledTurnTests
                         new RunAttemptStallStore(scanDb), new EfUnitOfWork(scanDb), runtime, events, settings, clock,
                         NullLogger<RunAttemptStallDetector>.Instance);
                     (await scan.ScanAsync(CancellationToken.None)).ShouldBe(0);
+                    adapter.KillGenerationCalls.ShouldBeEmpty();
                     adapter.KillCount.ShouldBe(0);
                     adapter.Disposed.ShouldBeFalse();
                 }
