@@ -147,27 +147,97 @@ public class C2850ForgottenAttemptTests
         (await PagesAsync(h)).ShouldContain(a => a.Id == later);
     }
 
-    /// <summary>The page would ask for work that is done or not wanted any more.</summary>
+    /// <summary>
+    /// A shared page speaks only for the rows that it names. In one case the same sweep parks a third row a moment later. In
+    /// the other the server stopped between the parking and the page, and the next one parks a third row before it pages.
+    /// </summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2850_A_shared_page_hides_no_other_row(bool stopped)
+    {
+        await using var h = await CreateAsync(AgentKind.Codex);
+        var ids = new List<Guid>();
+        foreach (var body in new[] { "the first forgotten message", "the second forgotten message" })
+            ids.Add(await SeedAsync(h, h.Now.AddMinutes(-65), body: body,
+                status: stopped ? QueuedMessageStatus.Pending : QueuedMessageStatus.Sent));
+        ids.Add(await SeedAsync(h, h.Now.AddMinutes(-64), body: "a third message for the agent",
+            status: stopped ? QueuedMessageStatus.Sent : QueuedMessageStatus.Pending));
+        if (stopped)
+        {
+            var parkedAt = h.Now.AddMinutes(-3);
+            await using var db = BridgeQueueHarness.CreateContext();
+            await db.SessionQueuedMessages.Where(m => m.AgentSessionId == h.SessionId && m.Id != ids[2])
+                .ExecuteUpdateAsync(u => u.SetProperty(m => m.DeliveryAttempts, 3).SetProperty(m => m.DeliveryVerdictAt, parkedAt)
+                    .SetProperty(m => m.DeliveryVerdict, DeliveryVerdict.NoTranscriptRecord));
+        }
+        else
+        {
+            h.Adapter.BeforeRenderedSnapshot = () => h.Adapter.RenderedScreenOverride = "\n something without a box\n";
+            h.Runner.SetTranscript(new(h.SessionId, [], 0));
+        }
+
+        var start = h.Now;
+        foreach (var minute in new[] { 1, 11, 12, 13, 20 })
+            await SweepAtAsync(h, start.AddMinutes(minute));
+
+        var pages = await PagesAsync(h);
+        pages.Count.ShouldBe(2);
+        foreach (var id in ids)
+            pages.Count(p => p.Detail!.Contains(id.ToString("D"))).ShouldBe(1);
+    }
+
+    /// <summary>
+    /// The page would ask for work that is done or not wanted any more. As Sent the row would block an agent switch, and
+    /// nobody could delete it.
+    /// </summary>
     [Test, MatrixDataSource]
     public async Task C2850_A_brief_of_a_task_that_is_over_does_not_page(
         [Matrix(AgentTaskStatus.Succeeded, AgentTaskStatus.Canceled, AgentTaskStatus.Working)] AgentTaskStatus status,
         [Matrix(true, false)] bool file)
     {
         await using var h = await CreateAsync(AgentKind.Codex, alwaysOn: false);
-        var id = await SeedAsync(h, h.Now.AddMinutes(file ? -12 : -65), body: file ? Pointer() : Body);
-        var task = await SessionMessageQueueBootWedgeTests.SeedDispatchedTaskAsync(h);
-        await using (var db = BridgeQueueHarness.CreateContext())
-        {
-            await db.AgentTasks.Where(t => t.Id == task).ExecuteUpdateAsync(u => u.SetProperty(t => t.Status, status));
-            await db.SessionQueuedMessages.Where(m => m.Id == id)
-                .ExecuteUpdateAsync(u => u.SetProperty(m => m.ExecutionTaskId, task));
-        }
+        await SeedBriefAsync(h, h.Now.AddMinutes(file ? -12 : -65), status, file ? Pointer() : Body);
 
         await SweepAtAsync(h, h.Now);
         await SweepAtAsync(h, h.Now.AddMinutes(1));
 
-        (await PagesAsync(h)).Count(a => a.Severity >= AlertSeverity.Error).ShouldBe(status == AgentTaskStatus.Working ? 1 : 0);
+        var over = status != AgentTaskStatus.Working;
+        (await PagesAsync(h)).Count(a => a.Severity >= AlertSeverity.Error).ShouldBe(over ? 0 : 1);
         h.Adapter.Inputs.ShouldBeEmpty();
+        if (file) return;
+        var row = await RowAsync(h);
+        row.Status.ShouldBe(over ? QueuedMessageStatus.Canceled : QueuedMessageStatus.Pending);
+        row.CanceledAt.HasValue.ShouldBe(over);
+    }
+
+    /// <summary>The record is asked first.</summary>
+    [Test]
+    public async Task C2850_A_brief_that_arrived_is_not_canceled_when_its_task_is_over()
+    {
+        await using var h = await CreateAsync(AgentKind.Codex, alwaysOn: false);
+        await SeedBriefAsync(h, h.Now.AddMinutes(-65), AgentTaskStatus.Succeeded, Body);
+        await h.InsertTurnAsync(Body, "done");
+
+        await SweepAtAsync(h, h.Now);
+
+        var row = await RowAsync(h);
+        (row.Status, row.DeliveryVerdict).ShouldBe((QueuedMessageStatus.Sent, DeliveryVerdict.LateConfirmed));
+    }
+
+    /// <summary>In Grok one row without a verdict holds back every message behind it.</summary>
+    [Test]
+    public async Task C2850_In_Grok_a_brief_of_a_task_that_is_over_frees_the_queue()
+    {
+        await using var h = await CreateAsync(AgentKind.Grok);
+        var brief = await SeedBriefAsync(h, h.Now.AddMinutes(-65), AgentTaskStatus.Canceled, Body);
+        await SweepAtAsync(h, h.Now);
+        await using (var db = BridgeQueueHarness.CreateContext())
+            (await db.SessionQueuedMessages.SingleAsync(m => m.Id == brief)).Status.ShouldBe(QueuedMessageStatus.Canceled);
+
+        await h.Queue.EnqueueAsync(h.SessionId, "the next message for the agent", MessageSendMode.WhenIdle, Ct);
+
+        h.Adapter.SubmittedBodies.ShouldBe(["the next message for the agent"]);
     }
 
     /// <summary>The alert of the 80th second said that the operator must decide. A second one adds nothing.</summary>
@@ -185,6 +255,37 @@ public class C2850ForgottenAttemptTests
 
         (await PagesAsync(h)).ShouldHaveSingleItem();
         h.Adapter.Inputs.ShouldBeEmpty();
+        var row = await RowAsync(h);
+        (row.Status, row.DeliveryAttempts).ShouldBe((QueuedMessageStatus.Pending, 3));
+
+        // The dialog is closed. Now a person can send the message.
+        h.Adapter.BeforeRenderedSnapshot = null;
+        h.Adapter.RenderedScreenOverride = null;
+        h.Adapter.PrimeComposer(string.Empty);
+        await h.Queue.SendNowAsync(h.SessionId, row.Id, Ct);
+
+        h.Adapter.SubmittedBodies.ShouldBe([Body]);
+        (await PagesAsync(h)).Count.ShouldBe(1);
+    }
+
+    /// <summary>The alert asked for a decision in the session. When the session ends within the hour, that is news.</summary>
+    [Test]
+    public async Task C2850_The_alert_about_a_dialog_does_not_hide_the_end_of_the_session()
+    {
+        await using var h = await CreateAsync(AgentKind.ClaudeCode, alwaysOn: false);
+        var attempt = h.Now;
+        await SeedAsync(h, attempt);
+        h.Adapter.BeforeRenderedSnapshot = () => h.Adapter.RenderedScreenOverride =
+            "\n Do you want to proceed?\n \u276f 1. Yes\n   2. No\n\n Esc to cancel";
+        await SweepAtAsync(h, attempt.AddMinutes(2));
+        (await PagesAsync(h)).ShouldHaveSingleItem();
+
+        await using (var db = BridgeQueueHarness.CreateContext())
+            await db.AgentSessions.Where(s => s.Id == h.SessionId)
+                .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Stopped));
+        await SweepAtAsync(h, attempt.AddMinutes(4));
+
+        (await PagesAsync(h)).ShouldContain(a => a.Title.Contains("was not delivered before session"));
     }
 
     /// <summary>A correction can wait in Claude for the end of a turn of more than an hour.</summary>
@@ -258,27 +359,37 @@ public class C2850ForgottenAttemptTests
         }
     }
 
-    /// <summary>An alert about an earlier attempt says nothing about this one.</summary>
+    /// <summary>
+    /// The alert about an unknown delivery comes within the hour after the attempt. One from before or after speaks of
+    /// another attempt. A row that has it is not named on the page of the others either.
+    /// </summary>
     [Test]
-    public async Task C2850_An_alert_about_an_earlier_attempt_does_not_hide_this_one()
+    [Arguments(-5, true)]
+    [Arguments(2, false)]
+    [Arguments(63, true)]
+    public async Task C2850_Only_the_alert_of_this_attempt_replaces_its_page(int minute, bool pages)
     {
         await using var h = await CreateAsync(AgentKind.ClaudeCode);
         var attempt = h.Now.AddMinutes(-65);
-        await SeedAsync(h, attempt);
+        var id = await SeedAsync(h, attempt);
+        var other = await SeedAsync(h, attempt.AddMinutes(-200), body: "an older message for the agent");
         await using (var db = BridgeQueueHarness.CreateContext())
         {
             db.AgentIncidents.Add(new AgentIncident
             {
-                Id = Guid.NewGuid(), AgentId = h.AgentId, SessionId = h.SessionId, CreatedAt = attempt.AddMinutes(-5),
+                Id = Guid.NewGuid(), AgentId = h.AgentId, SessionId = h.SessionId, CreatedAt = attempt.AddMinutes(minute),
                 Kind = AgentIncidentKind.DeliveryTransportFailed, Severity = AlertSeverity.Error,
-                Message = "an earlier attempt", FailureReason = "input-delivery-unknown",
+                Message = "an attempt", FailureReason = "input-delivery-unknown",
             });
             await db.SaveChangesAsync();
         }
 
         await SweepAtAsync(h, h.Now);
+        await SweepAtAsync(h, h.Now.AddMinutes(1));
 
-        (await PagesAsync(h)).ShouldHaveSingleItem();
+        var page = (await PagesAsync(h)).ShouldHaveSingleItem();
+        page.Detail!.ShouldContain(other.ToString("D"));
+        page.Detail!.Contains(id.ToString("D")).ShouldBe(pages);
     }
 
     /// <summary>These have an owner of their own, which tells the operator or decides.</summary>
@@ -436,6 +547,16 @@ public class C2850ForgottenAttemptTests
         QueuedMessageStatus status = QueuedMessageStatus.Sent, QueuedMessageOrigin origin = QueuedMessageOrigin.Delegation) =>
         h.SeedPendingMessageAsync(body, deliveryAttempts: 1, baselineSequence: baseline, status: status, origin: origin,
             createdAtUtc: attempt, lastDeliveryStartedAt: attempt);
+
+    private static async Task<Guid> SeedBriefAsync(BridgeQueueHarness h, DateTime attempt, AgentTaskStatus status, string body)
+    {
+        var id = await SeedAsync(h, attempt, body: body);
+        var task = await SessionMessageQueueBootWedgeTests.SeedDispatchedTaskAsync(h);
+        await using var db = BridgeQueueHarness.CreateContext();
+        await db.AgentTasks.Where(t => t.Id == task).ExecuteUpdateAsync(u => u.SetProperty(t => t.Status, status));
+        await db.SessionQueuedMessages.Where(m => m.Id == id).ExecuteUpdateAsync(u => u.SetProperty(m => m.ExecutionTaskId, task));
+        return id;
+    }
 
     private static async Task<BridgeQueueHarness> CreateAsync(AgentKind kind, bool alwaysOn = true)
     {

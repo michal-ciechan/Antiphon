@@ -3924,7 +3924,7 @@ public sealed partial class SessionMessageQueueService
         await store.SaveAsync(CancellationToken.None);
     }
 
-    // CARD-2850: when the task is over, nobody needs its brief any more, and nobody needs to hear of it.
+    // CARD-2850: when the task is over, nobody needs its brief any more. Such a row is canceled and not paged.
     private static async Task<HashSet<Guid>> ListSettledTasksAsync(
         ISessionMessageQueueStore store, IEnumerable<SessionQueuedMessage> rows, CancellationToken ct)
     {
@@ -3957,8 +3957,6 @@ public sealed partial class SessionMessageQueueService
                 var rows = (await store.ListTrackedForSessionAsync(sessionId, forgotten, orderBySequence: true, ct))
                     .Where(m => m.MaintenanceKind == RemoteControlMaintenanceKind.None && m.RulesRefreshKey is null
                         && !IsAutoCompact(m) && !StandingResumeNote.IsNote(m)).ToList();
-                var settled = await ListSettledTasksAsync(store, rows, ct);
-                rows.RemoveAll(m => m.ExecutionTaskId is { } task && settled.Contains(task));
                 // After a start of the server its runner may not be connected yet. Then a later pass asks.
                 if (rows.Count == 0
                     || await _runtime.CatchUpLastRecordsAsync(sessionId, ct) is var records && records == AgentSessionRuntime.LastRecords.Unread)
@@ -3967,11 +3965,18 @@ public sealed partial class SessionMessageQueueService
                 // A runner that was restarted too answers, but has perhaps not found the transcript file yet.
                 if (records == AgentSessionRuntime.LastRecords.None && UtcNow() - _startedAt < PersonsTextLimit)
                     continue;
-                // An attempt that a dialog held, or one of Grok, has its alert, and the decision is asked for there.
-                foreach (var row in rows.ToList())
-                    if (await store.HasIncidentSinceAsync(sessionId, UnknownInputReason, row.LastDeliveryStartedAt!.Value, ct))
-                        rows.Remove(row);
                 rows.RemoveAll(m => m.Status != QueuedMessageStatus.Sent || m.DeliveryVerdict != null);
+                var settled = await ListSettledTasksAsync(store, rows, ct);
+                foreach (var row in rows.Where(m => m.ExecutionTaskId is { } task && settled.Contains(task)).ToList())
+                {
+                    row.Status = QueuedMessageStatus.Canceled;
+                    row.CanceledAt = UtcNow();
+                    rows.Remove(row);
+                    _logger.LogInformation("Canceled brief {MessageId} of the settled task {TaskId}: nothing confirms that it arrived",
+                        row.Id, row.ExecutionTaskId);
+                }
+                // Nobody can read Grok's box, so its row stays Sent under an alert of its own, and a record still settles it.
+                rows = rows.Except(await store.ListComposerlessUnknownAsync(sessionId, ct)).ToList();
                 // CARD-2844: a brief that names a file keeps its tries for a new process.
                 var kind = await TryGetSessionKindAsync(sessionId, ct);
                 if (rows.Where(m => IsCodexPointer(kind, m)).ToList() is { Count: > 0 } pointers)

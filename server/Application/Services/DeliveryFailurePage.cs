@@ -133,7 +133,8 @@ internal static class DeliveryFailurePage
             SessionId: sessionId);
     }
 
-    internal static string ForgottenKey(Guid sessionId) => $"supervisor:DeliveriesLost:{sessionId:D}";
+    internal static string ForgottenKey(Guid sessionId, DateTime parkedAt) =>
+        $"supervisor:DeliveriesLost:{sessionId:D}:{parkedAt.Ticks}";
 
     private static AlertRaise Forgotten(
         IReadOnlyList<SessionQueuedMessage> rows, Guid sessionId, Agent? agent, bool channelBound, string? sendNowRefusal) => new(
@@ -147,7 +148,7 @@ internal static class DeliveryFailurePage
             Detail: $"Send now: POST /api/sessions/{sessionId:D}/messages/<id>/send-now. "
                 + $"Delete: DELETE /api/sessions/{sessionId:D}/messages/<id>. Messages: "
                 + string.Join(", ", rows.Select(m => $"{m.Id:D} ({Kind(m.Origin)})")) + ".",
-            DedupKey: ForgottenKey(sessionId),
+            DedupKey: ForgottenKey(sessionId, rows[0].DeliveryVerdictAt!.Value),
             AgentId: agent?.Id,
             SessionId: sessionId);
 

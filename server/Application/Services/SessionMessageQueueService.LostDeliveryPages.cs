@@ -35,6 +35,11 @@ public sealed partial class SessionMessageQueueService
             foreach (var sid in sessionIds)
             {
                 var rows = await store.ListTrackedForSessionAsync(sid, missed, orderBySequence: true, ct);
+                // CARD-2850: what a dialog held for an hour had its alert within that hour. A page would be the second one.
+                foreach (var row in rows.Where(WasForgotten).ToList())
+                    if (await store.HasIncidentSinceAsync(sid, UnknownInputReason, row.LastDeliveryStartedAt!.Value, ct,
+                            until: row.LastDeliveryStartedAt.Value + InterruptedAttemptWindow))
+                        rows.Remove(row);
                 if (rows.Count == 0)
                     continue;
 
@@ -48,10 +53,11 @@ public sealed partial class SessionMessageQueueService
                         || await alertStore.ExistsAsync(row.Id, ct))
                         continue;
 
-                    // CARD-2850: what one sweep parked in a session has one page, and the key of the session remembers it.
+                    // CARD-2850: what was parked in a session at one moment has one page. Its key names the moment, as the database holds it.
                     var together = rows.Where(m => WasForgotten(m) && m.DeliveryVerdictAt == row.DeliveryVerdictAt).ToList();
                     if (together.Count > 0
-                        && await store.HasAlertSinceAsync(DeliveryFailurePage.ForgottenKey(sid), row.DeliveryVerdictAt!.Value, ct))
+                        && await store.HasAlertSinceAsync(DeliveryFailurePage.ForgottenKey(sid, row.DeliveryVerdictAt!.Value),
+                            row.DeliveryVerdictAt.Value, ct))
                         continue;
 
                     channelBound ??= agent is not null && await store.AgentHasChatChannelAsync(agent.Id, ct);
