@@ -33,6 +33,9 @@ public sealed class CardCloseDeploymentPromptScriptTests
         run.Output.ShouldContain("/api/version");
         run.Output.ShouldContain("scripts/antiphon check-daemon-build");
         run.Output.ShouldContain("GitHub      closed #1 (https://example.test/1)");
+        run.Output.ShouldContain("left open task-2");
+        run.Output.ShouldContain("The task is being prepared.");
+        run.Output.ShouldNotContain("still working task-2");
         api.PatchCount.ShouldBe(1);
     }
 
@@ -114,7 +117,7 @@ public sealed class CardCloseDeploymentPromptScriptTests
             {
                 PatchCount++;
                 if (failPatch) return new(409, """{"detail":"stale token"}""");
-                var settlement = includeSettlement ? ""","taskSettlement":{"leftOpen":["task-1"],"canceled":[]}""" : "";
+                var settlement = includeSettlement ? ""","taskSettlement":{"leftOpen":["task-1","task-2"],"canceled":[],"cancelFailures":{"task-2":"The task is being prepared."}}""" : "";
                 return new(200, $$"""{"card":{"id":"{{CardId}}","identifier":"CARD-0001","status":"Done","title":"Example","importance":"Normal","urgency":"Normal","rank":0,"labels":[]},"trackerPush":{"trackerKind":"GitHubIssues","outcome":"Closed","externalKey":"#1","url":"https://example.test/1"}{{settlement}}}""");
             }
             return new(404, """{"detail":"not stubbed"}""");
