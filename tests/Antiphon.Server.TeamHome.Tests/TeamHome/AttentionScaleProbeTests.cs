@@ -98,7 +98,7 @@ public sealed class AttentionScaleProbeTests(TeamHomeApiTests.Factory factory)
             ANALYZE "AgentTasks"; ANALYZE "AgentTaskEvents"; ANALYZE "TranscriptEntries";
             ANALYZE "AgentTaskLandNotifications"; ANALYZE "SessionQueuedMessages"; ANALYZE "StageOutcomes";
             """);
-        foreach (var path in new[] { "/api/attention", "/api/needs-me/count" })
+        foreach (var path in new[] { "/api/needs-me/count", "/api/attention" })
         {
             var timer = Stopwatch.StartNew();
             var data = await client.GetByteArrayAsync(path);
@@ -110,7 +110,11 @@ public sealed class AttentionScaleProbeTests(TeamHomeApiTests.Factory factory)
                 Console.WriteLine($"CARD-2833 items={kinds.Count} " + string.Join(", ", kinds.GroupBy(k => k).Select(g => $"{g.Key}={g.Count()}")));
                 kinds.Count(k => k == "LandOutcomeUnconfirmed").ShouldBe(746);
                 kinds.Count(k => k == "LandLegacyUnverified").ShouldBe(1000);
-                kinds.Count(k => k == "CallerNoteUndelivered").ShouldBe(872);
+                var callerRows = json.RootElement.GetProperty("items").EnumerateArray()
+                    .Where(i => i.GetProperty("kind").GetString() == "CallerNoteUndelivered").ToList();
+                callerRows.Count(i => i.GetProperty("messageId").ValueKind == JsonValueKind.String).ShouldBe(872);
+                callerRows.Count(i => i.GetProperty("title").GetString() == "Unread delegate reports").ShouldBe(2);
+                callerRows.Count.ShouldBe(874);
             }
         }
     }
