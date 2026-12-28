@@ -528,8 +528,7 @@ public partial class AttentionServiceTests
         var caller = await scenario.AddSessionAsync();
         var delegateSession = await scenario.AddSessionAsync();
         var task = await scenario.AddTaskAsync(
-            delegateSession, AgentTaskStatus.Succeeded, dispatchedMinutesAgo: 20,
-            completedMinutesAgo: 12, parentSessionId: caller);
+            delegateSession, AgentTaskStatus.Working, dispatchedMinutesAgo: 20, parentSessionId: caller);
         var (message, _) = await scenario.AddCallerNoteAsync(
             caller, QueuedMessageOrigin.Check, QueuedMessageStatus.Pending,
             createdMinutesAgo: 11, sourceTaskId: null,
