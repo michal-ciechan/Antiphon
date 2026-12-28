@@ -2202,8 +2202,9 @@ operational full-suite backstop. See the
 [audit and prerequisite plan](superpowers/plans/2026-09-11-card-0487-scoped-dispatch-testing-plan.md).
 This finding does not activate that plan's reduced-dispatch policy.
 
-The implemented bootstrap is `scripts/nightly-run.ps1`; its intended Windmill
-registration is `u/lndcobra/antiphon_nightly_tests`, 00:30 Europe/London. Checked-in
+The nightly does not run on a schedule. `scripts/nightly-run.ps1` remains a manual
+bootstrap; Windmill has no `u/lndcobra/antiphon_nightly_tests` registration, and a
+weekly Linux run is being prepared and is not in place. Checked-in
 payloads live under `scripts/windmill/`. Do not add a local Windows Scheduled
 Task. Each qualification chunk retains `<LogRoot>/<suite>-<chunk>.timing.json`
 and `LogRoot/summary.json` carries `timingRoot`, `timingChunks`, and

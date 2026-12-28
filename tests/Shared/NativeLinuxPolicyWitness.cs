@@ -101,7 +101,8 @@ public static class NativeLinuxPolicyWitness
     // They are frozen or prefixed rows, so this digest does not change.
     // Smaller builds step 5ay moves the CARD-1811 and CARD-1814 records (CapabilityScriptTests, DelegateScriptCapabilityTests)
     // from suite antiphon to suite operator-cli with their classes. Record count, order and every other field are unchanged.
-    public const string LegacyExclusionDigest = "77a0ed55677e5569b67dc36e2a9e025ae217efe88d30c52a0ffdc16e24821912";
+    // CARD-2810: linux-owed rows name runsOn, and every other row names until. Those fields are inside this digest.
+    public const string LegacyExclusionDigest = "0ba4f041c3371453596a1c2b994530935a195fe1fa0846af05e329f8bd9b8002";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
     public const string BaselineResourceName = "Antiphon.TestSupport.NativeLinuxWindowsBaseline.json";

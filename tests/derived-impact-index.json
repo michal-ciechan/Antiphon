@@ -931,7 +931,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 454,
+      "classes": 455,
       "reason": "allowlist"
     },
     {
@@ -28105,9 +28105,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Infrastructure/DockerStackDocuments.cs",
-      "classes": 147,
+      "classes": 148,
       "reason": "cap",
-      "owed": 122,
+      "owed": 123,
       "first": [
         "RunnerLinuxCompilerPolicyTests",
         "ScheduleCardActionTests",
@@ -28152,6 +28152,7 @@
         "E2ECopyOwnedPtyHostAppHostContractTests",
         "EntityScalarSnapshotConsumerGuardTests",
         "EvidencePolicyWorkflowTests",
+        "ExclusionDeadlineTests",
         "GitMinimumVersionGuardTests",
         "GithubCredentialHelperTests",
         "GithubSyncScriptTests",
