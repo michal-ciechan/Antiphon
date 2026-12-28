@@ -70,5 +70,15 @@ public sealed class DelegateScriptInterruptSwitchTests
         queued.Output.Trim().ShouldBe($"Refined task {TaskId} before dispatch - folded into its brief.");
     }
 
+    [Test]
+    public void A_refusal_because_of_a_rules_read_says_to_wait()
+    {
+        var http = Answer("""{"status":"Working","interruptWritten":"refused:rules-read-running","refinementDelivered":"pending"}""");
+        var run = DelegateCommandRun.Run(http.Transport, ["refine", TaskId, "steer it", "--interrupt"]);
+
+        run.Exit.ShouldBe(0, run.All);
+        run.Output.ShouldContain("Wait: the message is queued and goes out after it.");
+    }
+
     private static RecordingOperatorHttp Answer(string body) => new(_ => new NightlyReportHttpResponse(200, body));
 }

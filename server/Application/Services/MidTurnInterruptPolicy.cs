@@ -25,6 +25,7 @@ public sealed record MidTurnInterruptFacts
     public required bool Working { get; init; }
     public required QueuedMessageStatus RowStatus { get; init; }
     public required int DeliveryAttempts { get; init; }
+    public required bool RulesReadRunning { get; init; }
     public required bool QuestionOpen { get; init; }
     public required bool ModalBlocked { get; init; }
     public required GrokComposerState Composer { get; init; }
@@ -98,6 +99,8 @@ public static class MidTurnInterruptPolicy
             return MidTurnInterruptDecision.Refuse("row-attempted");
         if (!facts.Working)
             return MidTurnInterruptDecision.Refuse("not-working");
+        if (facts.RulesReadRunning)
+            return MidTurnInterruptDecision.Refuse("rules-read-running");
         if (facts.QuestionOpen)
             return MidTurnInterruptDecision.Refuse("question-open");
         if (facts.ModalBlocked)

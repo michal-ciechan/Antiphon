@@ -59,7 +59,10 @@ public sealed class GrokRulesMidTurnReachTests
             var refusal = await Should.ThrowAsync<ConflictException>(send);
             refusal.Code.ShouldBe("grok_rules_initialization_pending");
             refusal.Message.ShouldContain("sent to the queue");
-            refusal.Message.ShouldContain("--interrupt");
+            if (isTask)
+                refusal.Message.ShouldContain($"delegate refine {DelegationReportFormatter.Short(task.Id)} \"<message>\" --interrupt");
+            else
+                refusal.Message.ShouldNotContain("refine", customMessage: "a standing agent has no such way in");
             refusal.Message.ShouldNotContain("retained", customMessage: "a message sent now is not stored");
         }
         h.Adapter.SubmittedBodies.ShouldBeEmpty();
@@ -76,23 +79,107 @@ public sealed class GrokRulesMidTurnReachTests
         else
             report.Message.ShouldNotContain("refine", customMessage: "a standing agent has no such way in");
 
-        // The read is done. The next compaction starts a wait of its own.
+        (await ShownAsync(h)).ShouldBe(1);
+
+        // The read is done, and so is its report. The next compaction starts a wait of its own.
         await db.SessionQueuedMessages.Where(m => m.Id == read.Id).ExecuteUpdateAsync(s => s
             .SetProperty(m => m.Status, QueuedMessageStatus.Sent)
             .SetProperty(m => m.RulesAcknowledgedAt, DateTime.UtcNow));
+        (await ShownAsync(h)).ShouldBe(0, "the attention list keeps other errors for 24 hours");
         await CompactInTurnAsync(h);
         await WaitAsync(11);
         (await IncidentsAsync()).Count.ShouldBe(2);
+        (await ShownAsync(h)).ShouldBe(1);
 
         async Task WaitAsync(int minutes)
         {
-            await db.SessionQueuedMessages.Where(m => m.AgentSessionId == h.SessionId && m.RulesBoundarySequence != null)
-                .ExecuteUpdateAsync(s => s.SetProperty(m => m.CreatedAt, DateTime.UtcNow.AddMinutes(-minutes)));
+            await AgeReadAsync(h, minutes);
             await Rules(h).ReconcileAsync(h.SessionId, CancellationToken.None);
         }
 
         Task<List<AgentIncident>> IncidentsAsync() =>
             db.AgentIncidents.AsNoTracking().Where(i => i.SessionId == h.SessionId).ToListAsync();
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task While_a_question_is_open_the_answer_is_the_way_out(bool isTask)
+    {
+        await using var h = await CreateGrokAsync();
+        await using var db = BridgeQueueHarness.CreateContext();
+        var task = LongTask(h);
+        if (isTask)
+        {
+            db.AgentTasks.Add(task);
+            await db.SaveChangesAsync();
+        }
+        await CompactInTurnAsync(h);
+        await h.InsertTranscriptEntryAsync(TranscriptKinds.ToolCall,
+            toolName: GrokQuestionTool.AskUserQuestionName, toolUseId: "q-1");
+        await AgeReadAsync(h, 11);
+
+        await Rules(h).ReconcileAsync(h.SessionId, CancellationToken.None);
+
+        var report = await db.AgentIncidents.AsNoTracking().SingleAsync(i => i.SessionId == h.SessionId);
+        foreach (var text in new[] { report.Message, await RefuseAsync(h) })
+        {
+            text.ShouldContain("waits for an answer");
+            text.ShouldNotContain("--interrupt", customMessage: "an open question refuses the interrupt");
+            if (isTask)
+                text.ShouldContain($"delegate reply {DelegationReportFormatter.Short(task.Id)} \"<answer>\"");
+            else
+                text.ShouldNotContain("delegate");
+        }
+    }
+
+    [Test]
+    public async Task A_refusal_while_the_rules_read_runs_says_to_wait()
+    {
+        await using var h = await CreateGrokAsync();
+        await using var db = BridgeQueueHarness.CreateContext();
+        db.AgentTasks.Add(LongTask(h));
+        await db.SaveChangesAsync();
+        await CompactInTurnAsync(h);
+        await h.MarkIdleAsync();
+        await h.Queue.FlushIfIdleAsync(h.SessionId, CancellationToken.None);
+        h.Adapter.SubmittedBodies.ShouldHaveSingleItem().ShouldStartWith("[antiphon-grok-rules:");
+        await h.MarkWorkingAsync();
+
+        var text = await RefuseAsync(h);
+
+        text.ShouldContain("The read runs now and takes at most 8 more minutes.");
+        text.ShouldNotContain("--interrupt", customMessage: "the interrupt would cancel the read");
+    }
+
+    [Test]
+    public async Task Without_a_running_turn_nobody_waits_for_one()
+    {
+        await using var h = await CreateGrokAsync();
+        await CompactInTurnAsync(h);
+        await h.MarkIdleAsync();
+        await AgeReadAsync(h, 40);
+
+        await Rules(h).ReconcileAsync(h.SessionId, CancellationToken.None);
+
+        await using var db = BridgeQueueHarness.CreateContext();
+        (await db.AgentIncidents.CountAsync(i => i.SessionId == h.SessionId)).ShouldBe(0, "the read is typed at once");
+        (await RefuseAsync(h)).ShouldNotContain("running turn");
+    }
+
+    [Test]
+    public async Task A_canceled_rules_read_promises_no_delivery()
+    {
+        await using var h = await CreateGrokAsync();
+        await CompactInTurnAsync(h);
+        await using var db = BridgeQueueHarness.CreateContext();
+        var read = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.AgentSessionId == h.SessionId && m.RulesBoundarySequence != null);
+        await h.Queue.CancelAsync(h.SessionId, read.Id, CancellationToken.None);
+
+        var text = await RefuseAsync(h);
+
+        text.ShouldContain("Only a new launch of the session helps");
+        text.ShouldNotContain("goes out after");
     }
 
     [Test]
@@ -170,6 +257,28 @@ public sealed class GrokRulesMidTurnReachTests
         await Rules(h).ReconcileAsync(h.SessionId, CancellationToken.None);
         (await StateAsync(h)).ShouldBe(GrokRulesState.Ready);
         return h;
+    }
+
+    private static async Task AgeReadAsync(BridgeQueueHarness h, int minutes)
+    {
+        await using var db = BridgeQueueHarness.CreateContext();
+        await db.SessionQueuedMessages.Where(m => m.AgentSessionId == h.SessionId && m.RulesBoundarySequence != null)
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.CreatedAt, DateTime.UtcNow.AddMinutes(-minutes)));
+    }
+
+    private static async Task<string> RefuseAsync(BridgeQueueHarness h)
+    {
+        var refusal = await Should.ThrowAsync<ConflictException>(
+            () => h.Queue.EnqueueAsync(h.SessionId, "stop", MessageSendMode.Now, CancellationToken.None));
+        refusal.Code.ShouldBe("grok_rules_initialization_pending");
+        return refusal.Message;
+    }
+
+    private static async Task<int> ShownAsync(BridgeQueueHarness h)
+    {
+        await using var db = BridgeQueueHarness.CreateContext();
+        return (await new AttentionStore(db).ListRecentCriticalIncidentsAsync(DateTime.UtcNow.AddHours(-24), CancellationToken.None))
+            .Count(i => i.SessionId == h.SessionId);
     }
 
     private static AgentTask LongTask(BridgeQueueHarness h)

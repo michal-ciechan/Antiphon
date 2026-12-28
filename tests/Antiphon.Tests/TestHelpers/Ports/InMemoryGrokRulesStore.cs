@@ -52,7 +52,7 @@ internal sealed class InMemoryGrokRulesStore : IGrokRulesStore
         Task.FromResult(_rows.Any(m => m.Id == id && m.AgentSessionId == sessionId
             && m.Origin == QueuedMessageOrigin.System && m.RulesRefreshKey is not null));
 
-    public Task<Guid?> FindActiveTaskIdAsync(Guid sessionId, CancellationToken ct) => Task.FromResult<Guid?>(null);
+    public Task<GrokRulesWait> ReadWaitAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
 
     public Task<bool> HasIncidentAsync(Guid id, CancellationToken ct) => Task.FromResult(_incidents.Any(i => i.Id == id));
 

@@ -288,13 +288,16 @@ public sealed class GrokRulesRefreshService(
         {
             session.GrokRulesState = current.All(m => m.RulesAcknowledgedAt is not null) ? GrokRulesState.Ready : GrokRulesState.Pending;
             if (session.GrokRulesState == GrokRulesState.Ready) session.GrokRulesReadyAt ??= clock.GetUtcNow().UtcDateTime;
-            // Nobody can reach the session while the read waits. The incident takes the id of the read, so it is written once.
+            // Nobody can reach the session while a turn holds the read back. The incident takes the id of the read, so it
+            // is written once. Without a running turn the read is typed at once.
             if (session.GrokRulesState == GrokRulesState.Pending && session.Status == SessionStatus.Running
                 && pending.FirstOrDefault() is { RulesBoundarySequence: not null, Status: QueuedMessageStatus.Pending } waiting
                 && clock.GetUtcNow().UtcDateTime - waiting.CreatedAt >= ReportWaitAfter
-                && !await store.HasIncidentAsync(waiting.Id, ct))
-                await ReportAsync(waiting.Id, "grok_rules_refresh_waiting",
-                    WaitingReport(await store.FindActiveTaskIdAsync(sessionId, ct)));
+                && !await store.HasIncidentAsync(waiting.Id, ct)
+                && await store.ReadWaitAsync(sessionId, ct) is { Working: true } wait)
+                await ReportAsync(waiting.Id, GrokRulesWait.IncidentReason,
+                    "Grok compacted its context and has to read its rules again. That read has waited more than "
+                    + $"{ReportWaitAfter.TotalMinutes:0} minutes, and queued messages wait behind it.{WayOut(wait)}");
         }
         else
         {
@@ -331,12 +334,44 @@ public sealed class GrokRulesRefreshService(
         }
     }
 
-    private static string WaitingReport(Guid? taskId) =>
-        "Grok compacted its context and has to read its rules again. That read has waited more than "
-        + $"{ReportWaitAfter.TotalMinutes:0} minutes for the running turn to end, and queued messages wait behind it. "
-        + (taskId is not { } id
-            ? "They go out by themselves after the turn and the read."
-            : $"To end the turn now: scripts/antiphon delegate refine {DelegationReportFormatter.Short(id)} \"<message>\" --interrupt");
+    /// <summary>Why a session with a pending rules read refuses a message, and what helps.</summary>
+    internal static async Task<string> PendingRefusalAsync(IGrokRulesStore store, AgentSession session, DateTime now, CancellationToken ct)
+    {
+        var reads = OpenReads(session, await store.ReadRefreshRowsAsync(session.Id, ct));
+        // A canceled read is not asked again in this launch.
+        if (reads.Any(m => m.Status == QueuedMessageStatus.Canceled))
+            return "Nothing was typed: the rules read of this Grok session was canceled, so queued messages do not go out "
+                + "either. Only a new launch of the session helps.";
+        const string text = "Nothing was typed: Grok has to read its rules first. A message that is sent to the queue, or "
+            + "that is already in it, goes out after that read.";
+        if (reads.FirstOrDefault(m => IsRunning(m, now)) is { } read)
+            return text + " The read runs now" + (read.RulesDeadlineAt is { } deadline
+                ? $" and takes at most {Math.Ceiling((deadline - now).TotalMinutes):0} more minutes." : ".");
+        return text + WayOut(await store.ReadWaitAsync(session.Id, ct));
+    }
+
+    /// <summary>The turn that runs is the rules read. An interrupt would cancel the read and close the session.</summary>
+    internal static async Task<bool> IsReadRunningAsync(IGrokRulesStore store, AgentSession session, DateTime now, CancellationToken ct) =>
+        session.GrokRulesState == GrokRulesState.Pending
+        && OpenReads(session, await store.ReadRefreshRowsAsync(session.Id, ct)).Any(m => IsRunning(m, now));
+
+    private static bool IsRunning(SessionQueuedMessage read, DateTime now) =>
+        read.DeliveryAttempts > 0 && !(read.RulesDeadlineAt <= now);
+
+    private static List<SessionQueuedMessage> OpenReads(AgentSession session, List<SessionQueuedMessage> rows) =>
+        rows.Where(m => m.RulesAcknowledgedAt is null && m.RulesFailure is null && m.RulesCoveredByMessageId is null
+            && ParseReceipt(m.RulesReceiptJson)?.Generation == session.GrokRulesGeneration).ToList();
+
+    private static string WayOut(GrokRulesWait wait)
+    {
+        if (!wait.Working) return "";
+        var task = wait.TaskId is { } id ? DelegationReportFormatter.Short(id) : null;
+        if (wait.QuestionOpen)
+            return " The read waits for the end of the running turn, and that turn waits for an answer to its question."
+                + (task is null ? "" : $" Answer it with: scripts/antiphon delegate reply {task} \"<answer>\"");
+        return " The read waits for the end of the running turn."
+            + (task is null ? "" : $" To end that turn now: scripts/antiphon delegate refine {task} \"<message>\" --interrupt");
+    }
 
     public static string Prompt(Guid id, GrokRulesReceipt receipt) =>
         $"{Header(id)}\nRead the ENTIRE standing rules file \"{receipt.Path}\"; use continuation reads beyond the 1,000-line tool default. "

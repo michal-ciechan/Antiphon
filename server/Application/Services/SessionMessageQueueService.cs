@@ -2471,12 +2471,6 @@ public sealed partial class SessionMessageQueueService
 
     internal enum FlushResult { Nothing, Delivered, Failed, LateConfirmed }
 
-    private static string RulesPendingRefusal(AgentSession session) =>
-        "Nothing was typed: Grok has to read its rules first. A message that is sent to the queue, or that is already "
-        + "in it, goes out after that read."
-        + (session.GrokRulesReadyAt is null ? "" : " The read waits for the end of the running turn. "
-            + "For a task, end that turn with: scripts/antiphon delegate refine <id> \"<message>\" --interrupt");
-
     private async Task EnsureRulesAllowOrdinaryInputAsync(Guid sessionId, CancellationToken ct, bool answer = false)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
@@ -2484,7 +2478,8 @@ public sealed partial class SessionMessageQueueService
         var session = await store.RequireSessionUntrackedAsync(sessionId, ct);
         // The turn waits for the answer and a due rules read waits for the turn, so the answer goes first.
         if (GrokRulesRefreshService.IsClosed(session) && !(answer && session.GrokRulesState == GrokRulesState.Pending))
-            throw new ConflictException(session.GrokRulesFailure ?? RulesPendingRefusal(session),
+            throw new ConflictException(session.GrokRulesFailure ?? await GrokRulesRefreshService.PendingRefusalAsync(
+                    scope.ServiceProvider.GetRequiredService<IGrokRulesStore>(), session, UtcNow(), ct),
                 session.GrokRulesState == GrokRulesState.Failed
                     ? (session.GrokRulesFailure?.Split(':')[0] ?? "grok_rules_initialization_failed")
                     : "grok_rules_initialization_pending");

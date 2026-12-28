@@ -1010,6 +1010,8 @@ namespace Antiphon.Nightly
                 {
                     // Write-Output $null printed nothing.
                     if (!IsNull(BoardCli.Get(summary, "interruptWritten"))) Out.WriteLine(T(summary, "interruptWritten"));
+                    if (Same(T(summary, "interruptWritten"), "refused:rules-read-running"))
+                        Out.WriteLine("Grok is reading its rules, and an interrupt would break that read. Wait: the message is queued and goes out after it. The read ends or fails within GrokRules:RefreshTimeoutSeconds (default 8 minutes).");
                     if (!IsNull(BoardCli.Get(summary, "refinementDelivered"))) Out.WriteLine(T(summary, "refinementDelivered"));
                 }
                 return 0;

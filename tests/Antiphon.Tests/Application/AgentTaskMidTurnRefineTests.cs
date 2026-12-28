@@ -114,6 +114,38 @@ public sealed class AgentTaskMidTurnRefineTests
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.GrokRulesState, state));
     }
 
+    /// <summary>
+    /// The turn that runs is the rules read itself: the key would cancel it and the session would fail with missing_ack.
+    /// After its time limit the row says nothing about the running turn any more.
+    /// </summary>
+    [Test]
+    [Arguments(7, "refused:rules-read-running", 0)]
+    [Arguments(-1, "written", 1)]
+    public async Task C2823_A_running_rules_read_is_not_interrupted(int deadlineMinutes, string expected, int keys)
+    {
+        using var workspace = new TempWorkspace();
+        var fx = await PrepareAsync(workspace.Path, AgentTaskStatus.Working, AgentKind.Grok, SessionStatus.Running, openQuestion: false);
+        await using var db = CreateContext();
+        db.SessionQueuedMessages.Add(new SessionQueuedMessage
+        {
+            Id = Guid.NewGuid(), AgentSessionId = fx.SessionId, Sequence = 1, Origin = QueuedMessageOrigin.System,
+            CreatedAt = DateTime.UtcNow, RulesRefreshKey = "compact:1", Body = "read the rules",
+            Status = QueuedMessageStatus.Sent, DeliveryAttempts = 1, DeliveryVerdict = DeliveryVerdict.Delivered,
+            RulesDeadlineAt = DateTime.UtcNow.AddMinutes(deadlineMinutes),
+        });
+        await db.SaveChangesAsync();
+        await db.AgentSessions.Where(s => s.Id == fx.SessionId)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.GrokRulesState, GrokRulesState.Pending));
+
+        var summary = await CreateService(fx).RefineAsync(
+            fx.Task.Id, Message, CancellationToken.None, interruptCurrentTurn: true, requestId: Guid.NewGuid());
+
+        summary.InterruptWritten.ShouldBe(expected);
+        fx.Runner.ConditionalCalls.Count.ShouldBe(keys);
+        (await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.AgentSessionId == fx.SessionId && m.RulesRefreshKey == null))
+            .Status.ShouldBe(QueuedMessageStatus.Pending, "the message waits in the queue");
+    }
+
     [Test]
     [Arguments("setting-disabled")]
     [Arguments("kind-claude")]
@@ -1012,6 +1044,7 @@ public sealed class AgentTaskMidTurnRefineTests
                 WorktreeBasePath = Path.Combine(Path.GetTempPath(), "antiphon-c0491-wt"),
             });
             services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
+            services.TryAddScoped<IGrokRulesStore, GrokRulesStore>();
             services.AddScoped<AgentTaskService>();
             _provider = services.BuildServiceProvider();
         }

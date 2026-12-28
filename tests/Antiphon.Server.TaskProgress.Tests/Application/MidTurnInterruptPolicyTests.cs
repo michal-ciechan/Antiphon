@@ -44,6 +44,7 @@ public sealed class MidTurnInterruptPolicyTests
     [Arguments("row-sent")]
     [Arguments("row-canceled")]
     [Arguments("attempts-one")]
+    [Arguments("rules-read-running")]
     [Arguments("open-question")]
     [Arguments("modal-blocked")]
     [Arguments("composer-draft")]
@@ -72,6 +73,7 @@ public sealed class MidTurnInterruptPolicyTests
         Working = true,
         RowStatus = QueuedMessageStatus.Pending,
         DeliveryAttempts = 0,
+        RulesReadRunning = false,
         QuestionOpen = false,
         ModalBlocked = false,
         Composer = GrokComposerState.Empty,
@@ -111,6 +113,7 @@ public sealed class MidTurnInterruptPolicyTests
             "row-sent" => facts with { RowStatus = QueuedMessageStatus.Sent },
             "row-canceled" => facts with { RowStatus = QueuedMessageStatus.Canceled },
             "attempts-one" => facts with { DeliveryAttempts = 1 },
+            "rules-read-running" => facts with { RulesReadRunning = true },
             "open-question" => facts with { QuestionOpen = true },
             "modal-blocked" => facts with { ModalBlocked = true },
             "composer-draft" => facts with { Composer = GrokComposerState.Draft },
@@ -141,6 +144,7 @@ public sealed class MidTurnInterruptPolicyTests
         "row-sent" => MidTurnInterruptDecision.Refuse("already-sent"),
         "row-canceled" => MidTurnInterruptDecision.Refuse("row-not-pending"),
         "attempts-one" => MidTurnInterruptDecision.Refuse("row-attempted"),
+        "rules-read-running" => MidTurnInterruptDecision.Refuse("rules-read-running"),
         "open-question" => MidTurnInterruptDecision.Refuse("question-open"),
         "modal-blocked" => MidTurnInterruptDecision.Refuse("modal-blocked"),
         "composer-draft" => MidTurnInterruptDecision.Refuse("composer-not-empty"),

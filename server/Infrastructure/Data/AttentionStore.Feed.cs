@@ -429,6 +429,10 @@ public sealed partial class AttentionStore
                     && m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null
                     && m.DeliveryAttempts > 0 && m.MaintenanceKind == RemoteControlMaintenanceKind.None
                     && (m.LastDeliveryStartedAt ?? m.SentAt ?? m.CreatedAt) <= i.CreatedAt))
+            // A rules read that waited is over once its queue row is typed, canceled or answered.
+            .Where(i => i.FailureReason != GrokRulesWait.IncidentReason
+                || db.SessionQueuedMessages.Any(m => m.Id == i.Id
+                    && m.Status == QueuedMessageStatus.Pending && m.RulesAcknowledgedAt == null))
             .Where(i => i.FailureReason != StandingResumeNote.RefusalReason
                 || resumeNotes.Any(m => m.AgentSessionId == i.SessionId && m.Id == i.Id))
             .Select(i => new AttentionRecentIncidentRow(

@@ -1032,6 +1032,8 @@ public sealed partial class AgentTaskReplyService
         }
 
         var questionOpen = session is not null && await HasOpenQuestionToolAsync(db, sessionId, ct);
+        var rulesReadRunning = session?.GrokRulesState == GrokRulesState.Pending && await GrokRulesRefreshService.IsReadRunningAsync(
+            services.GetRequiredService<IGrokRulesStore>(), session, UtcNow(), ct);
         var modalBlocked = await queue.IsModalBlockedAsync(sessionId, ct);
         var facts = new MidTurnInterruptFacts
         {
@@ -1049,6 +1051,7 @@ public sealed partial class AgentTaskReplyService
             Working = working,
             RowStatus = row?.Status ?? QueuedMessageStatus.Canceled,
             DeliveryAttempts = row?.DeliveryAttempts ?? 0,
+            RulesReadRunning = rulesReadRunning,
             QuestionOpen = questionOpen,
             ModalBlocked = modalBlocked,
             Composer = composer,
