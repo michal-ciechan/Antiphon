@@ -3078,9 +3078,9 @@
     },
     {
       "path": "server/Application/Dtos/SessionRunnerDtos.cs",
-      "classes": 156,
+      "classes": 157,
       "reason": "cap",
-      "owed": 131,
+      "owed": 132,
       "first": [
         "RunnerGrokAdapterReadyTests",
         "RunnerLaunchReadRefusalTests",
@@ -3116,6 +3116,7 @@
         "C2683StandingRecoveryTests",
         "C2693DeafSessionTests",
         "C2813TerminalInputMarkTests",
+        "C2850ForgottenAttemptTests",
         "CallerWakeTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityRecoverySupervisionTests",
@@ -8429,9 +8430,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.Abandon.cs",
-      "classes": 153,
+      "classes": 154,
       "reason": "cap",
-      "owed": 128,
+      "owed": 129,
       "first": [
         "MatrixChildReceiptTests",
         "PhoneHomeTaskDispatchProjectionTests",
@@ -8469,6 +8470,7 @@
         "BootWedgeRelaunchParityTests",
         "C2719CallerNoteCollectTests",
         "C2800LaunchNoteTests",
+        "C2850ForgottenAttemptTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
         "CardCorrectionIntegrationTests",
@@ -8575,9 +8577,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.CallerNotes.cs",
-      "classes": 152,
+      "classes": 153,
       "reason": "cap",
-      "owed": 127,
+      "owed": 128,
       "first": [
         "ChannelBridgeTests",
         "ChannelOutboundRecoveryTests",
@@ -8614,6 +8616,7 @@
         "BootWedgeRelaunchParityTests",
         "C2719CallerNoteCollectTests",
         "C2800LaunchNoteTests",
+        "C2850ForgottenAttemptTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
         "CardCorrectionIntegrationTests",
@@ -8720,9 +8723,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.CheckPublication.cs",
-      "classes": 152,
+      "classes": 153,
       "reason": "cap",
-      "owed": 127,
+      "owed": 128,
       "first": [
         "ChannelBridgeTests",
         "ChannelOutboundRecoveryTests",
@@ -8759,6 +8762,7 @@
         "BootWedgeRelaunchParityTests",
         "C2719CallerNoteCollectTests",
         "C2800LaunchNoteTests",
+        "C2850ForgottenAttemptTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
         "CardCorrectionIntegrationTests",
@@ -8865,9 +8869,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.CodexPointers.cs",
-      "classes": 153,
+      "classes": 154,
       "reason": "cap",
-      "owed": 128,
+      "owed": 129,
       "first": [
         "ChannelBridgeTests",
         "ChannelOutboundRecoveryTests",
@@ -8904,6 +8908,7 @@
         "BootWedgeRelaunchParityTests",
         "C2719CallerNoteCollectTests",
         "C2800LaunchNoteTests",
+        "C2850ForgottenAttemptTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
         "CardCorrectionIntegrationTests",
@@ -9011,9 +9016,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.DialogAdmission.cs",
-      "classes": 152,
+      "classes": 153,
       "reason": "cap",
-      "owed": 127,
+      "owed": 128,
       "first": [
         "ChannelBridgeTests",
         "ChannelOutboundRecoveryTests",
@@ -9050,6 +9055,7 @@
         "BootWedgeRelaunchParityTests",
         "C2719CallerNoteCollectTests",
         "C2800LaunchNoteTests",
+        "C2850ForgottenAttemptTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
         "CardCorrectionIntegrationTests",
@@ -9156,9 +9162,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.DispatchBrief.cs",
-      "classes": 153,
+      "classes": 154,
       "reason": "cap",
-      "owed": 128,
+      "owed": 129,
       "first": [
         "ChannelOutboundRecoveryTests",
         "MatrixChildReceiptTests",
@@ -9195,6 +9201,7 @@
         "BootWedgeRelaunchParityTests",
         "C2719CallerNoteCollectTests",
         "C2800LaunchNoteTests",
+        "C2850ForgottenAttemptTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
         "CardCorrectionIntegrationTests",
@@ -9302,9 +9309,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.Expectations.cs",
-      "classes": 154,
+      "classes": 155,
       "reason": "cap",
-      "owed": 129,
+      "owed": 130,
       "first": [
         "ChannelBridgeTests",
         "ChannelOutboundRecoveryTests",
@@ -9341,6 +9348,7 @@
         "BootWedgeRelaunchParityTests",
         "C2719CallerNoteCollectTests",
         "C2800LaunchNoteTests",
+        "C2850ForgottenAttemptTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
         "CardCorrectionIntegrationTests",
@@ -9449,9 +9457,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.FailureIncidents.cs",
-      "classes": 152,
+      "classes": 153,
       "reason": "cap",
-      "owed": 127,
+      "owed": 128,
       "first": [
         "ChannelBridgeTests",
         "ChannelOutboundRecoveryTests",
@@ -9488,6 +9496,7 @@
         "BootWedgeRelaunchParityTests",
         "C2719CallerNoteCollectTests",
         "C2800LaunchNoteTests",
+        "C2850ForgottenAttemptTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
         "CardCorrectionIntegrationTests",
@@ -9594,9 +9603,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.LostDeliveryPages.cs",
-      "classes": 152,
+      "classes": 153,
       "reason": "cap",
-      "owed": 127,
+      "owed": 128,
       "first": [
         "ChannelBridgeTests",
         "ChannelOutboundRecoveryTests",
@@ -9633,6 +9642,7 @@
         "BootWedgeRelaunchParityTests",
         "C2719CallerNoteCollectTests",
         "C2800LaunchNoteTests",
+        "C2850ForgottenAttemptTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
         "CardCorrectionIntegrationTests",
@@ -9739,9 +9749,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.ResumeReceipt.cs",
-      "classes": 152,
+      "classes": 153,
       "reason": "cap",
-      "owed": 127,
+      "owed": 128,
       "first": [
         "ChannelBridgeTests",
         "ChannelOutboundRecoveryTests",
@@ -9778,6 +9788,7 @@
         "BootWedgeRelaunchParityTests",
         "C2719CallerNoteCollectTests",
         "C2800LaunchNoteTests",
+        "C2850ForgottenAttemptTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
         "CardCorrectionIntegrationTests",
@@ -9884,9 +9895,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.ReviewPickup.cs",
-      "classes": 152,
+      "classes": 153,
       "reason": "cap",
-      "owed": 127,
+      "owed": 128,
       "first": [
         "ChannelBridgeTests",
         "ChannelOutboundRecoveryTests",
@@ -9923,6 +9934,7 @@
         "BootWedgeRelaunchParityTests",
         "C2719CallerNoteCollectTests",
         "C2800LaunchNoteTests",
+        "C2850ForgottenAttemptTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
         "CardCorrectionIntegrationTests",
@@ -10029,9 +10041,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.Supervision.cs",
-      "classes": 152,
+      "classes": 153,
       "reason": "cap",
-      "owed": 127,
+      "owed": 128,
       "first": [
         "ChannelBridgeTests",
         "ChannelOutboundRecoveryTests",
@@ -10068,6 +10080,7 @@
         "BootWedgeRelaunchParityTests",
         "C2719CallerNoteCollectTests",
         "C2800LaunchNoteTests",
+        "C2850ForgottenAttemptTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
         "CardCorrectionIntegrationTests",
@@ -10174,9 +10187,9 @@
     },
     {
       "path": "server/Application/Services/SessionMessageQueueService.cs",
-      "classes": 157,
+      "classes": 158,
       "reason": "cap",
-      "owed": 132,
+      "owed": 133,
       "first": [
         "MatrixChildReceiptTests",
         "PhoneHomeTaskDispatchProjectionTests",
@@ -10214,6 +10227,7 @@
         "BootWedgeRelaunchParityTests",
         "C2719CallerNoteCollectTests",
         "C2800LaunchNoteTests",
+        "C2850ForgottenAttemptTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
         "CardCorrectionIntegrationTests",
@@ -11980,18 +11994,18 @@
     },
     {
       "path": "server/Domain/Entities/AgentIncident.cs",
-      "classes": 93,
+      "classes": 94,
       "reason": "cap",
-      "owed": 68,
+      "owed": 69,
       "first": [
+        "Phase9ChannelReplyStoreTests",
         "Phase9ContextCompactionStoreTests",
         "Phase9OrchestratorInstructionsStoreTests",
         "Phase9RemoteControlRecoveryStoreTests",
         "Phase9RunnerRetireStoreTests",
         "Phase9StandingBootWarningStoreTests",
         "Phase9StandingContinuityStoreTests",
-        "PhoneHomeDeferredKillTests",
-        "RemoteControlModalAttentionTests"
+        "PhoneHomeDeferredKillTests"
       ],
       "owedClasses": [
         "AgentSessionServiceIntegrationTests",
@@ -12019,6 +12033,7 @@
         "Phase9AppHostWatchdogStateAttentionStoreTests",
         "Phase9AttentionStoreTests",
         "Phase9BootReplyWatchdogStoreTests",
+        "Phase9ChannelReplyStoreTests",
         "Phase9ContextCompactionStoreTests",
         "Phase9DelegateCheckProbeStoreTests",
         "Phase9DiagnosticsBundleStoreTests",
@@ -14074,9 +14089,9 @@
     },
     {
       "path": "server/Domain/Entities/SessionQueuedMessage.cs",
-      "classes": 230,
+      "classes": 231,
       "reason": "cap",
-      "owed": 205,
+      "owed": 206,
       "first": [
         "ChannelOutboundRecoveryTests",
         "GhostSeatReleaseTests",
@@ -14130,6 +14145,7 @@
         "C2825GrokRunningTurnTests",
         "C2835FrozenGrokTests",
         "C2836RepeatedEnterTests",
+        "C2850ForgottenAttemptTests",
         "CallerWakeTests",
         "CapacityRecoveryGrantLivenessTests",
         "CapacityRecoveryServiceUnitTests",
@@ -23331,9 +23347,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/ConditionalInput.cs",
-      "classes": 52,
+      "classes": 53,
       "reason": "cap",
-      "owed": 27,
+      "owed": 28,
       "first": [
         "BlockedParkWireTests",
         "RunnerClaudeAdapterTrustPromptTests",
@@ -23356,6 +23372,7 @@
         "C2813TerminalInputMarkTests",
         "C2821SendNowAnswerTests",
         "C2821SendNowUnreadableScreenTests",
+        "C2822PersonsDraftTests",
         "ClaudeAdapterLocalShellTests",
         "DelegateBranchDeliveryTests",
         "DelegationDispatchRecoveryBoundaryTests",
@@ -23887,9 +23904,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 574,
+      "classes": 575,
       "reason": "cap",
-      "owed": 549,
+      "owed": 550,
       "first": [
         "RunnerTaskConversationTests",
         "C2126HeartbeatHostStatsTests",
@@ -24009,6 +24026,7 @@
         "C2822PersonsDraftTests",
         "C2825GrokRunningTurnTests",
         "C2836RepeatedEnterTests",
+        "C2850ForgottenAttemptTests",
         "CallerWakeTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
@@ -26239,9 +26257,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/BridgeQueueHarness.cs",
-      "classes": 180,
+      "classes": 181,
       "reason": "cap",
-      "owed": 155,
+      "owed": 156,
       "first": [
         "BootLivenessProbeScopeTests",
         "C2719CallerNoteCollectTests",
@@ -26303,6 +26321,7 @@
         "C2835FrozenGrokTests",
         "C2836RepeatedEnterTests",
         "C2837ParkedPageTests",
+        "C2850ForgottenAttemptTests",
         "CallerWakeTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityObsoleteQueueTests",
@@ -26412,9 +26431,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/ClaudeDialogFixture.cs",
-      "classes": 114,
+      "classes": 115,
       "reason": "cap",
-      "owed": 89,
+      "owed": 90,
       "first": [
         "ChannelPromptCorrelationTests",
         "CheckNoteDeliveryHandoffWorkerTests",
@@ -26455,6 +26474,7 @@
         "C2832HeldMessagePageTests",
         "C2836RepeatedEnterTests",
         "C2837ParkedPageTests",
+        "C2850ForgottenAttemptTests",
         "CapacityObsoleteQueueTests",
         "CapacityRecoveryAcceptanceTests",
         "ChannelBatchingTests",
@@ -27857,20 +27877,21 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/QueueTestClock.cs",
-      "classes": 33,
+      "classes": 34,
       "reason": "cap",
-      "owed": 8,
+      "owed": 9,
       "first": [
+        "ChannelOutboundDiscoveryTests",
         "ChannelOutboundRetentionTests",
         "ChannelReplyDurabilityTests",
         "OutputDistillationDeadlineTests",
         "PhoneHomeRollingRunnerTests",
         "ProviderQuotaRefusalAcceptanceTests",
         "SessionMessageQueueDeliveryVerificationTests",
-        "SessionMessageQueueInterruptedAttemptTests",
-        "SessionRunnerEventPumpTests"
+        "SessionMessageQueueInterruptedAttemptTests"
       ],
       "owedClasses": [
+        "ChannelOutboundDiscoveryTests",
         "ChannelOutboundRetentionTests",
         "ChannelReplyDurabilityTests",
         "OutputDistillationDeadlineTests",
@@ -29946,7 +29967,10 @@
     {
       "path": ".antiphon/fixtures/card-1521/partial-boot-pointers.approved.json",
       "classes": [
-        "SessionMessageQueueCodexPointerTests"
+        "C2850ForgottenAttemptTests",
+        "SessionMessageQueueCodexPointerTests",
+        "SessionMessageQueueInterruptedAttemptTests",
+        "SessionMessageQueueWedgedHeadTests"
       ]
     },
     {
@@ -49030,6 +49054,7 @@
         "C2549TerminalLeaseReleaseTests",
         "C2682PendingSlotReleaseTests",
         "C2683StandingRecoveryTests",
+        "C2850ForgottenAttemptTests",
         "ChannelInboundRecoveryTests",
         "ChannelOutboundDeliveryTests",
         "DelegateCheckProbeTests",
@@ -49038,7 +49063,6 @@
         "HerdrSupervisionAttentionTests",
         "IncidentPageNotifierTests",
         "Phase9ChannelBridgeStoreTests",
-        "Phase9ChannelReplyStoreTests",
         "Phase9IncidentPageStoreTests",
         "Phase9OrchestratorInvestigationSweepStoreTests",
         "RunnerSlotEndpointTests",
@@ -49436,6 +49460,7 @@
         "C2683StandingRecoveryTests",
         "C2693DeafSessionTests",
         "C2832HeldMessagePageTests",
+        "C2850ForgottenAttemptTests",
         "ChannelOutboundDeliveryTests",
         "ChannelOutboundFailurePolicyTests",
         "HostStatsPollServiceTests",
@@ -65007,8 +65032,16 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.SessionQueue.Tests/Application/C2850ForgottenAttemptTests.cs",
+      "classes": [
+        "SessionMessageQueueInterruptedAttemptTests",
+        "SessionMessageQueueWedgedHeadTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.SessionQueue.Tests/Application/SessionMessageQueueBootWedgeTests.cs",
       "classes": [
+        "C2850ForgottenAttemptTests",
         "DeliveryFailurePageTests",
         "SessionMessageQueueCodexPointerTests"
       ]
@@ -68709,11 +68742,11 @@
         "C2835FrozenGrokTests",
         "C2836RepeatedEnterTests",
         "C2837ParkedPageTests",
+        "C2850ForgottenAttemptTests",
         "CapacityObsoleteQueueTests",
         "ChannelBridgeTests",
         "ChannelInputWithheldIncidentTests",
         "ChannelOutboundDeliveryTests",
-        "ChannelOutboundDiscoveryTests",
         "ChannelOutboundTrailingRecoveryTests",
         "CodexCliObservationTests",
         "QueueTestClockGuardTests",
@@ -73224,6 +73257,7 @@
         "C2835FrozenGrokTests",
         "C2836RepeatedEnterTests",
         "C2837ParkedPageTests",
+        "C2850ForgottenAttemptTests",
         "CapacityObsoleteQueueTests",
         "ChannelInboundRecoveryTests",
         "ChannelOutboundUnifiedTransportTests",
