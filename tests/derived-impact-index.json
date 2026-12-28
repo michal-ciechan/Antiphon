@@ -3305,9 +3305,9 @@
     },
     {
       "path": "server/Application/Exceptions/ConflictException.cs",
-      "classes": 244,
+      "classes": 245,
       "reason": "cap",
-      "owed": 219,
+      "owed": 220,
       "first": [
         "AgentTaskReplyOverlayTests",
         "C0824RefOnlyIdentityTests",
@@ -3410,6 +3410,7 @@
         "CheckSpecialistLaunchPolicyTests",
         "CheckpointSourceApprovalTests",
         "ClaudeDialogDeliveryTests",
+        "CodexCliObservationGapTests",
         "CodexPhoneHomeProjectionTests",
         "CodexStartupDeliveryTests",
         "ComplexityChainRoleTests",
@@ -5138,20 +5139,22 @@
     },
     {
       "path": "server/Application/Services/AgentSessionService.cs",
-      "classes": 67,
+      "classes": 68,
       "reason": "cap",
-      "owed": 42,
+      "owed": 43,
       "first": [
+        "AgentAttachHerdrTests",
+        "AgentChannelServiceIntegrationTests",
         "AgentSessionInterruptedLaunchResumeTests",
         "AgentStartRecoveryTests",
         "AgentTaskPoolTests",
         "BoardE2ETests",
         "BoardServiceIntegrationTests",
-        "BootLivenessProbeScopeTests",
-        "BootStallDetectionTests",
-        "CapacityAdmissionLifecycleTests"
+        "BootLivenessProbeScopeTests"
       ],
       "owedClasses": [
+        "AgentAttachHerdrTests",
+        "AgentChannelServiceIntegrationTests",
         "AgentSessionInterruptedLaunchResumeTests",
         "AgentStartRecoveryTests",
         "AgentTaskPoolTests",
@@ -5165,7 +5168,6 @@
         "CardReviewServiceIntegrationTests",
         "CardVerificationPolicyTests",
         "ChannelOutboundRecoveryTests",
-        "CodexCliObservationTests",
         "DelegationBriefRecoveryTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "GitHubReviewPickupAdmissionTests",
@@ -23843,19 +23845,20 @@
       "reason": "cap",
       "owed": 108,
       "first": [
+        "AgentSessionRuntimeTests",
         "RemoteControlModalPersistenceTests",
         "AgentSessionServiceIntegrationTests",
         "PhoneHomeLaunchConnectionLossTests",
         "RemoteControlConditionalInputTests",
         "AgentTaskReplyIntegrationTests",
         "CodexStartupDeliveryTests",
-        "DataRetentionServiceTests",
-        "CompactionContinuationWireTests"
+        "DataRetentionServiceTests"
       ],
       "owedClasses": [
         "AgentControlServiceIntegrationTests",
         "AgentSessionInterruptedLaunchResumeTests",
         "AgentSessionLaunchQueueOwnershipTests",
+        "AgentSessionRuntimeTests",
         "AgentSessionServiceIntegrationTests",
         "AgentTaskDeliveryWatchdogTests",
         "AgentTaskInputFallbackTests",
@@ -23896,7 +23899,6 @@
         "ClaudeDialogInputGuardTests",
         "CodexBootPointerCanaryTests",
         "CodexCliObservationGapTests",
-        "CodexCliObservationTests",
         "CodexStartupDeliveryTests",
         "CompactionContinuationStopTests",
         "CompactionContinuationWireTests",
@@ -33470,6 +33472,7 @@
         "AgentSessionRuntimeTests",
         "AgentTaskLivenessTests",
         "AgentTaskRetryLivingSessionTests",
+        "CodexCliObservationGapTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "ResumeAfterRunnerMoveTests"
       ]
@@ -40879,8 +40882,6 @@
     {
       "path": "server/Application/Services/AgentSessionService.cs",
       "classes": [
-        "AgentAttachHerdrTests",
-        "AgentChannelServiceIntegrationTests",
         "AgentSessionCancelledTurnTests",
         "AgentSessionLaunchFailureTests",
         "AgentSessionServiceIntegrationTests",
@@ -40888,6 +40889,8 @@
         "C0824WorkspaceSlotServerTests",
         "Card1619ExitConsumerTests",
         "ClaudeDialogDeliveryTests",
+        "CodexCliObservationGapTests",
+        "CodexCliObservationTests",
         "CodexStartupDeliveryTests",
         "DelegateLaunchArgvIntegrityTests",
         "DelegationDispatchRecoveryBoundaryTests",
@@ -43253,6 +43256,7 @@
       "classes": [
         "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskRetryLivingSessionTests",
+        "CodexCliObservationGapTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "GrokSignInRuntimeTests",
@@ -60640,9 +60644,9 @@
       "path": "src/Antiphon.SessionRunner.Contracts/SessionGeneration.cs",
       "classes": [
         "AgentSessionLaunchFailureTests",
-        "AgentSessionRuntimeTests",
         "C1677RetentionDispatchTests",
         "C1677TempSweepDispatchTests",
+        "CodexCliObservationTests",
         "CodexProviderAuthRoutingTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "GrokStartupReadyOrderingTests",
@@ -68087,6 +68091,7 @@
         "AgentTaskPoolTests",
         "C0824RefOnlyIdentityTests",
         "CapacityLockOrderTests",
+        "CodexCliObservationGapTests",
         "ReviewEndToEndApiTests",
         "TaskWorktreeRetirementTests"
       ]
