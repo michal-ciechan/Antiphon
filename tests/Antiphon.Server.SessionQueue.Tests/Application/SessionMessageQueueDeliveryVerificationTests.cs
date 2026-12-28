@@ -71,6 +71,25 @@ public partial class SessionMessageQueueDeliveryVerificationTests
         .Select(i => $"{i.Kind}:{i.Severity}:{i.Message}")
         .ToList();
 
+    // CARD-0745. The output of the typed text must not count as an answer to the Enter.
+    [Test]
+    public async Task The_Enter_waits_until_the_screen_has_been_still_for_the_settle_time()
+    {
+        await using var h = await CreateClaudeHarnessAsync(new()
+        {
+            AlwaysOn = true,
+            TimeProvider = QueueTestClock.SkippingDelays(),
+            ConfigureDeliveryVerification = v => v.PostEvidenceSettleMs = 2_500,
+        });
+        var written = new List<(string Input, DateTime At)>();
+        h.Adapter.ConditionalInputWritten = request => written.Add((request.Input, h.Now));
+
+        await h.Queue.EnqueueAsync(h.SessionId, "verified hello", MessageSendMode.WhenIdle, CancellationToken.None);
+
+        written.Select(w => w.Input).ShouldBe(["verified hello", "\r"]);
+        (written[1].At - written[0].At).ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(2_500));
+    }
+
     [Test]
     public async Task Verified_delivery_types_body_then_submits_and_leaves_no_incident()
     {
