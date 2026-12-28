@@ -36,6 +36,21 @@ public class C2821SendNowAnswerTests
         (await h.RowsAsync()).ShouldBeEmpty();
     }
 
+    /// <summary>The runner refuses with a code. A person reads a sentence.</summary>
+    [Test]
+    [Arguments(ConditionalInputOutcomes.ModalBlocked, "A dialog or a question is open in the session.")]
+    [Arguments(ConditionalInputOutcomes.ObservationUnknown, "The screen of the session could not be read.")]
+    public async Task C2821_The_reason_is_a_sentence(string reason, string sentence)
+    {
+        await using var h = await PhoneHomeOutageHarness.CreateAsync(remote: false, queueClockSpeed: 5);
+        using var http = h.Http;
+        h.Bridge.Adapter.ConditionalOutcomeOverride = reason;
+
+        var problem = await PostAsync(h, http, HttpStatusCode.ServiceUnavailable);
+
+        problem.GetProperty("detail").GetString()!.ShouldStartWith($"Nothing was sent. {sentence}");
+    }
+
     [Test]
     public async Task C2821_A_message_held_after_the_typing_says_do_not_send_it_again()
     {

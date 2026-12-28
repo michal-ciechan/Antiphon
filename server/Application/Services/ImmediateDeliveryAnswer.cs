@@ -1,5 +1,6 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -22,8 +23,16 @@ internal static class ImmediateDeliveryAnswer
     public static SessionQueueDto RequireTyped(SessionQueueDto queue) =>
         queue is { ModalBlocked: true, LastDelivery: null }
             ? throw new ServiceUnavailableException(
-                $"Nothing was sent. {queue.ModalBlockedReason ?? "The session's screen holds input"}. {NoRow}", NotSentCode)
+                $"Nothing was sent. {Sentence(queue.ModalBlockedReason)}. {NoRow}", NotSentCode)
             : queue;
+
+    private static string Sentence(string? reason) => reason switch
+    {
+        ConditionalInputOutcomes.ModalBlocked or "terminal-overlay" => "A dialog or a question is open in the session",
+        ConditionalInputOutcomes.ObservationUnknown or null => "The screen of the session could not be read",
+        ConditionalInputOutcomes.StaleObservation => "The screen of the session changed at that moment",
+        _ => reason,
+    };
 
     /// <param name="notSent">What becomes of a message of which nothing was sent.</param>
     /// <param name="unknown">What else is known of a message that may have been sent.</param>
