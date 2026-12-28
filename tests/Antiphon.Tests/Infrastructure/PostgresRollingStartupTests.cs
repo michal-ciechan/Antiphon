@@ -105,6 +105,8 @@ public sealed class PostgresRollingStartupTests
             start.Environment["Git__WorkspacePath"] = _workspace;
             start.Environment["Git__WorktreeBasePath"] = Path.Combine(_workspace, "worktrees");
             start.Environment["DataProtection__KeyRingPath"] = Path.Combine(_workspace, "keys");
+            start.Environment[ProductionRunnerGuard.StoreRootEnvVar] = Path.Combine(_workspace, "store");
+            start.Environment[ProductionRunnerGuard.PushKeyPathEnvVar] = Path.Combine(_workspace, "web-push-vapid.json");
             start.Environment["AgentTui__ImportProfilesOnStartup"] = "false";
             start.Environment["Serilog__LogPath"] = Path.Combine(_workspace, "logs");
             start.Environment["Serilog__ConsoleMinimumLevel"] = "Information";

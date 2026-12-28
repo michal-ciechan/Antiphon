@@ -603,6 +603,21 @@ public class AntiphonAppFixture
                 builder.UseWebRoot(_webRoot);
             }
 
+            // CARD-2818: this fixture does not link the assembly guard. Composition reads the key ring
+            // before the in-memory collection below exists. UseSetting is the args CreateBuilder loads;
+            // CreateHost also sets the same paths in the environment for that read.
+            var keyRing = Path.Combine(_workspacePath, "data-protection-keys");
+            var store = Path.Combine(_workspacePath, "store");
+            var pushKey = Path.Combine(_workspacePath, "web-push-vapid.json");
+            var operatorToken = Path.Combine(_workspacePath, "operator-token");
+            var instructions = Path.Combine(
+                _workspacePath, "orchestrator", AntiphonDataPaths.OrchestratorInstructionsFileName);
+            builder.UseSetting("DataProtection:KeyRingPath", keyRing);
+            builder.UseSetting("Store:Root", store);
+            builder.UseSetting("TeamHome:Push:KeyPath", pushKey);
+            builder.UseSetting(OperatorTokenFile.PathKey, operatorToken);
+            builder.UseSetting("Delegation:OrchestratorInstructions:Path", instructions);
+
             builder.ConfigureAppConfiguration((_, config) =>
             {
                 // CARD-2548 (rc runs 10c0fae6 and 691dca88): Program boots in Development, whose host defaults add the server
@@ -615,6 +630,9 @@ public class AntiphonAppFixture
                     ["ConnectionStrings:DefaultConnection"] = _connectionString,
                     ["Git:WorkspacePath"] = _workspacePath,
                     ["Git:WorktreeBasePath"] = Path.Combine(_workspacePath, "worktrees"),
+                    ["DataProtection:KeyRingPath"] = keyRing,
+                    ["Store:Root"] = store,
+                    ["TeamHome:Push:KeyPath"] = pushKey,
                     ["GitHub:Enabled"] = "false",
                     ["Agents:DefaultDefinition"] = "e2e-raw",
                     ["Agents:Definitions:e2e-raw:Kind"] = "Raw",
@@ -633,7 +651,7 @@ public class AntiphonAppFixture
                     ["Delegation:OutputDistillerEnabled"] = "false",
                     ["Delegation:OutputDistillerWorkingDirectory"] = Path.Combine(_workspacePath, "output-distiller"),
                     // CARD-0676 F-2: this host's own operator token, never the machine's real file.
-                    [OperatorTokenFile.PathKey] = Path.Combine(_workspacePath, "operator-token"),
+                    [OperatorTokenFile.PathKey] = operatorToken,
                     // CARD-1797: each boot's fresh check-interpreter directory would otherwise add one
                     // more trust entry to the runner user's real .claude.json.
                     ["Delegation:SpecialistClaudeConfigPath"] = OwnedClaudeConfigPath(_workspacePath),
@@ -644,8 +662,7 @@ public class AntiphonAppFixture
                     // CARD-2711: its repository list defaults in code to C:\src\Antiphon on Windows; never maintain the operator's checkout.
                     ["RepositoryGitMaintenance:Enabled"] = "false",
                     // CARD-2816: this fixture does not link the assembly guard, so an empty path writes the operator's file.
-                    ["Delegation:OrchestratorInstructions:Path"] = Path.Combine(
-                        _workspacePath, "orchestrator", AntiphonDataPaths.OrchestratorInstructionsFileName),
+                    ["Delegation:OrchestratorInstructions:Path"] = instructions,
                 };
 
                 if (_diagnosticsDirectory is not null)
@@ -746,7 +763,7 @@ public class AntiphonAppFixture
             });
 
             using (TestTrace.ChunkSpan("KestrelWebApplicationFactory build"))
-                KestrelHost = builder.Build();
+                KestrelHost = WithOwnedUserData(_workspacePath, () => builder.Build());
             using (TestTrace.ChunkSpan("KestrelWebApplicationFactory start"))
                 KestrelHost.Start();
 
@@ -762,6 +779,49 @@ public class AntiphonAppFixture
             dummyHost.Start();
 
             return dummyHost;
+        }
+
+        private static readonly object UserDataGate = new();
+
+        /// <summary>
+        /// CARD-2818: hold the five paths in the process environment until <c>Build</c> returns.
+        /// That return is the host-built signal, still inside startup, after composition has read them.
+        /// </summary>
+        private static T WithOwnedUserData<T>(string workspace, Func<T> body)
+        {
+            lock (UserDataGate)
+            {
+                string[] names =
+                [
+                    "DataProtection__KeyRingPath",
+                    "Store__Root",
+                    "TeamHome__Push__KeyPath",
+                    "Operator__TokenPath",
+                    "Delegation__OrchestratorInstructions__Path",
+                ];
+                string[] values =
+                [
+                    Path.Combine(workspace, "data-protection-keys"),
+                    Path.Combine(workspace, "store"),
+                    Path.Combine(workspace, "web-push-vapid.json"),
+                    Path.Combine(workspace, "operator-token"),
+                    Path.Combine(workspace, "orchestrator", AntiphonDataPaths.OrchestratorInstructionsFileName),
+                ];
+                var previous = new string?[names.Length];
+                for (var i = 0; i < names.Length; i++)
+                    previous[i] = Environment.GetEnvironmentVariable(names[i]);
+                try
+                {
+                    for (var i = 0; i < names.Length; i++)
+                        Environment.SetEnvironmentVariable(names[i], values[i]);
+                    return body();
+                }
+                finally
+                {
+                    for (var i = 0; i < names.Length; i++)
+                        Environment.SetEnvironmentVariable(names[i], previous[i]);
+                }
+            }
         }
 
         protected override void Dispose(bool disposing)

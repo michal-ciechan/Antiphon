@@ -56,6 +56,40 @@ public class ProductionRunnerGuard
     /// </summary>
     public const string OrchestratorInstructionsPathEnvVar = "Delegation__OrchestratorInstructions__Path";
 
+    /// <summary>CARD-2818. Environment form of <c>DataProtection:KeyRingPath</c>. Composition reads this before a factory's in-memory settings exist.</summary>
+    public const string KeyRingPathEnvVar = "DataProtection__KeyRingPath";
+
+    /// <summary>CARD-2818. Environment form of <c>Store:Root</c>.</summary>
+    public const string StoreRootEnvVar = "Store__Root";
+
+    /// <summary>CARD-2818. Environment form of <c>TeamHome:Push:KeyPath</c>.</summary>
+    public const string PushKeyPathEnvVar = "TeamHome__Push__KeyPath";
+
+    /// <summary>CARD-2818. Environment form of <c>Operator:TokenPath</c>.</summary>
+    public const string OperatorTokenPathEnvVar = "Operator__TokenPath";
+
+    /// <summary>One host's five user-data paths. The leaves match the factories that already name them.</summary>
+    public readonly record struct HostDataPaths(
+        string KeyRing, string Store, string PushKey, string OperatorToken, string Instructions);
+
+    /// <summary>Paths under <paramref name="root"/> for a host that does not already use a different key-ring leaf.</summary>
+    public static HostDataPaths For(string root) => new(
+        Path.Combine(root, "data-protection-keys"),
+        Path.Combine(root, "store"),
+        Path.Combine(root, "web-push-vapid.json"),
+        Path.Combine(root, "operator-token"),
+        Path.Combine(root, "orchestrator", OrchestratorInstructionsFileName));
+
+    private static readonly object UserDataGate = new();
+    private static readonly string[] UserDataEnvVars =
+    [
+        KeyRingPathEnvVar,
+        StoreRootEnvVar,
+        PushKeyPathEnvVar,
+        OperatorTokenPathEnvVar,
+        OrchestratorInstructionsPathEnvVar,
+    ];
+
     /// <summary>
     /// Leaf name of the instructions file. Matches <c>AntiphonDataPaths.OrchestratorInstructionsFileName</c>.
     /// Repeated here because this file is compiled into projects that do not reference the server.
@@ -78,10 +112,9 @@ public class ProductionRunnerGuard
         Environment.SetEnvironmentVariable(HangfireServerEnabledEnvVar, "false");
         Environment.SetEnvironmentVariable(ZombieCensusEnabledEnvVar, "false");
         Environment.SetEnvironmentVariable(RepositoryGitMaintenanceEnabledEnvVar, "false");
-        var instructionsDirectory = Path.Combine(
-            Path.GetTempPath(), "antiphon-test-data", Guid.NewGuid().ToString("N"), "orchestrator");
-        OrchestratorInstructionsPath = Path.Combine(instructionsDirectory, OrchestratorInstructionsFileName);
-        Environment.SetEnvironmentVariable(OrchestratorInstructionsPathEnvVar, OrchestratorInstructionsPath);
+        var paths = For(Path.Combine(Path.GetTempPath(), "antiphon-test-data", Guid.NewGuid().ToString("N")));
+        OrchestratorInstructionsPath = paths.Instructions;
+        Assign(paths);
         Console.WriteLine(
             $"[CARD-0204] {BaseUrlEnvVar}={DeadRunnerBaseUrl}, {CheckInterpreterEnvVar}=false, "
             + $"{DiagnoseEnvVar}=false and {OutputDistillerEnvVar}=false for every Program boot in "
@@ -99,6 +132,68 @@ public class ProductionRunnerGuard
         Console.WriteLine(
             $"[CARD-2816] {OrchestratorInstructionsPathEnvVar}={OrchestratorInstructionsPath} for every Program boot in this assembly "
             + "- test hosts never write the operator's orchestrator instructions file.");
+        Console.WriteLine(
+            $"[CARD-2818] {KeyRingPathEnvVar}={paths.KeyRing}, {StoreRootEnvVar}={paths.Store}, "
+            + $"{PushKeyPathEnvVar}={paths.PushKey}, {OperatorTokenPathEnvVar}={paths.OperatorToken} "
+            + "for every Program boot in this assembly - test hosts never write the operator's key ring, store, push key or operator token.");
+    }
+
+    /// <summary>
+    /// Point the process environment at <paramref name="paths"/> for <paramref name="body"/> only.
+    /// Composition reads the key ring before a factory's in-memory settings exist, and
+    /// <c>WebApplication.CreateBuilder</c> loads the environment at that moment.
+    /// The lock is held until the host build returns, which is still inside startup, so a second
+    /// boot cannot replace the paths before the first one has read them. The previous values
+    /// (the assembly belt) are put back afterwards.
+    /// </summary>
+    public static T WithHostDataPaths<T>(HostDataPaths paths, Func<T> body)
+    {
+        lock (UserDataGate)
+        {
+            var previous = Snapshot();
+            try
+            {
+                Assign(paths);
+                return body();
+            }
+            finally
+            {
+                Restore(previous);
+            }
+        }
+    }
+
+    /// <summary>The configuration keys, with colons, for the same paths <see cref="Assign"/> puts in the environment.</summary>
+    public static void Bind(HostDataPaths paths, Action<string, string> set)
+    {
+        set(KeyRingPathEnvVar.Replace("__", ":", StringComparison.Ordinal), paths.KeyRing);
+        set(StoreRootEnvVar.Replace("__", ":", StringComparison.Ordinal), paths.Store);
+        set(PushKeyPathEnvVar.Replace("__", ":", StringComparison.Ordinal), paths.PushKey);
+        set(OperatorTokenPathEnvVar.Replace("__", ":", StringComparison.Ordinal), paths.OperatorToken);
+        set(OrchestratorInstructionsPathEnvVar.Replace("__", ":", StringComparison.Ordinal), paths.Instructions);
+    }
+
+    private static void Assign(HostDataPaths paths)
+    {
+        Environment.SetEnvironmentVariable(KeyRingPathEnvVar, paths.KeyRing);
+        Environment.SetEnvironmentVariable(StoreRootEnvVar, paths.Store);
+        Environment.SetEnvironmentVariable(PushKeyPathEnvVar, paths.PushKey);
+        Environment.SetEnvironmentVariable(OperatorTokenPathEnvVar, paths.OperatorToken);
+        Environment.SetEnvironmentVariable(OrchestratorInstructionsPathEnvVar, paths.Instructions);
+    }
+
+    private static string?[] Snapshot()
+    {
+        var previous = new string?[UserDataEnvVars.Length];
+        for (var i = 0; i < UserDataEnvVars.Length; i++)
+            previous[i] = Environment.GetEnvironmentVariable(UserDataEnvVars[i]);
+        return previous;
+    }
+
+    private static void Restore(string?[] previous)
+    {
+        for (var i = 0; i < UserDataEnvVars.Length; i++)
+            Environment.SetEnvironmentVariable(UserDataEnvVars[i], previous[i]);
     }
 }
 
