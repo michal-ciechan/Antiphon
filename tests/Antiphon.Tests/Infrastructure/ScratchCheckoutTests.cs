@@ -262,8 +262,9 @@ public sealed class ScratchCheckoutTests
         {
             Directory.CreateDirectory(System.IO.Path.Combine(Path, ".antiphon"));
             File.WriteAllText(System.IO.Path.Combine(Path, "a.txt"), "a");
+            // It also ends when its folder goes: a test that fails before "go" would leave it running for ever.
             File.WriteAllText(System.IO.Path.Combine(Path, ".antiphon", "commands.yaml"),
-                "commands:\n  wait:\n    run: [sh, -c, \"echo said something; touch started; until [ -e go ]; do sleep 0.1; done\"]\n");
+                "commands:\n  wait:\n    run: [sh, -c, \"echo said something; touch started; while [ -e started ] && [ ! -e go ]; do sleep 0.1; done\"]\n");
             Git("init", "-q");
             Git("add", "-A");
             Git("-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "a");
