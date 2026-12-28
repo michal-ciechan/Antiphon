@@ -90,17 +90,11 @@ public sealed class DeadSessionFirstSeenState
 
     /// <summary>
     /// CARD-2792. The caller hears of each reason once per start of the session (CARD-2814). A server restart repeats the
-    /// note. The delivery watchdog does not know the start, so its note counts for the first one that is known here.
+    /// note. Without a session row the start is not known, and then a note for any start counts.
     /// <see cref="KeepOnly"/> leaves these entries: it cannot tell a task that ended from one that is Blocked for a moment.
     /// </summary>
-    public bool CallerTold(Guid sessionId, bool living, DateTime? generation)
-    {
-        if (!_callerTold.TryGetValue((sessionId, living), out var told))
-            return false;
-        if (told is null && generation is not null)
-            MarkCallerTold(sessionId, living, generation);
-        return told is null || generation is null || told == generation;
-    }
+    public bool CallerTold(Guid sessionId, bool living, DateTime? generation) =>
+        _callerTold.TryGetValue((sessionId, living), out var told) && (generation is null || told == generation);
 
     public void MarkCallerTold(Guid sessionId, bool living, DateTime? generation) => _callerTold[(sessionId, living)] = generation;
 }

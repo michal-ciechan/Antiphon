@@ -44,7 +44,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         }
     }
 
-    /// <summary>The delivery watchdog does not know the start. Its note counts for the start that the sweep sees next.</summary>
+    /// <summary>The delivery watchdog and the sweep report the same start only once.</summary>
     [Test]
     public async Task C2814_The_sweep_does_not_repeat_the_note_of_the_watchdog()
     {
@@ -60,6 +60,30 @@ public partial class DelegationDispatchRecoveryBoundaryTests
 
         await world.EditSessionAsync(task, row => row.StartedAt = row.StartedAt.AddMinutes(1));
         await WaitAsync(world, minutes: 30);
+        (await world.NotesAsync(task)).Count.ShouldBe(2);
+    }
+
+    /// <summary>The next start comes before the sweep has seen the reported one dead.</summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2814_A_new_start_after_the_note_of_the_watchdog_gets_its_own_note(bool diesAtOnce)
+    {
+        await using var world = await OwnerWorld.OpenAsync();
+        var task = await world.SeedAsync("runner-a", null, session: SessionStatus.Starting, deliveryAttempts: 1);
+        world.Directory.Silent("runner-a", "unavailable", world.Clock);
+        await WaitAsync(world, minutes: 15);
+        (await world.NotesAsync(task)).Count.ShouldBe(1);
+
+        await world.EditSessionAsync(task, row => row.StartedAt = row.StartedAt.AddMinutes(1));
+        if (!diesAtOnce)
+        {
+            await WaitAsync(world, minutes: 30);
+            (await world.NotesAsync(task)).Count.ShouldBe(2, "the watchdog reports the new start");
+        }
+        await world.EditSessionAsync(task, row => (row.Status, row.FailureReason, row.EndedAt) = (SessionStatus.Failed, Unknown, DateTime.UtcNow));
+        await WaitAsync(world, minutes: 30);
+
         (await world.NotesAsync(task)).Count.ShouldBe(2);
     }
 

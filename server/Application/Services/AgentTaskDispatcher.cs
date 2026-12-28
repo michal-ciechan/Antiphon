@@ -2639,7 +2639,7 @@ public sealed partial class AgentTaskDispatcher
                     .Select(s => RunnerRequestIntent.CanonicalRunnerId(s.RunnerId)).OfType<string>(), ct);
                 if (ownerLists[owner] is null)
                 {
-                    await HoldForOwnerAsync(task, owner, living: false, ct);
+                    await HoldForOwnerAsync(task, owner, living: false, ct, generation: sessionSnap.StartedAt);
                     continue;
                 }
 
