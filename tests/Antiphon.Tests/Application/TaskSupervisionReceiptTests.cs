@@ -669,7 +669,7 @@ public sealed partial class TaskSupervisionReceiptTests
                 else if (writer == "api-error")
                 {
                     var stubType = typeof(AgentTaskReplyService).GetNestedType("ApiErrorStubFacts", BindingFlags.NonPublic)!;
-                    var stub = Activator.CreateInstance(stubType, "authentication_failed", 401, "Please log in", 3L, null);
+                    var stub = Activator.CreateInstance(stubType, "authentication_failed", 401, "Please log in", 3L, null, null);
                     await InvokeAsync(h.Replies, "HandleApiErrorTurnAsync", h.Services, new AgentTaskReplyStore(db), task, h.SessionId, stub, CancellationToken.None);
                 }
                 else
