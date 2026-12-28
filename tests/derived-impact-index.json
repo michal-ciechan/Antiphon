@@ -1355,9 +1355,9 @@
     },
     {
       "path": "antiphon.areas.json",
-      "classes": 412,
+      "classes": 413,
       "reason": "cap",
-      "owed": 387,
+      "owed": 388,
       "first": [
         "AgentTaskDeadSessionReconciliationTests",
         "AgentTaskDeliveryWatchdogTests",
@@ -1574,6 +1574,7 @@
         "GrokRulesCompositionTests",
         "GrokRulesLaunchRefusalTests",
         "GrokRulesLiveMappedDispatchTests",
+        "GrokRulesMidTurnReachTests",
         "GrokSignInRuntimeTests",
         "HeldModelEscalationTests",
         "HeldStandingAgentChainTests",
@@ -3305,9 +3306,9 @@
     },
     {
       "path": "server/Application/Exceptions/ConflictException.cs",
-      "classes": 240,
+      "classes": 241,
       "reason": "cap",
-      "owed": 215,
+      "owed": 216,
       "first": [
         "AgentTaskReplyOverlayTests",
         "C0824RefOnlyIdentityTests",
@@ -3423,6 +3424,7 @@
         "ExpectationDirectDeliveryTests",
         "ExpectationHoldReleaseEndpointTests",
         "GrokRulesLaunchRefusalTests",
+        "GrokRulesMidTurnReachTests",
         "GrokRulesQueueBarrierTests",
         "GrokRulesResumeMigrationTests",
         "GrokRulesTransportCompatibilityTests",
@@ -7803,9 +7805,9 @@
     },
     {
       "path": "server/Application/Services/DelegationReportFormatter.cs",
-      "classes": 196,
+      "classes": 197,
       "reason": "cap",
-      "owed": 171,
+      "owed": 172,
       "first": [
         "ClosingReportNudgeLifecycleTests",
         "DelegateBundleLaunchTests",
@@ -7911,6 +7913,7 @@
         "GitHubReviewPickupAdmissionTests",
         "GrokDelegateDispatchTests",
         "GrokRulesLaunchRefusalTests",
+        "GrokRulesMidTurnReachTests",
         "InstructionFragmentTests",
         "LandVerificationWindowTests",
         "LaunchEnvLayersIntegrationTests",
@@ -8217,10 +8220,11 @@
     },
     {
       "path": "server/Application/Services/GrokRulesRefreshService.cs",
-      "classes": 32,
+      "classes": 33,
       "reason": "cap",
-      "owed": 7,
+      "owed": 8,
       "first": [
+        "GrokStartupReadyOrderingTests",
         "LaunchHandoffDeadlineTests",
         "TranscriptPromptSpanTests",
         "ImpactedClassesSelectorTests",
@@ -8233,6 +8237,7 @@
         "CodexCliObservationGapTests",
         "GrokRulesCompactionRecoveryTests",
         "GrokRulesReadyOrderingTests",
+        "GrokStartupReadyOrderingTests",
         "ImpactedClassesSelectorTests",
         "LaunchHandoffDeadlineTests",
         "SessionQueueAbandonTests",
@@ -10811,9 +10816,9 @@
     },
     {
       "path": "server/Application/Settings/DelegationSettings.cs",
-      "classes": 411,
+      "classes": 412,
       "reason": "cap",
-      "owed": 386,
+      "owed": 387,
       "first": [
         "InstructionBundleTests",
         "PostLandMutationWorktreeTests",
@@ -11035,6 +11040,7 @@
         "GrokRulesCompositionTests",
         "GrokRulesLaunchRefusalTests",
         "GrokRulesLiveMappedDispatchTests",
+        "GrokRulesMidTurnReachTests",
         "GrokSignInRuntimeTests",
         "HeldModelEscalationTests",
         "HeldStandingAgentChainTests",
@@ -12029,9 +12035,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentIncident.cs",
-      "classes": 92,
+      "classes": 93,
       "reason": "cap",
-      "owed": 67,
+      "owed": 68,
       "first": [
         "Phase9ContextCompactionStoreTests",
         "Phase9OrchestratorInstructionsStoreTests",
@@ -12058,6 +12064,7 @@
         "CheckCompactionContinuationUnitTests",
         "DeliveryFailurePageTests",
         "GrokRulesInitializationTests",
+        "GrokRulesMidTurnReachTests",
         "IncidentPageNotifierUnitTests",
         "OrchestratorInstructionsServiceUnitTests",
         "OrchestratorInvestigationSweepTests",
@@ -12510,9 +12517,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 593,
+      "classes": 594,
       "reason": "cap",
-      "owed": 568,
+      "owed": 569,
       "first": [
         "C2682PendingSlotReleaseTests",
         "CapacityAdmissionLifecycleTests",
@@ -12806,6 +12813,7 @@
         "GrokDelegateDispatchTests",
         "GrokDeliveryShapeTests",
         "GrokRulesLaunchRefusalTests",
+        "GrokRulesMidTurnReachTests",
         "GrokSignInRuntimeTests",
         "HeldModelEscalationTests",
         "HeldStandingAgentChainTests",
@@ -15973,9 +15981,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AttentionStore.Feed.cs",
-      "classes": 56,
+      "classes": 57,
       "reason": "cap",
-      "owed": 31,
+      "owed": 32,
       "first": [
         "C2639DesktopDiskFloorTests",
         "CardClosedAttentionTests",
@@ -16000,6 +16008,7 @@
         "DispatchHeldAttentionTests",
         "DispatcherLockedQueueTests",
         "GhostSeatReleaseTests",
+        "GrokRulesMidTurnReachTests",
         "HostIoWaitAttentionTests",
         "MasterCiAttentionTests",
         "Phase9AttentionFeedStoreTests",
@@ -16022,9 +16031,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AttentionStore.cs",
-      "classes": 56,
+      "classes": 57,
       "reason": "cap",
-      "owed": 31,
+      "owed": 32,
       "first": [
         "C2639DesktopDiskFloorTests",
         "CardClosedAttentionTests",
@@ -16049,6 +16058,7 @@
         "DispatchHeldAttentionTests",
         "DispatcherLockedQueueTests",
         "GhostSeatReleaseTests",
+        "GrokRulesMidTurnReachTests",
         "HostIoWaitAttentionTests",
         "MasterCiAttentionTests",
         "Phase9AttentionFeedStoreTests",
@@ -23391,22 +23401,23 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/GrokRulesTransport.cs",
-      "classes": 38,
+      "classes": 39,
       "reason": "cap",
-      "owed": 13,
+      "owed": 14,
       "first": [
+        "GrokRulesCompactionTests",
         "GrokRulesFailureTests",
         "GrokRulesReplayMatrixTests",
         "PhoneHomeTaskDispatchProjectionTests",
         "TaskPlatformDispatchTests",
         "WindowsDeliveryFixtureWitnessTests",
         "GrokRulesFileLaunchTests",
-        "GrokRulesCompactionAcceptanceTests",
-        "GrokRulesCompositionTests"
+        "GrokRulesCompactionAcceptanceTests"
       ],
       "owedClasses": [
         "AgentPinnedInstructionCompositionTests",
         "GrokRulesCompactionAcceptanceTests",
+        "GrokRulesCompactionTests",
         "GrokRulesCompositionTests",
         "GrokRulesDispatchAcceptanceTests",
         "GrokRulesFailureTests",
@@ -23898,9 +23909,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 567,
+      "classes": 568,
       "reason": "cap",
-      "owed": 542,
+      "owed": 543,
       "first": [
         "RunnerTaskConversationTests",
         "C2126HeartbeatHostStatsTests",
@@ -24154,6 +24165,7 @@
         "GrokRulesFileLaunchTests",
         "GrokRulesHttpAcceptanceTests",
         "GrokRulesInitializationTests",
+        "GrokRulesMidTurnReachTests",
         "GrokRulesReadyOrderingTests",
         "GrokRulesReplayMatrixTests",
         "GrokRulesResumeMigrationTests",
@@ -26224,9 +26236,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/BridgeQueueHarness.cs",
-      "classes": 170,
+      "classes": 171,
       "reason": "cap",
-      "owed": 145,
+      "owed": 146,
       "first": [
         "BootLivenessProbeScopeTests",
         "C2719CallerNoteCollectTests",
@@ -26312,6 +26324,7 @@
         "GrokRulesChannelTests",
         "GrokRulesCompactionRecoveryTests",
         "GrokRulesCompositionTests",
+        "GrokRulesMidTurnReachTests",
         "GrokRulesQueueBarrierTests",
         "GrokRulesReadyOrderingTests",
         "GrokRulesReceiptTests",
@@ -43808,11 +43821,11 @@
         "GrokRulesFailureTests",
         "GrokRulesInitializationTests",
         "GrokRulesLiveMappedDispatchTests",
+        "GrokRulesMidTurnReachTests",
         "GrokRulesReceiptTests",
         "GrokRulesReplayMatrixTests",
         "GrokRulesResumeMigrationTests",
         "GrokRulesTransactionTests",
-        "GrokStartupReadyOrderingTests",
         "PhoneHomeQueuedTurnTests",
         "PhoneHomeTaskDispatchProjectionTests",
         "StandingBootQueueWitnessTests",
@@ -46608,6 +46621,7 @@
         "BootStallDocumentationTests",
         "C1081BlockedCeilingTests",
         "DelegateCheckProbeTests",
+        "GrokRulesMidTurnReachTests",
         "MutationRoleContractTests",
         "PermissionWaitTests",
         "TaskCeilingPolicyTests",
@@ -53295,6 +53309,7 @@
     {
       "path": "server/Infrastructure/Data/GrokRulesStore.cs",
       "classes": [
+        "AgentTaskMidTurnRefineTests",
         "ChannelOutboundRecoveryTests",
         "DurableRunnerSpillReceiptTests",
         "GrokRulesInitializationTests",
@@ -55058,6 +55073,7 @@
       "classes": [
         "AgentTaskStallEscalationTests",
         "C1081BlockedCeilingTests",
+        "GrokRulesMidTurnReachTests",
         "PermissionWaitTests",
         "Phase9CeilingHoldFactsStoreTests",
         "Phase9DelegateCheckProbeStoreTests",
@@ -59988,6 +60004,7 @@
         "AgentTaskReplyOverlayTests",
         "C2797SendNowAnswerTests",
         "CodexTranscriptNormalizerTests",
+        "GrokRulesMidTurnReachTests",
         "GrokTranscriptTailerTests",
         "SessionMessageQueueDeliveryVerificationTests"
       ]
@@ -60019,9 +60036,9 @@
         "GrokRulesAdoptionTests",
         "GrokRulesAutoCompactionCalibrationTests",
         "GrokRulesCompactionRecoveryTests",
-        "GrokRulesCompactionTests",
         "GrokRulesFileStoreTests",
         "GrokRulesInitializationTests",
+        "GrokRulesMidTurnReachTests",
         "GrokRulesNativeReadWireTests",
         "GrokRulesReadyOrderingTests",
         "GrokRulesReceiptTests",
