@@ -45,7 +45,7 @@ public sealed class AttentionLandReadTests
         Check(restartedNote, AttentionKind.CallerNoteUndelivered, "Provider input decision", "queued; caller idle");
         Check(parked, AttentionKind.LandOutcomeUnconfirmed, "Task completion", "attempted; receipt unconfirmed", true);
         Check(typed, AttentionKind.LandOutcomeUnconfirmed, "Task completion", "attempted; receipt unconfirmed");
-        counter.Total.ShouldBeLessThanOrEqualTo(6, counter.Roster()); // requests, intents, joined notes, busy, history (up to two)
+        counter.Total.ShouldBe(5, counter.Roster()); // requests, intents, joined notes, busy, history
 
         void Check(AgentTaskLandNotification note, AttentionKind kind, string label, string state, bool isParked = false)
         {

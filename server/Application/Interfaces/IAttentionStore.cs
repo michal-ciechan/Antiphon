@@ -246,29 +246,15 @@ public interface IAttentionStore
     /// <summary>The task, or throws when it is gone.</summary>
     Task<AgentTask> FindTaskAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
 
-    /// <summary>The task, or null when it is gone.</summary>
-    Task<AgentTask?> FindTaskOrDefaultAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
-
     /// <summary>Dispatch-warning intents not yet materialized, with a reply target.</summary>
     Task<List<AgentTaskDispatchWarningIntent>> ListPendingDispatchWarningIntentsAsync(CancellationToken ct) => throw new NotSupportedException();
 
     /// <summary>Open non-legacy notes with their task and optional queue evidence.</summary>
     Task<List<AttentionLandNote>> ListUnconfirmedLandNotesAsync(CancellationToken ct) => throw new NotSupportedException();
 
-    /// <summary>Per-task counts of <paramref name="types"/> events that have no land request, with the newest event.</summary>
-    Task<List<AttentionHistoricalLandGroup>> ListHistoricalLandGroupsAsync(AgentTaskEventType[] types, CancellationToken ct) => throw new NotSupportedException();
-
-    /// <summary>Events of <paramref name="taskId"/> with no land request and a type in <paramref name="typeList"/>.</summary>
-    Task<List<AgentTaskEvent>> ListFoldedHistoricalEventsAsync(Guid taskId, AgentTaskEventType[] typeList, CancellationToken ct) => throw new NotSupportedException();
-
-    /// <summary>A land notification sourced from <paramref name="sourceId"/> was confirmed.</summary>
-    Task<bool> LegacyReceiptConfirmedAsync(Guid sourceId, CancellationToken ct) => throw new NotSupportedException();
-
-    /// <summary>A later event on <paramref name="agentTaskId"/> records publication Landed or AlreadyPresent.</summary>
-    Task<bool> LaterLandPublicationAsync(Guid agentTaskId, DateTime at, CancellationToken ct) => throw new NotSupportedException();
-
-    /// <summary>A later confirmed outcome receipt exists for <paramref name="agentTaskId"/> other than <paramref name="sourceId"/>.</summary>
-    Task<bool> LaterOutcomeReceiptConfirmedAsync(Guid agentTaskId, Guid sourceId, DateTime at, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>Count and newest events per task, with refusals grouped separately from receipts.</summary>
+    Task<List<AttentionHistoricalLandGroup>> ListHistoricalLandGroupsAsync(
+        AgentTaskEventType[] types, int visibleLines, CancellationToken ct) => throw new NotSupportedException();
 
     /// <summary>The parked, unconfirmed and abandoned-rules page, counted before the page is read.</summary>
     Task<AttentionParkedPage> ListParkedMessagesAsync(int maxAttempts, int skip, int limit, CancellationToken ct) => throw new NotSupportedException();
@@ -512,7 +498,14 @@ public sealed record AttentionLandNote(
     LandNotificationKind Kind, LandNotificationState State, DateTime CreatedAt, string? LastErrorCode,
     string Body, Guid? AgentId, Guid? CardId, string Title, int? DeliveryAttempts);
 
-public sealed record AttentionHistoricalLandGroup(int Count, AgentTaskEvent Newest);
+public sealed record AttentionHistoricalLandEvent(
+    Guid Id, DateTime At, string Detail, Guid TaskId, Guid? AgentId, Guid? CardId, string Title,
+    AgentTaskReplyTo ReplyTo, AgentTaskStatus Status, bool Refused, bool Resolved);
+
+public sealed record AttentionHistoricalLandGroup(int Count, List<AttentionHistoricalLandEvent> Recent)
+{
+    public AttentionHistoricalLandEvent Newest => Recent[0];
+}
 
 public sealed record AttentionParkedMessageRow(
     Guid Id, Guid AgentSessionId, string Body, QueuedMessageOrigin Origin, DateTime CreatedAt, int DeliveryAttempts,

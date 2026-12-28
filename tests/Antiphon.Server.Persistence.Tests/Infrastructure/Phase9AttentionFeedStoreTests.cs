@@ -9,7 +9,7 @@ namespace Antiphon.Tests.Infrastructure;
 
 /// <summary>
 /// CARD-1729 Phase 9: the AttentionService feed's historical-land grouping and the open-task status filter,
-/// against Postgres. GroupBy plus First stays one server query.
+/// against Postgres. GroupBy plus Take stays one server query.
 /// </summary>
 [Category("Integration")]
 public sealed class Phase9AttentionFeedStoreTests
@@ -38,7 +38,7 @@ public sealed class Phase9AttentionFeedStoreTests
         db.ChangeTracker.Clear();
         var store = new AttentionStore(db);
 
-        var groups = await store.ListHistoricalLandGroupsAsync([AgentTaskEventType.Landed], default);
+        var groups = await store.ListHistoricalLandGroupsAsync([AgentTaskEventType.Landed], visibleLines: 3, default);
         groups.Count.ShouldBe(1);
         groups[0].Count.ShouldBe(2);
         groups[0].Newest.Id.ShouldBe(newest.Id);
