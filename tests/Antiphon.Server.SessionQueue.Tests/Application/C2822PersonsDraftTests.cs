@@ -382,6 +382,37 @@ public class C2822PersonsDraftTests
             (pressed - key.Value).TotalSeconds.ShouldBeGreaterThanOrEqualTo(3);
     }
 
+    /// <summary>
+    /// The terminal swallowed the Enter. At the next pass its box is empty at the first look and shows the person's text at
+    /// the second, so the message is not typed again.
+    /// </summary>
+    [Test]
+    [Arguments(AgentKind.Codex)]
+    [Arguments(AgentKind.Grok)]
+    public async Task C2822_A_text_that_the_box_shows_only_at_the_second_look_holds_the_message(AgentKind kind)
+    {
+        await using var h = await CreateAsync(kind);
+        h.Adapter.SwallowSubmits = 1;
+        AfterFirstEnter(h, () => TypeAsync(h, Draft));
+        var write = h.Now;
+        await SendAsync(h, MessageSendMode.WhenIdle);
+        h.Adapter.PrimeComposer(string.Empty);
+        var drawn = Clock(h).At(write.AddMinutes(3), () =>
+        {
+            h.Adapter.PrimeComposer(Draft);
+            return Task.CompletedTask;
+        });
+
+        await SweepAtAsync(h, write.AddMinutes(3));
+
+        h.Adapter.Inputs.Count(i => i.Contains(Body)).ShouldBe(1);
+        drawn.IsCompletedSuccessfully.ShouldBeTrue("the queue waits between its two looks");
+        AssertHeld(h, Draft);
+        h.Adapter.PrimeComposer(string.Empty);
+        await SweepAtAsync(h, write.AddMinutes(4));
+        h.Adapter.SubmittedBodies.ShouldBe([Body], "nothing else held the message");
+    }
+
     /// <summary>The first Enter did send the message; only its record is late. The draft stands alone in the box.</summary>
     [Test]
     [Arguments(AgentKind.ClaudeCode, false)]
