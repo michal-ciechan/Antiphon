@@ -29,10 +29,34 @@ public class WorktreeNoFollowDeleteUnixTests
         if (OperatingSystem.IsWindows()) return;
 
         using var stat = Process.Start(new ProcessStartInfo("stat",
-            [OperatingSystem.IsMacOS() ? "-f" : "-c", "%i", path + "-moved"]) { RedirectStandardOutput = true })!;
-        identity.Split(':')[3].ShouldBe((await stat.StandardOutput.ReadToEndAsync()).Trim());
+            OperatingSystem.IsMacOS() ? ["-f", "%i:%FB", path + "-moved"] : ["-c", "%i", path + "-moved"])
+            { RedirectStandardOutput = true })!;
+        // The birth time tells a new directory from the recorded one if the file system gives out the same inode again.
+        var parts = identity.Split(':');
+        (OperatingSystem.IsMacOS() ? string.Join(':', parts[3..]) : parts[3])
+            .ShouldBe((await stat.StandardOutput.ReadToEndAsync()).Trim());
         Directory.CreateSymbolicLink(Path.Combine(tree.Root, "link"), Path.Combine(tree.Root, "a"));
         Should.Throw<IOException>(() => WorktreeNoFollowDelete.DirectoryIdentity(Path.Combine(tree.Root, "link", "tree")));
+    }
+
+    /// <summary>macOS gives temporary paths as /var/... or /tmp/..., and both are links into /private.</summary>
+    [Test]
+    public void A_path_through_the_systems_own_links_is_accepted()
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+        var root = Directory.CreateDirectory("/tmp/no-follow-" + Guid.NewGuid().ToString("N")).FullName;
+        try
+        {
+            var tree = Directory.CreateDirectory(Path.Combine(root, "tree")).FullName;
+            File.WriteAllText(Path.Combine(tree, "a.txt"), "a");
+            tree.ShouldStartWith("/tmp/");
+
+            WorktreeNoFollowDelete.DirectoryIdentity(tree).ShouldBe(WorktreeNoFollowDelete.DirectoryIdentity("/private" + tree));
+            WorktreeNoFollowDelete.Delete(tree);
+            Directory.Exists(tree).ShouldBeFalse();
+        }
+        finally { Directory.Delete(root, recursive: true); }
+        WorktreeNoFollowDelete.DirectoryIdentity("/var/tmp").ShouldBe(WorktreeNoFollowDelete.DirectoryIdentity("/private/var/tmp"));
     }
 
     [Test]
@@ -134,7 +158,12 @@ public class WorktreeNoFollowDeleteUnixTests
                 Should.Throw<IOException>(act).Message.ShouldBe("no_follow_immutable: " + target);
             files.ShouldAllBe(file => File.Exists(file));
         }
-        finally { chflags(target, 0); }
+        finally
+        {
+            chflags(target, 0);
+            // Where a failed test may have left it.
+            chflags(root + "-aside" + target[root.Length..], 0);
+        }
 
         WorktreeNoFollowDelete.Delete(root);
         Directory.Exists(root).ShouldBeFalse();
