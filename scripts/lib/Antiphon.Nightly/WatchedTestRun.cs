@@ -263,7 +263,13 @@ namespace Antiphon.Nightly
             }
 
             var elapsed = Whole((host.UtcNow - start).TotalSeconds);
-            if (child.HasExited && !stalled) Note("[" + tag + "] EXITED code=" + Num(child.ExitCode) + " after " + Num(elapsed) + "s");
+            var exit = StalledExitCode;
+            if (child.HasExited && !stalled)
+            {
+                exit = child.ExitCode;
+                Note("[" + tag + "] EXITED code=" + Num(exit) + " after " + Num(elapsed) + "s");
+                if (exit == TestHostExit.Abnormal) Note(TestHostExit.Name(exit));
+            }
             else Diagnose(options, host, files, seams, child.Id, elapsed, lastGrow, Note);
 
             Note("--- stdout tail (" + log + ", " + (Length(files, log)?.ToString(CultureInfo.InvariantCulture) ?? "") + " bytes):");
@@ -273,7 +279,7 @@ namespace Antiphon.Nightly
                 Note("--- stderr tail:");
                 foreach (var line in Tail(files, err, 5)) Note(line);
             }
-            return stalled ? StalledExitCode : child.ExitCode;
+            return exit;
         }
 
         // The stall's evidence, then the kill of the exe and its children (the highest pid first).
