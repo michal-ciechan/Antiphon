@@ -661,7 +661,7 @@ public sealed class ConcurrencyDispatchWorld : IAsyncDisposable
     {
         var adapter = new FakeAgentProtocolAdapter { TurnCompleted = true, ReadyResult = true };
         adapter.EnableClaudeDialogObservation(Shop.ConnectionString, sessionId);
-        adapter.OnSubmitted = body => PersistPromptAsync(sessionId, body);
+        adapter.OnSubmitted = body => PersistSubmissionAsync(sessionId, body);
         try
         {
             Runtime.Register(sessionId, adapter);
@@ -669,7 +669,7 @@ public sealed class ConcurrencyDispatchWorld : IAsyncDisposable
         catch (ConflictException)
         {
             // A later matrix row reuses this session. The first registration
-            // already persists each submitted prompt.
+            // already persists each submission.
         }
     }
 
@@ -720,20 +720,23 @@ public sealed class ConcurrencyDispatchWorld : IAsyncDisposable
         }
     }
 
-    private async Task PersistPromptAsync(Guid sessionId, string body)
+    private async Task PersistSubmissionAsync(Guid sessionId, string body)
     {
         await using var db = Shop.Db();
         var sequence = await db.TranscriptEntries.Where(e => e.AgentSessionId == sessionId)
             .Select(e => (long?)e.Sequence)
             .MaxAsync() ?? 0;
         var now = Shop.Clock.GetUtcNow().UtcDateTime;
+        // Claude acknowledges a refocus with a manual boundary. Echoing the
+        // command as a prompt would leave the next brief waiting behind it.
+        var compact = body.StartsWith("/compact ", StringComparison.Ordinal);
         db.TranscriptEntries.Add(new TranscriptEntry
         {
             Id = Guid.NewGuid(),
             AgentSessionId = sessionId,
             Sequence = sequence + 1,
-            Kind = TranscriptKinds.UserPrompt,
-            Text = body,
+            Kind = compact ? TranscriptKinds.CompactBoundary : TranscriptKinds.UserPrompt,
+            Text = compact ? $"Context compacted {TranscriptKinds.ManualCompactMarker}" : body,
             Timestamp = now,
             CreatedAt = now,
         });
