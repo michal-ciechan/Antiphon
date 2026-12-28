@@ -29,7 +29,7 @@ public sealed class C2682WarmRetentionTests
     }
 
     [Test]
-    public async Task C2843_Terminal_recovery_uses_one_snapshot_outside_the_gate(CancellationToken ct)
+    public async Task C2843_Terminal_recovery_reads_once_after_reservation(CancellationToken ct)
     {
         using var world = new World();
         var request = world.A;
@@ -44,21 +44,16 @@ public sealed class C2682WarmRetentionTests
         await Should.ThrowAsync<OperationCanceledException>(() =>
             pool.ReleaseTerminalAsync(terminal, _ => false, _ => Task.CompletedTask, ct));
 
-        pool.PhaseCut = null;
+        var reserved = false;
+        pool.PhaseCut = phase => reserved |= phase == "releasing";
         var mount = lease.Path + "/" + Bin;
-        var outside = false;
         var reads = new List<bool>();
         pool.ReadMounts = () =>
         {
-            reads.Add(outside);
+            reads.Add(reserved);
             return [mount];
         };
-        var answer = await pool.ReleaseTerminalAsync(terminal, _ => false, _ => Task.CompletedTask, ct, async work =>
-        {
-            outside = true;
-            try { await work(); }
-            finally { outside = false; }
-        });
+        var answer = await pool.ReleaseTerminalAsync(terminal, _ => false, _ => Task.CompletedTask, ct);
 
         answer.Outcome.ShouldBe("quarantined");
         File.ReadAllText(mount).ShouldBe("x");

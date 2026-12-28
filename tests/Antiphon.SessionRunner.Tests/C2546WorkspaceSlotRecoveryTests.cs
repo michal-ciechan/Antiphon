@@ -29,6 +29,37 @@ public sealed class C2546WorkspaceSlotRecoveryTests
         });
 
     [Test]
+    public async Task C2843_A_waiting_release_does_not_overtake_a_slot_mirror(CancellationToken ct)
+    {
+        using var scratch = Create();
+        scratch.GitTrace = scratch.Root + "/trace";
+        await using var runner = new Runner(scratch);
+        var order = new List<string>();
+        Task<PhoneHomeFrame>? mirror = null, release = null;
+        runner.Pool.PhaseCut = phase =>
+        {
+            if (phase != "leased") return;
+            // A still owns the dispatcher gate. Queue B first and A's release second.
+            var a = runner.OnlySlot;
+            runner.Pool.PhaseCut = step =>
+            {
+                if (step is "enter" or "releasing") order.Add(step);
+            };
+            mirror = runner.Send(MirrorFrame(scratch.RequestB()), ct);
+            release = runner.Send(Frame(PhoneHomeOperation.WorkspaceSlotRelease,
+                new PhoneHomeWorkspaceSlotReleaseRequest(a.Id, a.LeaseGeneration, TaskA)), ct);
+        };
+
+        await runner.Mirror(scratch.RequestA(), ct);
+        var replies = await Task.WhenAll(mirror!, release!);
+        Receipt(replies[0]).SlotId.ShouldNotBeNull();
+        Outcome(replies[1]).ShouldBe("released");
+        order.ShouldBe(["enter", "releasing"]);
+        Console.WriteLine("Git starts including helpers=" + File.ReadLines(scratch.GitTrace)
+            .Count(line => line.Contains("\"event\":\"version\"")));
+    }
+
+    [Test]
     public async Task C2831_SpillFinishesDuringSiblingMirror(CancellationToken ct)
     {
         using var scratch = Create();

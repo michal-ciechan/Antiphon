@@ -1,5 +1,8 @@
+using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Antiphon.GitInProcess;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 using static Antiphon.SessionRunner.Tests.C0824SlotScratch;
@@ -39,7 +42,7 @@ public sealed class C2843WorkspaceSlotMountTests
         var reads = 0;
         pool.ReadMounts = () =>
         {
-            outside.ShouldBeTrue("the dispatcher must lend its mutation gate");
+            outside.ShouldBeFalse("the mount read must not give up the mutation gate");
             reads++;
             return [mount];
         };
@@ -63,6 +66,80 @@ public sealed class C2843WorkspaceSlotMountTests
         scratch.Disk.Measured.ShouldNotContain(a.Path);
         ReportStarts(scratch);
     }
+
+    [Test]
+    [Arguments("plain")]
+    [Arguments("link")]
+    [Arguments("mounted")]
+    public async Task Native_slot_release(string kind, CancellationToken ct)
+    {
+        var scratch = Fixture();
+        string? attached = null;
+        try
+        {
+            using var pool = scratch.Pool();
+            var a = await pool.LeaseAsync(scratch.RequestA(), ct);
+            Plant(a.Path, "a.log");
+            var nested = a.Path + "/nested";
+            // DirectoryLink creates a junction on Windows without elevation.
+            var target = scratch.Root + "/target";
+            if (kind == "link")
+            {
+                Plant(target, "kept");
+                Directory.CreateDirectory(a.Path + "/bin");
+            }
+            using var link = kind == "link" ? DirectoryLink.TryCreate(a.Path + "/bin/link", target) : null;
+            if (kind == "link")
+            {
+                link.ShouldNotBeNull();
+                File.ReadAllText(link.Path + "/kept").ShouldBe("x");
+            }
+            if (kind == "mounted")
+            {
+                // Only an explicitly supplied disposable test volume may be attached here.
+                if (OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("ANTIPHON_TEST_SLOT_VOLUME") is { } volume)
+                {
+                    var folder = Directory.CreateDirectory(nested).FullName + "\\";
+                    if (!SetVolumeMountPointW(folder, volume)) throw new Win32Exception();
+                    attached = folder;
+                    DirectoryLink.IsLink(nested).ShouldBeTrue();
+                    Console.WriteLine("Mounted a disposable Windows volume");
+                }
+                else
+                {
+                    Console.WriteLine("Mount supplied by the seam only");
+                    pool.ReadMounts = () => [nested];
+                }
+            }
+
+            var response = await Release(pool, a, TaskA);
+            if (kind == "mounted")
+            {
+                response.Outcome.ShouldBe("quarantined");
+                pool.Ledger().QuarantinedDirectories.Single().Error.ShouldBe("no_follow_mount: " + nested, StringCompareShould.IgnoreCase);
+                File.ReadAllText(a.Path + "/a.log").ShouldBe("x");
+            }
+            else
+            {
+                response.Outcome.ShouldBe("released");
+                pool.Ledger().QuarantinedDirectories.ShouldBeEmpty();
+                File.Exists(a.Path + "/a.log").ShouldBeFalse();
+                if (kind == "link") File.ReadAllText(target + "/kept").ShouldBe("x");
+            }
+            ReportStarts(scratch);
+        }
+        finally
+        {
+            // Never run recursive fixture cleanup through a mount that failed to detach.
+            if (attached is not null && !DeleteVolumeMountPointW(attached)) throw new Win32Exception();
+            scratch.Dispose();
+        }
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool SetVolumeMountPointW(string folder, string volume);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool DeleteVolumeMountPointW(string folder);
 
     [Test]
     public async Task A_sibling_mount_does_not_block_a_warm_release(CancellationToken ct)
@@ -106,7 +183,10 @@ public sealed class C2843WorkspaceSlotMountTests
     }
 
     [Test]
-    public async Task Accepting_loss_does_not_authorize_removing_a_mount(CancellationToken ct)
+    [Arguments("initial")]
+    [Arguments("late")]
+    [Arguments("unreadable")]
+    public async Task Accepting_loss_does_not_authorize_removing_a_mount(string when, CancellationToken ct)
     {
         using var scratch = Fixture();
         using var pool = scratch.Pool();
@@ -115,13 +195,22 @@ public sealed class C2843WorkspaceSlotMountTests
         (await Release(pool, a, TaskA)).Outcome.ShouldBe("quarantined");
         var row = pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
         var mount = a.Path + "/untracked";
-        pool.ReadMounts = () => [mount];
+        var removing = false;
+        pool.PhaseCut = phase => removing |= phase == "before-quarantine-removal";
+        pool.ReadMounts = () =>
+        {
+            if (!removing && when != "initial") return [];
+            if (when == "unreadable") throw new Win32Exception(5);
+            return [mount];
+        };
 
         var removal = await pool.ReleaseQuarantineAsync(new(row.DirId, "AcceptLoss", "fixture"), ct);
 
-        File.ReadAllText(mount).ShouldBe("x");
         removal.Outcome.ShouldBe("refused");
-        removal.Detail.ShouldBe("no_follow_mount: " + mount);
+        removal.Detail.ShouldBe(when == "unreadable" ? "no_follow_mount_unknown: " + a.Path : "no_follow_mount: " + mount);
+        File.ReadAllText(mount).ShouldBe("x");
+        removing.ShouldBe(when != "initial");
+        File.Exists(pool.RetainedRoot + "/quarantine/" + row.DirId + "/untracked/untracked").ShouldBe(removing);
         pool.Ledger().QuarantinedDirectories.Single().IsOpen.ShouldBeTrue();
         File.Exists(Path.Combine(GitDir(a.Path), "locked")).ShouldBeTrue();
         ReportStarts(scratch);
