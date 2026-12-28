@@ -689,6 +689,10 @@ public sealed class RepositoryMutationLeaseTests
                 await child.WaitForExitAsync(exit.Token);
                 child.Dispose();
             }
+            // CARD-2799: on Windows the abandoned journal's own lock handle is the fence. It closes when the server
+            // process ends or the handle is finalized; stand in for that before the fixture deletes the repository.
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
         }
         await fixture.AssertRemoteSourceAsync();
     }
