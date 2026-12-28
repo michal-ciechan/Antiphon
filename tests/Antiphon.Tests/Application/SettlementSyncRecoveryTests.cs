@@ -32,6 +32,86 @@ namespace Antiphon.Tests.Application;
 [ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class SettlementSyncRecoveryTests
 {
+    [Test]
+    [Arguments("ancestor", true)]
+    [Arguments("unpublished", false)]
+    [Arguments("missing-repository", false)]
+    [Arguments("missing-commit", false)]
+    [Arguments("rewritten", false)]
+    [Arguments("rewritten-with-receipt", true)]
+    [Arguments("dirty-with-receipt", false)]
+    [Arguments("desktop-only-commit", false)]
+    public async Task C2855_MasterPublicationEndsOnlyTheDebtWithoutLocalResidue(string scenario, bool ends)
+    {
+        await using var world = await RunnerSettlementWorld.CreateAsync();
+        var source = await world.Git.RunnerPushAsync("work.txt", "recorded");
+        string? published = null;
+        if (scenario is "ancestor" or "missing-repository" or "missing-commit" or "desktop-only-commit")
+        {
+            using var runner = new LibGit2Sharp.Repository(world.Git.Runner);
+            var author = new LibGit2Sharp.Signature("Publisher", "publisher@example.invalid", DateTimeOffset.UnixEpoch);
+            published = runner.Commit("later on master", author, author, new() { AllowEmptyCommit = true }).Sha;
+        }
+        else if (scenario is "rewritten" or "rewritten-with-receipt" or "dirty-with-receipt")
+        {
+            using var runner = new LibGit2Sharp.Repository(world.Git.Runner);
+            var original = runner.Lookup<LibGit2Sharp.Commit>(source);
+            var author = new LibGit2Sharp.Signature("Publisher", "publisher@example.invalid", DateTimeOffset.UnixEpoch);
+            published = runner.ObjectDatabase.CreateCommit(author, author, "rewritten", original.Tree,
+                original.Parents, false).Sha;
+            published.ShouldNotBe(source);
+        }
+
+        if (published is not null)
+            await world.Git.RunAsync(world.Git.Runner, "push", "origin", published + ":refs/heads/master");
+        await world.Git.RunAsync(world.Git.Desktop, "fetch", "origin");
+        if (scenario == "desktop-only-commit")
+            await world.Git.DesktopCommitAsync("local.txt", "desktop only");
+        if (scenario == "dirty-with-receipt")
+            File.WriteAllText(Path.Combine(world.Git.Worktree, "local.txt"), "desktop only");
+
+        await SeedAsync(world, scenario == "missing-commit" ? new string('a', 40) : source);
+        await using (var db = world.CreateContext())
+        {
+            var debt = await db.AgentTaskSyncDebts.SingleAsync();
+            debt.State = AgentTaskSyncDebtState.Held;
+            debt.ReasonCode = RemoteSettlementSyncReasons.TipNotReported;
+            if (scenario == "missing-repository") debt.RepositoryPath = Path.Combine(world.Git.Root, "missing");
+            if (scenario is "rewritten-with-receipt" or "dirty-with-receipt")
+            {
+                var id = Guid.NewGuid();
+                db.AgentTaskLandings.Add(new AgentTaskLanding
+                {
+                    Id = id, TaskId = world.TaskId, Phase = LandPhase.PublicationConfirmed,
+                    RepositoryPath = world.Git.Desktop, CommonDirectory = Path.Combine(world.Git.Desktop, ".git"),
+                    WorktreePath = world.Git.Worktree, GitDirectory = Path.Combine(world.Git.Desktop, ".git", "worktrees", "wt"),
+                    SourceFullRef = world.Git.FullRef, OriginalSourceSha = source, RebasedSourceSha = published,
+                    TargetFullRef = "refs/heads/master", DestinationFullRef = "refs/heads/master",
+                    TargetBeforeSha = world.Git.Baseline, RemoteFingerprint = debt.EndpointFingerprint!,
+                    SourcePinned = true, TargetPinned = true, PreparedPinned = true, VerificationPassed = true,
+                    VerifiedSourceSha = published, VerifiedAt = debt.CreatedAt, ObservedRemoteTargetSha = published,
+                    RemoteConfirmedAt = debt.CreatedAt, ConfirmationMethod = "push-endpoint-read-fetch-ancestry",
+                    Publication = LandPublicationOutcome.Landed, RecoveryRefPrefix = $"refs/antiphon/land/{world.TaskId:N}/{id:N}",
+                });
+            }
+            await db.SaveChangesAsync();
+        }
+
+        var head = await world.Git.HeadAsync();
+        var status = await world.Git.RunAsync(world.Git.Worktree, "status", "--porcelain");
+        (await world.SweepSettlementSyncAsync()).ShouldBe(0);
+        var saved = await DebtAsync(world);
+        saved.State.ShouldBe(ends ? AgentTaskSyncDebtState.Superseded : AgentTaskSyncDebtState.Held);
+        saved.ReasonCode.ShouldBe(ends ? "settlement_sync_published_on_master" : RemoteSettlementSyncReasons.TipNotReported);
+        saved.NextAttemptAt.HasValue.ShouldBe(!ends);
+        saved.ConfirmedSha.ShouldBeNull();
+        saved.SourceReadyAt.ShouldBeNull();
+        SettlementSyncDebtAttention.Build([saved], [world.Task], world.DebtClock.GetUtcNow().UtcDateTime,
+            new DelegationSettings()).Count.ShouldBe(ends ? 0 : 1);
+        (await world.Git.HeadAsync()).ShouldBe(head);
+        (await world.Git.RunAsync(world.Git.Worktree, "status", "--porcelain")).ShouldBe(status);
+    }
+
     /// <summary>
     /// V-14. A due row fast-forwards the desktop to S, ends Ready, and publishes
     /// <c>AgentTaskChanged</c>. An empty table, and the same table with the kill switch off,
