@@ -220,8 +220,9 @@ namespace Antiphon.LiveLane
         /// CARD-0873 adds two Linux lease disposal witnesses to the Windows exclusions.
         /// TUnit 1.95.10 / MTP 2.5.3: DiagnosticLog accepts only that pair and reads its timeout records; reseals this pin.
         /// CARD-0769 adds one Windows command-row witness to the Linux exclusions.
+        /// CARD-0774 adds the Unix output-pipe witness to the Windows exclusions; reseals this pin.
         /// </summary>
-        public const string Pinned = "e8e36f4f5cecc7af27ff28c0624c0fec09092d28c65b61ed491a1197d0ba080f";
+        public const string Pinned = "fda25a5962f44b423860470919f8d258b9501d0415c9c23d697c637ce096803d";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";
