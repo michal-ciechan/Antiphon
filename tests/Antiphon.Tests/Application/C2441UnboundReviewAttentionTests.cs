@@ -233,7 +233,7 @@ public sealed class C2441UnboundReviewAttentionTests
         await db.Database.ExecuteSqlRawAsync("ANALYZE \"StageOutcomes\"; ANALYZE \"AgentTasks\"; ANALYZE \"Cards\"", Ct);
         capture.Clear();
         var rows = await new AttentionStore(db).ListUnboundReviewsAsync(Now.AddDays(-1), Ct);
-        rows.Select(r => r.CardId!.Value).ShouldBe(cards.Where((_, i) => i % 2 == 1), ignoreOrder: true);
+        rows.Select(r => r.CardId!.Value).ShouldBe(cards.Where((_, i) => i % 2 == 1).Select(c => c.Id), ignoreOrder: true);
 
         await using var connection = new NpgsqlConnection(schema.ConnectionString);
         await connection.OpenAsync(Ct);
