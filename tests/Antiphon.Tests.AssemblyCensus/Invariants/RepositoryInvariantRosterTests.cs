@@ -59,6 +59,52 @@ public sealed class RepositoryInvariantRosterTests
         finally { OwnedTempRoot.Release(root); }
     }
 
+    [Test]
+    [Arguments("both", "")]
+    [Arguments("extracted-missing", "Antiphon.Tests/Fixture.Product.Tests/Check: no compiled invariant cases at Antiphon.Tests.Scripts/Fixture.Invariants.Tests/Check|Antiphon.Tests/Fixture.Product.Tests/Check: expanded SPLIT cases disagree with the roster")]
+    [Arguments("retained-missing", "Antiphon.Tests/Fixture.Product.Tests/Check: compiled SPLIT needs the extracted and retained cases")]
+    [Arguments("extracted-twice", "Antiphon.Tests/Fixture.Product.Tests/Check: compiled SPLIT half Fixture.Invariants.Tests/Check compiles in Antiphon.Tests and Antiphon.Tests.Scripts")]
+    [Arguments("retained-twice", "Antiphon.Tests/Fixture.Product.Tests/Check: compiled SPLIT half Fixture.Product.Tests/Check compiles in Antiphon.Tests and Antiphon.Tests.Scripts")]
+    public void Split_halves_that_moved_together_compile_once_in_the_named_project(string shape, string expected)
+    {
+        const string moved = "Antiphon.Tests.Scripts";
+        var root = OwnedTempRoot.CreateOwned();
+        try
+        {
+            Write(root, "docs/superpowers/plans/2026-11-26-card-2082-candidate-roster.json", JsonSerializer.Serialize(new
+            {
+                fixtures = new[] { new { assembly = CensusAssemblies.Main, type = "Fixture.Product.Tests", methods = new object[][] { ["Check", 0, 0, 0, "SPLIT"] } } },
+                implementation = new Dictionary<string, object>
+                {
+                    [CensusAssemblies.Main + "/Fixture.Product.Tests/Check"] = new
+                    {
+                        status = "applied", owner = "Fixture.Invariants.Tests/Check", ownerProject = moved, ordinaryProject = moved, uids = new[] { "extracted" },
+                    },
+                },
+                earlierMixed = new { fixtures = Array.Empty<object>() },
+            }));
+            LiveLaneNode Extracted(string project) => new()
+            {
+                Project = project, Namespace = "Fixture.Invariants", Type = "Tests", Method = "Check", Uid = "extracted",
+                Categories = ["Unit", "RepositoryInvariant"],
+            };
+            LiveLaneNode Retained(string project) => new()
+            {
+                Project = project, Namespace = "Fixture.Product", Type = "Tests", Method = "Check", Uid = "retained", Categories = ["Unit"],
+            };
+            LiveLaneNode[] nodes = shape switch
+            {
+                "extracted-missing" => [Retained(moved)],
+                "retained-missing" => [Extracted(moved)],
+                "extracted-twice" => [Extracted(moved), Extracted(CensusAssemblies.Main), Retained(moved)],
+                "retained-twice" => [Extracted(moved), Retained(moved), Retained(CensusAssemblies.Main)],
+                _ => [Extracted(moved), Retained(moved)],
+            };
+            string.Join('|', RepositoryInvariantRosterAudit.Check(root, CensusAssemblies.Main, nodes)).ShouldBe(expected);
+        }
+        finally { OwnedTempRoot.Release(root); }
+    }
+
     // Its children are the CensusAssemblies test listings (owned temp roots), shared with
     // HistoricalCheckpointCaseSelectionTests.
     [Test]
