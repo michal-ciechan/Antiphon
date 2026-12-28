@@ -137,21 +137,21 @@ public class LinuxCgroupCustodyTests
         var ordinary = await world.CustodyAsync(seal: false);
         ordinary.State.ShouldBe(VerificationCustodyState.Draining);
         ordinary.Receipt.ShouldBeNull();
-        Directory.Exists("/proc/" + daemonPid).ShouldBeTrue();
+        ShouldBeAlive(daemonPid);
         File.Exists(world.StorePath("producer-seal.json")).ShouldBeFalse();
 
         var again = await world.CustodyAsync(seal: false);
         again.State.ShouldBe(VerificationCustodyState.Draining);
         again.Receipt.ShouldBeNull();
-        Directory.Exists("/proc/" + daemonPid).ShouldBeTrue();
+        ShouldBeAlive(daemonPid);
 
         var released = await world.CustodyAsync(seal: true);
-        released.State.ShouldBe(VerificationCustodyState.Exited);
+        released.State.ShouldBe(VerificationCustodyState.Exited, released.Reason);
         released.Receipt.ShouldNotBeNull();
         var receipt = world.Validate(released);
         receipt.ActiveProcesses.ShouldBe(0u);
         receipt.TerminationSucceeded.ShouldBe(true);
-        Directory.Exists("/proc/" + daemonPid).ShouldBeFalse();
+        ShouldHaveExited(daemonPid);
     }
 
     [Test]
@@ -267,7 +267,7 @@ public class LinuxCgroupCustodyTests
         receipt.OutputDrained.ShouldBeTrue();
         receipt.TerminationSucceeded.ShouldBeNull();
         receipt.TerminationError.ShouldBeNull();
-        Directory.Exists("/proc/" + daemon).ShouldBeFalse();
+        ShouldHaveExited(daemon);
         (await world.CustodyAsync()).Receipt.ShouldBe(final.Receipt);
     }
 
@@ -346,7 +346,7 @@ public class LinuxCgroupCustodyTests
         var whileAlive = await world.CustodyAsync(seal: false);
         whileAlive.Receipt.ShouldBeNull();
         whileAlive.State.ShouldNotBe(VerificationCustodyState.Exited);
-        Directory.Exists("/proc/" + daemonPid).ShouldBeTrue();
+        ShouldBeAlive(daemonPid);
         File.Exists(world.StorePath("producer-seal.json")).ShouldBeFalse();
 
         await File.WriteAllTextAsync(world.ReleasePath, "release");
@@ -361,7 +361,7 @@ public class LinuxCgroupCustodyTests
         var receipt = world.Validate(final);
         receipt.ActiveProcesses.ShouldBe(0u);
         receipt.TerminationSucceeded.ShouldBeNull();
-        Directory.Exists("/proc/" + daemonPid).ShouldBeFalse();
+        ShouldHaveExited(daemonPid);
     }
 
     [Test]
@@ -379,7 +379,7 @@ public class LinuxCgroupCustodyTests
         await world.WaitForRootExitAsync();
         await Task.Delay(TimeSpan.FromMilliseconds(1200));
         world.Host.Session.ExitRequested.IsCompleted.ShouldBeFalse();
-        Directory.Exists("/proc/" + daemonPid).ShouldBeTrue();
+        ShouldBeAlive(daemonPid);
         File.Exists(world.StorePath("producer-receipt.json")).ShouldBeFalse();
         File.Exists(world.StorePath("linux-release-disposition.json")).ShouldBeFalse();
     }
@@ -508,7 +508,7 @@ public class LinuxCgroupCustodyTests
         receipt.TerminationSucceeded.ShouldBe(true);
         (await world.ReadTreeAsync()).ShouldBeEmpty();
         foreach (var pid in pids)
-            Directory.Exists("/proc/" + pid).ShouldBeFalse("pid " + pid + " survived the seal");
+            ShouldHaveExited(pid);
     }
 
     // V-30 (e): the containment is one the tracked tree cannot undo. --no-new-privs makes every
@@ -665,21 +665,7 @@ public class LinuxCgroupCustodyTests
             "a fresh read of the owned tree must still hold the tracked root; fresh [" + string.Join(", ", fresh)
             + "], sampled " + fates);
 
-        // Field 22 of /proc/<pid>/stat (starttime), parsed after the comm field; null once gone.
-        static ulong? StartTicksOf(int pid)
-        {
-            string stat;
-            try { stat = File.ReadAllText("/proc/" + pid + "/stat"); }
-            catch (IOException)
-            {
-                // Not found, or ESRCH from a process that exited mid-read: either way it is gone.
-                return null;
-            }
-
-            var fields = stat[(stat.LastIndexOf(')') + 1)..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            // After comm: state(0) ... starttime(19).
-            return ulong.Parse(fields[19]);
-        }
+        static ulong? StartTicksOf(int pid) => StatFields(pid) is { } fields ? ulong.Parse(fields[19]) : null;
     }
 
     // --- helpers -------------------------------------------------------------------------
@@ -816,13 +802,30 @@ public class LinuxCgroupCustodyTests
         }
     }
 
-    /// <summary>Session id from /proc/&lt;pid&gt;/stat, parsed after the comm field's closing paren.</summary>
-    private static int SessionIdOf(int pid)
+    private static int SessionIdOf(int pid) => int.Parse(StatFields(pid).ShouldNotBeNull()[3]);
+
+    private static void ShouldBeAlive(int pid) =>
+        StatFields(pid).ShouldNotBeNull()[0].ShouldNotBe("Z", $"pid {pid} already exited");
+
+    private static void ShouldHaveExited(int pid)
     {
-        var stat = File.ReadAllText("/proc/" + pid + "/stat");
-        var fields = stat[(stat.LastIndexOf(')') + 1)..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        // After comm: state(0) ppid(1) pgrp(2) session(3).
-        return int.Parse(fields[3]);
+        // The adopting parent may not have reaped the orphan yet. Only a zombie can remain visible.
+        if (StatFields(pid) is { } fields)
+            fields[0].ShouldBe("Z", $"pid {pid} is still alive");
+    }
+
+    private static string[]? StatFields(int pid)
+    {
+        string stat;
+        try { stat = File.ReadAllText($"/proc/{pid}/stat"); }
+        catch (IOException ex) when (ex is FileNotFoundException or DirectoryNotFoundException ||
+                                     (ex.HResult & 0xffff) == 3) // ESRCH if reaped between open and read
+        {
+            return null;
+        }
+
+        // After comm (which can contain ')'): state(0), ppid(1), pgrp(2), session(3), ... starttime(19).
+        return stat[(stat.LastIndexOf(')') + 1)..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
     }
 
     /// <summary>
