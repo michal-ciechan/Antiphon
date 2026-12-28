@@ -3242,31 +3242,34 @@ public sealed class AgentTaskService
 
     public async Task<AgentTaskSummaryDto> CancelAsync(Guid id, CancellationToken ct, string? reason = null)
     {
-        var observed = await _store.FindTaskUntrackedSingleOrDefaultAsync(id, ct)
-            ?? throw new NotFoundException(nameof(AgentTask), id);
-        var recipient = observed.AgentSessionId;
-        if (recipient is null)
+        AgentTask observed;
+        await using (var claim = await _store.BeginAsync(ct))
         {
             // Dispatch may already own the row. Either keep it through the sessionless cancel,
             // or release it before taking the newly launched session's settle and queue gates.
-            await using var claim = await _store.UnitOfWork.BeginAsync(ct);
-            recipient = await _store.LockCancellationRecipientAsync(id, ct);
-            if (recipient is null)
+            observed = await _store.LockForCancellationAsync(id, ct)
+                ?? throw new NotFoundException(nameof(AgentTask), id);
+            if (observed.AgentSessionId is null)
             {
-                var queued = await CancelCoreAsync(id, observed.Attempt, null, reason, ct);
+                var queued = await CancelCurrentAsync(observed, reason, ct, stopSession: false);
                 await claim.CommitAsync(ct);
                 return await AfterCancelCommitAsync(queued, ct);
             }
             await claim.CommitAsync(ct);
         }
 
-        using var hold = _replies is not null ? await _replies.HoldForCancelAsync(recipient.Value, ct) : null;
-        var gate = _messageQueue?.GetLock(recipient.Value);
+        var attempt = observed.Attempt;
+        var recipient = observed.AgentSessionId.Value;
+        using var hold = _replies is not null ? await _replies.HoldForCancelAsync(recipient, ct) : null;
+        var gate = _messageQueue?.GetLock(recipient);
         if (gate is not null) await gate.WaitAsync(ct);
         AgentTask canceled;
         try
         {
-            canceled = await CancelCoreAsync(id, observed.Attempt, recipient, reason, ct);
+            await _store.ReloadAsync(observed, ct);
+            if (observed.Attempt != attempt || observed.AgentSessionId != recipient)
+                throw new ConflictException("The task attempt changed before cancellation.");
+            canceled = await CancelCurrentAsync(observed, reason, ct, stopSession: true);
         }
         finally { gate?.Release(); }
         return await AfterCancelCommitAsync(canceled, ct);
@@ -3297,7 +3300,12 @@ public sealed class AgentTaskService
                 id, true, observed.AgentSessionId, observed.Attempt, ct);
             if (task is null || !await ReleaseSupersededReviewSessionAsync(task, ct))
                 return;
-            canceled = await CancelCoreAsync(id, task.Attempt, task.AgentSessionId,
+            var current = await _store.FindTaskTrackedAsync(id, ct)
+                ?? throw new NotFoundException(nameof(AgentTask), id);
+            await _store.ReloadAsync(current, ct);
+            if (current.Attempt != task.Attempt || current.AgentSessionId != task.AgentSessionId)
+                return;
+            canceled = await CancelCurrentAsync(current,
                 "A newer review iteration superseded this reviewer.", ct, stopSession: false);
             if (edit is not null) await edit.CommitAsync(ct);
         }
@@ -3327,17 +3335,10 @@ public sealed class AgentTaskService
         return await _sessions.KillGenerationAsync(sessionId, session.StartedAt, SessionTerminationSource.SystemRequest, ct);
     }
 
-    private async Task<AgentTask> CancelCoreAsync(Guid id, int attempt, Guid? sessionId, string? reason, CancellationToken ct,
-        bool stopSession = true)
+    private async Task<AgentTask> CancelCurrentAsync(AgentTask task, string? reason, CancellationToken ct, bool stopSession)
     {
-        var task = await _store.FindTaskTrackedAsync(id, ct)
-            ?? throw new NotFoundException(nameof(AgentTask), id);
-        await _store.ReloadAsync(task, ct);
-        if (task.Attempt != attempt || task.AgentSessionId != sessionId)
-            throw new ConflictException("The task attempt changed before cancellation.");
-
         if (IsSettled(task.Status))
-            throw new ConflictException($"Task {DelegationReportFormatter.Short(id)} has already finished.");
+            throw new ConflictException($"Task {DelegationReportFormatter.Short(task.Id)} has already finished.");
 
         // Stop the delegate BEFORE relabelling the row. A cancel that only changes a status leaves
         // a Claude running against the run's cost ceiling while the board says the work stopped.
@@ -3358,7 +3359,7 @@ public sealed class AgentTaskService
         var text = trimmed is null ? "Canceled." : "Canceled: " + trimmed;
         AddEvent(task.Id, AgentTaskEventType.Canceled, null,
             left is null ? text : $"{Clamp(text, 4000 - left.Length - 1)}\n{left}", now);
-        if (sessionId is Guid recipient && _replyStore is not null)
+        if (task.AgentSessionId is Guid recipient && _replyStore is not null)
             await AgentTaskReplyService.CancelTaskInputsAsync(_replyStore, task, recipient, now, ct);
         await MergeHelperOutcome.RecordUnresolvedAsync(_store.MergeHelper, task, now, ct);
         await _store.SaveAsync(ct);

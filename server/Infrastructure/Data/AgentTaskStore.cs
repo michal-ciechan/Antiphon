@@ -131,21 +131,26 @@ public sealed class AgentTaskStore(AppDbContext db) : IAgentTaskStore
     public Task<AgentTask?> FindTaskTrackedAsync(Guid id, CancellationToken ct) =>
         db.AgentTasks.FirstOrDefaultAsync(t => t.Id == id, ct);
 
-    public async Task<Guid?> LockCancellationRecipientAsync(Guid id, CancellationToken ct)
+    public async Task<AgentTask?> LockForCancellationAsync(Guid id, CancellationToken ct)
     {
         try
         {
-            await db.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '1s'", ct);
-            return await db.Database.SqlQuery<Guid?>(
-                $"""SELECT "AgentSessionId" AS "Value" FROM "AgentTasks" WHERE "Id" = {id} FOR UPDATE""")
-                .SingleOrDefaultAsync(ct);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                SET LOCAL lock_timeout = '500ms';
+                SELECT 1 FROM "AgentTasks" WHERE "Id" = {id} FOR UPDATE
+                """, ct);
         }
-        // EF's query strategy can wrap a transient PostgreSQL lock timeout.
-        catch (Exception ex) when (ex.GetBaseException() is PostgresException { SqlState: PostgresErrorCodes.LockNotAvailable })
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.LockNotAvailable)
         {
             throw new ConflictException(
                 "The task is being prepared. It was not canceled. Retry cancellation.", ex, "task_being_prepared");
         }
+
+        // A scoped caller can already be tracking the pre-dispatch revision.
+        if (db.AgentTasks.Local.FindEntry(id) is not { } entry)
+            return await FindTaskTrackedAsync(id, ct);
+        await entry.ReloadAsync(ct);
+        return entry.State == EntityState.Detached ? null : entry.Entity;
     }
 
     public Task<bool> TryLockQueuedRevisionAsync(Guid id, Guid revision, CancellationToken ct) =>

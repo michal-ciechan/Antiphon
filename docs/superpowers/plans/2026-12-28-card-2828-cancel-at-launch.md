@@ -1,6 +1,6 @@
 # CARD-2828 — Cancel during the final dispatch claim
 
-The card, Code brief 58b28cbd and Review 8ccab520 note B specify this repair. Keep the final claim intact. Moving baseline capture out would split the leased Git pin and its claim, and special claims also protect released answers or specialist ownership. Bound cancellation's PostgreSQL row wait to one second. If dispatch won, release the row before taking the recipient gates and cancel the same attempt through its ordinary session stop. Otherwise keep the lock through the cancel commit. A route or tier change needs the queued revision through save, as refine already does.
+The card, Code brief 58b28cbd and Review 8ccab520 note B specify this repair. Keep the final claim intact. Moving baseline capture out would split the leased Git pin and its claim, and special claims also protect released answers or specialist ownership. Bound cancellation's PostgreSQL row wait to 500 ms before reading the task. If dispatch won, release the row before taking the recipient gates and cancel the same attempt through its ordinary session stop. Otherwise keep the lock through the cancel commit. A route or tier change needs the queued revision through save, as refine already does.
 
 ## Verification design
 
