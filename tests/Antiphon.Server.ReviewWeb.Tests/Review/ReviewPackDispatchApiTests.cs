@@ -30,6 +30,12 @@ namespace Antiphon.Tests.Review;
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed class ReviewPackDispatchApiTests
 {
+    // Pack reads start this clock. The method budget begins at entry and, in Integration
+    // group g067, cancelled the body read at 2m 08s (ResponseBodyReaderStream.ReadAsync)
+    // after the brief was already delivered. The last completed database call in that run
+    // was 59s earlier. This is twice that still-open window, measured from the read.
+    private static readonly TimeSpan PackReadBound = TimeSpan.FromSeconds(118);
+
     [Test]
     public Task A_dispatched_reviewer_receives_one_complete_brief_and_reads_its_pack() =>
         VerifyDeliveryAsync("launch");
@@ -233,17 +239,19 @@ public sealed class ReviewPackDispatchApiTests
 
         using var client = host.CreateClient();
         client.DefaultRequestHeaders.Add(AgentTaskEndpoints.TokenHeader, token);
-        using var fetched = await client.GetAsync(route, ct);
+        using var packRead = new CancellationTokenSource(PackReadBound);
+        var read = packRead.Token;
+        using var fetched = await client.GetAsync(route, read);
         fetched.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await fetched.Content.ReadAsStringAsync(ct)).ShouldBe(content);
-        using var missing = await client.GetAsync(route + "-missing", ct);
-        using var wrongIteration = await client.GetAsync($"/api/review-runs/{runId:D}/packs/{iteration + 1}/{group}", ct);
-        using var wrongRun = await client.GetAsync($"/api/review-runs/{Guid.NewGuid():D}/packs/{iteration}/{group}", ct);
+        (await fetched.Content.ReadAsStringAsync(read)).ShouldBe(content);
+        using var missing = await client.GetAsync(route + "-missing", read);
+        using var wrongIteration = await client.GetAsync($"/api/review-runs/{runId:D}/packs/{iteration + 1}/{group}", read);
+        using var wrongRun = await client.GetAsync($"/api/review-runs/{Guid.NewGuid():D}/packs/{iteration}/{group}", read);
         foreach (var denied in new[] { missing, wrongIteration, wrongRun })
             denied.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        var body = await missing.Content.ReadAsByteArrayAsync(ct);
-        (await wrongIteration.Content.ReadAsByteArrayAsync(ct)).ShouldBe(body);
-        (await wrongRun.Content.ReadAsByteArrayAsync(ct)).ShouldBe(body);
+        var body = await missing.Content.ReadAsByteArrayAsync(read);
+        (await wrongIteration.Content.ReadAsByteArrayAsync(read)).ShouldBe(body);
+        (await wrongRun.Content.ReadAsByteArrayAsync(read)).ShouldBe(body);
 
         var otherTaskId = Guid.NewGuid();
         var otherSessionId = Guid.NewGuid();
@@ -260,18 +268,18 @@ public sealed class ReviewPackDispatchApiTests
             Goal = "Independently launched task", Title = "Other task", TokenHash = otherHash,
             WorkingDirectory = task.WorkingDirectory, CreatedAt = now, DispatchedAt = now,
         });
-        await db.SaveChangesAsync(ct);
+        await db.SaveChangesAsync(read);
         using var unrelated = host.CreateClient();
         unrelated.DefaultRequestHeaders.Add(AgentTaskEndpoints.TokenHeader, otherToken);
-        using var wrongTask = await unrelated.GetAsync(route, ct);
+        using var wrongTask = await unrelated.GetAsync(route, read);
         wrongTask.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        (await wrongTask.Content.ReadAsByteArrayAsync(ct)).ShouldBe(body);
+        (await wrongTask.Content.ReadAsByteArrayAsync(read)).ShouldBe(body);
 
         (await db.AgentSessions.Where(session => session.Id == sessionId)
-            .ExecuteUpdateAsync(update => update.SetProperty(session => session.Status, SessionStatus.Stopped), ct)).ShouldBe(1);
-        using var stopped = await client.GetAsync(route, ct);
+            .ExecuteUpdateAsync(update => update.SetProperty(session => session.Status, SessionStatus.Stopped), read)).ShouldBe(1);
+        using var stopped = await client.GetAsync(route, read);
         stopped.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        (await stopped.Content.ReadAsByteArrayAsync(ct)).ShouldBe(body);
+        (await stopped.Content.ReadAsByteArrayAsync(read)).ShouldBe(body);
     }
 
     private sealed class DeliveryCut(string mode) : SaveChangesInterceptor
