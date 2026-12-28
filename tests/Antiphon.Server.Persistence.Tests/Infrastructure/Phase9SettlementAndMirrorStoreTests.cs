@@ -25,7 +25,7 @@ public sealed class Phase9SettlementAndMirrorStoreTests
         await db.SaveChangesAsync();
 
         var store = new SettlementSyncRecoveryStore(db);
-        (await store.ListDueAsync(now, default)).ShouldBe([due.Id]);
+        (await store.ListDueAsync(now, default)).Select(row => row.Debt.Id).ShouldBe([due.Id]);
 
         await using var otherDb = new AppDbContext(options);
         var observer = new SettlementSyncRecoveryStore(otherDb);

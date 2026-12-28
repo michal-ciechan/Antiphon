@@ -88,7 +88,7 @@ public sealed class C2531CheckoutDebtEpisodeTests
             db.ChangeTracker.Clear();
         }
 
-        (await store.ListDueAsync(now, ct)).ToArray().ShouldBe(new[] { debt.Id }, "one due episode");
+        (await store.ListDueAsync(now, ct)).Select(row => row.Debt.Id).ToArray().ShouldBe(new[] { debt.Id }, "one due episode");
         var events = new MockEventBus();
         var sweep = C2531Seed.Sweep(db, clock, events);
         var stages = new List<string>();
