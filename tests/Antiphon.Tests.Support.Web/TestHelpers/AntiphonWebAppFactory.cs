@@ -98,7 +98,7 @@ public class AntiphonWebAppFactory : WebApplicationFactory<ServerProgram>
         // CARD-2818: composition reads the key ring before this callback's in-memory collection exists.
         // UseSetting becomes the command-line args CreateBuilder loads. CreateHost also sets the
         // same paths in the process environment for that read, then puts the assembly belt back.
-        ProductionRunnerGuard.Bind(paths, builder.UseSetting);
+        ProductionRunnerGuard.Bind(paths, (key, value) => builder.UseSetting(key, value));
 
         builder.ConfigureAppConfiguration((_, config) =>
         {

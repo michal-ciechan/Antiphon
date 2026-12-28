@@ -114,7 +114,7 @@ public sealed class LiveStartupIntegrationTests
         {
             Directory.CreateDirectory(root);
             var paths = HostPaths();
-            ProductionRunnerGuard.Bind(paths, builder.UseSetting);
+            ProductionRunnerGuard.Bind(paths, (key, value) => builder.UseSetting(key, value));
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ConnectionStrings:DefaultConnection"] = connection,
