@@ -62,7 +62,7 @@ public sealed class RcCoverageAdmissionTests
         ("server-git", "OwnedProcessTreeTests", "C448_SnapshotFailureKillsTheChildAndLeavesTheGrandchild", "CARD-0448"),
         ("server-git", "OwnedProcessTreeTests", "C448_ProductionKillPassesTheServerPid", "CARD-0448"),
         ("checkpoints", "CheckpointReceiptStallBudgetTests", "healthy_receipts_complete_with_every_pool_worker_occupied", "CARD-1601"),
-        ("antiphon", "AgentReportStoreBudgetTests", "Slow_git_response_does_not_spend_write_budget", "CARD-1605"),
+        ("server-task-commits", "AgentReportStoreBudgetTests", "Slow_git_response_does_not_spend_write_budget", "CARD-1605"),
         ("server-desktop-legacy-release", "C0824DesktopLegacyReleasePolicyTests", "Status_that_cannot_read_a_posix_directory_holds_it", "CARD-0824"),
     ];
 
@@ -70,7 +70,7 @@ public sealed class RcCoverageAdmissionTests
     private static readonly (string Suite, string Class, string Method, string Owner)[] Manual =
     [
         ("antiphon", "LiveLaneIsolationTests", "StartupArgvMatchesProductionApplyOff", "CARD-1545"),
-        ("antiphon", "AgentReportStoreLoadTests", "Store_samples_record_normal_and_contended_phases", "CARD-1605"),
+        ("server-task-commits", "AgentReportStoreLoadTests", "Store_samples_record_normal_and_contended_phases", "CARD-1605"),
     ];
 
     // Every declared public test of the affected files is enumerated, including the portable siblings.
@@ -84,11 +84,11 @@ public sealed class RcCoverageAdmissionTests
         "tests/Antiphon.Server.Git.Tests/Infrastructure/OwnedProcessTreeTests.cs",
         "tests/Antiphon.Tests/Checkpoints/CheckpointReceiptStallBudgetTests.cs",
         "tests/Antiphon.TestHarness.Tests/Scripts/PosixHarnessToolTests.cs",
-        "tests/Antiphon.Tests/Application/AgentReportStoreBudgetTests.cs",
+        "tests/Antiphon.Server.TaskCommits.Tests/Application/AgentReportStoreBudgetTests.cs",
         "tests/Antiphon.OperatorCli.Tests/Scripts/CardRelationshipScriptTests.cs",
         "tests/Antiphon.Server.DesktopLegacyRelease.Tests/Application/C0824DesktopLegacyReleasePolicyTests.cs",
         "tests/Antiphon.Tests/Scripts/LiveLaneIsolationTests.cs",
-        "tests/Antiphon.Tests/Application/AgentReportStoreLoadTests.cs",
+        "tests/Antiphon.Server.TaskCommits.Tests/Application/AgentReportStoreLoadTests.cs",
     ];
 
     private static readonly Regex DeclaredTest = new(@"\[Test(?:\s*,[^\]]*)?\][\s\S]*?public (?:async )?(?:Task|void) (\w+)\(");
@@ -112,6 +112,7 @@ public sealed class RcCoverageAdmissionTests
                 : path.StartsWith("tests/Antiphon.TestHarness.Tests/", StringComparison.OrdinalIgnoreCase) ? "test-harness"
                 : path.StartsWith("tests/Antiphon.Server.Git.Tests/", StringComparison.OrdinalIgnoreCase) ? "server-git"
                 : path.StartsWith("tests/Antiphon.OperatorCli.Tests/", StringComparison.OrdinalIgnoreCase) ? "operator-cli"
+                : path.StartsWith("tests/Antiphon.Server.TaskCommits.Tests/", StringComparison.OrdinalIgnoreCase) ? "server-task-commits"
                 : path.StartsWith("tests/Antiphon.Server.DesktopLegacyRelease.Tests/", StringComparison.OrdinalIgnoreCase) ? "server-desktop-legacy-release" : "antiphon";
             foreach (Match match in DeclaredTest.Matches(source)) nodes.Add((suite, cls, match.Groups[1].Value, cls + "." + match.Groups[1].Value));
         }

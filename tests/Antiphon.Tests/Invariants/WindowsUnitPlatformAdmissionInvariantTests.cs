@@ -132,9 +132,13 @@ public sealed class WindowsUnitPlatformAdmissionInvariantTests
     private static SyntaxNode[] SourceRoots() => CheckoutSources.Value.Select(tree => tree.GetRoot()).ToArray();
 
     private static readonly Lazy<SyntaxTree[]> CheckoutSources = new(() => CheckoutSnapshot.ParseAll(
-        // The rostered classes and C1008HostFixture are in six projects since the server2 stack split and smaller builds groups 1 and 2.
-        new[] { "tests/Antiphon.Tests", "tests/Antiphon.Tests.Release", "tests/Antiphon.Tests.Scripts", "tests/Antiphon.ServerStack.Tests",
-            "tests/Antiphon.Server.WorktreeCleanup.Tests", "tests/Antiphon.Tests.Support.Scripts" }
+        // The rostered classes and C1008HostFixture are in seven projects since the server2 stack split and smaller builds groups 1 and 2.
+        new[]
+        {
+            "tests/Antiphon.Tests", "tests/Antiphon.Tests.Release", "tests/Antiphon.Tests.Scripts", "tests/Antiphon.ServerStack.Tests",
+            "tests/Antiphon.Server.WorktreeCleanup.Tests", "tests/Antiphon.Server.TaskCommits.Tests",
+            "tests/Antiphon.Tests.Support.Scripts",
+        }
             .SelectMany(directory => CheckoutSnapshot.Files(directory,
                 part => part == "obj" || part == "bin" || part.StartsWith("bin-", StringComparison.Ordinal)))
             .Where(path => path.EndsWith(".cs", StringComparison.Ordinal))));

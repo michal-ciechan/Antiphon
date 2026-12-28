@@ -115,7 +115,9 @@ public static class NativeLinuxPolicyWitness
     // CARD-0769 adds the Linux exclusion for the native cmd.exe quotation witness.
     // Smaller builds group 2 moves the CardWorktreeMirrorCleanupTests record from suite antiphon to suite server-worktree-cleanup
     // with its class. Record count, order and every other field are unchanged.
-    public const string LegacyExclusionDigest = "077257efeb67b52b492ec7f151838369fa2603e88bbe6c056db895983d4a5ceb";
+    // Smaller builds group 2 moves the manual AgentReportStoreLoadTests record from suite antiphon to suite server-task-commits with
+    // its class. Record count, order and every other field are unchanged.
+    public const string LegacyExclusionDigest = "934ff6ee246ba350e95862f84e8316c3faeae6edddb33853e7f436ea9449095c";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
     public const string BaselineResourceName = "Antiphon.TestSupport.NativeLinuxWindowsBaseline.json";
@@ -196,6 +198,7 @@ public static class NativeLinuxPolicyWitness
         "server-desktop-legacy-release",
         "test-harness",
         "server-git",
+        "server-task-commits",
     ];
 
     public static string? KnownSuite(Assembly assembly) => assembly.GetName().Name switch
@@ -213,6 +216,7 @@ public static class NativeLinuxPolicyWitness
         "Antiphon.Server.DesktopLegacyRelease.Tests" => "server-desktop-legacy-release",
         "Antiphon.TestHarness.Tests" => "test-harness",
         "Antiphon.Server.Git.Tests" => "server-git",
+        "Antiphon.Server.TaskCommits.Tests" => "server-task-commits",
         _ => null,
     };
 

@@ -1629,7 +1629,7 @@ public sealed partial class ImpactedClassesSelectorTests
         if (merge) return; // Merge covers the shared repository invariant in the policy's namespace rows.
         AssertProjectsOf(rows, "NativeLinuxPolicyWitnessTests",
             "tests/Antiphon.Agents.Pty.Tests", "tests/Antiphon.PtyHost.Tests",
-            "tests/Antiphon.Server.DesktopLegacyRelease.Tests", "tests/Antiphon.Server.Git.Tests", "tests/Antiphon.ServerStack.Tests",
+            "tests/Antiphon.Server.DesktopLegacyRelease.Tests", "tests/Antiphon.Server.Git.Tests", "tests/Antiphon.Server.TaskCommits.Tests", "tests/Antiphon.ServerStack.Tests",
             "tests/Antiphon.SessionRunner.Tests", "tests/Antiphon.TestHarness.Tests",
             "tests/Antiphon.Tests", "tests/Antiphon.Tests.Release", "tests/Antiphon.Tests.Scripts", "tests/Antiphon.Tests.Tui");
     }

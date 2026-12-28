@@ -588,6 +588,16 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.TaskCommits\\.Tests/.*$",
+      "sets": [
+        "server.task-commits",
+        "release-gate.platform"
+      ],
+      "full": false,
+      "id": "P-SERVER-TASK-COMMITS"
+    },
+    {
+      "partition": "",
       "pattern": "^tests/Antiphon\\.Server\\.InstructionBundles\\.Tests/.*$",
       "sets": [
         "server.instruction-bundles",
@@ -5413,6 +5423,34 @@
       "members": [],
       "prerequisites": [],
       "id": "server.task-parking",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Server.TaskCommits.Tests/Antiphon.Server.TaskCommits.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds group 2 selects the task commit, delegate worktree and task report tests on edits of their project. Server edits stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.task-commits",
       "platforms": [
         "any"
       ],

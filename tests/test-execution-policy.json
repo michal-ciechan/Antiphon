@@ -79,6 +79,7 @@
     "server-post-land-mutation",
     "server-standing-sessions",
     "server-task-parking",
+    "server-task-commits",
     "server-instruction-bundles",
     "server-capacity-admission",
     "server-boot-watch",
@@ -170,6 +171,7 @@
         "server-post-land-mutation",
         "server-standing-sessions",
         "server-task-parking",
+        "server-task-commits",
         "server-instruction-bundles",
         "server-capacity-admission",
         "server-boot-watch",
@@ -266,6 +268,7 @@
         "server-post-land-mutation",
         "server-standing-sessions",
         "server-task-parking",
+        "server-task-commits",
         "server-instruction-bundles",
         "server-capacity-admission",
         "server-boot-watch",
@@ -2482,7 +2485,7 @@
           "until": "2027-03-02"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-task-commits",
           "class": "AgentReportStoreBudgetTests",
           "methods": [
             "Slow_git_response_does_not_spend_write_budget"
@@ -2528,7 +2531,7 @@
           "until": "2027-02-26"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-task-commits",
           "class": "AgentReportStoreLoadTests",
           "methods": [
             "Store_samples_record_normal_and_contended_phases"
@@ -2896,6 +2899,7 @@
     "tests/Antiphon.Server.PostLandMutation.Tests/Antiphon.Server.PostLandMutation.Tests.csproj",
     "tests/Antiphon.Server.StandingSessions.Tests/Antiphon.Server.StandingSessions.Tests.csproj",
     "tests/Antiphon.Server.TaskParking.Tests/Antiphon.Server.TaskParking.Tests.csproj",
+    "tests/Antiphon.Server.TaskCommits.Tests/Antiphon.Server.TaskCommits.Tests.csproj",
     "tests/Antiphon.Server.InstructionBundles.Tests/Antiphon.Server.InstructionBundles.Tests.csproj",
     "tests/Antiphon.Server.CapacityAdmission.Tests/Antiphon.Server.CapacityAdmission.Tests.csproj",
     "tests/Antiphon.Server.BootWatch.Tests/Antiphon.Server.BootWatch.Tests.csproj",
@@ -3495,6 +3499,13 @@
       "name": "Antiphon.Server.TaskParking.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.TaskParking.Tests",
+      "mode": "unattended"
+    },
+    "server-task-commits": {
+      "project": "tests/Antiphon.Server.TaskCommits.Tests/Antiphon.Server.TaskCommits.Tests.csproj",
+      "name": "Antiphon.Server.TaskCommits.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.TaskCommits.Tests",
       "mode": "unattended"
     },
     "server-instruction-bundles": {
@@ -4184,6 +4195,12 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.TaskParking.Tests/Antiphon.Server.TaskParking.Tests.csproj",
       "reason": "Smaller builds step 5bb gives the tests of blocked task parking and task ceilings their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.TaskCommits.Tests/Antiphon.Server.TaskCommits.Tests.csproj",
+      "reason": "Smaller builds group 2 gives the tests of task commits, delegate worktrees and task reports their own nightly and rc suite."
     },
     {
       "role": "primary",
