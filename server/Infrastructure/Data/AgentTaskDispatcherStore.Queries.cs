@@ -142,9 +142,11 @@ public sealed partial class AgentTaskDispatcherStore
     public Task<bool> TaskHasParkAsync(Guid taskId, CancellationToken ct) =>
         db.AgentTaskParks.AnyAsync(p => p.TaskId == taskId, ct);
 
+    // Serialize the hold with readiness updates, but allow the preparer's concurrent binding
+    // insert to hold its foreign-key KEY SHARE lock without making SKIP LOCKED lose the event.
     public Task<AgentTask?> ReadQueuedTaskSkipLockedAsync(Guid taskId, CancellationToken ct) =>
         db.AgentTasks.FromSqlInterpolated(
-            $"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {taskId} FOR UPDATE SKIP LOCKED")
+            $"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {taskId} FOR NO KEY UPDATE SKIP LOCKED")
             .AsNoTracking().SingleOrDefaultAsync(ct);
 
     public async Task<List<HoldEventRow>> ListHoldEventsAsync(IReadOnlyList<Guid> taskIds, CancellationToken ct)
