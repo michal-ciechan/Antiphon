@@ -219,7 +219,7 @@ namespace Antiphon.LiveLane
         /// Dropping the session-runner LinuxStatLayoutTests class exclusion, while keeping its five marked methods, reseals the policy hash and this pin.
         /// CARD-0873 adds two Linux lease disposal witnesses to the Windows exclusions.
         /// </summary>
-        public const string Pinned = "543bccb3d9b22946f6b332986a1e44d691fbe1d19847325130c1740acc27c4d0";
+        public const string Pinned = "fcd1b7a7bffb35840af69613a507b0cb397fd2749beebe3bab66dc9d19277ff7";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";
