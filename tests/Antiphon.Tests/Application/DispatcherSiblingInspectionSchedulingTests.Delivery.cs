@@ -171,9 +171,7 @@ public partial class DispatcherSiblingInspectionSchedulingTests
         });
         slot.Adapter = harness.Adapter;
         harness.Adapter.RegisterOnStart = harness.Runtime;
-        var ready = scenario == "eligible" ? null
-            : new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        harness.Adapter.ReadyHold = ready;
+        var pause = scenario == "eligible" ? null : QueuedReceiptAssertions.PauseBeforeBootFlush(harness);
         harness.Adapter.OnSubmitted = async submitted =>
         {
             var sid = harness.Adapter.StartedSessionId.ShouldNotBeNull();
@@ -221,24 +219,9 @@ public partial class DispatcherSiblingInspectionSchedulingTests
             session.Cwd.ShouldBe(repo.Path); session.StartedAt.ShouldNotBe(default);
             var queued = await read.SessionQueuedMessages.SingleAsync(m => m.ExecutionTaskId == laterId);
             queued.AgentSessionId.ShouldBe(recipient); queued.Body.ShouldContain(DelegationReportFormatter.TaskMarker(laterId));
-            var launches = harness.Provider.GetRequiredService<AgentSessionLaunchQueue>();
-            if (scenario == "busy")
-            {
-                await QueuedReceiptAssertions.HoldRecipientBusyAsync(schema.ConnectionString, recipient);
-                ready!.TrySetResult(true);
-                await launches.WaitForIdleAsync(TimeSpan.FromSeconds(15), default);
-            }
-            else if (ready is not null)
-            {
-                await QueuedReceiptAssertions.ConfirmQueuedReceiptAsync(schema.ConnectionString, harness,
-                    queued, recipient, false, scenario);
-                ready.TrySetResult(true);
-            }
-            await launches.WaitForIdleAsync(TimeSpan.FromSeconds(15), default);
+            await QueuedReceiptAssertions.ConfirmLaunchedReceiptAsync(
+                harness, queued, recipient, scenario == "busy", scenario, pause);
             harness.Adapter.StartedSessionId.ShouldBe(recipient, "the production launch owns this actual recipient");
-            if (scenario is "eligible" or "busy")
-                await QueuedReceiptAssertions.ConfirmQueuedReceiptAsync(schema.ConnectionString, harness,
-                    queued, recipient, scenario == "busy", busyBeforeDelivery: scenario == "busy");
             var prompts = await read.TranscriptEntries.AsNoTracking()
                 .Where(p => p.AgentSessionId == recipient && p.Kind == TranscriptKinds.UserPrompt).ToListAsync();
             prompts.ShouldHaveSingleItem().Text.ShouldContain(DelegationReportFormatter.TaskMarker(laterId));
@@ -249,7 +232,7 @@ public partial class DispatcherSiblingInspectionSchedulingTests
         }
         finally
         {
-            ready?.TrySetResult(true);
+            pause?.SignalRelease();
             git.Block = false; git.Release.TrySetResult();
             await hosted.StopAsync(default);
             await harness.Provider.GetRequiredService<AgentSessionLaunchQueue>().WaitForIdleAsync(TimeSpan.FromSeconds(15), default);
