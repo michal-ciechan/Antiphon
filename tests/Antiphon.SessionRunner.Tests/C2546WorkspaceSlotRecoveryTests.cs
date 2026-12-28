@@ -38,29 +38,36 @@ public sealed class C2546WorkspaceSlotRecoveryTests
         var session = Guid.NewGuid();
         (await runner.Send(Launch(a.Path, session), ct)).Kind.ShouldBe(PhoneHomeFrameKind.Result);
 
+        await SendDuringMirrorAsync(runner, scratch.RequestB(), "leasing", Spill(a.Path, session), ct);
+        File.ReadAllText(Path.Combine(a.Path, ".antiphon/inbox/prompt.md")).ShouldBe("task brief");
+        runtime.Mutations.ShouldBe(["start", "input"]);
+    }
+
+    private static async Task<PhoneHomeWorkspaceMirrorResponse> SendDuringMirrorAsync(Runner runner,
+        WorkspaceSlotLeaseRequest request, string pauseAt, PhoneHomeFrame command, CancellationToken ct)
+    {
         var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var resume = new ManualResetEventSlim();
         runner.Pool.PhaseCut = phase =>
         {
-            if (phase == "leasing" && paused.TrySetResult()) resume.Wait(ct);
+            if (phase == pauseAt && paused.TrySetResult()) resume.Wait(ct);
         };
-        var mirror = Task.Run(() => runner.Mirror(scratch.RequestB(), ct), ct);
-        Task<PhoneHomeFrame>? input = null;
+        var mirror = Task.Run(() => runner.Mirror(request, ct), ct);
+        Task<PhoneHomeFrame>? reply = null;
         try
         {
             (await Task.WhenAny(paused.Task, mirror).WaitAsync(ct)).ShouldBe(paused.Task);
-            input = runner.Send(Spill(a.Path, session), ct);
-            (await input.WaitAsync(TimeSpan.FromSeconds(5), ct)).Kind.ShouldBe(PhoneHomeFrameKind.Result);
-            File.ReadAllText(Path.Combine(a.Path, ".antiphon/inbox/prompt.md")).ShouldBe("task brief");
-            runtime.Mutations.ShouldBe(["start", "input"]);
+            reply = runner.Send(command, ct);
+            (await reply.WaitAsync(TimeSpan.FromSeconds(5), ct)).Kind.ShouldBe(PhoneHomeFrameKind.Result);
             mirror.IsCompleted.ShouldBeFalse();
         }
         finally
         {
             resume.Set();
             await mirror;
-            if (input is not null) await input;
+            if (reply is not null) await reply;
         }
+        return await mirror;
     }
 
     [Test]
@@ -86,17 +93,8 @@ public sealed class C2546WorkspaceSlotRecoveryTests
 
         await using var restarted = restart ? new Runner(scratch, runtime: runtime) : null;
         var runner = restarted ?? first;
-        Task<PhoneHomeFrame>? launch = null;
-        var admitted = false;
-        runner.Pool.PhaseCut = phase =>
-        {
-            if (phase != "before-clean") return;
-            launch = runner.Send(Launch(b.Path, Guid.NewGuid()), ct);
-            admitted = launch.IsCompleted;
-        };
-        var c = await runner.Mirror(scratch.RequestC(), ct);
-        (await launch.ShouldNotBeNull()).Kind.ShouldBe(PhoneHomeFrameKind.Result);
-        admitted.ShouldBeTrue("the sibling launch queued behind cleanup");
+        var c = await SendDuringMirrorAsync(runner, scratch.RequestC(), "before-clean", Launch(b.Path, Guid.NewGuid()), ct);
+        runtime.Started.ShouldHaveSingleItem().Cwd.ShouldBe(b.Path);
         c.SlotId.ShouldBe(a.SlotId);
         c.Generation.ShouldBe(a.Generation + 1);
     }
