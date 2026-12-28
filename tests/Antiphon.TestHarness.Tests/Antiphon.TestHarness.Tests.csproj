@@ -22,9 +22,14 @@
     <ProjectReference Include="../Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj" />
     <ProjectReference Include="../Antiphon.Tests.Support.Scripts/Antiphon.Tests.Support.Scripts.csproj" />
     <ProjectReference Include="../../scripts/lib/Antiphon.Nightly/Antiphon.Nightly.csproj" />
+    <ProjectReference Include="../../src/Antiphon.HostCleanup/Antiphon.HostCleanup.csproj" />
+    <ProjectReference Include="../../tools/Antiphon.Checkpoints/Antiphon.Checkpoints.csproj" />
   </ItemGroup>
-  <!-- A helper program, run from its own output folder (see ../Shared/TestHelpers.targets). -->
+  <!-- Helper programs, run from their own output folders (see ../Shared/TestHelpers.targets). -->
   <ItemGroup>
+    <ProjectReference Include="../Antiphon.FileUseTestChild/Antiphon.FileUseTestChild.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../Antiphon.NativeLinuxPolicy.Probe/Antiphon.NativeLinuxPolicy.Probe.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../Antiphon.ScriptHarnessHost/Antiphon.ScriptHarnessHost.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../Antiphon.TestTiming.Probe/Antiphon.TestTiming.Probe.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
   <Import Project="../Shared/TestHelpers.targets" />
@@ -39,13 +44,17 @@
     <Compile Include="../Shared/FixtureHolderProtocol.cs" Link="Shared/FixtureHolderProtocol.cs" />
     <Compile Include="../Shared/FixtureProcessHandles.cs" Link="Shared/FixtureProcessHandles.cs" />
     <Compile Include="../Shared/NativeLinuxOnlyAttribute.cs" Link="Shared/NativeLinuxOnlyAttribute.cs" />
+    <Compile Include="../Shared/NativeLinuxPolicyWitness.cs" Link="Shared/NativeLinuxPolicyWitness.cs" />
+    <Compile Include="../Shared/NativeLinuxPolicyWitnessTests.cs" Link="Shared/NativeLinuxPolicyWitnessTests.cs" />
     <Compile Include="../Shared/NativeWindowsGate.cs" Link="Shared/NativeWindowsGate.cs" />
     <Compile Include="../Shared/OwnedFixtureProcess.cs" Link="Shared/OwnedFixtureProcess.cs" />
     <Compile Include="../Shared/PlatformTaxonomy.cs" Link="Shared/PlatformTaxonomy.cs" />
     <Compile Include="../Shared/ProgressAwareWait.cs" Link="Shared/ProgressAwareWait.cs" />
     <Compile Include="../Shared/TestTimingAttribute.cs" Link="Shared/TestTimingAttribute.cs" />
     <Compile Include="../Shared/TestTimingRegistration.cs" Link="Shared/TestTimingRegistration.cs" />
+    <None Update="slow-tests-allowlist.txt" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="../Shared/NativeLinuxOnlyAttribute.cs" LogicalName="Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs" />
+    <EmbeddedResource Include="../Shared/NativeLinuxWindowsBaseline.json" LogicalName="Antiphon.TestSupport.NativeLinuxWindowsBaseline.json" />
   </ItemGroup>
   <ItemGroup>
     <!-- Repository rules the compiler checks in every test project (src/Antiphon.Analyzers): Git fixture cleanup, the build-slot clock and, in the lane projects, one lane per test class. -->

@@ -83,7 +83,7 @@ public sealed class RcCoverageAdmissionTests
         "tests/Antiphon.Tests/Infrastructure/LandingGitTests.cs",
         "tests/Antiphon.Tests/Infrastructure/OwnedProcessTreeTests.cs",
         "tests/Antiphon.Tests/Checkpoints/CheckpointReceiptStallBudgetTests.cs",
-        "tests/Antiphon.Tests/Scripts/PosixHarnessToolTests.cs",
+        "tests/Antiphon.TestHarness.Tests/Scripts/PosixHarnessToolTests.cs",
         "tests/Antiphon.Tests/Application/AgentReportStoreBudgetTests.cs",
         "tests/Antiphon.OperatorCli.Tests/Scripts/CardRelationshipScriptTests.cs",
         "tests/Antiphon.Server.DesktopLegacyRelease.Tests/Application/C0824DesktopLegacyReleasePolicyTests.cs",
@@ -109,6 +109,7 @@ public sealed class RcCoverageAdmissionTests
                 : path.StartsWith("tests/Antiphon.Tests/Checkpoints/", StringComparison.OrdinalIgnoreCase) ? "checkpoints"
                 // Group-110 round 21: the custody and process-boundary contracts compile into the checkpoint-contracts suite.
                 : path.StartsWith("tests/Antiphon.Tests.Checkpoints.Contracts/", StringComparison.OrdinalIgnoreCase) ? "checkpoint-contracts"
+                : path.StartsWith("tests/Antiphon.TestHarness.Tests/", StringComparison.OrdinalIgnoreCase) ? "test-harness"
                 : path.StartsWith("tests/Antiphon.OperatorCli.Tests/", StringComparison.OrdinalIgnoreCase) ? "operator-cli"
                 : path.StartsWith("tests/Antiphon.Server.DesktopLegacyRelease.Tests/", StringComparison.OrdinalIgnoreCase) ? "server-desktop-legacy-release" : "antiphon";
             foreach (Match match in DeclaredTest.Matches(source)) nodes.Add((suite, cls, match.Groups[1].Value, cls + "." + match.Groups[1].Value));

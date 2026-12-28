@@ -145,7 +145,7 @@ public static class NativeLinuxPolicyWitness
         "antiphon\nGitMinimumVersionGuardTests\n",
         "antiphon\nRetiredTempContainerHostTests\n",
         "antiphon\nHostJqPrerequisiteScriptTests\n",
-        "antiphon\nScriptHarnessLinuxOwnershipTests\n",
+        "test-harness\nScriptHarnessLinuxOwnershipTests\n",
         "antiphon-scripts\nNightlyProbeSupervisorTests\n",
         "server-stack\nRetiredTempContainerDockerTests\n",
         "server-stack\nRollingVolumeRecycleDockerTests\n",
@@ -160,7 +160,7 @@ public static class NativeLinuxPolicyWitness
         "checkpoint-contracts\nAnchoredPathDeleteWitnessTests\nlinux_colon_in_a_file_name_stays_deletable\nhard_link_sibling_survives_anchored_delete\nancestor_symlink_to_a_different_inode_is_refused",
         "checkpoints\nPlanCoverageHandleTests\nhardlinked_selected_file_is_refused\nin_repo_fifo_project_is_refused_within_15_seconds",
         "antiphon\nCodexRootExecContractTests\nEntrypoint_heal_chowns_the_tmp_directory_once\nEntrypoint_heal_never_names_a_path_outside_tmp",
-        "antiphon\nFileUseCaptureTests\nC1539_linux_holder\nC1539_absent_inputs\nC1539_budget_and_caps\nC1539_redaction_before_sinks\nC1539_persistence_fail_safe\nC1539_generation_and_ownership",
+        "test-harness\nFileUseCaptureTests\nC1539_linux_holder\nC1539_absent_inputs\nC1539_budget_and_caps\nC1539_redaction_before_sinks\nC1539_persistence_fail_safe\nC1539_generation_and_ownership",
         "antiphon\nJqRunnerImageContractTests\nVersion_row_accepts_only_exact_successful_pin_without_stderr\nC1054_Jq_row_rejects_home_shadow\nC1054_Jq_row_accepts_canonical_file_and_alias\nC1054_Jq_row_rejects_canonical_leaf_symlink\nC1054_Jq_row_records_found_and_resolved_paths",
         "server-stack\nRollingVolumeRecycleScriptTests\nC1008_Option_manifest_is_strict\nC1008_Documentation_and_transport_pins_match\nC1008_Refusal_receipts_do_not_leak_secrets\nC1008_Retired_absent_null_is_accepted\nC1008_Dry_run_preview_binds_a_dry_run_cleanup_receipt\nC1594_Cross_sha_cleanup_image_binds_the_retired_temp\nC1594_Older_retirement_receipt_is_ignored\nC1594_Disagreeing_cross_sha_images_refuse\nC1594_Antiphon_evidence_gitdir\nC1008_Preview_helper_removal_is_owned",
         "server-stack\nRetiredTempContainerScriptTests\nC994_Host_strict_volume_admission_remains_independent\nC994_Host_resume_never_runs_container_cleanup\nC994_Host_bridge_transport_preserves_literal_context",
@@ -189,6 +189,7 @@ public static class NativeLinuxPolicyWitness
         "antiphon-scripts",
         "antiphon-release",
         "server-desktop-legacy-release",
+        "test-harness",
     ];
 
     public static string? KnownSuite(Assembly assembly) => assembly.GetName().Name switch
@@ -204,6 +205,7 @@ public static class NativeLinuxPolicyWitness
         "Antiphon.Tests.Scripts" => "antiphon-scripts",
         "Antiphon.Tests.Release" => "antiphon-release",
         "Antiphon.Server.DesktopLegacyRelease.Tests" => "server-desktop-legacy-release",
+        "Antiphon.TestHarness.Tests" => "test-harness",
         _ => null,
     };
 
@@ -602,6 +604,13 @@ public static class NativeLinuxPolicyWitness
         "LandGraphEvaluationTests",
     };
 
+    // Smaller builds group 1: likewise for the test-harness suite (tests/Antiphon.TestHarness.Tests).
+    static readonly HashSet<string> BaselineTestHarnessClasses = new(StringComparer.Ordinal)
+    {
+        "FileUseCaptureTests",
+        "ScriptHarnessLinuxOwnershipTests",
+    };
+
     static string IdentityOf(JsonElement item)
     {
         var suite = item.GetProperty("Suite").GetString() ?? "";
@@ -615,6 +624,8 @@ public static class NativeLinuxPolicyWitness
             suite = "antiphon-scripts";
         else if (suite == "antiphon" && BaselineReleaseClasses.Contains(SimpleClass(concrete)))
             suite = "antiphon-release";
+        else if (suite == "antiphon" && BaselineTestHarnessClasses.Contains(SimpleClass(concrete)))
+            suite = "test-harness";
         return suite + "|" + concrete
             + "|" + (item.GetProperty("Declaring").GetString() ?? "")
             + "|" + (item.GetProperty("Signature").GetString() ?? "");

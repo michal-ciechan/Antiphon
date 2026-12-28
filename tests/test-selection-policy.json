@@ -624,7 +624,9 @@
       "partition": "",
       "pattern": "^tests/Antiphon\\.TestHarness\\.Tests/.*$",
       "sets": [
-        "tests.harness"
+        "tests.harness",
+        "release-gate.platform",
+        "tests.assembly-census"
       ],
       "full": false,
       "id": "P-TEST-HARNESS"

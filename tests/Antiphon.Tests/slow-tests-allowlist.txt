@@ -56,10 +56,6 @@ Antiphon.Tests.Application.PhoneHomeMirrorJoinTests
 Antiphon.Tests.Application.C0824BranchRefsDeliveryTests
 # CARD-1065 S1: migrated PostgreSQL clones, transaction cuts and repeated DI recreation; measured 8-9s per method.
 Antiphon.Tests.Application.BlockedTaskParkStateTests
-# CARD-0806: ready process trees run to the five-second execution deadline, including three repeats.
-Antiphon.Tests.Scripts.ScriptHarnessProcessTests
-# CARD-0806: the Linux failsafe proof waits for its independent seven-second deadline.
-Antiphon.Tests.Scripts.ScriptHarnessLinuxOwnershipTests
 # CARD-0701: isolated SQL classifier on a cloned PostgreSQL database; the comparison matrices run in process since unit 33.
 Antiphon.Tests.Scripts.MeasureSessionStateCacheScriptTests
 # CARD-0487: historical allowance, pty integration cost.
@@ -208,8 +204,6 @@ Antiphon.Tests.Application.LandEvidenceWarningDeliveryTests
 Antiphon.Tests.Infrastructure.CompletedCardWorktreeRemovalTests
 
 
-# CARD-1047: real Windows launch, native observations and bounded unwind.
-Antiphon.Tests.Scripts.ScriptHarnessWindowsOwnershipTests
 # CARD-1043 S2: isolated PostgreSQL, real Git runner sync, and reply resettlement races.
 Antiphon.Tests.Application.ReviewEvidenceResettlementTests
 # CARD-1043 S3: PostgreSQL recovery races, real pushed refs, and actual HTTP host.
@@ -285,8 +279,6 @@ Antiphon.Tests.Application.DispatcherLeaseSpanTests
 # CARD-1420: owned PostgreSQL containers, full migration, schema dumps and snapshot restore parity.
 Antiphon.Tests.TestHelpers.TestSchemaSnapshotTests
 
-# CARD-1539: real exclusive-fd/maps holder children, bounded diagnostics and evidence persistence.
-Antiphon.Tests.Infrastructure.FileUseCaptureTests
 # CARD-1514: real PostgreSQL clone, web host and scratch Git phase attribution.
 Antiphon.Tests.TestHelpers.TestTimingChokePointTests
 
@@ -310,14 +302,6 @@ Antiphon.Tests.Application.C0824RefOnlyCleanupTests
 # real Git scratch repositories compare index, commit-tree and blob reads across staging and source set-aside.
 Antiphon.Tests.TestHelpers.ControlledLandingRemovalReadTests
 
-
-# Real dotnet builds of a Lib/Helper/Consumer fixture through the shipped RecordTestHelpers target, three output layouts (as CARD-1841 did for the staged copies).
-Antiphon.Tests.TestHelpers.TestHelperRecordBuildTests
-# Operator, 2026-12-25: real dotnet builds of one small project under the shipped custom-output refusal; measured 12 s for both cases.
-Antiphon.Tests.TestHelpers.CustomBuildOutputRefusalTests
-
-# Real dotnet builds of small fixtures through the shipped analyzer-stamp and native pty-host targets; two methods measured 1.8 s and 2.1 s on an idle Mac, two to three builds each.
-Antiphon.Tests.TestHelpers.WarmBuildReuseTests
 
 # CARD-1887: production-scale PostgreSQL seed/pins EXPLAIN and differential membership.
 Antiphon.Tests.Application.SessionStatePinQueryTests

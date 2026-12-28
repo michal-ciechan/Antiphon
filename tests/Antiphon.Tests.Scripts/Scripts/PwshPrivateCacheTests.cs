@@ -658,7 +658,7 @@ public sealed class PwshPrivateCacheTests
         var files = new[]
         {
             Path.Combine(root, "tests", "Antiphon.Tests.Scripts", "Scripts", "PwshPrivateCacheTests.cs"),
-            Path.Combine(root, "tests", "Antiphon.Tests", "Scripts", "ScriptHarnessLinuxOwnershipTests.cs"),
+            Path.Combine(root, "tests", "Antiphon.TestHarness.Tests", "Scripts", "ScriptHarnessLinuxOwnershipTests.cs"),
             Path.Combine(root, "tests", "Antiphon.SessionRunner.Tests", "C1793SessionPwshCacheTests.cs"),
         };
         var hardCodedDirectories = "GetDirectories(" + "Path.GetTempPath()";

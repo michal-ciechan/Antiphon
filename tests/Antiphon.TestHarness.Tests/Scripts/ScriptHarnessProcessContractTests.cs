@@ -7,6 +7,8 @@ using TUnit.Core;
 namespace Antiphon.Tests.Scripts;
 
 [Category("Unit")]
+// The owner is a fake, but the harness call can start the real one, so the class carries the limiter this assembly requires.
+[ParallelLimiter<ProcessSpawnLimit>]
 public sealed class ScriptHarnessProcessContractTests
 {
     private static readonly TimeSpan Budget = TimeSpan.FromSeconds(1);

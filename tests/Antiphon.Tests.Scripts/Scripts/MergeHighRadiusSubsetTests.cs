@@ -28,7 +28,7 @@ public sealed class MergeHighRadiusSubsetTests
             "tests/Antiphon.Agents.Pty.Tests", "tests/Antiphon.E2E", "tests/Antiphon.GitInProcess.Tests",
             "tests/Antiphon.MarkdownPdf.Tests", "tests/Antiphon.Messaging.Tests", "tests/Antiphon.PtyHost.Tests",
             "tests/Antiphon.Resilience.Tests", "tests/Antiphon.Server.DesktopLegacyRelease.Tests", "tests/Antiphon.Server.Git.Tests", "tests/Antiphon.ServerStack.Tests",
-            "tests/Antiphon.SessionRunner.Tests", "tests/Antiphon.Tests", "tests/Antiphon.Tests.AssemblyCensus", "tests/Antiphon.Tests.Invariants",
+            "tests/Antiphon.SessionRunner.Tests", "tests/Antiphon.TestHarness.Tests", "tests/Antiphon.Tests", "tests/Antiphon.Tests.AssemblyCensus", "tests/Antiphon.Tests.Invariants",
             "tests/Antiphon.Tests.Release", "tests/Antiphon.Tests.Scripts",
         ];
         var standaloneRun = await RunAsync(root, "--repository-invariants", "--json");
