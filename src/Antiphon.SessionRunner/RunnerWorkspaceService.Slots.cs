@@ -1,4 +1,3 @@
-using Antiphon.GitInProcess;
 using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.SessionRunner;
@@ -17,7 +16,7 @@ public sealed partial class RunnerWorkspaceService
     internal RunnerWorkspaceSlotPool? SlotPool { get; set; }
 
     internal async Task<PhoneHomeWorkspaceMirrorResponse> MirrorSlotAsync(
-        PhoneHomeWorkspaceMirrorRequest request, CancellationToken ct, bool direct = false, WorktreeMounts? mounts = null)
+        PhoneHomeWorkspaceMirrorRequest request, CancellationToken ct, bool direct = false)
     {
         var pool = SlotPool ?? throw Refuse(WorkspaceSlotCodes.Disabled);
         if (!NamePattern.IsMatch(request.Name ?? ""))
@@ -47,7 +46,7 @@ public sealed partial class RunnerWorkspaceService
             new WorkspaceSlotLeaseRequest(binding.TaskId, binding.PreparationId, request.Branch!, request.Sha!,
                 request.Cold == true, direct ? binding.Attempt : null,
                 !direct && _recipientRunnerId is not null && _recipientStoreId != Guid.Empty
-                    ? new(_recipientRunnerId, _recipientStoreId) : null), mounts, ct);
+                    ? new(_recipientRunnerId, _recipientStoreId) : null), ct);
         return new PhoneHomeWorkspaceMirrorResponse(lease.Path, null, lease.SlotId, lease.Generation);
     }
 }

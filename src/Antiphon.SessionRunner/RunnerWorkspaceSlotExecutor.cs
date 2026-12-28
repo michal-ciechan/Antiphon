@@ -87,7 +87,7 @@ internal sealed class RunnerWorkspaceSlotExecutor(
         PhoneHomeWorkspaceSlotColdResetRequest request, CancellationToken ct, Guid? store = null, RunSlotCleanup? outside = null)
     {
         if (store is not { } expected)
-            return await (await MaintainAsync(ct, outside)).ColdResetAsync(request, outside, ct);
+            return await (await MaintainAsync(ct, outside)).ColdResetAsync(request, ct);
         RequireStore(expected);
         Pool().RequireDirectColdReset(request);
         return await UseDirectPoolAsync((pool, token) => pool.ColdResetDirectAsync(request, token), ct);
@@ -97,7 +97,7 @@ internal sealed class RunnerWorkspaceSlotExecutor(
         PhoneHomeWorkspaceSlotQuarantineReleaseRequest request, CancellationToken ct, Guid? store = null, RunSlotCleanup? outside = null)
     {
         if (store is not { } expected)
-            return await (await MaintainAsync(ct, outside)).ReleaseQuarantineAsync(request, outside, ct);
+            return await (await MaintainAsync(ct, outside)).ReleaseQuarantineAsync(request, ct);
         RequireStore(expected);
         return await UseDirectPoolAsync((pool, token) => pool.ReleaseQuarantineAsync(request, token, requireGeneration: true), ct);
     }

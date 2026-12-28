@@ -672,10 +672,12 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   generation. A mount at the slot or below it, including a single-file bind, keeps the
   directory in quarantine. The reason names the mount. An unreadable table also holds
   cleanup. Unmount it before asking to release the quarantine, even with `AcceptLoss`.
-  Phone-home reads the table with the dispatcher gate lent, before selecting a target or
-  with the release reserved. Linux also checks mount IDs during the existing descriptor
-  walk. Outside changes after admission are unsupported. A late mount may leave a partial
-  clean or affect a subsequent Git command.
+  Phone-home retains the dispatcher gate for the mount read. A lease reads once when
+  it first needs to clean an existing slot. Manual release checks before inspection and
+  reads again before unlocking for removal, after any loss copies. Windows enumerates
+  volume paths without elevation. Linux also checks mount IDs during the existing
+  descriptor walk. Outside changes after admission are unsupported. A late mount may
+  leave a partial clean or affect a subsequent Git command.
 - CARD-2546. After an interruption a matching release can resume Releasing or Rehoming
   for that exact slot, generation and task. A slot mirror first checks all three interrupted
   states, including Leasing, since a lost reply may leave the server without coordinates.
