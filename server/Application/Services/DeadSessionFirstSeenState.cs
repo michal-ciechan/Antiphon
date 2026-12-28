@@ -22,7 +22,7 @@ public sealed class DeadSessionFirstSeenState
     private readonly ConcurrentDictionary<Guid, (DateTime? Generation, long At)> _firstSeen = new();
     private readonly ConcurrentDictionary<string, long> _slowRunners = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<Guid, DeadSessionHold> _holds = new();
-    private readonly ConcurrentDictionary<(Guid SessionId, bool Living), byte> _callerTold = new();
+    private readonly ConcurrentDictionary<(Guid SessionId, bool Living), DateTime?> _callerTold = new();
 
     /// <summary>
     /// Records the <see cref="TimeProvider"/> timestamp from the first sweep that saw this task
@@ -88,10 +88,21 @@ public sealed class DeadSessionFirstSeenState
 
     public void MarkSlow(string runnerId, long timestamp) => _slowRunners[runnerId] = timestamp;
 
-    /// <summary>CARD-2792. The caller hears of each reason once per session. A server restart repeats the note.</summary>
-    public bool CallerTold(Guid sessionId, bool living) => _callerTold.ContainsKey((sessionId, living));
+    /// <summary>
+    /// CARD-2792. The caller hears of each reason once per start of the session (CARD-2814). A server restart repeats the
+    /// note. The delivery watchdog does not know the start, so its note counts for the first one that is known here.
+    /// <see cref="KeepOnly"/> leaves these entries: it cannot tell a task that ended from one that is Blocked for a moment.
+    /// </summary>
+    public bool CallerTold(Guid sessionId, bool living, DateTime? generation)
+    {
+        if (!_callerTold.TryGetValue((sessionId, living), out var told))
+            return false;
+        if (told is null && generation is not null)
+            MarkCallerTold(sessionId, living, generation);
+        return told is null || generation is null || told == generation;
+    }
 
-    public void MarkCallerTold(Guid sessionId, bool living) => _callerTold[(sessionId, living)] = 0;
+    public void MarkCallerTold(Guid sessionId, bool living, DateTime? generation) => _callerTold[(sessionId, living)] = generation;
 }
 
 /// <summary>
