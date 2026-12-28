@@ -388,6 +388,9 @@ public interface IAgentTaskDispatcherStore
 
     Task<AgentTask?> ClaimQueuedTaskSkipLockedAsync(Guid taskId, Guid concurrencyToken, DateTime claimTime, CancellationToken ct);
 
+    /// <summary>Tracked checkout event whose warning drafts the winning task claim consumes.</summary>
+    Task<AgentTaskEvent?> FindPendingCheckoutWarningsAsync(Guid taskId, CancellationToken ct);
+
     Task<int> CancelExpiredOptionalWorkAsync(Guid taskId, DateTime expiredAt, Guid expiryToken, CancellationToken ct);
 
     Task<int> StampParkResumeSessionAsync(Guid taskId, int previousAttempt, Guid? releaseId, Guid resumeSessionId, CancellationToken ct);

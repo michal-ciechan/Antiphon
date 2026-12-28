@@ -457,6 +457,10 @@ public sealed partial class AgentTaskDispatcherStore
                 && !db.AgentTaskAdmissionRetries.Any(r => r.TaskId == t.Id && r.Revision == t.ConcurrencyToken
                     && (r.TerminalReason != null || r.NextAttemptAt > claimTime)), ct);
 
+    public Task<AgentTaskEvent?> FindPendingCheckoutWarningsAsync(Guid taskId, CancellationToken ct) =>
+        db.AgentTaskEvents.SingleOrDefaultAsync(e => e.AgentTaskId == taskId
+            && e.Type == AgentTaskEventType.Dispatched && e.AgentSessionId == null && e.InputBody != null, ct);
+
     public Task<int> CancelExpiredOptionalWorkAsync(
         Guid taskId, DateTime expiredAt, Guid expiryToken, CancellationToken ct) =>
         db.AgentTasks.Where(AgentTaskRoles.OptionalWork)

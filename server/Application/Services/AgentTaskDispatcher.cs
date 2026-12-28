@@ -1380,6 +1380,7 @@ public sealed partial class AgentTaskDispatcher
         }
 
         task.RunnerId = target;
+        task.ConcurrencyToken = Guid.NewGuid();
         task.RemoteWorktreePath = null;
         task.RemotePrepFailures = 0;
         task.DispatchNotBeforeAt = null;
@@ -6399,6 +6400,7 @@ public sealed partial class AgentTaskDispatcher
         if (resumeClaim && !await ResumeQueuedClaimAsync(claimed, baseDecision?.RollbackCreationAsync, ct))
             return DispatchOneResult.NotClaimed;
 
+        AgentTaskEvent? checkoutEvent = null;
         if (needsCheckout)
         {
             // The hard version of the orchestrator contract: a PreToolUse hook that refuses
@@ -6408,14 +6410,20 @@ public sealed partial class AgentTaskDispatcher
                 && ShouldArmDenyHook(claimed, _settings)
                 && await _worktrees.ArmDenyHookAsync(claimed, ct);
 
-            _store.Tasks.AddTaskEvent(new AgentTaskEvent
+            // A baseline correction or remote preparation can leave this checkout queued.
+            // Freeze the observations here, before any checkout commit, without notifying yet.
+            var drafts = BuildDispatchWarningDrafts(claimed, siblingObservation, baseDecision,
+                previewChangeWarning, baseSelectionWarnings);
+            checkoutEvent = new AgentTaskEvent
             {
                 Id = Guid.NewGuid(),
                 AgentTaskId = claimed.Id,
                 Type = AgentTaskEventType.Dispatched,
                 Detail = FormatWorktreeCreatedDetail(claimed, armed),
+                InputBody = drafts.Count == 0 ? null : JsonSerializer.Serialize(drafts),
                 At = now,
-            });
+            };
+            _store.Tasks.AddTaskEvent(checkoutEvent);
         }
 
         if (claimed.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly && ShouldArmDenyHook(claimed, _settings))
@@ -6744,11 +6752,17 @@ public sealed partial class AgentTaskDispatcher
 
             if (claimed.Workspace == WorkspaceMode.Worktree && claimed.SourceLandingOperationId is null)
             {
-                var drafts = BuildDispatchWarningDrafts(claimed, siblingObservation, baseDecision,
-                    previewChangeWarning, baseSelectionWarnings);
                 if (_dispatchWarnings is null)
                     throw new InvalidOperationException("DispatchBaseWarningIntentService is required to persist dispatch-base warnings.");
-                capturedIntents = await _dispatchWarnings.CaptureAsync(claimed, finalDispatch, drafts, ct);
+                checkoutEvent ??= await _store.FindPendingCheckoutWarningsAsync(claimed.Id, ct);
+                if (checkoutEvent?.InputBody is { } pending)
+                {
+                    // The task lock serializes consumers. A rolled-back launch leaves the drafts
+                    // for the next claim, while a later retry of a launched task sees none.
+                    var drafts = JsonSerializer.Deserialize<DispatchWarningDraft[]>(pending)!;
+                    capturedIntents = await _dispatchWarnings.CaptureAsync(claimed, finalDispatch, drafts, ct);
+                    checkoutEvent.InputBody = null;
+                }
             }
 
             if (_landBoundary is not null)
