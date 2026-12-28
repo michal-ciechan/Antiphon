@@ -21,6 +21,7 @@ namespace Antiphon.Tests.Application;
 
 [Category("Integration")]
 [Category("Slow")]
+[ParallelLimiter<PhoneHomeQueueLimit>]
 public class PhoneHomeImmediateSendTests
 {
     [Test]
