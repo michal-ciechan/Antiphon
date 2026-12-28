@@ -2187,7 +2187,21 @@ or push tags, release refs or any branch besides the task branch and master.
 ### Runner sync outcomes (CARD-0779)
 
 The task's dispatch baseline is B, origin's exact owned-branch tip is S, and its runner mirror
-tip is T. `runner_no_pushed_progress` means S and T stayed at B; a Code task needs new attributed
+tip is T.
+
+CARD-0837. An ordinary completion inspects the runner even when S has advanced.
+Only a clean fast-forward from a missing or unchanged task ref can use the first-push
+recovery. A partial push is inspection-only. For an unmatched tip, a detached HEAD or
+a stopped rebase the runner refreshes origin heads and compares HEAD, the task branch
+and the original and stopped rebase commits. The warning and task evidence list the
+full IDs and subjects still missing after Git checks reachability and matching patches.
+`runner_mirror_unpublished`, `runner_mirror_not_on_branch` and
+`runner_mirror_sequencer_active` keep the task Blocked and the mirror in custody.
+Recover the named commits on the runner before requesting a fresh report. Patch
+equivalence never authorizes cleanup. The [slot preservation rule](session-runtime-invariants.md)
+still requires actual reachability.
+
+`runner_no_pushed_progress` means S and T stayed at B; a Code task needs new attributed
 work. `runner_mirror_unavailable` in evidence means the runner could not be inspected or lacks
 `workspacePublishV1`; inspect that runner and its retained mirror. `runner_mirror_publish_failed`
 means T descends from S but its plain push failed; repair the runner's push access and retry
