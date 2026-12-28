@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
+using Antiphon.Build;
 using Antiphon.Checkpoints;
 using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
@@ -28,7 +29,7 @@ public sealed class C1981LeaseTempDriverTests : CheckpointTestBase
     {
         var root = TempDir();
         var shim = Path.Combine(root, "dotnet-shim.ps1");
-        await File.WriteAllTextAsync(shim, """
+        await File.WriteAllTextAsync(shim, @"
             $rootDir = [string]$env:TMPDIR
             if ([string]::IsNullOrWhiteSpace($rootDir)) { $rootDir = '/tmp' }
             $alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
@@ -45,7 +46,7 @@ public sealed class C1981LeaseTempDriverTests : CheckpointTestBase
             Write-Output ('TMP=' + $env:TMP)
             Write-Output ('SDKDIR=' + $sdk)
             exit 0
-            """);
+            ");
 
         var parentBefore = Environment.GetEnvironmentVariable("TMPDIR");
         var before = SixCharTemps();
@@ -70,6 +71,75 @@ public sealed class C1981LeaseTempDriverTests : CheckpointTestBase
         {
             RemoveExactSdk(sdk);
         }
+    }
+
+    [Test]
+    [NativeLinuxOnly("CARD-0873 private lease TMPDIR and detached process identity require Linux")]
+    [Timeout(5_000)]
+    public async Task Dispose_stops_the_detached_pty_host_and_child_but_spares_a_peer(CancellationToken cancellationToken)
+    {
+        using var lease = LeaseTempDirectory.TryCreate().ShouldNotBeNull();
+        using var peer = Process.Start(new ProcessStartInfo("sleep", ["60"])
+        {
+            WorkingDirectory = lease.DirectoryPath,
+            Environment = { ["TMPDIR"] = lease.DirectoryPath },
+        })!;
+        try
+        {
+            using var host = StartDetachedHost(lease.DirectoryPath);
+            try
+            {
+                var child = int.Parse((await host.StandardOutput.ReadLineAsync(cancellationToken))!);
+                RunsStill(child).ShouldBeTrue();
+                host.HasExited.ShouldBeFalse();
+                peer.HasExited.ShouldBeFalse();
+
+                lease.Dispose();
+
+                RunsStill(child).ShouldBeFalse("the detached host's child outlived the lease");
+                host.HasExited.ShouldBeTrue();
+                peer.HasExited.ShouldBeFalse("a build server can share the lease TMPDIR");
+            }
+            finally { if (!host.HasExited) host.Kill(true); }
+        }
+        finally { if (!peer.HasExited) peer.Kill(); }
+    }
+
+    [Test]
+    [NativeLinuxOnly("CARD-0873 private lease TMPDIR and detached process identity require Linux")]
+    [Timeout(5_000)]
+    public async Task Dispose_spares_the_pty_host_of_another_lease(CancellationToken cancellationToken)
+    {
+        using var other = LeaseTempDirectory.TryCreate().ShouldNotBeNull();
+        using var lease = LeaseTempDirectory.TryCreate().ShouldNotBeNull();
+        other.DirectoryPath.ShouldNotBe(lease.DirectoryPath);
+        using var host = StartDetachedHost(other.DirectoryPath);
+        try
+        {
+            var child = int.Parse((await host.StandardOutput.ReadLineAsync(cancellationToken))!);
+            host.HasExited.ShouldBeFalse();
+            RunsStill(child).ShouldBeTrue();
+
+            lease.Dispose();
+
+            Directory.Exists(lease.DirectoryPath).ShouldBeFalse();
+            host.HasExited.ShouldBeFalse();
+            RunsStill(child).ShouldBeTrue();
+        }
+        finally { if (!host.HasExited) host.Kill(true); }
+    }
+
+    // Same Linux session boundary and argv[0] as the detached apphost, without a runner or agent.
+    private static Process StartDetachedHost(string path)
+    {
+        var host = Path.Combine(path, "Antiphon.PtyHost");
+        File.CreateSymbolicLink(host, "/bin/sh");
+        return Process.Start(new ProcessStartInfo("setsid", [host, "-c", "sleep 60 & echo $!; wait"])
+        {
+            WorkingDirectory = path,
+            Environment = { ["TMPDIR"] = path },
+            RedirectStandardOutput = true,
+        })!;
     }
 
     [Test]

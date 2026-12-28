@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "2c715e303f9ec5519badd8dae4b48b2ed5d7bab2c04668bc7cf6c4178f14a1e1",
+  "policyHash": "3fae7fa784839029f2361f3d91dfa83be27eddfb948a4d9eea79b96b42b64f1c",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -2755,6 +2755,8 @@
             "A_lease_goes_when_its_process_is_terminated",
             "C1981_dotnet_child_tmpdir_is_removed_with_the_lease",
             "C1981_lease_dispose_does_not_follow_a_replaced_symlink",
+            "Dispose_spares_the_pty_host_of_another_lease",
+            "Dispose_stops_the_detached_pty_host_and_child_but_spares_a_peer",
             "Stopping_an_executor_removes_its_leases_and_no_others",
             "Termination_cancels_a_checkpoint_command_as_an_interrupt_does"
           ],
