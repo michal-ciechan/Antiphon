@@ -96,7 +96,7 @@ public sealed class DispatchPreparationTests
             await Task.WhenAny(dispatch, entered.Task);
             if (dispatch.IsCompleted) throw new InvalidOperationException($"Baseline bypassed {pause}: {await dispatch}");
             (await db.AgentTasks.AsNoTracking().SingleAsync()).WorktreeBaseSource.ShouldBe(WorktreeBaseSource.RepoHead);
-            await AssertNoBaseWarningsAsync(db);
+            await AssertNotDispatchedAsync(db, task.Id);
             var unlocked = await db.Database.SqlQuery<int>(
                 $"SELECT 1 AS \"Value\" FROM \"AgentTasks\" WHERE \"Id\" = {task.Id} FOR UPDATE SKIP LOCKED").ToListAsync();
             var replies = provider.GetRequiredService<AgentTaskReplyService>();
@@ -152,7 +152,7 @@ public sealed class DispatchPreparationTests
         if (action is "cancel" or "settle" or "close")
         {
             stored.Status.ShouldBe(AgentTaskStatus.Canceled);
-            await AssertNoBaseWarningsAsync(db);
+            await AssertNotDispatchedAsync(db, task.Id);
             (await db.AgentSessions.AnyAsync()).ShouldBeFalse();
             sink.Specs.ShouldBeEmpty();
             return;
@@ -175,8 +175,10 @@ public sealed class DispatchPreparationTests
         var warning = (await db.AgentTaskDispatchWarningIntents.ToListAsync()).ShouldHaveSingleItem();
         warning.WarningKey.ShouldBe(DispatchBaseNotificationPayload.DefaultUnresolvedKey);
         warning.Detail.ShouldContain(MissingDefault);
-        (await db.AgentTaskEvents.SingleAsync(e => e.Id == warning.DispatchEventId))
-            .AgentSessionId.ShouldBe(launched.AgentSessionId);
+        var dispatchEvent = await db.AgentTaskEvents.SingleAsync(e => e.AgentTaskId == task.Id
+            && e.Type == AgentTaskEventType.Dispatched);
+        dispatchEvent.Id.ShouldBe(warning.DispatchEventId);
+        dispatchEvent.AgentSessionId.ShouldBe(launched.AgentSessionId);
         (await db.AgentTaskEvents.CountAsync(e => e.Type == AgentTaskEventType.Warning
             && e.Detail.Contains(MissingDefault))).ShouldBe(1);
 
@@ -192,8 +194,10 @@ public sealed class DispatchPreparationTests
         }
     }
 
-    private static async Task AssertNoBaseWarningsAsync(AppDbContext db)
+    private static async Task AssertNotDispatchedAsync(AppDbContext db, Guid taskId)
     {
+        (await db.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == taskId
+            && e.Type == AgentTaskEventType.Dispatched)).ShouldBeFalse();
         (await db.AgentTaskDispatchWarningIntents.AnyAsync()).ShouldBeFalse();
         (await db.AgentTaskLandNotifications.AnyAsync(n => n.Kind == LandNotificationKind.DispatchBase)).ShouldBeFalse();
         (await db.AgentTaskEvents.AnyAsync(e => e.Type == AgentTaskEventType.Warning
@@ -242,7 +246,7 @@ public sealed class DispatchPreparationTests
         var queued = await rig.ReadTaskAsync(id);
         queued.Status.ShouldBe(AgentTaskStatus.Queued, queued.FailureReason);
         queued.WorktreeBaseSource.ShouldBe(WorktreeBaseSource.RepoHead);
-        await AssertNoBaseWarningsAsync(db);
+        await AssertNotDispatchedAsync(db, id);
         var request = await rig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, 1);
         var mirror = "/work/worktrees/" + RemoteWorkspaceService.MirrorName(id);
         await rig.Peer.EmitAsync(RemoteWorkspacePreparerFixture.MirrorResult(request, mirror));
@@ -252,7 +256,8 @@ public sealed class DispatchPreparationTests
         rig.Sink.Specs.Single().Cwd.ShouldBe(mirror);
 
         var dispatch = await db.AgentTaskEvents.SingleAsync(e => e.AgentTaskId == id
-            && e.Type == AgentTaskEventType.Dispatched && e.AgentSessionId != null);
+            && e.Type == AgentTaskEventType.Dispatched);
+        dispatch.AgentSessionId.ShouldNotBeNull();
         var intents = await db.AgentTaskDispatchWarningIntents.Where(i => i.TaskId == id).ToListAsync();
         intents.Count.ShouldBe(2);
         intents.Single(i => i.WarningKey == DispatchBaseNotificationPayload.DefaultUnresolvedKey)

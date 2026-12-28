@@ -81,12 +81,12 @@ public class AgentTaskWorktreeContinuityTests
         child.WorktreeBaseTaskId.ShouldBe(source.Id);
         child.MergeTargetRef.ShouldBe(scenario == "explicit_master" ? "master" : null);
         if (scenario == "inherited_parent") child.ParentTaskId.ShouldBe(parent!.Id);
-        var dispatchEvent = await db.AgentTaskEvents.AsNoTracking().SingleAsync(e =>
-            e.AgentTaskId == child.Id && e.Type == AgentTaskEventType.Dispatched
+        var checkoutEvent = await db.AgentTaskEvents.AsNoTracking().SingleAsync(e =>
+            e.AgentTaskId == child.Id && e.Type == AgentTaskEventType.Created
                 && e.Detail.StartsWith("Worktree created"), ct);
-        dispatchEvent.Detail.ShouldContain(DelegationReportFormatter.Short(source.Id));
-        dispatchEvent.Detail.ShouldContain(source.WorktreeBranch!);
-        dispatchEvent.Detail.ShouldContain(sourceSha);
+        checkoutEvent.Detail.ShouldContain(DelegationReportFormatter.Short(source.Id));
+        checkoutEvent.Detail.ShouldContain(source.WorktreeBranch!);
+        checkoutEvent.Detail.ShouldContain(sourceSha);
         var brief = DelegationReportFormatter.BuildBrief(child, new DelegationSettings());
         brief.ShouldContain($"Worktree source: task {DelegationReportFormatter.Short(source.Id)}");
         brief.ShouldContain(sourceSha);
