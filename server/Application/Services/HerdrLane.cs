@@ -277,10 +277,11 @@ public sealed class HerdrLane : IHerdrLane
     }
 
     public Task AttachPaneAsync(
-        ISessionRunnerClient runner, Guid sessionId, AdoptablePane pane, AgentKind kind, string workspaceKey,
+        ISessionRunnerClient runner, AgentSession session, AdoptablePane pane, string workspaceKey,
         CancellationToken cancellationToken)
     {
         // A kind whose integration names its transcript format (Codex) supplies it.
+        var kind = session.AgentKind;
         var transcriptFormat = _kindIntegrations.For(kind).TranscriptFormat ?? kind switch
         {
             AgentKind.Grok => TranscriptFormats.Grok,
@@ -288,13 +289,14 @@ public sealed class HerdrLane : IHerdrLane
         };
         return runner.AttachHerdrAsync(
             new HerdrAttachRequest(
-                sessionId,
+                session.Id,
                 pane.PaneId,
                 pane.ExpectedKind,
                 transcriptFormat,
                 pane.Pid,
                 workspaceKey,
-                pane.NativeSessionId),
+                pane.NativeSessionId,
+                AcceptedStartedAt: SessionGeneration.Normalize(session.StartedAt)),
             cancellationToken);
     }
 

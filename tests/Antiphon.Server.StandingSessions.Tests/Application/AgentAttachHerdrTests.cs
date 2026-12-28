@@ -461,6 +461,14 @@ public class AgentAttachHerdrTests
             detached.AcceptedStartedAt.ShouldBe(row.StartedAt);
             detached.Status.ShouldBe("Exited");
             harness.Runner.KillCalls.ShouldBe(0);
+
+            // The pane process has the same creation time on reattach. A delayed first
+            // stop must still miss the replacement binding.
+            await harness.Control.AttachPaneAsync(agent.Id, new AttachHerdrPaneRequest(pane.PaneId), default);
+            var late = await harness.Runner.StopGenerationAsync(nativeId,
+                new RunnerKillGenerationRequest(row.StartedAt, DetachLegacyAttachment: true), default);
+            late.Outcome.ShouldBe(KillGenerationOutcomes.Mismatch);
+            (await harness.Runner.GetAsync(nativeId, default)).Status.ShouldBe("Running");
         }
         finally
         {
@@ -498,6 +506,8 @@ public class AgentAttachHerdrTests
             adopted.HerdrOrigin.ShouldBe(origin);
             adopted.AcceptedStartedAt.ShouldBe(generation);
 
+            var strict = await harness.Runner.KillGenerationAsync(nativeId, saved.LaunchedAtUtc, default);
+            strict.Outcome.ShouldBe(KillGenerationOutcomes.Mismatch);
             await harness.Control.StopAsync(agent.Id, default);
 
             var detach = origin == HerdrPaneOrigins.Attached && !replacement;
@@ -869,9 +879,10 @@ public class AgentAttachHerdrTests
 
     private sealed class FakeHerdrPowershellProbe : IProcessLivenessProbe
     {
+        private readonly DateTime _started = DateTime.UtcNow.AddMinutes(-1);
         public bool IsAlive(int pid, DateTime startedAt) => true;
         public string? TryGetProcessName(int pid) => "powershell";
-        public DateTime? TryGetStartTimeUtc(int pid) => DateTime.UtcNow.AddMinutes(-1);
+        public DateTime? TryGetStartTimeUtc(int pid) => _started;
     }
 
     private sealed class OptionsMonitorStub<T>(T value) : IOptionsMonitor<T>

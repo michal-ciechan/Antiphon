@@ -134,6 +134,26 @@ public class SessionRunnerGenerationWireTests
     }
 
     [Test]
+    public async Task C2834_Only_an_explicit_detach_request_opts_in_on_the_generation_route()
+    {
+        var id = Guid.NewGuid();
+        var generation = SessionGeneration.Normalize(DateTime.UtcNow);
+        var handler = new StubHandler(_ => Json(new RunnerKillGenerationResult(id, false, KillGenerationOutcomes.Mismatch)));
+        var client = Client(handler);
+        await client.KillGenerationAsync(id, generation, default);
+        await client.StopGenerationAsync(id, new RunnerKillGenerationRequest(generation, DetachLegacyAttachment: true), default);
+
+        handler.Requests.Count.ShouldBe(2);
+        foreach (var request in handler.Requests)
+            request.RequestUri!.AbsolutePath.ShouldBe($"/sessions/{id:D}/kill-generation");
+        using var strict = JsonDocument.Parse(await handler.Requests[0].Content!.ReadAsStringAsync());
+        strict.RootElement.TryGetProperty("detachLegacyAttachment", out _).ShouldBeFalse();
+        using var stop = JsonDocument.Parse(await handler.Requests[1].Content!.ReadAsStringAsync());
+        stop.RootElement.GetProperty("detachLegacyAttachment").GetBoolean().ShouldBeTrue();
+        stop.RootElement.GetProperty("expectedAcceptedStartedAt").GetDateTime().ShouldBe(generation);
+    }
+
+    [Test]
     public async Task C514_Conditional_transport_never_falls_back_to_raw_input()
     {
         var sessionId = Guid.NewGuid();

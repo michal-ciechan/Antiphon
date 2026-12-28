@@ -1424,7 +1424,8 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 session.StandingAgentId ??= agent.IsPoolDelegate ? null : agent.Id;
                 var resumeNow = UtcNow();
                 session.Status = SessionStatus.Starting;
-                session.StartedAt = pane.StartTimeUtc ?? resumeNow;
+                // Reattaching the same live process still creates a new stop generation.
+                session.StartedAt = SessionGeneration.Next(session.StartedAt, pane.StartTimeUtc ?? resumeNow);
                 session.LastSeenAt = resumeNow;
                 session.EndedAt = null;
                 session.ExitCode = null;
@@ -1496,7 +1497,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
 
         try
         {
-            await _herdr.AttachPaneAsync(_sessionRunner, sessionId, pane, agent.Kind, workspaceKey, ct);
+            await _herdr.AttachPaneAsync(_sessionRunner, session, pane, workspaceKey, ct);
         }
         catch (Exception ex)
         {

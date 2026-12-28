@@ -1191,19 +1191,23 @@ public sealed class SessionRunnerHttpClient : ISessionRunnerClient, IDirectWorks
             ?? throw new InvalidOperationException("Session runner returned an empty kill response."));
     }
 
-    public async Task<RunnerKillGenerationResult> KillGenerationAsync(
-        Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct)
+    public Task<RunnerKillGenerationResult> KillGenerationAsync(
+        Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct) =>
+        StopGenerationAsync(sessionId, new RunnerKillGenerationRequest(expectedAcceptedStartedAt), ct);
+
+    public async Task<RunnerKillGenerationResult> StopGenerationAsync(
+        Guid sessionId, RunnerKillGenerationRequest request, CancellationToken ct)
     {
         var response = await _httpClient.PostAsJsonAsync(
             $"sessions/{sessionId:D}/kill-generation",
-            new RunnerKillGenerationRequest(expectedAcceptedStartedAt),
+            request,
             JsonOptions,
             ct);
         await ThrowForRunnerProblemAsync(response, ct);
         response.EnsureSuccessStatusCode();
         var result = await response.Content.ReadFromJsonAsync<RunnerKillGenerationResult>(JsonOptions, ct)
             ?? throw new InvalidOperationException("Session runner returned an empty kill-generation response.");
-        if (result.Killed)
+        if (result.Killed || result.Outcome == KillGenerationOutcomes.LegacyAttachmentDetached)
             _transcriptHold.Forget(sessionId);
         return result;
     }

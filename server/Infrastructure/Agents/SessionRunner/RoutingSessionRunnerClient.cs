@@ -218,6 +218,10 @@ public sealed class RoutingSessionRunnerClient : ISessionRunnerClient
         Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct) =>
         await (await Route(sessionId, ct)).KillGenerationAsync(sessionId, expectedAcceptedStartedAt, ct);
 
+    public async Task<RunnerKillGenerationResult> StopGenerationAsync(
+        Guid sessionId, RunnerKillGenerationRequest request, CancellationToken ct) =>
+        await (await Route(sessionId, ct)).StopGenerationAsync(sessionId, request, ct);
+
     public IAsyncEnumerable<SessionRunnerEvent> StreamEventsAsync(CancellationToken ct) =>
         _directory.Local.StreamEventsAsync(ct);
 

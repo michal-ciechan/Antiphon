@@ -1150,7 +1150,8 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
             ? session.BeginStop() : null;
 
     public async Task<RunnerKillGenerationResult> KillGenerationAsync(
-        Guid sessionId, DateTime expectedAcceptedStartedAt, TimeSpan timeout, CancellationToken ct, bool refuseWhenBusy = false)
+        Guid sessionId, DateTime expectedAcceptedStartedAt, TimeSpan timeout, CancellationToken ct,
+        bool refuseWhenBusy = false, bool detachLegacyAttachment = false)
     {
         using var stop = BeginStop(sessionId, expectedAcceptedStartedAt);
         // CARD-2786: a kill of another generation ends no input, so it could wait for the gate without limit.
@@ -1165,6 +1166,18 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         {
             if (!_sessions.TryGetValue(sessionId, out var session))
                 return new RunnerKillGenerationResult(sessionId, false, KillGenerationOutcomes.Missing, null);
+
+            // Only the captured attached-origin object detaches without closing a pane.
+            // Keep the decision and action under the launch gate, including after sidecar adoption.
+            if (detachLegacyAttachment && session.AcceptedStartedAt is null
+                && session.HerdrOrigin == HerdrPaneOrigins.Attached)
+            {
+                if (!session.HasExited)
+                    await session.KillAsync(timeout, ct);
+                return new RunnerKillGenerationResult(sessionId, false,
+                    session.HasExited ? KillGenerationOutcomes.LegacyAttachmentDetached : KillGenerationOutcomes.ExitUnconfirmed,
+                    ExitReason: session.ToDto().ExitReason);
+            }
 
             if (!SessionGeneration.Equal(session.AcceptedStartedAt, expectedAcceptedStartedAt))
             {
