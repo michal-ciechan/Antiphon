@@ -305,13 +305,13 @@ internal sealed class RepositoryChildJournal : IDisposable
                     {
                         accepted = record;
                         alive = await record.ObserveAsync(path, git, ct);
-                        // The owner holds the lock until both streams drain, even after the root exits.
-                        // Only a live root permits preflight. Keep lock-based recovery independent below.
-                        if (alive == true && !record.Completed && windowId is not null
-                            && record.WindowId == windowId && record.TaskId == taskId && record.Purpose == "land-verifier"
+                        // The lock survives root exit until both streams drain. Only a live root
+                        // permits either admission exception. Recovery below still uses the lock.
+                        var matchingVerifier = windowId is not null && record.WindowId == windowId
+                            && record.TaskId == taskId && record.Purpose == "land-verifier";
+                        if (alive == true && !record.Completed
+                            && (matchingVerifier || record.Purpose is string purpose && LiveNonFencingPurposes.Contains(purpose))
                             && await record.IsAliveAsync(git, ct) == true)
-                            continue;
-                        if (alive == true && record.Purpose is string purpose && LiveNonFencingPurposes.Contains(purpose))
                             continue;
                         // Only lease admission (including startup) supplies this capability while
                         // holding landing.lock. Descriptions and other readers remain read-only.
