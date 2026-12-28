@@ -338,6 +338,8 @@ namespace Antiphon.Nightly
             // Before the results are written: results without this check do not count after a kill.
             CheckCheckout("at the end of " + group.Id);
             var result = LinuxTestsFolder.Collect(group, number, folder, run.Ended, run.Exit, run.Seconds);
+            if (run.Exit == TestHostExit.Abnormal)
+                _out.WriteLine(group.Id + " " + TestHostExit.FromLog(TestHostExit.Abnormal, Path.Combine(folder, LinuxTestsFolder.OutputName)));
             if (run.Ended == LinuxGroupEnd.NoSlot) _notComplete.Enqueue("group " + group.Id + " (" + group.Assembly + ") got no build slot");
             _out.WriteLine(group.Id + " " + run.Ended + (run.Exit.HasValue ? " with exit code " + run.Exit : "") + " after " + Minutes(run.Seconds) + " min: "
                 + result.Results.Length + " results, " + result.Results.Count(row => row.Outcome == "Failed") + " failed");

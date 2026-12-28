@@ -255,7 +255,8 @@ namespace Antiphon.Nightly
                 var red = group.Results.Any(row => row.Outcome == "Failed");
                 // 8: the host ran no test, as when every one is skipped. Skips and missing tests are judged above.
                 // 2: a test failed. Another code beside a failure is the host's own, and no second try of the test excuses it.
-                if (group.Exit != 0 && group.Exit != 8 && !(red && group.Exit == 2))
+                if (group.Exit != 0 && !(group.Exit == TestHostExit.ZeroTests && group.Results.Length > 0 && group.Results.All(Skipped))
+                    && !(red && group.Exit == TestHostExit.TestFailed))
                     problems.Add(Name(group) + " ended with exit code " + group.Exit + (red ? "" : " and no failed test") + ": see its " + LinuxTestsFolder.OutputName);
                 else if (!group.WholeFile) problems.Add(Name(group) + " ended with exit code " + group.Exit + " and without a whole result file");
             }
