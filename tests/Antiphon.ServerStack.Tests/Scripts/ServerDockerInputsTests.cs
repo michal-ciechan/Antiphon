@@ -164,13 +164,34 @@ public sealed class ServerDockerInputsTests
     public void Ci_runs_the_command_after_the_dotnet_setup()
     {
         var workflow = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, ".github/workflows/ci.yml")).ReplaceLineEndings("\n");
-        var job = workflow[workflow.IndexOf("\n  ci:\n", StringComparison.Ordinal)..workflow.IndexOf("\n  windows-native-tests:\n", StringComparison.Ordinal)];
+        var job = CiJob(workflow);
         var setup = job.IndexOf("uses: actions/setup-dotnet@", StringComparison.Ordinal);
         var check = job.IndexOf("- name: Check server Docker linked inputs\n        shell: bash\n        run: ./scripts/antiphon check-server-docker-inputs\n",
             StringComparison.Ordinal);
         setup.ShouldBeGreaterThan(0);
         check.ShouldBeGreaterThan(setup, "the guard needs the .NET SDK the job sets up");
         workflow.ShouldNotContain("server-docker-inputs.ps1");
+    }
+
+    // The ci job ends at the next job key, or at the end of the file when it is last.
+    private static string CiJob(string workflow)
+    {
+        const string marker = "\n  ci:\n";
+        var start = workflow.IndexOf(marker, StringComparison.Ordinal);
+        start.ShouldBeGreaterThanOrEqualTo(0);
+        for (var i = start + marker.Length; i < workflow.Length;)
+        {
+            var end = workflow.IndexOf('\n', i);
+            if (end < 0) end = workflow.Length;
+            var line = workflow.AsSpan(i, end - i);
+            if (line.Length > 3 && line[0] == ' ' && line[1] == ' ' && line[2] != ' ' && line[^1] == ':'
+                && line[2..^1].IndexOf(' ') < 0)
+                return workflow[start..(i - 1)];
+            if (end == workflow.Length) break;
+            i = end + 1;
+        }
+
+        return workflow[start..];
     }
 
     private static (int Exit, string Output, string[] Lines) Check(string repository)
