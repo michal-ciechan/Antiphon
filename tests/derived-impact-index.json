@@ -3935,9 +3935,9 @@
     },
     {
       "path": "server/Application/Interfaces/IReviewAgentRunner.cs",
-      "classes": 51,
+      "classes": 52,
       "reason": "cap",
-      "owed": 26,
+      "owed": 27,
       "first": [
         "ReviewWalkUnitTests",
         "DispatchCancellationTests",
@@ -3974,7 +3974,8 @@
         "ReviewTracePropagationTests",
         "ReviewVerifyUnitsTests",
         "ReviewWalkCostTests",
-        "ReviewWalkUnitTests"
+        "ReviewWalkUnitTests",
+        "ScratchCheckoutTests"
       ]
     },
     {
@@ -26465,9 +26466,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 867,
+      "classes": 868,
       "reason": "cap",
-      "owed": 842,
+      "owed": 843,
       "first": [
         "ApiReviewAgentRunnerTests",
         "C2440WorkspacePoolVisibilityTests",
@@ -27215,6 +27216,7 @@
         "ScheduleEventTriggerTests",
         "SchedulePolicyTests",
         "ScheduleSweepTests",
+        "ScratchCheckoutTests",
         "SeatOccupancyAttentionTests",
         "SeatOccupancySamplerPostgresTests",
         "SeatOccupancySamplerTests",
@@ -29689,9 +29691,9 @@
     },
     {
       "path": "tests/Shared/ReadOnlyDirectory.cs",
-      "classes": 62,
+      "classes": 63,
       "reason": "cap",
-      "owed": 37,
+      "owed": 38,
       "first": [
         "AppHostWorktreeGuardTests",
         "C1818GcOwnerRobustnessTests",
@@ -29735,6 +29737,7 @@
         "RepositoryChildRecoveryCommandTests",
         "RepositoryGitMaintenanceTests",
         "ReviewMirrorCheckoutTests",
+        "ScratchCheckoutTests",
         "ShellFixtureLineEndingContractTests",
         "SolutionImpactTests",
         "SourceRevisionStampContractTests",
@@ -45562,7 +45565,8 @@
       "path": "server/Application/Services/ScheduledCommands.cs",
       "classes": [
         "CommandScheduleTests",
-        "DirectRepoCommandHostsTests"
+        "DirectRepoCommandHostsTests",
+        "ScratchCheckoutTests"
       ]
     },
     {
@@ -48426,6 +48430,7 @@
         "ScheduleEventTriggerTests",
         "SchedulePolicyTests",
         "ScheduleSweepTests",
+        "ScratchCheckoutTests",
         "SettingOverridesApiTests"
       ]
     },
@@ -55753,6 +55758,13 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Git/ScratchFolders.cs",
+      "classes": [
+        "ReviewMirrorCheckoutGitTests",
+        "ScratchCheckoutTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Git/ServerGitIdentity.cs",
       "classes": [
         "ImpactedClassesSelectorTests",
@@ -55977,6 +55989,7 @@
       "classes": [
         "DelegationWorktreeTests",
         "LandingRemovalPolicyControlTests",
+        "ScratchCheckoutTests",
         "UnclaimedWorktreeCreationTests",
         "WorktreeNoFollowDeleteTests"
       ]
@@ -56372,7 +56385,8 @@
         "ReviewModelPricingTests",
         "ReviewPromptPrefixCacheTests",
         "ReviewReviewerSessionTests",
-        "ReviewTracePropagationTests"
+        "ReviewTracePropagationTests",
+        "ScratchCheckoutTests"
       ]
     },
     {
@@ -59151,7 +59165,8 @@
         "DirectRepoCommandHostsTests",
         "DirectRepoCommandRoutesTests",
         "RepoCommandExecutorTests",
-        "RunnerRepoCommandsTests"
+        "RunnerRepoCommandsTests",
+        "ScratchCheckoutTests"
       ]
     },
     {
@@ -59160,7 +59175,8 @@
         "CommandScheduleTests",
         "DirectRepoCommandHostsTests",
         "RepoCommandExecutorTests",
-        "RepoCommandsFileTests"
+        "RepoCommandsFileTests",
+        "ScratchCheckoutTests"
       ]
     },
     {
@@ -59171,7 +59187,8 @@
         "DirectRepoCommandRoutesTests",
         "RepoCommandExecutorTests",
         "RepoCommandsFileTests",
-        "RunnerRepoCommandsTests"
+        "RunnerRepoCommandsTests",
+        "ScratchCheckoutTests"
       ]
     },
     {
@@ -70694,6 +70711,7 @@
       "classes": [
         "C2696BuildOutputPruneTests",
         "DelegationWorktreeTests",
+        "ScratchCheckoutTests",
         "UnclaimedWorktreeCreationTests",
         "WorktreeNoFollowDeleteUnixTests"
       ]
