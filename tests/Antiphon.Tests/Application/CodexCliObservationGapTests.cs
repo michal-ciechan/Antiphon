@@ -571,7 +571,75 @@ public sealed class CodexCliObservationGapTests
     }
 
     [Test]
-    public async Task C2847_Missing_during_owned_desktop_launch_does_not_prove_exit()
+    public async Task C2853_Retry_after_cancel_of_an_owned_launch_reuses_the_name_before_reconciliation()
+    {
+        await using var w = await World.CreateAsync(remote: false);
+        var id = await w.CreateTaskAsync(Body);
+        await w.DispatchAsync();
+        var original = await TaskAsync(w, id);
+        var session = original.AgentSessionId.ShouldNotBeNull();
+        await using var db = w.Context();
+        var generation = await db.AgentSessions.Where(s => s.Id == session).Select(s => s.StartedAt).SingleAsync();
+        var launches = w.Harness.Provider.GetRequiredService<AgentSessionLaunchQueue>();
+        launches.TryRegister(session, generation).ShouldBeTrue();
+        try
+        {
+            using var cancel = w.Harness.Provider.CreateScope();
+            await cancel.ServiceProvider.GetRequiredService<AgentTaskService>().CancelAsync(id, default);
+            w.Recipient.MissingStop.ShouldBe(session);
+            (await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == session)).Status.ShouldBe(SessionStatus.Stopping);
+            (await db.Agents.AnyAsync(a => a.Id == original.AgentId)).ShouldBeTrue();
+        }
+        finally { launches.Unregister(session); }
+        w.Launches.Discard();
+        (await TaskAsync(w, id)).Status.ShouldBe(AgentTaskStatus.Canceled);
+
+        using (var retry = w.Harness.Provider.CreateScope())
+            await retry.ServiceProvider.GetRequiredService<AgentTaskService>().RetryAsync(id, default);
+        await w.DispatchAsync();
+        var retried = await TaskAsync(w, id);
+        retried.Status.ShouldBe(AgentTaskStatus.Dispatched, retried.FailureReason);
+        retried.AgentSessionId.ShouldNotBeNull().ShouldNotBe(session);
+        retried.AgentId.ShouldNotBe(original.AgentId);
+        var slug = $"task-{DelegationReportFormatter.Short(id)}";
+        (await db.Agents.SingleAsync(a => a.Slug == slug)).Id.ShouldBe(retried.AgentId.ShouldNotBeNull());
+        var old = await db.AgentSessions.SingleAsync(s => s.Id == session);
+        old.Status.ShouldBe(SessionStatus.Failed);
+        old.FailureReason.ShouldBe(AgentSessionService.MissingRuntimeReason);
+        (await db.WorkspaceUseReservations.AnyAsync(r => r.Active && r.SessionId == session)).ShouldBeFalse();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2853_Cancel_before_enqueue_preserves_the_stop_without_a_launch_alert(bool remote)
+    {
+        await using var w = await World.CreateAsync(remote: remote);
+        var id = await w.CreateTaskAsync(Body);
+        await w.DispatchAsync();
+        var original = await TaskAsync(w, id);
+        var session = original.AgentSessionId.ShouldNotBeNull();
+        using (var cancel = w.Harness.Provider.CreateScope())
+            await cancel.ServiceProvider.GetRequiredService<AgentTaskService>().CancelAsync(id, default);
+        await using var db = w.Context();
+        var stopped = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == session);
+        stopped.Status.ShouldBe(remote ? SessionStatus.Stopped : SessionStatus.Failed);
+        (await db.Agents.AnyAsync(a => a.Id == original.AgentId)).ShouldBeFalse();
+
+        w.Launch();
+        await w.JoinLaunchAsync();
+        (await TaskAsync(w, id)).Status.ShouldBe(AgentTaskStatus.Canceled);
+        w.Recipient.Terminals.ContainsKey(session).ShouldBeFalse();
+        var after = await db.AgentSessions.SingleAsync(s => s.Id == session);
+        after.FailureReason.ShouldBe(stopped.FailureReason);
+        after.Status.ShouldBe(stopped.Status);
+        (await db.Alerts.AnyAsync(a => a.SessionId == session && a.Title.StartsWith("Interactive launch failed"))).ShouldBeFalse();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2847_Missing_during_owned_desktop_launch_does_not_prove_exit(bool releaseDuringStop)
     {
         await using var w = await World.CreateAsync(remote: false);
         var id = await w.CreateTaskAsync(Body);
@@ -583,9 +651,11 @@ public sealed class CodexCliObservationGapTests
         launches.TryRegister(session, generation).ShouldBeTrue();
         try
         {
+            if (releaseDuringStop) w.Recipient.OnMissingStop = launches.Unregister;
             using var scope = w.Harness.Provider.CreateScope();
             await scope.ServiceProvider.GetRequiredService<AgentSessionService>().KillAsync(session, CancellationToken.None);
             w.Recipient.MissingStop.ShouldBe(session);
+            launches.Owns(session).ShouldBe(!releaseDuringStop);
             var held = await db.AgentSessions.SingleAsync(s => s.Id == session);
             held.Status.ShouldBe(SessionStatus.Stopping);
             held.EndedAt.ShouldBeNull();
