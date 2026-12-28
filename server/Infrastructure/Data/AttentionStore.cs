@@ -30,11 +30,16 @@ public sealed partial class AttentionStore(AppDbContext db) : IAttentionStore
                 || d.State == ChannelOutboundDeliveryState.PublishUncertain)
             .OrderBy(d => d.CreatedAt).Take(100).ToListAsync(ct);
 
+    // Told confirms this late report. A receipt on the task can be for the original failure
+    // before the late report existed, and a superseded notice may never have reached anyone.
     public Task<List<TaskSupervisionNotice>> ListLateFailedNoticesAsync(CancellationToken ct) =>
         db.TaskSupervisionNotices.AsNoTracking().Where(n =>
                 n.Purpose == TaskSupervisionNoticePurpose.LateFailedParent
                 && (n.State == TaskSupervisionNoticeState.Pending || n.State == TaskSupervisionNoticeState.Superseded))
-            .OrderBy(n => n.CreatedAt).ThenBy(n => n.Id).Take(32).ToListAsync(ct);
+            .Where(n => !db.AgentTasks.Any(t => t.Id == n.TaskId && t.CardId != null
+                && db.AgentTasks.Any(later => later.CardId == t.CardId && later.CreatedAt > t.CreatedAt
+                    && later.Status == AgentTaskStatus.Succeeded && later.CompletedAt > t.CompletedAt)))
+            .OrderBy(n => n.CreatedAt).ThenBy(n => n.Id).ToListAsync(ct);
 
     public Task<Dictionary<Guid, AgentTaskPark>> LoadSeatReleaseParksAsync(CancellationToken ct) =>
         db.AgentTaskParks.AsNoTracking()
