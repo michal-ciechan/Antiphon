@@ -1288,55 +1288,302 @@ The project references Antiphon.Tests.Support.Scripts, because two classes find 
 
 This project could safely skip a server edit that touches only review, trackers, projects, landing or notifications. It must run for server/Bundles, the bundle, brief and report services, agent and session launch, the dispatcher, role policy, the database model and Program.cs.
 
-### After step 5bj — Map of what Antiphon.Tests still holds
+### Group 1 — everything that needs no server
 
-Counted on this branch, after batches 1 to 5: 1,035 classes with 9,442 methods, in 496,000 lines. The table adds up to 13,927 cases. It takes the larger of two counts, the source text and the last discovery, because a data source can run code. About 2,800 of the cases sit in files that use no server type. Seconds are the sum of the last recorded class costs, and only a third of the classes have one. Changes are the commits and the changed classes from 2026-12-12 to 0e6e1d5b5d, without the split commits and without commits that touch more than 30 files. Quiet is below 8 commits, warm below 20, hot from 20.
+From here on the split goes in five large groups. This one takes the classes of Antiphon.Tests that need no server: nightly with rc and release, the land graph, the desktop scripts, the guards that only read files, the rest of the test kit and the server2 stack. 201 classes with 1,969 methods and about 2,331 cases move into seven projects. One is new, Antiphon.Tests.Release, and none of the seven references Antiphon.Server.
 
-| Area | Classes | Methods | Cases | Without the server | Seconds | Changes | Heat |
-|---|---:|---:|---:|---:|---:|---:|---|
-| Dispatcher | 70 | 734 | 1579 | 24 | 8856 | 43/10 | hot |
-| Nightly, rc and release | 137 | 1328 | 1438 | 1221 | 4051 | 121/42 | hot |
-| Landing | 67 | 656 | 1357 | 12 | 16227 | 31/19 | hot |
-| Session runtime | 68 | 664 | 935 | 16 | 1378 | 41/23 | hot |
-| Grok, Codex and Claude | 83 | 419 | 779 | 78 | 1660 | 25/18 | hot |
-| Worktree cleanup | 52 | 496 | 715 | 12 | 5519 | 18/12 | warm |
-| Task reply and settlement | 30 | 482 | 703 | 0 | 1447 | 33/4 | hot |
-| Runner and phone home | 63 | 551 | 661 | 3 | 2750 | 42/18 | hot |
-| Test infrastructure | 58 | 398 | 561 | 316 | 835 | 28/13 | hot |
-| Land graph and land verification | 17 | 297 | 516 | 241 | 3436 | 15/6 | warm |
-| Channels and distillation | 29 | 307 | 513 | 24 | 2879 | 17/4 | warm |
-| Server2 and Docker scripts | 22 | 436 | 501 | 269 | 20 | 7/4 | quiet |
-| Task create and list | 42 | 394 | 488 | 0 | 708 | 16/13 | warm |
-| Platform and hosting | 48 | 360 | 466 | 7 | 91 | 41/15 | hot |
-| Review evidence | 46 | 304 | 427 | 6 | 2410 | 37/15 | hot |
-| Repository guards | 59 | 277 | 377 | 218 | 50 | 44/23 | hot |
-| Session queue | 34 | 293 | 352 | 2 | 746 | 19/12 | warm |
-| Task commit and worktree | 16 | 178 | 321 | 0 | 1529 | 10/3 | warm |
-| Retention and disk | 18 | 197 | 318 | 9 | 98 | 13/7 | warm |
-| Desktop scripts | 17 | 222 | 278 | 254 | 234 | 12/6 | warm |
-| Workspace slots | 16 | 132 | 193 | 6 | - | 74/10 | hot |
-| Ref-only cleanup | 18 | 104 | 145 | 0 | - | 7/3 | quiet |
-| Standing sessions and specialists | 7 | 40 | 78 | 0 | 103 | 5/2 | quiet |
-| Operator CLI | 4 | 46 | 65 | 16 | 19 | 5/1 | quiet |
-| Desktop legacy release | 1 | 8 | 35 | 0 | - | 2/1 | quiet |
-| Repository mirrors | 3 | 30 | 30 | 30 | - | 0/0 | quiet |
-| Post-land mutation | 1 | 27 | 27 | 0 | 561 | 0/0 | quiet |
-| Parking and task ceilings | 2 | 27 | 27 | 0 | 201 | 0/0 | quiet |
-| Cards and boards | 4 | 21 | 21 | 0 | 44 | 4/1 | quiet |
-| Expectations | 1 | 8 | 9 | 0 | - | 1/1 | quiet |
-| Instructions and bundles | 1 | 5 | 8 | 0 | 16 | 0/0 | quiet |
-| Delegate CLI | 1 | 1 | 4 | 0 | 20 | 0/0 | quiet |
+| New project | Classes | Methods | Cases |
+|---|---:|---:|---:|
+| Antiphon.Tests.Release (new) | 79 | 759 | 848 |
+| Antiphon.Tests.Scripts | 75 | 919 | 998 |
+| Antiphon.ServerStack.Tests | 13 | 159 | 191 |
+| Antiphon.TestHarness.Tests | 18 | 121 | 142 |
+| Antiphon.Desktop.Tests | 3 | 57 | 57 |
+| Antiphon.Tests.Invariants | 11 | 32 | 56 |
+| Antiphon.OperatorCli.Tests | 2 | 6 | 6 |
 
-Candidates for the next batch:
+Four helper commits come first. The roster audit of CARD-2082 can read a split method whose two halves moved together: an entry can name the project of the extracted half in `ownerProject`. A half that compiles in no project or in two is an error, as before, and the roster test covers both. The script harness, the git and nightly fixtures and the checkout readers go to Antiphon.Tests.Support.Core and Antiphon.Tests.Support.Scripts.
 
-1. The rest of the test kit that needs no server: the ScriptHarness family (75 cases) with its rc exclusions, and the five classes of the CARD-2082 roster (34) once the census lists Antiphon.TestHarness.Tests.
-2. Standing sessions and specialists (7 classes, 78 cases) into the project of step 5ba, when their herdr and session fixtures have moved to a support project.
-3. The quiet part of platform and hosting. The area is hot because of a few classes. The diagnostics bundle and its redactor, the data protection keys, the Hangfire storage, the file browser and the workspace hooks had two commits or fewer in two weeks. Their ties to the rest are not checked yet.
-4. Retention and disk (18, 318). It is warm. Its ties to the rest are not checked yet.
-5. Channels and distillation (29, 513), not yet. ChannelReplyDurabilityTests had seven commits on 2026-12-25. ChannelOutboundRecoveryTests, ChannelOutboundUnifiedPathTests and ChannelOutboundUnifiedTransportTests call into AgentTaskReplyIntegrationTests: one runs a test body of that class, and two settle a task with its private service harness. That harness serves the whole task reply class, which changes every day, so a helper file would take the core of the reply tests with it. Four distillation classes use AgentTaskSettlementRaceTests in the same way, but that class is quiet and its three seeds could move.
+The seam between Antiphon.Tests.Scripts and Antiphon.Tests.Release:
 
-Later, because they change every day: workspace slots, nightly with rc and release, review evidence and landing. Worktree cleanup, the land graph and the commit classes hang on the landing fixtures and follow landing. Ref-only cleanup (18, 145) is quiet itself, but its sixteen fixtures belong to the workspace slots. The task core goes last: the dispatcher, task reply and settlement, and task create and list. Session runtime, session queue and the runner areas are hot and share the runner fixtures.
+- The master nightly runs a suite without declared chunks as one launch of at most 60 minutes. The classes that were in Antiphon.Tests.Scripts before and the ones of this group are about 2,860 cases together, which leaves no reserve. So the releases, the release candidates with their qualification, the evidence history and the land graph have a project of their own, and the nightly, the lanes, the selection and the desktop scripts stay.
+- The land graph goes with the release, because ScriptProjectDependencyTests (CARD-2153) keeps the land graph auditor out of the build of Antiphon.Tests.Scripts, and ReleaseImpactEvaluationTests uses the same evaluation tests.
+- ReleaseGatePlatformTests, ReleaseGatePolicyTests and ReleaseGateE2EEvidenceTests check the nightly policy and share its helpers, and QualificationHeartbeatTests compares with the nightly goldens. They stay in Antiphon.Tests.Scripts.
+- Neither project references the other. The nightly run worlds, the stopped seeds, the candidate remote and the smaller helpers both use are in Antiphon.Tests.Support.Scripts.
+- 11 classes with 224 cases were in Antiphon.Tests.Scripts already and move to Antiphon.Tests.Release in a commit of their own: QualificationInvariantPreflightTests, QualificationRefusalLinesTests, QualificationRestartTests, RcFailureHistoryTests, RcHistoricalAdmissionTests, RcInputManifestTests, RcProjectSelectionTests, RcTagBackingTests, ReleaseGateLibraryTests, ReleaseImpactProjectTests, ReleaseImpactRelationTests.
 
-The Server2 and Docker classes without the server (269 cases) stay for the moment, because the CARD-1210 audit and the CARD-2082 roster name them in this assembly. The repository mirrors have no file here: this project compiles the tests of three small libraries by link. The guards that only read files belong in Antiphon.Tests.Invariants.
+What decides the run time:
 
-These stay for good: ProcessSpawnLimitTests, BuildOutputNestingTests, TestClassificationPolicyTests and the classes that the CARD-2082 roster splits, because they read this assembly.
+- The serial chain of each project is ProcessSpawnLimit, one test at a time. The class prices give it about 950 recorded seconds in Antiphon.Tests.Release and 820 in Antiphon.Tests.Scripts. The classes without a price add about 1,920 and 2,520 seconds of the one whole run before the cut. That run was on a laptop with other load on it, so these two numbers are too high.
+- 199 of the 241 classes have no recorded cost, and most recorded seconds are Windows rc measurements from October, from before these cases stopped starting pwsh. The first timed run on the reference host has to give the prices.
+- Five classes run alone in their assembly: NightlyNativeOwnershipTests in Antiphon.Tests.Scripts and the four RcManifest classes in Antiphon.Tests.Release. So do some single cases of AstraFixesBTests, NightlyCoreGoldenTests, RcHistoricalEvidenceTests and DesktopAppHostProcessLifetimeTests.
+- Neither project has a parallel cap, as Antiphon.Tests has none.
+- For rc and Impact runs the planner packs each suite into launches of about 15 minutes by class cost.
+
+These classes need no server and stay:
+
+- ProcessSpawnLimitTests, BuildOutputNestingTests, TestClassificationPolicyTests, ScriptModelSpawnLaneTests, NativeLinuxPolicyWitnessMutationTests and PtyBackendEnvGuardTests check this assembly itself. PlanCheckpointClassSelectionGuardTests names the second of them and LandDeliveryWaitRoutingTests as types.
+- SlowTestTripwireTests, SlowTestRegistryMergeTests, TestLaneCategoryGuardTests, MechanicalPcContractTests, TaskPlatformGuidanceTests and C1729LayeringGuardTests. The guard count rule of CARD-1827 names a subset of Antiphon.Tests by these classes and pins its size. RunnerDefaultGuidanceTests shares a file with the platform guidance.
+- TestTimingOperationLabelTests is in the fixed Merge row of this project, and C2368CheckpointSlotLayoutTests in the companion rows that Impact admission reads for this project.
+- HostJqPrerequisiteScriptTests, JqRunnerImageContractTests, GrokSha256PinTests, GitMinimumVersionGuardTests, CodexRootExecContractTests and WindowsUnitPlatformAdmissionTests, with their invariant halves. The CARD-1210 audit starts this assembly again with a fixed filter over these classes and ChannelOutboundStorageTests, which needs the server.
+- LiveLaneFingerprintTests and its invariant half, because they read the live lane inputs, the server among them, and LiveLaneExecutableInvariantTests, whose other half needs the server.
+- DirectoryLinkFixtureWindowsTests, because its junction case fails on Linux instead of skipping. TestTimingRecorderRedactionTests, because only this assembly installs the redactor of the server. DockerDeliveryObservationTests, because its fixture project references the server. EfLambdaClockGuardTests, because it needs EF Core.
+- The free classes of the areas in groups 2 to 5. They move with their area.
+
+The rc exclusions of the moved classes name the new suites, with the same reasons, and the Linux policy witness runs in Antiphon.TestHarness.Tests too. The assembly census lists Antiphon.Tests.Release, Antiphon.Tests.Scripts and Antiphon.TestHarness.Tests, because the CARD-2082 roster defers 119 methods there. The Merge preflight runs DerivedImpactIndexInvariantTests in Antiphon.Tests.Invariants, still seven cases in two rows. The census pair of ReleaseGatePlatformTests is a row of Antiphon.Tests.Scripts in the fixed Merge subset.
+
+The checkpoint tool redirects the plan rows that name these classes. About 100 rows in some 30 finished plans keep the old project name, because the tool already refuses their tables for other reasons.
+
+The table names every moved class, for repairs while a release run still reports the old project:
+
+| Class | Old project | New project |
+|---|---|---|
+| Antiphon.Tests.Application.LandAuditToolResolverTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Application.LandGraphAuditCleanupTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Application.LandGraphCanaryToleranceTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Application.LandGraphCommandTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Application.LandGraphEvaluationTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Application.LandGraphLandRefreshTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Infrastructure.C1307CancellationTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Infrastructure.C1307ToolRemovalTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Infrastructure.CheckpointPerEntryRefusalReasonTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Infrastructure.FileUseCaptureTests | Antiphon.Tests | Antiphon.TestHarness.Tests |
+| Antiphon.Tests.Infrastructure.FileUseWindowsTests | Antiphon.Tests | Antiphon.TestHarness.Tests |
+| Antiphon.Tests.Invariants.AwayDigestSendInvariantTests | Antiphon.Tests | Antiphon.Tests.Invariants |
+| Antiphon.Tests.Invariants.C1514LandingSplitBudgetTests | Antiphon.Tests | Antiphon.Tests.Invariants |
+| Antiphon.Tests.Invariants.DerivedImpactIndexInvariantTests | Antiphon.Tests | Antiphon.Tests.Invariants |
+| Antiphon.Tests.Invariants.ExpectedDurationSyncTests | Antiphon.Tests | Antiphon.Tests.Invariants |
+| Antiphon.Tests.Invariants.GrokRunnerImageContractTests | Antiphon.Tests | Antiphon.Tests.Invariants |
+| Antiphon.Tests.Invariants.IncrementalSelectionSoundnessInvariantTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Invariants.LiveLaneGateScanInvariantTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Invariants.LiveLaneInventoryInvariantTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Invariants.PostgresSnapshotInvariantTests | Antiphon.Tests | Antiphon.Tests.Invariants |
+| Antiphon.Tests.Invariants.RcCoverageAdmissionTests | Antiphon.Tests | Antiphon.Tests.Invariants |
+| Antiphon.Tests.Invariants.RcRosterRepairTests | Antiphon.Tests | Antiphon.Tests.Invariants |
+| Antiphon.Tests.Invariants.RegisterPostgresSnapshotInvariantTests | Antiphon.Tests | Antiphon.Tests.Invariants |
+| Antiphon.Tests.Invariants.RepositoryAnalyzerTableGuardTests | Antiphon.Tests | Antiphon.Tests.Invariants |
+| Antiphon.Tests.Invariants.RetiredTempContainerHostInvariantTests | Antiphon.Tests | Antiphon.ServerStack.Tests |
+| Antiphon.Tests.Invariants.RollingProductionMountInvariantTests | Antiphon.Tests | Antiphon.ServerStack.Tests |
+| Antiphon.Tests.Invariants.Server2PostgresComposeInvariantTests | Antiphon.Tests | Antiphon.ServerStack.Tests |
+| Antiphon.Tests.Invariants.VolumeRetirementPublicationInvariantTests | Antiphon.Tests | Antiphon.ServerStack.Tests |
+| Antiphon.Tests.PlatformTaxonomyClassFilterTests | Antiphon.Tests | Antiphon.TestHarness.Tests |
+| Antiphon.Tests.PlatformTaxonomyDerivationTests | Antiphon.Tests | Antiphon.TestHarness.Tests |
+| Antiphon.Tests.PlatformTaxonomyFilterTests | Antiphon.Tests | Antiphon.TestHarness.Tests |
+| Antiphon.Tests.RepoCommands.RepoCommandExecutorTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.RepoCommands.RepoCommandsFileTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.AfterMergeReportTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.AstraFixesBTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.BuildSlotScriptTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.C0824BranchDeletionRecycleAuditTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.C1364BoundLandWaitProofTests | Antiphon.Tests | Antiphon.ServerStack.Tests |
+| Antiphon.Tests.Scripts.C1609PublicationRaceTests | Antiphon.Tests | Antiphon.ServerStack.Tests |
+| Antiphon.Tests.Scripts.C1733AllocatorFixtureTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.C1744G3PhoneHomeSupervisionTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.C2607ImpactReleaseTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.C599SnapshotTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.CacheFixtureCompletionTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.ChangeAwareReleaseTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.ClassCostMeasurementTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.DelegateScriptInterruptSwitchTests | Antiphon.Tests | Antiphon.OperatorCli.Tests |
+| Antiphon.Tests.Scripts.DelegateScriptRunnerSwitchTests | Antiphon.Tests | Antiphon.OperatorCli.Tests |
+| Antiphon.Tests.Scripts.DerivedImpactIndexTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.EvidenceApprovedFixtureGuardTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.EvidenceDeletionGuardTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.EvidenceDiffGuardTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.EvidenceGitFixtureTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.EvidenceSupplementalDeletionGuardTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.FileIdentityOpenTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.FileStatTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.ImpactIndexRegenerationTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.ImpactedClassesCensusTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.ImpactedClassesSelectorTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.IncrementalSelectionSoundnessTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.LinuxOnlyCensusLexerTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.LiveLaneAttestationTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.LiveLaneInventoryTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.LiveLaneOutcomeTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.LiveLaneReceiptTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.LiveLaneRunnerTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.LongPathsCheckoutScriptTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.MechanicalPcRehearsalTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.MergeHighRadiusSubsetTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.MergeSubsetPlanTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.NativeLinuxPolicyExecutionTests | Antiphon.Tests | Antiphon.TestHarness.Tests |
+| Antiphon.Tests.Scripts.Nightly.AntiphonCliLauncherTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.Nightly.BuildSlotLauncherTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.Nightly.CheckpointLauncherTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.Nightly.CheckpointToolCommandTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.Nightly.ClientInstallReuseTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.Nightly.LiveLaneCensusTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.Nightly.LiveLaneDiscoveryTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.Nightly.LiveLaneGateScanTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.Nightly.NightlyArgsTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.Nightly.NightlyChunkRunnerTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.Nightly.NightlyClientInstallTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.Nightly.NightlyHealthTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.Nightly.NightlyLockFormatTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.Nightly.NightlyReportTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.Nightly.NightlyRunTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.Nightly.NightlyTestHelpersTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.Nightly.NightlyTestsParityTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.Nightly.NightlyTestsPlanTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.Nightly.NightlyTestsRunTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.Nightly.ToolchainFloorTwinTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.NightlyCoreGoldenTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.NightlyDiscoveryParserTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.NightlyExecutionDiagnosticTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.NightlyNativeOwnershipTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.NightlyPolicyTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.NightlyPrerequisiteTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.NightlyProbeSupervisorTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.NightlyScriptsTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.NightlySummaryWitnessTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.NightlyVerificationContractTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.OrchestrationWatcherTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.PosixHarnessToolTests | Antiphon.Tests | Antiphon.TestHarness.Tests |
+| Antiphon.Tests.Scripts.PostLandEarlyWarningTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.PostgresSnapshotJobTests | Antiphon.Tests | Antiphon.Desktop.Tests |
+| Antiphon.Tests.Scripts.PostgresSnapshotTests | Antiphon.Tests | Antiphon.Desktop.Tests |
+| Antiphon.Tests.Scripts.PwshPrivateCacheTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.QualificationCheckoutSourceTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.QualificationEtaTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.QualificationGraphTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.QualificationHeartbeatTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.QualificationHistoryTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.QualificationStopTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.QualificationSupervisorTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.QualificationTimingCaptureTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.QualificationTimingTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcBoundaryChunkIdTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcBoundaryPackTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcChunkInputDigestTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcCounterRefTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcDirtyLaunchOrderTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcDirtyOrderCSharpTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcExpectedSkipHistoryTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcFailedFirstExecutionTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcFailedFirstPlannerTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcForcedFullTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcFullTimingContractTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcFullWatchdogHarnessTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcFullWatchdogTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcHistoricalEvidenceTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcImpactSelectedClassTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcImpactSelectionTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcIncrementalLedgerTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcIncrementalShadowTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcInputOwnersMapTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcLedgerDurationTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcLedgerStatusTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcPortWrapperCasingTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcQualificationStatusTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcReleaseBaselineTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcRunEvidenceTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcShadowDirtyDifferentialTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcShadowSampleCSharpTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RcStoppedRunSeedTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RegisterPostgresSnapshotTests | Antiphon.Tests | Antiphon.Desktop.Tests |
+| Antiphon.Tests.Scripts.ReleaseAuthorityTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.ReleaseCandidateGitTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.ReleaseCandidateTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.ReleaseCutTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.ReleaseGateAuthorityContractTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.ReleaseGateE2EEvidenceTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.ReleaseGateFollowupTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.ReleaseGatePlatformTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.ReleaseGatePolicyTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.ReleaseGatePublicationAuthorityTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.ReleaseGateRegistrationTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.ReleaseGateRunTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.ReleaseGateStatusTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.ReleaseImpactEnvelopeTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.ReleaseImpactEvaluationTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.ReleaseImpactRuntimeTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.ReleaseImpactScriptTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.ReleasePromoteTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.ReleasePublishTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.ReleaseSelectionAttemptTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.ReleaseSelectionHopSeedTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.ReleaseStatusTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.ReleaseTagAllocatorTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.RetiredTempContainerHostTests | Antiphon.Tests | Antiphon.ServerStack.Tests |
+| Antiphon.Tests.Scripts.RollingProductionMountTests | Antiphon.Tests | Antiphon.ServerStack.Tests |
+| Antiphon.Tests.Scripts.RunCheckpointRepeatScriptTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.RunCheckpointSourceScriptTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.RunnerLinuxCompilerPolicyTests | Antiphon.Tests | Antiphon.ServerStack.Tests |
+| Antiphon.Tests.Scripts.ScriptHarnessLinuxOwnershipTests | Antiphon.Tests | Antiphon.TestHarness.Tests |
+| Antiphon.Tests.Scripts.ScriptHarnessProcessContractTests | Antiphon.Tests | Antiphon.TestHarness.Tests |
+| Antiphon.Tests.Scripts.ScriptHarnessProcessTests | Antiphon.Tests | Antiphon.TestHarness.Tests |
+| Antiphon.Tests.Scripts.ScriptHarnessWindowsOwnershipTests | Antiphon.Tests | Antiphon.TestHarness.Tests |
+| Antiphon.Tests.Scripts.Server2PostgresComposeTests | Antiphon.Tests | Antiphon.ServerStack.Tests |
+| Antiphon.Tests.Scripts.Server2PostgresDeployTests | Antiphon.Tests | Antiphon.ServerStack.Tests |
+| Antiphon.Tests.Scripts.ServerRepositoryMirrorsTests | Antiphon.Tests | Antiphon.ServerStack.Tests |
+| Antiphon.Tests.Scripts.StageValueReportTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.TestSelectionCatalogTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.TestSelectionDependencyTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.TestSelectionExecutionTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.TestSelectionTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.ToolchainFloorWarningTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.UnrunClassWarningTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.Scripts.VolumeRetirementPublicationTests | Antiphon.Tests | Antiphon.ServerStack.Tests |
+| Antiphon.Tests.Scripts.WatchQualTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.TestHelpers.CheckoutWarmupTests | Antiphon.Tests | Antiphon.Tests.Invariants |
+| Antiphon.Tests.TestHelpers.CustomBuildOutputRefusalTests | Antiphon.Tests | Antiphon.TestHarness.Tests |
+| Antiphon.Tests.TestHelpers.RcManifestIntegrationTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.TestHelpers.RcManifestJournalTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.TestHelpers.RcManifestRecoveryTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.TestHelpers.RcManifestScaleTests | Antiphon.Tests | Antiphon.Tests.Release |
+| Antiphon.Tests.TestHelpers.TestAppHostPathTests | Antiphon.Tests | Antiphon.TestHarness.Tests |
+| Antiphon.Tests.TestHelpers.TestDurationTripwireTests | Antiphon.Tests | Antiphon.TestHarness.Tests |
+| Antiphon.Tests.TestHelpers.TestHelperOutputTests | Antiphon.Tests | Antiphon.TestHarness.Tests |
+| Antiphon.Tests.TestHelpers.TestHelperRecordBuildTests | Antiphon.Tests | Antiphon.TestHarness.Tests |
+| Antiphon.Tests.TestHelpers.TestPhaseSummaryTests | Antiphon.Tests | Antiphon.TestHarness.Tests |
+| Antiphon.Tests.TestHelpers.WarmBuildReuseTests | Antiphon.Tests | Antiphon.TestHarness.Tests |
+
+### After group 1 — Map of what Antiphon.Tests still holds
+
+Counted on this branch: 847 classes with 7,680 methods, in 404,000 lines. The table adds up to 12,105 cases. It takes the larger of two counts, the source text and the last discovery, because a data source can run code. About 660 of the cases sit in files that name no server type. Seconds are the sum of the last recorded class costs, and only a third of the classes have one. Heat counts the commits since 2026-12-12, without the split commits and without commits that touch more than 30 files: quiet is below 8, warm below 20, hot from 20. It matters less now, because the landings are short and the other sessions pause for them.
+
+| Group | Area | Classes | Methods | Cases | Names no server type | Seconds | Heat |
+|---|---|---:|---:|---:|---:|---:|---|
+| 1 | **Without the server** | done | | | | | |
+| 2 | **Landing** | 184 | 1817 | 3234 | 30 | 26446 | |
+| | Landing | 68 | 671 | 1384 | 12 | 16227 | hot |
+| | Worktree cleanup | 53 | 511 | 734 | 12 | 5519 | hot |
+| | Task commit and worktree | 16 | 204 | 440 | 0 | 1529 | hot |
+| | Land graph and land verification | 11 | 160 | 276 | 0 | 2610 | warm |
+| | Workspace slots | 16 | 132 | 193 | 6 | - | hot |
+| | Ref-only cleanup | 18 | 104 | 145 | 0 | - | warm |
+| | Desktop legacy release | 1 | 8 | 35 | 0 | - | quiet |
+| | Post-land mutation | 1 | 27 | 27 | 0 | 561 | quiet |
+| 3 | **Sessions and runners** | 256 | 1984 | 2841 | 99 | 6637 | |
+| | Session runtime | 69 | 675 | 953 | 16 | 1378 | hot |
+| | Grok, Codex and Claude | 83 | 422 | 784 | 78 | 1660 | hot |
+| | Runner and phone home | 63 | 552 | 663 | 3 | 2750 | hot |
+| | Session queue | 34 | 295 | 362 | 2 | 746 | hot |
+| | Standing sessions and specialists | 7 | 40 | 79 | 0 | 103 | warm |
+| 4 | **Dispatch and replies** | 177 | 2036 | 3564 | 48 | 14111 | |
+| | Dispatcher | 71 | 786 | 1715 | 24 | 8856 | hot |
+| | Task reply and settlement | 30 | 487 | 719 | 0 | 1447 | hot |
+| | Task create and list | 44 | 426 | 584 | 0 | 708 | hot |
+| | Channels and distillation | 29 | 309 | 515 | 24 | 2879 | warm |
+| | Parking and task ceilings | 2 | 27 | 27 | 0 | 201 | quiet |
+| | Delegate CLI | 1 | 1 | 4 | 0 | 20 | quiet |
+| 5 | **The rest** | 230 | 1843 | 2466 | 486 | 3408 | |
+| | Platform and hosting | 48 | 363 | 475 | 4 | 91 | hot |
+| | Review evidence | 46 | 304 | 427 | 6 | 2410 | hot |
+| | Test infrastructure | 38 | 258 | 392 | 147 | 637 | hot |
+| | Server2 and Docker scripts | 13 | 300 | 333 | 101 | 20 | quiet |
+| | Retention and disk | 18 | 197 | 318 | 9 | 98 | warm |
+| | Repository guards | 42 | 229 | 304 | 148 | 11 | hot |
+| | Operator CLI | 2 | 40 | 59 | 10 | 19 | quiet |
+| | Nightly, rc and release | 7 | 45 | 47 | 12 | 8 | warm |
+| | Desktop scripts | 7 | 43 | 43 | 19 | 54 | quiet |
+| | Repository mirrors | 3 | 30 | 30 | 30 | - | quiet |
+| | Cards and boards | 4 | 21 | 21 | 0 | 44 | quiet |
+| | Expectations | 1 | 8 | 9 | 0 | - | quiet |
+| | Instructions and bundles | 1 | 5 | 8 | 0 | 16 | quiet |
+
+The order is the order of the groups. Workspace slots, ref-only cleanup and the legacy release are in group 2, because the sixteen fixtures of the ref-only cleanup belong to the workspace slots and all three work on worktrees and branches. Channels are in group 4, because three of their classes settle tasks with the private service harness of AgentTaskReplyIntegrationTests. The sessions and the runners share their fixtures, so group 3 needs its helper commits first.
+
+These stay for good: the classes that check this assembly itself, and the six classes of the CARD-1210 audit until that audit can start another assembly.
