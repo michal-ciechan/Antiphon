@@ -1562,7 +1562,7 @@ public sealed partial class AttentionService
     {
         var items = new List<AttentionItemDto>();
         var requests = await _store.ListPendingLandRequestsAsync(ct);
-        foreach (var request in requests)
+        foreach (var (request, agentId, cardId, title) in requests)
         {
             var age = (now - request.LastProgressAt).TotalSeconds;
             if (request.State != LandRequestState.Held && age < _delegation.LandWarningSeconds) continue;
@@ -1572,16 +1572,15 @@ public sealed partial class AttentionService
                 && request.HoldReasonCode == AgentTaskLandService.LeaseYieldedToDispatchCode
                 && (now - (request.HeldSince ?? request.LastProgressAt)).TotalSeconds < _delegation.LandWarningSeconds)
                 continue;
-            var task = await _store.FindTaskAsync(request.TaskId, ct);
             var progress = _landWaits?.Find(request.Id)?.Describe()
                 ?? $"no progress for {(int)age}s";
             var item = new AttentionItemDto(request.State == LandRequestState.Held ? AttentionKind.LandHeld : AttentionKind.LandNoProgress,
                 age >= _delegation.LandErrorSeconds ? AlertSeverity.Error : AlertSeverity.Warning,
-                task.Id, request.ParentSessionId, task.AgentId, null, task.Title,
+                request.TaskId, request.ParentSessionId, agentId, null, title,
                 $"Land {request.State}; attempt {request.Attempt}; {progress}",
                 $"request={request.Id:N}; requested={request.RequestedAt:O}; reason={request.HoldReasonCode}; "
                     + $"holder={request.HoldingTaskId:N} ({request.HoldingTaskStatus}); heldSince={request.HeldSince:O}; {request.HoldDetail}; {request.ReconciliationError}",
-                request.HeldSince ?? request.LastProgressAt, null, [AttentionAction.OpenDrawer], task.CardId,
+                request.HeldSince ?? request.LastProgressAt, null, [AttentionAction.OpenDrawer], cardId,
                 ConditionKey: $"land:{request.Id:N}:{(request.State == LandRequestState.Held ? "held" : "progress")}",
                 LandRequestId: request.Id, HoldingTaskId: request.HoldingTaskId);
             items.Add(item);
@@ -1634,21 +1633,20 @@ public sealed partial class AttentionService
 
         // Added after the notes so the richer note row wins the ConditionKey de-duplication below
         // when both halves of one obligation are visible in the same pass.
-        foreach (var intent in pendingIntents)
+        foreach (var (intent, agentId, cardId, title) in pendingIntents)
         {
             if (noteIds.Contains(intent.NotificationId))
                 continue;
             var age = (now - intent.CreatedAt).TotalSeconds;
             if (age < _delegation.LandWarningSeconds && intent.LastErrorCode is null) continue;
-            var task = await _store.FindTaskAsync(intent.TaskId, ct);
             items.Add(new AttentionItemDto(
                 AttentionKind.DispatchWarningUnconfirmed,
                 age >= _delegation.LandErrorSeconds || intent.LastErrorCode is not null
                     ? AlertSeverity.Error : AlertSeverity.Warning,
-                task.Id, intent.ParentSessionId, task.AgentId, null, task.Title,
+                intent.TaskId, intent.ParentSessionId, agentId, null, title,
                 "Dispatch warning awaiting materialization",
                 $"notification={intent.NotificationId:N}; destination={intent.ParentSessionId:N}; error={intent.LastErrorCode}; {intent.Detail}",
-                intent.CreatedAt, null, [AttentionAction.OpenDrawer], task.CardId,
+                intent.CreatedAt, null, [AttentionAction.OpenDrawer], cardId,
                 ConditionKey: $"dispatch:{intent.NotificationId:N}:receipt",
                 LandRequestId: null, LandNotificationId: null));
         }
@@ -1890,6 +1888,8 @@ public sealed partial class AttentionService
             if (task.ReplyTo != AgentTaskReplyTo.Session)
                 continue;
             if (task.ParentSessionId is not Guid parent || parent != message.AgentSessionId)
+                continue;
+            if (message.Origin == QueuedMessageOrigin.Check && AgentTaskService.IsSettled(task.Status))
                 continue;
 
             var age = now - message.CreatedAt;
