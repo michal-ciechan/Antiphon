@@ -48,7 +48,7 @@ public sealed class DelegateWatchDeliveryTests
             rig.World.Caller() with { Task = first, SessionId = first.AgentSessionId });
         var secondChild = await rig.World.CreateTaskAsync(rig.World.FinalReview(),
             rig.World.Caller() with { Task = second, SessionId = second.AgentSessionId });
-        await using var app = await StartApiAsync(rig);
+        await using var app = await AgentTaskApiHost.StartAsync(rig);
         using var http = app.GetTestClient();
 
         foreach (var (token, own, other) in new[] { (firstToken, firstChild.Id, secondChild.Id), (secondToken, secondChild.Id, firstChild.Id) })
@@ -104,7 +104,7 @@ public sealed class DelegateWatchDeliveryTests
         await using var db = rig.World.CreateContext();
         var parent = rig.World.CallerSessionId;
         await db.AgentSessions.Where(s => s.Id == parent).ExecuteUpdateAsync(set => set.SetProperty(s => s.DelegationTokenHash, hash));
-        await using var app = await StartApiAsync(rig);
+        await using var app = await AgentTaskApiHost.StartAsync(rig);
         var watch = RunWatch(app, rig, token, taskId, Guid.NewGuid());
 
         var watched = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId);
@@ -136,7 +136,7 @@ public sealed class DelegateWatchDeliveryTests
         var parent = rig.World.CallerSessionId;
         await using var db = rig.World.CreateContext();
         await db.AgentSessions.Where(s => s.Id == parent).ExecuteUpdateAsync(set => set.SetProperty(s => s.DelegationTokenHash, hash));
-        await using var app = await StartApiAsync(rig);
+        await using var app = await AgentTaskApiHost.StartAsync(rig);
 
         using var http = app.GetTestClient();
         using var denied = await http.GetAsync($"/api/agent-tasks/{taskId:D}/watch");
@@ -200,60 +200,5 @@ public sealed class DelegateWatchDeliveryTests
         var http = NightlyReport.HttpTransport(handler);
         var exit = DelegateCli.Run(options, host, new FileSystem(), http, http, null!);
         return (exit, output.ToString(), error.ToString());
-    }
-
-    internal static async Task<WebApplication> StartApiAsync(C544DeliveryRig rig, Action<IServiceCollection>? configure = null)
-    {
-        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
-        builder.WebHost.UseTestServer();
-        foreach (var descriptor in rig.World.ServiceGraph)
-            ((IServiceCollection)builder.Services).Add(descriptor);
-        // Unused endpoints still need their service parameters identified by the mapper.
-        foreach (var type in typeof(AgentTaskService).Assembly.GetTypes().Where(type =>
-                     !type.IsGenericTypeDefinition && !type.IsAbstract && type.Namespace == typeof(AgentTaskService).Namespace))
-            if (!builder.Services.Any(descriptor => descriptor.ServiceType == type))
-                builder.Services.AddScoped(type, _ => throw new InvalidOperationException($"Unexpected endpoint service {type.Name}."));
-
-        builder.Logging.ClearProviders();
-        builder.Logging.AddSimpleConsole().SetMinimumLevel(LogLevel.Error);
-        builder.Services.ConfigureHttpJsonOptions(options =>
-            options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
-        builder.Services.AddSingleton<AgentTaskGetPollMetrics>();
-        builder.Services.AddSingleton(Options.Create(new ReviewSettings()));
-        builder.Services.AddSingleton<CodeHostRouter>();
-        builder.Services.AddScoped<IReviewStore, ReviewStore>();
-        builder.Services.AddScoped<ReviewReadScope>();
-        builder.Services.AddScoped(_ => new ReviewViewer("delegate-watch-test", null, []));
-        // Keep the endpoint's real service on this database without resolving optional
-        // dispatch dependencies registered above solely for route metadata.
-        builder.Services.AddScoped(sp => new AgentTaskService(
-            new AgentTaskStore(sp.GetRequiredService<AppDbContext>()), sp.GetRequiredService<DelegationWorkspaceResolver>(),
-            sp.GetRequiredService<IOptions<DelegationSettings>>(), sp.GetRequiredService<IEventBus>(),
-            sp.GetRequiredService<IDelegateSessionStopper>(), sp.GetRequiredService<TimeProvider>(),
-            sp.GetRequiredService<ILogger<AgentTaskService>>()));
-        // POST /api/agent-tasks takes ICurrentUser. Route metadata is inferred for every mapped
-        // endpoint, including ones these tests never call.
-        builder.Services.AddScoped<ICurrentUser>(_ => new RegisteredCurrentUser());
-        configure?.Invoke(builder.Services);
-        var app = builder.Build();
-        try
-        {
-            app.UseMiddleware<ExceptionMiddleware>();
-            app.MapAgentTaskEndpoints();
-            await app.StartAsync();
-            return app;
-        }
-        catch
-        {
-            await app.DisposeAsync();
-            throw;
-        }
-    }
-
-    private sealed class RegisteredCurrentUser : ICurrentUser
-    {
-        public Guid UserId => CurrentUserMiddleware.DefaultAdminId;
-        public string UserName => CurrentUserMiddleware.DefaultAdminUserName;
-        public string IpAddress => "127.0.0.1";
     }
 }

@@ -133,7 +133,7 @@ public sealed class GrokRulesHerdrAcceptanceTests
         {
             using (var scope = factory.Services.CreateScope()) await scope.ServiceProvider.GetRequiredService<AgentControlService>().StartAsync(agentId, new(), ct);
             await using (var db = factory.Db()) sessionId = Guid.Parse((await db.Agents.SingleAsync(a => a.Id == agentId, ct)).PersistentSessionId!);
-            pumping = GrokDelegateEndToEndTests.PumpTranscriptAsync(factory.Services, sessionId, pump.Token);
+            pumping = GrokDelegateWorld.PumpTranscriptAsync(factory.Services, sessionId, pump.Token);
             await factory.Services.GetRequiredService<AgentSessionLaunchQueue>().WaitForIdleAsync(TimeSpan.FromMinutes(4), ct);
             await using (var db = factory.Db())
             {
@@ -172,7 +172,7 @@ public sealed class GrokRulesHerdrAcceptanceTests
                 dispatched.AgentSessionId.ShouldBe(sessionId, "dispatch must keep the standing Herdr session and its composed rules");
                 (await db.AgentSessions.SingleAsync(s => s.Id == sessionId, ct)).SessionBackend.ShouldBe(SessionBackend.Herdr);
             }
-            await GrokDelegateEndToEndTests.WaitUntilAsync(async () => { await using var db = factory.Db(); return await db.AgentTasks.AnyAsync(t => t.Id == taskId && t.Status == AgentTaskStatus.Succeeded, ct); }, TimeSpan.FromMinutes(3), () => Task.FromResult(root + ": no marked settlement"));
+            await GrokDelegateWorld.WaitUntilAsync(async () => { await using var db = factory.Db(); return await db.AgentTasks.AnyAsync(t => t.Id == taskId && t.Status == AgentTaskStatus.Succeeded, ct); }, TimeSpan.FromMinutes(3), () => Task.FromResult(root + ": no marked settlement"));
             await using var verify = factory.Db(); var settled = await verify.AgentTasks.SingleAsync(t => t.Id == taskId, ct);
             settled.ReportEvidence.ShouldBe(AgentTaskReportEvidence.Marked);
             foreach (var answer in answers.Concat(new[] { nonce + "-HEAD", nonce + "-MIDDLE", nonce + "-TAIL" })) settled.Result.ShouldContain(answer);

@@ -66,7 +66,7 @@ public sealed class GrokRulesDispatchAcceptanceTests
         env["GROK_CLI_ENABLE_TELEMETRY"] = "0";
         env["GROK_CLI_ENABLE_FEEDBACK"] = "0";
         var grok = RealCliStubGate.ResolveGrokOrThrow();
-        await using var h = GrokDelegateEndToEndTests.BuildHarness(git.RepoPath, home, grok,
+        await using var h = GrokDelegateWorld.BuildHarness(git.RepoPath, home, grok,
             grokEnvironment: env, fakeReportLine: false);
         var captured = new List<string>();
         var captureLock = new object();
@@ -134,14 +134,14 @@ public sealed class GrokRulesDispatchAcceptanceTests
                 task.Status.ShouldBe(AgentTaskStatus.Dispatched, task.FailureReason);
                 sessionId = task.AgentSessionId.ShouldNotBeNull();
             }
-            pumping = GrokDelegateEndToEndTests.PumpTranscriptAsync(h.Provider, sessionId, pump.Token);
+            pumping = GrokDelegateWorld.PumpTranscriptAsync(h.Provider, sessionId, pump.Token);
             await h.LaunchQueue.WaitForIdleAsync(TimeSpan.FromMinutes(3), ct);
             await using (var initialized = Db())
             {
                 var state = await initialized.AgentSessions.SingleAsync(s => s.Id == sessionId, ct);
                 state.GrokRulesState.ShouldBe(GrokRulesState.Ready, state.GrokRulesFailure);
             }
-            await GrokDelegateEndToEndTests.WaitUntilAsync(async () =>
+            await GrokDelegateWorld.WaitUntilAsync(async () =>
             {
                 await using var db = Db();
                 return await db.AgentTasks.AnyAsync(t => t.Id == taskId && t.Status == AgentTaskStatus.Succeeded, ct);

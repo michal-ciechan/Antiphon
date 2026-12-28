@@ -99,7 +99,7 @@ public class ClaudeEffortPromptCanaryTests
             var chatRequests = stub.Requests.All.Where(r => r.Method == "POST" && r.Path == "/v1/messages")
                 .Select(r => new { r.Method, r.Path }).ToArray();
             await File.WriteAllTextAsync(evidence, JsonSerializer.Serialize(new { status, version, backend = runner.Backend?.Backend.ToString(), effort = "xhigh", keys, frames, chatRequests }));
-            ClaudeAdapterEffortPromptTests.DeleteScratch(scratch);
+            ClaudeEffortRunner.DeleteScratch(scratch);
             chatRequests.ShouldBeEmpty("no submitted user/probe turn may reach the stub");
         }
     }

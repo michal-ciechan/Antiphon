@@ -23,11 +23,11 @@ public class ClaudeAdapterEffortPromptTests
         var scratch = Directory.CreateTempSubdirectory("c449-deaf-").FullName;
         var screen = Path.Combine(scratch, "screen.txt");
         await File.WriteAllTextAsync(screen, EffortFixtureComposer.Screen("").ReplaceLineEndings("\r\n"));
-        var settings = RunnerClaudeAdapterEffortPromptTests.Settings(1000);
+        var settings = ClaudeEffortRunner.Settings(1000);
         settings.ClaudeInputProbeRetypeIntervalMs = 100;
-        var logger = new RunnerClaudeAdapterEffortPromptTests.StartupLogger();
+        var logger = new ClaudeEffortRunner.StartupLogger();
         await using var adapter = new ClaudeAdapter(Options.Create(settings), logger);
-        var spec = RunnerClaudeAdapterEffortPromptTests.Spec() with
+        var spec = ClaudeEffortRunner.Spec() with
         { Exe = ScriptHarnessProcessFixture.ResolveDotnet(), Cwd = scratch, Args = [ScriptHarnessProcessFixture.HelperPath, "claude-effort-deaf", screen] };
         try
         {
@@ -51,7 +51,7 @@ public class ClaudeAdapterEffortPromptTests
                 await adapter.Exited.WaitAsync(TimeSpan.FromSeconds(5));
             }
             await adapter.DisposeAsync();
-            DeleteScratch(scratch);
+            ClaudeEffortRunner.DeleteScratch(scratch);
         }
     }
 
@@ -105,12 +105,12 @@ public class ClaudeAdapterEffortPromptTests
             composer = ScriptedClaudeInputGuard.Composer("{{composer}}"),
         }));
         Environment.SetEnvironmentVariable("ANTIPHON_PTY_BACKEND", "modern");
-        var settings = RunnerClaudeAdapterEffortPromptTests.Settings();
+        var settings = ClaudeEffortRunner.Settings();
         // D-6: this real console fixture owns its clearance allowance. Runner fakes retain 500 ms.
         settings.ClaudeInputProbeClearTimeoutMs = 3000;
-        var logger = new RunnerClaudeAdapterEffortPromptTests.StartupLogger();
+        var logger = new ClaudeEffortRunner.StartupLogger();
         var adapter = new ClaudeAdapter(Options.Create(settings), logger);
-        var spec = RunnerClaudeAdapterEffortPromptTests.Spec() with
+        var spec = ClaudeEffortRunner.Spec() with
         {
             Exe = ScriptHarnessProcessFixture.ResolveDotnet(), Cwd = scratch,
             Args = [ScriptHarnessProcessFixture.HelperPath, "claude-effort-dialog", "--effort", requested],
@@ -200,7 +200,7 @@ public class ClaudeAdapterEffortPromptTests
                         await adapter.Exited.WaitAsync(TimeSpan.FromSeconds(5));
                     }
                 }, () => TestOwnedPtyHost.ScopeAsync(() => adapter.DisposeAsync().AsTask(),
-                    () => { DeleteScratch(scratch); return Task.CompletedTask; }));
+                    () => { ClaudeEffortRunner.DeleteScratch(scratch); return Task.CompletedTask; }));
             }
             catch (Exception ex) { cleanup = ex; throw; }
             finally
@@ -217,12 +217,5 @@ public class ClaudeAdapterEffortPromptTests
                 }
             }
         });
-    }
-    internal static void DeleteScratch(string path)
-    {
-        var full = Path.GetFullPath(path);
-        if (!full.StartsWith(Path.GetFullPath(Path.GetTempPath()), StringComparison.OrdinalIgnoreCase)
-            || !Path.GetFileName(full).StartsWith("c449-")) throw new InvalidOperationException("Unexpected test scratch path");
-        Directory.Delete(full, true);
     }
 }

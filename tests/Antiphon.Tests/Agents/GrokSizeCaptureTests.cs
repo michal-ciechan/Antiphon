@@ -1,4 +1,3 @@
-using Antiphon.FakeLlmApi;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -17,14 +16,6 @@ namespace Antiphon.Tests.Agents;
 [ParallelLimiter<ProcessSpawnLimit>]
 public class GrokSizeCaptureTests
 {
-    internal static (string Cwd, Dictionary<string, string> Env) LaunchFor(string root, bool disposable)
-    {
-        var env = new Dictionary<string, string> { ["ANTIPHON_PTY_AUDIT"] = "0" };
-        if (!disposable) return (root, env);
-        var home = Path.Combine(root, "home");
-        return (DisposableGrok.CreateWorkspace(home), DisposableGrok.EnvironmentFor(home, env));
-    }
-
     [Test]
     public async Task Capture_native_sizes()
     {
@@ -45,7 +36,7 @@ public class GrokSizeCaptureTests
                 Process? child = null;
                 try
                 {
-                    var launch = LaunchFor(root, mode == "empty-home");
+                    var launch = GrokCaptureLaunch.For(root, mode == "empty-home");
                     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
                     await runner.StartAsync("grok", ["--always-approve", "--no-alt-screen", "--session-id", session.ToString("D")],
                         cwd: launch.Cwd, env: launch.Env, cols: cols, rows: rows, ct: deadline.Token);

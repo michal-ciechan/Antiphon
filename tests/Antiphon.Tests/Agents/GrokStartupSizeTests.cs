@@ -35,7 +35,7 @@ public class GrokStartupSizeTests
             var project = root.CreateSubdirectory(".grok").FullName;
             var marker = Path.Combine(project, "config.toml");
             File.WriteAllText(marker, "[mcp_servers.project_marker]\ncommand = 'marker-only'\n");
-            var launch = GrokSizeCaptureTests.LaunchFor(root.FullName, disposable);
+            var launch = GrokCaptureLaunch.For(root.FullName, disposable);
             launch.Env["ANTIPHON_PTY_AUDIT"].ShouldBe("0");
             var config = Path.Combine(launch.Cwd, ".grok", "config.toml");
             if (!disposable)

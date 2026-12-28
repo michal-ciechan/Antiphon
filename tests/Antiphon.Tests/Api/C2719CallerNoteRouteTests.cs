@@ -118,7 +118,7 @@ public sealed class C2719CallerNoteRouteTests
     // The routes use the rig's own queue singleton, as production has one: its session locks and
     // the caller's runtime registration (the adopted dialog) are the ones the flush uses.
     private static Task<Microsoft.AspNetCore.Builder.WebApplication> StartApiAsync(C544DeliveryRig rig) =>
-        DelegateWatchDeliveryTests.StartApiAsync(rig, services => services.AddSingleton(rig.Queue));
+        AgentTaskApiHost.StartAsync(rig, services => services.AddSingleton(rig.Queue));
 
     private static async Task<(string Caller, string Foreign, string Capability)> TokensAsync(C544DeliveryRig rig)
     {

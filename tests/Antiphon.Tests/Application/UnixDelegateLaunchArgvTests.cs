@@ -28,11 +28,11 @@ public sealed class UnixDelegateLaunchArgvTests
         var child = Path.Combine(root, "owned-argv-child.sh");
         File.WriteAllText(child, "#!/bin/sh\ntemp=\"$ANTIPHON_TEST_ARGV.tmp.$$\"\nprintf '%s\\0' \"$@\" > \"$temp\"\nmv \"$temp\" \"$ANTIPHON_TEST_ARGV\"\nprintf 'ARGV_CAPTURED\\n'\nwhile :; do sleep 1; done\n");
         File.SetUnixFileMode(child, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        var (dispatcher, provider) = GrokRulesLaunchRefusalTests.CreateDelegateHarness();
+        var (dispatcher, provider) = DelegateLaunchSpecKit.CreateDelegateHarness();
         await using var ownedProvider = provider;
-        var task = GrokRulesLaunchRefusalTests.TaskFor(AgentTaskKind.Worker, role);
+        var task = DelegateLaunchSpecKit.TaskFor(AgentTaskKind.Worker, role);
         var sessionId = Guid.NewGuid();
-        var spec = GrokRulesLaunchRefusalTests.SpecOf(dispatcher, task, AgentKind.ClaudeCode, null);
+        var spec = DelegateLaunchSpecKit.SpecOf(dispatcher, task, AgentKind.ClaudeCode, null);
         var withIdentity = AgentSessionService.BuildSessionIdentityArgs(spec.Args, sessionId, resumeMode: null);
         var argv = ClaudeRemoteControlLaunchArgs.ApplyOff(AgentKind.ClaudeCode, withIdentity).ToArray();
         var append = Array.IndexOf(argv, "--append-system-prompt");

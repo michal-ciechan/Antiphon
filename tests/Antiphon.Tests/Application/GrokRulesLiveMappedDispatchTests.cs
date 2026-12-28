@@ -87,9 +87,9 @@ public sealed class GrokRulesLiveMappedDispatchTests
             await using(var db=factory.Db()) { var task=await db.AgentTasks.SingleAsync(t=>t.WorkingDirectory==repo.RepoPath,ct);taskId=task.Id;task.Goal.ShouldBe(goal); }
             using(var scope=factory.Services.CreateScope()) await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickAsync(ct);
             await using(var db=factory.Db()) { var task=await db.AgentTasks.SingleAsync(t=>t.Id==taskId,ct);task.Status.ShouldBe(AgentTaskStatus.Dispatched,task.FailureReason);sessionId=task.AgentSessionId.ShouldNotBeNull(); }
-            pumping=GrokDelegateEndToEndTests.PumpTranscriptAsync(factory.Services,sessionId,pump.Token);
+            pumping=GrokDelegateWorld.PumpTranscriptAsync(factory.Services,sessionId,pump.Token);
             await factory.Services.GetRequiredService<AgentSessionLaunchQueue>().WaitForIdleAsync(TimeSpan.FromMinutes(4),ct);
-            await GrokDelegateEndToEndTests.WaitUntilAsync(async()=> { await using var db=factory.Db();return await db.AgentTasks.AnyAsync(t=>t.Id==taskId && t.Status==AgentTaskStatus.Succeeded,ct); },TimeSpan.FromMinutes(3),async()=> { await using var db=factory.Db();var t=await db.AgentTasks.SingleAsync(t=>t.Id==taskId,ct);return $"{root}: {t.Status} {t.FailureReason}"; });
+            await GrokDelegateWorld.WaitUntilAsync(async()=> { await using var db=factory.Db();return await db.AgentTasks.AnyAsync(t=>t.Id==taskId && t.Status==AgentTaskStatus.Succeeded,ct); },TimeSpan.FromMinutes(3),async()=> { await using var db=factory.Db();var t=await db.AgentTasks.SingleAsync(t=>t.Id==taskId,ct);return $"{root}: {t.Status} {t.FailureReason}"; });
             await using var verify=factory.Db();var settled=await verify.AgentTasks.SingleAsync(t=>t.Id==taskId,ct);
             var session=await verify.AgentSessions.SingleAsync(s=>s.Id==sessionId,ct);var receipt=GrokRulesRefreshService.Receipt(session).ShouldNotBeNull();
             var refresh=await verify.SessionQueuedMessages.SingleAsync(m=>m.AgentSessionId==sessionId && m.RulesRefreshKey!=null,ct);

@@ -21,10 +21,10 @@ public sealed class GrokRulesCompositionTests
     [Test]
     public async Task C470_mutation_rules_payload_contains_its_stage()
     {
-        var (dispatcher, provider) = GrokRulesLaunchRefusalTests.CreateDelegateHarness();
+        var (dispatcher, provider) = DelegateLaunchSpecKit.CreateDelegateHarness();
         await using var owned = provider;
-        var task = GrokRulesLaunchRefusalTests.TaskFor(AgentTaskKind.Worker, AgentTaskRole.Mutation);
-        var spec = GrokRulesLaunchRefusalTests.SpecOf(dispatcher, task, AgentKind.Grok, null);
+        var task = DelegateLaunchSpecKit.TaskFor(AgentTaskKind.Worker, AgentTaskRole.Mutation);
+        var spec = DelegateLaunchSpecKit.SpecOf(dispatcher, task, AgentKind.Grok, null);
         var text = spec.GrokRulesPayload.ShouldNotBeNull().Content;
         text.ShouldStartWith("[bundle:stage-mutation v");
         text.ShouldNotContain("[bundle:stage-code");
@@ -43,11 +43,11 @@ public sealed class GrokRulesCompositionTests
     [Arguments(AgentTaskRole.Review)]
     public async Task Worker_and_stage_bundles_reach_typed_rules_payload_without_argv_text(AgentTaskRole role)
     {
-        var (dispatcher, provider) = GrokRulesLaunchRefusalTests.CreateDelegateHarness();
+        var (dispatcher, provider) = DelegateLaunchSpecKit.CreateDelegateHarness();
         await using var owned = provider;
-        var task = GrokRulesLaunchRefusalTests.TaskFor(AgentTaskKind.Worker, role);
+        var task = DelegateLaunchSpecKit.TaskFor(AgentTaskKind.Worker, role);
         var expected = InstructionBundleComposer.Compose(InstructionBundles.ForDelegate(task.Kind, task.Role));
-        var spec = Should.NotThrow(() => GrokRulesLaunchRefusalTests.SpecOf(dispatcher, task, AgentKind.Grok, null));
+        var spec = Should.NotThrow(() => DelegateLaunchSpecKit.SpecOf(dispatcher, task, AgentKind.Grok, null));
         spec.GrokRulesPayload.ShouldNotBeNull().Content.ShouldBe(expected.Text);
         // CARD-1213: delegate-basics holds the composition's first {{GIT-COMMON}}.
         spec.GrokRulesPayload.Content.ShouldContain(

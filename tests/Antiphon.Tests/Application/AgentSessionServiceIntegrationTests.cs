@@ -47,8 +47,8 @@ public class AgentSessionServiceIntegrationTests
         var atFloor = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         // Two visible-output snapshots precede quiet; the third is the early trust check.
         screen.AfterSnapshot = f => { if (f.Snapshots == 3) atFloor.TrySetResult(); };
-        var client = new RunnerClaudeAdapterEffortPromptTests.Client(screen);
-        var settings = RunnerClaudeAdapterEffortPromptTests.Settings();
+        var client = new ClaudeEffortRunner.Client(screen);
+        var settings = ClaudeEffortRunner.Settings();
         settings.ClaudeReadyMinTotalWaitMs = 30_000;
         await using var adapter = new RunnerClaudeAdapter(client, Options.Create(settings));
         await using var provider = BuildProvider();
@@ -58,7 +58,7 @@ public class AgentSessionServiceIntegrationTests
         using var cancel = new CancellationTokenSource();
         var launch = service.StartAsync(new StartAgentSessionRequest(graph.Card.Id, "claude", AgentKind.ClaudeCode, "do not send"),
             // No generation in the spec, as in production: the service takes it from the session row.
-            RunnerClaudeAdapterEffortPromptTests.Spec() with { Cwd = scratch.FullName, AcceptedStartedAt = null }, cancel.Token);
+            ClaudeEffortRunner.Spec() with { Cwd = scratch.FullName, AcceptedStartedAt = null }, cancel.Token);
         try
         {
             await atFloor.Task.WaitAsync(TimeSpan.FromSeconds(10));
