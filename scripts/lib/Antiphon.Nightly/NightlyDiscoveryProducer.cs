@@ -39,6 +39,8 @@ namespace Antiphon.Nightly
             };
             var run = host.Launch(NightlyChunkRunner.OwnedLaunch(request.ExePath, arguments, request.WorkingDirectory, timeoutMilliseconds, request.Environment, request.LogPath));
             if (run.TimedOut) throw new NightlyRefusal("discovery list-tests timed out");
+            if (run.ExitCode != 0)
+                throw new NightlyRefusal("discovery list-tests " + TestHostExit.FromLog(run.ExitCode, request.LogPath, run.LogText));
             var diagnostic = NightlyDiagnosticLog.Latest(request.DiagnosticDirectory);
             if (string.IsNullOrWhiteSpace(diagnostic)) throw new NightlyRefusal("missing diagnostic discovery log in " + request.DiagnosticDirectory);
             var nodes = PsValue.AsArray(PsValue.Prop(NightlyDiagnosticLog.Read(diagnostic, "discovery"), "Nodes"));
