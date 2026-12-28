@@ -89,14 +89,16 @@ internal static class HarnessRoot
                 await Task.Delay(20);
             }
             Publish(observer, "ready", OperatingSystem.IsWindows() ? nonce + " " + caseName : caseName);
-            if (OperatingSystem.IsWindows())
+            // The observer must see all three identities alive before a short-lived root may exit.
+            if (OperatingSystem.IsWindows() || Is(caseName, "PassHold", "ExitedStdout", "ExitedStderr", "Silent"))
             {
                 while (!File.Exists(Path.Combine(observer, "observed")))
                 {
-                    if (limit.Elapsed.TotalSeconds > 4) throw new TimeoutException("Retained-handle observation barrier timed out.");
+                    if (limit.Elapsed.TotalSeconds > 4) throw new TimeoutException("Process tree observation barrier timed out.");
                     await Task.Delay(20);
                 }
-                if (File.ReadAllText(Path.Combine(observer, "observed")) != nonce) throw new InvalidOperationException("Release nonce mismatch.");
+                if (OperatingSystem.IsWindows() && File.ReadAllText(Path.Combine(observer, "observed")) != nonce)
+                    throw new InvalidOperationException("Release nonce mismatch.");
             }
             if (Is(caseName, "PassHold"))
             {

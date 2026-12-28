@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Infrastructure.Git;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Tests.TestHelpers;
@@ -468,13 +469,18 @@ public sealed class AgentTaskLandRecoveryTests
         await using var h = new LandingSafetyHarness();
         await h.InitializeAsync();
         var source = await h.AddSourceAsync();
+        // Diverge so the Linux pre-rebase hook runs even on an otherwise up-to-date branch.
+        if (OperatingSystem.IsLinux())
+        {
+            await h.Fixture.RequiredAsync(h.Fixture.Repository, "commit", "--allow-empty", "-m", "new base");
+            await h.Fixture.RequiredAsync(h.Fixture.Repository, "push", "origin", h.Fixture.TargetRef);
+        }
         h.Fixture.Git.AfterCommand = (_, args, result) =>
         {
             if (args.Contains("rebase") && result.Succeeded) throw new SimulatedServerCrash();
             return Task.CompletedTask;
         };
-        await Should.ThrowAsync<SimulatedServerCrash>(() => h.RunAsync());
-        h.Fixture.Git.AfterCommand = null;
+        await CrashAfterIdentifiedRebaseAsync(h);
         h.Fixture.Git.Trace.Clear();
         await h.RestartServicesAsync();
         await h.RunAsync();
@@ -590,9 +596,7 @@ public sealed class AgentTaskLandRecoveryTests
             await File.WriteAllTextAsync(Path.Combine(state, "onto"), target + "\n");
             throw new SimulatedServerCrash();
         };
-        await Should.ThrowAsync<SimulatedServerCrash>(() => h.RunAsync());
-        h.Fixture.Git.AfterCommand = null;
-        var interrupted = (await h.OperationAsync()).ShouldNotBeNull();
+        var interrupted = await CrashAfterIdentifiedRebaseAsync(h);
         interrupted.Phase.ShouldBe(LandPhase.RebaseStarted);
         h.Fixture.Git.Commands.Clear();
         await h.RestartServicesAsync();
@@ -682,6 +686,35 @@ public sealed class AgentTaskLandRecoveryTests
         await db.SaveChangesAsync();
         h.Git.Commands.Clear();
         return (op, request.Id);
+    }
+
+    // Linux can reap Git before its start time is read. CARD-0661 covers that distinct
+    // unknown-child refusal. These crash cuts require a recorded, subsequently exited child.
+    private static async Task<AgentTaskLanding> CrashAfterIdentifiedRebaseAsync(
+        LandingSafetyHarness h)
+    {
+        using var hold = OperatingSystem.IsLinux() ? ShellHold.Create() : null;
+        if (hold is not null)
+        {
+            var hooks = Directory.CreateDirectory(Path.Combine(h.Fixture.Root, "rebase-hooks")).FullName;
+            await FixtureExecutable.WriteAsync(Path.Combine(hooks, "pre-rebase"), "#!/bin/sh\n" + hold.ReadCommand + "\n");
+            h.Fixture.Git.HooksPathOverride = hooks;
+            h.Fault.AfterSaveAcknowledged = db =>
+            {
+                if (db.ChangeTracker.Entries<AgentTaskLanding>()
+                    .Any(e => e.Entity.Phase == LandPhase.RebaseStarted && e.Entity.ChildProcessId.HasValue))
+                    hold.Release();
+                return Task.CompletedTask;
+            };
+        }
+        await Should.ThrowAsync<SimulatedServerCrash>(() => h.RunAsync());
+        h.Fixture.Git.AfterCommand = null;
+        h.Fixture.Git.HooksPathOverride = null;
+        h.Fault.AfterSaveAcknowledged = null;
+        var interrupted = (await h.OperationAsync()).ShouldNotBeNull();
+        interrupted.ChildProcessId.ShouldNotBeNull();
+        interrupted.ChildProcessStartTicks.ShouldNotBeNull();
+        return interrupted;
     }
 
     private sealed class SimulatedServerCrash : Exception;
