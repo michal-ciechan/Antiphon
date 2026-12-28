@@ -1073,7 +1073,7 @@ public sealed partial class ImpactedClassesSelectorTests
     public async Task C1819_antiphon_tests_edit_selects_the_lane_category_guard()
     {
         await AssertFakeDiff(
-            "tests/Antiphon.Tests/Application/C1708ReflogSalvageTests.cs",
+            "tests/Antiphon.Tests/Application/C0824BranchRefsDeliveryTests.cs",
             "test-lane-category",
             "TestLaneCategoryGuardTests",
             windows: false);

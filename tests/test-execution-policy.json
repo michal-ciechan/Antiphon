@@ -2566,7 +2566,7 @@
           "until": "2027-03-15"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-desktop-legacy-release",
           "class": "C1708ReflogSalvageTests",
           "methods": [
             "C1737_UnreadableRawReflogKeepsTree"
