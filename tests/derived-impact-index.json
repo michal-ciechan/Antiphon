@@ -50711,6 +50711,7 @@
         "CardWorktreeMirrorBindingTests",
         "CardWorktreeMirrorReceiptUnitTests",
         "DelegateBranchDeliveryTests",
+        "DispatcherRemotePrepStarvationTests",
         "Phase9RemoteWorkspaceStoreTests",
         "PhoneHomeMirrorJoinTests",
         "ProjectCascadeForeignKeyTests",
@@ -70839,7 +70840,8 @@
     {
       "path": "tests/Antiphon.Tests/Scripts/Nightly/ClientInstallReuseTests.cs",
       "classes": [
-        "NightlyClientInstallTests"
+        "NightlyClientInstallTests",
+        "RcFullTimingContractTests"
       ]
     },
     {
@@ -70965,6 +70967,7 @@
         "NightlyPrerequisiteTests",
         "NightlyTestsParityTests",
         "NightlyTestsRunTests",
+        "RcFullTimingContractTests",
         "ReleaseCutTests",
         "ReleaseGatePlatformTests",
         "SourceRevisionStampContractTests",
@@ -72028,6 +72031,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/FixtureExecutable.cs",
       "classes": [
+        "AgentTaskLandRecoveryTests",
         "DetachedLauncherTests",
         "HostJqPrerequisiteScriptTests",
         "JqRunnerImageContractTests",
@@ -72809,6 +72813,7 @@
         "C2126EvidenceRetentionTests",
         "C2549TerminalLeaseReleaseTests",
         "C2682PendingSlotReleaseTests",
+        "DispatcherRemotePrepStarvationTests",
         "RemoteWorkspacePreparationUnitTests",
         "RemoteWorkspacePreparerTests"
       ]
@@ -73129,6 +73134,7 @@
       "path": "tests/Antiphon.Tests/TestHelpers/ShellHold.cs",
       "classes": [
         "AgentTaskDispatchFailureTests",
+        "AgentTaskLandRecoveryTests",
         "DelegationWorktreeTests",
         "LandGraphEvaluationTests",
         "LandingGitTests",
@@ -73723,12 +73729,15 @@
         "AgentTaskLandPublicationTests",
         "C0824WindowsSlotHolderTests",
         "C0824WorkspaceSlotServerTests",
+        "ChannelReplyAttachmentReaderWindowsTests",
         "DesktopAppHostProcessLifetimeTests",
+        "DirectoryLinkFixtureWindowsTests",
         "HerdrLabelFollowSchedulingTests",
         "LandVerifyFolderReleaseTests",
         "NativeWindowsFixtureGateTests",
         "NightlyTestsRunTests",
         "OutputDistillationApplyCanaryTests",
+        "OwnedPtyFixtureCleanupWindowsTests",
         "ScriptHarnessWindowsOwnershipTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionMessageQueuePtyIntegrationTests",
