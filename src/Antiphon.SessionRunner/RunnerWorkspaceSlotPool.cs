@@ -747,7 +747,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             if (!slot.ReleaseRequested || !slot.SettledRelease || !slot.TerminalReleaseVerified || slot.Recipient != recipient)
                 throw Refuse("release_pending");
             await requireAuthority(ct);
-            await RecoverReleaseAsync(request, ct);
+            // This owner was already matched under the terminal gate. Reuse the admission
+            // snapshot while that gate stays held through the authorized recovery.
+            await RecoverTransitionAsync(slot, isolateFailure: false, ct, mounts: mounts);
         }
         else
         {
@@ -846,7 +848,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     /// is reset. Defer transient failures or quarantine in place and re-home.
     /// </summary>
     private async Task<PhoneHomeWorkspaceSlotReleaseResponse> SettleAsync(string slotId, bool allowDefer,
-        CancellationToken ct, RunSlotCleanup? outside = null)
+        CancellationToken ct, RunSlotCleanup? outside = null, WorktreeMounts? mounts = null)
     {
         var (slot, alreadyQuarantined) = await BeginSettlementAsync(slotId, state =>
         {
@@ -860,7 +862,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         });
         PhaseCut?.Invoke("releasing");
         if (outside is null)
-            return await SettleReservedAsync(slot, alreadyQuarantined, allowDefer, ct);
+            return await SettleReservedAsync(slot, alreadyQuarantined, allowDefer, ct, mounts);
         var writer = new Cleaner(slot.Branch, outside);
         _cleaning.Add(slot.Id, writer);
         try { return await SettleReservedAsync(slot, alreadyQuarantined, allowDefer, ct); }
@@ -872,7 +874,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     }
 
     private async Task<PhoneHomeWorkspaceSlotReleaseResponse> SettleReservedAsync(
-        WorkspaceSlotRecord slot, bool alreadyQuarantined, bool allowDefer, CancellationToken ct)
+        WorkspaceSlotRecord slot, bool alreadyQuarantined, bool allowDefer, CancellationToken ct, WorktreeMounts? mounts = null)
     {
         var quarantined = new PhoneHomeWorkspaceSlotReleaseResponse("quarantined", slot.Id, slot.LeaseGeneration);
 
@@ -885,7 +887,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         }
 
         // The Releasing reservation and branch survive while the dispatcher lends its gate.
-        var mounts = await CaptureMountsAsync(_cleaning.GetValueOrDefault(slot.Id)?.Outside);
+        mounts ??= await CaptureMountsAsync(_cleaning.GetValueOrDefault(slot.Id)?.Outside);
         if (MountFailure(slot, mounts) is { } hit)
         {
             await QuarantineAndRehomeAsync(slot, hit.Class, hit.Reason, hit.Detail, ct);
@@ -3240,7 +3242,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     }
 
     private async Task<PhoneHomeWorkspaceSlotReleaseResponse?> RecoverTransitionAsync(
-        WorkspaceSlotRecord slot, bool isolateFailure, CancellationToken ct, RunSlotCleanup? outside = null)
+        WorkspaceSlotRecord slot, bool isolateFailure, CancellationToken ct, RunSlotCleanup? outside = null,
+        WorktreeMounts? mounts = null)
     {
         ct.ThrowIfCancellationRequested();
         if (_cleaning.ContainsKey(slot.Id)) return null;
@@ -3253,7 +3256,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 && await AddDirectoryAsync(slot.Id, slot.Path, initial, ct) is { } error)
                 throw new IOException("Interrupted slot creation failed: " + error);
             if (slot.State != WorkspaceSlotStates.Rehoming)
-                return await SettleAsync(slot.Id, allowDefer: false, ct, outside);
+                return await SettleAsync(slot.Id, allowDefer: false, ct, outside, mounts);
 
             await RehomeAsync(slot.Id, ct);
             return new("quarantined", slot.Id, slot.LeaseGeneration);

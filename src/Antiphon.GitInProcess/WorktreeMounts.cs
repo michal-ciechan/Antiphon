@@ -18,7 +18,8 @@ internal sealed class WorktreeMounts(string[]? paths, string? physicalParent = n
             // An allowed root can itself be reached through a link. Resolve only its parent
             // directory, never descend into a slot or follow a link at its leaf.
             var resolved = InProcessGitReads.GitRealPath(parent);
-            if (OperatingSystem.IsWindows()) return new(MountedFolders(resolved ?? parent).ToArray(), resolved);
+            if (resolved is null) return new(null);
+            if (OperatingSystem.IsWindows()) return new(MountedFolders(resolved).ToArray(), resolved);
             var drives = DriveInfo.GetDrives();
             if (drives.Length > 0) return new(Array.ConvertAll(drives, drive => drive.Name), resolved);
         }

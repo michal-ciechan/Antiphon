@@ -24,6 +24,8 @@ public sealed class C2682WarmRetentionTests
         WorktreeMounts mounts = WorktreeMounts.Read("/");
         mounts.Refusal("/proc").ShouldStartWith("no_follow_mount: /proc");
         mounts.Refusal("/proc-sibling").ShouldBeNull();
+        WorktreeMounts.Read("/proc/self/missing-parent").Refusal("/proc/self/missing-parent/slot")
+            .ShouldBe("no_follow_mount_unknown: /proc/self/missing-parent/slot");
     }
 
     [Test]
