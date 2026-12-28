@@ -5,6 +5,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using TUnit.Core;
@@ -99,11 +100,14 @@ public sealed class AttentionScaleProbeTests(TeamHomeApiTests.Factory factory)
             ANALYZE "AgentTasks"; ANALYZE "AgentTaskEvents"; ANALYZE "TranscriptEntries";
             ANALYZE "AgentTaskLandNotifications"; ANALYZE "SessionQueuedMessages"; ANALYZE "StageOutcomes";
             """);
+        using var timing = new Timing();
+        using var subscription = DiagnosticListener.AllListeners.Subscribe(timing);
         foreach (var path in new[] { "/api/needs-me/count", "/api/attention" })
         {
             var timer = Stopwatch.StartNew();
             var data = await client.GetByteArrayAsync(path);
             Console.WriteLine($"CARD-2833 {path} ms={timer.Elapsed.TotalMilliseconds:F1} bytes={data.Length}");
+            timing.Summarize();
             using var json = JsonDocument.Parse(data);
             if (path == "/api/attention")
             {
@@ -122,5 +126,32 @@ public sealed class AttentionScaleProbeTests(TeamHomeApiTests.Factory factory)
         var serviceTimer = Stopwatch.StartNew();
         var feed = await attention.GetAsync(default);
         Console.WriteLine($"CARD-2833 service ms={serviceTimer.Elapsed.TotalMilliseconds:F1} items={feed.Items.Count}");
+        timing.Summarize();
+    }
+
+    private sealed class Timing : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
+    {
+        private IDisposable? _events;
+        private readonly List<(double Duration, string Sql)> _rows = [];
+        public void OnNext(DiagnosticListener source)
+        {
+            if (source.Name == "Microsoft.EntityFrameworkCore")
+                _events = source.Subscribe(this, name => name.EndsWith(".CommandExecuted"));
+        }
+        public void OnNext(KeyValuePair<string, object?> entry)
+        {
+            if (entry.Value is CommandExecutedEventData command)
+                _rows.Add((command.Duration.TotalMilliseconds, command.Command.CommandText));
+        }
+        public void Summarize()
+        {
+            Console.WriteLine($"CARD-2833 SQL n={_rows.Count} ms={_rows.Sum(r => r.Duration):F1}");
+            foreach (var (ms, sql) in _rows.OrderByDescending(r => r.Duration).Take(10))
+                Console.WriteLine($"CARD-2833 {ms:F1} ms {sql[..Math.Min(140, sql.Length)].ReplaceLineEndings(" ")}");
+            _rows.Clear();
+        }
+        public void Dispose() => _events?.Dispose();
+        public void OnError(Exception error) { }
+        public void OnCompleted() { }
     }
 }
