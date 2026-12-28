@@ -203,11 +203,32 @@ export function useSignalRInvalidation(connectionRef: RefObject<HubConnection | 
 
     const handlers: Array<{ event: string; handler: (payload: EventPayload) => void }> = []
 
+    // Let a poll or earlier refresh publish its result. Events during that read share
+    // one follow-up per cache entry, so a parked page never holds up the main list.
+    const pending = new Set<string>()
+    function refreshAttention(key: readonly unknown[]) {
+      for (const query of queryClient.getQueryCache().findAll({ queryKey: key })) {
+        if (pending.has(query.queryHash)) continue
+        const filters = { queryKey: query.queryKey, exact: true }
+        const running = query.state.fetchStatus === 'fetching'
+        const refresh = () => queryClient.invalidateQueries(filters, { cancelRefetch: false })
+        const current = refresh()
+        if (running) {
+          pending.add(query.queryHash)
+          void current.then(() => {
+            pending.delete(query.queryHash)
+            return refresh()
+          })
+        }
+      }
+    }
+
     for (const mapping of INVALIDATION_MAP) {
       const handler = (payload: EventPayload) => {
         const keys = mapping.getKeys(payload)
         for (const key of keys) {
-          queryClient.invalidateQueries({ queryKey: key })
+          if (key[0] === 'attention') refreshAttention(key)
+          else queryClient.invalidateQueries({ queryKey: key })
         }
       }
       connection.on(mapping.event, handler)

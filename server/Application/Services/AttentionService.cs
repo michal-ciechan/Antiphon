@@ -264,7 +264,7 @@ public sealed partial class AttentionService
 
         var occupancy = _seats?.Current;
         items.AddRange(await BuildBlockedAsync(blocked, costs, checkDigests, now,
-            _attention.SeatWatchEnabled ? occupancy : null, ct));
+            _attention.SeatWatchEnabled ? occupancy : null, questionsOnly: false, ct));
         items.AddRange(await BuildCardNeedsDecisionAsync(ct));
         items.AddRange((await CardPublicationsAsync(null, ct)).Select(PublicationWarning));
         items.AddRange(await BuildImportedIssueNeedsReviewAsync(ct));
@@ -424,11 +424,22 @@ public sealed partial class AttentionService
 
     // ---- condition 1: a delegate asked a question ------------------------------------------------
 
+    /// <summary>The two critical kinds used by Needs me, in feed order, without the fleet sweep.</summary>
+    internal async Task<List<AttentionItemDto>> GetPersonalItemsAsync(CancellationToken ct)
+    {
+        var blocked = await _store.ListBlockedNonSpecialistTasksAsync(ct);
+        var items = await BuildBlockedAsync(blocked, new Dictionary<Guid, decimal>(),
+            await LoadLatestCheckDigestsAsync(blocked, ct), _timeProvider.GetUtcNow().UtcDateTime,
+            null, questionsOnly: true, ct);
+        items.AddRange(await BuildCardNeedsDecisionAsync(ct));
+        return items.OrderBy(i => i.SinceUtc ?? DateTime.MaxValue).ToList();
+    }
+
     private async Task<List<AttentionItemDto>> BuildBlockedAsync(
         IReadOnlyList<AgentTask> blocked,
         IReadOnlyDictionary<Guid, decimal> costs,
         IReadOnlyDictionary<Guid, CheckExplanation> checkDigests,
-        DateTime now, SeatOccupancySnapshot? occupancy, CancellationToken ct)
+        DateTime now, SeatOccupancySnapshot? occupancy, bool questionsOnly, CancellationToken ct)
     {
         var items = new List<AttentionItemDto>();
         if (blocked.Count == 0) return items;
@@ -449,10 +460,11 @@ public sealed partial class AttentionService
             var kind = current.Kind;
             if (current.Event is { } block)
             {
-                if (BlockedAge(task, block, kind, now, costs.GetValueOrDefault(task.Id)) is { } age)
+                if (!questionsOnly && BlockedAge(task, block, kind, now, costs.GetValueOrDefault(task.Id)) is { } age)
                     items.Add(age);
                 if (current.Summary is { } summary)
                 {
+                    if (questionsOnly) continue;
                     var (seat, occupied) = seats(task, block.At);
                     var sync = kind == BlockedKind.RunnerSync;
                     var key = sync ? "blocked-sync" : "blocked-report";
@@ -472,10 +484,10 @@ public sealed partial class AttentionService
             }
             if (kind == BlockedKind.RoutingExhausted && ComplexityRoutingService.IsListGoverned(task))
             {
-                routing.Add(task);
+                if (!questionsOnly) routing.Add(task);
                 continue;
             }
-            var quotaAlias = kind == BlockedKind.SubscriptionQuota
+            var quotaAlias = !questionsOnly && kind == BlockedKind.SubscriptionQuota
                 ? await _store.FindLatestQuotaAliasAsync(task.Id, ct)
                 : null;
 
