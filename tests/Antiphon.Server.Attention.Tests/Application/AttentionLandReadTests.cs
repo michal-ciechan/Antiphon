@@ -141,7 +141,7 @@ public sealed class AttentionLandReadTests
         var refusal = Event(db, task.Id, AgentTaskEventType.LandRefused, at);
         refusal.LandRequestId = request.Id;
         refusal.Detail = "Refused: the reviewed SHA differs from the pushed branch tip. Review the current tip before retrying."
-            + string.Concat(Enumerable.Repeat("\r\n", 400)) + "Additional diagnostic.";
+            + string.Concat(Enumerable.Repeat("\r\nAdditional diagnostic.", 20));
         var note = LandNotificationPayload.Create(request, refusal, LandNotificationKind.Outcome);
         db.AgentTaskLandNotifications.Add(note);
         await db.SaveChangesAsync();
