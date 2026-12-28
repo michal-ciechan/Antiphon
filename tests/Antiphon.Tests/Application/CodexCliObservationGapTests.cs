@@ -609,11 +609,13 @@ public sealed class CodexCliObservationGapTests
         await using var db = w.Context();
         var refused = await db.AgentSessions.SingleAsync(s => s.Id == session);
         refused.Status.ShouldBe(SessionStatus.Failed);
-        refused.FailureReason.ShouldContain("C2847 launch refused before start");
+        refused.FailureReason.ShouldNotBeNull().ShouldContain("C2847 launch refused before start");
         (await db.WorkspaceUseReservations.SingleAsync(r => r.SessionId == session)).Active.ShouldBeFalse();
 
         using var scope = w.Harness.Provider.CreateScope();
-        var dispatcher = scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>();
+        // Only this case exercises the dead-session sweep. Other worlds drive the delivery watchdog.
+        var dispatcher = ActivatorUtilities.CreateInstance<AgentTaskDispatcher>(
+            scope.ServiceProvider, new DeadSessionFirstSeenState());
         (await dispatcher.FailDeadSessionTasksAsync(CancellationToken.None)).ShouldBe(0);
         w.Clock.Advance(TimeSpan.FromMinutes(w.Harness.Delegation.DeadSessionFailGraceMinutes + 1));
         (await dispatcher.FailDeadSessionTasksAsync(CancellationToken.None)).ShouldBe(1);

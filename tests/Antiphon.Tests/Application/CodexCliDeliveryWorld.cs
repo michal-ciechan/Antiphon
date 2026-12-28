@@ -177,7 +177,6 @@ internal static partial class CodexCliRemoteDeliveryFixture
                     services.AddSingleton<DelegationWorkspaceResolver>();
                     services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
                     services.AddScoped<EarlierSessionGuard>();
-                    services.AddSingleton<DeadSessionFirstSeenState>();
                     services.AddScoped<AgentTaskService>();
                     services.AddScoped<IDelegateSessionStopper>(sp => sp.GetRequiredService<AgentSessionService>());
                     services.AddPhase9DispatcherStore();
