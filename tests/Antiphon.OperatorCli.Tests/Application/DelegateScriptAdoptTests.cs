@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Antiphon.Tests.Scripts;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -9,27 +10,31 @@ namespace Antiphon.Tests.Application;
 public sealed class DelegateScriptAdoptTests
 {
     [Test]
-    public async Task C603_RecoverReviewedSourcePostsOwnerIdentityToV2()
+    public void C603_RecoverReviewedSourcePostsOwnerIdentityToV2()
     {
         var owner = Guid.NewGuid();
         var review = Guid.NewGuid();
         var sha = new string('a', 40);
-        await using var server = LandApiStub.Compatible(new string('b', 40));
-        var result = await DelegateScriptRunner.RunAsync(server.Url, "land", owner.ToString("D"),
-            "--expected-source-sha", sha, "--review-evidence-id", review.ToString("D"), "--recover-reviewed-source");
-        result.ExitCode.ShouldBe(0, result.Output);
-        server.Requests.Count.ShouldBe(2);
-        server.Requests[0].Method.ShouldBe("GET");
-        server.Requests[0].Path.ShouldBe("/api/version");
-        server.Requests[1].Method.ShouldBe("POST");
-        server.Requests[1].Path.ShouldBe($"/api/agent-tasks/{owner:D}/land/v2");
-        using var body = JsonDocument.Parse(server.Requests[1].Body);
+        // Keep owner identity independent of loopback scheduling. The compatibility
+        // tests exercise the real version-probe deadline, including reviewed recovery.
+        var http = new RecordingOperatorHttp(call => call.Method == "GET"
+            ? new(200, LandApiStub.CompatibleVersion(new string('b', 40), ["land-v2"], null))
+            : new(202, LandApiStub.DefaultQueuedBody()));
+        var result = DelegateCommandRun.Run(http.Transport, ["land", owner.ToString("D"),
+            "--expected-source-sha", sha, "--review-evidence-id", review.ToString("D"), "--recover-reviewed-source"]);
+        result.Exit.ShouldBe(0, result.All);
+        http.Calls.Count.ShouldBe(2);
+        http.Calls[0].Method.ShouldBe("GET");
+        http.Calls[0].Path.ShouldBe("/api/version");
+        http.Calls[1].Method.ShouldBe("POST");
+        http.Calls[1].Path.ShouldBe($"/api/agent-tasks/{owner:D}/land/v2");
+        using var body = JsonDocument.Parse(http.Calls[1].Body.ShouldNotBeNull());
         body.RootElement.TryGetProperty("recoverReviewedSource", out var recoveryFlag).ShouldBeTrue();
         recoveryFlag.GetBoolean().ShouldBeTrue();
         body.RootElement.GetProperty("expectedSourceSha").GetString().ShouldBe(sha);
         body.RootElement.GetProperty("reviewEvidenceId").GetGuid().ShouldBe(review);
         body.RootElement.TryGetProperty("adoptFromTaskId", out _).ShouldBeFalse();
-        server.LegacyLandPosts.ShouldBe(0);
+        http.Calls.ShouldNotContain(call => call.Method == "POST" && call.Path.EndsWith("/land", StringComparison.Ordinal));
     }
 
     [Test]
