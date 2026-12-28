@@ -239,7 +239,7 @@ public sealed class C2843WorkspaceSlotMountTests
 
         restarted.ReadMounts = null;
         var start = Stopwatch.GetTimestamp();
-        WorktreeMounts table = await restarted.CaptureMountsAsync(null);
+        WorktreeMounts table = WorktreeMounts.Read(scratch.Worktrees);
         var refusal = table.Refusal(a.Path);
         Console.WriteLine("Mount snapshot and lookup ms={0:F4}", Stopwatch.GetElapsedTime(start).TotalMilliseconds);
         refusal.ShouldBeNull();

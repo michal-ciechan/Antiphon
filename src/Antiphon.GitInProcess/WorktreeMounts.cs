@@ -19,7 +19,7 @@ internal sealed class WorktreeMounts(string[]? paths, string? physicalParent = n
             // directory, never descend into a slot or follow a link at its leaf.
             var resolved = InProcessGitReads.GitRealPath(parent);
             if (resolved is null) return new(null);
-            if (OperatingSystem.IsWindows()) return new(MountedFolders(resolved).ToArray(), resolved);
+            if (OperatingSystem.IsWindows()) return new(WindowsVolumePaths(), resolved);
             var drives = DriveInfo.GetDrives();
             if (drives.Length > 0) return new(Array.ConvertAll(drives, drive => drive.Name), resolved);
         }
@@ -40,40 +40,45 @@ internal sealed class WorktreeMounts(string[]? paths, string? physicalParent = n
         return null;
     }
 
-    // Windows DriveInfo lists drive letters only. Ask the volume containing the slot parent
-    // for its mounted folders. Names returned by Find* are relative and end in a backslash.
-    private static IEnumerable<string> MountedFolders(string parent)
+    // The runner is not elevated. Enumerate volume GUIDs and ask for all their DOS paths,
+    // including mounted folders. Ordinary junctions are not volume paths.
+    private static string[] WindowsVolumePaths()
     {
-        const int noMoreFiles = 18;
-        var buffer = new StringBuilder(32768);
-        if (!GetVolumePathNameW(Path.GetFullPath(parent), buffer, buffer.Capacity))
-            throw new Win32Exception();
-        var volume = buffer.ToString();
-        if (!GetVolumeNameForVolumeMountPointW(volume, buffer, buffer.Capacity))
-            throw new Win32Exception();
-        var search = FindFirstVolumeMountPointW(buffer.ToString(), buffer, buffer.Capacity);
-        if (search == -1)
-        {
-            if (Marshal.GetLastWin32Error() != noMoreFiles) throw new Win32Exception();
-            yield break;
-        }
+        const int noMoreFiles = 18, moreData = 234;
+        var paths = new List<string>();
+        var volume = new StringBuilder(64);
+        var buffer = new char[512];
+        var search = FindFirstVolumeW(volume, volume.Capacity);
+        if (search == -1) throw new Win32Exception();
         try
         {
-            do { yield return (volume + buffer).Replace('\\', '/').TrimEnd('/'); }
-            while (FindNextVolumeMountPointW(search, buffer, buffer.Capacity));
+            do
+            {
+                var name = volume.ToString();
+                int length;
+                while (!GetVolumePathNamesForVolumeNameW(name, buffer, buffer.Length, out length))
+                {
+                    var error = Marshal.GetLastWin32Error();
+                    if (error != moreData || length <= buffer.Length) throw new Win32Exception(error);
+                    buffer = new char[length];
+                }
+                // MULTI_SZ includes embedded NULs. A StringBuilder would lose every alias after the first.
+                foreach (var path in new string(buffer, 0, length).Split('\0', StringSplitOptions.RemoveEmptyEntries))
+                    paths.Add(path.Replace('\\', '/').TrimEnd('/'));
+            }
+            while (FindNextVolumeW(search, volume, volume.Capacity));
             if (Marshal.GetLastWin32Error() != noMoreFiles) throw new Win32Exception();
+            return paths.ToArray();
         }
-        finally { FindVolumeMountPointClose(search); }
+        finally { FindVolumeClose(search); }
     }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool GetVolumePathNameW(string path, StringBuilder volume, int size);
+    private static extern nint FindFirstVolumeW(StringBuilder volume, int size);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool GetVolumeNameForVolumeMountPointW(string path, StringBuilder volume, int size);
+    private static extern bool FindNextVolumeW(nint search, StringBuilder volume, int size);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern nint FindFirstVolumeMountPointW(string volume, StringBuilder name, int size);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool FindNextVolumeMountPointW(nint search, StringBuilder name, int size);
+    private static extern bool GetVolumePathNamesForVolumeNameW(string volume, [Out] char[] paths, int size, out int length);
     [DllImport("kernel32.dll")]
-    private static extern bool FindVolumeMountPointClose(nint search);
+    private static extern bool FindVolumeClose(nint search);
 }
