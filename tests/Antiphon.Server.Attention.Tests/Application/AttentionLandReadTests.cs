@@ -183,6 +183,7 @@ public sealed class AttentionLandReadTests
         bool sent = false, int minutes = 10, LandNotificationKind kind = LandNotificationKind.TaskCompletion)
     {
         var task = AddTask(db, $"task-note-{sequence}");
+        if (kind == LandNotificationKind.DispatchBase) task.Status = AgentTaskStatus.Working;
         var at = Now.AddMinutes(-minutes);
         var source = Event(db, task.Id, AgentTaskEventType.Completed, at);
         var messageId = Guid.NewGuid();

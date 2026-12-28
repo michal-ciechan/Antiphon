@@ -241,13 +241,10 @@ public interface IAttentionStore
     Task<List<AttentionHoldEventRow>> ListHoldEventsAsync(List<Guid> holdIds, CancellationToken ct) => throw new NotSupportedException();
 
     /// <summary>Pending land requests.</summary>
-    Task<List<AgentTaskLandRequest>> ListPendingLandRequestsAsync(CancellationToken ct) => throw new NotSupportedException();
-
-    /// <summary>The task, or throws when it is gone.</summary>
-    Task<AgentTask> FindTaskAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
+    Task<List<AttentionLandTask<AgentTaskLandRequest>>> ListPendingLandRequestsAsync(CancellationToken ct) => throw new NotSupportedException();
 
     /// <summary>Dispatch-warning intents not yet materialized, with a reply target.</summary>
-    Task<List<AgentTaskDispatchWarningIntent>> ListPendingDispatchWarningIntentsAsync(CancellationToken ct) => throw new NotSupportedException();
+    Task<List<AttentionLandTask<AgentTaskDispatchWarningIntent>>> ListPendingDispatchWarningIntentsAsync(CancellationToken ct) => throw new NotSupportedException();
 
     /// <summary>Open non-legacy notes with their task and optional queue evidence.</summary>
     Task<List<AttentionLandNote>> ListUnconfirmedLandNotesAsync(int evidenceChars, int landHeaderChars, CancellationToken ct) => throw new NotSupportedException();
@@ -493,6 +490,8 @@ public sealed record AttentionReportTextRow(Guid AgentSessionId, string? Text);
 
 public sealed record AttentionHoldEventRow(Guid AgentTaskId, DateTime At, Guid Id, AgentTaskEventType Type, string Detail);
 
+public sealed record AttentionLandTask<T>(T Item, Guid? AgentId, Guid? CardId, string Title);
+
 public sealed record AttentionLandNote(
     Guid Id, Guid TaskId, Guid? ParentSessionId, Guid? RequestId, Guid? QueueMessageId,
     LandNotificationKind Kind, LandNotificationState State, DateTime CreatedAt, string? LastErrorCode,
@@ -519,7 +518,7 @@ public sealed record AttentionCallerNoteRow(
     Guid Id, Guid AgentSessionId, QueuedMessageOrigin Origin, Guid? SourceTaskId, string? ConversationKey, DateTime CreatedAt);
 
 public sealed record AttentionCallerNoteTaskRow(
-    Guid Id, string Title, AgentTaskReplyTo ReplyTo, Guid? ParentSessionId, Guid? AgentId);
+    Guid Id, string Title, AgentTaskReplyTo ReplyTo, Guid? ParentSessionId, Guid? AgentId, AgentTaskStatus Status);
 
 public sealed record AttentionCardlessSessionRow(Guid Id, DateTime StartedAt);
 

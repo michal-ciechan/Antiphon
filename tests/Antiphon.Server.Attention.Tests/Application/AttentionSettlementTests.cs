@@ -146,6 +146,26 @@ public sealed class AttentionSettlementTests
     }
 
     [Test]
+    public async Task A_parked_keyed_warning_still_needs_a_delivery_decision_after_the_task_ends()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var task = AddTask(db);
+        var note = Note(db, task, LandNotificationKind.DispatchBase);
+        var message = new SessionQueuedMessage
+        {
+            Id = Guid.NewGuid(), AgentSessionId = task.ParentSessionId!.Value, SourceLandNotificationId = note.Id,
+            Sequence = 1, Body = note.Body, CreatedAt = At, DeliveryAttempts = 3, Status = QueuedMessageStatus.Pending,
+        };
+        note.QueueMessageId = message.Id;
+        db.SessionQueuedMessages.Add(message);
+        await db.SaveChangesAsync();
+
+        var items = await Service(db).BuildLandItemsAsync(Now, default);
+        items.Single(i => i.MessageId == message.Id).Evidence.ShouldContain("parked=True");
+    }
+
+    [Test]
     [Arguments(true)]
     [Arguments(false)]
     public async Task Check_notes_end_with_the_task_but_blocked_is_open(bool keyed)

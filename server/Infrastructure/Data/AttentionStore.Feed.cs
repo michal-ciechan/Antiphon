@@ -258,20 +258,24 @@ public sealed partial class AttentionStore
             .Select(e => new AttentionHoldEventRow(e.AgentTaskId, e.At, e.Id, e.Type, e.Detail))
             .ToListAsync(ct);
 
-    public Task<List<AgentTaskLandRequest>> ListPendingLandRequestsAsync(CancellationToken ct) =>
-        db.AgentTaskLandRequests.AsNoTracking().Where(r => r.IsPending).ToListAsync(ct);
+    public Task<List<AttentionLandTask<AgentTaskLandRequest>>> ListPendingLandRequestsAsync(CancellationToken ct) =>
+        (from r in db.AgentTaskLandRequests.AsNoTracking()
+         where r.IsPending
+         join t in db.AgentTasks on r.TaskId equals t.Id
+         select new AttentionLandTask<AgentTaskLandRequest>(r, t.AgentId, t.CardId, t.Title)).ToListAsync(ct);
 
-    public Task<AgentTask> FindTaskAsync(Guid id, CancellationToken ct) =>
-        db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == id, ct);
+    private static readonly AgentTaskStatus[] Settled = [AgentTaskStatus.Succeeded, AgentTaskStatus.Failed, AgentTaskStatus.Canceled];
 
-    public Task<List<AgentTaskDispatchWarningIntent>> ListPendingDispatchWarningIntentsAsync(CancellationToken ct) =>
-        db.AgentTaskDispatchWarningIntents.AsNoTracking()
-            .Where(i => i.MaterializedAt == null && i.ReplyTo != AgentTaskReplyTo.None)
-            .ToListAsync(ct);
+    public Task<List<AttentionLandTask<AgentTaskDispatchWarningIntent>>> ListPendingDispatchWarningIntentsAsync(CancellationToken ct) =>
+        (from i in db.AgentTaskDispatchWarningIntents.AsNoTracking()
+         where i.MaterializedAt == null && i.ReplyTo != AgentTaskReplyTo.None
+         join t in db.AgentTasks on i.TaskId equals t.Id
+         where !Settled.Contains(t.Status)
+         select new AttentionLandTask<AgentTaskDispatchWarningIntent>(i, t.AgentId, t.CardId, t.Title)).ToListAsync(ct);
 
     // A Blocked report can be read while its question and caller escalation are still open.
     private IQueryable<AgentTask> ReceivedReports => db.AgentTasks.Where(t =>
-        (t.Status == AgentTaskStatus.Succeeded || t.Status == AgentTaskStatus.Failed || t.Status == AgentTaskStatus.Canceled)
+        Settled.Contains(t.Status)
         && t.CompletedAt != null && t.ReceivedReportCompletedAt == t.CompletedAt
         && t.ParentSessionId != null && t.ReceivedReportSessionId == t.ParentSessionId);
 
@@ -279,11 +283,18 @@ public sealed partial class AttentionStore
         (from n in db.AgentTaskLandNotifications.AsNoTracking()
          where !n.IsLegacy && n.ConfirmedAt == null && n.State != LandNotificationState.NotRequired
              && n.State != LandNotificationState.LegacyUnverified
-         where n.Kind != LandNotificationKind.TaskCompletion || !ReceivedReports.Any(r =>
-             r.Id == n.TaskId && r.ParentSessionId == n.ParentSessionId && r.CompletedAt <= n.CreatedAt)
          join t in db.AgentTasks on n.TaskId equals t.Id
          join message in db.SessionQueuedMessages on n.QueueMessageId equals message.Id into messages
          from m in messages.DefaultIfEmpty()
+         let received = n.Kind == LandNotificationKind.TaskCompletion && ReceivedReports.Any(r =>
+             r.Id == n.TaskId && r.ParentSessionId == n.ParentSessionId && r.CompletedAt <= n.CreatedAt)
+         let requestEnded = n.Kind == LandNotificationKind.Aged
+             && db.AgentTaskLandRequests.Any(r => r.Id == n.RequestId && !r.IsPending)
+         let taskEnded = (n.Kind == LandNotificationKind.DispatchBase || n.Kind == LandNotificationKind.LegacyCheckNote)
+             && Settled.Contains(t.Status)
+         // Pending keyed attempts have no separate ParkedMessage row. Keep their delivery evidence.
+         where !(received || requestEnded || taskEnded)
+             || (m != null && m.Status == QueuedMessageStatus.Pending && m.DeliveryAttempts > 0)
          select new AttentionLandNote(n.Id, n.TaskId, n.ParentSessionId, n.RequestId, n.QueueMessageId,
              n.Kind, n.State, n.CreatedAt, n.LastErrorCode,
              // Leave room for the land envelope, plus a CRLF pair per excerpt character and the truncation witness.
@@ -381,7 +392,7 @@ public sealed partial class AttentionStore
         List<Guid> taskIds, CancellationToken ct) =>
         db.AgentTasks.AsNoTracking()
             .Where(t => taskIds.Contains(t.Id))
-            .Select(t => new AttentionCallerNoteTaskRow(t.Id, t.Title, t.ReplyTo, t.ParentSessionId, t.AgentId))
+            .Select(t => new AttentionCallerNoteTaskRow(t.Id, t.Title, t.ReplyTo, t.ParentSessionId, t.AgentId, t.Status))
             .ToDictionaryAsync(t => t.Id, ct);
 
     public Task<List<AttentionCardlessSessionRow>> ListCardlessRunningSessionsAsync(DateTime cutoff, CancellationToken ct) =>
