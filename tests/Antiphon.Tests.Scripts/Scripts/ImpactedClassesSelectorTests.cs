@@ -84,7 +84,7 @@ public sealed partial class ImpactedClassesSelectorTests
         var filters = FilterRows(json.RootElement, "filters");
         foreach (var name in new[]
         {
-            "AgentTaskMidTurnRefineTests", "LandRefusalDeliveryWitnessTests",
+            "AgentTaskMidTurnRefineTests",
             "GrokRulesCompactionRecoveryTests",
             "CodexCliObservationGapTests", "GrokRulesReadyOrderingTests",
         })
@@ -93,6 +93,7 @@ public sealed partial class ImpactedClassesSelectorTests
                 .ShouldBeTrue(path + " selects " + name);
         AssertProjectOf(filters, "AttentionServiceTests", "tests/Antiphon.Server.Attention.Tests");
         AssertProjectOf(filters, "SessionQueueAbandonTests", "tests/Antiphon.Server.Hosting.Tests");
+        AssertProjectOf(filters, "LandRefusalDeliveryWitnessTests", "tests/Antiphon.Server.LandDelivery.Tests");
         AssertProjectOf(filters, "PhoneHomeOutageMentionTests", "tests/Antiphon.Server.PhoneHome.Tests");
         AssertProjectOf(filters, "SessionMessageQueuePhoneHomeDropTests", "tests/Antiphon.Server.SessionQueue.Tests");
         AssertProjectOf(filters, "StandingSessionSwitchConcurrencyTests", "tests/Antiphon.Server.StandingSessions.Tests");
@@ -473,7 +474,6 @@ public sealed partial class ImpactedClassesSelectorTests
         "/*/*/(AgentTaskDispatchBaseGuardTests*)"
         + "|(AgentTaskLandNotificationRecoveryTests*)|(AgentTaskLandPublicationTests*)"
         + "|(AgentTaskReplyIntegrationTests*)"
-        + "|(C0747LandReceiptReplayTests*)"
         + "|(C0824RefOnlyLandingTests*)|(C0824RefOnlyReceiptTests*)"
         // CARD-2422: the layering-guard row selects the guard for every server source path.
         + "|(C1729LayeringGuardTests*)"
@@ -491,7 +491,8 @@ public sealed partial class ImpactedClassesSelectorTests
         + "|(AgentTaskLandNotificationParkFollowUpTests*)|(AgentTaskLandNotificationPersistenceTests*)"
         + "|(AgentTaskLandNotificationReconcileLoadTests*)|(AgentTaskLandNotificationRescanTests*)"
         + "|(AgentTaskLandQueueAgingTests*)|(AgentTaskLandQueuedReceiptTests*)|(AgentTaskLandReceiptTests*)"
-        + "|(AgentTaskLandReceiptWatermarkSafetyTests*)|(AgentTaskLandReceiptWatermarkTests*)|(AgentTaskLandSweepTests*)/*";
+        + "|(AgentTaskLandReceiptWatermarkSafetyTests*)|(AgentTaskLandReceiptWatermarkTests*)|(AgentTaskLandSweepTests*)"
+        + "|(C0747LandReceiptReplayTests*)/*";
 
     // The C1432 roster: every server file that starts a git process, plus the CARD-1546 project.
     private static readonly string[] ServerGitStartSites =
