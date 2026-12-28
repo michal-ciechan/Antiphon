@@ -998,7 +998,10 @@ namespace Antiphon.Nightly
                     shard.Passed = parsed.Passed;
                     shard.Failed = parsed.Failed;
                     shard.Skipped = parsed.Skipped;
-                    if (parsed.Executed == 0)
+                    // Plans can read a TRX without a launch. A live shard's
+                    // nonzero exit cannot be explained by passing counters.
+                    if (parsed.Executed == 0 || shard.Exit is not (null or 0)
+                        && !(shard.Exit == TestHostExit.TestFailed && parsed.Failed > 0))
                     {
                         unknown.Add(shard.Id);
                         continue;
