@@ -265,8 +265,16 @@ public sealed class MergeSubsetPlanTests
         using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "scripts", "lib", "nightly-class-costs.json")));
         var row = doc.RootElement.GetProperty("classes").GetProperty("Antiphon.E2E.AgentTaskLandDeliveryE2ETests");
         row.GetProperty("nodes").GetInt32().ShouldBe(53);
-        row.GetProperty("seconds").GetInt32().ShouldBe(3229);
+        row.GetProperty("seconds").GetInt32().ShouldBe(31800);
+        row.GetProperty("basis").GetString().ShouldBe("observed-bound");
+        row.GetProperty("mergeWallSeconds").GetInt32().ShouldBe(3229);
+        row.GetProperty("source").GetString().ShouldContain("CARD-1584");
         row.GetProperty("source").GetString().ShouldContain("ac17e9de");
+        var classes = MergeSubsetCatalog.Load(root, new[]
+        {
+            ClassRow("CP-merge-windows-e2e", "tests/Antiphon.E2E", "AgentTaskLandDeliveryE2ETests"),
+        }, null);
+        classes["AgentTaskLandDeliveryE2ETests"].Seconds.ShouldBe(3229);
     }
 
     private static int Minutes(double serialSeconds, int cases, int lanes)

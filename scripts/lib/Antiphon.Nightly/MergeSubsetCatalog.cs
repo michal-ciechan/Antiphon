@@ -287,6 +287,13 @@ namespace Antiphon.Nightly
                 if (nodes.ValueKind != JsonValueKind.Number || seconds.ValueKind != JsonValueKind.Number) continue;
                 var count = nodes.GetInt32();
                 var duration = seconds.GetDouble();
+                // seconds is the nightly launch bound (per case, times nodes). An observed-bound row
+                // can also carry the complete-class wall the merge plan should price.
+                if (row.Value.TryGetProperty("basis", out var basis) && basis.ValueKind == JsonValueKind.String
+                    && basis.GetString() == "observed-bound"
+                    && row.Value.TryGetProperty("mergeWallSeconds", out var wall) && wall.ValueKind == JsonValueKind.Number
+                    && wall.GetDouble() > 0)
+                    duration = wall.GetDouble();
                 if (count < 1 || !(duration > 0)) continue;
                 table.Add(row.Name, count, duration);
             }

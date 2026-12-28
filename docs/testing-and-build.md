@@ -307,7 +307,9 @@ test hosts inherit the ignored SIGHUP and a stop test then fails.
   replace newer times by older ones. Only this command plans with it, and it uses the Windows
   price for a class without a Linux one. The Windows nightly and rc read only
   `nightly-class-costs.json`, so Linux times cannot change their plan. The
-  merge-subset plan reads that same file.
+  merge-subset plan reads that same file. An `observed-bound` row that also
+  carries `mergeWallSeconds` is priced from that complete-class wall; `seconds`
+  stays the per-case launch bound.
 - **Exit codes:** 0 green, 1 red, 2 refused or usage, 3 it did not run completely, 5 nothing
   stayed red but a test was green only in its second try. 5 is not 0, so `test-linux && ...`
   stops; it is not 1, so a script can allow it by its number; 4 stays the build slot wrapper's
