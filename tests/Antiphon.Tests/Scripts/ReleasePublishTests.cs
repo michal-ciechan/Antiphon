@@ -561,21 +561,14 @@ public sealed class ReleasePublishTests
     public void WhatIf_names_unrun_classes_and_still_succeeds()
     {
         using var fx = ReleaseGateFixture.Create();
-        using var policy = JsonDocument.Parse(File.ReadAllText(fx.CheckoutPolicyPath));
-        string absent = "", present = "";
-        foreach (var row in policy.RootElement.GetProperty("profiles").GetProperty("rc").GetProperty("exclusions").EnumerateArray())
-        {
-            if (row.TryGetProperty("platform", out var platform) && platform.GetString() == "linux") continue;
-            var name = row.GetProperty("class").GetString() ?? "";
-            if (name.Length == 0) continue;
-            if (absent.Length == 0) absent = name;
-            else if (name != absent) { present = name; break; }
-        }
-        present.ShouldNotBeNullOrEmpty();
+        // A long bucket names its twenty oldest. These two sort first when they have no result.
+        // The passed class drops out; the next one stays on the report.
+        var passed = "CallerWakeTests";
+        var shown = "Card0168InteractiveProbeTests";
         var trx = Path.Combine(fx.CandidateRoot, "window.trx");
         File.WriteAllText(trx, new XDocument(new XElement("TestRun",
             new XElement("TestDefinitions", new XElement("UnitTest", new XAttribute("id", "1"),
-                new XElement("TestMethod", new XAttribute("className", "Ns." + present), new XAttribute("name", "Ran")))),
+                new XElement("TestMethod", new XAttribute("className", "Ns." + passed), new XAttribute("name", "Adopted_native_recipient_reads_its_report")))),
             new XElement("Results", new XElement("UnitTestResult", new XAttribute("testId", "1"), new XAttribute("outcome", "Passed"))))).ToString());
         File.SetLastWriteTimeUtc(trx, ReleaseGateFixture.Now);
         var preview = fx.Publish(o => o.WhatIf = true);
@@ -583,7 +576,7 @@ public sealed class ReleasePublishTests
         preview.Result.Published.ShouldBeFalse();
         var lines = string.Join('\n', preview.Lines);
         lines.ShouldContain(UnrunClassWarning.Heading);
-        lines.ShouldContain("- " + absent + " (");
-        lines.ShouldNotContain("- " + present + " (");
+        lines.ShouldContain("- " + shown + " (");
+        lines.ShouldNotContain("- " + passed + " (");
     }
 }

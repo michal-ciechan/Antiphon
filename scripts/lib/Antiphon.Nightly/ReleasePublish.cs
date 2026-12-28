@@ -550,13 +550,22 @@ namespace Antiphon.Nightly
             }
             if (!anyExclusion) sb.AppendLine("- none");
             sb.AppendLine("");
-            // Advisory only. A warning that would cross the notes limit is left out, and publication still proceeds.
+            // Advisory only. The whole warning stays when it fits before the reserved Commits line.
+            // When it does not, the first line stays if that line fits. Publication still proceeds.
             if (!Blank(unrunWarning))
             {
                 var warning = unrunWarning.EndsWith("\n", StringComparison.Ordinal) ? unrunWarning : unrunWarning + Environment.NewLine;
                 var reserved = ("Commits" + Environment.NewLine).EnumerateRunes().Count();
-                if (sb.ToString().EnumerateRunes().Count() + warning.EnumerateRunes().Count() + reserved < NotesLimit)
+                var used = sb.ToString().EnumerateRunes().Count();
+                if (used + warning.EnumerateRunes().Count() + reserved < NotesLimit)
                     sb.Append(warning);
+                else
+                {
+                    var lineEnd = warning.IndexOf('\n');
+                    var line = lineEnd < 0 ? warning : warning.Substring(0, lineEnd + 1);
+                    if (used + line.EnumerateRunes().Count() + reserved < NotesLimit)
+                        sb.Append(line);
+                }
             }
             sb.AppendLine("Commits");
             if (rows.Length == 0) sb.AppendLine("- none recorded");

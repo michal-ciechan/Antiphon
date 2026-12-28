@@ -81,6 +81,12 @@ public sealed class ExclusionDeadlineTests
         });
     }
 
+    // test-linux is the command mac-Antiphon is building. It has no schedule yet, so a row that names it still needs an until date.
+    private static readonly Dictionary<string, bool> KnownRuns = new(StringComparer.Ordinal)
+    {
+        ["test-linux"] = false,
+    };
+
     internal static List<string> Violations(string json, DateOnly today)
     {
         var violations = new List<string>();
@@ -95,20 +101,52 @@ public sealed class ExclusionDeadlineTests
             {
                 var name = row.TryGetProperty("class", out var klass) ? klass.GetString() ?? "" : "";
                 var reason = row.TryGetProperty("reason", out var reasonElement) ? reasonElement.GetString() ?? "" : "";
-                if (LinuxOwed(reason))
+                var owner = row.TryGetProperty("owner", out var ownerElement) && ownerElement.ValueKind == JsonValueKind.String
+                    ? ownerElement.GetString() ?? ""
+                    : "";
+                var platform = row.TryGetProperty("platform", out var platformElement) && platformElement.ValueKind == JsonValueKind.String
+                    ? platformElement.GetString() ?? ""
+                    : "";
+                if (platform == "linux")
+                    continue;
+                var hasRun = Text(row, "runsOn", out var run);
+                DateOnly date = default;
+                var hasUntil = Text(row, "until", out var untilText)
+                    && DateOnly.TryParseExact(untilText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
+                var until = hasUntil ? date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : null;
+                var owed = platform == "windows" || LinuxOwed(reason);
+                if (hasRun && !KnownRuns.ContainsKey(run))
                 {
-                    if (!Text(row, "runsOn", out _))
-                        violations.Add(name + " names no run");
+                    violations.Add(Dated(name, owner, until) + " names an unknown run");
                     continue;
                 }
-                if (!Text(row, "until", out var until) || !DateOnly.TryParseExact(until, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
-                    violations.Add(name + " has no until date");
-                else if (date < today)
-                    violations.Add(name + " until " + date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + " has passed");
+                if (owed && !hasRun)
+                {
+                    violations.Add(Dated(name, owner, until) + " names no run");
+                    continue;
+                }
+                if (hasRun && KnownRuns.TryGetValue(run, out var exists) && !exists && !hasUntil)
+                {
+                    violations.Add(Who(name, owner) + " runs on " + run + ", which has no schedule, and has no until date");
+                    continue;
+                }
+                if (hasUntil && date < today)
+                {
+                    violations.Add(Dated(name, owner, until) + " has passed");
+                    continue;
+                }
+                if (!hasUntil && !hasRun)
+                    violations.Add(Who(name, owner) + " has no until date");
             }
         }
         return violations;
     }
+
+    private static string Who(string name, string owner) =>
+        owner.Length == 0 ? name : name + " (owner " + owner + ")";
+
+    private static string Dated(string name, string owner, string? until) =>
+        until is null ? Who(name, owner) : Who(name, owner) + " until " + until;
 
     private static bool LinuxOwed(string reason) =>
         reason.Contains("remains required on Linux", StringComparison.Ordinal) || reason.Contains("Linux-only", StringComparison.Ordinal);
