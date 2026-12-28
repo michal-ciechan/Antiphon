@@ -1,0 +1,22 @@
+# CARD-2441: ReviewRecoveryWorld fixture with real Git refs and isolated PostgreSQL; Ready-debt rebind refusal matrix over lease-busy settlements.
+Antiphon.Tests.Application.C2441ReviewRebindAfterLeaseBusyTests
+# CARD-0835: isolated Review/land migration and resume matrix.
+Antiphon.Tests.Application.CheckpointSourceApprovalTests
+# CARD-0788: real land refusal outbox, busy caller, and recovery-cut delivery matrix.
+Antiphon.Tests.Application.LandEvidenceWarningDeliveryTests
+# CARD-0788: real reply settlement with isolated database and scratch Git repository.
+Antiphon.Tests.Application.ReviewEvidenceConsistencyTests
+# CARD-0807: real queue, recovery and complete caller receipt matrix.
+Antiphon.Tests.Application.ReviewEvidenceDeliveryTests
+# CARD-1043 S3: actual HTTP host, isolated PostgreSQL, and reviewed-source recovery boundaries.
+Antiphon.Tests.Application.ReviewEvidenceRecoveryEndpointTests
+# CARD-1043 S3: PostgreSQL recovery races, real pushed refs, and actual HTTP host.
+Antiphon.Tests.Application.ReviewEvidenceRecoveryTests
+# CARD-1043 S2: isolated PostgreSQL, real Git runner sync, and reply resettlement races.
+Antiphon.Tests.Application.ReviewEvidenceResettlementTests
+# CARD-0807: real Git, isolated database and reply settlement matrix.
+Antiphon.Tests.Application.ReviewEvidenceSettlementTests
+# CARD-0487: historical allowance, review loop queue cost.
+Antiphon.Tests.Application.ReviewLoopTests
+# CARD-0544: V-4 real settlement/queue/scanner delivery matrix (restart and cut rows, ~4 min).
+Antiphon.Tests.Application.VerificationRoundDeliveryTests

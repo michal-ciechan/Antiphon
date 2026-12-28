@@ -24,7 +24,6 @@ public class ProcessSpawnLimitTests
     // A floor, not a census: the strict lane (pty, pwsh, cmd, dotnet worker, fake agents, web host, session runtime).
     private static readonly Type[] StrictClasses =
     [
-        typeof(CardReviewServiceIntegrationTests),
         // CARD-1729 phase 7: WorktreeManagerGitIntegrationTests moved to Antiphon.Server.Git.Tests (ServerGitProcessSpawnLimitTests).
         // AgentTaskLandHalfResetWindowsTests moved to Antiphon.Server.LandCleanup.Tests, which checks its limiter in the assembly hook.
         // CARD-1729 phase 6: RawPtyAdapterTests, CodexAdapterLocalShellTests and ClaudeAdapterLocalShellTests moved to
@@ -770,7 +769,7 @@ public class ProcessSpawnLimitTests
         StrictClasses.Intersect(GitOnlyClasses).ShouldBeEmpty("a class belongs to one roster");
         StrictClasses.Intersect(ScriptModelClasses).ShouldBeEmpty("a class belongs to one roster");
         GitOnlyClasses.Intersect(ScriptModelClasses).ShouldBeEmpty("a class belongs to one roster");
-        StrictClasses.ShouldContain(typeof(CardReviewServiceIntegrationTests));
+        StrictClasses.ShouldContain(typeof(CheckCompactionCrashTests));
         var seen = new HashSet<Type>();
         var both = new List<string>();
         foreach (var type in StrictClasses.Concat(GitOnlyClasses).Concat(ScriptModelClasses))

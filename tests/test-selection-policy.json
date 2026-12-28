@@ -590,6 +590,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.ReviewEvidence\\.Tests/.*$",
+      "sets": [
+        "server.review-evidence"
+      ],
+      "full": false,
+      "id": "P-SERVER-REVIEW-EVIDENCE"
+    },
+    {
+      "partition": "",
       "pattern": "^tests/Antiphon\\.Server\\.Sessions\\.Tests/.*$",
       "sets": [
         "server.sessions",
@@ -5455,6 +5464,34 @@
       "members": [],
       "prerequisites": [],
       "id": "server.task-parking",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Server.ReviewEvidence.Tests/Antiphon.Server.ReviewEvidence.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds group 5a selects the review evidence, verification round and interim verification tests on edits of their project. Server edits stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.review-evidence",
       "platforms": [
         "any"
       ],

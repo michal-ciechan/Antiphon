@@ -27,7 +27,7 @@ public sealed class EntityScalarSnapshotConsumerGuardTests
         // The delivery comparison moved onto the reservation fake. Keep enforcing the
         // serializer allow-list for the remaining PostgreSQL seat tests.
         ("tests/Antiphon.Server.RunnerCapacity.Tests/Application/TerminalRunnerSeatReleaseTests.cs", 0),
-        ("tests/Antiphon.Tests/Application/ReviewEvidenceRecoveryTests.cs", 6),
+        ("tests/Antiphon.Server.ReviewEvidence.Tests/Application/ReviewEvidenceRecoveryTests.cs", 6),
         ("tests/Antiphon.Server.CardFiles.Tests/Application/CardFilePrivacySyncAcceptanceTests.cs", 4),
         // CARD-1158: one receipts comparison of the episode list. No Allowed token.
         ("tests/Antiphon.Server.RemoteControl.Tests/Application/RemoteControlModalPersistenceTests.cs", 1),
@@ -41,8 +41,8 @@ public sealed class EntityScalarSnapshotConsumerGuardTests
             "JsonSerializer.SerializeToElement(new { code = \"unsupported_operation\" })"),
         // ReviewRecoveryWorld.RowsAsync is List<StageOutcome>; StageOutcome has no navigation
         // (pinned by Allow_list_premises_hold), so no entity graph is walked. Predates CARD-1137.
-        ("tests/Antiphon.Tests/Application/ReviewEvidenceRecoveryTests.cs", "JsonSerializer.Serialize((await w.RowsAsync()).Single())"),
-        ("tests/Antiphon.Tests/Application/ReviewEvidenceRecoveryTests.cs", "JsonSerializer.Serialize(rows.Single(o => o.Id == w.OldId))"),
+        ("tests/Antiphon.Server.ReviewEvidence.Tests/Application/ReviewEvidenceRecoveryTests.cs", "JsonSerializer.Serialize((await w.RowsAsync()).Single())"),
+        ("tests/Antiphon.Server.ReviewEvidence.Tests/Application/ReviewEvidenceRecoveryTests.cs", "JsonSerializer.Serialize(rows.Single(o => o.Id == w.OldId))"),
     ];
 
     // Calls whose token runs to the balanced close parenthesis, plus aliases that hide the type name.
