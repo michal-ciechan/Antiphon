@@ -15,7 +15,7 @@ namespace Antiphon.Server.Application.Services;
 /// recheck reads desktop HEAD inside its claim and does not fast-forward. An empty table costs the one
 /// indexed read in <see cref="SweepAsync"/>. A Held row is re-checked every
 /// <see cref="HeldRecheckMinutes"/> by restamping <c>NextAttemptAt</c>. Publication on master
-/// can supersede a due row before the claim, with no change to the desktop checkout.
+/// can supersede a restamped Held row after ordinary recovery, without changing the checkout.
 /// The Held claim does not infer retirement from registration because
 /// <see cref="AgentTaskSyncDebt"/> has no registration id a complete retirement can be bound to.
 /// A debt held for exhausted attempts is re-checked on that same hour by reading the desktop
@@ -36,6 +36,7 @@ public sealed class SettlementSyncRecoveryService(ISettlementSyncRecoveryStore s
 {
     /// <summary>CARD-1136 D-3. Not a setting. A Held row is revisited at most once per hour.</summary>
     private const int HeldRecheckMinutes = 60;
+    private const int PublicationLimit = 3;
 
     internal Func<string, CancellationToken, Task>? BoundaryAsync { get; set; }
 
@@ -98,26 +99,14 @@ public sealed class SettlementSyncRecoveryService(ISettlementSyncRecoveryStore s
             || store.HasPendingChanges) return 0;
         var now = clock.GetUtcNow().UtcDateTime;
         var due = await store.ListDueAsync(now, ct);
-        var published = publicationReader is null || due.Count == 0
-            ? [] : await publicationReader.FindPublishedAsync(due, ct);
+        var held = new List<DueSettlementSyncDebt>();
         var attempted = 0;
         foreach (var row in due)
         {
-            var debt = row.Debt;
-            var id = debt.Id;
             ct.ThrowIfCancellationRequested();
             try
             {
-                if (published.Contains(id))
-                {
-                    if (await store.MarkTerminalAsync(debt, AgentTaskSyncDebtState.Superseded,
-                            "settlement_sync_published_on_master", null, now, ct) == 1
-                        && await store.FindTaskAsync(debt.TaskId, ct) is { } task)
-                        await events.PublishToGroupAsync("dashboard", "AgentTaskChanged",
-                            new { taskId = task.Id, rootId = task.RootTaskId }, ct);
-                    continue;
-                }
-                var claim = await ClaimAsync(id, now, ct);
+                var claim = await ClaimAsync(row, held, now, ct);
                 if (claim is null) continue;
                 attempted++;
                 if (BoundaryAsync is not null) await BoundaryAsync("claimed", ct);
@@ -134,14 +123,60 @@ public sealed class SettlementSyncRecoveryService(ISettlementSyncRecoveryStore s
             {
                 // The claim already paced this row. A poison row must not starve its neighbor,
                 // and the log must not keep a path or Git stderr.
-                logger.LogWarning("Settlement sync debt {DebtId} sweep failed ({Type})", id, ex.GetType().Name);
+                logger.LogWarning("Settlement sync debt {DebtId} sweep failed ({Type})", row.Debt.Id, ex.GetType().Name);
             }
         }
+        await CheckPublicationAsync(held, now, ct);
         return attempted;
     }
 
-    private async Task<Claim?> ClaimAsync(Guid id, DateTime due, CancellationToken ct)
+    private async Task CheckPublicationAsync(List<DueSettlementSyncDebt> held, DateTime now, CancellationToken ct)
     {
+        if (publicationReader is null || held.Count == 0) return;
+        // Identical hourly deadlines otherwise put the same few folders first every time.
+        if (held.Count > PublicationLimit)
+        {
+            var start = (int)(now.Ticks / TimeSpan.TicksPerHour * PublicationLimit % held.Count);
+            held = held.Skip(start).Concat(held).Take(PublicationLimit).ToList();
+        }
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8), clock);
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
+        HashSet<Guid> published;
+        try
+        {
+            published = await publicationReader.FindPublishedAsync(held, clock, budget.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            // Every candidate already has its next hourly check.
+            return;
+        }
+        foreach (var row in held)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (timeout.IsCancellationRequested) return;
+            var debt = row.Debt;
+            if (!published.Contains(debt.Id)) continue;
+            try
+            {
+                if (await store.MarkTerminalAsync(debt, AgentTaskSyncDebtState.Superseded,
+                        "settlement_sync_published_on_master", null, now, budget.Token) == 1
+                    && await store.FindTaskAsync(debt.TaskId, budget.Token) is { } task)
+                    await events.PublishToGroupAsync("dashboard", "AgentTaskChanged",
+                        new { taskId = task.Id, rootId = task.RootTaskId }, budget.Token);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                logger.LogWarning("Settlement sync debt {DebtId} publication failed ({Type})", debt.Id, ex.GetType().Name);
+            }
+        }
+    }
+
+    private async Task<Claim?> ClaimAsync(DueSettlementSyncDebt row, List<DueSettlementSyncDebt> heldRows,
+        DateTime due, CancellationToken ct)
+    {
+        var id = row.Debt.Id;
         (Guid TaskId, long Revision)? rescue = null;
         AgentTask? readyTask = null;
         await using (var tx = await work.BeginAsync(ct, joinExisting: false))
@@ -168,7 +203,15 @@ public sealed class SettlementSyncRecoveryService(ISettlementSyncRecoveryStore s
                     }
 
                     if (readyTask is null && await store.RescheduleHeldAsync(id, debt.Revision, due.AddMinutes(HeldRecheckMinutes), due, ct) == 1)
+                    {
                         await tx.CommitAsync(ct);
+                        // Only this claim's successful restamp can advance the original evidence fence.
+                        if (row.Debt.Revision == debt.Revision)
+                        {
+                            row.Debt.Revision++;
+                            heldRows.Add(row);
+                        }
+                    }
                     if (readyTask is null) return null;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)

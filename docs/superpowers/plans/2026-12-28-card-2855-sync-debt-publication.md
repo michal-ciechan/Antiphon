@@ -9,7 +9,7 @@ The [attention investigation](../../investigations/2026-12-28-attention-list.md#
 - R-2. Run the named guard batch and matching impacted-classes selections, evidence-diff and merge-tree. Build the changed projects once with analyzers enabled.
 - V-4. Read the live attention and task evidence to count conclusively eligible rows where the API can establish both publication and desktop safety.
 
-The [mutation candidate](../mutations/2026-12-28-card-2855-sync-debt-candidate.md) lists PC-1 through PC-8 and their arguments. All controls await SourceLanding Mutation.
+The [mutation candidate](../mutations/2026-12-28-card-2855-sync-debt-candidate.md) lists PC-1 through PC-12 and their arguments. All controls await SourceLanding Mutation.
 
 ## R11 Code cost
 
@@ -18,6 +18,14 @@ The ten publication arguments share the existing Git tree template and PostgreSQ
 No case waits for a deadline. The existing fake clock fixes the due time, and the Git-only limiter admits independent repositories and schemas. The sweep selects at most 32 due rows in one SQL statement. It shares commit lookups and walks the difference from the recorded origin/master tracking tip once per repository. A complete receipt can settle a matching source and checkout HEAD without that walk. The walk stops after 4,096 unpublished commits, and status runs only for candidate checkouts. The HTTP feed keeps its existing database projection and starts no Git processes. The scale probe deliberately keeps its large seed, with the baseline spending 323.9 seconds in the test including setup.
 
 CP-3, CP-5 and CP-6 share one verified build. The remaining checkpoints use the owning projects. The selection names the recovery, adjacent API and publication cases, affected model and projection classes, named guards and the scale method. No whole-assembly run or platform-selected product branch is required.
+
+## Round 1 repair and R11 cost
+
+D-1 restores the normal Pending fast-forward even for published sources. Only a successful hourly Held restamp can pass its new revision to publication. Rotate up to three rows per hour from the due batch. Allow two seconds per checkout for Git and eight seconds for the publication phase, including the shared ancestry walk and writes. Cancellation is cooperative. A synchronous filesystem or native call may overrun it. The dispatcher's outer sweep deadline remains in force.
+
+D-2 requires proof for both HEAD and the task branch. An existing folder without a readable task tip stays Held. Read stash names once per repository. A stash on this branch or an unrecognizable stash record keeps the debt visible. An unrelated branch's stash allows a clean published checkout to clear.
+
+The four extra CP-1 arguments share the original template and schema setup. Two create the local commit and switch HEAD in process. Two add one real Git stash each to check Git's branch label, about 1.8 seconds of launcher cost each on slow Windows before any helpers. The slow case uses the template's two existing folders and two rows. Its fake clock advances at the first status callback without sleeping or starting that child. The limit case uses four rows and one checkout, the smallest overflow. Each CP-9 case reaches one real clean status and up to one index command, about 3.6 seconds of launcher cost on Windows with in-process common-directory reads. No additional setup or teardown process is needed. The existing Git limiter admits independent clones and schemas. The tests check persisted state and deadlines. CP-1 and CP-9 share a build, and CP-3 covers both on green. CP-10 shares CP-3 for the impacted recovery callers. CP-11 uses the parking project. The repair red rows took 15.2 seconds of test wall time for CP-9 and about 1.0 to 1.2 seconds per extra CP-1 argument on Linux.
 
 ### Checkpoints
 

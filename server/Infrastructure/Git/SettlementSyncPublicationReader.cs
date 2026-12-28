@@ -13,7 +13,8 @@ public sealed class SettlementSyncPublicationReader(ILandingGit git, ILogger<Set
 {
     private const int MaxUnpublishedCommits = 4096;
 
-    public async Task<HashSet<Guid>> FindPublishedAsync(IReadOnlyList<DueSettlementSyncDebt> due, CancellationToken ct)
+    public async Task<HashSet<Guid>> FindPublishedAsync(IReadOnlyList<DueSettlementSyncDebt> due,
+        TimeProvider clock, CancellationToken ct)
     {
         var published = new HashSet<Guid>();
         var landingState = new AgentTaskLandingState();
@@ -24,29 +25,37 @@ public sealed class SettlementSyncPublicationReader(ILandingGit git, ILogger<Set
             try
             {
                 using var repo = new Repository(group.Key);
+                var stashed = StashedBranches(repo, ct);
                 var candidates = new List<Candidate>();
                 var commits = new Dictionary<string, Commit?>(StringComparer.Ordinal);
                 var required = new Dictionary<string, Commit>(StringComparer.Ordinal);
                 foreach (var row in group)
                 {
+                    ct.ThrowIfCancellationRequested();
                     try
                     {
+                        if (row.Debt.FullRef is not { } branch || !branch.StartsWith("refs/heads/", StringComparison.Ordinal)
+                            || stashed.Contains(branch)) continue;
                         var source = FindCommit(repo, commits, row.Debt.SourceSha!);
                         if (source is null) continue;
                         var receipt = row.Landings.FirstOrDefault(landingState.HasPublication);
-                        var checkout = ReadCheckout(repo, row.Debt);
-                        var needsHeadProof = checkout.Head is not null && (receipt is null
-                            || checkout.Head != receipt.OriginalSourceSha && checkout.Head != receipt.VerifiedSourceSha
-                                && checkout.Head != receipt.TargetBeforeSha && checkout.Head != receipt.ObservedRemoteTargetSha);
-                        if (needsHeadProof)
+                        var checkout = ReadCheckout(row.Debt.WorktreePath);
+                        // A detached or switched HEAD says nothing about work left on the task branch.
+                        var reference = repo.Refs[branch];
+                        var tip = reference?.ResolveToDirectReference()?.TargetIdentifier;
+                        if ((checkout.Path is not null || reference is not null) && !GitObjectId.IsFull(tip)) continue;
+                        var toProve = new HashSet<string>(StringComparer.Ordinal);
+                        if (receipt is null) toProve.Add(source.Sha);
+                        foreach (var sha in new[] { checkout.Head, tip })
                         {
-                            var head = FindCommit(repo, commits, checkout.Head!);
-                            if (head is null) continue;
-                            required.TryAdd(head.Sha, head);
+                            if (sha is null || receipt is not null && (sha == receipt.OriginalSourceSha
+                                || sha == receipt.VerifiedSourceSha || sha == receipt.TargetBeforeSha
+                                || sha == receipt.ObservedRemoteTargetSha)) continue;
+                            toProve.Add(sha);
                         }
-                        if (receipt is null) required.TryAdd(source.Sha, source);
-                        candidates.Add(new(row.Debt.Id, receipt is null ? source.Sha : null,
-                            needsHeadProof ? checkout.Head : null, checkout.Path));
+                        foreach (var sha in toProve)
+                            required.TryAdd(sha, FindCommit(repo, commits, sha) ?? throw new IOException("missing_commit"));
+                        candidates.Add(new(row.Debt.Id, toProve, checkout.Path));
                     }
                     catch (Exception ex) when (IsUnreadable(ex))
                     {
@@ -66,9 +75,8 @@ public sealed class SettlementSyncPublicationReader(ILandingGit git, ILogger<Set
                 var cleanCheckouts = new Dictionary<string, bool>(StringComparer.Ordinal);
                 foreach (var candidate in candidates)
                 {
-                    if (candidate.SourceToProve is { } source && !onMaster.Contains(source)
-                        || candidate.HeadToProve is { } head && !onMaster.Contains(head))
-                        continue;
+                    ct.ThrowIfCancellationRequested();
+                    if (!candidate.ToProve.IsSubsetOf(onMaster)) continue;
                     try
                     {
                         if (candidate.Checkout is { } checkout)
@@ -76,15 +84,17 @@ public sealed class SettlementSyncPublicationReader(ILandingGit git, ILogger<Set
                             if (!cleanCheckouts.TryGetValue(checkout, out var clean))
                             {
                                 cleanCheckouts[checkout] = false;
-                                commonDirectory ??= await git.CommonDirectoryAsync(group.Key, ct);
-                                cleanCheckouts[checkout] = clean = await git.CommonDirectoryAsync(checkout, ct) == commonDirectory
-                                    && await IsCleanAsync(checkout, ct);
+                                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2), clock);
+                                using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
+                                commonDirectory ??= await git.CommonDirectoryAsync(group.Key, budget.Token);
+                                cleanCheckouts[checkout] = clean = await git.CommonDirectoryAsync(checkout, budget.Token) == commonDirectory
+                                    && await IsCleanAsync(checkout, budget.Token) && !budget.IsCancellationRequested;
                             }
                             if (!clean) continue;
                         }
                         published.Add(candidate.DebtId);
                     }
-                    catch (Exception ex) when (IsUnreadable(ex))
+                    catch (Exception ex) when (IsUnreadable(ex) || ex is OperationCanceledException && !ct.IsCancellationRequested)
                     {
                         logger.LogDebug("Settlement sync debt {DebtId} checkout unreadable ({Type})",
                             candidate.DebtId, ex.GetType().Name);
@@ -102,9 +112,28 @@ public sealed class SettlementSyncPublicationReader(ILandingGit git, ILogger<Set
     private static Commit? FindCommit(Repository repo, Dictionary<string, Commit?> commits, string sha) =>
         commits.TryGetValue(sha, out var commit) ? commit : commits[sha] = repo.Lookup<Commit>(new ObjectId(sha));
 
-    private static (string? Path, string? Head) ReadCheckout(Repository repo, AgentTaskSyncDebt debt)
+    private static HashSet<string> StashedBranches(Repository repo, CancellationToken ct)
     {
-        if (debt.WorktreePath is { Length: > 0 } path)
+        var branches = new HashSet<string>(StringComparer.Ordinal);
+        if (repo.Refs["refs/stash"] is null) return branches;
+        foreach (var stash in repo.Stashes)
+        {
+            ct.ThrowIfCancellationRequested();
+            // Git uses "WIP on <branch>:" or "On <branch>:" with a custom message.
+            var message = stash.Message;
+            var start = message.StartsWith("WIP on ", StringComparison.Ordinal) ? 7
+                : message.StartsWith("On ", StringComparison.Ordinal) ? 3 : -1;
+            var end = message.IndexOf(':');
+            if (start < 0 || end <= start) throw new IOException("unreadable_stash");
+            branches.Add("refs/heads/" + message[start..end]);
+        }
+        if (branches.Count == 0) throw new IOException("unreadable_stash");
+        return branches;
+    }
+
+    private static (string? Path, string? Head) ReadCheckout(string? path)
+    {
+        if (path is { Length: > 0 })
         {
             FileAttributes? attributes;
             try { attributes = File.GetAttributes(path); }
@@ -122,14 +151,7 @@ public sealed class SettlementSyncPublicationReader(ILandingGit git, ILogger<Set
             }
         }
 
-        // A removed checkout or a ref-only debt may still have a desktop branch.
-        if (debt.FullRef is not { } branch || !branch.StartsWith("refs/heads/", StringComparison.Ordinal))
-            throw new IOException("invalid_desktop_branch");
-        var reference = repo.Refs[branch];
-        if (reference is null) return (null, null);
-        var sha = reference.ResolveToDirectReference()?.TargetIdentifier;
-        if (!GitObjectId.IsFull(sha)) throw new IOException("unreadable_desktop_branch");
-        return (null, sha);
+        return (null, null);
     }
 
     private static HashSet<string> CommitsOnMaster(Repository repo, Dictionary<string, Commit> required, CancellationToken ct)
@@ -167,8 +189,8 @@ public sealed class SettlementSyncPublicationReader(ILandingGit git, ILogger<Set
             && flags.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries).All(entry => entry.StartsWith("H ", StringComparison.Ordinal));
     }
 
-    private static bool IsUnreadable(Exception ex) => ex is IOException or UnauthorizedAccessException
+    private static bool IsUnreadable(Exception ex) => ex is IOException or TimeoutException or UnauthorizedAccessException
         or LibGit2SharpException or ArgumentException or System.ComponentModel.Win32Exception;
 
-    private sealed record Candidate(Guid DebtId, string? SourceToProve, string? HeadToProve, string? Checkout);
+    private sealed record Candidate(Guid DebtId, HashSet<string> ToProve, string? Checkout);
 }
