@@ -1033,7 +1033,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     {
         var agent = await _store.FindAgentSingleUntrackedAsync(agentId, ct);
         if (agent is null) throw new NotFoundException(nameof(Agent), agentId);
-        var check = StandingSpecialistSeatPolicy.IsCheck(agent, _delegationSettings);
+        var check = StandingSpecialistSeatPolicy.IsCheck(agent);
         if (agent.IsPoolDelegate && !check) return;
         var current = await _store.FindSessionSingleUntrackedAsync(expected.Id, ct);
         if (agent.PersistentSessionId != expected.Id.ToString("D") || current?.StartedAt != acceptedGeneration
