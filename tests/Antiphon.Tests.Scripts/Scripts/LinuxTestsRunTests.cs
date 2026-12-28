@@ -138,6 +138,31 @@ public sealed class LinuxTestsRunTests
     }
 
     [Test]
+    public void A_linux_only_test_with_a_windows_marker_runs_nowhere_and_is_a_red()
+    {
+        using var world = World.WithTwoSuites();
+        world.MarkedWindows[Alpha] = ["Ns.Mixed.Only_linux"];
+
+        world.Run().ShouldBe(LinuxTestsSummary.RedExit);
+
+        world.Summary().Problems.ShouldBe(["runs nowhere: alpha/Ns.Mixed.Only_linux is Linux-only by a policy row and has a Windows-only marker"]);
+    }
+
+    [Test]
+    public void The_windows_gate_does_not_explain_the_skip_of_a_linux_only_test()
+    {
+        using var world = World.WithTwoSuites();
+        var gate = Should.Throw<TUnit.Core.Exceptions.SkipTestException>(() => Antiphon.TestSupport.NativeWindowsGate.Require("needs a console", isWindows: false)).Message;
+        world.Machine.Outcomes["Ns.Mixed.Only_linux"] = Outcome.Skipped(gate);
+
+        world.Run().ShouldBe(LinuxTestsSummary.RedExit);
+
+        world.Summary().UnexplainedSkips.ShouldBeEmpty();
+        world.Summary().Problems.ShouldBe(["runs nowhere: alpha/Ns.Mixed.Only_linux is Linux-only by a policy row and has a Windows-only marker: needs a console"]);
+        world.Summary().Passed.ShouldBe(world.Summary().Listed - 1);
+    }
+
+    [Test]
     public void A_policy_row_without_a_compiled_test_is_a_red_with_its_name()
     {
         using var world = World.WithTwoSuites();
@@ -569,6 +594,21 @@ public sealed class LinuxTestsRunTests
     }
 
     [Test]
+    [Arguments(true, "after the build")]
+    [Arguments(false, "before the first group")]
+    public void A_change_that_is_gone_before_the_first_group_ends_is_a_red(bool built, string seen)
+    {
+        using var world = World.WithTwoSuites();
+        world.Machine.Building = () => { if (built) world.Machine.Changed = ["server/Program.cs"]; };
+        world.Machine.Listing = () => world.Machine.Changed = built ? [] : ["server/Program.cs"];
+        world.Machine.Launching = _ => world.Machine.Changed = [];
+
+        world.Run().ShouldBe(LinuxTestsSummary.RedExit);
+
+        world.Summary().Problems.ShouldBe(["the checkout has changes: server/Program.cs (" + seen + ")"]);
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public void A_checkout_that_changed_or_moved_during_an_interrupted_part_is_said_and_stays_red(bool moved)
@@ -756,6 +796,31 @@ public sealed class LinuxTestsRunTests
         markers.WindowsOnly.ShouldContain(typeof(DesktopAppHostProcessLifetimeTests).FullName + "." + nameof(DesktopAppHostProcessLifetimeTests.Windows_AppHost_starts_and_stops_the_native_client_tree_with_long_path));
         markers.LinuxOnly.ShouldAllBe(name => !name.StartsWith(typeof(LinuxTestsRunTests).FullName!));
         Should.Throw<NightlyRefusal>(() => LinuxTestsMarkers.Read(Path.Combine(Path.GetTempPath(), "no-such-assembly.dll"))).Message.ShouldContain("no-such-assembly.dll");
+    }
+
+    [Test]
+    public void Only_the_marker_that_skips_on_windows_is_a_linux_only_marker()
+    {
+        // [LinuxOnly] is a property for filters: its test runs on Windows too. LinuxOnlyCensus reads this source, so the
+        // skipping marker's name is not written out.
+        var plain = typeof(Antiphon.TestSupport.LinuxOnlyAttribute);
+        var skipping = plain.Assembly.GetType(plain.Namespace + ".Native" + plain.Name, throwOnError: true)!;
+        using var world = new World();
+        var assembly = new System.Reflection.Emit.PersistedAssemblyBuilder(new System.Reflection.AssemblyName("Marked"), typeof(object).Assembly);
+        var type = assembly.DefineDynamicModule("Marked").DefineType("Ns.Marked", System.Reflection.TypeAttributes.Public);
+        foreach (var marker in new[] { skipping, plain })
+        {
+            var method = type.DefineMethod(marker.Name, System.Reflection.MethodAttributes.Public);
+            method.GetILGenerator().Emit(System.Reflection.Emit.OpCodes.Ret);
+            var test = typeof(TestAttribute).GetConstructors()[0];
+            method.SetCustomAttribute(new(test, test.GetParameters().Select(parameter => parameter.DefaultValue).ToArray()));
+            method.SetCustomAttribute(new(marker.GetConstructor([typeof(string)])!, ["why"]));
+        }
+        type.CreateType();
+        var path = Path.Combine(world.Root, "Marked.dll");
+        assembly.Save(path);
+
+        LinuxTestsMarkers.Read(path).LinuxOnly.ShouldBe(["Ns.Marked." + skipping.Name]);
     }
 
     [Test]
@@ -977,10 +1042,22 @@ public sealed class LinuxTestsRunTests
         public IReadOnlyList<string> Missing(bool docker) { AskedForDocker = docker; return Lacks; }
         public string Head() => HeadSha;
         public IReadOnlyList<string> Changes() => Changed;
-        public int Build(string log, bool noSlot) { Builds++; return BuildExit; }
+        internal Action? Building { get; set; }
+        internal Action? Listing { get; set; }
 
-        public object[] List(PolicySuite suite, string folder) => world.Compiled.TryGetValue(suite.Assembly, out var tests) ? tests.ToArray()
-            : throw new NightlyRefusal("the tests of " + suite.Assembly + " could not be listed");
+        public int Build(string log, bool noSlot)
+        {
+            Building?.Invoke();
+            Builds++;
+            return BuildExit;
+        }
+
+        public object[] List(PolicySuite suite, string folder)
+        {
+            Listing?.Invoke();
+            return world.Compiled.TryGetValue(suite.Assembly, out var tests) ? tests.ToArray()
+                : throw new NightlyRefusal("the tests of " + suite.Assembly + " could not be listed");
+        }
 
         public LinuxTestsMarkers Markers(PolicySuite suite) => world.MarkersOf(suite.Assembly);
 

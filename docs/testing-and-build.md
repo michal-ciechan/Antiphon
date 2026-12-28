@@ -268,8 +268,9 @@ test hosts inherit the ignored SIGHUP and a stop test then fails.
 - **List:** the compiled tests of the policy's `rc` suites. Owed are the Linux-only tests and
   every `Integration` test, without the profile's other exclusions. Linux-only is a method in a
   `"platform": "windows"` exclusion row of `tests/test-execution-policy.json`, with a compiled
-  `[NativeLinuxOnly]` or `[LinuxOnly]`, or with an accepted Windows platform skip in
-  `tests/expected-platform-skips.json`. `LinuxOnlyCensus` asks for a row for every marker. While
+  `[NativeLinuxOnly]`, or with an accepted Windows platform skip in
+  `tests/expected-platform-skips.json`. A plain `[LinuxOnly]` is only a property for filters: its
+  test runs on Windows too. `LinuxOnlyCensus` asks for a row for every `[NativeLinuxOnly]`. While
   it is red, a marked method without a row still runs here, and the summary names it as a red.
   A Linux-only test without a row, marker or skip entry is not known to this command. What is left
   out is in the summary with its reason and number: the browser tests (`e2e`), other
@@ -284,10 +285,11 @@ test hosts inherit the ignored SIGHUP and a stop test then fails.
 - **Red:** a failed test, a listed test or case without a result, a skip that
   `tests/expected-platform-skips.json` does not explain, a policy row that names no compiled
   test, an assembly without a test, a checkout that changed or moved during the run, and a host
-  that ends badly without a failed test. A skip by `NativeWindowsGate` or `[WindowsOnly]` counts
-  as explained. Any other "requires Windows" skip is only text, so it is red. The
-  known ones (41 on 2026-12-28) stay red until the first full run has shown the rest; then they
-  all get a readable marker together, not policy rows one by one.
+  that ends badly without a failed test. A skip by `NativeWindowsGate` or `[WindowsOnly]`
+  counts as explained, but not for a Linux-only test: that one runs nowhere, so it is red. Any
+  other "requires Windows" skip is only text, so it is red. The known ones (41 on 2026-12-28)
+  stay red until the first full run has shown the rest; then they all get a readable marker
+  together, not policy rows one by one.
 - **Summary:** `summary.md` and `summary.json` in `logs/linux-tests/<time>-<sha>`: reds first,
   then skips by reason, times per group, the slowest classes and the SHA. Classes without a
   price are marked; `newClassCosts` holds their measured rows for `nightly-class-costs.json`.

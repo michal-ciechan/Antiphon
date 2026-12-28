@@ -217,6 +217,8 @@ namespace Antiphon.Nightly
             var log = Path.Combine(folder, "build.log");
             _out.WriteLine(LinuxTestsOptions.Name + ": building the solution, log " + log);
             var exit = _machine.Build(log, _options.NoSlot);
+            // A change that is gone again would still be in the outputs.
+            CheckCheckout("after the build");
             if (Stopped()) return Finish();
             if (exit != 0)
             {
@@ -263,6 +265,7 @@ namespace Antiphon.Nightly
             }
 
             WriteUnfinished();
+            CheckCheckout("before the first group");
             Lanes(groups.Length, i => RunGroup(groups[i], number));
             Stopped();
             return Finish();

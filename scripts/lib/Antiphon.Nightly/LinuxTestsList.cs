@@ -171,6 +171,11 @@ namespace Antiphon.Nightly
                     var reason = browser ? "browser tests are not part of this command"
                         : excluded.Excluded(node) ? PsValue.Str(PsValue.Prop(excluded.EntryOf(node).Rows[0], "Reason"))
                         : suite.Markers.WindowsOnly.Contains(name) ? WindowsMarker : null;
+                    if (reason == WindowsMarker && test.LinuxOnly)
+                    {
+                        var nowhere = RunsNowhere(test);
+                        if (!problems.Contains(nowhere)) problems.Add(nowhere);
+                    }
                     if (reason != null)
                     {
                         if (!reasons.TryGetValue(reason, out var methods)) reasons[reason] = methods = new Dictionary<string, LinuxTest>(StringComparer.Ordinal);
@@ -212,6 +217,10 @@ namespace Antiphon.Nightly
                 Problems = problems.ToArray(),
             };
         }
+
+        /// <summary>The problem of a test that Windows does not run and that a Windows-only marker keeps from running here.</summary>
+        internal static string RunsNowhere(LinuxTest test) =>
+            "runs nowhere: " + test.Suite + "/" + test.Class + "." + test.Method + " is Linux-only by " + test.LinuxOnlyBy + " and has a Windows-only marker";
 
         /// <summary>The list's identity: a resumed run must owe exactly the same tests.</summary>
         public string Digest() => TestPhaseRecords.Sha256Text(string.Join("\n", Tests.Select(test =>

@@ -218,6 +218,8 @@ namespace Antiphon.Nightly
                 var skips = launchOf.Rows.Where(Skipped).ToArray();
                 if (skips.Length == 0) { passed++; continue; }
                 var name = test.Class + "." + test.Method;
+                var gated = test.LinuxOnly ? skips.FirstOrDefault(ByWindowsGate) : null;
+                if (gated != null) { problems.Add(LinuxTestsList.RunsNowhere(test) + ": " + Said(gated)); continue; }
                 var unknown = skips.Where(row => !ByWindowsGate(row) && NightlyChunkVerdict.FindSkipEntry(PsValue.Record(("Outcome", row.Outcome),
                     ("Identity", row.Class + "." + row.Method), ("DebugTrace", row.Skip)), "linux", evidence.SkipRoster) == null).ToArray();
                 if (unknown.Length > 0) unexplained.AddRange(unknown.Select(row => Reason(row)).Distinct().Select(reason => (reason, name)));
@@ -304,11 +306,18 @@ namespace Antiphon.Nightly
 
         private static string Reason(LinuxTestResult row)
         {
+            var text = Said(row);
+            if (ByWindowsGate(row)) text = "Windows-only marker: " + text;
+            return text.Length == 0 ? "no reason given" : text.Replace("\r", "").Replace('\n', ' ');
+        }
+
+        // The skip's own text, without what TUnit and the gate add.
+        private static string Said(LinuxTestResult row)
+        {
             const string prefix = "Skipped: ";
             var text = (row.Skip ?? "").Trim();
             if (text.StartsWith(prefix, StringComparison.Ordinal)) text = text.Substring(prefix.Length);
-            if (ByWindowsGate(row)) text = "Windows-only marker: " + text.Substring(0, text.Length - WindowsGate.Length);
-            return text.Length == 0 ? "no reason given" : text.Replace("\r", "").Replace('\n', ' ');
+            return ByWindowsGate(row) ? text.Substring(0, text.Length - WindowsGate.Length) : text;
         }
 
         private static LinuxTestsSkip[] Grouped(List<(string Reason, string Test)> skips) =>

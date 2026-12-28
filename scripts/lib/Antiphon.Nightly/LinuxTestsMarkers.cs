@@ -13,7 +13,8 @@ namespace Antiphon.Nightly
 {
     /// <summary>
     /// The [Test] methods that an attribute on the method or its class binds to one platform, as "Namespace.Class.Method".
-    /// Linux: [NativeLinuxOnly] and [LinuxOnly]; Windows: [WindowsOnly].
+    /// Linux: [NativeLinuxOnly], as LinuxOnlyCensus reads it; Windows: [WindowsOnly]. A plain [LinuxOnly] is a property for
+    /// filters and skips nothing: its test runs on Windows too.
     /// </summary>
     public sealed class LinuxTestsMarkers
     {
@@ -54,7 +55,7 @@ namespace Antiphon.Nightly
                     if (!attributes.Contains("TUnit.Core.TestAttribute")) continue;
                     attributes.UnionWith(ofClass);
                     var test = name + "." + metadata.GetString(method.Name);
-                    if (attributes.Contains(MarkerNamespace + ".NativeLinuxOnlyAttribute") || attributes.Contains(MarkerNamespace + ".LinuxOnlyAttribute")) LinuxOnly.Add(test);
+                    if (attributes.Contains(MarkerNamespace + ".NativeLinuxOnlyAttribute")) LinuxOnly.Add(test);
                     if (attributes.Contains(MarkerNamespace + ".WindowsOnlyAttribute")) WindowsOnly.Add(test);
                 }
                 if (!inherits || type.BaseType.Kind != HandleKind.TypeDefinition) return;
