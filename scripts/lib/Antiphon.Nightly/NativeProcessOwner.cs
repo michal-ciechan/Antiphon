@@ -270,11 +270,12 @@ namespace Antiphon.Nightly
                 int grace = _hooks.ExecutionGraceMilliseconds > 0 ? _hooks.ExecutionGraceMilliseconds : NightlyCompletionGrace.DefaultMilliseconds;
                 bool watchEvidence = !string.IsNullOrEmpty(_hooks.TrxPath) && !string.IsNullOrEmpty(_hooks.DiagnosticDirectory);
                 DateTime notBefore = Observation.RootStartedAtUtc;
+                // MTP's root may just be waiting on the host. The same job
+                // snapshot used to count children includes their CPU as well.
+                Accounting accounting = default;
                 QualificationHeartbeatRecord SampleIdle()
                 {
-                    double? cpuSeconds = null;
-                    if (GetProcessTimes(root, out _, out var exit, out var kernel, out var user) && exit == 0)
-                        cpuSeconds = (kernel + user) / (double)TimeSpan.TicksPerSecond;
+                    var cpuSeconds = (accounting.Kernel + accounting.User) / (double)TimeSpan.TicksPerSecond;
                     var beat = _hooks.IdleMonitor.Sample(Observation.Pid, cpuSeconds);
                     if (beat != null && !string.IsNullOrEmpty(_hooks.ActiveHeartbeatPath))
                     {
@@ -287,7 +288,8 @@ namespace Antiphon.Nightly
                 CompletionGraceResult graceResult = NightlyCompletionGrace.Wait(
                     () =>
                     {
-                        int active = _hooks.ZeroCountAtRootWait ? 0 : Count(job);
+                        accounting = ReadAccounting(job);
+                        int active = _hooks.ZeroCountAtRootWait ? 0 : (int)accounting.Active;
                         CaptureDescendants(job);
                         Observation.RemainingProcessCount = active;
                         bool rootExited = !_hooks.HoldWait("root-wait") && RootExited(root);
@@ -933,10 +935,16 @@ namespace Antiphon.Nightly
             catch (Exception) { return ""; }
         }
 
-        private static int Count(IntPtr job)
+        private static int Count(IntPtr job) => (int)ReadAccounting(job).Active;
+
+        private static Accounting ReadAccounting(IntPtr job)
         {
             int size = Marshal.SizeOf<Accounting>(); IntPtr buffer = Marshal.AllocHGlobal(size);
-            try { uint returned; Check(QueryInformationJobObject(job, 1, buffer, (uint)size, out returned), "Job active process count"); return (int)Marshal.PtrToStructure<Accounting>(buffer).Active; }
+            try
+            {
+                Check(QueryInformationJobObject(job, 1, buffer, (uint)size, out _), "Job active process count");
+                return Marshal.PtrToStructure<Accounting>(buffer);
+            }
             finally { Marshal.FreeHGlobal(buffer); }
         }
         private static bool RootExited(IntPtr root) { uint value = WaitForSingleObject(root, 0); Check(value != uint.MaxValue, "Root wait"); return value == 0; }
