@@ -330,16 +330,24 @@ public static partial class RunnerSlotService
         RunnerKillGenerationResult? result = null;
         try
         {
-            // Before CARD-0683 a missing process could still be launching. Require the original store's fence.
-            if (closeStopping && runner is not IPhoneHomeRunnerClient { KillStopsLaunch: true }
+            // Keep using the original store's launch fence after deferral, even on capable runners.
+            // It can confirm this generation is gone while the runner still lists an earlier one.
+            var launch = closeStopping
                 && await store.FindSessionAsync(sessionId, ct) is { FailureReason: DirectResumeCancellation.DeferredReason } row
-                && row.StartedAt == generation)
+                && row.StartedAt == generation ? row : null;
+            if (launch is not null && (runner is not IPhoneHomeRunnerClient { KillStopsLaunch: true }
+                || launch.RunnerStoreId == directory.GetLiveStoreId(runnerId)))
             {
-                if (row.RunnerStoreId is Guid id && await runner.CancelLaunchGenerationAsync(sessionId, generation, id, ct))
+                if (launch.RunnerStoreId is Guid id && await runner.CancelLaunchGenerationAsync(sessionId, generation, id, ct))
                     result = new(sessionId, false, KillGenerationOutcomes.Missing, LaunchFenced: true);
             }
             else
+            {
                 result = await runner.KillGenerationAsync(sessionId, generation, ct);
+                // A different store's mismatch leaves the intent as the launch's only retry path.
+                if (launch is not null && result.Outcome == KillGenerationOutcomes.Mismatch)
+                    result = null;
+            }
             // Phone-home verifies even legacy acknowledgements before updating inventory.
             if (result?.Outcome == KillGenerationOutcomes.Killed && runner is not IPhoneHomeRunnerClient
                 && (await runner.ListAsync(ct)).Any(s => s.SessionId == sessionId && s.Status != "Exited"))
