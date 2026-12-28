@@ -237,6 +237,7 @@ public static class DelegationReportFormatter
             sb.AppendLine($"Declared ceiling: {declaredCeiling} minutes (reason: {task.RequestedCeilingReason}). "
                 + "At it the task is held Working for a decision; nothing is killed.").AppendLine();
 
+        var mayLand = task.MayPushMaster == true;
         if (RemoteWorkspaceService.IsEligible(task) && task.CommitOnSettle != CommitOnSettlePolicy.Never
             && !string.IsNullOrWhiteSpace(task.RemoteWorktreePath)
             && !string.IsNullOrWhiteSpace(task.WorktreeBranch))
@@ -250,11 +251,13 @@ public static class DelegationReportFormatter
                 ? $"You work in the runner mirror {task.RemoteWorktreePath} on branch {task.WorktreeBranch}; no desktop checkout exists."
                 : $"You work in the runner mirror {task.RemoteWorktreePath} on branch {task.WorktreeBranch}; "
                     + $"the desktop checkout {task.WorktreePath} is not reachable from here.");
-            sb.AppendLine($"Commit on this branch only and push after every slice with "
+            sb.AppendLine((mayLand ? "Commit each slice on this branch and push with "
+                : "Commit on this branch only and push after every slice with ")
                 + $"`git push origin HEAD:refs/heads/{task.WorktreeBranch}`.");
             // Self-contained: a recovered session may predate git-common (CARD-1213 review dd8ce0cf F1).
             sb.AppendLine($"The branch is fast-forward-only from {task.WorktreeBaseSha}: never rebase, amend or reset "
-                + "a pushed commit, and never force-push; landing rebases onto the target itself "
+                + (mayLand ? "a pushed commit, and never force-push "
+                    : "a pushed commit, and never force-push; landing rebases onto the target itself ")
                 + "(git-common, when your instructions carry it, has the remaining git rules).");
             sb.AppendLine("If your brief asks you to rebase this branch, report blocked and say so.");
             sb.AppendLine($"Before your final message run `git ls-remote origin refs/heads/{task.WorktreeBranch}` "
@@ -272,7 +275,8 @@ public static class DelegationReportFormatter
             sb.AppendLine("--- desktop slot branch contract ---");
             sb.AppendLine($"You work in the desktop workspace slot {task.WorktreePath} on branch {task.WorktreeBranch}. "
                 + "Another task reuses this slot after yours is released.");
-            sb.AppendLine($"Commit on this branch only and push it before you report, with "
+            sb.AppendLine((mayLand ? "Commit your work on this branch and push it before you report, with "
+                : "Commit on this branch only and push it before you report, with ")
                 + $"`git push origin HEAD:refs/heads/{task.WorktreeBranch}`.");
             sb.AppendLine("Work left unpushed keeps the slot's directory out of use until an operator releases it, "
                 + "and follow-ups and land never see it.").AppendLine();
@@ -283,16 +287,21 @@ public static class DelegationReportFormatter
             if (task.CommitOnSettle == CommitOnSettlePolicy.Never)
                 sb.AppendLine($"Assigned checkout: runner mirror {task.RemoteWorktreePath}.");
             sb.AppendLine("Run checkpoints only in the assigned checkout. Scratch in ignored .antiphon/<name>/ is for files only. "
-                + "Keep out of tracked .antiphon/review/. Never build a second checkout here or in temp. "
-                + "For another base inspect Git objects read-only or request a separate verification task.").AppendLine();
+                + "Keep out of tracked .antiphon/review/. "
+                + (mayLand ? "Only the detached landing checkout may also be built. Use build-slot there."
+                    : "Never build a second checkout here or in temp. "
+                        + "For another base inspect Git objects read-only or request a separate verification task.")).AppendLine();
         }
+
+        if (mayLand)
+            sb.AppendLine(InstructionFragments.MasterLanding).AppendLine();
 
         if (task.WorktreeBaseSource == WorktreeBaseSource.CardCurrent
             && task.WorktreeBaseTaskId is Guid sourceTaskId)
         {
             sb.AppendLine($"Worktree source: task {Short(sourceTaskId)} on {task.WorktreeBaseBranch} "
                 + $"at {task.WorktreeBaseSha}; this task has its own branch. "
-                + $"Landing target: {task.MergeTargetRef ?? "master"} (explicit land).").AppendLine();
+                + (mayLand ? "Landing target: master." : $"Landing target: {task.MergeTargetRef ?? "master"} (explicit land).")).AppendLine();
         }
 
         if (BuildHandoff(task) is { } handoff)

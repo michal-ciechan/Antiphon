@@ -45,6 +45,29 @@ public static class InstructionFragments
 {
     public const string GitCommon = "git-common";
 
+    // Also delivered in the brief, which must stand alone on recovery.
+    internal const string MasterLanding =
+        "This task may land directly. In a detached checkout of origin/master cherry-pick content commits. "
+        + "Run `scripts/antiphon regenerate-derived-impact-index` once, commit changes, then `scripts/antiphon land-graph-audit --check`. "
+        + "Use build-slot for one warm build and affected tests. On success `git fetch origin master`. "
+        + "If master moved, rebase only detached HEAD onto origin/master. "
+        + "`git push origin HEAD:refs/heads/master` fast-forward only, report the SHA. "
+        + "Never force, skip a hook, push tags, release refs or any other branch, or rewrite pushed history.";
+
+    // Replace only the three branch rules. Keep the shipped fragment and stamp intact for ordinary launches.
+    internal static InstructionFragment WithMasterLanding(InstructionFragment fragment)
+    {
+        if (fragment.Key != GitCommon) return fragment;
+        var text = fragment.Text;
+        var start = text.IndexOf("- Use only the assigned branch", StringComparison.Ordinal);
+        var end = text.IndexOf("- Commit the failing test", StringComparison.Ordinal);
+        return Create(GitCommon, text[..start]
+            + "- Commit each slice truthfully on the assigned branch. Push each with `git push origin HEAD:refs/heads/<branch>`. "
+            + "Report full SHAs. Never create, rename or switch branches.\n"
+            + "- Merge only as Merge, once per attempt (CARD-2086).\n"
+            + "- " + MasterLanding + "\n" + text[end..]);
+    }
+
     /// <summary>Largest fragment text accepted by <see cref="Create"/> (C1213_FragmentLimits).</summary>
     public const int MaxChars = 1_500;
 

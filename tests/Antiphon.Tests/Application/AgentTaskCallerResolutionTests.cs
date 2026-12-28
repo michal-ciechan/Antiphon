@@ -38,9 +38,7 @@ public class AgentTaskCallerResolutionTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         using var checkout = new FakeRepoToplevel().CreateCheckout("c2851");
-        var service = new AgentTaskService(new AgentTaskStore(db), checkout.CreateResolver(),
-            Options.Create(new DelegationSettings()), new MockEventBus(), new RecordingSessionStopper(),
-            TimeProvider.System, NullLogger<AgentTaskService>.Instance);
+        var service = CreateService(db, checkout);
         var (token, hash) = AgentTaskService.NewToken();
         var sessionId = Guid.NewGuid();
         var agentId = Guid.NewGuid();
@@ -61,15 +59,24 @@ public class AgentTaskCallerResolutionTests
         db.AgentBundleAttachments.Add(new AgentBundleAttachment { AgentId = agentId, BundleKey = InstructionBundles.Orchestrator });
         await db.SaveChangesAsync(ct);
         var orchestrator = await service.AuthenticateAsync(token, ct);
-        await Should.ThrowAsync<ValidationException>(() => service.CreateAsync(
-            request with { Workspace = WorkspaceMode.ReadOnly }, orchestrator, ct));
-        await Should.ThrowAsync<ValidationException>(() => service.CreateAsync(
-            request with { CommitOnSettle = "Never" }, orchestrator, ct));
+        foreach (var incompatible in new[]
+        {
+            request with { Workspace = WorkspaceMode.ReadOnly }, request with { Workspace = WorkspaceMode.Shared },
+            request with { CommitOnSettle = "Never" }, request with { Role = AgentTaskRole.Review },
+            request with { MergeTargetRef = "release" },
+        })
+            (await Should.ThrowAsync<ValidationException>(() => service.CreateAsync(incompatible, orchestrator, ct)))
+                .Code.ShouldBe("master_push_mode");
         var created = await service.CreateAsync(request, orchestrator, ct);
         db.ChangeTracker.Clear();
         (await service.GetAsync(created.Id, ct)).MayPushMaster.ShouldBeTrue();
         var task = await db.AgentTasks.SingleAsync(t => t.Id == created.Id, ct);
         task.MayPushMaster.ShouldBe(true);
+        task.AgentSessionId = sessionId;
+        task.Status = AgentTaskStatus.Working;
+        await db.SaveChangesAsync(ct);
+        await Should.ThrowAsync<ForbiddenException>(() => service.CreateAsync(request, orchestrator, ct));
+        task.AgentSessionId = null;
         task.Status = AgentTaskStatus.Failed;
         await db.SaveChangesAsync(ct);
         await service.RetryAsync(task.Id, ct);
@@ -89,9 +96,7 @@ public class AgentTaskCallerResolutionTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         using var checkout = new FakeRepoToplevel().CreateCheckout("c2851");
-        var service = new AgentTaskService(new AgentTaskStore(db), checkout.CreateResolver(),
-            Options.Create(new DelegationSettings()), new MockEventBus(), new RecordingSessionStopper(),
-            TimeProvider.System, NullLogger<AgentTaskService>.Instance);
+        var service = CreateService(db, checkout);
         var (token, hash) = AgentTaskService.NewToken();
         var id = Guid.NewGuid();
         var parent = new AgentTask
@@ -306,6 +311,10 @@ public class AgentTaskCallerResolutionTests
         Role: AgentTaskRole.Docs,
         Workspace: WorkspaceMode.Shared,
         WorkingDirectory: directory);
+
+    private static AgentTaskService CreateService(AppDbContext db, FakeRepoToplevel.Checkout checkout) =>
+        new(new AgentTaskStore(db), checkout.CreateResolver(), Options.Create(new DelegationSettings()),
+            new MockEventBus(), new RecordingSessionStopper(), TimeProvider.System, NullLogger<AgentTaskService>.Instance);
 
     private static (AgentTaskService Service, Guid SessionId) CreateService(
         IReadOnlyList<string>? allowedRoots = null, bool withSession = false)

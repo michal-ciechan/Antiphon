@@ -13,7 +13,7 @@
 //            [--verification-round Final|Interim --verification-subject guid --verification-baseline-outcome guid
 //            --verification-selection-file p] [--scope areas] [--expect-about M]
 //            [--ceiling-minutes M --ceiling-reason r] [--authority text | --authority-file p] [--env-override NAME=v[,NAME=v]]
-//            [--no-inherit-env] [--allow-direct-edits] [--no-commit] [--pin] [--ignore-routing-pin]
+//            [--no-inherit-env] [--allow-direct-edits] [--no-commit] [--may-push-master] [--pin] [--ignore-routing-pin]
 //            [--ignore-subscription-quota] [--allow-unauthenticated-provider] [--ignore-model-disabled]
 //            [--ignore-concurrency-limit]
 //   status   <task>
@@ -175,7 +175,7 @@ namespace Antiphon.Nightly
 
         private static readonly string[] Switches =
         {
-            "--orchestrator", "--fresh-worktree", "--cold-workspace", "--own-worktree", "--worktree", "--shared", "--read-only", "--allow-direct-edits",
+            "--orchestrator", "--fresh-worktree", "--cold-workspace", "--own-worktree", "--worktree", "--shared", "--read-only", "--allow-direct-edits", "--may-push-master",
             "--ignore-subscription-quota", "--allow-unauthenticated-provider", "--ignore-model-disabled", "--ignore-concurrency-limit", "--no-commit",
             "--pin", "--ignore-routing-pin", "--refuse-if-exhausted", "--no-inherit-env", "--interrupt", "--now", "--operator-extend", "--recover-reviewed-source",
             "--ignore-known-broken-target", "--clean", "--json",
@@ -189,7 +189,7 @@ namespace Antiphon.Nightly
                 "--role", "--goal", "--goal-file", "--title", "--orchestrator", "--level", "--kind", "--model", "--card", "--source-landing", "--repair-source", "--review-subject",
                 "--start-ref", "--base-task", "--fresh-worktree", "--cold-workspace", "--own-worktree", "--verification-round", "--verification-subject",
                 "--verification-baseline-outcome", "--verification-selection-file", "--dir", "--on-agent", "--agent", "--worktree", "--workspace", "--shared",
-                "--read-only", "--runner", "--platform", "--allow-direct-edits", "--scope", "--expect-about", "--ceiling-minutes", "--ceiling-reason",
+                "--read-only", "--runner", "--platform", "--allow-direct-edits", "--may-push-master", "--scope", "--expect-about", "--ceiling-minutes", "--ceiling-reason",
                 "--ignore-subscription-quota", "--allow-unauthenticated-provider", "--ignore-model-disabled", "--ignore-concurrency-limit", "--no-commit",
                 "--pin", "--ignore-routing-pin", "--complexity", "--refuse-if-exhausted", "--env-override", "--no-inherit-env", "--authority",
                 "--authority-file", "--stage",
@@ -595,6 +595,7 @@ namespace Antiphon.Nightly
                     Out.WriteLine("platform: " + T(s, "requiredPlatform") + " on " + placed + "; observed " + observed);
                 }
                 Out.WriteLine("Delegate: " + T(s, "status"));
+                Out.WriteLine("May push master: " + (IsTrue(BoardCli.Get(task, "mayPushMaster")) ? "yes" : "no"));
                 var missed = Int(BoardCli.Get(s, "undeliveredRefinements"));
                 if (missed > 0) Out.WriteLine($"refines={missed} undelivered (stale-brief). Check the corrections before dispatching next=.");
                 if (Truthy(task, "correctionWaiting")) Out.WriteLine(T(task, "correctionWaiting"));
@@ -1192,6 +1193,7 @@ namespace Antiphon.Nightly
                 if (_o.Switch("--cold-workspace")) body["workspaceColdReset"] = true;
                 // CARD-2140 S3b-3: keep the task on its own checkout instead of a reusable desktop slot.
                 if (_o.Switch("--own-worktree")) body["ownWorktree"] = true;
+                if (_o.Switch("--may-push-master")) body["mayPushMaster"] = true;
                 var fresh = _o.Switch("--fresh-worktree");
                 if (_o.Has("--base-task") || fresh)
                 {

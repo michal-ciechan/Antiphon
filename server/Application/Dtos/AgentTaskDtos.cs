@@ -540,6 +540,7 @@ public sealed partial record AgentTaskDetailDto(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TaskWorkspaceSlotDto? WorkspaceSlot { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool MayPushMaster { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
