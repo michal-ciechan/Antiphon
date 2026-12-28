@@ -525,6 +525,8 @@ public sealed class TestClassificationPolicyTests
         start.Environment["TMPDIR"] = scratch;
         start.Environment["TMP"] = scratch;
         start.Environment["TEMP"] = scratch;
+        // The child test host puts its pipe socket under TMPDIR, and macOS allows 103 bytes for the whole path.
+        start.Environment["TESTINGPLATFORM_PIPE_DIRECTORY"] = Path.GetTempPath();
         start.Environment["C487_RELEASE_WITNESS_CHILD"] = "1";
         var arguments = new string[start.ArgumentList.Count];
         start.ArgumentList.CopyTo(arguments, 0);
