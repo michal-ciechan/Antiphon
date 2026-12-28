@@ -353,11 +353,19 @@ namespace Antiphon.Nightly
         private static List<string> FailedNames(JsonNode summary) =>
             J.Items(J.Field(summary, "suites")).SelectMany(suite => SuiteFailed(suite).Names).ToList();
 
+        private static bool ExpectedSkips(JsonNode suite) =>
+            J.Eq(J.Str(J.Field(suite, "exitCode")), TestHostExit.ZeroTests.ToString(CultureInfo.InvariantCulture))
+            && (J.IsTrue(J.Field(suite, "processExitTolerated")) || J.Str(J.Field(suite, "result")) == "pass");
+
         /// <summary>Format-CountLine: the suite row's detail column.</summary>
         public static string CountLine(JsonNode suite)
         {
             if (J.IsTrue(J.Field(suite, "skipped"))) return "skipped: build failed";
             if (J.IsTrue(J.Field(suite, "timedOut"))) return "TIMEOUT - see log";
+            var code = J.Field(suite, "exitCode");
+            var codeText = code == null ? "?" : J.Str(code);
+            if (codeText == TestHostExit.Abnormal.ToString(CultureInfo.InvariantCulture) && J.Str(J.Field(suite, "id")) is not ("client" or "scripts"))
+                return TestHostExit.Describe(TestHostExit.Abnormal) + " - see log";
             if (J.IsTrue(J.Field(suite, "countsParsed")))
             {
                 var failed = J.Field(suite, "failed");
@@ -371,11 +379,7 @@ namespace Antiphon.Nightly
                     return failedN + " failed / " + passedN + " passed / " + skippedN + " skipped - " + duration;
                 return passedN + " passed - " + duration;
             }
-            var code = J.Field(suite, "exitCode");
-            var codeText = code == null ? "?" : J.Str(code);
-            var tolerated = J.Has(suite, "processExitTolerated") && J.IsTrue(J.Field(suite, "processExitTolerated"));
-            var resultText = J.Has(suite, "result") ? J.Str(J.Field(suite, "result")) : "";
-            if (tolerated || (string.Equals(resultText, "pass", StringComparison.Ordinal) && J.Eq(codeText, "8"))) return "expected skips tolerated";
+            if (ExpectedSkips(suite)) return "expected skips tolerated";
             return "exit " + codeText + ", counts unparsed - see log";
         }
 
@@ -443,6 +447,7 @@ namespace Antiphon.Nightly
             foreach (var suite in J.Items(J.Field(summary, "suites")))
             {
                 var result = J.Str(J.Field(suite, "result"));
+                if (result == "pass" && !J.EqualsZero(J.Field(suite, "exitCode")) && !ExpectedSkips(suite)) result = "FAIL";
                 if (string.IsNullOrWhiteSpace(result))
                 {
                     if (J.IsTrue(J.Field(suite, "skipped"))) result = "skipped";
@@ -606,9 +611,7 @@ namespace Antiphon.Nightly
                 else if (J.IsTrue(J.Field(suite, "timedOut"))) bits.Add(name + " TIMEOUT");
                 else if (!J.IsTrue(J.Field(suite, "skipped")) && !J.EqualsZero(J.Field(suite, "exitCode")))
                 {
-                    var exempt = (J.Has(suite, "processExitTolerated") && J.IsTrue(J.Field(suite, "processExitTolerated")))
-                        || (string.Equals(J.Str(J.Field(suite, "result")), "pass", StringComparison.Ordinal) && J.Eq(J.Str(J.Field(suite, "exitCode")), "8"));
-                    if (!exempt) bits.Add(name + " exit " + J.Str(J.Field(suite, "exitCode")));
+                    if (!ExpectedSkips(suite)) bits.Add(name + " exit " + J.Str(J.Field(suite, "exitCode")));
                 }
             }
             foreach (var build in J.Items(J.Field(summary, "builds")))
