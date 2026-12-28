@@ -15,7 +15,6 @@ using TUnit.Core;
 namespace Antiphon.Tests.Application;
 
 [Category("Integration")]
-[NotInParallel("MessageQueue")]
 public class PhoneHomePendingInventoryTests
 {
     [Test]
