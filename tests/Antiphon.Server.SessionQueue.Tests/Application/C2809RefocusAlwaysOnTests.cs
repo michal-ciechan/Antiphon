@@ -23,6 +23,8 @@ public class C2809RefocusAlwaysOnTests
 {
     private const string Brief = "[antiphon-task:12345678] the brief that follows the refocus";
     private const string Draft = "half a sentence of a person";
+    private const string Pasted = "[Pasted text #1 +3 lines]";
+    private const string LongCompact = "/compact Keep only what the next work needs:\n- the open question\n- the files that changed\n- what is still owed to the caller";
     private static readonly string Compact = DispatchRefocusIdentity.Body("/compact", "the new task");
     private static readonly CancellationToken Ct = CancellationToken.None;
 
@@ -71,15 +73,20 @@ public class C2809RefocusAlwaysOnTests
             h.Adapter.KillGenerationCalls.ShouldBeEmpty();
     }
 
-    /// <summary>The person types after the last Enter of the queue, into the empty box Claude shows while it compacts.</summary>
+    /// <summary>
+    /// The person types into the empty box Claude shows while it compacts, after the last Enter of the queue or after
+    /// the first. The refocus is one line, which Claude never collapses, so a pasted text there is the person's too.
+    /// </summary>
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task C2809_A_draft_typed_during_the_refocus_keeps_the_session(bool finished)
+    [Arguments(Draft, 3, false)]
+    [Arguments(Draft, 3, true)]
+    [Arguments(Draft, 1, false)]
+    [Arguments(Pasted, 1, false)]
+    public async Task C2809_A_draft_typed_during_the_refocus_keeps_the_session(string draft, int afterEnter, bool finished)
     {
         await using var h = await CreateAsync();
         AfterCompact(h, () => Task.CompletedTask);
-        TypeDraftAfterLastEnter(h);
+        TypeDraft(h, draft, afterEnter);
 
         await RefocusAsync(h);
 
@@ -92,7 +99,7 @@ public class C2809RefocusAlwaysOnTests
         if (finished)
             await BoundaryAsync(h, write.AddSeconds(24));
         await FlushAtAsync(h, write.AddSeconds(100));
-        h.Adapter.ComposerText.ShouldBe(Draft, "recovery must not press Enter on a person's draft");
+        h.Adapter.ComposerText.ShouldBe(draft, "the queue must not press Enter on a person's draft");
         h.Adapter.SubmittedBodies.ShouldBe([Compact]);
 
         h.Adapter.PrimeComposer(string.Empty);
@@ -125,20 +132,34 @@ public class C2809RefocusAlwaysOnTests
         h.Adapter.KillGenerationCalls.ShouldBeEmpty();
     }
 
-    /// <summary>Control. A command that never left the box is a wedged terminal, as for every message.</summary>
+    /// <summary>
+    /// Control. A command that never left the box is a wedged terminal, as for every message. Claude shows one of
+    /// several lines whole, as a placeholder, or only with its last lines.
+    /// </summary>
     [Test]
-    [Arguments(MessageSendMode.WhenIdle)]
-    [Arguments(MessageSendMode.Now)]
-    public async Task C2809_A_compact_that_stays_in_the_box_still_restarts_the_session(MessageSendMode mode)
+    [Arguments(MessageSendMode.WhenIdle, "whole")]
+    [Arguments(MessageSendMode.WhenIdle, "placeholder")]
+    [Arguments(MessageSendMode.WhenIdle, "last-lines")]
+    [Arguments(MessageSendMode.Now, "whole")]
+    [Arguments(MessageSendMode.Now, "placeholder")]
+    [Arguments(MessageSendMode.Now, "last-lines")]
+    public async Task C2809_A_compact_that_stays_in_the_box_still_restarts_the_session(MessageSendMode mode, string shown)
     {
         await using var h = await CreateAsync();
         h.Adapter.SwallowSubmits = int.MaxValue;
+        h.Adapter.ConditionalInputWritten = request =>
+        {
+            if (request.Input != "\r" && shown != "whole")
+                h.Adapter.PrimeComposer(shown == "placeholder" ? Pasted : LongCompact[LongCompact.IndexOf("- the files")..]);
+        };
 
-        var send = () => h.Queue.EnqueueAsync(h.SessionId, Compact, mode, Ct);
-        if (mode == MessageSendMode.Now) await Should.ThrowAsync<ConflictException>(send);
+        var send = () => h.Queue.EnqueueAsync(h.SessionId, shown == "whole" ? Compact : LongCompact, mode, Ct);
+        if (mode == MessageSendMode.Now)
+            (await Should.ThrowAsync<Exception>(send)).ShouldBeOfType<ConflictException>();
         else await send();
 
         h.Adapter.KillGenerationCalls.Count.ShouldBe(1);
+        h.Adapter.Inputs.Count(i => i == "\r").ShouldBe(3, "a command that stands in the box still gets its Enter again");
     }
 
     /// <summary>Control. The rule for an ordinary message does not change, with or without a draft.</summary>
@@ -149,7 +170,7 @@ public class C2809RefocusAlwaysOnTests
     {
         await using var h = await CreateAsync();
         h.Adapter.OnSubmitted = _ => Task.CompletedTask;
-        if (draft) TypeDraftAfterLastEnter(h);
+        if (draft) TypeDraft(h, Draft, afterEnter: 3);
 
         await h.Queue.EnqueueAsync(h.SessionId, "an ordinary message", MessageSendMode.WhenIdle, Ct);
 
@@ -186,13 +207,13 @@ public class C2809RefocusAlwaysOnTests
         h.Adapter.OnSubmitted = body => body == Compact ? then() : record(body);
     }
 
-    private static void TypeDraftAfterLastEnter(BridgeQueueHarness h)
+    private static void TypeDraft(BridgeQueueHarness h, string draft, int afterEnter)
     {
         var enters = 0;
         h.Adapter.ConditionalInputWritten = request =>
         {
-            if (request.Input == "\r" && ++enters == 3)
-                h.Adapter.PrimeComposer(Draft);
+            if (request.Input == "\r" && ++enters == afterEnter)
+                h.Adapter.PrimeComposer(draft);
         };
     }
 

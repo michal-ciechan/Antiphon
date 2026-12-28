@@ -3903,6 +3903,8 @@ public sealed partial class SessionMessageQueueService
             var reading = await ClassifyTypedComposerAsync(sessionId, sessionKind, [(remaining[0].Id, body)], ct);
             if (ComposerStillHoldsTypedBody(reading.Finding))
             {
+                if (compact && !await ClaudeBoxHoldsAsync(sessionId, body, ct))
+                    return FlushResult.Nothing; // A person's draft (CARD-2809).
                 if (retainOnClear && (await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is not { } freshSnapshot
                     || !ComposerDeliveryEvidence.HeadFragmentIsVisibleWhole(freshSnapshot.RenderedScreen,
                         PtyInputEncoding.NormalizeBody(body.Trim()))))
@@ -5115,6 +5117,10 @@ public sealed partial class SessionMessageQueueService
             var mayReEnter = canRetry && entersSent < _verification.SubmitAttempts
                 && UtcNow() - lastEnter >= reEnterAfter
                 && (observable || compact || !sawPositiveSubmit);
+            // CARD-2809: the box of a compacting Claude is free, so a person may be typing there.
+            if (mayReEnter && compact && await ClaudeBoxHoldsDraftAsync(sessionId, ct) == true
+                && !await ClaudeBoxHoldsAsync(sessionId, body, ct))
+                mayReEnter = false;
             if (mayReEnter)
             {
                 await using var receiptScope = _scopeFactory.CreateAsyncScope();
