@@ -314,6 +314,20 @@ public class AgentTaskAutoTitleTests
         (await h.IncidentsAsync(specialist.Id)).Count.ShouldBe(2);
     }
 
+    /// <summary>A manual clock that counts the waits started on it.</summary>
+    private sealed class WaitClock(DateTimeOffset start) : FakeTimeProvider(start)
+    {
+        private int _waits;
+        public int Waits => Volatile.Read(ref _waits);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            Interlocked.Increment(ref _waits);
+            return timer;
+        }
+    }
+
     private sealed class Harness : IDisposable
     {
         private readonly ServiceProvider _provider;
@@ -343,7 +357,7 @@ public class AgentTaskAutoTitleTests
             configure?.Invoke(_settings);
 
             // One UTC day per harness so SUM(Diagnose CostUsd) today cannot leak into a sibling test.
-            Clock = new FakeTimeProvider(
+            Clock = new WaitClock(
                 now ?? new DateTimeOffset(2100, 1, 1, 12, 0, 0, TimeSpan.Zero)
                     .AddDays(Random.Shared.Next(0, 20_000)));
             EventBus = new MockEventBus();
@@ -381,7 +395,7 @@ public class AgentTaskAutoTitleTests
             Queue = _provider.GetRequiredService<DiagnoseQueue>();
         }
 
-        public FakeTimeProvider Clock { get; }
+        public WaitClock Clock { get; }
         public MockEventBus EventBus { get; }
         public string SpecialistSlug { get; }
         public AgentTaskService Tasks { get; }
@@ -561,12 +575,27 @@ public class AgentTaskAutoTitleTests
             throw new TimeoutException("The diagnose worker never created a run.");
         }
 
+        /// <summary>
+        /// Moves the clock one poll of the run at a time. A step per real tick moved it on while the run
+        /// was busy: on a loaded host more than a minute passed between two runs, and the incident of the
+        /// second one was no longer in the window of the first. The quarter second is for a run that waits
+        /// on a longer timer.
+        /// </summary>
         public async Task PumpClockAsync(Task run)
         {
-            for (var spins = 0; !run.IsCompleted && spins < 400; spins++)
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
+            var waits = 0;
+            var stepped = DateTime.MinValue;
+            while (!run.IsCompleted && DateTime.UtcNow < deadline)
             {
-                Clock.Advance(TimeSpan.FromSeconds(2));
-                await Task.Delay(15);
+                if (Clock.Waits != waits || DateTime.UtcNow - stepped > TimeSpan.FromMilliseconds(250))
+                {
+                    waits = Clock.Waits;
+                    stepped = DateTime.UtcNow;
+                    Clock.Advance(TimeSpan.FromSeconds(2));
+                }
+
+                await Task.Delay(5);
             }
 
             if (!run.IsCompleted)
