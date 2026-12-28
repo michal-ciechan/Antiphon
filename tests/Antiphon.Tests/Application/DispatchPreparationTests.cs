@@ -123,7 +123,14 @@ public sealed class DispatchPreparationTests
             stored.Goal.ShouldContain(Message);
             if (stored.Status == AgentTaskStatus.Queued)
                 (await DispatchAsync(stored)).ShouldBe(AgentTaskDispatcher.DispatchOneResult.Dispatched);
-            (await db.SessionQueuedMessages.SingleAsync()).Body.ShouldContain(Message);
+            var body = (await db.SessionQueuedMessages.SingleAsync()).Body;
+            var path = Path.Combine(checkout.Path, ".antiphon", $"task-{DelegationReportFormatter.Short(task.Id)}-brief.md");
+            if (File.Exists(path))
+            {
+                body.ShouldContain(path);
+                body = await File.ReadAllTextAsync(path);
+            }
+            body.ShouldContain(Message);
         }
         else (await dispatch).ShouldBe(AgentTaskDispatcher.DispatchOneResult.Dispatched);
         (await db.AgentSessions.CountAsync()).ShouldBe(1);

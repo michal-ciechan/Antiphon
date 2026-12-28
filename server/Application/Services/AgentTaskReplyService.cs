@@ -757,6 +757,13 @@ public sealed partial class AgentTaskReplyService
                 return replayed;
         }
 
+        // Take the queued revision before workspace admission, and hold it through the
+        // event and goal write. A probe alone would race the dispatcher before save.
+        await using var edit = task.Status == AgentTaskStatus.Queued ? await db.BeginAsync(ct) : null;
+        if (edit is not null && !await db.TryLockQueuedRevisionAsync(taskId, task.ConcurrencyToken, ct))
+            throw new ConflictException(
+                "The task is being prepared or has changed. Your message was not taken. Retry the refinement.",
+                "task_being_prepared");
         var admitted = await AdmitWorkspaceAsync(scope.ServiceProvider, task, ct, admissionWait);
 
         var saved = false;
@@ -772,6 +779,7 @@ public sealed partial class AgentTaskReplyService
             switch (task.Status)
             {
                 case AgentTaskStatus.Queued:
+                {
                     if (sendNow) throw new ConflictException("The delegate is not running yet. Use refine without --now to update its brief.");
                     // Nothing is running yet, so there is nobody to message — fold the refinement into
                     // the goal, which is what BuildBrief types verbatim at dispatch.
@@ -781,15 +789,16 @@ public sealed partial class AgentTaskReplyService
                         taskId, AgentTaskEventType.Refined,
                         $"Caller refined the brief before dispatch: {trimmed}", now);
                     db.AddEvent(queuedEvent);
-                    await db.SaveAsync(ct);
-                    saved = true;
                     if (interruptRequestId is Guid queuedId)
                     {
                         interruptWritten = "refused:task-status";
                         StampInterrupt(queuedEvent, interruptWritten, null, queuedId);
-                        await db.SaveAsync(ct);
                     }
+                    await db.SaveAsync(ct);
+                    await edit!.CommitAsync(ct);
+                    saved = true;
                     break;
+                }
 
                 case AgentTaskStatus.Dispatched:
                 case AgentTaskStatus.Working:

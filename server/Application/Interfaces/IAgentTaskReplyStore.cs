@@ -105,6 +105,8 @@ public interface IAgentTaskReplyStore
     /// <summary><c>SELECT 1 FROM "AgentTasks" WHERE "Id" = … FOR UPDATE</c> on the caller's transaction.</summary>
     Task LockTaskForUpdateAsync(Guid taskId, CancellationToken ct);
 
+    Task<bool> TryLockQueuedRevisionAsync(Guid taskId, Guid revision, CancellationToken ct);
+
     Task<int> ClearQueueHoldAsync(Guid messageId, CancellationToken ct);
 
     Task StampNudgeIsolatedAsync(AgentTask task, Guid? createdId, DateTime now, long? boundarySequence, CancellationToken ct);
