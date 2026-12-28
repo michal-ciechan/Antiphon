@@ -279,6 +279,8 @@ public interface IAgentTaskDispatcherStore
 
     Task<Agent?> SingleAgentUntrackedAsync(Guid id, CancellationToken ct);
 
+    Task<bool> HasTaskOnSeatAsync(Guid agentId, Guid sessionId, CancellationToken ct);
+
     Task<bool> GhostSeatHasOpenWorkAsync(Guid agentId, Guid sessionId, CancellationToken ct);
 
     Task<bool> HasSeatHoldAsync(Guid agentId, Guid sessionId, Guid taskId, DateTime cutoff, CancellationToken ct);
