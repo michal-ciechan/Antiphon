@@ -203,14 +203,11 @@ public sealed class WorktreeRemovalEvidence(IServiceScopeFactory scopes) : IWork
         return new(task.Id, null);
     }
 
-    /// <summary>An open task that merges into the branch, starts from it, or follows, repairs or reviews its owner.</summary>
+    /// <summary>An open task that merges into the branch, starts from it, follows, repairs or reviews its owner, or is its child.</summary>
     private static async Task<bool> IsNamedByOpenTaskAsync(
         IPublishedBranchDeletionDependentsStore store, Guid owner, string branch, CancellationToken ct) =>
         await PublishedBranchDeletionDependents.FindOpenAsync(store, owner, "refs/heads/" + branch, ct) is not null
-        || (await store.ListOpenLinksAsync(owner, ct)).Exists(t =>
-            t.ParentTaskId == owner || t.FollowUpOfTaskId == owner || t.ReviewSubjectTaskId == owner || t.VerificationSubjectTaskId == owner
-            || new[] { t.MergeTargetRef, t.WorktreeBaseRequestedRef, t.WorktreeBaseRef, t.WorktreeBaseBranch }
-                .Any(name => DesktopLegacyReleasePolicyService.NamesBranch(name, branch)));
+        || (await store.ListOpenLinksAsync(owner, ct)).Exists(t => t.ParentTaskId == owner);
 
     public async Task<bool> CanDisposeCardDoneAsync(WorktreeRemovalRequest request, CancellationToken ct)
     {

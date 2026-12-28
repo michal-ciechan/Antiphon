@@ -148,6 +148,19 @@ public sealed class C0824PublishedBranchDeletionTests
     [Arguments("owner-card-not-done")]
     [Arguments("owner-reopened")]
     [Arguments("pending-land-request-owner")]
+    [Arguments("open:merge-target")]
+    [Arguments("open:merge-target-full-name")]
+    [Arguments("open:requested-base-ref")]
+    [Arguments("open:base-ref")]
+    [Arguments("open:follow-up-of-the-owner")]
+    [Arguments("open:review-of-the-owner")]
+    [Arguments("open:verification-of-the-owner")]
+    [Arguments("free:merge-target-master")]
+    [Arguments("free:merge-target-of-a-longer-name")]
+    [Arguments("free:child-that-merges-elsewhere")]
+    [Arguments("free:review-of-another-task")]
+    [Arguments("free:finished-merge-target")]
+    [Arguments("free:finished-review-of-the-owner")]
     public async Task C0824_dependent_rows(string row, CancellationToken ct)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -201,6 +214,22 @@ public sealed class C0824PublishedBranchDeletionTests
                     IsPending = true, LastEvaluatedAt = Start, LastProgressAt = Start,
                 });
                 break;
+            // CARD-2845: every other way an open task names the branch or its owner. Blocked is still open.
+            case "open:merge-target": dependent.MergeTargetRef = Branch; break;
+            case "open:merge-target-full-name": dependent.MergeTargetRef = "refs/heads/" + Branch; dependent.Status = AgentTaskStatus.Blocked; break;
+            case "open:requested-base-ref": dependent.WorktreeBaseRequestedRef = "origin/" + Branch + "^{commit}"; dependent.Status = AgentTaskStatus.Queued; break;
+            case "open:base-ref": dependent.WorktreeBaseRef = "refs/remotes/origin/" + Branch; break;
+            case "open:follow-up-of-the-owner": dependent.FollowUpOfTaskId = owner.Id; break;
+            case "open:review-of-the-owner": dependent.ReviewSubjectTaskId = owner.Id; break;
+            case "open:verification-of-the-owner": dependent.VerificationSubjectTaskId = owner.Id; break;
+            // The ordinary open task: it merges into master (Task_'s default) and names nothing else.
+            case "free:merge-target-master": break;
+            case "free:merge-target-of-a-longer-name": dependent.MergeTargetRef = Branch + "-2"; break;
+            case "free:child-that-merges-elsewhere": dependent.ParentTaskId = owner.Id; break;
+            case "free:review-of-another-task": dependent.ReviewSubjectTaskId = Guid.NewGuid(); dependent.FollowUpOfTaskId = Guid.NewGuid(); break;
+            case "free:finished-merge-target": dependent.MergeTargetRef = Branch; dependent.Status = AgentTaskStatus.Succeeded; break;
+            case "free:finished-review-of-the-owner": dependent.ReviewSubjectTaskId = owner.Id; dependent.Status = AgentTaskStatus.Succeeded; break;
+            default: throw new ArgumentOutOfRangeException(nameof(row), row, null);
         }
         db.AgentTasks.AddRange(owner, dependent);
         var op = PublishedLandingRow.Build(owner.Id, Branch, Start);
@@ -210,6 +239,8 @@ public sealed class C0824PublishedBranchDeletionTests
         var found = await PublishedBranchDeletionDependents.FindAsync(new PublishedBranchDeletionDependentsStore(db), op, ct);
         if (row == "terminal-dependent-does-not-block")
             found.ShouldBeNull("a terminal dependent never blocks (liveness control)");
+        else if (row.StartsWith("free:", StringComparison.Ordinal))
+            found.ShouldBeNull(row);
         else
         {
             found.ShouldNotBeNull(row);
@@ -217,6 +248,14 @@ public sealed class C0824PublishedBranchDeletionTests
             found.TaskId.ShouldBe(ownerRows.Contains(row) ? owner.Id : dependent.Id, row);
             if (row == "owner-reopened") found.Term.ShouldBe("owner_open", row);
             if (row == "pending-land-request-owner") found.Term.ShouldBe("pending_land_request", row);
+            if (row.StartsWith("open:", StringComparison.Ordinal))
+                found.Term.ShouldBe(row switch
+                {
+                    "open:merge-target" or "open:merge-target-full-name" => "merge_target_open",
+                    "open:requested-base-ref" or "open:base-ref" => "worktree_base_ref_open",
+                    "open:follow-up-of-the-owner" => "follow_up_open",
+                    _ => "review_open",
+                }, row);
         }
     }
 
@@ -806,6 +845,110 @@ public sealed class C0824PublishedBranchDeletionTests
         w.Git.ContainmentReads.ShouldBe(0, "no-containment-read");
         w.Git.Touched.ShouldBeEmpty("no-git");
         row.RunnerRefsDeletedAt.ShouldBeNull("no-runner-call");
+    }
+
+    // ---- CARD-2845: a link holds only what it names, only while it is open, and never a deletion already done ----
+
+    [Test]
+    [Timeout(120_000)]
+    public async Task C2845_an_ordinary_open_queue_holds_only_the_branches_it_names(CancellationToken ct)
+    {
+        await using var w = await SyntheticWorld.CreateAsync(20, ct);
+        var landed = await w.RowsAsync(ct);
+        var (target, reviewed) = (landed[3], landed[11]);
+        Guid mergesInto = Guid.NewGuid(), reviews = Guid.NewGuid();
+        await using (var db = w.Db())
+        {
+            // The daily queue: work that merges into master or the rc line, in every open state.
+            var states = new[] { AgentTaskStatus.Queued, AgentTaskStatus.Dispatched, AgentTaskStatus.Working, AgentTaskStatus.Blocked };
+            for (var i = 0; i < 12; i++)
+            {
+                var id = Guid.NewGuid();
+                var ordinary = Task_(id, "feat/card-task-" + id.ToString("N")[..8], states[i % 4]);
+                ordinary.MergeTargetRef = (i % 3) switch { 0 => "master", 1 => "rc/2026-12-28", _ => null };
+                ordinary.WorktreeBaseRequestedRef = i % 2 == 0 ? "origin/master" : Sha('d');
+                db.AgentTasks.Add(ordinary);
+            }
+            var child = Task_(mergesInto, "feat/card-task-" + mergesInto.ToString("N")[..8], AgentTaskStatus.Working);
+            child.MergeTargetRef = target.SourceFullRef[11..];
+            var review = Task_(reviews, "feat/card-task-" + reviews.ToString("N")[..8], AgentTaskStatus.Queued);
+            review.ReviewSubjectTaskId = reviewed.TaskId;
+            db.AgentTasks.AddRange(child, review);
+            await db.SaveChangesAsync(ct);
+        }
+
+        (await w.RunAsync(ct)).PushAttempts.ShouldBe(18, "held rows cost nothing of the run bound");
+        var rows = await w.RowsAsync(ct);
+        rows.Count(r => r.BranchDeletionState == LandBranchDeletionState.Deleted).ShouldBe(18);
+        rows.Where(r => r.BranchDeletionState != LandBranchDeletionState.Deleted)
+            .Select(r => (r.Id, r.BranchDeletionState, r.BranchDeletionReason, r.BranchDeletionDetail)).ShouldBe(
+            [
+                (target.Id, LandBranchDeletionState.Deferred, "dependent_open", $"merge_target_open: {mergesInto}"),
+                (reviewed.Id, LandBranchDeletionState.Deferred, "dependent_open", $"review_open: {reviews}"),
+            ]);
+        (await w.EventsAsync(ct)).Count(e => e.Detail!.Contains("merge_target_open: " + mergesInto, StringComparison.Ordinal)).ShouldBe(1);
+
+        // Both links close. One branch got a new commit meanwhile: it is kept, never deleted by its name.
+        await using (var db = w.Db())
+            await db.AgentTasks.Where(t => t.Id == mergesInto || t.Id == reviews)
+                .ExecuteUpdateAsync(u => u.SetProperty(t => t.Status, AgentTaskStatus.Succeeded), ct);
+        w.Git.Moved[target.SourceFullRef] = Sha('e');
+        await w.RunAsync(ct);
+        rows = await w.RowsAsync(ct);
+        rows.Single(r => r.Id == reviewed.Id).BranchDeletionState.ShouldBe(LandBranchDeletionState.Deleted, "retried");
+        rows.Single(r => r.Id == target.Id).BranchDeletionReason.ShouldBe("branch_moved");
+        w.Git.Deleted.ShouldNotContain(target.SourceFullRef);
+    }
+
+    [Test]
+    [Timeout(120_000)]
+    public async Task C2845_a_half_done_deletion_finishes_although_a_review_opened(CancellationToken ct)
+    {
+        await using var w = await World.LandedAsync();
+        var op = (await w.H.OperationAsync())!;
+        w.Clock.SetUtcNow(op.RemoteConfirmedAt!.Value.AddMinutes(1440));
+        w.H.Fault.Matches = o => o.BranchDeletionState == LandBranchDeletionState.Deleted;
+        await Should.ThrowAsync<LandingSafetyHarness.InjectedSaveFailure>(() => w.SweepAsync(ct));
+        w.H.Fault.Matches = null;
+        (await w.RemoteSourceExitAsync()).ShouldBe(2, "the push ran before the cut");
+        // As after a cut between the push and the local step: the tracking ref is still here.
+        var tracking = "refs/remotes/origin/" + w.ShortBranch;
+        await w.H.Fixture.RequiredAsync(w.H.Fixture.Repository, "update-ref", tracking, op.SourceRemoteSha!);
+        await AddReviewAsync(w.H.CreateContext, op.TaskId, ct);
+
+        await w.H.RestartServicesAsync();
+        await w.SweepAsync(ct);
+        var row = (await w.H.OperationAsync())!;
+        row.BranchDeletionState.ShouldBe(LandBranchDeletionState.Deleted);
+        row.BranchDeletionReason.ShouldBe("deleted", "our own delete, not a stranger's");
+        (await w.LocalRefAsync(tracking)).ShouldBeNull("the local rest is gone too");
+        w.DeletePushes().Count.ShouldBe(1);
+    }
+
+    [Test]
+    [Timeout(120_000)]
+    public async Task C2845_an_intent_whose_branch_still_exists_is_held_by_a_new_review(CancellationToken ct)
+    {
+        await using var w = await SyntheticWorld.CreateAsync(1, ct);
+        await using (var db = w.Db())
+            await db.AgentTaskLandings.ExecuteUpdateAsync(u => u.SetProperty(o => o.BranchDeletionState, LandBranchDeletionState.Deleting), ct);
+        var review = await AddReviewAsync(w.Db, (await w.RowsAsync(ct))[0].TaskId, ct);
+        await w.RunAsync(ct);
+        w.Git.Deleted.ShouldBeEmpty();
+        var row = (await w.RowsAsync(ct))[0];
+        row.BranchDeletionState.ShouldBe(LandBranchDeletionState.Deferred);
+        row.BranchDeletionDetail.ShouldBe("review_open: " + review);
+    }
+
+    private static async Task<Guid> AddReviewAsync(Func<AppDbContext> open, Guid owner, CancellationToken ct)
+    {
+        await using var db = open();
+        var id = Guid.NewGuid();
+        var review = Task_(id, "feat/card-task-" + id.ToString("N")[..8], AgentTaskStatus.Working);
+        review.ReviewSubjectTaskId = owner;
+        db.AgentTasks.Add(review);
+        await db.SaveChangesAsync(ct);
+        return id;
     }
 
     // ---- helpers ----

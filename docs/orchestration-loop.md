@@ -3409,8 +3409,13 @@ A branch is deleted only when every one of these holds, in this order:
 - the source identity the lease is taken on holds (`SourceRemoteSha == ReviewedSourceSha == OriginalSourceSha`);
 - no open dependent: the owner itself reopened, another open task naming it as `WorktreeBaseBranch`,
   `WorktreeBaseTaskId`, `RequestedWorktreeBaseTaskId` or `RepairSourceTaskId` (CARD-0753), an open task on
-  the same branch, a pending land request of another task on the branch, or a card on the branch that is not
-  `Done`. A dependent defers (`Deferred dependent_open`), re-evaluated every sweep;
+  the same branch, an open task that merges into the branch (`MergeTargetRef`), starts from it
+  (`WorktreeBaseRequestedRef`, `WorktreeBaseRef`; any spelling, also `origin/<b>^{commit}`), or follows
+  (`FollowUpOfTaskId`) or reviews (`ReviewSubjectTaskId`, `VerificationSubjectTaskId`) its owner (CARD-2845), a
+  pending land request of another task on the branch, or a card on the branch that is not `Done`. Open is Queued,
+  Dispatched, Working or Blocked. A dependent defers (`Deferred dependent_open`; `BranchDeletionDetail` and the task
+  event name the link and the task, for example `merge_target_open: <id>`), re-evaluated every sweep and free of the
+  run bound. A row already `Deleting` whose origin branch is gone finishes whatever opened since;
 - every runner that held the branch is in `SourceBranchDeletionRunnerIds` (else `Deferred
   runner_volume_not_enabled`);
 - under the repository lease, a **fresh** read shows origin's target still contains the published SHA (else

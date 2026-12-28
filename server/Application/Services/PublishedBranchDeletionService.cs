@@ -73,7 +73,10 @@ public sealed class PublishedBranchDeletionService(IPublishedBranchDeletionStore
                     ? LandBranchDeletionState.Kept : LandBranchDeletionState.Deferred, decision.Reason, null, dryRun, ct));
                 continue;
             }
-            var dependent = await PublishedBranchDeletionDependents.FindAsync(dependents, op, ct);
+            // CARD-2845: a deletion already begun is not held here. If origin's branch is gone, holding protects nothing
+            // and the row must still finish; if it still exists, the check under the lease holds it before the push.
+            var dependent = op.BranchDeletionState == LandBranchDeletionState.Deleting
+                ? null : await PublishedBranchDeletionDependents.FindAsync(dependents, op, ct);
             if (dependent is not null)
             {
                 rows.Add(await SettleAsync(op, LandBranchDeletionState.Deferred, "dependent_open",

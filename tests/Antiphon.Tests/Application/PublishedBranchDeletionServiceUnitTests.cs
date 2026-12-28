@@ -165,7 +165,7 @@ public sealed class PublishedBranchDeletionServiceUnitTests
         public Task<Guid?> FindOpenRequestingBaseTaskAsync(Guid owner, CancellationToken ct) => None();
         public Task<Guid?> FindOpenRepairAsync(Guid owner, CancellationToken ct) => None();
         public Task<Guid?> FindOpenOnSameBranchAsync(Guid owner, string[] names, CancellationToken ct) => None();
-        public Task<List<OpenTaskBranchLinks>> ListOpenLinksAsync(Guid owner, CancellationToken ct) => throw new NotSupportedException();
+        public Task<List<OpenTaskBranchLinks>> ListOpenLinksAsync(Guid owner, CancellationToken ct) => Task.FromResult(new List<OpenTaskBranchLinks>());
         public Task<Guid?> FindPendingLandRequestAsync(Guid owner, string[] names, CancellationToken ct) => None();
         public Task<Guid?> FindCardNotDoneAsync(Guid owner, string[] names, CancellationToken ct) => None();
         private static Task<Guid?> None() => Task.FromResult<Guid?>(null);

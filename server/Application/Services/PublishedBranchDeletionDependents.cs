@@ -41,7 +41,24 @@ public static class PublishedBranchDeletionDependents
         if (hit is { } repair) return new(repair, "repair_source_open");
         hit = await store.FindOpenOnSameBranchAsync(owner, names, ct);
         if (hit is { } sameBranch) return new(sameBranch, "same_branch_open");
-        return null;
+        return NamedBy(await store.ListOpenLinksAsync(owner, ct), owner, names[0]);
+    }
+
+    /// <summary>
+    /// CARD-2845: an open task that merges into the branch, starts from it in any spelling git resolves, or follows or
+    /// reviews its owner. A parent alone is no term: a child that uses the branch names it. The lowest id is reported,
+    /// so the recorded detail stays the same from sweep to sweep.
+    /// </summary>
+    private static BranchDependent? NamedBy(List<OpenTaskBranchLinks> open, Guid owner, string branch)
+    {
+        BranchDependent? First(string term, Func<OpenTaskBranchLinks, bool> holds) =>
+            open.Where(holds).MinBy(t => t.Id) is { } task ? new(task.Id, term) : null;
+        bool Names(string? value) => DesktopLegacyReleasePolicyService.NamesBranch(value, branch);
+
+        return First("merge_target_open", t => Names(t.MergeTargetRef))
+            ?? First("worktree_base_ref_open", t => Names(t.WorktreeBaseRequestedRef) || Names(t.WorktreeBaseRef) || Names(t.WorktreeBaseBranch))
+            ?? First("follow_up_open", t => t.FollowUpOfTaskId == owner)
+            ?? First("review_open", t => t.ReviewSubjectTaskId == owner || t.VerificationSubjectTaskId == owner);
     }
 
     public static async Task<BranchDependent?> FindAsync(
