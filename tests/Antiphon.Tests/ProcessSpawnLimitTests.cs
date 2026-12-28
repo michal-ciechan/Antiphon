@@ -70,7 +70,7 @@ public class ProcessSpawnLimitTests
         typeof(CheckNoteDeliveryHandoffWorkerTests),
         // Unit 20: RunCheckpointScriptTests (test-run-checkpoint.ps1) is deleted; its cases run in process (RowVerbTests).
         // BuildSlotScriptTests moved to Antiphon.Tests.Scripts, which checks its limiter in the assembly hook.
-        typeof(Antiphon.Tests.Scripts.NativeLinuxPolicyExecutionTests),
+        // NativeLinuxPolicyExecutionTests moved to Antiphon.TestHarness.Tests, where TestHarnessIsolationTests checks every process start.
         // W2-nightly S27: NativeLinuxPolicyMatcherParityTests runs in-process (no pwsh child) and left this floor.
         // CARD-1807: no Checkpoints class is listed here. A class in Antiphon.Tests.Checkpoints, a
         // sub-namespace, or a nested class of either joins the strict lane by carrying

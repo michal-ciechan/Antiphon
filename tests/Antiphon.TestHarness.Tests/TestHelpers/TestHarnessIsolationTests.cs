@@ -19,6 +19,7 @@ public sealed class TestHarnessIsolationTests
     [
         ("OsWitnessCheckTests", "NightlyHost.Production", "supplies the output writers; the check reads a fixture repository"),
         ("OsWitnessCheckTests", "NightlyNativeGit", "git in a fixture repository under a temporary root"),
+        ("TestDurationTripwireTests", "NightlyHost.Production", "supplies the output writers; the command reads a temporary TRX and allowlist"),
         ("TestPhaseSupervisorTests", "OwnedLauncher", "builds the start information of the timing probe; the test starts and joins it"),
     ];
 

@@ -8,16 +8,16 @@
       "id": "d88de419-platform-taxonomy",
       "run": "d88de419",
       "failingClass": "PlatformTaxonomyFilterTests",
-      "suiteProject": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
+      "suiteProject": "tests/Antiphon.TestHarness.Tests/Antiphon.TestHarness.Tests.csproj",
       "introducingCommit": "387397c60c885a048cbf68e44d39ea40f4e44192",
       "note": "docs/investigations/2026-11-10-why-missed-antiphon-g2-platformtaxonomy-filter-tests-red.md",
       "changedPaths": [
-        "tests/Antiphon.Tests/PlatformTaxonomyClassFilterTests.cs",
-        "tests/Antiphon.Tests/PlatformTaxonomyFilterTests.cs"
+        "tests/Antiphon.TestHarness.Tests/PlatformTaxonomyClassFilterTests.cs",
+        "tests/Antiphon.TestHarness.Tests/PlatformTaxonomyFilterTests.cs"
       ],
       "currentMap": "selected",
       "m1": "selected",
-      "reason": "Both changed paths are under tests/Antiphon.Tests, the suite directory. The committed owner map selects every path for every suite."
+      "reason": "Both changed paths (the classes are in Antiphon.TestHarness.Tests now) are under the suite directory. The committed owner map selects every path for every suite."
     },
     {
       "id": "6591e378-composer-probe",

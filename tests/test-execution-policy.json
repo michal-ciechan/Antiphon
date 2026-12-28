@@ -1335,7 +1335,7 @@
           "until": "2027-02-17"
         },
         {
-          "suite": "antiphon",
+          "suite": "test-harness",
           "class": "ScriptHarnessLinuxOwnershipTests",
           "platform": "windows",
           "reason": "Linux-only by construction: procfs, setsid and POSIX signals. The case remains required on Linux.",
@@ -1969,7 +1969,7 @@
           "until": "2027-02-17"
         },
         {
-          "suite": "antiphon",
+          "suite": "test-harness",
           "class": "FileUseCaptureTests",
           "methods": [
             "C1539_linux_holder",
@@ -3734,9 +3734,9 @@
       "project": "tests/Antiphon.TestTiming.Probe/Antiphon.TestTiming.Probe.csproj"
     },
     {
-      "reason": "CARD-1613 native Linux skip probe is an explicit child host launched by NativeLinuxPolicyExecutionTests and staged by Antiphon.Tests.",
+      "reason": "CARD-1613 native Linux skip probe is an explicit child host launched by NativeLinuxPolicyExecutionTests and built by Antiphon.TestHarness.Tests.",
       "consumers": [
-        "tests/Antiphon.Tests/Antiphon.Tests.csproj"
+        "tests/Antiphon.TestHarness.Tests/Antiphon.TestHarness.Tests.csproj"
       ],
       "role": "child",
       "project": "tests/Antiphon.NativeLinuxPolicy.Probe/Antiphon.NativeLinuxPolicy.Probe.csproj"

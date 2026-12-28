@@ -42,7 +42,8 @@ public sealed class PlatformSkipGuardTests
         ["Antiphon.Server.WorkspacePaths.Tests"] = 1,
         ["Antiphon.ServerStack.Tests"] = 3,
         ["Antiphon.SessionRunner.Tests"] = 25,
-        ["Antiphon.Tests"] = 108,
+        ["Antiphon.TestHarness.Tests"] = 2,
+        ["Antiphon.Tests"] = 106,
         ["Antiphon.Tests.Checkpoints.Contracts"] = 37,
         ["Antiphon.Tests.Release"] = 11,
         ["Antiphon.Tests.Scripts"] = 21,
@@ -105,7 +106,7 @@ public sealed class PlatformSkipGuardTests
         or "Antiphon.Tests/Invariants/ExpectedPlatformSkipRosterInvariantTests.cs"
         or "Antiphon.Tests/Invariants/NativeWindowsFixtureGateTests.cs"
         or "Antiphon.ServerStack.Tests/Scripts/C1008PlatformContractTests.cs"
-        or "Antiphon.Tests/Scripts/NativeLinuxPolicyExecutionTests.cs"
+        or "Antiphon.TestHarness.Tests/Scripts/NativeLinuxPolicyExecutionTests.cs"
         or "Antiphon.Tests/Scripts/WindowsUnitPlatformAdmissionTests.cs";
 
     [Test]

@@ -44,11 +44,13 @@ internal static class CensusAssemblies
     internal const string ServerStack = "Antiphon.ServerStack.Tests";
     internal const string Settings = "Antiphon.Server.Settings.Tests";
 
+    internal const string TestHarness = "Antiphon.TestHarness.Tests";
+
     /// <summary>Every listed project: the same set as the project file's build-only references (CensusAssembliesTests).</summary>
     internal static readonly string[] Projects =
     [
         Main, Checkpoints, CheckpointContracts, Invariants, HostCleanup, LiveLaneRoster.LiveClaudeProject, ApiKeys,
-        ContextCompaction, Core, DataRetention, Desktop, InstructionBundles, OperatorCli, Persistence, PhoneHome, ReceiptScan, Release, Scripts, ServerStack, Settings,
+        ContextCompaction, Core, DataRetention, Desktop, InstructionBundles, OperatorCli, Persistence, PhoneHome, ReceiptScan, Release, Scripts, ServerStack, Settings, TestHarness,
     ];
 
     private static readonly ConcurrentDictionary<string, Lazy<IReadOnlyList<LiveLaneNode>>> Listings = new(StringComparer.Ordinal);
