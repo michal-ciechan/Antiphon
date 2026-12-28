@@ -8,14 +8,12 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Git;
-using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 using Shouldly;
 using TUnit.Core;
@@ -42,15 +40,13 @@ public sealed class DispatchPreparationTests
     {
         using var repo = await ScratchGitRepo.CreateSeededWithOriginAsync("c2828", "seed.txt", "seed\n");
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
-        var sink = new RemoteWorkspacePreparerFixture.RecordingLaunchSink();
         var stopper = new RecordingSessionStopper { StopsSessionsIn = schema.ConnectionString };
         var boundary = new FinalClaim();
         var waiter = new ResumeAfterLaunch();
         await using var provider = DispatchBaseGuardFixture.CreateProvider(schema.ConnectionString, repo.WorktreeRoot,
-            clock: clock, boundary: boundary, interceptor: waiter, configure: services =>
+            boundary: boundary, interceptor: waiter, configure: services =>
             {
-                services.AddSingleton<IAgentTaskLaunchSink>(sink);
+                services.AddSingleton<IAgentTaskLaunchSink>(waiter);
                 services.AddSingleton<IDelegateSessionStopper>(stopper);
             });
         await using var caller = provider.CreateAsyncScope();
@@ -97,40 +93,13 @@ public sealed class DispatchPreparationTests
         }
 
         result.ShouldBe(AgentTaskDispatcher.DispatchOneResult.Dispatched);
-        sink.Specs.Count.ShouldBe(1);
         var session = await db.AgentSessions.AsNoTracking().SingleAsync();
+        waiter.Launches.ShouldBe([session.Id]);
         var stored = await db.AgentTasks.AsNoTracking().SingleAsync();
         stored.Status.ShouldBe(AgentTaskStatus.Canceled);
         stored.AgentSessionId.ShouldBe(session.Id);
         response.ShouldNotBeNull().Status.ShouldBe(AgentTaskStatus.Canceled);
         var canceled = await db.AgentTaskEvents.SingleAsync(e => e.Type == AgentTaskEventType.Canceled);
-        if (session.Status == SessionStatus.Starting)
-        {
-            var evidence = $"returned session={response.AgentSessionId}, event={canceled.Detail}, stops={stopper.Killed.Count}";
-            foreach (var seconds in new[] { 119, 1, 3600, 3600 })
-            {
-                clock.Advance(TimeSpan.FromSeconds(seconds));
-                await using var sweep = provider.CreateAsyncScope();
-                var dispatcher = sweep.ServiceProvider.GetRequiredService<AgentTaskDispatcher>();
-                var retire = await dispatcher.RetireIdleWarmAgentsAsync(default);
-                var release = await dispatcher.ReleaseUnownedPoolDelegatesAsync(default);
-                evidence += $" +{seconds}s: janitor={retire}, release={release}, " +
-                    $"session={await db.AgentSessions.Select(s => s.Status).SingleAsync()}, " +
-                    $"idle={await db.Agents.Select(a => a.PoolIdleSince).SingleOrDefaultAsync():O}, " +
-                    $"caller notes={await db.AgentTaskLandNotifications.CountAsync()}, " +
-                    $"messages={await db.SessionQueuedMessages.CountAsync(m => m.AgentSessionId == task.ParentSessionId)}";
-                if (seconds == 3600 && !await db.TranscriptEntries.AnyAsync())
-                {
-                    db.TranscriptEntries.Add(new TranscriptEntry
-                    {
-                        Id = Guid.NewGuid(), AgentSessionId = session.Id, Sequence = 1, Kind = TranscriptKinds.TurnEnd,
-                        StopReason = "end_turn", CreatedAt = clock.GetUtcNow().UtcDateTime,
-                    });
-                    await db.SaveChangesAsync();
-                }
-            }
-            session.Status.ShouldBe(SessionStatus.Stopped, evidence);
-        }
         session.Status.ShouldBe(SessionStatus.Stopped);
         stopper.Killed.ShouldBe([session.Id]);
         response.AgentSessionId.ShouldBe(session.Id);
@@ -172,6 +141,33 @@ public sealed class DispatchPreparationTests
         (await db.AgentTaskEvents.AnyAsync()).ShouldBeFalse();
     }
 
+    [Test]
+    [Arguments("reroute")]
+    [Arguments("escalate")]
+    public async Task A_queued_edit_cannot_overwrite_a_newer_revision(string action)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var provider = DispatchBaseGuardFixture.CreateProvider(schema.ConnectionString, Path.GetTempPath());
+        await using var caller = provider.CreateAsyncScope();
+        var db = caller.ServiceProvider.GetRequiredService<AppDbContext>();
+        var task = await SeedAsync(db, Path.GetTempPath());
+        // The scoped service already tracks the old revision when the other writer commits.
+        var revision = Guid.NewGuid();
+        await db.AgentTasks.Where(t => t.Id == task.Id).ExecuteUpdateAsync(u => u
+            .SetProperty(t => t.ModelLevel, AgentModelLevel.Low)
+            .SetProperty(t => t.ConcurrencyToken, revision));
+        var service = caller.ServiceProvider.GetRequiredService<AgentTaskService>();
+        var refusal = await Should.ThrowAsync<ConflictException>(() => action == "reroute"
+            ? service.RerouteAsync(task.Id, AgentKind.ClaudeCode, AgentModelLevel.High, default)
+            : service.EscalateAsync(task.Id, AgentModelLevel.High, default));
+        refusal.StatusCode.ShouldBe(409);
+        db.ChangeTracker.HasChanges().ShouldBeFalse();
+        var stored = await db.AgentTasks.AsNoTracking().SingleAsync();
+        stored.ModelLevel.ShouldBe(AgentModelLevel.Low);
+        stored.ConcurrencyToken.ShouldBe(revision);
+        (await db.AgentTaskEvents.AnyAsync()).ShouldBeFalse();
+    }
+
     private sealed class FinalClaim : LandDeliveryBoundary
     {
         public Func<Task> OnClaim { private get; set; } = null!;
@@ -180,10 +176,18 @@ public sealed class DispatchPreparationTests
             boundary == "dispatch-warning-claim-before-commit" ? OnClaim() : Task.CompletedTask;
     }
 
-    private sealed class ResumeAfterLaunch : DbCommandInterceptor
+    private sealed class ResumeAfterLaunch : DbCommandInterceptor, IAgentTaskLaunchSink
     {
         public DbContext? Caller { get; set; }
         public TaskCompletionSource Launched { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public List<Guid> Launches { get; } = [];
+
+        public void Enqueue(Guid sessionId, Guid agentId, DateTime generation, AgentLaunchSpec spec)
+        {
+            Launches.Add(sessionId);
+            Launched.TrySetResult();
+        }
 
         public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData data,
             DbDataReader result, CancellationToken cancellationToken = default)
