@@ -90,7 +90,7 @@ public sealed class CallerWakeStore(AppDbContext db) : ICallerWakeStore
                 || agent.StandingSpecialistRole != specialistRole);
     }
 
-    internal static IQueryable<AgentTask> OwedReports(AppDbContext db, DateTime cutoff, Guid? callerId = null)
+    internal static IQueryable<AgentTask> OwedReports(AppDbContext db, DateTime cutoff, Guid? callerId)
     {
         var candidates = db.AgentTasks.AsNoTracking().Where(AgentTaskRoles.NotSpecialist)
             .Where(t => t.ReplyTo == AgentTaskReplyTo.Session && t.ParentSessionId != null
@@ -100,11 +100,6 @@ public sealed class CallerWakeStore(AppDbContext db) : ICallerWakeStore
                 && (t.ReceivedReportCompletedAt == null || t.ReceivedReportCompletedAt != t.CompletedAt
                     || t.ReceivedReportSessionId != t.ParentSessionId));
         if (callerId is Guid id) candidates = candidates.Where(t => t.ParentSessionId == id);
-        else
-        {
-            var running = db.AgentSessions.Where(s => s.Status == SessionStatus.Running).Select(s => s.Id);
-            candidates = candidates.Where(t => running.Contains(t.ParentSessionId!.Value));
-        }
 
         // Only observations belonging to this settlement can close it. A task may have
         // returned Blocked, received a Reply and produced a different final report.
