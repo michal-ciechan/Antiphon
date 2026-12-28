@@ -60,11 +60,15 @@ namespace Antiphon.Nightly
         /// <summary>Busy, retained or unconfirmed evidence, or refused.</summary>
         public const int Retained = 3;
 
-        /// <summary>The line printed after any retained record.</summary>
+        /// <summary>The line printed after any retained record that this command can still remove.</summary>
         public static string Hint(string repository) =>
             "After confirming descendants have exited, run "
             + (OperatingSystem.IsWindows() ? @"scripts\antiphon.cmd" : "scripts/antiphon")
             + " recover-repository-children --repository \"" + repository + "\" --execute --confirm-descendants-exited";
+
+        /// <summary>An entry with no lock file. Repeating this command cannot remove it.</summary>
+        public const string MissingLockReason =
+            "no lock file, written by an older server: inspect and delete by hand";
 
         /// <summary>The states a confirmed execute removes.</summary>
         public static readonly IReadOnlyList<string> Recoverable = Array.AsReadOnly(new[] { "dead", "reused", "completed" });
@@ -89,6 +93,7 @@ namespace Antiphon.Nightly
                 lease = files.FileStream.New(files.Path.Combine(admission, "landing.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
                 var directory = files.Path.Combine(admission, "children");
                 var retained = 0;
+                var recoverableKept = 0;
                 if (files.Directory.Exists(directory) || files.File.Exists(directory))
                 {
                     var attributes = files.File.GetAttributes(directory);
@@ -99,9 +104,11 @@ namespace Antiphon.Nightly
                         var state = "unknown";
                         var detail = " pid=none";
                         var written = "unknown";
+                        ChildLockState? lockState = null;
                         try
                         {
                             written = files.File.GetLastWriteTimeUtc(path).ToString("O");
+                            lockState = RepositoryChildLock.Read(path);
                             if (string.Equals(files.Path.GetExtension(path), ".json", StringComparison.Ordinal)
                                 && (files.File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0)
                             {
@@ -111,7 +118,7 @@ namespace Antiphon.Nightly
                                 {
                                     var pid = Text(root, "ProcessId");
                                     detail = Tag(root) + " pid=" + (pid.Length == 0 ? "none" : pid);
-                                    state = State(root, common, files, identify, RepositoryChildLock.Read(path));
+                                    state = State(root, common, files, identify, lockState.Value);
                                 }
                             }
                             if (Recoverable.Contains(state, StringComparer.Ordinal) && options.Execute && options.ConfirmDescendantsExited)
@@ -128,12 +135,15 @@ namespace Antiphon.Nightly
                             state = "unknown";
                         }
                         retained++;
-                        host.Out.WriteLine($"retained ({state}): {path}{detail} written={written}");
+                        if (Recoverable.Contains(state, StringComparer.Ordinal)) recoverableKept++;
+                        var reason = lockState == ChildLockState.Missing && !Recoverable.Contains(state, StringComparer.Ordinal)
+                            ? " " + MissingLockReason : "";
+                        host.Out.WriteLine($"retained ({state}): {path}{detail}{reason} written={written}");
                     }
                 }
                 if (retained > 0)
                 {
-                    host.Out.WriteLine(Hint(options.Repository));
+                    if (recoverableKept > 0) host.Out.WriteLine(Hint(options.Repository));
                     return Retained;
                 }
                 return Clear;

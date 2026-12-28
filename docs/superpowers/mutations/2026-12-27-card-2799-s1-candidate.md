@@ -23,3 +23,4 @@ The platform witnesses use these S1 rows from the plan. Windows repeats both bef
 |---|---|---|---|---|---|---|---:|---:|
 | CP-2 | S1 | tests/Antiphon.Tests | lock | `/*/*/(LandVerificationWindowTests*)\|(RepositoryChildAdmissionTests*)\|(RepositoryChildJournalInspectorTests*)\|(RepositoryChildLockTests*)\|(RepositoryChildRecoveryTests*)\|(RepositoryFenceObserverTests*)\|(RepositoryMutationLeaseDescribeTests*)\|(RepositoryMutationLeaseOwnerTests*)\|(RepositoryMutationLeaseTests*)/*` | V-1, V-2, V-3, V-4, V-5, V-6 | pass | 60 | 9 |
 | CP-6 | S1 | tests/Antiphon.Tests.Scripts | command | `/*/*/(RepositoryChildRecoveryCommandTests*)/*` | V-1, V-2 | pass | 15 | 5 |
+| CP-10 | S1 | tests/Antiphon.Server.LandCleanup.Tests | half-reset | `/*/*/AgentTaskLandHalfResetTests/*` | D-1 | pass | 61 | 15 |

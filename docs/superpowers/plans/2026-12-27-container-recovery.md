@@ -131,7 +131,7 @@ Before the CARD-1744 window, repeat the experiment once by hand with the real se
 
 ### Checkpoints
 
-Linux lane, server2. Minutes are estimates taken from CARD-0648's table and include the build. A Windows task repeats CP-2 and CP-6 before S1 lands, because V-1 is the part that production uses today.
+Linux lane, server2. Minutes are estimates taken from CARD-0648's table and include the build. A Windows task repeats CP-2, CP-6 and CP-10 before S1 lands, because V-1 is the part that production uses today and CP-10 is the held-lock land refusal.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
@@ -144,8 +144,9 @@ Linux lane, server2. Minutes are estimates taken from CARD-0648's table and incl
 | CP-7 | S1 | tests/Antiphon.Server.Git.Tests | worktrees | `/*/*/(WorktreeManagerGitIntegrationTests*)\|(WorktreeManagerTests*)/*` | R-1 | pass | 20 | 4 |
 | CP-8 | S2-red | tests/Antiphon.Tests | marker-red | `/*/*/(LandVerificationWindowTests*)/(C2784_*)` | V-7, V-8 | expected red | 2 | 7 |
 | CP-9 | S2 | tests/Antiphon.Tests | marker | `/*/*/(LandVerificationWindowTests*)\|(RepositoryMutationLeaseTests*)/*` | V-7, V-8 | pass | 20 | 8 |
+| CP-10 | S1 | tests/Antiphon.Server.LandCleanup.Tests | half-reset | `/*/*/AgentTaskLandHalfResetTests/*` | D-1 | pass | 61 | 15 |
 
-S1: about 35 minutes of rows. S2: about 15 minutes. `LandVerificationWindowNativeTests` runs only on Windows, so a Windows task runs it together with CP-9 before S2 lands.
+S1: about 50 minutes of rows. S2: about 15 minutes. `LandVerificationWindowNativeTests` runs only on Windows, so a Windows task runs it together with CP-9 before S2 lands.
 
 R-1: the normal git drain and worktree creation behave as before. R-2: policy, impact index and invariants.
 

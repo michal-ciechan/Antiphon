@@ -1008,11 +1008,11 @@ public sealed class AgentTaskLandHalfResetTests
         {
         var next = await h.RequestAsync(expectedSourceSha: reviewed, reviewEvidenceId: evidence, recoverReviewedSource: true);
         await h.RunQueuedAsync();
-        custody.LivenessReads.ShouldBeGreaterThan(0, "H.PriorChildLivenessActuallyRead");
         await using var verify = h.CreateContext();
         var refused = await verify.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.Id == next.RequestId);
         if (journalCase)
         {
+            custody.LivenessReads.ShouldBe(0, "H.HeldLockRefusesWithoutPidRead");
             refused.State.ShouldBe(LandRequestState.Held, "H.JournalFencesAdmission");
             refused.HoldReasonCode.ShouldBe("repository_mutation_lease_busy");
             var common = await custody.CommonDirectoryAsync(h.Fixture.Repository, CancellationToken.None);
@@ -1020,6 +1020,7 @@ public sealed class AgentTaskLandHalfResetTests
         }
         else
         {
+            custody.LivenessReads.ShouldBeGreaterThan(0, "H.PriorChildLivenessActuallyRead");
             refused.SourceRefusalReason.ShouldBe("interrupted_process_requires_inspection", "H.UncertainPriorChildRefused");
             (await verify.AgentTaskLandRequests.AsNoTracking().SingleAsync(r => r.Id == oldId)).SourceAdvanceChildProcessId.ShouldBe(883939);
         }
