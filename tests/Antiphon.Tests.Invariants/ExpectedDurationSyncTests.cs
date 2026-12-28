@@ -245,7 +245,7 @@ public sealed class ExpectedDurationSyncTests
             .Select(path => Path.Combine([root, .. path.Split('/')]))
             .ToArray();
         paths.Length.ShouldBeGreaterThan(100);
-        paths.ShouldContain(Path.Combine(root, "tests", "Antiphon.Tests", "Invariants", "ExpectedDurationSyncTests.cs"));
+        paths.ShouldContain(Path.Combine(root, "tests", "Antiphon.Tests.Invariants", "ExpectedDurationSyncTests.cs"));
         paths.Where(path => Path.GetRelativePath(root, path).Replace('\\', '/').Split('/').Any(segment => IsOutputDirectory(segment)))
             .ShouldBeEmpty();
 
