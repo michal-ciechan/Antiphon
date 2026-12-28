@@ -23,7 +23,8 @@ cases. Seven required mounts that this host could not create. Their skips preven
 qualification. Retain that result. CP-7 requires all ten available cases separately. On a host
 with mount privileges also run every argument of `A_mount_in_the_tree_keeps_the_whole_tree`
 and `A_folder_mounted_during_the_delete_is_not_entered` in WorktreeNoFollowDeleteUnixTests.
-CP-8 isolates the terminal recovery regression for red. CP-2 includes it at green.
+CP-8 isolates terminal recovery for red and its exact rerun. CP-2 also exercises it in class.
+Include the spawn and lane guards selected by the server witness edit. CP-10 runs alone.
 
 ## Performance budget
 
@@ -40,10 +41,12 @@ The requested execution allowance is 3600 s per row. Admission uses the tool’s
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---|---|
 | CP-1 | all | tests/Antiphon.SessionRunner.Tests | mounts | `/*/*/C2843WorkspaceSlotMountTests/*` | V-1 V-2 | all listed, 0 failed | 8 | 3 |
-| CP-2 | all | CP-1 | cleanup | `/*/*/(C2682WarmRetentionTests*)\|(C2546WorkspaceSlotRecoveryTests*)\|(C0824WorkspaceSlotCustodyTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestClassificationGuardTests*)/*` | V-3 V-4 R-1 | all listed, 0 failed | 5 | 4 |
-| CP-3 | all | tests/Antiphon.Tests | server | `/*/*/(C2549TerminalLeaseReleaseTests*)\|(LandingGitBatchingTests*)\|(ServerGitProcessTests*)\|(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(TestLaneCategoryGuardTests*)/*` | V-4 R-1 | all listed, 0 failed | 128 | 8 |
+| CP-2 | all | CP-1 | cleanup | `/*/*/(C2682WarmRetentionTests*)\|(C2546WorkspaceSlotRecoveryTests*)\|(C0824WorkspaceSlotCustodyTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestClassificationGuardTests*)\|(ProcessSpawnLimitTests*)/*` | V-3 V-4 R-1 | all listed, 0 failed | 6 | 4 |
+| CP-3 | all | tests/Antiphon.Tests | server | `/*/*/(C2549TerminalLeaseReleaseTests*)\|(LandingGitBatchingTests*)\|(ServerGitProcessTests*)\|(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(TestLaneCategoryGuardTests*)\|(ProcessSpawnLimitTests*)/*` | V-4 R-1 | all listed, 0 failed | 129 | 8 |
 | CP-4 | all | tests/Antiphon.GitInProcess.Tests | git-leaf | `/*/*/(GitInProcessAssemblyTests*)\|(InProcessGitCommandsTests*)\|(LibGit2VsGitDifferentialTests*)\|(LibGit2VsGitJunctionTests*)\|(LibGit2VsGitWorkingTreeVerdictTests*)\|(LibGit2VsGitWorktreeListTests*)/*` | R-1 | all listed, 0 failed | 6 | 4 |
 | CP-5 | all | tests/Antiphon.Tests.Checkpoints.Contracts | git-contracts | `/*/*/(CheckpointAdmissionGitContractTests*)\|(CheckpointGitExecutableTests*)\|(CheckpointGitFidelityTests*)\|(CheckpointHeadSourceInProcessTests*)\|(CheckpointSourceStateTests*)\|(EvidenceFolderGitContractTests*)\|(SafeDeleteTrackedPathDifferentialTests*)/*` | R-1 | all listed, 0 failed | 7 | 4 |
 | CP-6 | all | tests/Antiphon.Tests.Invariants | fixture-cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-1 | all listed, 0 failed | 1 | 2 |
 | CP-7 | all | CP-3 | unix-guard | `/*/*/WorktreeNoFollowDeleteUnixTests/(The_identity_is_the_inode_and_changes_with_the_directory*)\|(A_path_through_the_systems_own_links_is_accepted*)\|(A_link_is_deleted_and_never_read_or_followed*)\|(A_file_replaced_before_its_hash_is_kept*)\|(Names_outside_ascii_are_deleted_as_they_are_stored*)\|(A_locked_entry_keeps_the_whole_tree*)\|(The_systems_own_mounts_are_found*)` | V-4 | 10 executed, 0 failed | 10 | 1 |
 | CP-8 | all | CP-1 | terminal | `/*/*/C2682WarmRetentionTests/C2843_Terminal_recovery_uses_one_snapshot_outside_the_gate` | V-4 | 1 executed, 0 failed | 1 | 1 |
+| CP-9 | all | tests/Antiphon.Tests.AssemblyCensus | census | `/*/*/CheckpointLaneCensusTests/*` | R-1 | all listed, 0 failed | 1 | 2 |
+| CP-10 | all | tests/Antiphon.Agents.Pty.Tests | pty-roster | `/*/*/ProcessSpawnLimitTests/*` | R-1 | all listed, 0 failed | 1 | 2 |
