@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Infrastructure.Agents;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Security;
@@ -642,6 +643,9 @@ public class AntiphonAppFixture
                     ["WorkspaceDiskAlarm:Enabled"] = "false",
                     // CARD-2711: its repository list defaults in code to C:\src\Antiphon on Windows; never maintain the operator's checkout.
                     ["RepositoryGitMaintenance:Enabled"] = "false",
+                    // CARD-2816: this fixture does not link the assembly guard, so an empty path writes the operator's file.
+                    ["Delegation:OrchestratorInstructions:Path"] = Path.Combine(
+                        _workspacePath, "orchestrator", AntiphonDataPaths.OrchestratorInstructionsFileName),
                 };
 
                 if (_diagnosticsDirectory is not null)
