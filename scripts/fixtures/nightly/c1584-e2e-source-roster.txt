@@ -13,7 +13,8 @@
 # GitHub #240 adds the page-story contract snapshot (204).
 # CARD-2548 adds the shared-host isolation check (205). CARD-2547 adds the settings row round trip (206).
 # CARD-2639 adds the fixture disk-alarm drive-root witness (207).
-# The E2E page build adds the ClientPageTests cases (246). They start no app and no browser.
+# The E2E page build adds the ClientPageTests cases. Both argument rows of
+# A_source_saved_during_the_build_is_built_again_by_the_same_run are in the census (248). They start no app and no browser.
 # Planner-only identities, not captured TUnit UIDs or native execution evidence.
 # class|original method|Arguments contents (empty for a non-data test)
 Antiphon.E2E.AgentE2ETests|Agents_page_creates_agent_and_assigns_card_to_queue|
@@ -151,6 +152,8 @@ Antiphon.E2E.Fixtures.ClientPageTests|A_page_unused_for_a_day_is_removed_by_the_
 Antiphon.E2E.Fixtures.ClientPageTests|A_run_that_forbids_the_build_serves_only_client_dist|false
 Antiphon.E2E.Fixtures.ClientPageTests|A_run_that_forbids_the_build_serves_only_client_dist|true
 Antiphon.E2E.Fixtures.ClientPageTests|A_source_put_back_with_its_old_time_is_not_served_the_changed_page|
+Antiphon.E2E.Fixtures.ClientPageTests|A_source_saved_during_the_build_is_built_again_by_the_same_run|"changed"
+Antiphon.E2E.Fixtures.ClientPageTests|A_source_saved_during_the_build_is_built_again_by_the_same_run|"x"
 Antiphon.E2E.Fixtures.ClientPageTests|A_variable_that_changes_the_build_makes_the_page_stale|
 Antiphon.E2E.Fixtures.ClientPageTests|Inputs_saved_again_without_a_change_reuse_the_page|
 Antiphon.E2E.Fixtures.ClientPageTests|Inside_a_build_slot_the_build_takes_no_second_one|
