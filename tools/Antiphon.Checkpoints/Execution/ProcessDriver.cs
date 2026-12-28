@@ -58,8 +58,17 @@ public sealed class ProcessDriver : IDriver
         var workingDirectory = WorkingDirectoryOf(request);
         var (fileName, resolved) = Resolve(request);
         var psi = CreateStartInfo(fileName, workingDirectory);
-        foreach (var argument in resolved)
-            psi.ArgumentList.Add(argument);
+        if (fileName.Equals("cmd.exe", StringComparison.OrdinalIgnoreCase)
+            && resolved is ["/d", "/s", "/c", var command])
+        {
+            // cmd /s strips the outer quotes and parses the command verbatim.
+            psi.Arguments = "/d /s /c \"" + command + "\"";
+        }
+        else
+        {
+            foreach (var argument in resolved)
+                psi.ArgumentList.Add(argument);
+        }
         foreach (var prefix in request.ClearedEnvironmentPrefixes)
         {
             foreach (var inherited in psi.Environment.Keys.Where(key => key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList())

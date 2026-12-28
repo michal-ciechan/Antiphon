@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "c3c122a3175eb03af196090736979c658262382cc50a0a3eed8933a73e95a052",
+  "policyHash": "39e9441b7219f00778282b5ba1ae9617afafd9f7108292dcfe7633c603a9e96e",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -292,6 +292,16 @@
           "platform": "linux",
           "reason": "The live cancellation witness requires a native Windows job and private console.",
           "owner": "CARD-0275"
+        },
+        {
+          "suite": "checkpoint-contracts",
+          "class": "TimeoutProcessContractTests",
+          "methods": [
+            "windows_quoted_command_row_reports_the_inner_failure"
+          ],
+          "platform": "linux",
+          "reason": "The quoted command row requires native cmd.exe.",
+          "owner": "CARD-0769"
         },
         {
           "suite": "antiphon-scripts",
