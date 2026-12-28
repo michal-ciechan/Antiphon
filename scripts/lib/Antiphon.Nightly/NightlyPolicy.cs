@@ -46,6 +46,8 @@ namespace Antiphon.Nightly
         public string[] Methods { get; set; } = new string[0];
         public string Reason { get; set; } = "";
         public string Owner { get; set; } = "";
+        /// <summary>windows or linux when the row is platform-scoped. Not written into exclusion JSON.</summary>
+        public string Platform { get; set; }
 
         public void WriteJson(Utf8JsonWriter writer)
         {
@@ -370,7 +372,7 @@ namespace Antiphon.Nightly
                 if (row.PlatformInvalid) throw Refuse("profile " + p.Name + " exclusion for " + row.Class + " has invalid platform");
                 if (!Blank(suiteId) && !Same(row.Suite, suiteId)) continue;
                 if (row.Platform != null && row.Platform != platform) continue;
-                rows.Add(new ExclusionRow { Suite = row.Suite, Class = row.Class, Methods = row.Methods, Reason = row.Reason, Owner = row.Owner });
+                rows.Add(new ExclusionRow { Suite = row.Suite, Class = row.Class, Methods = row.Methods, Reason = row.Reason, Owner = row.Owner, Platform = row.Platform });
             }
             return rows.ToArray();
         }

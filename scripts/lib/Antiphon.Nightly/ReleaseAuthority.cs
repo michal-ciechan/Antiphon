@@ -484,7 +484,7 @@ namespace Antiphon.Nightly
             // Creation and validation share this reader. The release obligation stays Windows regardless of the host.
             foreach (var id in suites)
                 foreach (var row in NightlyPolicy.ProfileExclusions(policy, "rc", id, "windows"))
-                    exclusions.Add(new AuthorityExclusion { Suite = row.Suite, Class = row.Class, Methods = row.Methods ?? new string[0], Reason = row.Reason, Owner = row.Owner });
+                    exclusions.Add(new AuthorityExclusion { Suite = row.Suite, Class = row.Class, Methods = row.Methods ?? new string[0], Reason = row.Reason, Owner = row.Owner, Platform = row.Platform });
             return new AuthorityPolicy { Object = policy, PolicyHash = policy.ComputedHash, RequiredSuites = suites, Exclusions = exclusions.ToArray() };
         }
 
