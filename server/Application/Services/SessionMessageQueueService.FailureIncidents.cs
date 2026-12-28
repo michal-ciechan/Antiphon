@@ -18,7 +18,8 @@ public sealed partial class SessionMessageQueueService
         bool Parked = false, bool CompactAtCap = false, DateTime? RefundedSince = null,
         AgentSessionRuntime.TranscriptPersistFailure? Blind = null, bool EnterOnly = false,
         bool AlwaysOn = false, bool ConsumedPointer = false, string? BootHint = null,
-        int SentLength = 0, int RecordedLength = 0, string? ForbiddenToken = null, string? ForbiddenReason = null, int? ScreenEnters = null);
+        int SentLength = 0, int RecordedLength = 0, string? ForbiddenToken = null, string? ForbiddenReason = null, int? ScreenEnters = null,
+        bool HeldByDraft = false);
 
     private async Task SaveAndReportAsync(ISessionMessageQueueStore store, ReportableDelivery failure,
         CancellationToken ct)
@@ -226,6 +227,9 @@ public sealed partial class SessionMessageQueueService
                 : " The message has been returned to the queue.";
         var restart = kill
             ? " Restarting the session; a fresh composer is what makes redelivery safe."
+            : f.HeldByDraft
+                ? " Unfinished text of a person is in the terminal, so Enter was not pressed again and the session was"
+                    + " NOT restarted. The message waits until that text is submitted or cleared."
             : f.AlwaysOn && working
                 ? " The session was NOT restarted — killing it would abort a live turn."
                 : string.Empty;

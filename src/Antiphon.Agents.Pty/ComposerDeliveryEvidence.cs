@@ -49,6 +49,21 @@ public static class ComposerDeliveryEvidence
     public static bool WholeBodyEquals(string expected, string actual) =>
         Normalize(expected) is { Length: > 0 } body
         && string.Equals(body, Normalize(actual), StringComparison.Ordinal);
+
+    /// <summary>
+    /// CARD-2822: the composer shows the whole body, or a paste placeholder, and more text behind it. A body of which
+    /// only a part is visible says nothing about what follows it.
+    /// </summary>
+    public static bool TextFollows(string composer, string body)
+    {
+        var shown = Normalize(composer);
+        var typed = Normalize(body);
+        if (typed.Length > 0 && shown.Length > typed.Length && shown.StartsWith(typed, StringComparison.Ordinal))
+            return true;
+        return body.Contains('\n') && shown.StartsWith("[P" + PastePlaceholder, StringComparison.Ordinal)
+            && shown.IndexOf(']') is >= 0 and var end && end < shown.Length - 1;
+    }
+
     /// <summary>How much of the body's head/tail is considered (after normalisation).</summary>
     public const int FragmentSpan = 40;
 

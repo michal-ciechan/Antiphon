@@ -250,4 +250,21 @@ public class ComposerDeliveryEvidenceTests
         ComposerDeliveryEvidence.BodyConsumed(screen, screen, "body hidden by the collapsed paste")
             .ShouldBeFalse();
     }
+
+    /// <summary>CARD-2822. The first case is the captured box of Claude Code 2.1.327 with a stuck message.</summary>
+    [Test]
+    [Arguments("", false)]
+    [Arguments(" and half a sentence", true)]
+    public void C2822_Text_behind_a_stuck_message_is_told_from_the_message(string draft, bool follows)
+    {
+        const string chip = "[Pasted text #1 +69 lines]";
+        var frame = C2742OverflowedComposerFixtures.PlaceholderFrame.Replace(chip, chip + draft, StringComparison.Ordinal);
+        ClaudeScreen.TryReadComposer(frame, out var pasted).ShouldBeTrue();
+        ComposerDeliveryEvidence.TextFollows(pasted, "first\nlast").ShouldBe(follows);
+
+        // The box wraps a line wherever it ends, and shows of a long one only the last part.
+        const string body = "one line that the box had to wrap";
+        ComposerDeliveryEvidence.TextFollows("one line that the b\n  ox had to wrap" + draft, body).ShouldBe(follows);
+        ComposerDeliveryEvidence.TextFollows("box had to wrap" + draft, body).ShouldBeFalse("nothing is known");
+    }
 }

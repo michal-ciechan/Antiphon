@@ -293,6 +293,42 @@ public sealed partial class SessionMessageQueueService
         && TryReadComposerRegion(AgentKind.ClaudeCode, snapshot.RenderedScreen, out var composer)
         && ComposerDeliveryEvidence.IsVisible(body.Contains('\n') ? string.Empty : composer, composer, body);
 
+    // CARD-2822: Claude's box is readable and shows something else than this body, or something behind it.
+    private async Task<bool> ClaudeBoxHoldsOtherTextAsync(Guid sessionId, string body, CancellationToken ct) =>
+        await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } snapshot
+        && TryReadComposerRegion(AgentKind.ClaudeCode, snapshot.RenderedScreen, out var composer)
+        && !ClaudeScreen.ComposerContentIsEmpty(composer)
+        && (!ComposerDeliveryEvidence.IsVisible(body.Contains('\n') ? string.Empty : composer, composer, body)
+            || ComposerDeliveryEvidence.TextFollows(composer, body));
+
+    private bool ComposerReadsEmpty(AgentKind? kind, string screen) => kind switch
+    {
+        AgentKind.ClaudeCode => TryReadComposerRegion(AgentKind.ClaudeCode, screen, out var composer)
+            && ClaudeScreen.ComposerContentIsEmpty(composer),
+        AgentKind.Grok => GrokComposerScreen.Classify(screen) == GrokComposerState.Empty,
+        _ => DeliveryEvidenceFor(kind).CanAcceptCorrection(screen),
+    };
+
+    // CARD-2822: a person's unfinished text stands in the terminal, as far as this server typed it. An Esc or a deleted
+    // word can end it without the record of the keys noticing. So does a box that twice reads empty or, for Claude, as
+    // the whole body and nothing else.
+    private async Task<bool> PersonsTextStandsAsync(Guid sessionId, AgentKind? kind, string body, CancellationToken ct)
+    {
+        if (!_runtime.HasPersonsText(sessionId))
+            return false;
+        for (var look = 0; look < 2; look++)
+        {
+            if (look > 0)
+                await Task.Delay(TimeSpan.FromMilliseconds(Math.Clamp(_verification.PostEvidenceSettleMs, 0, 3_000)), _timeProvider, ct);
+            if (await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is not { } snapshot
+                || !ComposerReadsEmpty(kind, snapshot.RenderedScreen)
+                    && !(kind == AgentKind.ClaudeCode && TryReadComposerRegion(AgentKind.ClaudeCode, snapshot.RenderedScreen,
+                        out var composer) && ComposerDeliveryEvidence.WholeBodyEquals(body, composer)))
+                return true;
+        }
+        return _runtime.IsPersonTyping(sessionId);
+    }
+
     // Shared CARD-0650 screen judgement: Claude's box must read empty twice; a hidden or
     // unreadable box holds even when a collapsed paste has no visible body head.
     private async Task<bool> TypedBodiesBlockComposerAsync(

@@ -2468,6 +2468,17 @@ public sealed partial class AgentSessionRuntime
         _pendingInputs.TryGetValue(sessionId, out var pending) && pending.HasText;
 
     /// <summary>
+    /// CARD-2822: a person's text has been typed since the last Enter, or a key of theirs is on its way. An automatic
+    /// Enter would submit it. Only what goes through this server is known, not text typed in a herdr pane.
+    /// </summary>
+    public bool HasPersonsText(Guid sessionId) =>
+        _pendingInputs.TryGetValue(sessionId, out var pending) && pending.HasPersonsText;
+
+    /// <summary>A key of a person has no answer yet, so the screen need not show it.</summary>
+    public bool IsPersonTyping(Guid sessionId) =>
+        _pendingInputs.TryGetValue(sessionId, out var pending) && pending.IsPersonTyping;
+
+    /// <summary>
     /// A numbered approval key is consumed by the provider modal, not by the composer. Do not
     /// retain it as unfinished human text or create a manual turn from it.
     /// </summary>
@@ -3029,6 +3040,24 @@ public sealed partial class AgentSessionRuntime
             {
                 lock (_gate)
                     return _buffer.Length > 0 || _writes.Count > 0;
+            }
+        }
+
+        public bool HasPersonsText
+        {
+            get
+            {
+                lock (_gate)
+                    return _personFrom >= 0 || _writes.Any(w => w.ByPerson);
+            }
+        }
+
+        public bool IsPersonTyping
+        {
+            get
+            {
+                lock (_gate)
+                    return _writes.Any(w => w.ByPerson);
             }
         }
 
