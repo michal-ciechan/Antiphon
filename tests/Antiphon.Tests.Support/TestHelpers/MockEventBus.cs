@@ -10,6 +10,7 @@ public class MockEventBus : IEventBus
     private readonly object _gate = new();
     private readonly List<PublishedEvent> _events = [];
     public string? ThrowOnceOnEvent { get; set; }
+    public Func<Task>? OnSessionStarted { get; set; }
     /// <summary>When set, <see cref="ThrowOnceOnEvent"/> throws this instead of InvalidOperationException.</summary>
     public Exception? ThrowOnce { get; set; }
     private int _threw;
@@ -28,7 +29,8 @@ public class MockEventBus : IEventBus
         MaybeThrow(eventName);
         lock (_gate)
             _events.Add(new PublishedEvent(group, eventName, payload));
-        return Task.CompletedTask;
+        return eventName == "SessionStarted" && OnSessionStarted is { } started
+            ? started() : Task.CompletedTask;
     }
 
     public Task PublishToAllAsync(string eventName, object payload, CancellationToken ct = default)

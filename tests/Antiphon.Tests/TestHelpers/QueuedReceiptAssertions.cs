@@ -6,6 +6,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.Agents;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 
 namespace Antiphon.Tests.TestHelpers;
@@ -16,6 +17,55 @@ namespace Antiphon.Tests.TestHelpers;
 /// </summary>
 internal static class QueuedReceiptAssertions
 {
+    // SessionStarted follows the launch's Running write and restart boundary, before its boot flush.
+    public static PauseBarrier PauseBeforeBootFlush(BridgeQueueHarness h)
+    {
+        var pause = new PauseBarrier();
+        h.EventBus.OnSessionStarted = () =>
+        {
+            pause.SignalPaused();
+            return pause.WaitReleaseAsync();
+        };
+        return pause;
+    }
+
+    public static async Task ConfirmLaunchedReceiptAsync(
+        BridgeQueueHarness h, SessionQueuedMessage queued, Guid sessionId, bool busy, string cut, PauseBarrier? pause)
+    {
+        var launches = h.Provider.GetRequiredService<AgentSessionLaunchQueue>();
+        if (pause is not null)
+        {
+            try
+            {
+                await pause.WaitPausedAsync();
+                h.Adapter.StartedSessionId.ShouldBe(sessionId);
+                if (busy)
+                    await SetWorkingAsync(h.ConnectionString, sessionId, true, h.Runtime);
+                else
+                    await ConfirmQueuedReceiptAsync(h.ConnectionString, h, queued, sessionId, false, cut);
+            }
+            finally
+            {
+                pause.SignalRelease();
+            }
+        }
+
+        await launches.WaitForIdleAsync(TimeSpan.FromSeconds(15), CancellationToken.None);
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(h.ConnectionString));
+        var session = await db.AgentSessions.SingleAsync(s => s.Id == sessionId);
+        session.Status.ShouldBe(SessionStatus.Running, session.FailureReason);
+        session.InteractiveLaunchCompletedAt.ShouldNotBeNull();
+        if (busy)
+        {
+            h.Adapter.Inputs.ShouldBeEmpty("the boot flush must leave a busy recipient alone");
+            var pending = await db.SessionQueuedMessages.SingleAsync(m => m.Id == queued.Id);
+            pending.Status.ShouldBe(QueuedMessageStatus.Pending);
+            pending.DeliveryAttempts.ShouldBe(0);
+        }
+        if (pause is null || busy)
+            await ConfirmQueuedReceiptAsync(h.ConnectionString, h, queued, sessionId, busy, cut, busyBeforeDelivery: busy);
+    }
+
     public static async Task ConfirmQueuedReceiptAsync(
         string connection,
         BridgeQueueHarness h,
