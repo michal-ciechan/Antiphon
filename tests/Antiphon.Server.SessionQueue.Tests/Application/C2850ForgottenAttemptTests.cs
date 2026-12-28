@@ -151,7 +151,7 @@ public class C2850ForgottenAttemptTests
     [Test, MatrixDataSource]
     public async Task C2850_A_brief_of_a_task_that_is_over_does_not_page(
         [Matrix(AgentTaskStatus.Succeeded, AgentTaskStatus.Canceled, AgentTaskStatus.Working)] AgentTaskStatus status,
-        [Matrix(false)] bool file)
+        [Matrix(true, false)] bool file)
     {
         await using var h = await CreateAsync(AgentKind.Codex, alwaysOn: false);
         var id = await SeedAsync(h, h.Now.AddMinutes(file ? -12 : -65), body: file ? Pointer() : Body);

@@ -82,6 +82,7 @@ public sealed partial class SessionMessageQueueService
             && now - row.LastDeliveryStartedAt >= PersonsTextLimit
             && !DeliveryGenerationChanged(row, SessionGeneration.Normalize(session.StartedAt))
             && !await ReadWorkingAsync(store, session.Id, ct)
+            && (await ListSettledTasksAsync(store, [row], ct)).Count == 0
             ? DeliveryFailurePage.Reason.NoSecondCopy : null;
 
     /// <summary>
