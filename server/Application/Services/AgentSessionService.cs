@@ -2483,6 +2483,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             await transaction.CommitAsync(ct);
         }
 
+        // A worker can start a process and release ownership while Missing is in flight.
+        var launchOwned = _launchOwnership!.Owns(id);
         if ((await _directory!.Local.ReadLaunchCapabilitiesAsync(ct))?.Features?.Contains(
                 RunnerCapabilityFeatures.SessionGenerationV1, StringComparer.OrdinalIgnoreCase) != true)
             return;
@@ -2493,8 +2495,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         SessionRunnerSessionDto? exited = null;
         if (result is { Outcome: KillGenerationOutcomes.Missing, Killed: false, AcceptedStartedAt: null })
         {
-            // A launch still in preflight can be absent from the runner.
-            if (_launchOwnership?.Owns(id) != false) return;
+            if (launchOwned) return;
         }
         else
         {
