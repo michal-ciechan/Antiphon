@@ -20,7 +20,7 @@ public partial class AgentTaskReplyIntegrationTests
     {
         using var workspace = new TempWorkspace();
         var (task, sessionId) = await SeedGrokAsync(workspace.Path);
-        await Card0714Transcript.SeedReplayAsync(sessionId, task.Id, task.DispatchedAt!.Value);
+        await Card0714Transcript.SeedReplayAsync(sessionId, task.Id, task.DispatchedAt!.Value, connectionString: ReplyConnection);
         var settings = disableGrace
             ? new DelegationSettings { ReplyInlineMaxChars = 20_000, FinalMessageGraceSeconds = 0 }
             : null;
@@ -90,7 +90,7 @@ public partial class AgentTaskReplyIntegrationTests
     {
         using var workspace = new TempWorkspace();
         var (task, sessionId) = await SeedDispatchedTaskAsync(workspace.Path);
-        await Card0714Transcript.MarkProviderAsync(sessionId, task.Id, AgentKind.Codex);
+        await Card0714Transcript.MarkProviderAsync(sessionId, task.Id, AgentKind.Codex, connectionString: ReplyConnection);
         const string final = "The Codex final answer.";
         await SeedCodexTurnAsync(
             sessionId,
@@ -119,7 +119,7 @@ public partial class AgentTaskReplyIntegrationTests
         if (busy)
             await SeedEntryAsync(parent, TranscriptKinds.UserPrompt, "still writing the next instruction", DateTime.UtcNow);
         var (task, sessionId) = await SeedGrokAsync(workspace.Path, parent);
-        await Card0714Transcript.SeedReplayAsync(sessionId, task.Id, task.DispatchedAt!.Value);
+        await Card0714Transcript.SeedReplayAsync(sessionId, task.Id, task.DispatchedAt!.Value, connectionString: ReplyConnection);
         var stored = Card0714Transcript.StoredReport(task.Id);
         await CreateService(factory).OnTurnEndAsync(sessionId, CancellationToken.None);
 
@@ -150,7 +150,7 @@ public partial class AgentTaskReplyIntegrationTests
         using var workspace = new TempWorkspace();
         var (task, sessionId) = await SeedGrokAsync(workspace.Path);
         await Card0714Transcript.SeedReplayAsync(
-            sessionId, task.Id, task.DispatchedAt!.Value, extraReminders: 2);
+            sessionId, task.Id, task.DispatchedAt!.Value, extraReminders: 2, connectionString: ReplyConnection);
         await CreateService().OnTurnEndAsync(sessionId, CancellationToken.None);
 
         await using var verify = CreateContext();
@@ -166,7 +166,7 @@ public partial class AgentTaskReplyIntegrationTests
         var (task, sessionId) = await SeedGrokAsync(workspace.Path, configure: t => t.AgentId = agentId);
         await Card0714Transcript.SeedReplayAsync(
             sessionId, task.Id, task.DispatchedAt!.Value,
-            includeReportText: false, includeReportBoundary: false, quoteTokensInRules: true);
+            includeReportText: false, includeReportBoundary: false, quoteTokensInRules: true, connectionString: ReplyConnection);
         await CreateService().OnTurnEndAsync(sessionId, CancellationToken.None);
 
         await using var verify = CreateContext();
@@ -187,7 +187,7 @@ public partial class AgentTaskReplyIntegrationTests
     {
         using var workspace = new TempWorkspace();
         var (task, sessionId) = await SeedGrokAsync(workspace.Path);
-        await Card0714Transcript.SeedReplayAsync(sessionId, task.Id, task.DispatchedAt!.Value);
+        await Card0714Transcript.SeedReplayAsync(sessionId, task.Id, task.DispatchedAt!.Value, connectionString: ReplyConnection);
         var at = task.DispatchedAt!.Value.AddMinutes(50);
         await SeedEntryAsync(sessionId, kind, "a human typed this without the marker", at);
         await SeedEntryAsync(sessionId, TranscriptKinds.AssistantText, "The human's own answer.", at);
@@ -242,7 +242,7 @@ public partial class AgentTaskReplyIntegrationTests
             t.AgentKind = AgentKind.ClaudeCode;
             t.DispatchedAt = dispatched;
         });
-        await Card0714Transcript.MarkProviderAsync(sessionId, task.Id, AgentKind.ClaudeCode);
+        await Card0714Transcript.MarkProviderAsync(sessionId, task.Id, AgentKind.ClaudeCode, connectionString: ReplyConnection);
         task.DispatchedAt = dispatched;
         const string notification =
             "<task-notification>\n<task-id>a548067d72b9d6de9</task-id>\n"
@@ -299,8 +299,8 @@ public partial class AgentTaskReplyIntegrationTests
             t.AgentKind = AgentKind.Codex;
             t.DispatchedAt = DateTime.UtcNow.AddHours(-2);
         });
-        await Card0714Transcript.MarkProviderAsync(sessionId, task.Id, AgentKind.Codex);
-        await Card0714Transcript.SeedReplayAsync(sessionId, task.Id, task.DispatchedAt!.Value);
+        await Card0714Transcript.MarkProviderAsync(sessionId, task.Id, AgentKind.Codex, connectionString: ReplyConnection);
+        await Card0714Transcript.SeedReplayAsync(sessionId, task.Id, task.DispatchedAt!.Value, connectionString: ReplyConnection);
         var at = task.DispatchedAt!.Value.AddMinutes(50);
         await SeedEntryAsync(sessionId, TranscriptKinds.UserPrompt, Card0714Transcript.Reminder, at);
         await SeedEntryAsync(sessionId, TranscriptKinds.AssistantText, "Ordinary Codex prose.", at);
@@ -318,7 +318,7 @@ public partial class AgentTaskReplyIntegrationTests
     {
         using var workspace = new TempWorkspace();
         var (task, sessionId) = await SeedGrokAsync(workspace.Path);
-        await Card0714Transcript.SeedReplayAsync(sessionId, task.Id, task.DispatchedAt!.Value);
+        await Card0714Transcript.SeedReplayAsync(sessionId, task.Id, task.DispatchedAt!.Value, connectionString: ReplyConnection);
         var old = DelegationReportFormatter.TaskMarker(Guid.NewGuid());
         var at = task.DispatchedAt!.Value.AddMinutes(1);
         await using (var db = CreateContext())
@@ -432,7 +432,7 @@ public partial class AgentTaskReplyIntegrationTests
     {
         using var workspace = new TempWorkspace();
         var (task, sessionId) = await SeedGrokAsync(workspace.Path);
-        await Card0714Transcript.SeedReplayAsync(sessionId, task.Id, task.DispatchedAt!.Value);
+        await Card0714Transcript.SeedReplayAsync(sessionId, task.Id, task.DispatchedAt!.Value, connectionString: ReplyConnection);
         await using (var db = CreateContext())
         {
             var row = await db.AgentTasks.SingleAsync(t => t.Id == task.Id);
@@ -459,7 +459,7 @@ public partial class AgentTaskReplyIntegrationTests
         var (task, sessionId) = await SeedGrokAsync(workspace.Path, configure: t => t.AgentId = agentId);
         await Card0714Transcript.SeedReplayAsync(
             sessionId, task.Id, task.DispatchedAt!.Value,
-            includeReportText: false, reportBoundaryCreatedAt: DateTime.UtcNow);
+            includeReportText: false, reportBoundaryCreatedAt: DateTime.UtcNow, connectionString: ReplyConnection);
         var service = CreateService();
         await service.OnTurnEndAsync(sessionId, CancellationToken.None);
 
@@ -495,7 +495,7 @@ public partial class AgentTaskReplyIntegrationTests
         var (task, sessionId) = await SeedGrokAsync(workspace.Path);
         await Card0714Transcript.SeedReplayAsync(
             sessionId, task.Id, task.DispatchedAt!.Value,
-            includeReportText: false, reportBoundaryCreatedAt: DateTime.UtcNow);
+            includeReportText: false, reportBoundaryCreatedAt: DateTime.UtcNow, connectionString: ReplyConnection);
         await using (var db = CreateContext())
         {
             var row = NewEntry(sessionId, 277, TranscriptKinds.AssistantText, Card0714Transcript.ReportText(task.Id));
@@ -606,7 +606,7 @@ public partial class AgentTaskReplyIntegrationTests
             t.DispatchedAt = dispatched;
             configure?.Invoke(t);
         });
-        await Card0714Transcript.MarkProviderAsync(sessionId, task.Id, AgentKind.Grok);
+        await Card0714Transcript.MarkProviderAsync(sessionId, task.Id, AgentKind.Grok, connectionString: ReplyConnection);
         task.DispatchedAt = dispatched;
         return (task, sessionId);
     }
