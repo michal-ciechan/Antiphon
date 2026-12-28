@@ -630,7 +630,9 @@ public sealed class AgentTaskLandBoundaryControlledTests
     [Arguments("PushStarted", "metadata-repository", false)]
     public async Task C448_V10_EachAcknowledgedBoundaryRechecksSource(string boundary, string change, bool contained)
     {
-        await using var h = new LandingProtocolHarness();
+        // The commit callback and the cleanup journal open a second connection while the first is in use.
+        // Allow a 30s host stall on top of Npgsql's 15s login budget. SQL still times out after 30s.
+        await using var h = new LandingProtocolHarness { ConnectionTimeoutSeconds = 45 };
         await h.InitializeAsync();
         if (!contained) await h.AddSourceAsync();
         if (boundary == "Prepared")
