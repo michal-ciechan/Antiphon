@@ -133,7 +133,7 @@ internal static partial class CodexCliRemoteDeliveryFixture
             registry.ClaudeReadyQuietPeriodMs /= 10; registry.ClaudeReadyMinTotalWaitMs /= 10;
             registry.CodexReadyQuietPeriodMs /= 10;
             registry.GrokReadyQuietPeriodMs /= 10; registry.GrokReadyMinTotalWaitMs /= 10;
-            Launches = new();
+            Launches = new(Recipient);
             var local = new LocalRecipientClient(Recipient);
             Harness = await BridgeQueueHarness.CreateAsync(new()
             {
