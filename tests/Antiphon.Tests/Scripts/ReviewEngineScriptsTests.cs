@@ -39,6 +39,17 @@ public sealed class ReviewEngineScriptsTests
     // ---- review-standalone ----
 
     [Test]
+    public void A_failed_live_host_is_named_after_its_streamed_output()
+    {
+        var machine = new Machine { SlotExit = 7 };
+        machine.Answers["gh pr view"] = new ReviewToolResult(0, "antiphon:live-check\n", "");
+        var run = Live(machine, "--pr", "52");
+
+        run.Exit.ShouldBe(7);
+        run.Error.ShouldContain("the test host ended abnormally");
+    }
+
+    [Test]
     public void Standalone_runs_postgres_clones_the_mirror_and_starts_the_server_with_the_key_and_the_client_without_it()
     {
         var machine = new Machine { NotReadyFor = 2 };
