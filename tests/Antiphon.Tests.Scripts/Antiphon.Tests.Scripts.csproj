@@ -66,10 +66,6 @@
     <Compile Include="../Antiphon.Tests/Scripts/LiveLaneS22Fixtures.cs" Link="Scripts/LiveLaneS22Fixtures.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/Nightly/FailedFirstDispatchCases.cs" Link="Scripts/Nightly/FailedFirstDispatchCases.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/Nightly/FailedFirstHistoryCases.cs" Link="Scripts/Nightly/FailedFirstHistoryCases.cs" />
-    <Compile Include="../Antiphon.Tests/Scripts/Nightly/NightlyChunkWorld.cs" Link="Scripts/Nightly/NightlyChunkWorld.cs" />
-    <Compile Include="../Antiphon.Tests/Scripts/Nightly/NightlyLockFixture.cs" Link="Scripts/Nightly/NightlyLockFixture.cs" />
-    <Compile Include="../Antiphon.Tests/Scripts/Nightly/NightlyRunHops.cs" Link="Scripts/Nightly/NightlyRunHops.cs" />
-    <Compile Include="../Antiphon.Tests/Scripts/Nightly/NightlyRunWorld.cs" Link="Scripts/Nightly/NightlyRunWorld.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/RcAdmissionEvidenceFixture.cs" Link="Scripts/RcAdmissionEvidenceFixture.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/RcInputFixtureRepository.cs" Link="Scripts/RcInputFixtureRepository.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/ReleaseImpactGraphBuilder.cs" Link="Scripts/ReleaseImpactGraphBuilder.cs" />

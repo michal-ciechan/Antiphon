@@ -94,10 +94,10 @@ public sealed class RcFullWatchdogHarnessTests
         try
         {
             var plannedPath = Path.Combine(temp, "groups-planned.json");
-            var plan = QualificationHeartbeatTests.PlanJson("antiphon", "standalone-heartbeat", "1", ("all-group-105", 600), ("other", 1800));
+            var plan = HeartbeatPlan.PlanJson("antiphon", "standalone-heartbeat", "1", ("all-group-105", 600), ("other", 1800));
             File.WriteAllText(plannedPath, plan);
             File.WriteAllText(Path.Combine(temp, "groups-planned-antiphon.json"), plan);
-            File.WriteAllText(Path.Combine(temp, "groups-planned-index.json"), QualificationHeartbeatTests.IndexJson("standalone-heartbeat", "1", "antiphon"));
+            File.WriteAllText(Path.Combine(temp, "groups-planned-index.json"), HeartbeatPlan.IndexJson("standalone-heartbeat", "1", "antiphon"));
             QualificationHeartbeat.WriteActiveChunkIdentity(temp, "antiphon", "all-group-105", "standalone-heartbeat", "1").Written.ShouldBeTrue();
             var found = QualificationHeartbeat.PlannedCost(plannedPath, "all-group-105").Seconds;
             var missingChunk = QualificationHeartbeat.PlannedCost(plannedPath, "missing-group").Seconds;

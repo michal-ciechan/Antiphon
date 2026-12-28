@@ -6,6 +6,7 @@ using Antiphon.Nightly;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
+using static Antiphon.Tests.Scripts.HeartbeatPlan;
 using static Antiphon.Tests.Scripts.NightlyCoreGolden;
 
 namespace Antiphon.Tests.Scripts;
@@ -20,32 +21,6 @@ namespace Antiphon.Tests.Scripts;
 [Category("Integration")]
 public sealed class QualificationHeartbeatTests
 {
-    private static readonly string Source = new('a', 40);
-    private static readonly string Policy = new('b', 64);
-    private static readonly string CostFile = new('c', 64);
-    private static readonly string Assembly = new('d', 64);
-
-    /// <summary>A suite's planned groups (groups-planned-&lt;suite&gt;.json) bound to the fixed digests.</summary>
-    internal static string PlanJson(string suite, string runId, string attempt, params (string Chunk, double Seconds)[] groups) =>
-        new JsonObject
-        {
-            ["version"] = 1, ["suite"] = suite, ["runId"] = runId, ["attempt"] = attempt, ["sourceDigest"] = Source, ["policyDigest"] = Policy,
-            ["costFileDigest"] = CostFile, ["assemblyDigest"] = Assembly,
-            ["groups"] = new JsonArray(groups.Select(g => (JsonNode)new JsonObject { ["chunk"] = g.Chunk, ["plannedSeconds"] = g.Seconds }).ToArray()),
-        }.ToJsonString();
-
-    /// <summary>The planned index (groups-planned-index.json) naming each suite's plan file.</summary>
-    internal static string IndexJson(string runId, string attempt, params string[] suites) =>
-        new JsonObject
-        {
-            ["version"] = 1, ["runId"] = runId, ["attempt"] = attempt,
-            ["suites"] = new JsonArray(suites.Select(s => (JsonNode)new JsonObject
-            {
-                ["suite"] = s, ["file"] = "groups-planned-" + s + ".json", ["runId"] = runId, ["attempt"] = attempt, ["sourceDigest"] = Source,
-                ["policyDigest"] = Policy, ["costFileDigest"] = CostFile, ["assemblyDigest"] = Assembly,
-            }).ToArray()),
-        }.ToJsonString();
-
     [Test]
     public void Active_chunk_reader_matches_the_PowerShell_golden()
     {
@@ -127,7 +102,7 @@ public sealed class QualificationHeartbeatTests
             var activePath = Path.Combine(root, "active-chunk.json");
             var expected = Ordered(("format", "antiphon-qualification-active-chunk-v1"), ("state", "Active"), ("generation", 1), ("runId", "run-1"), ("attempt", "2"),
                 ("suite", "antiphon"), ("chunk", "all-group-1"), ("planFile", "groups-planned-antiphon.json"), ("planDigest", planDigest), ("sourceDigest", Source),
-                ("policyDigest", Policy), ("costFileDigest", CostFile), ("assemblyDigest", Assembly));
+                ("policyDigest", Policy), ("costFileDigest", CostFile), ("assemblyDigest", AssemblyDigest));
             File.ReadAllText(activePath).ShouldBe(TestPhaseRecords.ActiveChunkJson(expected), "the ConvertTo-Json text Write-NightlyAtomicJson wrote");
             var first = QualificationHeartbeat.ReadActiveChunkIdentity(root)!;
             first.Generation.ShouldBe(1);
