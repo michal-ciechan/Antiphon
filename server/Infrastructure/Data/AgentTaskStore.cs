@@ -140,7 +140,8 @@ public sealed class AgentTaskStore(AppDbContext db) : IAgentTaskStore
                 $"""SELECT "AgentSessionId" AS "Value" FROM "AgentTasks" WHERE "Id" = {id} FOR UPDATE""")
                 .SingleOrDefaultAsync(ct);
         }
-        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.LockNotAvailable)
+        // EF's query strategy can wrap a transient PostgreSQL lock timeout.
+        catch (Exception ex) when (ex.GetBaseException() is PostgresException { SqlState: PostgresErrorCodes.LockNotAvailable })
         {
             throw new ConflictException(
                 "The task is being prepared. It was not canceled. Retry cancellation.", ex, "task_being_prepared");
