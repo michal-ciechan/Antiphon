@@ -37,7 +37,6 @@ public class ProcessSpawnLimitTests
     // A floor, not a census: the strict lane (pty, pwsh, cmd, dotnet worker, fake agents, web host, session runtime).
     private static readonly Type[] StrictClasses =
     [
-        typeof(AgentTaskLandPublicationTests),
         typeof(CardReviewServiceIntegrationTests),
         // CARD-1729 phase 7: WorktreeManagerGitIntegrationTests moved to Antiphon.Server.Git.Tests (ServerGitProcessSpawnLimitTests).
         typeof(AgentTaskLandRecoveryTests),
@@ -99,6 +98,8 @@ public class ProcessSpawnLimitTests
         typeof(AgentTaskDispatchBaseGuardTests),
         // Ten land classes moved to Antiphon.Server.LandProtocol.Tests and Antiphon.Server.LandCleanup.Tests, which check their
         // limiters in their assembly hooks.
+        // Private repositories and clones, including the copied cleanup snapshot. Caller terminals are in-process fakes.
+        typeof(AgentTaskLandPublicationTests),
         typeof(AgentTaskLocalMergeSafetyTests),
         typeof(DelegationScopeHoldTests),
         // CARD-1729 phase 7: GitDiffSpikeTests moved to Antiphon.Server.Git.Tests; ServerGitProcessSpawnLimitTests holds its row.

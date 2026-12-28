@@ -16,7 +16,7 @@ namespace Antiphon.Tests.Application;
 
 [Category("Integration")]
 [Category("Slow")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed partial class AgentTaskLandPublicationTests
 {
     private static async Task CommitTextAsync(LandingGitFixture f, string checkout, string path, string text, string message)
