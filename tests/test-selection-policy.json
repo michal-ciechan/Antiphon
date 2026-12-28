@@ -2022,6 +2022,11 @@
         "tests/Antiphon.Server.Git.Tests/Infrastructure/LandingGitTests.cs",
         "tests/Antiphon.Server.Git.Tests/Infrastructure/LinuxOwnedGitProcessTests.cs",
         "tests/Antiphon.Server.Git.Tests/Infrastructure/OwnedProcessTreeTests.cs",
+        "tests/Antiphon.Server.PhoneHome.Tests/Application/C0824BranchRefsDeliveryTests.cs",
+        "tests/Antiphon.Server.PhoneHome.Tests/Application/Card1619ExitPersistenceTests.cs",
+        "tests/Antiphon.Server.PhoneHome.Tests/Application/Card1619StopAttributionTests.cs",
+        "tests/Antiphon.Server.PhoneHome.Tests/Application/PhoneHomeCompletedCardTransportTests.cs",
+        "tests/Antiphon.Server.PhoneHome.Tests/Application/PhoneHomeMirrorJoinTests.cs",
         "tests/Antiphon.Tests.Tui/Agents/PtyHostReconnectTests.cs",
         "tests/Antiphon.Tests.Tui/Agents/PtyHostSlowReaderTests.cs"
       ],

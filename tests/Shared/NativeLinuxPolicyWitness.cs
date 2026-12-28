@@ -140,7 +140,7 @@ public static class NativeLinuxPolicyWitness
     // Frozen row keys. A reason edit cannot move one of these into the legacy digest.
     public static readonly string[] WitnessedRowKeys =
     [
-        "antiphon\nPhoneHomeMirrorJoinTests\n",
+        "server-phonehome\nPhoneHomeMirrorJoinTests\n",
         "antiphon\nUnixDelegateLaunchArgvTests\n",
         "checkpoint-contracts\nCheckpointBoundedReaderTests\n",
         "checkpoint-contracts\nCheckpointSourceGitBoundsTests\n",
@@ -161,7 +161,7 @@ public static class NativeLinuxPolicyWitness
         "checkpoint-contracts\nCheckpointRecoveryLinuxTests\n",
         "pty-host\nLinuxCgroupCustodyTests\n",
         "agents-pty\nUnixPtyArgvTests\n",
-        "antiphon\nPhoneHomeCompletedCardTransportTests\nC1032_TransportQueueRecipientReplay",
+        "server-phonehome\nPhoneHomeCompletedCardTransportTests\nC1032_TransportQueueRecipientReplay",
         "antiphon-release\nLandGraphEvaluationTests\nC1483_S1_UnreadableLinkComponentDenies",
         "checkpoints\nCheckpointReceiptSafetyTests\nlinux_fifo_receipts_refuse_within_four_seconds",
         "checkpoint-contracts\nAnchoredPathDeleteWitnessTests\nlinux_colon_in_a_file_name_stays_deletable\nhard_link_sibling_survives_anchored_delete\nancestor_symlink_to_a_different_inode_is_refused",
@@ -199,6 +199,7 @@ public static class NativeLinuxPolicyWitness
         "test-harness",
         "server-git",
         "server-task-commits",
+        "server-phonehome",
     ];
 
     public static string? KnownSuite(Assembly assembly) => assembly.GetName().Name switch
@@ -217,6 +218,7 @@ public static class NativeLinuxPolicyWitness
         "Antiphon.TestHarness.Tests" => "test-harness",
         "Antiphon.Server.Git.Tests" => "server-git",
         "Antiphon.Server.TaskCommits.Tests" => "server-task-commits",
+        "Antiphon.Server.PhoneHome.Tests" => "server-phonehome",
         _ => null,
     };
 
@@ -625,6 +627,13 @@ public static class NativeLinuxPolicyWitness
         "ScriptHarnessLinuxOwnershipTests",
     };
 
+    // Smaller builds group 3a: likewise for the server-phonehome suite (tests/Antiphon.Server.PhoneHome.Tests).
+    static readonly HashSet<string> BaselinePhoneHomeClasses = new(StringComparer.Ordinal)
+    {
+        "PhoneHomeCompletedCardTransportTests",
+        "PhoneHomeMirrorJoinTests",
+    };
+
     static string IdentityOf(JsonElement item)
     {
         var suite = item.GetProperty("Suite").GetString() ?? "";
@@ -640,6 +649,8 @@ public static class NativeLinuxPolicyWitness
             suite = "antiphon-release";
         else if (suite == "antiphon" && BaselineTestHarnessClasses.Contains(SimpleClass(concrete)))
             suite = "test-harness";
+        else if (suite == "antiphon" && BaselinePhoneHomeClasses.Contains(SimpleClass(concrete)))
+            suite = "server-phonehome";
         return suite + "|" + concrete
             + "|" + (item.GetProperty("Declaring").GetString() ?? "")
             + "|" + (item.GetProperty("Signature").GetString() ?? "");

@@ -46,10 +46,7 @@ public sealed partial class ImpactedClassesSelectorTests
 
         using var selected = await SelectAsync(root, range);
         Names(selected, "kinds").ShouldContain("apphost-graceful-stop", path);
-        var filter = FilterRows(selected.RootElement, "filters")
-            .Single(row => row.Project == "tests/Antiphon.Tests").Filter;
-        filter.ShouldContain("(OperatorShutdownEndpointTests*)", Case.Sensitive, path);
-        filter.ShouldContain("(PhoneHomeRestartResumeTests*)", Case.Sensitive, path);
+        AssertGracefulStopWitnesses(selected.RootElement, path);
     }
 
     // Unit 51 deleted scripts/lib/windows-phone-home-env.ps1, the subject of this test's other row (aab91e4aa touched only that
@@ -62,10 +59,18 @@ public sealed partial class ImpactedClassesSelectorTests
         selected.Exit.ShouldBe(0, selected.Text);
         using var json = JsonDocument.Parse(selected.Stdout);
         Strings(json.RootElement, "kinds").ShouldContain("apphost-graceful-stop", path);
-        var filter = FilterRows(json.RootElement, "filters").Single(row => row.Project == "tests/Antiphon.Tests").Filter;
-        filter.ShouldContain("(OperatorShutdownEndpointTests*)", Case.Sensitive, path);
-        filter.ShouldContain("(PhoneHomeRestartResumeTests*)", Case.Sensitive, path);
+        AssertGracefulStopWitnesses(json.RootElement, path);
     }
+
+    private static void AssertGracefulStopWitnesses(JsonElement root, string path)
+    {
+        var filters = FilterRows(root, "filters");
+        filters.Single(row => row.Project == "tests/Antiphon.Tests").Filter
+            .ShouldContain("(OperatorShutdownEndpointTests*)", Case.Sensitive, path);
+        filters.Single(row => row.Project == "tests/Antiphon.Server.PhoneHome.Tests").Filter
+            .ShouldContain("(PhoneHomeRestartResumeTests*)", Case.Sensitive, path);
+    }
+
     [Test]
     [Arguments("server/Application/Exceptions/InputDeliveryUncertainException.cs")]
     [Arguments("server/Application/Services/SessionMessageQueueService.cs")]
@@ -733,8 +738,8 @@ public sealed partial class ImpactedClassesSelectorTests
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Agents.Pty.Tests", "ProcessSpawnLimitTests");
         AssertWhyMissedClassFilter(windows, "tests/Antiphon.E2E", "AgentTaskLandDeliveryE2ETests");
         AssertWhyMissedClassFilter(windows, "tests/Antiphon.Tests",
-            "AgentSessionServiceIntegrationTests", "C0824WorkspaceSlotRoleGateTests", "Card1761RunnerReadPollTests",
-            "ServerImagePushCredentialTests");
+            "AgentSessionServiceIntegrationTests", "C0824WorkspaceSlotRoleGateTests", "ServerImagePushCredentialTests");
+        AssertWhyMissedClassFilter(windows, "tests/Antiphon.Server.PhoneHome.Tests", "Card1761RunnerReadPollTests");
         AssertWhyMissedClassFilter(windows, "tests/Antiphon.ServerStack.Tests", "ServerRepositoryMirrorsTests");
         AssertWhyMissedClassFilter(windows, "tests/Antiphon.Tests.Release", "LandGraphLandRefreshTests");
     }
@@ -1071,7 +1076,7 @@ public sealed partial class ImpactedClassesSelectorTests
     public async Task C1819_antiphon_tests_edit_selects_the_lane_category_guard()
     {
         await AssertFakeDiff(
-            "tests/Antiphon.Tests/Application/C0824BranchRefsDeliveryTests.cs",
+            "tests/Antiphon.Tests/Application/ContinuationSettlementTests.cs",
             "test-lane-category",
             "TestLaneCategoryGuardTests",
             windows: false);
@@ -1761,7 +1766,8 @@ public sealed partial class ImpactedClassesSelectorTests
         if (merge) return; // Merge covers the shared repository invariant in the policy's namespace rows.
         AssertProjectsOf(rows, "NativeLinuxPolicyWitnessTests",
             "tests/Antiphon.Agents.Pty.Tests", "tests/Antiphon.PtyHost.Tests",
-            "tests/Antiphon.Server.DesktopLegacyRelease.Tests", "tests/Antiphon.Server.Git.Tests", "tests/Antiphon.Server.TaskCommits.Tests", "tests/Antiphon.ServerStack.Tests",
+            "tests/Antiphon.Server.DesktopLegacyRelease.Tests", "tests/Antiphon.Server.Git.Tests", "tests/Antiphon.Server.PhoneHome.Tests",
+            "tests/Antiphon.Server.TaskCommits.Tests", "tests/Antiphon.ServerStack.Tests",
             "tests/Antiphon.SessionRunner.Tests", "tests/Antiphon.TestHarness.Tests",
             "tests/Antiphon.Tests", "tests/Antiphon.Tests.Release", "tests/Antiphon.Tests.Scripts", "tests/Antiphon.Tests.Tui");
     }

@@ -1177,7 +1177,7 @@
           "until": "2027-02-27"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-phonehome",
           "class": "PhoneHomeMirrorJoinTests",
           "platform": "windows",
           "reason": "Linux-only by construction: CP-21 phone-home join requires Linux FIFOs and Unix file modes. The case remains required on Linux.",
@@ -1186,7 +1186,7 @@
           "until": "2027-02-15"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-phonehome",
           "class": "C0824BranchRefsDeliveryTests",
           "platform": "windows",
           "reason": "Linux-only by construction: CP-18 op-48 delivery runs in the CARD-1032 phone-home join world (Linux FIFOs and Unix file modes). The case remains required on Linux.",
@@ -1498,7 +1498,7 @@
           "until": "2027-03-06"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-phonehome",
           "class": "Card1619ExitPersistenceTests",
           "platform": "windows",
           "reason": "Linux-only by construction: real Linux PTY signal exits and child identity drive committed server storage. The case remains required on Linux.",
@@ -1507,7 +1507,7 @@
           "until": "2027-03-06"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-phonehome",
           "class": "Card1619StopAttributionTests",
           "platform": "windows",
           "reason": "Linux-only by construction: stop attribution requires actual Linux PTY signals and child identity. The case remains required on Linux.",
@@ -1893,7 +1893,7 @@
           "until": "2027-03-04"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-phonehome",
           "class": "PhoneHomeCompletedCardTransportTests",
           "methods": [
             "C1032_TransportQueueRecipientReplay"

@@ -21,7 +21,16 @@
     <Compile Include="../Antiphon.SessionRunner.Tests/TestHelpers/PhoneHomeTestWebSocket.cs" Link="TestHelpers/PhoneHomeTestWebSocket.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolation.cs" Link="TestHelpers/LibGit2ConfigIsolation.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" Link="TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/Card1619ConsumerFixture.cs" Link="TestHelpers/Card1619ConsumerFixture.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/Card1619NativeExitFixture.cs" Link="TestHelpers/Card1619NativeExitFixture.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/LoadTimeoutParallelLimit.cs" Link="TestHelpers/LoadTimeoutParallelLimit.cs" />
+    <Compile Include="../Antiphon.SessionRunner.Tests/CompletedCardRunnerFixture.cs" Link="Linked/CompletedCardRunnerFixture.cs" />
+    <Compile Include="../Shared/TestShell.cs" Link="TestHelpers/TestShell.cs" />
     <Compile Include="../Antiphon.Tests/ReflectionMode.cs" Link="ReflectionMode.cs" />
+    <Compile Include="../Shared/NativeLinuxPolicyWitness.cs" Link="Shared/NativeLinuxPolicyWitness.cs" />
+    <Compile Include="../Shared/NativeLinuxPolicyWitnessTests.cs" Link="Shared/NativeLinuxPolicyWitnessTests.cs" />
+    <EmbeddedResource Include="../Shared/NativeLinuxWindowsBaseline.json" LogicalName="Antiphon.TestSupport.NativeLinuxWindowsBaseline.json" />
     <Compile Include="../Shared/TestTimingAttribute.cs" Link="Shared/TestTimingAttribute.cs" />
     <Compile Include="../Shared/TestTimingRegistration.cs" Link="Shared/TestTimingRegistration.cs" />
     <Compile Include="../Shared/NativeLinuxOnlyAttribute.cs" Link="Shared/NativeLinuxOnlyAttribute.cs" />

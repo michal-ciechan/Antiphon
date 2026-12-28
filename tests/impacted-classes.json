@@ -472,7 +472,7 @@
     {
       "id": "runner-read-poll",
       "globs": [
-        "tests/Antiphon.Tests/Application/Card1761RunnerReadPollTests.cs",
+        "tests/Antiphon.Server.PhoneHome.Tests/Application/Card1761RunnerReadPollTests.cs",
         "server/Infrastructure/Agents/SessionRunner/RunnerTerminalSession.cs"
       ],
       "classes": [

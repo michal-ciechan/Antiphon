@@ -2,3 +2,11 @@
 Antiphon.Tests.Application.PhoneHomeImmediateSendTests
 # CARD-0953: isolated PostgreSQL schema plus two real runner registration/retirement cycles.
 Antiphon.Tests.Application.PhoneHomeRunnerRetirementCycleTests
+# CARD-1032 S6: real loopback phone-home queue with scratch Git, durable receipt and reconnect.
+Antiphon.Tests.Application.PhoneHomeCompletedCardTransportTests
+# CARD-2082 completed-card transport surface check retains the parent fixture's Slow category and serialization.
+Antiphon.Tests.Invariants.PhoneHomeCompletedCardTransportInvariantTests
+# CARD-1032: phone-home mirror join starts a real runner and scratch git. Measured 5-12s per method.
+Antiphon.Tests.Application.PhoneHomeMirrorJoinTests
+# CARD-0824 S2: op-48 delivery in the CARD-1032 phone-home join world (real runner, scratch Git); Linux measured 0.8-9.1s per case (CP-18 4 cases 33s).
+Antiphon.Tests.Application.C0824BranchRefsDeliveryTests

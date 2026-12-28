@@ -213,7 +213,9 @@ public class NativeLinuxPolicyWitnessMutationTests
             stubs,
             RewriteFrozenRow("PhoneHomeMirrorJoinTests", "\"reason\": \"Linux-only by construction: CP-21 phone-home join requires Linux FIFOs and Unix file modes. The case remains required on Linux.\"", "\"reason\": \"Windows lacks the phone-home FIFOs\""),
             checkPin: false,
-            baseline: Baseline("PhoneHomeMirrorJoinTests", "Join()", "Linux-only by construction: frozen", true));
+            baseline: Baseline("PhoneHomeMirrorJoinTests", "Join()", "Linux-only by construction: frozen", true, "server-phonehome"),
+            // Smaller builds group 3a: PhoneHomeMirrorJoinTests and its frozen row moved to the server-phonehome suite.
+            suite: "server-phonehome");
         Has(changedReason, "witnessed-row-reshaped", "PhoneHomeMirrorJoinTests");
         Has(changedReason, "missing-marker", "Join()");
 

@@ -117,7 +117,7 @@ public sealed class RepositoryInvariantRosterTests
             CensusAssemblies.Cases(CensusAssemblies.Main, CensusAssemblies.Self, CensusAssemblies.Checkpoints, CensusAssemblies.CheckpointContracts,
                 CensusAssemblies.Invariants, CensusAssemblies.Persistence, CensusAssemblies.HostCleanup, CensusAssemblies.Core,
                 CensusAssemblies.ReceiptScan, CensusAssemblies.DataRetention, CensusAssemblies.ContextCompaction, CensusAssemblies.Settings, CensusAssemblies.InstructionBundles, CensusAssemblies.OperatorCli, CensusAssemblies.Desktop, CensusAssemblies.ServerStack, CensusAssemblies.LandPublication, CensusAssemblies.Release, CensusAssemblies.Scripts,
-                CensusAssemblies.TestHarness));
+                CensusAssemblies.TestHarness, CensusAssemblies.PhoneHome));
         failures.ShouldBeEmpty(string.Join('\n', failures));
 
         var migrationChecks = CensusAssemblies.Cases(CensusAssemblies.Persistence).Where(test => test.Namespace == "Antiphon.Tests.Migrations").ToArray();
