@@ -1010,6 +1010,7 @@
         "CheckpointRecoveryLinuxTests",
         "SafeDeleteProcessBoundaryTests",
         "DetachedLauncherTests",
+        "HeldPipeProcessContractTests",
         "CheckpointBoundedReaderTests",
         "CheckpointFixtureProcessTests",
         "CheckpointSourceGitBoundsTests",

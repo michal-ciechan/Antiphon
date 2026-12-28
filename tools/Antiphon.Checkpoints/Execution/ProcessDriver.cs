@@ -174,6 +174,11 @@ public sealed class ProcessDriver : IDriver
         }
         finally
         {
+            if (started && process is IHeldPipeReport { HeldPipe: { } held })
+            {
+                lock (outputGate) log?.WriteLine(held);
+                (request.OnPipeHeld ?? request.OnOutput)?.Invoke(held);
+            }
             try { leaseTemp?.Dispose(); }
             catch (Exception) { }
             _running.TryRemove(process, out _);

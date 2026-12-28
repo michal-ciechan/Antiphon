@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "39e9441b7219f00778282b5ba1ae9617afafd9f7108292dcfe7633c603a9e96e",
+  "policyHash": "c2c01017c642b2e16b212bfd3319fc2f2177040fa683be171f1122ff279f8f01",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -1262,6 +1262,15 @@
           "owner": "CARD-0590",
           "runsOn": "test-linux",
           "until": "2027-02-05"
+        },
+        {
+          "suite": "checkpoint-contracts",
+          "class": "HeldPipeProcessContractTests",
+          "platform": "windows",
+          "reason": "Unix-only by construction: a Windows row is held by its job object. The cases remain required on Linux.",
+          "owner": "CARD-0774",
+          "runsOn": "test-linux",
+          "until": "2027-02-27"
         },
         {
           "suite": "checkpoint-contracts",

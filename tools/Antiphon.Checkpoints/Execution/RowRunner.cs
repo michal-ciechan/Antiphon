@@ -49,6 +49,7 @@ public sealed class RowRequest
     // Inherited environment names with these prefixes leave every child before the row's own are set (the row verb:
     // ANTIPHON_TEST_PHASE_, so a row started inside a journaled host never writes that host's root, CARD-1748).
     public IReadOnlyList<string> ClearedEnvironmentPrefixes { get; init; } = [];
+    internal Action<string>? PipeHeld { get; set; }
 }
 
 public sealed class RowRunResult
@@ -94,6 +95,21 @@ public sealed class RowRunner
     }
 
     public async Task<RowRunResult> RunAsync(RowRequest request, TextWriter output, CancellationToken cancellationToken)
+    {
+        // Console and report.md, as the journal diagnostic.
+        var held = new List<string>();
+        request.PipeHeld = text =>
+        {
+            held.Add($"CHECKPOINT-PIPE {request.Name} {text}");
+            output.WriteLine(held[^1]);
+        };
+        var result = await RunRowAsync(request, output, cancellationToken).ConfigureAwait(false);
+        if (held.Count > 0)
+            result.JournalDiagnostic = string.Join(Environment.NewLine, held.Prepend(result.JournalDiagnostic).Where(line => !string.IsNullOrEmpty(line)));
+        return result;
+    }
+
+    private async Task<RowRunResult> RunRowAsync(RowRequest request, TextWriter output, CancellationToken cancellationToken)
     {
         TimingRowRecorder? timing = null;
         TimingOutcome? timingOutcome = null;
@@ -546,6 +562,7 @@ public sealed class RowRunner
         return new(fileName, arguments, request.WorkingDirectory, Path.Combine(request.ResultsDirectory, log), request.ChildOutput, environment)
         {
             ClearedEnvironmentPrefixes = request.ClearedEnvironmentPrefixes,
+            OnPipeHeld = request.PipeHeld,
         };
     }
 

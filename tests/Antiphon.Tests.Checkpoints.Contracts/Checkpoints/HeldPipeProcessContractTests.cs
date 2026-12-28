@@ -1,0 +1,251 @@
+using System.Diagnostics;
+using System.Globalization;
+using Antiphon.Checkpoints;
+using Antiphon.TestSupport;
+using Antiphon.Tests.TestHelpers;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Checkpoints;
+
+/// <summary>
+/// CARD-0774: a row's grandchild that left the process tree (setsid, <c>nohup &amp;</c>) keeps the inherited output pipe
+/// open. The row waited for it: until it ended by itself, or until ten seconds after the time limit, and it lived on.
+/// Real processes, because the reparenting, the pipe and the ownership proof are the kernel's. Windows has its job object.
+/// </summary>
+[NativeLinuxOnly("A job object holds a Windows row together; TimeoutProcessContractTests covers it.", RunsOnMacOs = true)]
+[Category("Unit")]
+[ParallelLimiter<CheckpointToolSpawnLimit>]
+public sealed class HeldPipeProcessContractTests : CheckpointTestBase
+{
+    // Far below the holders' 60 s and above the seconds the driver takes on a busy host.
+    private static readonly TimeSpan Prompt = TimeSpan.FromSeconds(20);
+
+    // macOS has no setsid utility.
+    private const string Detach = """
+        detach() { if command -v setsid >/dev/null; then setsid "$@"; else perl -e 'use POSIX; setsid(); exec @ARGV' "$@"; fi; }
+        """;
+
+    [Test]
+    [Timeout(120_000)]
+    public async Task an_ended_command_does_not_wait_for_a_detached_grandchild(CancellationToken cancellationToken)
+    {
+        var dir = TempDir();
+        await using var holder = new Holder(dir);
+        var notes = new List<string>();
+        var clock = Stopwatch.StartNew();
+        var result = await new ProcessDriver().RunAsync(Shell(dir, Detach + $"""
+
+            echo before; printf unfinished
+            (detach sh -c 'echo $$ > {holder.File}; exec sleep 60.774' &)
+            while [ ! -s {holder.File} ]; do sleep 0.05; done
+            exit 3
+            """) with { OnPipeHeld = notes.Add }, cancellationToken);
+
+        clock.Elapsed.ShouldBeLessThan(Prompt);
+        result.ExitCode.ShouldBe(3, "the command's own exit code is the row's");
+        result.Stdout.ReplaceLineEndings("\n").ShouldBe("before\nunfinished\n");
+        var pid = holder.Pid;
+        // A shell that waits for the grandchild may hold the pipe as well.
+        var note = notes.ShouldHaveSingleItem();
+        note.ShouldStartWith("output pipe held by pid=");
+        note.ShouldContain($"pid={pid} name=sleep ended");
+        note.ShouldNotContain("60.774", Case.Sensitive, "a command line can hold a secret");
+        holder.Lives().ShouldBeFalse();
+        (await File.ReadAllTextAsync(Path.Combine(dir, "console.log"), cancellationToken)).ShouldContain($"pid={pid} name=sleep ended");
+    }
+
+    [Test]
+    [Timeout(120_000)]
+    public async Task a_row_at_its_limit_ends_its_detached_grandchild_and_says_so(CancellationToken cancellationToken)
+    {
+        var dir = TempDir();
+        await using var holder = new Holder(dir);
+        await using var silent = new Holder(dir, "silent");
+        var script = Path.Combine(dir, "row.sh");
+        // The second one holds no pipe, so only its environment tells whose it is. macOS hides that of its own sleep.
+        await File.WriteAllTextAsync(script, Detach + $"""
+
+            echo before
+            (nohup sh -c 'echo $$ > {holder.File}; exec sleep 60.774' &)
+            {(OperatingSystem.IsLinux() ? $"(exec >/dev/null 2>&1; detach sh -c 'echo $$ > {silent.File}; exec sleep 60.774' &)" : "")}
+            sleep 60.774
+            """, cancellationToken);
+        var output = new StringWriter();
+        var clock = Stopwatch.StartNew();
+        var result = await new RowRunner(new ProcessDriver(), new RuntimePlatform()).RunAsync(new RowRequest
+        {
+            Name = "CP-held", Command = "sh " + script, WorkingDirectory = dir, ResultsDirectory = Path.Combine(dir, "rows"),
+            Deadline = TimeSpan.FromSeconds(4),
+        }, output, cancellationToken);
+
+        clock.Elapsed.ShouldBeLessThan(Prompt);
+        result.TimedOut.ShouldBeTrue();
+        result.ExitCode.ShouldBe(ExitCodes.Timeout);
+        var note = $"CHECKPOINT-PIPE CP-held output pipe held by pid={holder.Pid} name=sleep ended";
+        result.JournalDiagnostic.ShouldBe(note, "the row's own children were still in its tree and are not news");
+        output.ToString().ShouldContain(note);
+        (await File.ReadAllTextAsync(Path.Combine(dir, "rows", "console.log"), cancellationToken)).ShouldStartWith("before");
+        holder.Lives().ShouldBeFalse();
+        if (OperatingSystem.IsLinux()) silent.Lives().ShouldBeFalse("it belongs to the row although it holds no pipe");
+    }
+
+    [Test]
+    [Timeout(120_000)]
+    public async Task a_holder_without_proof_is_named_and_left_running(CancellationToken cancellationToken)
+    {
+        var dir = TempDir();
+        await using var holder = new Holder(dir);
+        var notes = new List<string>();
+        var clock = Stopwatch.StartNew();
+        // No environment, and the pipe is not its stdout or stderr: nothing says that it is the row's.
+        var result = await new ProcessDriver().RunAsync(Shell(dir, $"""
+            echo before
+            (env -i /bin/sh -c 'echo $$ > {holder.File}; exec /bin/sleep 60.774 3>&1 >/dev/null 2>&1' &)
+            while [ ! -s {holder.File} ]; do sleep 0.05; done
+            """) with { OnPipeHeld = notes.Add }, cancellationToken);
+
+        clock.Elapsed.ShouldBeLessThan(Prompt);
+        result.ExitCode.ShouldBe(0);
+        result.Stdout.ShouldContain("before");
+        notes.ShouldBe([$"output pipe held by pid={holder.Pid} name=sleep left running (not proven to be this row's)"]);
+        holder.Lives().ShouldBeTrue();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(120_000)]
+    public async Task a_shared_build_server_is_left_running(bool atLimit, CancellationToken cancellationToken)
+    {
+        var dir = TempDir();
+        await using var server = new Holder(dir, processName: "bash");
+        // What the server runs inherited the marker of the row that started the server, and may be another row's work.
+        await using var work = new Holder(dir, "work");
+        var script = Path.Combine(dir, "server.sh");
+        await File.WriteAllTextAsync(script, $"""
+            bash -c 'echo $$ > {work.File}; exec sleep 60.774' >/dev/null 2>&1 &
+            while [ ! -s {work.File} ]; do sleep 0.05; done
+            echo $$ > {server.File}
+            wait
+            """, cancellationToken);
+        var notes = new List<string>();
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        // In the row's own tree at the limit, and with its pipe and marker: still the server of other rows' builds.
+        var run = new ProcessDriver().RunAsync(Shell(dir, $"""
+            bash -c 'exec -a /sdk/VBCSCompiler bash {script}' &
+            while [ ! -s {server.File} ]; do sleep 0.05; done
+            {(atLimit ? "sleep 60.774" : "")}
+            """) with { OnPipeHeld = notes.Add }, limit.Token);
+        if (atLimit)
+        {
+            while (!server.Started) await Task.Delay(50, cancellationToken);
+            await Task.Delay(500, cancellationToken);
+            limit.Cancel();
+            await Should.ThrowAsync<OperationCanceledException>(() => run.WaitAsync(Prompt, cancellationToken));
+        }
+        else (await run.WaitAsync(Prompt, cancellationToken)).ExitCode.ShouldBe(0);
+
+        notes.ShouldBe([$"output pipe held by pid={server.Pid} name=bash left running (shared build server)"]);
+        server.Lives().ShouldBeTrue();
+        work.Lives().ShouldBeTrue();
+    }
+
+    [Test]
+    [Timeout(120_000)]
+    public async Task ending_one_row_leaves_the_rows_beside_it(CancellationToken cancellationToken)
+    {
+        var dir = TempDir();
+        await using var holder = new Holder(dir);
+        await using var other = new Holder(dir, "other");
+        var driver = new ProcessDriver();
+        var release = Path.Combine(dir, "release");
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var beside = driver.RunAsync(Shell(dir, Detach + $"""
+
+            (exec >/dev/null 2>&1; detach sh -c 'echo $$ > {other.File}; exec sleep 60.774' &)
+            while [ ! -e {release} ]; do sleep 0.05; done; echo finished
+            """) with { LogPath = null }, stop.Token);
+        try
+        {
+            while (!other.Started) await Task.Delay(50, cancellationToken);
+            await driver.RunAsync(Shell(dir, Detach + $"""
+
+                (detach sh -c 'echo $$ > {holder.File}; exec sleep 60.774' &)
+                while [ ! -s {holder.File} ]; do sleep 0.05; done
+                """), cancellationToken);
+            holder.Lives().ShouldBeFalse();
+            other.Lives().ShouldBeTrue();
+            await File.WriteAllTextAsync(release, "", cancellationToken);
+            var result = await beside.WaitAsync(Prompt, cancellationToken);
+            (result.ExitCode, result.Stdout.Trim()).ShouldBe((0, "finished"));
+            other.Lives().ShouldBeTrue("a clean end with a closed pipe ends nothing");
+        }
+        finally
+        {
+            stop.Cancel();
+            await ((Task)beside).WaitAsync(Prompt, CancellationToken.None).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+    }
+
+    [Test]
+    [Timeout(60_000)]
+    public async Task a_reused_pid_is_not_killed(CancellationToken cancellationToken)
+    {
+        using var sleeper = Process.Start(new ProcessStartInfo("sleep", "60.774"))!;
+        RegisterCheckpointChild(sleeper);
+        try
+        {
+            var table = UnixRowProcessTable.Current;
+            var process = table.List("none").Single(item => item.Pid == sleeper.Id);
+            process.Marked.ShouldBeFalse();
+            table.Kill(process with { Token = process.Token - 1 });
+            await Task.Delay(300, cancellationToken);
+            table.Lives(process).ShouldBeTrue();
+            table.Kill(process);
+            await sleeper.WaitForExitAsync(cancellationToken).WaitAsync(Prompt, cancellationToken);
+            table.Lives(process).ShouldBeFalse();
+        }
+        finally { if (!sleeper.HasExited) sleeper.Kill(); }
+    }
+
+    [Test]
+    [Timeout(60_000)]
+    public async Task a_chatty_command_loses_no_line(CancellationToken cancellationToken)
+    {
+        var result = await new ProcessDriver().RunAsync(Shell(TempDir(), """
+            i=0; while [ $i -lt 40000 ]; do echo "out $i"; echo "err $i" >&2; i=$((i+1)); done
+            printf 'a\r\nb\n\nlast'
+            """), cancellationToken);
+        var lines = result.Stdout.ReplaceLineEndings("\n").Split('\n');
+        lines.Length.ShouldBe(40_005);
+        lines[39_999].ShouldBe("out 39999");
+        lines[40_000..].ShouldBe(["a", "b", "", "last", ""]);
+        result.Stderr.ReplaceLineEndings("\n").Split('\n').Length.ShouldBe(40_001);
+    }
+
+    private static DriverRequest Shell(string dir, string script) =>
+        new("/bin/sh", ["-c", script], dir, Path.Combine(dir, "console.log"));
+
+    // A sleeper this test started through a row. Its own start token says that the pid is still it.
+    private sealed class Holder(string dir, string name = "holder", string processName = "sleep") : IAsyncDisposable
+    {
+        private UnixRowProcess? _process;
+
+        public string File { get; } = Path.Combine(dir, name + ".pid");
+        public bool Started => System.IO.File.Exists(File) && new FileInfo(File).Length > 0;
+        public int Pid => int.Parse(System.IO.File.ReadAllText(File), CultureInfo.InvariantCulture);
+
+        public bool Lives()
+        {
+            _process ??= UnixRowProcessTable.Current.List("none").SingleOrDefault(item => item.Pid == Pid && item.Name == processName);
+            return _process is not null && UnixRowProcessTable.Current.Lives(_process);
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            if (Started && Lives()) UnixRowProcessTable.Current.Kill(_process!);
+            return ValueTask.CompletedTask;
+        }
+    }
+}
