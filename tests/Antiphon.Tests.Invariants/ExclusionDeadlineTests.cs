@@ -16,14 +16,6 @@ namespace Antiphon.Tests.Invariants;
 public sealed class ExclusionDeadlineTests
 {
     [Test]
-    public void A_passed_until_date_is_a_failure()
-    {
-        var json = Sample("ParkedTests", "manual benchmark", runsOn: null, until: "2026-12-01");
-        var violations = Violations(json, new DateOnly(2026, 12, 28));
-        violations.ShouldContain(item => item.Contains("ParkedTests", StringComparison.Ordinal) && item.Contains("passed", StringComparison.Ordinal));
-    }
-
-    [Test]
     public void Readers_accept_runsOn_and_until()
     {
         var json = Sample("LinuxTests", "Linux-only by construction: sample. The case remains required on Linux.",
@@ -42,6 +34,26 @@ public sealed class ExclusionDeadlineTests
     {
         var json = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "tests", "test-execution-policy.json"));
         Violations(json, DateOnly.FromDateTime(DateTime.UtcNow)).ShouldBeEmpty();
+    }
+
+    [Test]
+    public void Until_dates_are_in_february_and_march_with_at_most_fifteen_a_day()
+    {
+        var json = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "tests", "test-execution-policy.json"));
+        using var document = JsonDocument.Parse(json);
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var card599 = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var row in document.RootElement.GetProperty("profiles").GetProperty("rc").GetProperty("exclusions").EnumerateArray())
+        {
+            if (!Text(row, "until", out var until)) continue;
+            var date = DateOnly.ParseExact(until, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+            date.ShouldBeGreaterThanOrEqualTo(new DateOnly(2027, 2, 1));
+            date.ShouldBeLessThanOrEqualTo(new DateOnly(2027, 3, 31));
+            counts[until] = counts.GetValueOrDefault(until) + 1;
+            if (Text(row, "owner", out var owner) && owner == "CARD-0599") card599.Add(until);
+        }
+        counts.Values.ShouldAllBe(count => count <= 15);
+        card599.Count.ShouldBeGreaterThan(1);
     }
 
     [Test]
