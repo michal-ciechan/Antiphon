@@ -67,7 +67,7 @@ public class ProcessSpawnLimitTests
         typeof(TestClassificationPolicyTests),
         typeof(TestDbFixtureLazyInitializationTests),
         typeof(CheckCompactionCrashTests),
-        typeof(CheckNoteDeliveryHandoffTests),
+        typeof(CheckNoteDeliveryHandoffWorkerTests),
         // Unit 20: RunCheckpointScriptTests (test-run-checkpoint.ps1) is deleted; its cases run in process (RowVerbTests).
         typeof(Antiphon.Tests.Scripts.BuildSlotScriptTests),
         typeof(Antiphon.Tests.Scripts.NativeLinuxPolicyExecutionTests),
