@@ -8,6 +8,7 @@
       "checkpoints",
       "checkpoint-contracts",
       "antiphon-scripts",
+      "antiphon-release",
       "session-runner",
       "pty-host",
       "agents-pty",

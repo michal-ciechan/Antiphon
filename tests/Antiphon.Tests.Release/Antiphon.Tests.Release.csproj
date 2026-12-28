@@ -1,0 +1,75 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Smaller builds group 1: the server-free tests of the releases, the release candidates and their qualification, the evidence
+    history and the land graph. Antiphon.Tests.Scripts keeps the nightly, the lanes, the selection and the desktop scripts. The
+    nightly runs the two beside each other instead of in one launch, and Antiphon.Tests.Scripts builds without the land graph
+    auditor (CARD-2153). Folders and namespaces are unchanged. Helpers both projects use are in Antiphon.Tests.Support.Scripts.
+    AssemblyHooks.cs owns this assembly's hooks (CARD-1729 decision 4).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>Antiphon.Tests</RootNamespace>
+    <EnableMicrosoftTestingPlatformRunner>true</EnableMicrosoftTestingPlatformRunner>
+    <EnableTUnitSourceGeneration>false</EnableTUnitSourceGeneration>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="TUnit" Version="1.44.0" />
+    <PackageReference Include="Shouldly" Version="4.3.0" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.5.0" />
+    <PackageReference Include="System.IO.Abstractions.TestingHelpers" Version="22.1.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
+    <ProjectReference Include="../Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj" />
+    <ProjectReference Include="../Antiphon.Tests.Support.Scripts/Antiphon.Tests.Support.Scripts.csproj" />
+    <ProjectReference Include="../../scripts/lib/Antiphon.Nightly/Antiphon.Nightly.csproj" />
+    <ProjectReference Include="../../tools/Antiphon.Checkpoints/Antiphon.Checkpoints.csproj" />
+  </ItemGroup>
+  <!-- Helper programs, run from their own output folders (see ../Shared/TestHelpers.targets). -->
+  <ItemGroup>
+    <ProjectReference Include="../../scripts/lib/Antiphon.Scripts/Antiphon.Scripts.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../../scripts/regenerate-derived-impact-index/Antiphon.DerivedImpactIndex.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../Antiphon.ScriptHarnessHost/Antiphon.ScriptHarnessHost.csproj" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+  <Import Project="../Shared/TestHelpers.targets" />
+  <ItemGroup>
+    <EmbeddedResource Include="../../scripts/fixtures/nightly/restart-planner/master.json" LogicalName="C2301.RestartPlanner.Master.json" />
+    <EmbeddedResource Include="../../scripts/fixtures/nightly/restart-planner/legacy-rc21-master.json" LogicalName="C2301.RestartPlanner.LegacyRc21.json" />
+  </ItemGroup>
+  <!-- Helpers other projects compile too. -->
+  <ItemGroup>
+    <Compile Include="../../tools/Antiphon.LandGraphAudit/ReleaseCompilerInputs.cs" Link="Scripts/ReleaseCompilerInputs.cs" />
+    <Compile Include="../Antiphon.Tests/ReflectionMode.cs" Link="ReflectionMode.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/DerivedImpactIndexBuilder.cs" Link="Scripts/DerivedImpactIndexBuilder.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/Nightly/FailedFirstDispatchCases.cs" Link="Scripts/Nightly/FailedFirstDispatchCases.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/Nightly/FailedFirstHistoryCases.cs" Link="Scripts/Nightly/FailedFirstHistoryCases.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/RcAdmissionEvidenceFixture.cs" Link="Scripts/RcAdmissionEvidenceFixture.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/RcInputFixtureRepository.cs" Link="Scripts/RcInputFixtureRepository.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/ReleaseImpactGraphBuilder.cs" Link="Scripts/ReleaseImpactGraphBuilder.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/ReleaseImpactProjectGraph.cs" Link="Scripts/ReleaseImpactProjectGraph.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/ReleaseImpactTypeProofFixture.cs" Link="Scripts/ReleaseImpactTypeProofFixture.cs" />
+    <Compile Include="../Antiphon.Tests/Scripts/ReleaseImpactTypeResolver.cs" Link="Scripts/ReleaseImpactTypeResolver.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs" Link="TestHelpers/GitProcessSpawnLimit.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolation.cs" Link="TestHelpers/LibGit2ConfigIsolation.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" Link="TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/ReportTempWorkspace.cs" Link="TestHelpers/ReportTempWorkspace.cs" />
+    <Compile Include="../Shared/ExpectedDurationAttribute.cs" Link="Shared/ExpectedDurationAttribute.cs" />
+    <Compile Include="../Shared/ExpectedDurationRoster.cs" Link="Shared/ExpectedDurationRoster.cs" />
+    <Compile Include="../Shared/NativeLinuxOnlyAttribute.cs" Link="Shared/NativeLinuxOnlyAttribute.cs" />
+    <Compile Include="../Shared/NativeLinuxPolicyWitness.cs" Link="Shared/NativeLinuxPolicyWitness.cs" />
+    <Compile Include="../Shared/NativeLinuxPolicyWitnessTests.cs" Link="Shared/NativeLinuxPolicyWitnessTests.cs" />
+    <Compile Include="../Shared/NativeWindowsGate.cs" Link="Shared/NativeWindowsGate.cs" />
+    <Compile Include="../Shared/PlatformTaxonomy.cs" Link="Shared/PlatformTaxonomy.cs" />
+    <Compile Include="../Shared/TestTimingAttribute.cs" Link="Shared/TestTimingAttribute.cs" />
+    <Compile Include="../Shared/TestTimingRegistration.cs" Link="Shared/TestTimingRegistration.cs" />
+    <EmbeddedResource Include="../Shared/NativeLinuxOnlyAttribute.cs" LogicalName="Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs" />
+    <EmbeddedResource Include="../Shared/NativeLinuxWindowsBaseline.json" LogicalName="Antiphon.TestSupport.NativeLinuxWindowsBaseline.json" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Repository rules the compiler checks in every test project (src/Antiphon.Analyzers): Git fixture cleanup, the build-slot clock and, in the lane projects, one lane per test class. -->
+    <ProjectReference Include="..\..\src\Antiphon.Analyzers\Antiphon.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>

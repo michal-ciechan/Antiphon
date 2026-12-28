@@ -841,6 +841,15 @@
     },
     {
       "partition": "",
+      "pattern": "^(tests/Antiphon\\.Tests\\.Release/).*$",
+      "sets": [
+        "antiphon.release"
+      ],
+      "full": false,
+      "id": "P-ANTIPHON-RELEASE"
+    },
+    {
+      "partition": "",
       "pattern": "^tests/Antiphon\\.Tests\\.Invariants/.*$",
       "sets": [
         "tests.invariants",
@@ -934,7 +943,7 @@
       "full": true,
       "id": "P-AUTHORITY",
       "paths": [
-        "tests/Antiphon.Tests.Scripts/Scripts/RcFailureHistoryTests.cs"
+        "tests/Antiphon.Tests.Release/Scripts/RcFailureHistoryTests.cs"
       ]
     },
     {
@@ -5774,6 +5783,34 @@
       "members": [],
       "prerequisites": [],
       "id": "antiphon.scripts",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": false,
+        "docker": false,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Tests.Release/Antiphon.Tests.Release.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds group 1: edits under the server-free release and evidence test project run it. Helpers shared with Antiphon.Tests.Scripts and the scripts libraries it tests stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "antiphon.release",
       "platforms": [
         "any"
       ],

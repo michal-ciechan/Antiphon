@@ -77,7 +77,7 @@ scripts/antiphon hotfix-check --repository <local-repo> --running <R> --fix <F> 
 
 ## Guards and positive controls
 
-One exact method per row in `Card2687HotfixCheckTests`. Use the production reader in V-1. In one [NightlyFixture-style repository](../../../tests/Antiphon.Tests.Scripts/Scripts/RcProjectSelectionTests.cs#L899), create R, a source parent carrying an unrelated migration, F changing the three example paths, and H branching from R with exactly those edits. Use libgit2 in process. Also feed a sibling of H with an extra migration. Other methods supply synthetic Git responses through the same parser with private writers. Keep variants inside methods. Assert exit, reason and absence of success on each refusal.
+One exact method per row in `Card2687HotfixCheckTests`. Use the production reader in V-1. In one [NightlyFixture-style repository](../../../tests/Antiphon.Tests.Release/Scripts/RcProjectSelectionTests.cs#L899), create R, a source parent carrying an unrelated migration, F changing the three example paths, and H branching from R with exactly those edits. Use libgit2 in process. Also feed a sibling of H with an extra migration. Other methods supply synthetic Git responses through the same parser with private writers. Keep variants inside methods. Assert exit, reason and absence of success on each refusal.
 
 | Guard | Method and decisive observation | Positive control after landing |
 |---|---|---|

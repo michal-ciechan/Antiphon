@@ -187,6 +187,7 @@ public static class NativeLinuxPolicyWitness
         "server-stack",
         "tui",
         "antiphon-scripts",
+        "antiphon-release",
         "server-desktop-legacy-release",
     ];
 
@@ -201,6 +202,7 @@ public static class NativeLinuxPolicyWitness
         "Antiphon.ServerStack.Tests" => "server-stack",
         "Antiphon.Tests.Tui" => "tui",
         "Antiphon.Tests.Scripts" => "antiphon-scripts",
+        "Antiphon.Tests.Release" => "antiphon-release",
         "Antiphon.Server.DesktopLegacyRelease.Tests" => "server-desktop-legacy-release",
         _ => null,
     };

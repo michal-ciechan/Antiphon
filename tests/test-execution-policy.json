@@ -6,6 +6,7 @@
     "tui",
     "checkpoints",
     "antiphon-scripts",
+    "antiphon-release",
     "session-runner",
     "pty-host",
     "agents-pty",
@@ -95,6 +96,7 @@
         "tui",
         "checkpoints",
         "antiphon-scripts",
+        "antiphon-release",
         "session-runner",
         "pty-host",
         "agents-pty",
@@ -187,6 +189,7 @@
         "checkpoints",
         "checkpoint-contracts",
         "antiphon-scripts",
+        "antiphon-release",
         "session-runner",
         "pty-host",
         "agents-pty",
@@ -2803,6 +2806,7 @@
     "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj",
     "tests/Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj",
     "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
+    "tests/Antiphon.Tests.Release/Antiphon.Tests.Release.csproj",
     "tests/Antiphon.MarkdownPdf.Tests/Antiphon.MarkdownPdf.Tests.csproj",
     "tests/Antiphon.Observability.Tests/Antiphon.Observability.Tests.csproj",
     "tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj",
@@ -2910,6 +2914,13 @@
       "name": "Antiphon.Tests.Scripts",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Tests.Scripts",
+      "mode": "unattended"
+    },
+    "antiphon-release": {
+      "project": "tests/Antiphon.Tests.Release/Antiphon.Tests.Release.csproj",
+      "name": "Antiphon.Tests.Release",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Tests.Release",
       "mode": "unattended"
     },
     "session-runner": {
@@ -3618,6 +3629,12 @@
       "consumers": [],
       "project": "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
       "reason": "CARD-1729 phase 4 server-free scripts test assembly: the Scripts classes that compile without the server or Antiphon.Tests.Support. Namespaces stay. It is its own nightly and rc suite (antiphon-scripts: the id scripts is the scripts process group suite)."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Tests.Release/Antiphon.Tests.Release.csproj",
+      "reason": "Smaller builds group 1 gives the server-free release, release candidate, evidence and land graph tests their own nightly and rc suite, so no launch holds them together with the nightly and desktop scripts."
     },
     {
       "reason": "Primary test assembly; profile defines execution obligations.",

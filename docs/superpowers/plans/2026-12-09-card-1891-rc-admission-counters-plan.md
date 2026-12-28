@@ -2,7 +2,7 @@
 
 Plan only. No product code in this dispatch. One artifact.
 
-Source read: task HEAD `d08f69d9bf5ee493bbaf1db005fdd659c3d6682b` and `origin/master` `1088d7c73dad6af042ad409560f5d27faae3c29f` (fetched this dispatch). `scripts/lib/Antiphon.Nightly/RcAdmission.cs`, `tests/Antiphon.Tests/Scripts/RcAdmissionEvidenceFixture.cs`, `tests/Antiphon.Tests.Scripts/Scripts/RcHistoricalAdmissionTests.cs`, `tests/Antiphon.Tests/Scripts/RcReleaseBaselineTests.cs` and `docs/release-gates.md` are identical between those two SHAs. Card text is CARD-1891 (board Antiphon, Backlog, revision recorded as 1). History is one content edit: the 2026-11-26 label sweep. Triage delegate `10253e1b` named this counter hole and said SHA and run-id binding is already in `Read`.
+Source read: task HEAD `d08f69d9bf5ee493bbaf1db005fdd659c3d6682b` and `origin/master` `1088d7c73dad6af042ad409560f5d27faae3c29f` (fetched this dispatch). `scripts/lib/Antiphon.Nightly/RcAdmission.cs`, `tests/Antiphon.Tests/Scripts/RcAdmissionEvidenceFixture.cs`, `tests/Antiphon.Tests.Release/Scripts/RcHistoricalAdmissionTests.cs`, `tests/Antiphon.Tests/Scripts/RcReleaseBaselineTests.cs` and `docs/release-gates.md` are identical between those two SHAs. Card text is CARD-1891 (board Antiphon, Backlog, revision recorded as 1). History is one content edit: the 2026-11-26 label sweep. Triage delegate `10253e1b` named this counter hole and said SHA and run-id binding is already in `Read`.
 
 `git log origin/master --grep=CARD-1891` is empty. `git log origin/master -S inconclusive` and `-S passedButRunAborted` on `RcAdmission.cs` are empty. The three counters are still unchecked on master.
 
@@ -64,7 +64,7 @@ Architecture: not a structural change. The counter rule stays inside `ReadTrx`, 
 
 ## Slices
 
-S1, red witness, commit and push before S2. Edit only `tests/Antiphon.Tests.Scripts/Scripts/RcHistoricalAdmissionTests.cs`.
+S1, red witness, commit and push before S2. Edit only `tests/Antiphon.Tests.Release/Scripts/RcHistoricalAdmissionTests.cs`.
 
 Add one method, `NonzeroOrMissingSummaryCounterRefuses`, with three `[Arguments]` rows: `inconclusive`, `passedButRunAborted`, `disconnected`. TUnit must report three results. A loop inside one method is the wrong shape: `Min` counts results, and one method would hide two of the counters.
 

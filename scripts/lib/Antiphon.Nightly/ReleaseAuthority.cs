@@ -292,6 +292,7 @@ namespace Antiphon.Nightly
             ("tests/Antiphon.Server.Runners.Tests/Antiphon.Server.Runners.Tests.csproj", "server-runners"),
             ("tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj", "tui"),
             ("tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj", "antiphon-scripts"),
+            ("tests/Antiphon.Tests.Release/Antiphon.Tests.Release.csproj", "antiphon-release"),
             ("tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj", "invariants"),
             ("tests/Antiphon.Tests.AssemblyCensus/Antiphon.Tests.AssemblyCensus.csproj", "assembly-census"),
             ("tests/Antiphon.Review.Artifacts.S3.Tests/Antiphon.Review.Artifacts.S3.Tests.csproj", "review-artifacts-s3"),
