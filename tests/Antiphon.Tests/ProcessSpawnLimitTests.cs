@@ -94,8 +94,6 @@ public class ProcessSpawnLimitTests
         typeof(AgentTaskLocalMergeSafetyTests),
         typeof(DelegationScopeHoldTests),
         // CARD-1729 phase 7: GitDiffSpikeTests moved to Antiphon.Server.Git.Tests; ServerGitProcessSpawnLimitTests holds its row.
-        typeof(LandSourceIdentityTests),
-        typeof(Antiphon.Tests.Infrastructure.LandingGitTests),
         // Their only children are git, in repositories the case owns. Until 2026-12-28 they ran on the strict lane, some of them
         // because a junction needed a child process, which DirectoryLink now makes in process.
         typeof(AgentTaskLandPublicationTests),
@@ -112,8 +110,6 @@ public class ProcessSpawnLimitTests
         typeof(Antiphon.Tests.Infrastructure.SettledWorktreeRemovalTests),
         typeof(Antiphon.Tests.Infrastructure.WorktreeRemovalAuthorityTests),
         typeof(Antiphon.Tests.Infrastructure.RepositoryMutationLeaseOwnerTests),
-        typeof(Antiphon.Tests.Infrastructure.RepositoryMutationLeaseDescribeTests),
-        typeof(Antiphon.Tests.Infrastructure.StartRefGitDirectoryCleanupTests),
     ];
 
     // CARD-1984: a floor, not a census. The limiter is method-level. S1 is HostJq; S2 adds the Rolling trio.

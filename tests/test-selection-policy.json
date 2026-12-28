@@ -809,7 +809,8 @@
       "partition": "",
       "pattern": "^(src/Antiphon\\.Server\\.Git/|tests/Antiphon\\.Server\\.Git\\.Tests/).*$",
       "sets": [
-        "server.git"
+        "server.git",
+        "tests.assembly-census"
       ],
       "full": false,
       "id": "P-SERVER-GIT"
@@ -1995,6 +1996,9 @@
         "tests/Antiphon.Tests.Scripts/Scripts/LinuxBuildSlotPhaseTests.cs",
         "tests/Antiphon.ServerStack.Tests/Scripts/RetiredTempContainerDockerTests.cs",
         "tests/Antiphon.ServerStack.Tests/Scripts/RollingVolumeRecycleDockerTests.cs",
+        "tests/Antiphon.Server.Git.Tests/Infrastructure/LandingGitTests.cs",
+        "tests/Antiphon.Server.Git.Tests/Infrastructure/LinuxOwnedGitProcessTests.cs",
+        "tests/Antiphon.Server.Git.Tests/Infrastructure/OwnedProcessTreeTests.cs",
         "tests/Antiphon.Tests.Tui/Agents/PtyHostReconnectTests.cs",
         "tests/Antiphon.Tests.Tui/Agents/PtyHostSlowReaderTests.cs"
       ],

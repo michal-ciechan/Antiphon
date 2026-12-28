@@ -2412,7 +2412,7 @@
           "until": "2027-03-01"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-git",
           "class": "LandingGitTests",
           "methods": [
             "C1076_BudgetKillDoesNotWaitOutADetachedPipeHolder",
@@ -2437,7 +2437,7 @@
           "until": "2027-02-02"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-git",
           "class": "LinuxOwnedGitProcessTests",
           "methods": [
             "Disposal_closes_all_used_streams",
@@ -2454,7 +2454,7 @@
           "until": "2027-03-17"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-git",
           "class": "OwnedProcessTreeTests",
           "methods": [
             "C448_SnapshotFailureKillsTheChildAndLeavesTheGrandchild",

@@ -193,6 +193,7 @@ public static class NativeLinuxPolicyWitness
         "antiphon-release",
         "server-desktop-legacy-release",
         "test-harness",
+        "server-git",
     ];
 
     public static string? KnownSuite(Assembly assembly) => assembly.GetName().Name switch
@@ -209,6 +210,7 @@ public static class NativeLinuxPolicyWitness
         "Antiphon.Tests.Release" => "antiphon-release",
         "Antiphon.Server.DesktopLegacyRelease.Tests" => "server-desktop-legacy-release",
         "Antiphon.TestHarness.Tests" => "test-harness",
+        "Antiphon.Server.Git.Tests" => "server-git",
         _ => null,
     };
 

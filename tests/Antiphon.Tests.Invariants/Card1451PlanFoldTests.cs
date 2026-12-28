@@ -104,7 +104,7 @@ public class Card1451PlanFoldTests
 
     private static string LandingGitPath => Path.Combine(RepoRoot, "server", "Infrastructure", "Git", "LandingGit.cs");
 
-    private static string LandingGitTestsPath => Path.Combine(RepoRoot, "tests", "Antiphon.Tests", "Infrastructure",
+    private static string LandingGitTestsPath => Path.Combine(RepoRoot, "tests", "Antiphon.Server.Git.Tests", "Infrastructure",
         "LandingGitTests.cs");
 
     private static string RepoRoot
