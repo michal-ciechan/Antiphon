@@ -122,6 +122,8 @@ namespace Antiphon.Nightly
             var passed = Count("succeeded");
             var failed = Count("failed");
             var skipped = Count("skipped");
+            if (exitCode != 0 && !(exitCode == TestHostExit.TestFailed && (failed > 0 || failedRows.Count > 0)))
+                return HerdrContractResult.NotRun(TestHostExit.Describe(exitCode, output));
             var note = exitCode == 0 ? "contract rows passed" : failed > 0 ? "contract rows failed" : "the contract run exited " + exitCode;
             return new HerdrContractResult(true, passed, Math.Max(failed, failedRows.Count), skipped, failedRows, note);
         }
