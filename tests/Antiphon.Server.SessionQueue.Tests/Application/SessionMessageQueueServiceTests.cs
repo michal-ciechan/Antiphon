@@ -861,7 +861,9 @@ public class SessionMessageQueueServiceTests
             {
                 await db.AgentSessions.Where(s => s.Id == SessionId).ExecuteDeleteAsync();
             }
+            var clock = (SkippingTimeProvider)Provider.GetRequiredService<TimeProvider>();
             await Provider.DisposeAsync();
+            clock.ThrowIfMisused();
         }
     }
 }

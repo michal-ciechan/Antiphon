@@ -74,8 +74,8 @@ internal sealed class SkippingTimeProvider(DateTimeOffset? start = null) : Scale
     internal static readonly TimeSpan MostToSkip = TimeSpan.FromHours(2);
 
     /// <summary>
-    /// Fails when the clock refused a delay. The refusal also throws at the delay, but there a background flow may
-    /// only log it.
+    /// Fails when the clock refused a timer. A refused delay also throws where it starts, but there a background flow
+    /// may only log it.
     /// </summary>
     public void ThrowIfMisused()
     {
@@ -100,9 +100,19 @@ internal sealed class SkippingTimeProvider(DateTimeOffset? start = null) : Scale
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
-        if (period > TimeSpan.Zero)
-            throw new NotSupportedException("A clock that skips delays has no periodic timers. Use QueueTestClock.Advancing.");
-        var timer = new Timer(this, () => callback(state), isDeadline: state is CancellationTokenSource);
+        // Task.Delay and WaitAsync look alike here except for the private type of their promise. A limit of WaitAsync that
+        // counted as a delay would be over at once.
+        var isDelay = state?.GetType() is { Name: var name, DeclaringType: var outer }
+            && outer == typeof(Task) && name.StartsWith("DelayPromise", StringComparison.Ordinal);
+        if (period > TimeSpan.Zero || !isDelay && state is not CancellationTokenSource)
+        {
+            // It does not throw: a PeriodicTimer without a timer ends the process in its finalizer.
+            lock (_gate)
+                _misuse ??= $"A clock that skips delays knows Task.Delay and CancellationTokenSource, not {state?.GetType().Name ?? "a bare timer"}. "
+                    + "Use QueueTestClock.Advancing.";
+            return RealTimer(() => { });
+        }
+        var timer = new Timer(this, () => callback(state), isDeadline: !isDelay);
         timer.Change(dueTime, period);
         return timer;
     }

@@ -116,7 +116,41 @@ public sealed class SkippingTimeProviderTests
         Should.Throw<InvalidOperationException>(clock.ThrowIfMisused).Message.ShouldContain("does not seem to end");
     }
 
+    /// <summary>A PeriodicTimer whose timer was never made ends the process when it is collected.</summary>
     [Test]
-    public void A_periodic_timer_is_refused() => Should.Throw<NotSupportedException>(() =>
-        new SkippingTimeProvider(Start).CreateTimer(_ => { }, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1)));
+    public async Task A_periodic_timer_is_refused_without_an_exception()
+    {
+        var clock = new SkippingTimeProvider(Start);
+        using (var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(1), clock))
+        {
+            var tick = timer.WaitForNextTickAsync().AsTask();
+            await Task.WhenAny(tick, Task.Delay(100));
+            tick.IsCompleted.ShouldBeFalse();
+        }
+
+        Should.Throw<InvalidOperationException>(clock.ThrowIfMisused).Message.ShouldContain("knows Task.Delay");
+    }
+
+    [Test]
+    public async Task The_limit_of_WaitAsync_is_refused_and_is_not_over_at_once(CancellationToken ct)
+    {
+        var clock = new SkippingTimeProvider(Start);
+        var work = new TaskCompletionSource<int>();
+        var waiting = work.Task.WaitAsync(TimeSpan.FromSeconds(30), clock, ct);
+        await Task.WhenAny(waiting, Task.Delay(100, ct));
+        waiting.IsCompleted.ShouldBeFalse();
+        work.SetResult(1);
+
+        (await waiting).ShouldBe(1);
+        clock.GetUtcNow().ShouldBeInRange(Start, Start + Work);
+        Should.Throw<InvalidOperationException>(clock.ThrowIfMisused).Message.ShouldContain("knows Task.Delay");
+    }
+
+    [Test]
+    public void A_bare_timer_is_refused()
+    {
+        var clock = new SkippingTimeProvider(Start);
+        using var timer = clock.CreateTimer(_ => { }, null, TimeSpan.FromSeconds(1), Timeout.InfiniteTimeSpan);
+        Should.Throw<InvalidOperationException>(clock.ThrowIfMisused).Message.ShouldContain("a bare timer");
+    }
 }
