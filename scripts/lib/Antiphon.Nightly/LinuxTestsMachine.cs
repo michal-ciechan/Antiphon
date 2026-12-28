@@ -132,6 +132,7 @@ namespace Antiphon.Nightly
             var command = Host(suite.Assembly).Concat(new[] { "--list-tests", "--progress", "off", "--no-ansi", "--diagnostic", "--diagnostic-output-directory", diagnostics });
             var exit = Phase("list " + suite.Assembly, command, log, ListLimit, noSlot: true, HostEnvironment(suite.Id), null);
             if (Stopped(exit)) return Array.Empty<object>();
+            if (exit == TestHostExit.Abnormal) throw new NightlyRefusal(suite.Assembly + " list: " + TestHostExit.FromLog(exit, log));
             var found = exit == 0 ? NightlyDiagnosticLog.Latest(diagnostics) : null;
             if (found == null) throw new NightlyRefusal("the tests of " + suite.Assembly + " could not be listed (exit code " + exit + "): see " + log);
             return PsValue.AsArray(PsValue.Prop(NightlyDiagnosticLog.Read(found, "discovery"), "Nodes"));
