@@ -667,8 +667,7 @@ public sealed class C0824WorkspaceSlotServerTests
         // its release, and neither request touches the other slot.
         await using var world = await C0824SlotTransportWorld.StartAsync(
             configureHost: services => services.AddSingleton<ISessionRunnerDirectory>(
-                provider => provider.GetRequiredService<PhoneHomeRunnerDirectory>()),
-            slotProcesses: new WindowsWorkspaceSlotProcessProbe(_ => new HolderScan(true, [])));
+                provider => provider.GetRequiredService<PhoneHomeRunnerDirectory>()));
         var leasedTask = await world.SeedAsync();
         await world.Rig.TickAsync().WaitAsync(Bound);
         await world.Rig.Preparer.WhenIdleAsync().WaitAsync(Bound);
@@ -776,7 +775,7 @@ public sealed class C0824WorkspaceSlotServerTests
     public async Task C0824_LeaseRecoveryAtEachHandoff(string handoff)
     {
         // V-42 (D-A). A lost reply or a runner crash mid-lease: the retry resends the same preparation and ends with one lease.
-        await using var world = await C0824SlotTransportWorld.StartAsync(slotProcesses: NoHolders());
+        await using var world = await C0824SlotTransportWorld.StartAsync();
         var taskId = await world.SeedAsync();
         var first = true;
         world.Intercept = frame =>
@@ -828,7 +827,7 @@ public sealed class C0824WorkspaceSlotServerTests
         var slotClock = incompleteScan ? new FakeTimeProvider(DateTimeOffset.UtcNow) : null;
         var releaseLog = new RecordingLogger<WorkspaceSlotReleaseService>();
         // The scratch slot has no holders. Keep the transport and Git checks independent of the host-wide census.
-        // The incomplete-scan row controls that input explicitly, and the Linux quarantine row uses the native probe.
+        // The incomplete-scan row controls that input explicitly, and the Linux quarantine row supplies its own holder.
         await using var world = await C0824SlotTransportWorld.StartAsync(
             configure: services => services.AddSingleton<ILogger<WorkspaceSlotReleaseService>>(releaseLog),
             slotProcesses: new WindowsWorkspaceSlotProcessProbe(_ => new HolderScan(Volatile.Read(ref scanComplete), [])),
@@ -949,7 +948,10 @@ public sealed class C0824WorkspaceSlotServerTests
     [ParallelLimiter<ProcessSpawnLimit>]
     public async Task C2061_SettledQuarantineRoundTripWithLinuxHolder(CancellationToken ct)
     {
-        await using var world = await C0824SlotTransportWorld.StartAsync();
+        (string Path, WorkspaceSlotHolder Holder)? activeHolder = null;
+        var processes = new WindowsWorkspaceSlotProcessProbe(path =>
+            new HolderScan(true, activeHolder is { } held && path == held.Path ? [held.Holder] : []));
+        await using var world = await C0824SlotTransportWorld.StartAsync(slotProcesses: processes);
         var taskId = await world.SeedAsync();
         await world.Rig.TickAsync().WaitAsync(Bound, ct);
         await world.Rig.Preparer.WhenIdleAsync().WaitAsync(Bound, ct);
@@ -993,6 +995,8 @@ public sealed class C0824WorkspaceSlotServerTests
         string dirId;
         try
         {
+            new FileInfo($"/proc/{holder.Id}/cwd").LinkTarget.ShouldBe(leased.Path);
+            activeHolder = (leased.Path, new WorkspaceSlotHolder(holder.Id, "sleep", "cwd"));
             (await ReconcileAsync(world)).ShouldBe(1);
             (await world.Rig.ReadTaskAsync(taskId)).RemoteWorkspaceSlotReleasedAt.ShouldNotBeNull();
             var quarantine = world.Pool.Ledger().QuarantinedDirectories.ShouldHaveSingleItem();
@@ -1015,6 +1019,7 @@ public sealed class C0824WorkspaceSlotServerTests
             if (!holder.HasExited)
                 holder.Kill();
             await holder.WaitForExitAsync().WaitAsync(Bound);
+            activeHolder = null;
         }
 
         await RestartAndReplayAsync();
