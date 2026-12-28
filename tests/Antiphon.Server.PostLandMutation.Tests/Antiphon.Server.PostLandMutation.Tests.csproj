@@ -28,7 +28,6 @@
     <Compile Include="../Antiphon.Tests/Application/CardWorkTransitionWorld.cs" Link="Application/CardWorkTransitionWorld.cs" />
     <Compile Include="../Antiphon.Tests/Application/PostLandMutationWorld.cs" Link="Application/PostLandMutationWorld.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/DirectSessionRunnerClient.cs" Link="TestHelpers/DirectSessionRunnerClient.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/FakeSessionRunnerClient.cs" Link="TestHelpers/FakeSessionRunnerClient.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs" Link="TestHelpers/GitProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/PostLandWorldSnapshot.cs" Link="TestHelpers/PostLandWorldSnapshot.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />

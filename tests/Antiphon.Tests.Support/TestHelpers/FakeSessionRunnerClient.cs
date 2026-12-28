@@ -1,7 +1,6 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
-using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.Tests.TestHelpers;
@@ -132,7 +131,8 @@ internal sealed class FakeSessionRunnerClient : ISessionRunnerClient
             "modern",
             "harness fake runner",
             false,
-            SessionRunnerRuntime.SupportedTranscriptFormats,
+            // What SessionRunnerRuntime.SupportedTranscriptFormats advertises. The fake needs only the contract.
+            [TranscriptFormats.Claude, TranscriptFormats.Grok, TranscriptFormats.Codex],
             SessionBackends: backends,
             Features: features.Count == 0 ? null : features,
             VerificationCustodyBackend: VerificationStoreId is null ? null : VerificationCustodyBackend,

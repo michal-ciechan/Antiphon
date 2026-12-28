@@ -30,7 +30,6 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/C544DeliveryFault.cs" Link="TestHelpers/C544DeliveryFault.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ConfirmedTranscript.cs" Link="TestHelpers/ConfirmedTranscript.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/DefaultRunnerKit.cs" Link="TestHelpers/DefaultRunnerKit.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/FakeSessionRunnerClient.cs" Link="TestHelpers/FakeSessionRunnerClient.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/OverdueSweepHarness.cs" Link="TestHelpers/OverdueSweepHarness.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ParkGit.cs" Link="TestHelpers/ParkGit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />

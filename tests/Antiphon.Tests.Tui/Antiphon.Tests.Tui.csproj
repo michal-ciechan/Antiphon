@@ -124,7 +124,6 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/DirectSessionRunnerClient.cs" Link="TestHelpers/DirectSessionRunnerClient.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/EffortFixtureCompletion.cs" Link="TestHelpers/EffortFixtureCompletion.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/EffortFixtureComposer.cs" Link="TestHelpers/EffortFixtureComposer.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/FakeSessionRunnerClient.cs" Link="TestHelpers/FakeSessionRunnerClient.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/HerdrDisposalHttpFixture.cs" Link="TestHelpers/HerdrDisposalHttpFixture.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/OwnedPtyFixtureCleanup.cs" Link="TestHelpers/OwnedPtyFixtureCleanup.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
