@@ -24,118 +24,111 @@ namespace Antiphon.Tests.Application;
 /// </summary>
 [Category("Integration")]
 [Category("Slow")]
-[NotInParallel("MessageQueue")]
-[ParallelLimiter<ProcessSpawnLimit>]
+// Each world owns its database, queue and repository. Only Git runs out of process.
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class VerificationRoundDeliveryTests
 {
     private static readonly string[] FinalHeaderBits = ["verification=Final", "scope=Full", "final-review=none", "next=land"];
 
+    // The submission callback writes UserPrompt before returning. Keep transcript confirmation
+    // and advance the existing test clock for retries, without a wall-clock pre-Enter settle.
     [Test]
-    public async Task C544_CompletionReceipt()
+    [MatrixDataSource]
+    public async Task C544_CompletionReceipt(
+        [Matrix(false, true)] bool busy, [Matrix(false, true)] bool spill, [Matrix(false, true)] bool distill)
     {
-        foreach (var busy in new[] { false, true })
-        foreach (var spill in new[] { false, true })
-        foreach (var distill in new[] { false, true })
+        var row = $"busy={busy} spill={spill} distilled={distill}";
+        await using var rig = await C544DeliveryRig.CreateAsync(busy, spill, distill, postEvidenceSettleMs: 0);
+        var (taskId, report) = await rig.SettleReviewAsync();
+        var note = (await rig.NotificationAsync(taskId)).ShouldNotBeNull(row + ": obligation");
+        var rows = await rig.RowsAsync(taskId);
+        rows.Count.ShouldBe(1, row + ": one keyed row");
+        rows[0].SourceLandNotificationId.ShouldBe(note.Id, row);
+        rig.Caller.SubmittedBodies.ShouldBeEmpty(row + ": nothing typed at enqueue (WhenIdle)");
+        if (distill)
         {
-            var row = $"busy={busy} spill={spill} distilled={distill}";
-            await using var rig = await C544DeliveryRig.CreateAsync(busy, spill, distill);
-            var (taskId, report) = await rig.SettleReviewAsync();
-            var note = (await rig.NotificationAsync(taskId)).ShouldNotBeNull(row + ": obligation");
-            var rows = await rig.RowsAsync(taskId);
-            rows.Count.ShouldBe(1, row + ": one keyed row");
-            rows[0].SourceLandNotificationId.ShouldBe(note.Id, row);
-            rig.Caller.SubmittedBodies.ShouldBeEmpty(row + ": nothing typed at enqueue (WhenIdle)");
-            if (distill)
-            {
-                rows[0].HoldUntil.ShouldNotBeNull(row + ": held for distillation");
-                await rig.FlushAsync();
-                rig.Caller.SubmittedBodies.ShouldBeEmpty(row + ": held row not typed");
-                rig.DistillQueue.TryDequeue(out var request).ShouldBeTrue(row + ": one distiller admission");
-                (await rig.Queue.TryApplyDistillationAsync(request, note.ContentDigest, C544DeliveryRig.Summary, CancellationToken.None))
-                    .ShouldBeNull(row + ": distillation applied");
-            }
-            await rig.DeliverAsync(row);
-            await rig.ScanAsync();
-            await AssertReceivedOnceAsync(rig, taskId, row, FinalHeaderBits, expectKind: distill ? "distilled" : "raw", expectSpill: spill);
+            rows[0].HoldUntil.ShouldNotBeNull(row + ": held for distillation");
+            await rig.FlushAsync();
+            rig.Caller.SubmittedBodies.ShouldBeEmpty(row + ": held row not typed");
+            rig.DistillQueue.TryDequeue(out var request).ShouldBeTrue(row + ": one distiller admission");
+            (await rig.Queue.TryApplyDistillationAsync(request, note.ContentDigest, C544DeliveryRig.Summary, CancellationToken.None))
+                .ShouldBeNull(row + ": distillation applied");
         }
+        await rig.DeliverAsync(row);
+        await rig.ScanAsync();
+        await AssertReceivedOnceAsync(rig, taskId, row, FinalHeaderBits, expectKind: distill ? "distilled" : "raw", expectSpill: spill);
     }
 
     [Test]
-    public async Task C544_CompletionRecovery()
+    [MatrixDataSource]
+    public async Task C544_CompletionRecovery(
+        [Matrix("obligation-insert", "settled-committed", "note-insert", "note-committed", "wakeup-dropped",
+            "render-committed", "spill-written", "attempt-committed", "prompt-accepted")] string cut,
+        [Matrix(false, true)] bool busy, [Matrix(false, true)] bool distilledSpill)
     {
-        var cuts = new[]
+        var row = $"{cut} busy={busy} {(distilledSpill ? "distilled-spill" : "raw-inline")}";
+        await using var rig = await C544DeliveryRig.CreateAsync(busy, spill: distilledSpill, distill: distilledSpill, postEvidenceSettleMs: 0);
+        Guid taskId;
+        if (cut == "wakeup-dropped") rig.Boundary.DropCompletionWakeup = true;
+        else rig.Fault.Cut = cut is "render-committed" or "spill-written" or "attempt-committed" or "prompt-accepted" ? null : cut;
+        (taskId, _) = await rig.SettleReviewAsync();
+
+        if (cut == "obligation-insert")
         {
-            "obligation-insert", "settled-committed", "note-insert", "note-committed", "wakeup-dropped",
-            "render-committed", "spill-written", "attempt-committed", "prompt-accepted",
-        };
-        foreach (var cut in cuts)
-        foreach (var busy in new[] { false, true })
-        foreach (var distilledSpill in new[] { false, true })
-        {
-            var row = $"{cut} busy={busy} {(distilledSpill ? "distilled-spill" : "raw-inline")}";
-            await using var rig = await C544DeliveryRig.CreateAsync(busy, spill: distilledSpill, distill: distilledSpill);
-            Guid taskId;
-            if (cut == "wakeup-dropped") rig.Boundary.DropCompletionWakeup = true;
-            else rig.Fault.Cut = cut is "render-committed" or "spill-written" or "attempt-committed" or "prompt-accepted" ? null : cut;
-            (taskId, _) = await rig.SettleReviewAsync();
-
-            if (cut == "obligation-insert")
-            {
-                rig.Fault.Throws.ShouldBe(1, row);
-                (await rig.NotificationAsync(taskId)).ShouldBeNull(row + ": no obligation without its settlement");
-                (await rig.World.TaskAsync(taskId)).Status.ShouldBe(AgentTaskStatus.Dispatched, row + ": settlement rolled back");
-                await rig.RestartAsync();
-                var session = (await rig.World.TaskAsync(taskId)).AgentSessionId!.Value;
-                await rig.World.Services.GetRequiredService<AgentTaskReplyService>().OnTurnEndAsync(session, CancellationToken.None);
-            }
-
-            var note = (await rig.NotificationAsync(taskId)).ShouldNotBeNull(row + ": committed obligation");
-            if (distilledSpill && cut is not ("settled-committed" or "note-insert"))
-            {
-                // Distiller admission is part of the immediate path only; recovery never commissions another.
-                if (rig.DistillQueue.TryDequeue(out var request))
-                    (await rig.Queue.TryApplyDistillationAsync(request, note.ContentDigest, C544DeliveryRig.Summary, CancellationToken.None))
-                        .ShouldBeNull(row + ": immediate distillation");
-            }
-
-            if (cut is "render-committed" or "spill-written" or "attempt-committed" or "prompt-accepted")
-            {
-                rig.Fault.TaskId = taskId;
-                rig.Fault.Cut = cut;
-                // The cut may surface to the flusher or be absorbed by a producer that logs and retries later;
-                // either way only the armed cut may escape, and Throws proves it was reached.
-                try
-                {
-                    if (busy) await rig.EndCallerTurnAsync();
-                    else await rig.FlushAsync();
-                    if (cut == "prompt-accepted") await rig.ScanAsync();
-                }
-                catch (IOException e) when (e.Message.StartsWith("c544 completion persistence cut", StringComparison.Ordinal)) { }
-                rig.Fault.Throws.ShouldBe(1, row + ": cut reached");
-            }
-
-            // Unconfirmed until the complete prompt exists: never confirmed at enqueue.
-            var promptsNow = await rig.CallerPromptsAsync();
-            var current = (await rig.NotificationAsync(taskId))!;
-            var delivery = TaskCompletionNotification.TryReadDelivery(current.CompletionDeliveryJson);
-            var completeExists = delivery is not null && promptsNow.Any(p => PromptSubmissionMatch.IsCompleteIn(delivery.WireText, p.Text!));
-            if (!completeExists)
-            {
-                current.State.ShouldNotBe(LandNotificationState.Confirmed, row + ": not confirmed without the complete prompt");
-                current.ConfirmingPromptSequence.ShouldBeNull(row);
-            }
-            if (cut is "render-committed" or "spill-written")
-                rig.Caller.SubmittedBodies.ShouldBeEmpty(row + ": nothing typed at the cut");
-
+            rig.Fault.Throws.ShouldBe(1, row);
+            (await rig.NotificationAsync(taskId)).ShouldBeNull(row + ": no obligation without its settlement");
+            (await rig.World.TaskAsync(taskId)).Status.ShouldBe(AgentTaskStatus.Dispatched, row + ": settlement rolled back");
             await rig.RestartAsync();
-            rig.World.Clock.Advance(TimeSpan.FromMinutes(10));
-            await rig.ScanAsync();
-            if (rig.Busy) await rig.EndCallerTurnAsync();
-            await rig.FlushAsync();
-            await rig.ScanAsync();
-            await AssertReceivedOnceAsync(rig, taskId, row, FinalHeaderBits, expectKind: null, expectSpill: distilledSpill ? null : false);
-            (await rig.NotificationAsync(taskId))!.Id.ShouldBe(note.Id, row + ": same notification identity");
+            var session = (await rig.World.TaskAsync(taskId)).AgentSessionId!.Value;
+            await rig.World.Services.GetRequiredService<AgentTaskReplyService>().OnTurnEndAsync(session, CancellationToken.None);
         }
+
+        var note = (await rig.NotificationAsync(taskId)).ShouldNotBeNull(row + ": committed obligation");
+        if (distilledSpill && cut is not ("settled-committed" or "note-insert"))
+        {
+            // Distiller admission is part of the immediate path only; recovery never commissions another.
+            if (rig.DistillQueue.TryDequeue(out var request))
+                (await rig.Queue.TryApplyDistillationAsync(request, note.ContentDigest, C544DeliveryRig.Summary, CancellationToken.None))
+                    .ShouldBeNull(row + ": immediate distillation");
+        }
+
+        if (cut is "render-committed" or "spill-written" or "attempt-committed" or "prompt-accepted")
+        {
+            rig.Fault.TaskId = taskId;
+            rig.Fault.Cut = cut;
+            // The cut may surface to the flusher or be absorbed by a producer that logs and retries later;
+            // either way only the armed cut may escape, and Throws proves it was reached.
+            try
+            {
+                if (busy) await rig.EndCallerTurnAsync();
+                else await rig.FlushAsync();
+                if (cut == "prompt-accepted") await rig.ScanAsync();
+            }
+            catch (IOException e) when (e.Message.StartsWith("c544 completion persistence cut", StringComparison.Ordinal)) { }
+            rig.Fault.Throws.ShouldBe(1, row + ": cut reached");
+        }
+
+        // Unconfirmed until the complete prompt exists: never confirmed at enqueue.
+        var promptsNow = await rig.CallerPromptsAsync();
+        var current = (await rig.NotificationAsync(taskId))!;
+        var delivery = TaskCompletionNotification.TryReadDelivery(current.CompletionDeliveryJson);
+        var completeExists = delivery is not null && promptsNow.Any(p => PromptSubmissionMatch.IsCompleteIn(delivery.WireText, p.Text!));
+        if (!completeExists)
+        {
+            current.State.ShouldNotBe(LandNotificationState.Confirmed, row + ": not confirmed without the complete prompt");
+            current.ConfirmingPromptSequence.ShouldBeNull(row);
+        }
+        if (cut is "render-committed" or "spill-written")
+            rig.Caller.SubmittedBodies.ShouldBeEmpty(row + ": nothing typed at the cut");
+
+        await rig.RestartAsync();
+        rig.World.Clock.Advance(TimeSpan.FromMinutes(10));
+        await rig.ScanAsync();
+        if (rig.Busy) await rig.EndCallerTurnAsync();
+        await rig.FlushAsync();
+        await rig.ScanAsync();
+        await AssertReceivedOnceAsync(rig, taskId, row, FinalHeaderBits, expectKind: null, expectSpill: distilledSpill ? null : false);
+        (await rig.NotificationAsync(taskId))!.Id.ShouldBe(note.Id, row + ": same notification identity");
     }
 
     /// <summary>
@@ -147,120 +140,118 @@ public sealed class VerificationRoundDeliveryTests
     /// task marker and the profile block above the attempt floor.
     /// </summary>
     [Test]
-    public async Task C544_BriefHandoffRecovery()
+    [MatrixDataSource]
+    public async Task C544_BriefHandoffRecovery(
+        [Matrix("fresh", "warm", "follow-up")] string path,
+        [Matrix(false, true)] bool spilled, [Matrix(false, true)] bool busy)
     {
-        foreach (var path in new[] { "fresh", "warm", "follow-up" })
-        foreach (var spilled in new[] { false, true })
-        foreach (var busy in new[] { false, true })
+        var row = $"{path} {(spilled ? "spilled" : "inline")} busy={busy}";
+        await using var world = await C544World.CreateAsync(delegation: d =>
         {
-            var row = $"{path} {(spilled ? "spilled" : "inline")} busy={busy}";
-            await using var world = await C544World.CreateAsync(delegation: d =>
-            {
-                d.PoolEnabled = path != "fresh"; // a disabled pool retires idle delegates before dispatch
-                d.PoolReservedForCallerMinutes = 0;
-                d.BriefInlineMaxBytes = spilled ? 900 : 43_200;
-                d.ModernPtyBriefInlineMaxBytes = spilled ? 900 : 43_200;
-            });
-            var request = path == "fresh" ? world.FinalReview() : world.FinalReview() with { Workspace = WorkspaceMode.Shared };
-            var created = await world.CreateTaskAsync(request);
-            Guid? warmSession = path == "fresh" ? null : await SeedWarmAgentAsync(world, created.Id, pinned: path == "follow-up");
+            d.PoolEnabled = path != "fresh"; // a disabled pool retires idle delegates before dispatch
+            d.PoolReservedForCallerMinutes = 0;
+            d.BriefInlineMaxBytes = spilled ? 900 : 43_200;
+            d.ModernPtyBriefInlineMaxBytes = spilled ? 900 : 43_200;
+        }, verification: v => v.PostEvidenceSettleMs = 0);
+        var request = path == "fresh" ? world.FinalReview() : world.FinalReview() with { Workspace = WorkspaceMode.Shared };
+        var created = await world.CreateTaskAsync(request);
+        Guid? warmSession = path == "fresh" ? null : await SeedWarmAgentAsync(world, created.Id, pinned: path == "follow-up");
 
-            await using (var scope = world.Services.CreateAsyncScope())
-                await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickAsync(CancellationToken.None);
+        await using (var scope = world.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickAsync(CancellationToken.None);
 
-            var task = await world.TaskAsync(created.Id);
-            task.Status.ShouldBe(AgentTaskStatus.Dispatched, $"{row}: {task.FailureReason}");
-            var session = task.AgentSessionId.ShouldNotBeNull(row);
-            if (warmSession is Guid expected)
-                session.ShouldBe(expected, $"{row}: reused the warm session (workspace={task.Workspace} dir={task.WorkingDirectory} "
-                    + $"level={task.ModelLevel} kind={task.AgentKind} project={task.ProjectId} env={task.InheritedLaunchEnvJson} repo={world.RepositoryPath})");
-            var marker = DelegationReportFormatter.TaskMarker(created.Id);
-            async Task<List<SessionQueuedMessage>> BriefRowsAsync()
-            {
-                await using var db = world.CreateContext();
-                return await db.SessionQueuedMessages.AsNoTracking()
-                    .Where(m => m.AgentSessionId == session && m.ExecutionTaskId == created.Id && m.Body.Contains(marker))
-                    .ToListAsync();
-            }
-            (await BriefRowsAsync()).Count.ShouldBe(1, row + ": the brief row committed with the task");
-            (await PromptsAsync(world, session)).ShouldNotContain(p => p.Text!.Contains(marker), row + ": nothing typed before recovery");
+        var task = await world.TaskAsync(created.Id);
+        task.Status.ShouldBe(AgentTaskStatus.Dispatched, $"{row}: {task.FailureReason}");
+        var session = task.AgentSessionId.ShouldNotBeNull(row);
+        if (warmSession is Guid expected)
+            session.ShouldBe(expected, $"{row}: reused the warm session (workspace={task.Workspace} dir={task.WorkingDirectory} "
+                + $"level={task.ModelLevel} kind={task.AgentKind} project={task.ProjectId} env={task.InheritedLaunchEnvJson} repo={world.RepositoryPath})");
+        var marker = DelegationReportFormatter.TaskMarker(created.Id);
+        async Task<List<SessionQueuedMessage>> BriefRowsAsync()
+        {
+            await using var db = world.CreateContext();
+            return await db.SessionQueuedMessages.AsNoTracking()
+                .Where(m => m.AgentSessionId == session && m.ExecutionTaskId == created.Id && m.Body.Contains(marker))
+                .ToListAsync();
+        }
+        (await BriefRowsAsync()).Count.ShouldBe(1, row + ": the brief row committed with the task");
+        (await PromptsAsync(world, session)).ShouldNotContain(p => p.Text!.Contains(marker), row + ": nothing typed before recovery");
 
-            // Process lost: recreate every provider; the session's process comes back (reconciler resume).
-            await world.RestartAsync();
-            var adapter = new FakeAgentProtocolAdapter();
-            await using var _ = adapter;
-            var connection = world.Schema.ConnectionString;
-            await adapter.EnableClaudeDialogObservationAsync(connection, session);
-            Task InsertAsync(Guid id, string kind, string? text = null, string? stopReason = null,
-                DateTime? timestamp = null, string? connectionString = null) =>
-                StoreAwareTranscript.WriteAsync(world.Services, id, () => BridgeQueueHarness.InsertEntryAsync(
-                    id, kind, text, stopReason, timestamp, connectionString: connectionString));
-            await InsertAsync(session, TranscriptKinds.UserPrompt, "prior turn", connectionString: connection);
+        // Process lost: recreate every provider; the session's process comes back (reconciler resume).
+        await world.RestartAsync();
+        var adapter = new FakeAgentProtocolAdapter();
+        await using var _ = adapter;
+        var connection = world.Schema.ConnectionString;
+        await adapter.EnableClaudeDialogObservationAsync(connection, session);
+        Task InsertAsync(Guid id, string kind, string? text = null, string? stopReason = null,
+            DateTime? timestamp = null, string? connectionString = null) =>
+            StoreAwareTranscript.WriteAsync(world.Services, id, () => BridgeQueueHarness.InsertEntryAsync(
+                id, kind, text, stopReason, timestamp, connectionString: connectionString));
+        await InsertAsync(session, TranscriptKinds.UserPrompt, "prior turn", connectionString: connection);
+        await InsertAsync(session, TranscriptKinds.TurnEnd, stopReason: TranscriptKinds.StopReasons.EndTurn,
+            connectionString: connection);
+        if (busy)
+            await InsertAsync(session, TranscriptKinds.AssistantText, "delegate is mid-turn", connectionString: connection);
+        adapter.OnSubmitted = async submitted =>
+        {
+            var promptAt = DateTime.UtcNow;
+            await InsertAsync(session, TranscriptKinds.UserPrompt, submitted, timestamp: promptAt,
+                connectionString: connection);
+            // The real CLI writes a manual boundary immediately after a /compact prompt.
+            if (submitted.StartsWith("/compact", StringComparison.Ordinal))
+                await InsertAsync(session, TranscriptKinds.CompactBoundary, "(manual)",
+                    timestamp: promptAt.AddMilliseconds(1), connectionString: connection);
             await InsertAsync(session, TranscriptKinds.TurnEnd, stopReason: TranscriptKinds.StopReasons.EndTurn,
                 connectionString: connection);
-            if (busy)
-                await InsertAsync(session, TranscriptKinds.AssistantText, "delegate is mid-turn", connectionString: connection);
-            adapter.OnSubmitted = async submitted =>
-            {
-                var promptAt = DateTime.UtcNow;
-                await InsertAsync(session, TranscriptKinds.UserPrompt, submitted, timestamp: promptAt,
-                    connectionString: connection);
-                // The real CLI writes a manual boundary immediately after a /compact prompt.
-                if (submitted.StartsWith("/compact", StringComparison.Ordinal))
-                    await InsertAsync(session, TranscriptKinds.CompactBoundary, "(manual)",
-                        timestamp: promptAt.AddMilliseconds(1), connectionString: connection);
-                await InsertAsync(session, TranscriptKinds.TurnEnd, stopReason: TranscriptKinds.StopReasons.EndTurn,
-                    connectionString: connection);
-            };
-            world.Services.GetRequiredService<AgentSessionRuntime>().Register(session, adapter);
-            // The substitute for the runner's launch/resume: the process is up. Only the session row moves;
-            // task and queue rows are never edited.
-            await using (var up = world.CreateContext())
-                await up.AgentSessions.Where(s => s.Id == session && s.Status == SessionStatus.Starting)
-                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, SessionStatus.Running));
+        };
+        world.Services.GetRequiredService<AgentSessionRuntime>().Register(session, adapter);
+        // The substitute for the runner's launch/resume: the process is up. Only the session row moves;
+        // task and queue rows are never edited.
+        await using (var up = world.CreateContext())
+            await up.AgentSessions.Where(s => s.Id == session && s.Status == SessionStatus.Starting)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, SessionStatus.Running));
 
-            await using (var scope = world.Services.CreateAsyncScope())
-                await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickAsync(CancellationToken.None);
-            var queue = world.Services.GetRequiredService<SessionMessageQueueService>();
-            await queue.FlushStrandedQueuesAsync(CancellationToken.None);
-            await queue.FlushIfIdleAsync(session, CancellationToken.None);
-            if (busy)
-            {
-                adapter.SubmittedBodies.ShouldBeEmpty(row + ": a busy delegate gets zero writes before TurnEnd");
-                await InsertAsync(session, TranscriptKinds.TurnEnd, stopReason: TranscriptKinds.StopReasons.EndTurn,
-                    connectionString: connection);
-                await queue.OnTurnEndAsync(session, CancellationToken.None);
-                // A warm unrelated reuse types the refocus /compact first; its own TurnEnd releases the brief.
-                await queue.OnTurnEndAsync(session, CancellationToken.None);
-            }
-
-            var rows = await BriefRowsAsync();
-            rows.Count.ShouldBe(1, row + ": recovery never re-enqueues a committed brief");
-            var carrying = (await PromptsAsync(world, session)).Where(p => p.Text!.Contains(marker)).ToList();
-            if (carrying.Count != 1)
-            {
-                await using var diag = world.CreateContext();
-                var s = await diag.AgentSessions.AsNoTracking().SingleAsync(x => x.Id == session);
-                carrying.Count.ShouldBe(1, $"{row}: exactly one UserPrompt carries the task marker; session={s.Status} "
-                    + $"row={rows[0].Status}/{rows[0].DeliveryAttempts}/{rows[0].DeliveryVerdict}/{rows[0].HoldUntil} typed={adapter.SubmittedBodies.Count}");
-            }
-            carrying[0].Sequence.ShouldBeGreaterThan(rows[0].LastDeliveryBaselineSequence ?? 0, row + ": above the attempt floor");
-            PromptSubmissionMatch.IsCompleteIn(rows[0].Body, carrying[0].Text!).ShouldBeTrue(row + ": complete brief prompt");
-            var durable = carrying[0].Text!;
-            if (spilled)
-            {
-                durable.ShouldContain("YOUR BRIEF IS NOT IN THIS MESSAGE", Case.Sensitive, row);
-                var spill = Path.Combine(task.WorkingDirectory!, ".antiphon", $"task-{DelegationReportFormatter.Short(created.Id)}-brief.md");
-                File.Exists(spill).ShouldBeTrue(row + ": spilled brief file");
-                durable = await File.ReadAllTextAsync(spill);
-            }
-            else
-            {
-                durable.ShouldNotContain("YOUR BRIEF IS NOT IN THIS MESSAGE", Case.Sensitive, row);
-            }
-            durable.ShouldContain("--- verification profile ---", Case.Sensitive, row + ": profile block delivered");
-            durable.ShouldContain("round: Final", Case.Sensitive, row);
+        await using (var scope = world.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickAsync(CancellationToken.None);
+        var queue = world.Services.GetRequiredService<SessionMessageQueueService>();
+        await queue.FlushStrandedQueuesAsync(CancellationToken.None);
+        await queue.FlushIfIdleAsync(session, CancellationToken.None);
+        if (busy)
+        {
+            adapter.SubmittedBodies.ShouldBeEmpty(row + ": a busy delegate gets zero writes before TurnEnd");
+            await InsertAsync(session, TranscriptKinds.TurnEnd, stopReason: TranscriptKinds.StopReasons.EndTurn,
+                connectionString: connection);
+            await queue.OnTurnEndAsync(session, CancellationToken.None);
+            // A warm unrelated reuse types the refocus /compact first; its own TurnEnd releases the brief.
+            await queue.OnTurnEndAsync(session, CancellationToken.None);
         }
+
+        var rows = await BriefRowsAsync();
+        rows.Count.ShouldBe(1, row + ": recovery never re-enqueues a committed brief");
+        var carrying = (await PromptsAsync(world, session)).Where(p => p.Text!.Contains(marker)).ToList();
+        if (carrying.Count != 1)
+        {
+            await using var diag = world.CreateContext();
+            var s = await diag.AgentSessions.AsNoTracking().SingleAsync(x => x.Id == session);
+            carrying.Count.ShouldBe(1, $"{row}: exactly one UserPrompt carries the task marker; session={s.Status} "
+                + $"row={rows[0].Status}/{rows[0].DeliveryAttempts}/{rows[0].DeliveryVerdict}/{rows[0].HoldUntil} typed={adapter.SubmittedBodies.Count}");
+        }
+        carrying[0].Sequence.ShouldBeGreaterThan(rows[0].LastDeliveryBaselineSequence ?? 0, row + ": above the attempt floor");
+        PromptSubmissionMatch.IsCompleteIn(rows[0].Body, carrying[0].Text!).ShouldBeTrue(row + ": complete brief prompt");
+        var durable = carrying[0].Text!;
+        if (spilled)
+        {
+            durable.ShouldContain("YOUR BRIEF IS NOT IN THIS MESSAGE", Case.Sensitive, row);
+            var spill = Path.Combine(task.WorkingDirectory!, ".antiphon", $"task-{DelegationReportFormatter.Short(created.Id)}-brief.md");
+            File.Exists(spill).ShouldBeTrue(row + ": spilled brief file");
+            durable = await File.ReadAllTextAsync(spill);
+        }
+        else
+        {
+            durable.ShouldNotContain("YOUR BRIEF IS NOT IN THIS MESSAGE", Case.Sensitive, row);
+        }
+        durable.ShouldContain("--- verification profile ---", Case.Sensitive, row + ": profile block delivered");
+        durable.ShouldContain("round: Final", Case.Sensitive, row);
     }
 
     /// <summary>
@@ -587,7 +578,7 @@ public sealed class VerificationRoundDeliveryTests
     [Test]
     public async Task C544_SnapshotRendersRecovery()
     {
-        await using var rig = await C544DeliveryRig.CreateAsync(busy: false);
+        await using var rig = await C544DeliveryRig.CreateAsync(busy: false, postEvidenceSettleMs: 0);
         var baseline = await rig.World.SettleReviewAsync();
         await rig.FlushAsync();
         await rig.ScanAsync();
@@ -626,7 +617,7 @@ public sealed class VerificationRoundDeliveryTests
         foreach (var spill in new[] { false, true })
         {
             var row = $"{cut} spill={spill}";
-            await using var rig = await C544DeliveryRig.CreateAsync(busy: false, spill: spill);
+            await using var rig = await C544DeliveryRig.CreateAsync(busy: false, spill: spill, postEvidenceSettleMs: 0);
             var (taskId, _) = await rig.SettleReviewAsync();
             rig.Fault.TaskId = taskId;
             rig.Fault.Cut = cut;
@@ -654,7 +645,7 @@ public sealed class VerificationRoundDeliveryTests
     [Test]
     public async Task C544_LateReplacementRejected()
     {
-        await using var rig = await C544DeliveryRig.CreateAsync(busy: false, distill: true);
+        await using var rig = await C544DeliveryRig.CreateAsync(busy: false, distill: true, postEvidenceSettleMs: 0);
         var (taskId, _) = await rig.SettleReviewAsync();
         var note = (await rig.NotificationAsync(taskId))!;
         var held = await rig.RowAsync(taskId);
@@ -691,7 +682,7 @@ public sealed class VerificationRoundDeliveryTests
     {
         foreach (var kind in new[] { "raw", "distilled", "polled-shrunk", "spilled" })
         {
-            await using var rig = await C544DeliveryRig.CreateAsync(busy: false, spill: kind == "spilled", distill: kind == "distilled");
+            await using var rig = await C544DeliveryRig.CreateAsync(busy: false, spill: kind == "spilled", distill: kind == "distilled", postEvidenceSettleMs: 0);
             var (taskId, _) = await rig.SettleReviewAsync();
             var note = (await rig.NotificationAsync(taskId))!;
             if (kind == "distilled")
@@ -726,7 +717,7 @@ public sealed class VerificationRoundDeliveryTests
     [Test]
     public async Task C544_KindAwareDistillation()
     {
-        await using var rig = await C544DeliveryRig.CreateAsync(busy: true, distill: true);
+        await using var rig = await C544DeliveryRig.CreateAsync(busy: true, distill: true, postEvidenceSettleMs: 0);
         var (taskId, _) = await rig.SettleReviewAsync();
         var completion = (await rig.NotificationAsync(taskId))!;
         rig.DistillQueue.TryDequeue(out var completionRequest).ShouldBeTrue();
@@ -773,7 +764,7 @@ public sealed class VerificationRoundDeliveryTests
     [Test]
     public async Task C544_SameRootBatchMembership()
     {
-        await using var rig = await C544DeliveryRig.CreateAsync(busy: true);
+        await using var rig = await C544DeliveryRig.CreateAsync(busy: true, postEvidenceSettleMs: 0);
         var root = await rig.RootOrchestratorAsync();
         var (first, _) = await rig.SettleReviewAsync(root: root);
         var (second, _) = await rig.SettleReviewAsync(root: root);
@@ -803,7 +794,7 @@ public sealed class VerificationRoundDeliveryTests
     [Test]
     public async Task C544_PointerReceiptRequiresContent()
     {
-        await using var rig = await C544DeliveryRig.CreateAsync(busy: false, spill: true);
+        await using var rig = await C544DeliveryRig.CreateAsync(busy: false, spill: true, postEvidenceSettleMs: 0);
         var (taskId, _) = await rig.SettleReviewAsync();
         await rig.DeliverAsync("pointer");
         var delivery = TaskCompletionNotification.TryReadDelivery((await rig.NotificationAsync(taskId))!.CompletionDeliveryJson)!;
@@ -827,7 +818,7 @@ public sealed class VerificationRoundDeliveryTests
     [Test]
     public async Task C544_ReportRegeneratedFromSnapshot()
     {
-        await using var rig = await C544DeliveryRig.CreateAsync(busy: false, spill: true, replyInlineMaxChars: 4_000, reportStore: true);
+        await using var rig = await C544DeliveryRig.CreateAsync(busy: false, spill: true, replyInlineMaxChars: 4_000, reportStore: true, postEvidenceSettleMs: 0);
         rig.Fault.Cut = "settled-committed";
         var (taskId, _) = await rig.SettleReviewAsync(padding: 400);
         var snapshot = TaskCompletionNotification.TryReadSnapshot((await rig.NotificationAsync(taskId))!.CompletionSnapshotJson)!;
@@ -853,7 +844,7 @@ public sealed class VerificationRoundDeliveryTests
     [Test]
     public async Task C544_DistillationDeadlineSurvivesRestart()
     {
-        await using var rig = await C544DeliveryRig.CreateAsync(busy: false, distill: true);
+        await using var rig = await C544DeliveryRig.CreateAsync(busy: false, distill: true, postEvidenceSettleMs: 0);
         var (taskId, _) = await rig.SettleReviewAsync();
         var hold = (await rig.RowAsync(taskId)).HoldUntil.ShouldNotBeNull();
         var snapshot = TaskCompletionNotification.TryReadSnapshot((await rig.NotificationAsync(taskId))!.CompletionSnapshotJson)!;
@@ -881,7 +872,7 @@ public sealed class VerificationRoundDeliveryTests
     {
         foreach (var row in new[] { "header-only", "truncated", "id-only" })
         {
-            await using var rig = await C544DeliveryRig.CreateAsync(busy: false);
+            await using var rig = await C544DeliveryRig.CreateAsync(busy: false, postEvidenceSettleMs: 0);
             var (taskId, _) = await rig.SettleReviewAsync();
             var note = (await rig.NotificationAsync(taskId))!;
             // The caller's terminal records a false prompt for the first attempt; nothing is inserted by hand.
@@ -931,7 +922,7 @@ public sealed class VerificationRoundDeliveryTests
     [Test]
     public async Task C544_StampIsNotReceipt()
     {
-        await using var rig = await C544DeliveryRig.CreateAsync(busy: false);
+        await using var rig = await C544DeliveryRig.CreateAsync(busy: false, postEvidenceSettleMs: 0);
         var root = await rig.RootOrchestratorAsync();
         var (earlier, _) = await rig.SettleReviewAsync(root: root);
         await rig.DeliverAsync("earlier");
@@ -961,7 +952,7 @@ public sealed class VerificationRoundDeliveryTests
         foreach (var busy in new[] { false, true })
         {
             var row = $"busy={busy}";
-            await using var rig = await C544DeliveryRig.CreateAsync(busy);
+            await using var rig = await C544DeliveryRig.CreateAsync(busy, postEvidenceSettleMs: 0);
             var (taskId, _) = await rig.SettleReviewAsync();
             var note = (await rig.NotificationAsync(taskId))!;
             await rig.DeliverAsync(row);
@@ -982,7 +973,7 @@ public sealed class VerificationRoundDeliveryTests
     {
         foreach (var wrong in new[] { "destination", "digest" })
         {
-            await using var rig = await C544DeliveryRig.CreateAsync(busy: false);
+            await using var rig = await C544DeliveryRig.CreateAsync(busy: false, postEvidenceSettleMs: 0);
             rig.Fault.Cut = "settled-committed";
             var (taskId, _) = await rig.SettleReviewAsync();
             var note = (await rig.NotificationAsync(taskId))!;
@@ -1020,7 +1011,7 @@ public sealed class VerificationRoundDeliveryTests
         foreach (var status in new[] { SessionStatus.Stopped, SessionStatus.Failed })
         {
             var row = status.ToString();
-            await using var rig = await C544DeliveryRig.CreateAsync(busy: false);
+            await using var rig = await C544DeliveryRig.CreateAsync(busy: false, postEvidenceSettleMs: 0);
             var (taskId, _) = await rig.SettleReviewAsync();
             await rig.FlushAsync();
             rig.Caller.SubmittedBodies.Count.ShouldBe(1, row);
@@ -1048,7 +1039,7 @@ public sealed class VerificationRoundDeliveryTests
     public async Task C1605_RegenerationTimeoutAdvancesRetryAndContinuesScan()
     {
         await using var rig = await C544DeliveryRig.CreateAsync(busy: false, spill: true,
-            replyInlineMaxChars: 4_000, reportStore: true, privateReportGate: true);
+            replyInlineMaxChars: 4_000, reportStore: true, privateReportGate: true, postEvidenceSettleMs: 0);
         var watch = rig.ReportWatch.ShouldNotBeNull();
         rig.Fault.Rearm("settled-committed");
         var (left, _) = await rig.SettleReviewAsync(padding: 400);
