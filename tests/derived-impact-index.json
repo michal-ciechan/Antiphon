@@ -3902,9 +3902,9 @@
     },
     {
       "path": "server/Application/Interfaces/IRepositoryMutationLease.cs",
-      "classes": 41,
+      "classes": 42,
       "reason": "cap",
-      "owed": 16,
+      "owed": 17,
       "first": [
         "TerminalTaskResidueTests",
         "AgentTaskDeadSessionReconciliationTests",
@@ -3929,6 +3929,7 @@
         "RemoteWorkspacePreparerTests",
         "RepairSourceDispatchTests",
         "RepairSourceSettlementTests",
+        "RepositoryMutationLeaseTests",
         "ReviewEvidenceRebindingTests",
         "SettledWorktreeRemovalTests",
         "TerminalTaskResidueTests"
@@ -60284,7 +60285,8 @@
         "AgentTaskLandRemoteSourceRetentionDTests",
         "RepositoryChildLockTests",
         "RepositoryChildRecoveryCommandTests",
-        "RepositoryChildRecoveryTests"
+        "RepositoryChildRecoveryTests",
+        "RepositoryMutationLeaseTests"
       ]
     },
     {
