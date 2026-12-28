@@ -1,0 +1,336 @@
+using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Services;
+using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
+using Microsoft.EntityFrameworkCore;
+using Shouldly;
+using TUnit.Core;
+
+namespace Antiphon.Tests.Application;
+
+/// <summary>
+/// CARD-2836. Without a transcript record the queue presses Enter again after 7 s and 14 s, and once more in later
+/// passes. If the message did arrive and its turn opens an approval before the record is there, that Enter chooses in it.
+/// A swallowed Enter must still be made good. The two differ by what stands from the message to the end of the screen: after a
+/// swallowed Enter that is the box, as before the Enter.
+/// </summary>
+[Category("Integration")]
+[NotInParallel("MessageQueue")]
+[Category("Slow")]
+public class C2836RepeatedEnterTests
+{
+    private const string Body = "the message that the queue delivers to the agent";
+    private const string Lines = "line one of the message to the agent\nline two\nline three";
+    private static readonly CancellationToken Ct = CancellationToken.None;
+
+    /// <summary>
+    /// The message stands in the conversation above the dialog, as in the real programs. Nobody presses a key there, the
+    /// session lives on, and the operator hears of it. The record may come at any time.
+    /// </summary>
+    [Test, MatrixDataSource]
+    public async Task C2836_A_dialog_of_the_messages_own_turn_gets_no_Enter(
+        [Matrix(AgentKind.ClaudeCode, AgentKind.Codex, AgentKind.Grok)] AgentKind kind,
+        [Matrix(MessageSendMode.WhenIdle, MessageSendMode.Now)] MessageSendMode mode,
+        [Matrix(true, false)] bool earlierTurn)
+    {
+        await using var h = await CreateAsync(kind, earlierTurn);
+        h.Adapter.OnSubmitted = _ => ShowDialog(h, kind, framed: mode == MessageSendMode.WhenIdle);
+        var write = h.Now;
+
+        var answer = await SendAsync(h, mode);
+
+        Enters(h).ShouldBe(1);
+        if (kind == AgentKind.ClaudeCode && mode == MessageSendMode.Now && !earlierTurn)
+            return; // The changed screen was enough to report it as sent, and there is no row.
+        if (mode == MessageSendMode.Now)
+            answer.ShouldContain("Do not send it again");
+        await SweepAtAsync(h, write.AddMinutes(3));
+        await SweepAtAsync(h, write.AddMinutes(12));
+        await SweepAtAsync(h, write.AddMinutes(14));
+
+        Enters(h).ShouldBe(1, "each more would choose in the dialog");
+        h.Adapter.Inputs.Count(i => i.Contains(Body)).ShouldBe(1);
+        h.Adapter.KillGenerationCalls.ShouldBeEmpty("a terminal that shows a dialog does not hang");
+        var row = await RowAsync(h);
+        if (kind != AgentKind.ClaudeCode && row.DeliveryVerdict != DeliveryVerdict.Delivered)
+        {
+            (row.Status, row.DeliveryAttempts).ShouldBe((QueuedMessageStatus.Pending, 3));
+            (await PagesAsync(h)).ShouldBe(1);
+        }
+
+        await h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, Body, timestamp: h.Now);
+        await h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
+        await h.Queue.OnTurnEndAsync(h.SessionId, Ct);
+        (await RowAsync(h)).Status.ShouldBe(QueuedMessageStatus.Sent);
+        h.Adapter.Inputs.Count(i => i.Contains(Body)).ShouldBe(1);
+    }
+
+    /// <summary>Until the message is parked, nothing says that it is, or that somebody was typing.</summary>
+    [Test]
+    [Arguments(AgentKind.Codex)]
+    [Arguments(AgentKind.Grok)]
+    public async Task C2836_The_incident_names_the_missing_box(AgentKind kind)
+    {
+        await using var h = await CreateAsync(kind);
+        h.Adapter.OnSubmitted = _ => ShowDialog(h, kind);
+
+        await SendAsync(h, MessageSendMode.WhenIdle);
+
+        var incident = (await IncidentsAsync(h)).ShouldHaveSingleItem();
+        incident.ShouldContain("shows no input box");
+        incident.ShouldNotContain("PARKED");
+        incident.ShouldNotContain("typing");
+        var row = await RowAsync(h);
+        (row.Status, row.DeliveryAttempts).ShouldBe((QueuedMessageStatus.Pending, 1));
+        (await PagesAsync(h)).ShouldBe(0);
+    }
+
+    /// <summary>The terminal took the second or the third Enter, and only then the dialog opened.</summary>
+    [Test, MatrixDataSource]
+    public async Task C2836_A_dialog_after_a_repeated_Enter_ends_the_repeats(
+        [Matrix(AgentKind.Codex, AgentKind.Grok)] AgentKind kind, [Matrix(1, 2)] int swallowed)
+    {
+        await using var h = await CreateAsync(kind);
+        h.Adapter.SwallowSubmits = swallowed;
+        h.Adapter.OnSubmitted = _ => ShowDialog(h, kind);
+        var write = h.Now;
+
+        await SendAsync(h, MessageSendMode.WhenIdle);
+        await SweepAtAsync(h, write.AddMinutes(3));
+
+        Enters(h).ShouldBe(swallowed + 1);
+        h.Adapter.SubmittedBodies.ShouldBe([Body]);
+        h.Adapter.KillGenerationCalls.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// The box is an ordinary one, whatever its reader makes of it: Grok draws several lines in several rows, Codex adds a
+    /// note under the box or starts its tools, and the conversation above moves.
+    /// </summary>
+    [Test]
+    [Arguments(AgentKind.ClaudeCode, Body, Change.None)]
+    [Arguments(AgentKind.ClaudeCode, Lines, Change.None)]
+    [Arguments(AgentKind.Codex, Body, Change.None)]
+    [Arguments(AgentKind.Codex, Lines, Change.None)]
+    [Arguments(AgentKind.Codex, Body, Change.Above)]
+    [Arguments(AgentKind.Codex, Lines, Change.Above)]
+    [Arguments(AgentKind.Codex, Body, Change.Below)]
+    [Arguments(AgentKind.Grok, Body, Change.None)]
+    [Arguments(AgentKind.Grok, Lines, Change.None)]
+    [Arguments(AgentKind.Grok, Body, Change.Above)]
+    [Arguments(AgentKind.Grok, Lines, Change.Above)]
+    public async Task C2836_A_swallowed_Enter_is_repeated(AgentKind kind, string body, Change change)
+    {
+        await using var h = await CreateAsync(kind);
+        h.Adapter.SwallowSubmits = 2;
+        var draw = h.Adapter.BeforeRenderedSnapshot;
+        if (change != Change.None)
+            h.Adapter.BeforeRenderedSnapshot = () =>
+            {
+                draw!();
+                if (!h.Adapter.Inputs.Contains("\r")) return;
+                h.Adapter.RenderedScreenOverride = change == Change.Above
+                    ? "  Starting MCP servers (1/2): node_repl (1s \u2022 esc to interrupt)\n" + h.Adapter.RenderedScreenOverride
+                    : h.Adapter.RenderedScreenOverride + new string(' ', 60) + "\u26a0 1 warning \u00b7 f2 to view";
+            };
+
+        await SendAsync(h, MessageSendMode.WhenIdle, body);
+
+        Enters(h).ShouldBe(3);
+        h.Adapter.SubmittedBodies.ShouldBe([body]);
+        (await RowAsync(h)).DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+    }
+
+    /// <summary>
+    /// The server ended during the wait for the record. The attempt has no result, and the screen of before the Enter is
+    /// not known any more.
+    /// </summary>
+    [Test]
+    [Arguments(AgentKind.Codex, false)]
+    [Arguments(AgentKind.Codex, true)]
+    [Arguments(AgentKind.Grok, true)]
+    public async Task C2836_A_later_pass_presses_nothing_in_a_dialog(AgentKind kind, bool pending)
+    {
+        await using var h = await CreateAsync(kind);
+        await ShowDialog(h, kind);
+        var typed = h.Now.AddMinutes(-3);
+        await h.SeedPendingMessageAsync(Body, deliveryAttempts: 1, baselineSequence: 2, lastDeliveryStartedAt: typed,
+            status: pending ? QueuedMessageStatus.Pending : QueuedMessageStatus.Sent);
+
+        await SweepAtAsync(h, typed.AddMinutes(4));
+        await SweepAtAsync(h, typed.AddMinutes(6));
+
+        h.Adapter.Inputs.ShouldBeEmpty();
+        (await RowAsync(h)).DeliveryAttempts.ShouldBe(1);
+        await SweepAtAsync(h, typed.AddMinutes(12));
+        h.Adapter.Inputs.ShouldBeEmpty();
+        h.Adapter.KillGenerationCalls.ShouldBeEmpty();
+        (await RowAsync(h)).DeliveryAttempts.ShouldBe(3);
+        (await PagesAsync(h)).ShouldBe(1);
+    }
+
+    /// <summary>All three Enters were swallowed, and no restart follows. A later pass still presses it, on one row and on several.</summary>
+    [Test, MatrixDataSource]
+    public async Task C2836_A_later_pass_still_presses_a_swallowed_Enter(
+        [Matrix(AgentKind.Codex, AgentKind.Grok)] AgentKind kind, [Matrix(Body, Lines)] string body)
+    {
+        await using var h = await CreateAsync(kind, alwaysOn: false);
+        h.Adapter.SwallowSubmits = 3;
+        var write = h.Now;
+        await h.Queue.EnqueueAsync(h.SessionId, body, MessageSendMode.WhenIdle, Ct, QueuedMessageOrigin.Delegation);
+        Enters(h).ShouldBe(3);
+
+        await SweepAtAsync(h, write.AddMinutes(3));
+
+        Enters(h).ShouldBe(4);
+        h.Adapter.SubmittedBodies.ShouldBe([body]);
+        (await RowAsync(h)).DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+    }
+
+    /// <summary>
+    /// Without a transcript the vanished message is the only sign of its arrival, and it counts as before. Otherwise every
+    /// message of a session whose transcript was never found would be parked.
+    /// </summary>
+    [Test]
+    [Arguments(AgentKind.Codex)]
+    [Arguments(AgentKind.Grok)]
+    public async Task C2836_Without_a_transcript_a_message_that_left_the_screen_is_sent(AgentKind kind)
+    {
+        await using var h = await CreateAsync(kind, earlierTurn: false);
+        h.Adapter.OnSubmitted = async _ =>
+        {
+            await ShowDialog(h, kind);
+            h.Adapter.RenderedScreenOverride = h.Adapter.RenderedScreenOverride!.Replace(Body, "a summary");
+        };
+
+        await SendAsync(h, MessageSendMode.WhenIdle);
+
+        Enters(h).ShouldBe(1);
+        var row = await RowAsync(h);
+        (row.Status, row.DeliveryVerdict).ShouldBe((QueuedMessageStatus.Sent, DeliveryVerdict.Delivered));
+    }
+
+    /// <summary>A short message can also stand in a line that the dialog leaves on the screen, here the last one.</summary>
+    [Test]
+    public async Task C2836_A_word_of_the_footer_is_not_the_message_in_the_box()
+    {
+        await using var h = await CreateAsync(AgentKind.Grok);
+        h.Adapter.OnSubmitted = _ => ShowDialog(h, AgentKind.Grok);
+
+        await SendAsync(h, MessageSendMode.WhenIdle, "shortcuts");
+
+        Enters(h).ShouldBe(1);
+    }
+
+    /// <summary>A terminal that takes no Enter still shows the message in its box. It hangs, and an always-on agent is restarted.</summary>
+    [Test, MatrixDataSource]
+    public async Task C2836_A_terminal_that_takes_no_Enter_is_still_found(
+        [Matrix(AgentKind.Codex, AgentKind.Grok)] AgentKind kind, [Matrix(Body, Lines)] string body)
+    {
+        await using var h = await CreateAsync(kind);
+        h.Adapter.SwallowSubmits = int.MaxValue;
+
+        await SendAsync(h, MessageSendMode.WhenIdle, body);
+
+        Enters(h).ShouldBe(3);
+        h.Adapter.KillGenerationCalls.ShouldHaveSingleItem();
+    }
+
+    public enum Change { None, Above, Below }
+
+    private static int Enters(BridgeQueueHarness h) => h.Adapter.Inputs.Count(i => i == "\r");
+
+    private static Task ShowDialog(BridgeQueueHarness h, AgentKind kind, bool framed = true)
+    {
+        h.Adapter.BeforeRenderedSnapshot = null;
+        h.Adapter.RenderedScreenIncludesComposer = true;
+        h.Adapter.RenderedScreenOverride = kind switch
+        {
+            AgentKind.ClaudeCode => ClaudeDialogFixture.CapturedPermissionFrame,
+            AgentKind.Codex => $"\n\n\u203a {Body}\n\n\n  Would you like to run the following command?\n\n  $ git push\n\n"
+                + "\u203a 1. Yes, proceed (y)\n  2. No (esc)\n\n  Press enter to confirm or esc to cancel",
+            AgentKind.Grok when !framed => $"\n  \u2502 \u276f {Body} \u2502\n\n  Which way?\n  1. left\n  2. right\n  Enter:select\n",
+            // The last option is the chosen one, in a frame like that of the box.
+            _ => $"\n  \u276f {Body}\n\n  \u256d\u2500\u2500\u2500\u2500\u256e\n  \u2502 Run git push?\n  \u2502   1. Yes \u2502\n"
+                + "  \u2502 \u276f 2. No \u2502\n  \u2570\u2500\u2500\u2500\u2500\u256f\n\n  Shift+Tab:mode  \u2502  Ctrl+x:shortcuts",
+        };
+        return Task.CompletedTask;
+    }
+
+    private static async Task<string> SendAsync(BridgeQueueHarness h, MessageSendMode mode, string body = Body)
+    {
+        try
+        {
+            await ImmediateDeliveryAnswer.ForAsync(ImmediateDeliveryAnswer.NoRow,
+                () => h.Queue.EnqueueAsync(h.SessionId, body, mode, Ct));
+            return "";
+        }
+        catch (Exception ex)
+        {
+            return ex.Message;
+        }
+    }
+
+    private static async Task<BridgeQueueHarness> CreateAsync(AgentKind kind, bool earlierTurn = true, bool alwaysOn = true)
+    {
+        var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
+        {
+            AlwaysOn = alwaysOn,
+            TimeProvider = QueueTestClock.Advancing(20),
+            ConfigureDeliveryVerification = v =>
+            {
+                v.PollIntervalMs = 500;
+                v.TranscriptConfirmTimeoutSeconds = 30;
+                v.ReEnterIntervalSeconds = 7;
+                v.PostFailureConfirmGraceSeconds = 20;
+            },
+        });
+        if (kind != AgentKind.ClaudeCode)
+        {
+            h.Adapter.DialogGuardEnabled = h.Adapter.ClaudeComposerChrome = false;
+            h.Adapter.RenderedScreenIncludesComposer = true;
+            h.Adapter.BeforeRenderedSnapshot = () => h.Adapter.RenderedScreenOverride = Box(kind, h.Adapter.ComposerText);
+            await using var db = BridgeQueueHarness.CreateContext();
+            await db.AgentSessions.Where(s => s.Id == h.SessionId).ExecuteUpdateAsync(u => u
+                .SetProperty(s => s.AgentKind, kind)
+                .SetProperty(s => s.GrokRulesState, GrokRulesState.Ready));
+        }
+        if (earlierTurn)
+            await h.InsertTurnAsync("an earlier prompt", "an earlier answer");
+        return h;
+    }
+
+    // Codex as in v0160-queue-draft.txt, and Grok as in grok-empty-composer.txt.
+    private static string Box(AgentKind kind, string text) => kind == AgentKind.Codex
+        ? $"\n\u203a {text.ReplaceLineEndings("\n  ")}\n\n  GPT-6.1-Sol medium \u00b7 /test/cwd"
+        : $"  \u256d\u2500\u2500\u2500\u2500\u256e\n  \u2502 > {text.ReplaceLineEndings(" \u2502\n  \u2502   ")} \u2502\n"
+            + "  \u2570\u2500\u2500\u2500\u2500\u256f\n\n  Shift+Tab:mode  \u2502  Ctrl+x:shortcuts";
+
+    private static async Task SweepAtAsync(BridgeQueueHarness h, DateTime at)
+    {
+        if (at > h.Now)
+            ((ScaledTimeProvider)h.Clock).Advance(at - h.Now);
+        await h.Queue.FlushStrandedQueuesAsync(Ct);
+    }
+
+    private static async Task<List<string>> IncidentsAsync(BridgeQueueHarness h)
+    {
+        await using var db = BridgeQueueHarness.CreateContext();
+        return await db.AgentIncidents.AsNoTracking().Where(i => i.AgentId == h.AgentId
+            && i.Kind == AgentIncidentKind.DeliveryVerificationFailed).Select(i => i.Message).ToListAsync();
+    }
+
+    private static async Task<int> PagesAsync(BridgeQueueHarness h)
+    {
+        await using var db = BridgeQueueHarness.CreateContext();
+        return await db.Alerts.AsNoTracking().CountAsync(a => a.SessionId == h.SessionId);
+    }
+
+    private static async Task<SessionQueuedMessage> RowAsync(BridgeQueueHarness h)
+    {
+        await using var db = BridgeQueueHarness.CreateContext();
+        return await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.AgentSessionId == h.SessionId);
+    }
+}

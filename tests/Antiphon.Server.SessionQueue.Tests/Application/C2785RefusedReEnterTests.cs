@@ -28,7 +28,7 @@ public class C2785RefusedReEnterTests
     public async Task C2785_A_refused_repeat_goes_on_waiting_for_the_record(AgentKind kind)
     {
         await using var h = await CreateAsync(kind);
-        h.Adapter.OnSubmitted = _ => Task.CompletedTask; // The record comes late.
+        h.Adapter.SwallowSubmits = 1; // The box still shows the text when the record comes.
         var refused = RefuseEnters(h, enter => enter == 2, async () =>
         {
             await h.InsertTranscriptEntryAsync(TranscriptKinds.UserPrompt, Body, timestamp: h.Now);
@@ -67,7 +67,7 @@ public class C2785RefusedReEnterTests
     public async Task C2785_Without_a_record_the_wait_ends_and_the_prompt_stays_an_attempt(AgentKind kind)
     {
         await using var h = await CreateAsync(kind);
-        h.Adapter.OnSubmitted = _ => Task.CompletedTask;
+        h.Adapter.SwallowSubmits = int.MaxValue;
         var refused = RefuseEnters(h, enter => enter > 1);
 
         var started = h.Now;
@@ -108,7 +108,7 @@ public class C2785RefusedReEnterTests
     public async Task C2785_A_repeat_that_gets_through_ends_the_doubt()
     {
         await using var h = await CreateAsync(AgentKind.Grok);
-        h.Adapter.OnSubmitted = _ => Task.CompletedTask;
+        h.Adapter.SwallowSubmits = int.MaxValue;
         var refused = RefuseEnters(h, enter => enter == 2);
 
         await h.Queue.EnqueueAsync(h.SessionId, Body, MessageSendMode.WhenIdle, CancellationToken.None);
@@ -123,7 +123,7 @@ public class C2785RefusedReEnterTests
     public async Task C2785_A_send_now_without_a_record_ends_as_unknown_and_keeps_the_session()
     {
         await using var h = await CreateAsync(AgentKind.Grok);
-        h.Adapter.OnSubmitted = _ => Task.CompletedTask;
+        h.Adapter.SwallowSubmits = int.MaxValue;
         RefuseEnters(h, enter => enter > 1);
 
         await Should.ThrowAsync<InputDeliveryUncertainException>(() =>
@@ -168,7 +168,7 @@ public class C2785RefusedReEnterTests
         await using (var db = BridgeQueueHarness.CreateContext())
             await db.AgentSessions.Where(s => s.Id == h.SessionId)
                 .ExecuteUpdateAsync(u => u.SetProperty(s => s.SessionBackend, SessionBackend.Herdr));
-        h.Adapter.OnSubmitted = _ => Task.CompletedTask;
+        h.Adapter.SwallowSubmits = int.MaxValue;
         var refused = RefuseEnters(h, enter => enter > 1);
 
         await h.Queue.EnqueueAsync(h.SessionId, Body, MessageSendMode.WhenIdle, CancellationToken.None);
@@ -185,7 +185,7 @@ public class C2785RefusedReEnterTests
     public async Task C2785_A_repeat_with_an_unknown_result_ends_the_wait_as_before()
     {
         await using var h = await CreateAsync(AgentKind.Grok);
-        h.Adapter.OnSubmitted = _ => Task.CompletedTask;
+        h.Adapter.SwallowSubmits = int.MaxValue;
         var refused = RefuseEnters(h, enter => enter > 1, failure: new HttpRequestException("reply lost"));
 
         await h.Queue.EnqueueAsync(h.SessionId, Body, MessageSendMode.WhenIdle, CancellationToken.None);

@@ -141,6 +141,9 @@ public sealed partial class SessionMessageQueueService
     private static string HeldByDraftIncident =>
         "Somebody was typing in the terminal, so the queue did not press Enter on it and did NOT restart the session. "
         + $"The message waits {DraftWait}. The next delivery after that presses Enter, and what stands there goes out with the message.";
+    // CARD-2836. The queue does not know that it is a dialog, only that the box is gone.
+    private const string NoBoxAnswer = "The message was typed and submitted, and since then the terminal shows no input box, "
+        + "such as during a dialog. The message is in the queue and is not typed again before the box is back";
     private static string HeldByDraftAnswer => $"The message is in the queue. It waits {DraftWait}";
 
     private async Task ReportHeldByDraftAsync(Guid sessionId, DateTime since)
@@ -250,7 +253,10 @@ public sealed partial class SessionMessageQueueService
                 + $"Past {Math.Max(0, _verification.PreFirstTurnNoEvidenceGraceMinutes)} minutes "
                 + "from enqueue, attempts charge normally and the message parks.");
 
-        var fate = f.MayHaveArrived
+        var fate = f.MayHaveArrived && !f.Parked
+            ? " Since the Enter the terminal shows no input box, such as during a dialog, so the message may have arrived."
+              + " It stays queued and is neither submitted nor typed again before the box is back."
+            : f.MayHaveArrived
             ? " The terminal did not show the message for certain, so it may have arrived."
               + " It is PARKED in the queue and is not typed again. Send it now only if the session does not show it."
             : f.Parked

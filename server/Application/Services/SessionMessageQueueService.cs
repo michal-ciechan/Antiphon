@@ -704,16 +704,16 @@ public sealed partial class SessionMessageQueueService
                 if (IsCompactCommand(kind, nowBody))
                     unfinished = (nowBody, nowBaseline, false);
                 outcome = await DeliverAsync(sessionId, nowBody, ct, nowBaseline);
-                if (outcome.SubmitWithheld || outcome.HeldByDraft)
+                if (outcome.SubmitWithheld || outcome.HeldByDraft || outcome.NoBox)
                 {
                     // CARD-2821: a screen that nobody could read says nothing about the session. As a row, the
                     // attempt gets its record or its Enter later, and a terminal that takes none is found then.
                     // CARD-2822: nor does a person's text, and the row waits for its end.
                     // A /compact whose Enter was sent keeps its own rule (CARD-2809).
-                    var waits = outcome.HeldByDraft
+                    var waits = (outcome.HeldByDraft || outcome.NoBox)
                         && (outcome.Verdict == DeliveryVerdict.NoComposerEvidence || !IsCompactCommand(kind, nowBody));
                     unfinished = (nowBody, nowBaseline, waits);
-                    throw new InputDeliveryUncertainException(sessionId, waits ? HeldByDraftAnswer : null);
+                    throw new InputDeliveryUncertainException(sessionId, !waits ? null : outcome.NoBox ? NoBoxAnswer : HeldByDraftAnswer);
                 }
                 if (outcome.Verdict != DeliveryVerdict.NoTranscriptRecord)
                     unfinished = null;
@@ -1358,7 +1358,8 @@ public sealed partial class SessionMessageQueueService
             else
             {
                 await HandleDeliveryFailureAsync(sessionId, [row.Id], outcome.Verdict, ct, capturedGeneration,
-                    pointerConsumed: outcome.PointerConsumed, heldByDraft: outcome.HeldByDraft);
+                    pointerConsumed: outcome.PointerConsumed,
+                    heldByDraft: outcome.HeldByDraft || outcome.NoBox, mayHaveArrived: outcome.NoBox);
                 await using var verifyScope = _scopeFactory.CreateAsyncScope();
                 var verifyStore = verifyScope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
                 var persisted = await verifyStore.FindMessageStatusAsync(row.Id, ct);
@@ -1373,7 +1374,7 @@ public sealed partial class SessionMessageQueueService
                     };
                 }
 
-                throw new ConflictException(outcome.HeldByDraft ? HeldByDraftAnswer + "."
+                throw new ConflictException(outcome.NoBox ? NoBoxAnswer + "." : outcome.HeldByDraft ? HeldByDraftAnswer + "."
                     : "Message delivery could not be verified — the terminal did not accept it "
                     + $"({Describe(outcome.Verdict)}). See the agent's incidents.");
             }
@@ -2056,7 +2057,8 @@ public sealed partial class SessionMessageQueueService
             if (outcome.Verdict != DeliveryVerdict.Delivered)
             {
                 await HandleDeliveryFailureAsync(sessionId, [message.Id], outcome.Verdict, ct, capturedGeneration,
-                    pointerConsumed: outcome.PointerConsumed, heldByDraft: outcome.HeldByDraft);
+                    pointerConsumed: outcome.PointerConsumed,
+                    heldByDraft: outcome.HeldByDraft || outcome.NoBox, mayHaveArrived: outcome.NoBox);
                 var disposition = await ReadReceiptAttemptDispositionAsync(sessionId, [message.Id], ct);
                 if (disposition.Deferred || (StandingResumeNote.IsNote(message) && disposition.Confirmed))
                 {
@@ -2064,7 +2066,7 @@ public sealed partial class SessionMessageQueueService
                     await PublishQueueChangedAsync(retained, ct);
                     return retained;
                 }
-                throw new ConflictException(SendNowHold(outcome.HeldByDraft ? HeldByDraftAnswer
+                throw new ConflictException(SendNowHold(outcome.NoBox ? NoBoxAnswer : outcome.HeldByDraft ? HeldByDraftAnswer
                     : "Message delivery could not be verified — the terminal did not accept it "
                     + $"({Describe(outcome.Verdict)}). The message has been returned to the queue", message.CreatedAt));
             }
@@ -3233,10 +3235,13 @@ public sealed partial class SessionMessageQueueService
                 return UtcNow() - (head.LastDeliveryStartedAt ?? head.CreatedAt) < WaitInGrokLimit
                     ? FlushResult.Nothing : await ParkTypedAsync(store, sessionId, run, sessionGeneration, ct);
             var retryReading = await ClassifyTypedComposerAsync(sessionId, sessionKind, [(head.Id, body)], ct);
-            if (ComposerStillHoldsTypedBody(retryReading.Finding))
+            // CARD-2836: the message can also stand in the conversation, above a dialog.
+            var noBox = retryReading.Finding == TypedComposerFinding.HeadOccupied && await MayBeDialogAsync(sessionId, sessionKind, body, ct);
+            if (ComposerStillHoldsTypedBody(retryReading.Finding) && !noBox)
                 return await EnterOnlyConfirmLockedAsync(store, sessionId, run, body, ct, ceilings);
-            if (retryReading.Finding == TypedComposerFinding.Clear
-                && await HowToRetryAsync(sessionId, sessionKind, ct) is var retry and not Retry.Type)
+            var retry = noBox ? Retry.Wait : retryReading.Finding == TypedComposerFinding.Clear
+                ? await HowToRetryAsync(sessionId, sessionKind, ct) : Retry.Type;
+            if (retry != Retry.Type)
             {
                 if (retry == Retry.EnterOnly)
                     return await EnterOnlyConfirmLockedAsync(store, sessionId, run, body, ct, ceilings, boxNotEmpty: true);
@@ -3453,7 +3458,8 @@ public sealed partial class SessionMessageQueueService
         }
 
         await HandleDeliveryFailureAsync(sessionId, ids, outcome.Verdict, ct, capturedGeneration,
-            pointerConsumed: outcome.PointerConsumed, heldByDraft: outcome.HeldByDraft);
+            pointerConsumed: outcome.PointerConsumed,
+            heldByDraft: outcome.HeldByDraft || outcome.NoBox, mayHaveArrived: outcome.NoBox);
         var disposition = await ReadReceiptAttemptDispositionAsync(sessionId, ids, ct);
         if (disposition.Deferred) return TemporaryBlock();
         if (run.Any(StandingResumeNote.IsNote) && disposition.Confirmed) return FlushResult.LateConfirmed;
@@ -4018,6 +4024,9 @@ public sealed partial class SessionMessageQueueService
             var reading = personsText
                 ? new TypedComposerReading(TypedComposerFinding.Clear, remaining[0].Id)
                 : await ClassifyTypedComposerAsync(sessionId, sessionKind, [(remaining[0].Id, body)], ct);
+            // CARD-2836: as a Pending row it waits for the box, and somebody hears of it if that does not come back.
+            if (reading.Finding == TypedComposerFinding.HeadOccupied && await MayBeDialogAsync(sessionId, sessionKind, body, ct))
+                reading = new(TypedComposerFinding.Clear, reading.BodyId);
             if (ComposerStillHoldsTypedBody(reading.Finding))
             {
                 if (compact && !await ClaudeBoxHoldsAsync(sessionId, body, ct))
@@ -4259,7 +4268,7 @@ public sealed partial class SessionMessageQueueService
             && await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } after && !BoxHoldsText(kind, after.RenderedScreen);
         await HandleDeliveryFailureAsync(sessionId, ids, outcome.Verdict, ct, capturedGeneration,
             enterOnlyRecovery: true, pointerConsumed: outcome.PointerConsumed,
-            heldByDraft: outcome.HeldByDraft || tookEnter, mayHaveArrived: mayHaveArrived);
+            heldByDraft: outcome.HeldByDraft || outcome.NoBox || tookEnter, mayHaveArrived: mayHaveArrived || outcome.NoBox);
         return FlushResult.Failed;
     }
 
@@ -4401,11 +4410,15 @@ public sealed partial class SessionMessageQueueService
     /// CARD-2822: no record, and a repeated Enter was held back because it would have submitted a person's text. The
     /// message goes back to the queue, which waits for the end of that text, and the session is not restarted.
     /// </param>
+    /// <param name="NoBox">
+    /// CARD-2836: no record, and the terminal shows no input box since the Enter, most likely a dialog of the message's
+    /// own turn. The message goes back to the queue and is not typed again without the box. The session is not restarted.
+    /// </param>
     private readonly record struct DeliveryOutcome(
         DeliveryVerdict Verdict, string? RecordText = null, string ConfirmedBy = DeliveryConfirmedBy.None,
         string? UnavailabilityCode = null, bool SpillWriteFailedBeforeInput = false, bool PointerConsumed = false,
         string? TranscriptKind = null, bool SubmitWithheld = false, bool HasCompleteUserPrompt = false,
-        int? ScreenEnters = null, bool HeldByDraft = false)
+        int? ScreenEnters = null, bool HeldByDraft = false, bool NoBox = false)
     {
         public static DeliveryOutcome Delivered { get; } = new(DeliveryVerdict.Delivered);
         public static DeliveryOutcome Of(DeliveryVerdict verdict, string? recordText = null) =>
@@ -5222,6 +5235,11 @@ public sealed partial class SessionMessageQueueService
                 }
                 if (heldByDraft && (observable || fullInline || compact || !sawPositiveSubmit))
                     return DeliveryOutcome.Of(DeliveryVerdict.NoTranscriptRecord) with { HeldByDraft = true };
+                // CARD-2836: a terminal that hangs shows the message in its box as before.
+                if (kind != AgentKind.ClaudeCode && (observable || fullInline || !sawPositiveSubmit)
+                    && await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { RenderedScreen: var lastScreen }
+                    && MayBeDialog(kind, screenBeforeSubmit, lastScreen, body))
+                    return DeliveryOutcome.Of(DeliveryVerdict.NoTranscriptRecord) with { NoBox = true };
                 if (fullInline || compact)
                     return DeliveryOutcome.Of(DeliveryVerdict.NoTranscriptRecord);
                 if (!observable)
@@ -5303,10 +5321,11 @@ public sealed partial class SessionMessageQueueService
             if (mayReEnter && onlyIntoText && !(await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } box
                 && BoxHoldsText(kind, box.RenderedScreen)))
                 mayReEnter = false;
-            // CARD-2825: on the empty box an Enter is Grok's "send now" for a prompt that waits there, and ends the turn.
-            if (mayReEnter && kind == AgentKind.Grok
-                && await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { RenderedScreen: var grokScreen }
-                && ComposerReadsEmpty(kind, grokScreen))
+            // CARD-2836: the message's own turn can have opened a dialog. On the empty box an Enter is Grok's "send now" for
+            // a prompt that waits there, and ends the turn (CARD-2825). Claude's write is refused by the runner itself.
+            if (mayReEnter && kind != AgentKind.ClaudeCode
+                && !(await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } shown
+                    && StillInBox(kind, screenBeforeSubmit, shown.RenderedScreen, body)))
                 mayReEnter = false;
             if (mayReEnter)
             {

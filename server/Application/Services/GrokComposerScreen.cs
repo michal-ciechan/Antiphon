@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Antiphon.Agents.Pty;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -52,6 +53,23 @@ public static class GrokComposerScreen
         return PromptBody(lines[prompt]).Length == 0
             ? GrokComposerState.Empty
             : GrokComposerState.Draft;
+    }
+
+    /// <summary>
+    /// CARD-2836: the box at the bottom begins with this message, in one row or in several. A dialog in a frame of the
+    /// same kind shows something else.
+    /// </summary>
+    public static bool BoxShows(string? rendered, string body)
+    {
+        var lines = (rendered ?? "").ReplaceLineEndings("\n").Split('\n');
+        var prompt = Array.FindLastIndex(lines, IsPromptLine);
+        if (prompt < 0)
+            return false;
+        var end = prompt + 1;
+        while (end < lines.Length && lines[end].TrimStart() is [Box, ..])
+            end++;
+        return lines[end..].All(line => string.IsNullOrWhiteSpace(line) || IsChrome(line))
+            && ComposerDeliveryEvidence.BeginsWith(PromptBody(lines[prompt]) + string.Concat(lines[(prompt + 1)..end]), body);
     }
 
     /// <summary>

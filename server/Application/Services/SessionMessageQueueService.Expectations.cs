@@ -400,6 +400,24 @@ public sealed partial class SessionMessageQueueService
         _ => DeliveryEvidenceFor(kind).ComposerHoldsText(screen),
     };
 
+    /// <summary>
+    /// CARD-2836: the message stands in the box, so an Enter submits it. A swallowed Enter leaves everything from the message
+    /// to the end of the screen as it was, for every provider and however many rows the box has. A submitted message stands
+    /// in the conversation, with something else below it. Only a box that is known for certain may have changed below it.
+    /// </summary>
+    private bool StillInBox(AgentKind? kind, string? before, string screen, string body) =>
+        ComposerDeliveryEvidence.StandsAsBefore(before, screen, body)
+        || (kind == AgentKind.Grok ? GrokComposerScreen.BoxShows(screen, body)
+            : DeliveryEvidenceFor(kind).ComposerHoldsText(screen));
+
+    private bool MayBeDialog(AgentKind? kind, string? before, string screen, string body) =>
+        !ComposerReadsEmpty(kind, screen) && !StillInBox(kind, before, screen, body);
+
+    // A later pass has no screen of before the Enter to compare with. Claude's writes are guarded by the runner.
+    private async Task<bool> MayBeDialogAsync(Guid sessionId, AgentKind kind, string body, CancellationToken ct) =>
+        kind != AgentKind.ClaudeCode && await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } snapshot
+        && MayBeDialog(kind, null, snapshot.RenderedScreen, body);
+
     private bool CanReadBoxOf(AgentKind? kind) =>
         kind is AgentKind.ClaudeCode or AgentKind.Grok || DeliveryEvidenceFor(kind).JudgesSubmitFromComposer;
 

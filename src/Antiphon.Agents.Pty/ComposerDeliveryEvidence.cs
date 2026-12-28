@@ -205,6 +205,31 @@ public static class ComposerDeliveryEvidence
         return Normalize(screen).Contains(head, StringComparison.Ordinal);
     }
 
+    /// <summary>CARD-2836: the head of the body stands at the beginning of the composer's text.</summary>
+    public static bool BeginsWith(string composer, string body) =>
+        Normalize(body) is { Length: > 0 } typed
+        && Normalize(composer).StartsWith(typed[..Math.Min(typed.Length, FragmentSpan)], StringComparison.Ordinal);
+
+    /// <summary>
+    /// CARD-2836: everything from the end of the body to the end of the screen reads as before. Without a
+    /// recognisable end of the body, as behind a paste placeholder, the whole screen must.
+    /// </summary>
+    public static bool StandsAsBefore(string? screenBefore, string screenNow, string body)
+    {
+        var before = Normalize(screenBefore ?? string.Empty);
+        var now = Normalize(screenNow);
+        if (before.Length == 0)
+            return false;
+        if (before == now)
+            return true;
+        var end = Normalize(body);
+        if (end.Length < WindowLength)
+            return false;
+        end = end[^Math.Min(end.Length, FragmentSpan)..];
+        var from = before.LastIndexOf(end, StringComparison.Ordinal);
+        return from >= 0 && now.EndsWith(before[from..], StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// The <c>#N</c> of every <c>[Pasted text #N +M lines]</c> on a rendered screen. Read from the
     /// RAW screen, not the whitespace-stripped form, because the number is what identifies the

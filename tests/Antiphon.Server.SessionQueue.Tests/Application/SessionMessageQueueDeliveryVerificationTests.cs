@@ -957,8 +957,8 @@ public partial class SessionMessageQueueDeliveryVerificationTests
 
         await h.Queue.EnqueueAsync(h.SessionId, body, MessageSendMode.WhenIdle, CancellationToken.None);
 
-        h.Adapter.Inputs.ShouldBe([body, "\r", "\r", "\r"],
-            "observable confirm re-presses Enter; it must not re-type the body");
+        h.Adapter.Inputs.ShouldBe([body, "\r"],
+            "the body has left the composer, so no Enter follows it (CARD-2836), and it is not re-typed");
         h.Adapter.SubmittedBodies.ShouldBe([body],
             "the first Enter accepted the body (queued-shape: composer emptied)");
         h.Adapter.Killed.ShouldBeFalse();
