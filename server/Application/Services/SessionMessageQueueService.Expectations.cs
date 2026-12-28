@@ -379,7 +379,7 @@ public sealed partial class SessionMessageQueueService
 
     // CARD-2822: Codex and Grok show a long message as a placeholder, so a box that is not empty may still hold it. Without
     // a readable box a dialog may be open, where an Enter would choose. DeliverAsync knows what to do with an overlay.
-    private async Task<Retry> HowToRetryAsync(Guid sessionId, AgentKind kind, CancellationToken ct)
+    private async Task<Retry> HowToRetryAsync(Guid sessionId, AgentKind kind, string body, CancellationToken ct)
     {
         if (kind != AgentKind.Grok && !DeliveryEvidenceFor(kind).JudgesSubmitFromComposer)
             return Retry.Type;
@@ -388,16 +388,17 @@ public sealed partial class SessionMessageQueueService
         if (ShowsTerminalOverlay(kind, snapshot.RenderedScreen)
             || await ReadsTwiceAsync(sessionId, screen => ComposerReadsEmpty(kind, screen), ct))
             return Retry.Type;
-        return BoxHoldsText(kind, snapshot.RenderedScreen) ? Retry.EnterOnly : Retry.Wait;
+        return BoxHoldsText(kind, snapshot.RenderedScreen, body) ? Retry.EnterOnly : Retry.Wait;
     }
 
-    // The box is readable for certain and holds some text.
-    private bool BoxHoldsText(AgentKind? kind, string screen) => kind switch
+    // The box is readable for certain and holds some text. Several rows are certain only if they are this body.
+    private bool BoxHoldsText(AgentKind? kind, string screen, string body) => kind switch
     {
         AgentKind.ClaudeCode => TryReadComposerRegion(AgentKind.ClaudeCode, screen, out var composer)
             && !ClaudeScreen.ComposerContentIsEmpty(composer),
-        AgentKind.Grok => GrokComposerScreen.Classify(screen) == GrokComposerState.Draft,
-        _ => DeliveryEvidenceFor(kind).ComposerHoldsText(screen),
+        AgentKind.Grok => GrokComposerScreen.HoldsText(screen) || GrokComposerScreen.BoxShows(screen, body),
+        _ => DeliveryEvidenceFor(kind) is var evidence
+            && (evidence.ComposerHoldsText(screen) || evidence.ComposerShows(screen, body)),
     };
 
     /// <summary>
@@ -406,17 +407,17 @@ public sealed partial class SessionMessageQueueService
     /// in the conversation, with something else below it. Only a box that is known for certain may have changed below it.
     /// </summary>
     private bool StillInBox(AgentKind? kind, string? before, string screen, string body) =>
-        ComposerDeliveryEvidence.StandsAsBefore(before, screen, body)
-        || (kind == AgentKind.Grok ? GrokComposerScreen.BoxShows(screen, body)
-            : DeliveryEvidenceFor(kind).ComposerHoldsText(screen));
+        !ComposerReadsEmpty(kind, screen) // A prompt that waits in Grok stands directly above the empty box.
+        && (ComposerDeliveryEvidence.StandsAsBefore(before, screen, body)
+            || (kind == AgentKind.Grok ? GrokComposerScreen.BoxShows(screen, body) : BoxHoldsText(kind, screen, body)));
 
     private bool MayBeDialog(AgentKind? kind, string? before, string screen, string body) =>
         !ComposerReadsEmpty(kind, screen) && !StillInBox(kind, before, screen, body);
 
     // A later pass has no screen of before the Enter to compare with. Claude's writes are guarded by the runner.
-    private async Task<bool> MayBeDialogAsync(Guid sessionId, AgentKind kind, string body, CancellationToken ct) =>
+    private async Task<bool> LeftTheBoxAsync(Guid sessionId, AgentKind kind, string body, CancellationToken ct) =>
         kind != AgentKind.ClaudeCode && await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } snapshot
-        && MayBeDialog(kind, null, snapshot.RenderedScreen, body);
+        && !StillInBox(kind, null, snapshot.RenderedScreen, body);
 
     private bool CanReadBoxOf(AgentKind? kind) =>
         kind is AgentKind.ClaudeCode or AgentKind.Grok || DeliveryEvidenceFor(kind).JudgesSubmitFromComposer;

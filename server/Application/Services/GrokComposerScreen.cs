@@ -56,6 +56,17 @@ public static class GrokComposerScreen
     }
 
     /// <summary>
+    /// CARD-2836: the box holds some text. Its border stands directly above the prompt. Above the last option of a dialog
+    /// in such a frame stands another option.
+    /// </summary>
+    public static bool HoldsText(string? rendered)
+    {
+        var lines = (rendered ?? "").ReplaceLineEndings("\n").Split('\n');
+        return Classify(rendered) == GrokComposerState.Draft && Array.FindLastIndex(lines, IsPromptLine) is > 0 and var prompt
+            && lines[prompt - 1].TrimStart() is [TopLeft or SquareTopLeft, ..];
+    }
+
+    /// <summary>
     /// CARD-2836: the box at the bottom begins with this message, in one row or in several. A dialog in a frame of the
     /// same kind shows something else.
     /// </summary>

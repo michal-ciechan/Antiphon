@@ -23,6 +23,7 @@ public class C2836RepeatedEnterTests
 {
     private const string Body = "the message that the queue delivers to the agent";
     private const string Lines = "line one of the message to the agent\nline two\nline three";
+    private const string Paragraphs = "the first paragraph of the message\n\nthe second one";
     private static readonly CancellationToken Ct = CancellationToken.None;
 
     /// <summary>
@@ -117,6 +118,7 @@ public class C2836RepeatedEnterTests
     [Arguments(AgentKind.Codex, Body, Change.Above)]
     [Arguments(AgentKind.Codex, Lines, Change.Above)]
     [Arguments(AgentKind.Codex, Body, Change.Below)]
+    [Arguments(AgentKind.Codex, Paragraphs, Change.Below)]
     [Arguments(AgentKind.Grok, Body, Change.None)]
     [Arguments(AgentKind.Grok, Lines, Change.None)]
     [Arguments(AgentKind.Grok, Body, Change.Above)]
@@ -172,9 +174,13 @@ public class C2836RepeatedEnterTests
     }
 
     /// <summary>All three Enters were swallowed, and no restart follows. A later pass still presses it, on one row and on several.</summary>
-    [Test, MatrixDataSource]
-    public async Task C2836_A_later_pass_still_presses_a_swallowed_Enter(
-        [Matrix(AgentKind.Codex, AgentKind.Grok)] AgentKind kind, [Matrix(Body, Lines)] string body)
+    [Test]
+    [Arguments(AgentKind.Codex, Body)]
+    [Arguments(AgentKind.Codex, Lines)]
+    [Arguments(AgentKind.Codex, Paragraphs)]
+    [Arguments(AgentKind.Grok, Body)]
+    [Arguments(AgentKind.Grok, Lines)]
+    public async Task C2836_A_later_pass_still_presses_a_swallowed_Enter(AgentKind kind, string body)
     {
         await using var h = await CreateAsync(kind, alwaysOn: false);
         h.Adapter.SwallowSubmits = 3;
@@ -187,6 +193,109 @@ public class C2836RepeatedEnterTests
         Enters(h).ShouldBe(4);
         h.Adapter.SubmittedBodies.ShouldBe([body]);
         (await RowAsync(h)).DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+    }
+
+    /// <summary>The server ended between the text and the Enter, or before the result. "Send now" can finish it too.</summary>
+    [Test]
+    [Arguments(AgentKind.Codex, Paragraphs, false)]
+    [Arguments(AgentKind.Codex, Paragraphs, true)]
+    [Arguments(AgentKind.Codex, Lines, true)]
+    [Arguments(AgentKind.Grok, Lines, true)]
+    public async Task C2836_A_message_that_stands_in_the_box_is_submitted(AgentKind kind, string body, bool sendNow)
+    {
+        await using var h = await CreateAsync(kind, alwaysOn: false);
+        h.Adapter.PrimeComposer(body);
+        var typed = h.Now.AddMinutes(-3);
+        var id = await h.SeedPendingMessageAsync(body, deliveryAttempts: 1, baselineSequence: 2, lastDeliveryStartedAt: typed,
+            origin: QueuedMessageOrigin.Delegation, status: sendNow ? QueuedMessageStatus.Pending : QueuedMessageStatus.Sent);
+
+        if (sendNow)
+            await h.Queue.SendNowAsync(h.SessionId, id, Ct);
+        else
+            await SweepAtAsync(h, h.Now);
+
+        h.Adapter.Inputs.ShouldBe(["\r"]);
+        h.Adapter.SubmittedBodies.ShouldBe([body]);
+        (await RowAsync(h)).DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+    }
+
+    /// <summary>The message waits in Grok as "#1" directly above the empty box. From it to the end the screen reads as before.</summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2836_A_message_that_waits_above_an_empty_box_gets_no_Enter(bool laterPass)
+    {
+        await using var h = await CreateAsync(AgentKind.Grok);
+        h.Adapter.OnSubmitted = _ => Wait();
+        if (!laterPass)
+        {
+            await SendAsync(h, MessageSendMode.WhenIdle);
+            Enters(h).ShouldBe(1);
+            return;
+        }
+        await Wait();
+        var typed = h.Now.AddMinutes(-3);
+        await h.SeedPendingMessageAsync(Body, deliveryAttempts: 1, baselineSequence: 2, lastDeliveryStartedAt: typed);
+
+        await SweepAtAsync(h, typed.AddMinutes(4));
+        await SweepAtAsync(h, typed.AddMinutes(14));
+
+        h.Adapter.Inputs.ShouldBeEmpty();
+        (await PagesAsync(h)).ShouldBe(1);
+
+        Task Wait()
+        {
+            h.Adapter.BeforeRenderedSnapshot = null;
+            h.Adapter.RenderedScreenOverride = $"  #1 {Body}\n" + Box(AgentKind.Grok, "").Replace('>', '\u276f');
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>The message has scrolled away. The last option of a dialog, in a frame like that of the box, is no draft.</summary>
+    [Test]
+    public async Task C2836_A_framed_dialog_without_the_message_gets_no_Enter()
+    {
+        await using var h = await CreateAsync(AgentKind.Grok);
+        await ShowDialog(h, AgentKind.Grok);
+        h.Adapter.RenderedScreenOverride = h.Adapter.RenderedScreenOverride!.Replace(Body, "a summary");
+        var typed = h.Now.AddMinutes(-3);
+        await h.SeedPendingMessageAsync(Body, deliveryAttempts: 1, baselineSequence: 2, lastDeliveryStartedAt: typed);
+
+        await SweepAtAsync(h, typed.AddMinutes(4));
+
+        h.Adapter.Inputs.ShouldBeEmpty();
+    }
+
+    /// <summary>A later pass looks several times before it presses Enter. The dialog can open between any two of these looks.</summary>
+    [Test, MatrixDataSource]
+    public async Task C2836_No_Enter_follows_a_look_at_a_dialog(
+        [Matrix(AgentKind.Codex, AgentKind.Grok)] AgentKind kind, [Matrix(1, 2, 3, 4, 5, 6)] int looks)
+    {
+        await using var h = await CreateAsync(kind);
+        h.Adapter.PrimeComposer(Body);
+        var draw = h.Adapter.BeforeRenderedSnapshot!;
+        var seen = false;
+        h.Adapter.BeforeRenderedSnapshot = () =>
+        {
+            draw();
+            if (looks-- > 0) return;
+            ShowDialog(h, kind);
+            seen = true;
+        };
+        var typed = h.Now.AddMinutes(-3);
+        await h.SeedPendingMessageAsync(Body, deliveryAttempts: 1, baselineSequence: 2, lastDeliveryStartedAt: typed);
+        h.Adapter.BeforeInput = (_, _) =>
+        {
+            seen.ShouldBeFalse();
+            return Task.CompletedTask;
+        };
+
+        await SweepAtAsync(h, typed.AddMinutes(4));
+
+        if (seen)
+            h.Adapter.Inputs.Count.ShouldBeLessThanOrEqualTo(1);
+        else
+            h.Adapter.Inputs.ShouldNotBeEmpty();
     }
 
     /// <summary>

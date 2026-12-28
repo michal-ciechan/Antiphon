@@ -84,7 +84,7 @@ public sealed partial class SessionMessageQueueService
             return "somebody's text stands in the terminal";
         var sameProcess = !DeliveryGenerationChanged(row, SessionGeneration.Normalize(session.StartedAt));
         if (kind != AgentKind.ClaudeCode)
-            return sameProcess && await HowToRetryAsync(session.Id, kind, ct) == Retry.Wait
+            return sameProcess && await HowToRetryAsync(session.Id, kind, row.Body, ct) == Retry.Wait
                 ? "the terminal shows no readable input box" : null;
         var box = (await ClassifyTypedComposerAsync(session.Id, kind, [(row.Id, row.Body)], ct)).Finding;
         return box == TypedComposerFinding.Clear || sameProcess && ComposerStillHoldsTypedBody(box)

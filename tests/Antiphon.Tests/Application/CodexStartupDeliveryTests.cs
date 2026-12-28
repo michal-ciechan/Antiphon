@@ -358,13 +358,14 @@ public sealed class CodexStartupDeliveryTests
     }
 
     [Test]
-    public async Task Interrupted_typed_brief_recovers_with_enter_only()
+    [Arguments("held composer body")]
+    [Arguments("held composer body\n\nwith a second paragraph")]
+    public async Task Interrupted_typed_brief_recovers_with_enter_only(string body)
     {
         await using var h = await CreateCodexHarnessAsync(SessionStatus.Running);
         var adapter = h.Adapter;
         adapter.ReadyResult = true;
         ShowCodexBox(adapter);
-        const string body = "held composer body";
         adapter.PrimeComposer(body);
         await h.SeedPendingMessageAsync(body, deliveryAttempts: 1, status: QueuedMessageStatus.Sent);
         await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
@@ -528,14 +529,21 @@ public sealed class CodexStartupDeliveryTests
     }
 
     [Test]
-    public async Task Crash_after_attempt_commit_recovers_an_untyped_brief()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Crash_after_attempt_commit_recovers_an_untyped_brief(bool boxAppearsLater)
     {
         await using var h = await CreateCodexHarnessAsync(SessionStatus.Running);
         var adapter = h.Adapter;
         adapter.ReadyResult = true;
-        ShowCodexBox(adapter);
         const string body = "untyped after commit";
         var id = await h.SeedPendingMessageAsync(body, deliveryAttempts: 1, status: QueuedMessageStatus.Sent);
+        if (boxAppearsLater)
+        {
+            await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
+            adapter.Inputs.ShouldBeEmpty("without a box nobody knows whether the brief was typed");
+        }
+        ShowCodexBox(adapter);
         await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
         (await CompleteReceiptCountAsync(h, body)).ShouldBe(1, "R-62");
         await using var db = OpenDb(h);
@@ -811,7 +819,7 @@ public sealed class CodexStartupDeliveryTests
     {
         adapter.RenderedScreenIncludesComposer = true;
         adapter.BeforeRenderedSnapshot = () => adapter.RenderedScreenOverride =
-            $"\n\u203a {adapter.ComposerText}\n\n  GPT-6.1-Sol medium \u00b7 /test/cwd";
+            $"\n\u203a {adapter.ComposerText.Replace("\n", "\n  ")}\n\n  GPT-6.1-Sol medium \u00b7 /test/cwd";
     }
 
     private static async Task<BridgeQueueHarness> CreateCodexHarnessAsync(

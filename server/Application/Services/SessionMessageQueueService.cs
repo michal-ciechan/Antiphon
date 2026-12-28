@@ -1968,7 +1968,7 @@ public sealed partial class SessionMessageQueueService
                     throw new ConflictException("This /compact was already typed in this session generation.");
             }
             else if (typed && !correction && !DeliveryGenerationChanged(message, SessionGeneration.Normalize(session.StartedAt))
-                && await HowToRetryAsync(sessionId, session.AgentKind, ct) is var retry and not Retry.Type)
+                && await HowToRetryAsync(sessionId, session.AgentKind, message.Body, ct) is var retry and not Retry.Type)
             {
                 if (retry == Retry.Wait)
                     throw new ConflictException(SendNowHold("The message was typed before and may still stand in the "
@@ -3264,7 +3264,7 @@ public sealed partial class SessionMessageQueueService
             }
             // CARD-2825: it is not in the box, so Grok may keep it for the end of the turn. It gets no Enter and no second copy.
             if (sessionKind == AgentKind.Grok && await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { RenderedScreen: var screen }
-                && GrokComposerScreen.IsBusy(screen) && !BoxHoldsText(sessionKind, screen))
+                && GrokComposerScreen.IsBusy(screen) && !BoxHoldsText(sessionKind, screen, body))
             {
                 var frozen = await ReadFrozenCounterAsync(store, sessionId, sessionGeneration, ct);
                 return frozen is null && UtcNow() - (head.LastDeliveryStartedAt ?? head.CreatedAt) < WaitInGrokLimit
@@ -3273,11 +3273,11 @@ public sealed partial class SessionMessageQueueService
             _still.TryRemove(sessionId, out _);
             var retryReading = await ClassifyTypedComposerAsync(sessionId, sessionKind, [(head.Id, body)], ct);
             // CARD-2836: the message can also stand in the conversation, above a dialog.
-            var noBox = retryReading.Finding == TypedComposerFinding.HeadOccupied && await MayBeDialogAsync(sessionId, sessionKind, body, ct);
+            var noBox = retryReading.Finding == TypedComposerFinding.HeadOccupied && await LeftTheBoxAsync(sessionId, sessionKind, body, ct);
             if (ComposerStillHoldsTypedBody(retryReading.Finding) && !noBox)
                 return await EnterOnlyConfirmLockedAsync(store, sessionId, run, body, ct, ceilings);
             var retry = noBox ? Retry.Wait : retryReading.Finding == TypedComposerFinding.Clear
-                ? await HowToRetryAsync(sessionId, sessionKind, ct) : Retry.Type;
+                ? await HowToRetryAsync(sessionId, sessionKind, body, ct) : Retry.Type;
             if (retry != Retry.Type)
             {
                 if (retry == Retry.EnterOnly)
@@ -4064,7 +4064,7 @@ public sealed partial class SessionMessageQueueService
                 ? new TypedComposerReading(TypedComposerFinding.Clear, remaining[0].Id)
                 : await ClassifyTypedComposerAsync(sessionId, sessionKind, [(remaining[0].Id, body)], ct);
             // CARD-2836: as a Pending row it waits for the box, and somebody hears of it if that does not come back.
-            if (reading.Finding == TypedComposerFinding.HeadOccupied && await MayBeDialogAsync(sessionId, sessionKind, body, ct))
+            if (reading.Finding == TypedComposerFinding.HeadOccupied && await LeftTheBoxAsync(sessionId, sessionKind, body, ct))
                 reading = new(TypedComposerFinding.Clear, reading.BodyId);
             if (ComposerStillHoldsTypedBody(reading.Finding))
             {
@@ -4154,7 +4154,7 @@ public sealed partial class SessionMessageQueueService
         }
 
         if (await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is not { } before
-            || boxNotEmpty && !BoxHoldsText(kind, before.RenderedScreen))
+            || boxNotEmpty && !BoxHoldsText(kind, before.RenderedScreen, body))
             return FlushResult.Nothing;
 
         var correction = IsCorrection(head);
@@ -4185,6 +4185,10 @@ public sealed partial class SessionMessageQueueService
             await ReportHeldByDraftAsync(sessionId, head.LastDeliveryStartedAt ?? head.CreatedAt);
             return FlushResult.Nothing;
         }
+        // CARD-2836: the last look before the Enter. A dialog can have opened since the first one.
+        if (kind != AgentKind.ClaudeCode && !(await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { RenderedScreen: var last }
+                && (abandoned || boxNotEmpty ? BoxHoldsText(kind, last, body) : StillInBox(kind, null, last, body))))
+            return FlushResult.Nothing;
         try
         {
             await _runtime.SendInputAsync(sessionId, "\r", ct, taskLaunch: await TaskLaunchForAsync(store, head, ct),
@@ -4304,7 +4308,7 @@ public sealed partial class SessionMessageQueueService
                     "queue-enter-only-charged", head.ExecutionTaskId ?? Guid.Empty, head.Id, ct);
         // A terminal that took the Enter does not hang. A dialog over the box is an effect of it too.
         var tookEnter = mayHaveArrived && CanReadBoxOf(kind)
-            && await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } after && !BoxHoldsText(kind, after.RenderedScreen);
+            && await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } after && !BoxHoldsText(kind, after.RenderedScreen, body);
         await HandleDeliveryFailureAsync(sessionId, ids, outcome.Verdict, ct, capturedGeneration,
             enterOnlyRecovery: true, pointerConsumed: outcome.PointerConsumed,
             heldByDraft: outcome.HeldByDraft || outcome.NoBox || tookEnter, mayHaveArrived: mayHaveArrived || outcome.NoBox);
@@ -5358,13 +5362,7 @@ public sealed partial class SessionMessageQueueService
             }
             // The first Enter may have sent a person's text alone. An empty box needs no other one, and a dialog must not get it.
             if (mayReEnter && onlyIntoText && !(await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } box
-                && BoxHoldsText(kind, box.RenderedScreen)))
-                mayReEnter = false;
-            // CARD-2836: the message's own turn can have opened a dialog. On the empty box an Enter is Grok's "send now" for
-            // a prompt that waits there, and ends the turn (CARD-2825). Claude's write is refused by the runner itself.
-            if (mayReEnter && kind != AgentKind.ClaudeCode
-                && !(await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } shown
-                    && StillInBox(kind, screenBeforeSubmit, shown.RenderedScreen, body)))
+                && BoxHoldsText(kind, box.RenderedScreen, body)))
                 mayReEnter = false;
             if (mayReEnter)
             {
@@ -5395,7 +5393,10 @@ public sealed partial class SessionMessageQueueService
                         "Withholding confirm-loop Enter for herdr session {SessionId}: agent_status={Status} pending={Pending}",
                         sessionId, live.AgentStatus, live.Pending);
                 }
-                else
+                // CARD-2836: the message's own turn can have opened a dialog. On the empty box an Enter is Grok's "send now" for
+                // a prompt that waits there, and ends the turn (CARD-2825). Claude's write is refused by the runner itself.
+                else if (kind == AgentKind.ClaudeCode || await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } shown
+                    && StillInBox(kind, screenBeforeSubmit, shown.RenderedScreen, body))
                 {
                     _logger.LogInformation(
                         "No transcript record yet for session {SessionId}; trying Enter again (attempt {Attempt} of {Max})",

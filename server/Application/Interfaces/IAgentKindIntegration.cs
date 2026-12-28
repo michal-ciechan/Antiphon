@@ -262,6 +262,9 @@ public interface IAgentKindDeliveryEvidence
     /// <summary>The composer on <paramref name="screen"/> is readable for certain and holds some text (CARD-2822).</summary>
     bool ComposerHoldsText(string screen) => false;
 
+    /// <summary>The composer holds exactly <paramref name="body"/>, also with empty rows between its paragraphs (CARD-2836).</summary>
+    bool ComposerShows(string screen, string body) => false;
+
     /// <summary>True when the composer on <paramref name="screen"/> shows the whole pointer <paramref name="body"/>.</summary>
     bool PointerComposerIsComplete(string screen, string body);
 

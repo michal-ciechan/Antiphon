@@ -9,6 +9,14 @@ public static class CodexPointerComposerEvidence
     public static bool HoldsText(string screen) =>
         TryReadComposer(screen, out var content) && !string.IsNullOrWhiteSpace(content);
 
+    /// <summary>
+    /// CARD-2836: the composer holds exactly this message. Codex draws the blank line between two paragraphs as an empty
+    /// row, which the other readers take for the end of the composer. Here the whole body must match, so that conversation
+    /// above the composer cannot pass for it.
+    /// </summary>
+    public static bool Shows(string screen, string body) =>
+        TryReadComposer(screen, out var content, acrossEmptyRows: true) && ComposerDeliveryEvidence.WholeBodyEquals(body, content);
+
     public static int MatchingPrefixLength(string screen, string body)
     {
         if (!TryReadComposer(screen, out var content)) return 0;
@@ -19,7 +27,7 @@ public static class CodexPointerComposerEvidence
         return i;
     }
 
-    private static bool TryReadComposer(string screen, out string content)
+    private static bool TryReadComposer(string screen, out string content, bool acrossEmptyRows = false)
     {
         content = "";
         var classification = CodexStartupScreen.Classify(screen);
@@ -57,6 +65,8 @@ public static class CodexPointerComposerEvidence
                 content = first + string.Concat(lines.Skip(row + 1).Take(bottom - row));
                 return true;
             }
+            if (acrossEmptyRows && string.IsNullOrWhiteSpace(lines[row]))
+                continue;
             // Wrapped input rows are indented. A blank separator or unknown layout cannot
             // borrow an older prompt glyph from the conversation above this composer.
             if (string.IsNullOrWhiteSpace(lines[row]) || !lines[row].StartsWith("  ", StringComparison.Ordinal))
