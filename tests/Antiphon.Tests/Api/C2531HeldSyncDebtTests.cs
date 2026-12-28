@@ -70,7 +70,7 @@ public sealed class C2531HeldSyncDebtTests(C2531Factory factory)
         await using (var db = factory.Db())
         {
             var sweep = C2531Seed.Sweep(db, clock, new MockEventBus());
-            (await new SettlementSyncRecoveryStore(db).ListDueAsync(Cutoff, Ct)).ToArray().ShouldBe(new[] { s.Debt.Id }, "aged due");
+            (await new SettlementSyncRecoveryStore(db).ListDueAsync(Cutoff, Ct)).Select(row => row.Debt.Id).ToArray().ShouldBe(new[] { s.Debt.Id }, "aged due");
             (await sweep.SweepAsync(Ct)).ShouldBe(0, "aged attempts");
             var aged = await db.AgentTaskSyncDebts.SingleAsync(d => d.Id == s.Debt.Id, Ct);
             aged.State.ShouldBe(AgentTaskSyncDebtState.Held, "aged-restamp");
@@ -217,7 +217,7 @@ public sealed class C2531HeldSyncDebtTests(C2531Factory factory)
         var ids = expected.Select(d => d.Id).Order().ToArray();
         var due = await new SettlementSyncRecoveryStore(db).ListDueAsync(now, Ct);
         due.Count.ShouldBeLessThan(32, "complete due set");
-        due.Where(d => d == s.Debt.Id || d == s.Sibling?.Id).Order().ToArray().ShouldBe(ids, "due-" + when);
+        due.Select(row => row.Debt.Id).Where(d => d == s.Debt.Id || d == s.Sibling?.Id).Order().ToArray().ShouldBe(ids, "due-" + when);
         var open = (await new AttentionStore(db).ListOpenSyncDebtsAsync(Ct)).Where(d => d.TaskId == id).ToList();
         open.Select(d => d.Id).Order().ToArray().ShouldBe(ids, "open-" + when);
         var warnings = SettlementSyncDebtAttention.Build(open, [s.Task], now, new DelegationSettings())
@@ -456,7 +456,7 @@ public sealed class C2531HeldSyncDebtTests(C2531Factory factory)
         }, path: git.Source);
         var before = await ImageAsync(s);
         await using var db = factory.Db();
-        (await new SettlementSyncRecoveryStore(db).ListDueAsync(due, Ct)).ToArray().ShouldBe(new[] { s.Debt.Id }, "exhausted due");
+        (await new SettlementSyncRecoveryStore(db).ListDueAsync(due, Ct)).Select(row => row.Debt.Id).ToArray().ShouldBe(new[] { s.Debt.Id }, "exhausted due");
         var events = new MockEventBus();
         var sweep = C2531Seed.Sweep(db, new FakeTimeProvider(due), events, git);
         var gate = new Gate();
