@@ -104,7 +104,11 @@ namespace Antiphon.Scripts
                     throw;
                 }
 
-                if (exit != 0) error.WriteLine($"{Name}: {project} {phase} exited {exit}");
+                if (exit != 0)
+                {
+                    var detail = phase == "run" && exit == TestHostExit.Abnormal ? " - " + TestHostExit.Name(exit) : "";
+                    error.WriteLine($"{Name}: {project} {phase} exited {exit}{detail}");
+                }
                 return exit;
             }
         }
