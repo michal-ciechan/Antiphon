@@ -238,9 +238,11 @@ public static class DelegationReportFormatter
                 + "At it the task is held Working for a decision; nothing is killed.").AppendLine();
 
         var mayLand = task.MayPushMaster == true;
-        if (RemoteWorkspaceService.IsEligible(task) && task.CommitOnSettle != CommitOnSettlePolicy.Never
+        var runnerBranch = RemoteWorkspaceService.IsEligible(task) && task.CommitOnSettle != CommitOnSettlePolicy.Never
             && !string.IsNullOrWhiteSpace(task.RemoteWorktreePath)
-            && !string.IsNullOrWhiteSpace(task.WorktreeBranch))
+            && !string.IsNullOrWhiteSpace(task.WorktreeBranch);
+        const string masterClaim = "If you pushed master, put the pushed master SHA into this line instead; send only one line.";
+        if (runnerBranch)
         {
             sb.AppendLine(task.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly
                 ? $"Assigned checkout: runner mirror {task.RemoteWorktreePath}; desktop source is ref-only on {task.WorktreeBranch}."
@@ -262,6 +264,7 @@ public static class DelegationReportFormatter
             sb.AppendLine("If your brief asks you to rebase this branch, report blocked and say so.");
             sb.AppendLine($"Before your final message run `git ls-remote origin refs/heads/{task.WorktreeBranch}` "
                 + $"and include the line `[antiphon-progress:{task.Id:D} commit=<that sha>]`.");
+            if (mayLand) sb.AppendLine(masterClaim);
             sb.AppendLine("Work left unpushed is invisible to the caller and is destroyed when the mirror is retired.").AppendLine();
         }
 
@@ -294,9 +297,14 @@ public static class DelegationReportFormatter
         }
 
         if (mayLand)
+        {
             sb.AppendLine(InstructionFragments.MasterLanding)
                 .AppendLine("If the push is refused, repeat fetch, rebase and push, at most three times, then report blocked. "
                     + "Remove the landing checkout afterwards.").AppendLine();
+            if (!runnerBranch)
+                sb.AppendLine($"Report your task branch tip with `[antiphon-progress:{task.Id:D} commit=<full-40-or-64-hex-sha>]`.")
+                    .AppendLine(masterClaim).AppendLine();
+        }
 
         if (task.WorktreeBaseSource == WorktreeBaseSource.CardCurrent
             && task.WorktreeBaseTaskId is Guid sourceTaskId)
@@ -383,7 +391,7 @@ public static class DelegationReportFormatter
             AgentTaskRole.Check => CheckReportingContract(task.Id, inlineMax),
             AgentTaskRole.Distill => DistillReportingContract(task.Id, inlineMax),
             AgentTaskRole.Diagnose => DiagnoseReportingContract(task.Id, inlineMax),
-            _ => ReportingContract(task.Id, task.Kind, inlineMax, task.Role, task.Stage),
+            _ => ReportingContract(task.Id, task.Kind, inlineMax, task.Role, task.Stage, mayLand),
         });
         return sb.ToString().ReplaceLineEndings("\n");
     }
@@ -610,7 +618,7 @@ public static class DelegationReportFormatter
     /// </summary>
     public static string ReportingContract(
         Guid taskId, AgentTaskKind kind, int inlineMaxChars, AgentTaskRole role = AgentTaskRole.Custom,
-        OrchestrationStage? stage = null)
+        OrchestrationStage? stage = null, bool mayPushMaster = false)
     {
         var rollup = kind == AgentTaskKind.Orchestrator
             ? """
@@ -627,7 +635,7 @@ public static class DelegationReportFormatter
         var findingBlock = stage is { } s
             ? "\n" + FindingContract(taskId, s) + "\n"
             : string.Empty;
-        var progressBlock = role == AgentTaskRole.Code
+        var progressBlock = role == AgentTaskRole.Code && !mayPushMaster
             ? "\n" + ProgressClaimContract(taskId) + "\n"
             : string.Empty;
 
