@@ -18,8 +18,9 @@ using Antiphon.TestSupport;
 namespace Antiphon.Tests.Scripts;
 
 // Only opt in models with per-case temporary roots, file-backed Docker/HTTP or local
-// Git, child-only environments, and no port or checkout writes. Leave WSL on the same
-// assembly-wide ProcessSpawnLimit as other console processes, including other classes.
+// Git, child-only environments, and no port or checkout writes. RunWindowsShell gives
+// each WSL call its own stdin, log and job, so the same isolated models can overlap
+// there. Signal tests and replays into a shared absolute path stay on the strict lane.
 [AttributeUsage(AttributeTargets.Method)]
 internal sealed class LinuxRemoteScriptAttribute : Attribute, ITestRegisteredEventReceiver
 {
@@ -27,12 +28,12 @@ internal sealed class LinuxRemoteScriptAttribute : Attribute, ITestRegisteredEve
 
     public ValueTask OnTestRegistered(TestRegisteredContext context)
     {
-        if (OperatingSystem.IsLinux())
-            context.SetParallelLimiter(LinuxLimit);
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsWindows())
+            context.SetParallelLimiter(ModelLimit);
         return ValueTask.CompletedTask;
     }
 
-    private static readonly RemoteScriptLimit LinuxLimit = new();
+    private static readonly RemoteScriptLimit ModelLimit = new();
 
     private sealed class RemoteScriptLimit : IParallelLimit
     {
@@ -81,7 +82,7 @@ public sealed class RemoteScriptContractTests
     [Arguments("symlink", "CacheDonorUnsafeEntry")]
     [Arguments("hardlink", "CacheDonorUnsafeEntry")]
     [Arguments("special", "CacheDonorUnsafeEntry")]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1066_Fixture_tree_fault_reaches_validator_under_nounset(string variant, string diagnosis)
     {
         var output = LinuxShell(C1066FixtureHarness("c849_validate_seed_relative", "c849_validate_seed_tree",
@@ -107,7 +108,7 @@ public sealed class RemoteScriptContractTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1066_Fixture_npm_install_uses_argument_log_under_nounset(bool miss)
     {
         var output = LinuxShell(C1066FixtureHarness(
@@ -190,7 +191,7 @@ public sealed class RemoteScriptContractTests
     [Arguments("packages")]
     [Arguments("scratch")]
     [Arguments("home")]
-    [ParallelLimiter<ProcessSpawnLimit>]
+    [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
     public void C1066_Fixture_warm_probe_uses_argument_log_under_nounset(string variant)
     {
         var output = LinuxShell(C1066FixtureHarness("c849_cli", "c849_fixture_warm_probe") + $$"""
@@ -2092,7 +2093,7 @@ public sealed class RemoteScriptContractTests
         foreach (var vector in new[] { "Failed", "Canceled", "Succeeded", "Queued", "Dispatched", "Working", "Blocked",
                      "pending", "unfiltered-open", "unfiltered-land", "timeout", "http", "transport", "empty", "malformed" })
         {
-            using var f = new C1008HostFixture { ExerciseHttpClassifier = true };
+            using var f = new C1008HostFixture { ExerciseHttpClassifier = true, FastDockerReads = true };
             var envelope = f.TaskScopes[project]!;
             var bound = vector is "Queued" or "Dispatched" or "Working" or "Blocked";
             var accepted = vector is "Failed" or "Canceled" or "Succeeded";
@@ -2160,7 +2161,7 @@ public sealed class RemoteScriptContractTests
                 .ShouldNotContain("SENTINEL", customMessage: "only project IDs and counts may enter scope snapshots");
         }
         // The second host caller must preserve the same typed cause and stop before cleanup.
-        using var retired = new C1008HostFixture(main: false) { ExerciseHttpClassifier = true };
+        using var retired = new C1008HostFixture(main: false) { ExerciseHttpClassifier = true, FastDockerReads = true };
         retired.HttpFaults["/api/agent-tasks?"] = "timeout";
         var cleanup = await retired.Run("retire-temp-containers");
         cleanup.Exit.ShouldBe(2, cleanup.Output);
@@ -2669,6 +2670,7 @@ public sealed class RemoteScriptContractTests
     }
 
     private static C1008HostFixture MainHost(string? root = null) => new(root: root) { FastDockerReads = true };
+    private static C1008HostFixture TempHost() => new(main: false) { FastDockerReads = true };
 
     // The real compose digest binds absolute paths. The cases for a given save point
     // run serially, restoring into a clean directory at that exact path. Each save point
@@ -3370,7 +3372,7 @@ public sealed class RemoteScriptContractTests
     public async Task C1008_Retire_temp_rechecks_absence_and_retirement()
     {
         C1008HostFixture.RequireNativeLinux();
-        using (var accepted = new C1008HostFixture(main: false))
+        using (var accepted = TempHost())
         {
             await VolumeRetirementFixture.ReadyPreview(accepted);
             var run = await accepted.Run("retire-temp-runner");
@@ -3379,7 +3381,7 @@ public sealed class RemoteScriptContractTests
             accepted.Trace.Any(a => a.Length > 0 && a[0] == "compose" && a.Contains("down")).ShouldBeFalse(
                 "retire-host-proof: temp retirement never deletes through compose down");
         }
-        using (var unpreviewed = new C1008HostFixture(main: false))
+        using (var unpreviewed = TempHost())
         {
             // The fixture grants the apply token. A Ready preview is still required.
             var refused = await unpreviewed.Run("retire-temp-runner");
@@ -3395,13 +3397,13 @@ public sealed class RemoteScriptContractTests
             ("redirectTo", null), ("available", JsonValue.Create(true)), ("dispatchEligible", JsonValue.Create(true)),
             ("acceptingNewWork", JsonValue.Create(true)), ("runnerSessions", JsonValue.Create("0")) })
         {
-            using var invalid = new C1008HostFixture(main: false); invalid.Statuses["server2-temp"]![field] = value?.DeepClone();
+            using var invalid = TempHost(); invalid.Statuses["server2-temp"]![field] = value?.DeepClone();
             var refused = await invalid.Run("retire-temp-runner");
             invalid.Removed.ShouldBeEmpty("retire-host-proof: fresh host predicate " + field); refused.Exit.ShouldBe(2);
         }
         foreach (var fault in new[] { "rm-retains-volume", "ps-error", "counterpart" })
         {
-            using var invalid = new C1008HostFixture(main: false);
+            using var invalid = TempHost();
             if (fault == "counterpart") invalid.Statuses["server2"]!["acceptingNewWork"] = false;
             else invalid.Docker["fault"] = fault;
             // rm-retains-volume is observed after the first exact volume rm. A Ready preview keeps that fault reachable.
@@ -3415,14 +3417,14 @@ public sealed class RemoteScriptContractTests
             invalid.Trace.Count(a => a.Length >= 2 && a[0] == "volume" && a[1] == "rm").ShouldBe(1,
                 "retire-host-proof: a retained volume stops the remaining deletes");
         }
-        using (var present = new C1008HostFixture(main: false))
+        using (var present = TempHost())
         {
             present.Docker["containers"]!.AsArray().Add(present.Container('4', "antiphon-runner-temp", "state-init", false, "work"));
             var run = await present.Run("retire-temp-runner");
             present.Removed.ShouldBeEmpty("retire-host-proof: exited state-init is present");
             run.Output.ShouldContain("RunnerCounterUnknown");
         }
-        using var strict = new C1008HostFixture(main: false);
+        using var strict = TempHost();
         var shared = await strict.Run("retire-temp-runner", "if c849_status_zero server2-temp; then write_result false NullWasAccepted 2; fi; node -e 'const fs=require(\"fs\"),p=process.argv[1],s=JSON.parse(fs.readFileSync(p));s[\"server2-temp\"].runnerSessions=0;fs.writeFileSync(p,JSON.stringify(s))' \"$C1008_FIXTURE_ROOT/statuses.json\"; c849_status_zero server2-temp || write_result false ZeroWasRefused 2; write_result true '' 0");
         shared.Exit.ShouldBe(0, "retire-host-proof: shared null refuses and integer zero accepts; " + shared.Output);
     }
@@ -3433,7 +3435,7 @@ public sealed class RemoteScriptContractTests
     public async Task C1008_Retire_temp_reclaims_below_cache_disk_gate()
     {
         C1008HostFixture.RequireNativeLinux();
-        using var f = new C1008HostFixture(main: false);
+        using var f = TempHost();
         const string diskExtra = "c849_budget_gate() { write_result false CacheDiskLow 2; }";
         await VolumeRetirementFixture.ReadyPreview(f, diskExtra);
         var run = await f.Run("retire-temp-runner", diskExtra);
@@ -3449,7 +3451,7 @@ public sealed class RemoteScriptContractTests
         C1008HostFixture.RequireNativeLinux();
         foreach (var main in new[] { true, false })
         {
-            using var f = new C1008HostFixture(main);
+            using var f = main ? MainHost() : TempHost();
             // An unpinned temp dry-run audits with the current image. GNU timeout would
             // exec docker by name and miss this fixture, so the shell timeout stays.
             var run = await f.Run(main ? "deploy-parent" : "retire-temp-runner", VolumeRetirementFixture.ShellProbe, dryRun: true);
@@ -3493,7 +3495,7 @@ public sealed class RemoteScriptContractTests
     public async Task C1338_Retire_temp_dry_run_lists_exactly_the_temp_volumes()
     {
         C1008HostFixture.RequireNativeLinux();
-        using var f = new C1008HostFixture(main: false);
+        using var f = TempHost();
         var run = await f.Run("retire-temp-runner", dryRun: true, extra: "unset RUNNER_GROK_STORE_DIR");
         run.Exit.ShouldBe(0, "c1338-preview: " + run.Output);
         run.Output.ShouldNotContain("RecycleComposeMismatch");
@@ -4743,9 +4745,7 @@ public sealed class RemoteScriptContractTests
             probes.Add("(\n" + setup + program + ") 2>&1\nprintf 'C980_EXIT=%s\\n' \"$?\"\n");
         }
 
-        var results = OperatingSystem.IsLinux()
-            ? LinuxShell(string.Join("printf 'C980_END\\n'\n", probes)).Split("C980_END\n")
-            : probes.Select(probe => LinuxShell(probe)).ToArray();
+        var results = LinuxShell(string.Join("printf 'C980_END\\n'\n", probes)).Split("C980_END\n");
         results.Length.ShouldBe(inputs.Length);
         for (var i = 0; i < inputs.Length; i++)
         {
@@ -7158,20 +7158,20 @@ public sealed class RemoteScriptContractTests
         var remote = Remote();
         foreach (var field in new[] { "sessions", "runnerSessions", "queuedTasks" })
         {
-            using var blocked = new C1008HostFixture(main: false);
+            using var blocked = TempHost();
             blocked.Statuses["server2-temp"]![field] = 1;
             var run = await blocked.Run("retire-temp-runner");
             run.Output.ShouldContain("RunnerBusy");
             blocked.Removed.ShouldBeEmpty("retirement proof preserves all targets: " + field);
         }
-        using (var lost = new C1008HostFixture(main: false))
+        using (var lost = TempHost())
         {
             lost.Docker["volumes"]!.AsObject().Remove("antiphon-runner-cache-nuget-packages");
             var run = await lost.Run("retire-temp-runner");
             run.Output.ShouldContain("RecycleVolumeIdentityMismatch");
             lost.Removed.ShouldBeEmpty("missing preserved cache prevents down");
         }
-        using (var retained = new C1008HostFixture(main: false))
+        using (var retained = TempHost())
         {
             await VolumeRetirementFixture.ReadyPreview(retained);
             var run = await retained.Run("retire-temp-runner");
@@ -8905,7 +8905,7 @@ public sealed class RemoteScriptContractTests
     {
         string Run() => LinuxShell(
             $"bash \"$repo/{script}\" {mode} \"$repo\" {argument}\nprintf '{label}_EXIT=%s\\n' \"$?\"\n", "repo");
-        if (!OperatingSystem.IsLinux() || mode is not ("finalization" or "fixture-seed" or "volume-recovery"))
+        if (mode is not ("finalization" or "fixture-seed" or "volume-recovery"))
             return Run();
         return SharedDataSources.GetOrCreate(SharedType.Keyed, typeof(RemoteScriptContractTests),
             $"{script}/{mode}/{argument}", () => new Lazy<string>(Run)).Value;
