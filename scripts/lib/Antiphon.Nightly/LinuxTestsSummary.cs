@@ -13,14 +13,23 @@ namespace Antiphon.Nightly
     /// <summary>One start of the command on a run folder: the first run, or a resume.</summary>
     public sealed class LinuxTestsPart
     {
+        /// <summary>Ended: a resume that was refused after the listing, or a resume with --plan. The summary does not count it.</summary>
+        public const string RanNothing = "ran nothing";
+
         public int Part { get; set; }
         public string StartedUtc { get; set; } = "";
         public string EndedUtc { get; set; } = "";
 
         /// <summary>Empty while it runs and after a kill; else how it ended.</summary>
         public string Ended { get; set; } = "";
+
+        /// <summary>The machine's name: times and skips are only comparable on one host.</summary>
+        public string Host { get; set; } = "";
         public int Lanes { get; set; }
         public bool NoSlot { get; set; }
+
+        /// <summary>What was wrong with the checkout while its tests ran. Kept here, so that a resume stays red.</summary>
+        public string[] Problems { get; set; } = Array.Empty<string>();
     }
 
     /// <summary>A test the summary names, with the launch its result came from.</summary>
@@ -98,8 +107,6 @@ namespace Antiphon.Nightly
         /// <summary>Why the run did not get to its end; empty when it did.</summary>
         public string[] NotComplete { get; init; } = Array.Empty<string>();
 
-        /// <summary>Reds that are not one test's.</summary>
-        public string[] Problems { get; init; } = Array.Empty<string>();
     }
 
     /// <summary>The verdict and everything the summary shows. summary.json is this object.</summary>
@@ -183,7 +190,7 @@ namespace Antiphon.Nightly
         {
             var listed = evidence.List?.Tests ?? Array.Empty<LinuxTest>();
             var byTest = ByTest(evidence.Results);
-            var problems = new List<string>((evidence.List?.Problems ?? Array.Empty<string>()).Concat(evidence.Problems));
+            var problems = new List<string>((evidence.List?.Problems ?? Array.Empty<string>()).Concat(evidence.Parts.SelectMany(part => part.Problems)));
             if (evidence.List != null && listed.Length == 0) problems.Add("the list is empty: no test of these suites is Linux-only or Integration");
             var failed = new List<LinuxTestsRow>();
             var noResult = new List<LinuxTestsRow>();
@@ -311,8 +318,12 @@ namespace Antiphon.Nightly
         private static string Name(LinuxGroupResult group) => "group " + group.Group + " (" + group.Assembly + ")";
         private static string Minutes(double seconds) => (seconds / 60).ToString("0.0", CultureInfo.InvariantCulture);
 
+        // A green of a part of the tests must not look like a green of all.
+        private string Verdict() => Status.ToUpperInvariant() + (Only.Length + Suites.Length == 0 ? "" : " for") + (Only.Length == 0 ? "" : " --only " + Only)
+            + (Suites.Length == 0 ? "" : " --suites " + string.Join(",", Suites));
+
         /// <summary>One line: the verdict and the counts.</summary>
-        public string Line() => "test-linux: " + Status.ToUpperInvariant() + " (exit " + ExitCode + "): " + Listed + " tests listed, " + Passed + " passed, "
+        public string Line() => "test-linux: " + Verdict() + " (exit " + ExitCode + "): " + Listed + " tests listed, " + Passed + " passed, "
             + Failed.Length + " failed, " + NoResult.Length + " without a result, " + UnexplainedSkips.Sum(skip => skip.Tests.Length) + " unexplained skips, "
             + ExplainedSkips.Sum(skip => skip.Tests.Length) + " explained skips, " + Problems.Length + " other problems";
 
@@ -321,7 +332,7 @@ namespace Antiphon.Nightly
         {
             var text = new StringBuilder();
             void Out(string line = "") => text.Append(line).Append('\n');
-            Out("# test-linux: " + Status.ToUpperInvariant());
+            Out("# test-linux: " + Verdict());
             Out();
             Out(Line().Substring("test-linux: ".Length));
             Out();
@@ -332,8 +343,10 @@ namespace Antiphon.Nightly
             Out("- Run folder: " + RunFolder);
             if (Resumed > 0) Out("- Resumed " + Resumed + (Resumed == 1 ? " time" : " times") + ": a group's name starts with its part, p1 is the first run");
             foreach (var part in Parts)
-                Out("- Part " + part.Part + ": started " + part.StartedUtc + ", " + (part.Ended.Length == 0 ? "no end recorded" : part.Ended + " " + part.EndedUtc)
+                Out("- Part " + part.Part + ": on " + part.Host + ", started " + part.StartedUtc + ", " + (part.Ended.Length == 0 ? "no end recorded" : part.Ended + " " + part.EndedUtc)
                     + ", " + part.Lanes + " lanes" + (part.NoSlot ? ", without build slots" : ""));
+            var hosts = Parts.Select(part => part.Host).Distinct(StringComparer.Ordinal).ToArray();
+            if (hosts.Length > 1) Out("- The parts ran on different hosts: " + string.Join(", ", hosts));
             if (NotComplete.Length > 0)
             {
                 Section("Not complete");

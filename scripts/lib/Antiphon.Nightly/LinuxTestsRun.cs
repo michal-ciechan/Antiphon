@@ -131,7 +131,6 @@ namespace Antiphon.Nightly
         private readonly TimeProvider _clock;
         private readonly CancellationToken _cancellation;
         private readonly ConcurrentQueue<string> _notComplete = new ConcurrentQueue<string>();
-        private readonly List<string> _problems = new List<string>();
         private string _folder;
         private LinuxTestsRunFile _run;
         private LinuxTestsPart _part;
@@ -195,12 +194,12 @@ namespace Antiphon.Nightly
         private int Held(PolicySuite[] suites)
         {
             var number = LinuxTestsFolder.Parts(_folder).LastOrDefault() + 1;
-            _part = new LinuxTestsPart { Part = number, StartedUtc = Now(), Lanes = _options.Lanes, NoSlot = _options.NoSlot };
+            _part = new LinuxTestsPart { Part = number, StartedUtc = Now(), Host = _machine.HostId, Lanes = _options.Lanes, NoSlot = _options.NoSlot };
             WritePart();
             LinuxTestsFolder.Write(Path.Combine(_folder, "run.json"), _run);
             _out.WriteLine(LinuxTestsOptions.Name + ": run folder " + _folder + (number == 1 ? "" : ", part " + number) + (_options.NoSlot ? ", without build slots" : ""));
-            // From here on the folder says "not complete"; only Finish replaces that.
-            WriteSummary(new[] { "the run has not ended: it still runs, or it was killed" });
+            // A resume keeps the earlier summary until its list is known to be the same.
+            if (number == 1) WriteUnfinished();
             try
             {
                 return Run(suites, number);
@@ -237,8 +236,7 @@ namespace Antiphon.Nightly
             var refusal = KeepList();
             if (refusal != null)
             {
-                _notComplete.Enqueue(refusal);
-                Finish();
+                EndPart(LinuxTestsPart.RanNothing);
                 return Refuse(new[] { refusal });
             }
 
@@ -253,10 +251,18 @@ namespace Antiphon.Nightly
                     _out.WriteLine(group.Id + "  " + Minutes(group.EstimatedSeconds) + " min  " + group.Tests.Length + " tests  " + group.Assembly + "  "
                         + string.Join(", ", group.Classes.Select(NightlyClassNames.Simple))
                         + (LinuxTestsSummary.Over(group.EstimatedSeconds) ? "  (one method over 30 minutes; it gets " + Minutes(group.LimitSeconds) + ")" : ""));
-                _notComplete.Enqueue("--plan: nothing was run");
+                const string planned = "--plan: nothing was run";
+                if (number > 1)
+                {
+                    EndPart(LinuxTestsPart.RanNothing);
+                    _out.WriteLine(LinuxTestsOptions.Name + ": " + planned + ", the summary is unchanged");
+                    return LinuxTestsSummary.NotCompleteExit;
+                }
+                _notComplete.Enqueue(planned);
                 return Finish();
             }
 
+            WriteUnfinished();
             Lanes(groups.Length, i => RunGroup(groups[i], number));
             Stopped();
             return Finish();
@@ -268,6 +274,8 @@ namespace Antiphon.Nightly
             LinuxTestsFolder.Write(Path.Combine(folder, LinuxTestsFolder.GroupName), group);
             _out.WriteLine(group.Id + " " + group.Assembly + ": " + group.Tests.Length + " tests, planned " + Minutes(group.EstimatedSeconds) + " min");
             var run = _machine.Run(group, folder, _options.NoSlot);
+            // Before the results are written: results without this check do not count after a kill.
+            CheckCheckout("at the end of " + group.Id);
             var result = LinuxTestsFolder.Collect(group, number, folder, run.Ended, run.Exit, run.Seconds);
             if (run.Ended == LinuxGroupEnd.NoSlot) _notComplete.Enqueue("group " + group.Id + " (" + group.Assembly + ") got no build slot");
             _out.WriteLine(group.Id + " " + run.Ended + (run.Exit.HasValue ? " with exit code " + run.Exit : "") + " after " + Minutes(run.Seconds) + " min: "
@@ -328,16 +336,9 @@ namespace Antiphon.Nightly
 
         private int Finish()
         {
-            if (_notComplete.IsEmpty)
-            {
-                var sha = _machine.Head();
-                if (sha != _run.Sha) _problems.Add("the checkout moved to " + sha + " during the run");
-                var changes = _machine.Changes();
-                if (changes.Count > 0) _problems.Add("the checkout has changes after the run: " + Some(changes));
-            }
-            _part.Ended = _notComplete.IsEmpty ? "ran to its end" : "stopped";
-            _part.EndedUtc = Now();
-            WritePart();
+            try { CheckCheckout("at the end of part " + _part.Part); }
+            catch (NightlyRefusal e) { _notComplete.Enqueue(e.Message); }
+            EndPart(_notComplete.IsEmpty ? "ran to its end" : "stopped");
             var summary = WriteSummary(_notComplete.ToArray());
             _out.WriteLine(summary.Line());
             _out.WriteLine(LinuxTestsOptions.Name + ": summary " + Path.Combine(_folder, "summary.md"));
@@ -349,15 +350,42 @@ namespace Antiphon.Nightly
             return summary.ExitCode;
         }
 
+        // The results belong to the run's commit only while the checkout stays at it, unchanged. What is wrong is written at once.
+        private void CheckCheckout(string when)
+        {
+            var sha = _machine.Head();
+            var changes = _machine.Changes();
+            lock (_part)
+            {
+                var wrong = new List<string>();
+                if (sha != _run.Sha) wrong.Add("the checkout moved to " + sha);
+                if (changes.Count > 0) wrong.Add("the checkout has changes: " + Some(changes));
+                var news = wrong.Where(text => !_part.Problems.Any(known => known.StartsWith(text + " (", StringComparison.Ordinal))).ToArray();
+                if (news.Length == 0) return;
+                _part.Problems = _part.Problems.Concat(news.Select(text => text + " (" + when + ")")).ToArray();
+                WritePart();
+            }
+        }
+
+        private void EndPart(string ended)
+        {
+            _part.Ended = ended;
+            _part.EndedUtc = Now();
+            WritePart();
+        }
+
+        // The folder says "not complete" from now on; only Finish replaces that.
+        private void WriteUnfinished() => WriteSummary(new[] { "the run has not ended: it still runs, or it was killed" });
+
         private LinuxTestsSummary WriteSummary(string[] notComplete)
         {
             var summary = LinuxTestsSummary.Compare(new LinuxTestsEvidence
             {
                 Sha = _run.Sha, Only = _run.Only, Suites = _run.Suites, RunFolder = _folder, HostId = _machine.HostId, List = _list,
                 Parts = LinuxTestsFolder.Parts(_folder).Select(part => LinuxTestsFolder.Read<LinuxTestsPart>(Path.Combine(LinuxTestsFolder.Part(_folder, part), "part.json")))
-                    .Where(part => part != null).ToArray(),
+                    .Where(part => part != null && part.Ended != LinuxTestsPart.RanNothing).ToArray(),
                 Results = _list == null ? Array.Empty<LinuxGroupResult>() : LinuxTestsFolder.Results(_folder),
-                SkipRoster = _inputs.SkipRoster, Costs = _inputs.Costs, NotComplete = notComplete, Problems = _problems.ToArray(),
+                SkipRoster = _inputs.SkipRoster, Costs = _inputs.Costs, NotComplete = notComplete,
             });
             LinuxTestsFolder.Write(Path.Combine(_folder, "summary.json"), summary);
             LinuxTestsFolder.WriteText(Path.Combine(_folder, "summary.md"), summary.Markdown());

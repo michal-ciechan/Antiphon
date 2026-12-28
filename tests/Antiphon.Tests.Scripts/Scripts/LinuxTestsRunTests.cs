@@ -429,13 +429,14 @@ public sealed class LinuxTestsRunTests
     public void A_run_killed_during_a_group_resumes_with_only_what_has_no_result()
     {
         using var world = World.WithTwoSuites();
+        world.Costs["Ns.Paths"] = 1500.0; // Beta goes first.
         world.Machine.Copy = (group, finished) => group.Assembly == Alpha && finished == 1;
         world.Run("--lanes", "1").ShouldBe(LinuxTestsSummary.GreenExit, world.Output);
         var before = world.UseCopy();
 
         world.Run("--resume", world.Folder).ShouldBe(LinuxTestsSummary.GreenExit, world.Output);
 
-        // The killed group's finished method and the groups before it are kept.
+        // The groups before the kill are kept. Nobody saw the checkout at the end of the killed one, so it runs again whole.
         before.ShouldNotBeEmpty();
         world.Machine.LaunchedTests.Intersect(before).ShouldBeEmpty();
         world.Machine.LaunchedTests.Concat(before).ShouldBe(world.List().Tests.Select(test => test.Class + "." + test.Method), ignoreOrder: true);
@@ -445,6 +446,22 @@ public sealed class LinuxTestsRunTests
         summary.Groups.ShouldContain(group => group.Part == 1 && group.Ended == LinuxGroupEnd.Killed);
         summary.Groups.ShouldContain(group => group.Part == 2 && group.Group.StartsWith("p2-"));
         world.Markdown().ShouldContain("Resumed 1 time");
+    }
+
+    [Test]
+    public void A_failure_that_the_killed_group_had_reported_stays_a_red()
+    {
+        using var world = World.WithTwoSuites();
+        world.Machine.Outcomes["Ns.Database.Reads"] = Outcome.Failed("before the kill");
+        world.Machine.Copy = (group, finished) => finished > 0 && group.Tests[finished - 1].Method == "Reads";
+        world.Run("--lanes", "1").ShouldBe(LinuxTestsSummary.RedExit, world.Output);
+        world.UseCopy();
+        world.Machine.Outcomes.Clear();
+
+        world.Run("--resume", world.Folder).ShouldBe(LinuxTestsSummary.RedExit);
+
+        world.Summary().Failed.ShouldHaveSingleItem().ShouldSatisfyAllConditions(row => row.Test.ShouldBe("Ns.Database.Reads"), row => row.Part.ShouldBe(1));
+        world.Summary().Passed.ShouldBe(world.Summary().Listed - 1);
     }
 
     [Test]
@@ -462,7 +479,7 @@ public sealed class LinuxTestsRunTests
 
         world.Run("--resume", world.Folder).ShouldBe(LinuxTestsSummary.GreenExit, world.Output);
 
-        // Only the log of the killed host counts: what had ended is kept, the rest runs.
+        // Neither file counts, so the killed group runs again.
         world.Machine.LaunchedTests.Concat(before).ShouldBe(world.List().Tests.Select(test => test.Class + "." + test.Method), ignoreOrder: true);
     }
 
@@ -532,6 +549,99 @@ public sealed class LinuxTestsRunTests
         }
     }
 
+    // ---- the checkout and the parts ---------------------------------------------------------------------------------
+
+    [Test]
+    public void A_checkout_that_changed_during_a_part_stays_a_red_after_a_resume()
+    {
+        using var world = World.WithTwoSuites();
+        world.Machine.Launching = _ => world.Machine.Changed = ["server/Program.cs"];
+        world.Run().ShouldBe(LinuxTestsSummary.RedExit);
+        world.Summary().Problems.ShouldHaveSingleItem().ShouldContain("the checkout has changes: server/Program.cs (at the end of p1-0");
+        world.Machine.Launching = null;
+        world.Machine.Changed = [];
+        world.Machine.Forget();
+
+        world.Run("--resume", world.Folder).ShouldBe(LinuxTestsSummary.RedExit);
+
+        world.Machine.Launched.ShouldBeEmpty();
+        world.Summary().Problems.ShouldHaveSingleItem().ShouldContain("server/Program.cs");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void A_checkout_that_changed_or_moved_during_an_interrupted_part_is_said_and_stays_red(bool moved)
+    {
+        using var world = World.WithTwoSuites();
+        world.Machine.Stop = (_, finished) =>
+        {
+            if (finished == 0) return null;
+            if (moved) world.Machine.HeadSha = new string('b', 40);
+            else world.Machine.Changed = ["server/Program.cs"];
+            world.Cancel.Cancel();
+            return LinuxGroupEnd.Interrupted;
+        };
+        world.Run("--lanes", "1").ShouldBe(LinuxTestsSummary.NotCompleteExit);
+        var said = moved ? "the checkout moved to bbbb" : "the checkout has changes: server/Program.cs";
+        world.Summary().Problems.ShouldHaveSingleItem().ShouldStartWith(said);
+        world.Machine.Stop = null;
+        world.Machine.HeadSha = World.Sha;
+        world.Machine.Changed = [];
+        world.Machine.Forget();
+        world.Cancel = new CancellationTokenSource();
+
+        world.Run("--resume", world.Folder).ShouldBe(LinuxTestsSummary.RedExit);
+
+        world.Summary().Problems.ShouldHaveSingleItem().ShouldStartWith(said);
+    }
+
+    [Test]
+    public void The_host_of_every_part_is_recorded_and_a_resume_on_another_one_is_shown()
+    {
+        using var world = World.WithTwoSuites();
+        world.Machine.Outcomes["Ns.Signals.Second"] = Outcome.Missing;
+        world.Run();
+        world.Markdown().ShouldContain("on fixture");
+        world.Markdown().ShouldNotContain("different hosts");
+        world.Machine.Forget();
+        world.Machine.HostId = "elsewhere";
+
+        world.Run("--resume", world.Folder).ShouldBe(LinuxTestsSummary.GreenExit, world.Output);
+
+        world.Summary().Parts.Select(part => part.Host).ShouldBe(["fixture", "elsewhere"]);
+        world.Markdown().ShouldContain("The parts ran on different hosts: fixture, elsewhere");
+    }
+
+    [Test]
+    public void A_resume_refused_for_another_list_leaves_the_summary_as_it_was()
+    {
+        using var world = World.WithTwoSuites();
+        world.Run().ShouldBe(LinuxTestsSummary.GreenExit, world.Output);
+        var before = world.Markdown();
+        world.Compiled[Alpha].AddRange(Tests("Ns.Database", "Writes", 1, "Integration"));
+
+        world.Run("--resume", world.Folder).ShouldBe(LinuxTestsSummary.RefusedExit);
+
+        world.Markdown().ShouldBe(before);
+        world.Summary().Status.ShouldBe("green");
+        world.Compiled[Alpha].RemoveAt(world.Compiled[Alpha].Count - 1);
+        world.Run("--resume", world.Folder).ShouldBe(LinuxTestsSummary.GreenExit, world.Output);
+        world.Summary().Resumed.ShouldBe(1);
+    }
+
+    [Test]
+    public void The_verdict_says_the_scope()
+    {
+        using var world = World.WithTwoSuites();
+        world.Run().ShouldBe(LinuxTestsSummary.GreenExit, world.Output);
+        world.Output.ShouldContain("test-linux: GREEN (exit 0)");
+
+        world.Run("--only", "linux-only", "--suites", "alpha").ShouldBe(LinuxTestsSummary.GreenExit, world.Output);
+        world.Output.ShouldContain("test-linux: GREEN for --only linux-only --suites alpha (exit 0)");
+        world.Markdown().ShouldStartWith("# test-linux: GREEN for --only linux-only --suites alpha\n");
+    }
+
     // ---- the machine and its slots ----------------------------------------------------------------------------------
 
     [Test]
@@ -554,6 +664,18 @@ public sealed class LinuxTestsRunTests
         exit = BuildSlot.Interrupted;
         machine.List(policy.Suites["beta"], Path.Combine(world.Root, "list")).ShouldBeEmpty();
         machine.Run(group, Path.Combine(world.Root, "group"), noSlot: true).Ended.ShouldBe(LinuxGroupEnd.Interrupted);
+    }
+
+    [Test]
+    public void An_assembly_without_a_compiled_test_is_a_red()
+    {
+        using var world = World.WithTwoSuites();
+        world.Exclusions.RemoveAt(2); // Beta's only policy row.
+        world.Compiled[Beta] = [];
+
+        world.Run().ShouldBe(LinuxTestsSummary.RedExit);
+
+        world.Summary().Problems.ShouldBe([$"suite beta: {Beta} lists no test"]);
     }
 
     [Test]
@@ -719,7 +841,7 @@ public sealed class LinuxTestsRunTests
         internal string Folder { get; private set; } = "";
         internal string? Copied { get; set; }
         internal FakeMachine Machine { get; }
-        internal CancellationTokenSource Cancel { get; } = new();
+        internal CancellationTokenSource Cancel { get; set; } = new();
         internal List<string> Exclusions { get; } = [];
 
         /// <summary>Suites of the policy that its rc profile does not have.</summary>
@@ -817,7 +939,7 @@ public sealed class LinuxTestsRunTests
     private sealed class FakeMachine(World world) : ILinuxTestsMachine
     {
         private readonly object _gate = new();
-        private readonly List<string> _finished = [];
+        private readonly List<string> _ended = [];
 
         internal Dictionary<string, Outcome> Outcomes { get; } = [];
         internal List<LinuxTestGroup> Launched { get; } = [];
@@ -840,7 +962,7 @@ public sealed class LinuxTestsRunTests
         /// <summary>Asked likewise: copy the run folder at this moment.</summary>
         internal Func<LinuxTestGroup, int, bool>? Copy { get; set; }
 
-        public string HostId => "fixture";
+        public string HostId { get; set; } = "fixture";
 
         private Outcome Of(LinuxTest test) => Outcomes.GetValueOrDefault(test.Class + "." + test.Method, Outcome.Passed);
 
@@ -881,7 +1003,7 @@ public sealed class LinuxTestsRunTests
                         var text = File.ReadAllText(log);
                         File.AppendAllText(log, cut + cut[..120]);
                         world.CopyNow();
-                        FinishedAtCopy = [.. _finished];
+                        FinishedAtCopy = [.. _ended];
                         File.WriteAllText(log, text);
                     }
                     if (Stop?.Invoke(group, done) is { } end)
@@ -892,8 +1014,8 @@ public sealed class LinuxTestsRunTests
                     var outcome = Of(test);
                     for (var i = 0; i < test.Cases; i++)
                         File.AppendAllText(log, LogRecord(test.Class, test.Method, i, outcome.Word == "NotExecuted" ? "Skipped" : outcome.Word, outcome.Message));
-                    _finished.Add(test.Class + "." + test.Method);
                 }
+                _ended.AddRange(group.Tests.Select(test => test.Class + "." + test.Method));
                 if (HangsAtTheEnd) return new LinuxGroupRun(LinuxGroupEnd.OutOfTime, null, 1800);
                 File.WriteAllText(Path.Combine(folder, LinuxTestsFolder.TrxName),
                     Trx(group.Tests.Select(test => (test.Class, test.Method, test.Cases, Of(test)))));

@@ -127,7 +127,7 @@ namespace Antiphon.Nightly
 
         /// <summary>
         /// Every launch of every part. A launch that has group.json and no result.json was cut off with its command: what it
-        /// left is read now and written as its result.
+        /// left is read now and written as its result. Nobody saw the checkout at its end, so only its failures count.
         /// </summary>
         public static LinuxGroupResult[] Results(string run)
         {
@@ -166,6 +166,7 @@ namespace Antiphon.Nightly
             result.WholeFile = whole != null;
             result.Results = whole ?? FromLog(Path.Combine(folder, DiagnosticsName));
             var given = result.Results.ToLookup(row => NightlyClassNames.Bare(row.Class) + "." + row.Method, StringComparer.Ordinal);
+            if (ended == LinuxGroupEnd.Killed) result.Results = result.Results.Where(row => row.Outcome == "Failed").ToArray();
             result.Unfinished = group.Tests.Count(test => given[test.Class + "." + test.Method].Count() < test.Cases);
             Write(Path.Combine(folder, ResultName), result);
             return result;

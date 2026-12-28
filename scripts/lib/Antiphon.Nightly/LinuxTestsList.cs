@@ -145,6 +145,7 @@ namespace Antiphon.Nightly
                 var linuxOnly = new ProfileExclusionIndex(linuxRows);
                 var excluded = new ProfileExclusionIndex(NightlyPolicy.ProfileExclusions(policy, Profile, suite.Id, "linux"));
                 problems.AddRange(Unmatched(suite, linuxRows));
+                if (suite.Nodes.Length == 0) problems.Add("suite " + suite.Id + ": " + suite.Assembly + " lists no test");
 
                 var listed = new HashSet<string>(StringComparer.Ordinal);
                 var unlisted = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
