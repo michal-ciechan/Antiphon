@@ -303,6 +303,9 @@ public sealed class RowRunner
         if (run.TimedOut)
             return WithTiming(TimeoutResult(request, buildState, buffer, combined, JournalDiagnosticFor(request, runEnvironment ?? request.Environment)), Unmeasured(ExitCodes.Timeout, "run", timedOut: true));
 
+        if (run.ExitCode != 0)
+            combined.WriteLine($"CHECKPOINT {request.Name} {TestHostExit.Describe(run.ExitCode, run.Stdout, run.Stderr)}");
+
         if (!File.Exists(trxPath))
         {
             var journalDiagnostic = JournalDiagnosticFor(request, runEnvironment ?? request.Environment);
@@ -339,7 +342,7 @@ public sealed class RowRunner
 
         var reruns = 0;
         var rerunLines = new List<string>();
-        var decision = request.Repeat > 1
+        var decision = run.ExitCode != 0 || request.Repeat > 1
             ? RerunPolicy.Select([], [])
             : RerunPolicy.Select(parsed.FailureNames, request.KnownFlaky);
         var unlistedFailures = parsed.FailureNames.Where(name => !decision.Names.Contains(name)).ToList();
@@ -377,6 +380,12 @@ public sealed class RowRunner
                 {
                     combined.WriteLine("refused: " + rerunRefusal);
                     evidenceRefusal = rerunRefusal;
+                    sawOk = false;
+                    break;
+                }
+                if (second.ExitCode != 0)
+                {
+                    combined.WriteLine($"RERUN {TestHostExit.Describe(second.ExitCode, second.Stdout, second.Stderr)}");
                     sawOk = false;
                     break;
                 }
@@ -440,6 +449,11 @@ public sealed class RowRunner
             exit = ExitCodes.RosterOrMin;
         if (repeatCheck is { Ok: false } && exit != ExitCodes.FailedTests)
             exit = repeatCheck.ExitCode;
+        // Keep exit 2 with real failures red, and exit 8 with no executions
+        // a selection miss. Neither a passing nor an empty TRX excuses a crash.
+        if (run.ExitCode != 0 && !(run.ExitCode == TestHostExit.TestFailed && exit == ExitCodes.FailedTests)
+            && !(run.ExitCode == TestHostExit.ZeroTests && parsed.Executed == 0 && exit == ExitCodes.RosterOrMin))
+            exit = ExitCodes.Invalid;
         if (!sourceStable || evidenceRefusal is not null) exit = ExitCodes.Invalid;
         var zeroTests = exit == ExitCodes.RosterOrMin && parsed.Executed == 0
             && parsed.Failed == 0 && parsed.FailureNames.Count == 0;

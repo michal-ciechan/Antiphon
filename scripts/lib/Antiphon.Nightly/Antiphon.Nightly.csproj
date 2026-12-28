@@ -32,6 +32,7 @@
     <InternalsVisibleTo Include="Antiphon.Desktop.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Support.Scripts" />
     <InternalsVisibleTo Include="Antiphon.ServerStack.Tests" />
+    <Compile Include="../TestHostExit.cs" Link="TestHostExit.cs" />
     <Compile Include="../GitIndexFlags.cs" Link="GitIndexFlags.cs" />
     <Compile Include="../ReleaseGateTag.cs" Link="ReleaseGateTag.cs" />
     <Compile Include="../SourceGrep.cs" Link="SourceGrep.cs" />
