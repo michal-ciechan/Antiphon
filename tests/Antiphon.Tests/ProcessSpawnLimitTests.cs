@@ -70,7 +70,7 @@ public class ProcessSpawnLimitTests
         typeof(CheckCompactionCrashTests),
         typeof(CheckNoteDeliveryHandoffTests),
         // Unit 20: RunCheckpointScriptTests (test-run-checkpoint.ps1) is deleted; its cases run in process (RowVerbTests).
-        typeof(Antiphon.Tests.Scripts.BuildSlotScriptTests),
+        // BuildSlotScriptTests moved to Antiphon.Tests.Scripts, which checks its limiter in the assembly hook.
         typeof(Antiphon.Tests.Scripts.NativeLinuxPolicyExecutionTests),
         // W2-nightly S27: NativeLinuxPolicyMatcherParityTests runs in-process (no pwsh child) and left this floor.
         // CARD-1807: no Checkpoints class is listed here. A class in Antiphon.Tests.Checkpoints, a
@@ -112,10 +112,7 @@ public class ProcessSpawnLimitTests
         typeof(Antiphon.Tests.Scripts.RollingProductionMountTests),
         // RollingVolumeRecycleCensusChurnTests and RollingVolumeRecycleScriptTests moved to Antiphon.ServerStack.Tests, where
         // ServerStackScriptLaneTests holds their lane.
-        // Its only children are git (the seeded repositories and the HEAD and restore drift), each in the case's own
-        // repository; the row and validate verbs run in process (unit 20). No port, no change to this process's directory,
-        // and no file this process wrote is exec'd.
-        typeof(Antiphon.Tests.Scripts.RunCheckpointSourceScriptTests),
+        // RunCheckpointSourceScriptTests moved to Antiphon.Tests.Scripts, which checks its lane in the assembly hook.
     ];
 
     [Test]
@@ -134,10 +131,10 @@ public class ProcessSpawnLimitTests
     [
         ("Antiphon.Tests/Application/AgentTaskLandBoundaryControlledTests.cs", "AgentTaskLandBoundaryControlledTests"),
         // W2-nightly S11: the launch-budget cases plan in-process (NightlyTestsPlan); no pwsh harness child.
-        ("Antiphon.Tests/Invariants/C1514LandingSplitBudgetTests.cs", "C1514LandingSplitBudgetTests"),
+        ("Antiphon.Tests.Invariants/C1514LandingSplitBudgetTests.cs", "C1514LandingSplitBudgetTests"),
         // W2 slice S21: the live lane's run and outcome cases run in process (Antiphon.LiveLane); no pwsh harness child.
-        ("Antiphon.Tests/Scripts/LiveLaneRunnerTests.cs", "LiveLaneRunnerTests"),
-        ("Antiphon.Tests/Scripts/LiveLaneOutcomeTests.cs", "LiveLaneOutcomeTests"),
+        ("Antiphon.Tests.Scripts/Scripts/LiveLaneRunnerTests.cs", "LiveLaneRunnerTests"),
+        ("Antiphon.Tests.Scripts/Scripts/LiveLaneOutcomeTests.cs", "LiveLaneOutcomeTests"),
         // Unit 64: the CARD-1745 gate and the CARD-1775 deploy witnesses run their commands in process; no pwsh or git child.
         ("Antiphon.ServerStack.Tests/Scripts/LinuxServerRestartGateTests.cs", "LinuxServerRestartGateTests"),
         ("Antiphon.ServerStack.Tests/Infrastructure/Server2ProductionServerContractTests.cs", "Server2ProductionServerContractTests"),
@@ -244,10 +241,10 @@ public class ProcessSpawnLimitTests
     }
 
     // A floor, not a census: repository invariants whose children only read (RepositoryReaderSpawnLimit).
-    // CensusAssembliesTests holds the rows of the checks that list built test assemblies.
+    // CensusAssembliesTests holds the rows of the checks that list built test assemblies, and the assembly hook of
+    // Antiphon.Tests.Scripts the one of IncrementalSelectionSoundnessInvariantTests.
     private static readonly Type[] RepositoryReaderClasses =
     [
-        typeof(Antiphon.Tests.Invariants.IncrementalSelectionSoundnessInvariantTests),
         typeof(Antiphon.Tests.Invariants.LandNonCodeSkipInvariantTests),
     ];
 
@@ -817,7 +814,7 @@ public class ProcessSpawnLimitTests
         StrictClasses.Intersect(GitOnlyClasses).ShouldBeEmpty("a class belongs to one roster");
         StrictClasses.Intersect(ScriptModelClasses).ShouldBeEmpty("a class belongs to one roster");
         GitOnlyClasses.Intersect(ScriptModelClasses).ShouldBeEmpty("a class belongs to one roster");
-        StrictClasses.ShouldContain(typeof(Antiphon.Tests.Scripts.BuildSlotScriptTests));
+        StrictClasses.ShouldContain(typeof(AgentTaskLandPublicationTests));
         var seen = new HashSet<Type>();
         var both = new List<string>();
         foreach (var type in StrictClasses.Concat(GitOnlyClasses).Concat(ScriptModelClasses))

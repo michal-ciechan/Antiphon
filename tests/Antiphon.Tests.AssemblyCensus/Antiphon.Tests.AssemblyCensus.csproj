@@ -34,6 +34,8 @@
     <ProjectReference Include="../Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../Antiphon.Tests.Release/Antiphon.Tests.Release.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../Antiphon.Desktop.Tests/Antiphon.Desktop.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../Antiphon.HostCleanup.Tests/Antiphon.HostCleanup.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../Antiphon.OperatorCli.Tests/Antiphon.OperatorCli.Tests.csproj" ReferenceOutputAssembly="false" Private="false" />
@@ -51,7 +53,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Antiphon.Tests/ReflectionMode.cs" Link="ReflectionMode.cs" />
-    <Compile Include="../Antiphon.Tests/Scripts/C1199CheckpointRoster.cs" Link="Scripts/C1199CheckpointRoster.cs" />
+    <Compile Include="../Antiphon.Tests.Scripts/Scripts/C1199CheckpointRoster.cs" Link="Scripts/C1199CheckpointRoster.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/CheckpointLaneCensus.cs" Link="TestHelpers/CheckpointLaneCensus.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/CheckpointToolSpawnLimit.cs" Link="TestHelpers/CheckpointToolSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs" Link="TestHelpers/GitProcessSpawnLimit.cs" />

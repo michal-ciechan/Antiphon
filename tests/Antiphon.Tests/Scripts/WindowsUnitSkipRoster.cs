@@ -251,6 +251,9 @@ internal static class WindowsUnitSkipRoster
         new("Antiphon.Tests.Infrastructure", "RepositoryChildAdmissionTests", "C2784_A_helper_that_outlives_the_server_keeps_the_entry", 4, "CARD-2784: inherited flock, subreaper and detached Linux writers."),
         new("Antiphon.Tests.Infrastructure", "RepositoryChildAdmissionTests", "C2784_A_restart_in_another_namespace_frees_every_entry", 1, "CARD-2784: automatic release after a Linux namespace change."),
         new("Antiphon.Tests.Infrastructure", "RepositoryChildLockTests", "C2784_Closing_the_server_copy_does_not_unlock_a_running_child", 1, "CARD-2784: Linux flock survives exec and a close in the parent."),
+        new("Antiphon.Tests.Scripts", "DelegateWatchScriptTests", "Refuses_a_fifo_while_its_writer_is_still_open", 3, "The FIFO input witness requires Linux mkfifo."),
+        new("Antiphon.Tests.Scripts", "DelegateWatchScriptTests", "Refuses_a_fifo_replaced_at_lock_open", 1, "The FIFO lock witness requires Linux mkfifo."),
+        new("Antiphon.Tests.Scripts", "DelegateWatchScriptTests", "Releases_the_state_lock_while_a_forked_child_still_holds_a_copy_of_its_descriptor", 1, "The inherited-descriptor witness reads Linux /proc/self/fd."),
     ];
 
     // Legacy call sites are source-closure accounting, outside the S1 child runtime roster.

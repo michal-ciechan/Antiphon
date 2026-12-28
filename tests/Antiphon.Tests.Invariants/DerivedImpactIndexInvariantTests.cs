@@ -6,7 +6,7 @@ using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 using Antiphon.Tests.Scripts;
-using static Antiphon.Tests.Scripts.DerivedImpactIndexTests;
+using static Antiphon.Tests.Scripts.DerivedImpactIndexFacts;
 
 namespace Antiphon.Tests.Invariants;
 

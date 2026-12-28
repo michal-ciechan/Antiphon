@@ -834,7 +834,9 @@
       "partition": "",
       "pattern": "^(tests/Antiphon\\.Tests\\.Scripts/).*$",
       "sets": [
-        "antiphon.scripts"
+        "antiphon.scripts",
+        "release-gate.platform",
+        "tests.assembly-census"
       ],
       "full": false,
       "id": "P-ANTIPHON-SCRIPTS"
@@ -843,7 +845,9 @@
       "partition": "",
       "pattern": "^(tests/Antiphon\\.Tests\\.Release/).*$",
       "sets": [
-        "antiphon.release"
+        "antiphon.release",
+        "release-gate.platform",
+        "tests.assembly-census"
       ],
       "full": false,
       "id": "P-ANTIPHON-RELEASE"
@@ -978,7 +982,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Tests/Scripts/NightlyDiscoveryParserTests.cs"
+        "tests/Antiphon.Tests.Scripts/Scripts/NightlyDiscoveryParserTests.cs"
       ],
       "sets": [
         "core"
@@ -988,7 +992,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Tests/Scripts/NightlyExecutionDiagnosticTests.cs"
+        "tests/Antiphon.Tests.Scripts/Scripts/NightlyExecutionDiagnosticTests.cs"
       ],
       "sets": [
         "core"
@@ -998,7 +1002,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Tests/Scripts/ReleaseGatePolicyTests.cs"
+        "tests/Antiphon.Tests.Scripts/Scripts/ReleaseGatePolicyTests.cs"
       ],
       "sets": [
         "core"
@@ -1008,7 +1012,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Tests/Scripts/TestSelectionCatalogTests.cs"
+        "tests/Antiphon.Tests.Scripts/Scripts/TestSelectionCatalogTests.cs"
       ],
       "sets": [
         "core"
@@ -1985,7 +1989,7 @@
     {
       "paths": [
         "tests/test-execution-policy.json",
-        "tests/Antiphon.Tests/Scripts/LinuxOnlyCensus.cs",
+        "tests/Antiphon.Tests.Scripts/Scripts/LinuxOnlyCensus.cs",
         "tests/Antiphon.Tests.Scripts/Scripts/LinuxBuildSlotPhaseTests.cs",
         "tests/Antiphon.ServerStack.Tests/Scripts/RetiredTempContainerDockerTests.cs",
         "tests/Antiphon.ServerStack.Tests/Scripts/RollingVolumeRecycleDockerTests.cs",
@@ -2000,7 +2004,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Tests/Scripts/ReleaseGatePlatformTests.cs"
+        "tests/Antiphon.Tests.Scripts/Scripts/ReleaseGatePlatformTests.cs"
       ],
       "sets": [
         "release-gate.platform"
@@ -2047,10 +2051,10 @@
       "remainderProjects": [],
       "sourceInputs": [
         "tests/Antiphon.Tests/ProcessSpawnLimitTests.cs",
-        "tests/Antiphon.Tests/Scripts/NightlyDiscoveryParserTests.cs",
-        "tests/Antiphon.Tests/Scripts/NightlyExecutionDiagnosticTests.cs",
-        "tests/Antiphon.Tests/Scripts/ReleaseGatePolicyTests.cs",
-        "tests/Antiphon.Tests/Scripts/TestSelectionCatalogTests.cs"
+        "tests/Antiphon.Tests.Scripts/Scripts/NightlyDiscoveryParserTests.cs",
+        "tests/Antiphon.Tests.Scripts/Scripts/NightlyExecutionDiagnosticTests.cs",
+        "tests/Antiphon.Tests.Scripts/Scripts/ReleaseGatePolicyTests.cs",
+        "tests/Antiphon.Tests.Scripts/Scripts/TestSelectionCatalogTests.cs"
       ],
       "reason": "Reviewed source inventory; discovery must reconcile exact members and classify remainder resources before unattended execution.",
       "owner": "CARD-1313",
@@ -2058,32 +2062,32 @@
         {
           "method": "C1313_ProjectAndCatalogUniverse",
           "class": "Antiphon.Tests.Scripts.TestSelectionCatalogTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Scripts/TestSelectionCatalogTests.cs"
+          "project": "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
+          "source": "tests/Antiphon.Tests.Scripts/Scripts/TestSelectionCatalogTests.cs"
         },
         {
           "method": "C1313_CoreAndUnknownFallback",
           "class": "Antiphon.Tests.Scripts.TestSelectionTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Scripts/TestSelectionTests.cs"
+          "project": "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
+          "source": "tests/Antiphon.Tests.Scripts/Scripts/TestSelectionTests.cs"
         },
         {
           "method": "C1044_DiscoveryReconciliation",
           "class": "Antiphon.Tests.Scripts.NightlyDiscoveryParserTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Scripts/NightlyDiscoveryParserTests.cs"
+          "project": "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
+          "source": "tests/Antiphon.Tests.Scripts/Scripts/NightlyDiscoveryParserTests.cs"
         },
         {
           "method": "D13_ExecutionGuards",
           "class": "Antiphon.Tests.Scripts.NightlyExecutionDiagnosticTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Scripts/NightlyExecutionDiagnosticTests.cs"
+          "project": "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
+          "source": "tests/Antiphon.Tests.Scripts/Scripts/NightlyExecutionDiagnosticTests.cs"
         },
         {
           "method": "C599_ExpandedCoverage",
           "class": "Antiphon.Tests.Scripts.ReleaseGatePolicyTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Scripts/ReleaseGatePolicyTests.cs"
+          "project": "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
+          "source": "tests/Antiphon.Tests.Scripts/Scripts/ReleaseGatePolicyTests.cs"
         },
         {
           "method": "Caps_concurrent_process_spawning_tests_at_one",
@@ -3950,15 +3954,15 @@
       "dependsOn": [],
       "remainderProjects": [],
       "sourceInputs": [
-        "tests/Antiphon.Tests/Scripts/ReleaseGatePlatformTests.cs"
+        "tests/Antiphon.Tests.Scripts/Scripts/ReleaseGatePlatformTests.cs"
       ],
       "reason": "CARD-1686: the C1323 harness derives the Linux-only census from the rc policy rows and the [NativeLinuxOnly] markers; a policy, harness or narrowly routed marker-file change runs it.",
       "owner": "CARD-1686",
       "members": [
         {
           "class": "Antiphon.Tests.Scripts.ReleaseGatePlatformTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Scripts/ReleaseGatePlatformTests.cs"
+          "project": "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
+          "source": "tests/Antiphon.Tests.Scripts/Scripts/ReleaseGatePlatformTests.cs"
         }
       ],
       "prerequisites": [],

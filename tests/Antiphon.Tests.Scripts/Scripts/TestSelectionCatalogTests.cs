@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Xml.Linq;
 using Antiphon.Nightly;
 using Antiphon.Tests.Application;
 using Antiphon.Tests.Scripts.Nightly;
@@ -30,9 +31,21 @@ public sealed class TestSelectionCatalogTests
         var census = NightlyPolicy.TestProjectUniverse(Repo, policy.Object);
         census.Ok.ShouldBeTrue("C1313 project-universe: missing=" + string.Join(",", census.Missing) + " extra=" + string.Join(",", census.Extra));
         var roles = policy.Object.ProjectDispositions;
-        string[] probePaths = ["scripts/fixtures/nightly/c1375-probe/Probe.csproj", "tests/Antiphon.TestTiming.Probe/Antiphon.TestTiming.Probe.csproj"];
-        var ownedProbes = roles.Where(r => probePaths.Contains(r.Project) && r.Role == "child" && !string.IsNullOrEmpty(r.Reason)
-            && r.Consumers is { Length: 1 } && r.Consumers[0] == "tests/Antiphon.Tests/Antiphon.Tests.csproj").ToList();
+        // A probe's consumers are exactly the test projects that reference it. No project references the capture probe: it is
+        // built and run by hand (nightly-probe-capture), and NightlyExecutionDiagnosticTests reads its committed captures.
+        const string timingProbe = "tests/Antiphon.TestTiming.Probe/Antiphon.TestTiming.Probe.csproj";
+        const string captureProbe = "scripts/fixtures/nightly/c1375-probe/Probe.csproj";
+        string[] Referencing(string probe) => census.Disk.Where(project => XDocument.Load(Path.Combine(Repo, project)).Descendants("ProjectReference")
+            .Any(r => Path.GetFullPath(Path.Combine(Repo, Path.GetDirectoryName(project)!, ((string?)r.Attribute("Include") ?? "").Replace('\\', '/')))
+                == Path.GetFullPath(Path.Combine(Repo, probe)))).Order(StringComparer.Ordinal).ToArray();
+        Referencing(captureProbe).ShouldBeEmpty("C1313 capture-probe-reference: name its consumers by reference, as for the timing probe");
+        var ownedProbes = roles.Where(r => r.Project is timingProbe or captureProbe && r.Role == "child" && !string.IsNullOrEmpty(r.Reason)).ToList();
+        foreach (var probe in ownedProbes)
+        {
+            string[] expected = probe.Project == timingProbe ? Referencing(timingProbe) : ["tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj"];
+            string[] stated = [.. (probe.Consumers ?? []).Order(StringComparer.Ordinal)];
+            stated.ShouldBe(expected, "C1313 probe-consumers " + probe.Project);
+        }
         var extraSuites = new[]
         {
             (Suite: "observability", Project: "tests/Antiphon.Observability.Tests/Antiphon.Observability.Tests.csproj"),

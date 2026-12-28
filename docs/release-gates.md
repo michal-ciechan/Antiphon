@@ -516,7 +516,7 @@ owner gives `marker-unparsed`. Other whole-word uses of `NativeLinuxOnly` or
 give `marker-noncanonical`. Exceptions cover comment-only lines beginning with
 `//`, leading block comments and their star-prefixed continuations up to the first
 `*/`, and specific reference forms in the exact files listed in
-`tests/Antiphon.Tests/Scripts/LinuxOnlyCensus.cs`. A block comment cannot supply a key.
+`tests/Antiphon.Tests.Scripts/Scripts/LinuxOnlyCensus.cs`. A block comment cannot supply a key.
 
 A genuine marker inside disabled text such as `#if false` still counts. The census
 first lexes all conditional arms together with a non-branching directive at each

@@ -105,7 +105,7 @@ public sealed class LiveLaneFingerprintTests
                 "namespace-outside-inputs:tests/Antiphon.Analyzers.Tests/Analyzers/RunnerBoundaryAnalyzerTests.cs",
                 "namespace-outside-inputs:tests/Antiphon.Analyzers.Tests/Analyzers/SpecialistRoleAnalyzerTests.cs",
                 "namespace-outside-inputs:tests/Antiphon.Analyzers.Tests/Analyzers/WorkspaceAdmissionPolicyAnalyzerTests.cs",
-                "namespace-outside-inputs:tests/Antiphon.Tests/Scripts/DerivedImpactIndexTests.cs",
+                "namespace-outside-inputs:tests/Antiphon.Tests.Scripts/Scripts/DerivedImpactIndexTests.cs",
                 "namespace-outside-inputs:tools/Antiphon.NativeLinuxMigrationAudit/NativeLinuxWindowsReasonAudit.cs",
             };
             // Herdr slice 1 (b5f8717dfa) and Codex slice 2 (c25e807be2) moved tests that keep their Antiphon.SessionRunner.Tests

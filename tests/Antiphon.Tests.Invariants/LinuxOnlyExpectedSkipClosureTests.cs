@@ -26,12 +26,12 @@ public sealed class LinuxOnlyExpectedSkipClosureTests
     [
         ("RcBridgeProbePlatformTests", ["tests/Antiphon.Tests/Infrastructure/RcBridgeProbePlatformTests.cs"]),
         ("ZombieCensusPlatformTests", ["tests/Antiphon.Tests/Infrastructure/ZombieCensusPlatformTests.cs"]),
-        ("PwshPrivateCacheTests", ["tests/Antiphon.Tests/Scripts/PwshPrivateCacheTests.cs"]),
+        ("PwshPrivateCacheTests", ["tests/Antiphon.Tests.Scripts/Scripts/PwshPrivateCacheTests.cs"]),
         ("UnixPtyDeliveryEnvelopeTests", ["tests/Antiphon.Agents.Pty.Tests/UnixPtyDeliveryEnvelopeTests.cs"]),
         ("QualificationTimingTests",
         [
-            "tests/Antiphon.Tests/Scripts/QualificationTimingTests.cs",
-            "tests/Antiphon.Tests/Scripts/QualificationTimingTests.Runs.cs",
+            "tests/Antiphon.Tests.Release/Scripts/QualificationTimingTests.cs",
+            "tests/Antiphon.Tests.Release/Scripts/QualificationTimingTests.Runs.cs",
         ]),
         ("ReviewEvidenceResettlementTests", ["tests/Antiphon.Tests/Application/ReviewEvidenceResettlementTests.cs"]),
         ("SafeDeleteTrackedPathDifferentialTests",

@@ -452,7 +452,7 @@
           "owner": "CARD-0599"
         },
         {
-          "suite": "antiphon",
+          "suite": "antiphon-release",
           "class": "RcManifestScaleTests",
           "reason": "manual scale benchmark run by hand (CARD-1514 M3, W2-nightly S08): class-level [Explicit] with a one-hour timeout per method, so a Full class filter never runs it",
           "owner": "CARD-1514"
@@ -1068,7 +1068,7 @@
           "owner": "CARD-0824"
         },
         {
-          "suite": "antiphon",
+          "suite": "antiphon-scripts",
           "class": "C0824BranchDeletionRecycleAuditTests",
           "platform": "windows",
           "reason": "Linux-only by construction: CP-17 runs the real CARD-1008 recycle audit (bash, flock, real Git and POSIX mounts). The case remains required on Linux.",
@@ -1205,7 +1205,7 @@
           "owner": "CARD-0590"
         },
         {
-          "suite": "antiphon",
+          "suite": "antiphon-scripts",
           "class": "NightlyProbeSupervisorTests",
           "platform": "windows",
           "reason": "Linux-only by construction: native Linux process-tree deadline. The case remains required on Linux.",
@@ -1637,7 +1637,7 @@
           "owner": "CARD-1032"
         },
         {
-          "suite": "antiphon",
+          "suite": "antiphon-release",
           "class": "LandGraphEvaluationTests",
           "methods": [
             "C1483_S1_UnreadableLinkComponentDenies"
@@ -1647,7 +1647,7 @@
           "owner": "CARD-1483"
         },
         {
-          "suite": "antiphon",
+          "suite": "antiphon-release",
           "class": "LandGraphEvaluationTests",
           "methods": [
             "EvaluationBudgetRefusesSlowDotnet"
@@ -1772,7 +1772,7 @@
           "owner": "CARD-1050"
         },
         {
-          "suite": "antiphon",
+          "suite": "antiphon-scripts",
           "class": "BuildSlotScriptTests",
           "methods": [
             "C1981_LeaseTempDirConfinesSdkScratch",
@@ -1988,7 +1988,7 @@
           "owner": "CARD-1614"
         },
         {
-          "suite": "antiphon",
+          "suite": "antiphon-scripts",
           "class": "FileStatTests",
           "methods": [
             "The_census_lists_an_old_clone_of_the_real_disk",
@@ -1999,7 +1999,7 @@
           "owner": "CARD-2812"
         },
         {
-          "suite": "antiphon",
+          "suite": "antiphon-scripts",
           "class": "FileIdentityOpenTests",
           "methods": [
             "A_link_is_not_opened_as_the_file_behind_it"
@@ -2255,7 +2255,7 @@
           "owner": "CARD-1907"
         },
         {
-          "suite": "antiphon",
+          "suite": "antiphon-scripts",
           "class": "PwshPrivateCacheTests",
           "methods": [
             "A_eperm_for_a_live_foreign_pid_keeps_the_cache",
@@ -3291,15 +3291,16 @@
     {
       "reason": "Explicit child host launched and reconciled by main script/checkpoint tests.",
       "consumers": [
-        "tests/Antiphon.Tests/Antiphon.Tests.csproj"
+        "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
+        "tests/Antiphon.Tests.Release/Antiphon.Tests.Release.csproj"
       ],
       "role": "child",
       "project": "scripts/fixtures/nightly/c487-probe/Probe.csproj"
     },
     {
-      "reason": "Explicit timeout/cancellation capture probe; captured diagnostics are consumed by Antiphon.Tests, not a normal test lane.",
+      "reason": "Explicit timeout/cancellation capture probe, built and run by hand (nightly-probe-capture). NightlyExecutionDiagnosticTests of Antiphon.Tests.Scripts reads its committed captures; it is not a normal test lane.",
       "consumers": [
-        "tests/Antiphon.Tests/Antiphon.Tests.csproj"
+        "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj"
       ],
       "role": "child",
       "project": "scripts/fixtures/nightly/c1375-probe/Probe.csproj"
@@ -3308,6 +3309,7 @@
       "reason": "Explicit child host launched and reconciled by main script/checkpoint tests.",
       "consumers": [
         "tests/Antiphon.Tests/Antiphon.Tests.csproj",
+        "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
         "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj",
         "tests/Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj"
       ],
@@ -3328,6 +3330,7 @@
       "reason": "Explicit child host launched and reconciled by main script/checkpoint tests.",
       "consumers": [
         "tests/Antiphon.Tests/Antiphon.Tests.csproj",
+        "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
         "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj",
         "tests/Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj"
       ],
@@ -3367,8 +3370,10 @@
       "project": "tests/Antiphon.LiveClaude.Tests/Antiphon.LiveClaude.Tests.csproj"
     },
     {
-      "reason": "Existing CARD-1514 timing probe is an explicit child host launched by the primary timing lifecycle tests and staged by Antiphon.Tests.",
+      "reason": "Existing CARD-1514 timing probe is an explicit child host launched by the timing tests of Antiphon.TestHarness.Tests, LiveLaneDiscoveryTests of Antiphon.Tests.Scripts and C2622OutputWriterTests of Antiphon.Tests.",
       "consumers": [
+        "tests/Antiphon.TestHarness.Tests/Antiphon.TestHarness.Tests.csproj",
+        "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
         "tests/Antiphon.Tests/Antiphon.Tests.csproj"
       ],
       "role": "child",

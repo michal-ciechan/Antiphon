@@ -657,7 +657,7 @@ public sealed class PwshPrivateCacheTests
         var root = RepositoryRoot();
         var files = new[]
         {
-            Path.Combine(root, "tests", "Antiphon.Tests", "Scripts", "PwshPrivateCacheTests.cs"),
+            Path.Combine(root, "tests", "Antiphon.Tests.Scripts", "Scripts", "PwshPrivateCacheTests.cs"),
             Path.Combine(root, "tests", "Antiphon.Tests", "Scripts", "ScriptHarnessLinuxOwnershipTests.cs"),
             Path.Combine(root, "tests", "Antiphon.SessionRunner.Tests", "C1793SessionPwshCacheTests.cs"),
         };

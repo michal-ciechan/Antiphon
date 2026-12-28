@@ -18,8 +18,8 @@ namespace Antiphon.Tests.Scripts;
 [Category("Unit")]
 public sealed class ReleaseImpactScriptTests
 {
-    private const string Project = "tests/Antiphon.Tests/Antiphon.Tests.csproj";
-    private const string Tests = "tests/Antiphon.Tests/Scripts/";
+    private const string Project = "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj";
+    private const string Tests = "tests/Antiphon.Tests.Scripts/Scripts/";
     // W2 slice S22 deleted the last real drivers that loaded the nightly core and the C487 harness (the live-lane fingerprint
     // and receipt drivers; their cases run in process), so two fixture probes and their drivers stand in, beside the real tree.
     private const string CoreDriver = "fixture/tests/Core/Core.csproj::Fixture.CoreProbe";

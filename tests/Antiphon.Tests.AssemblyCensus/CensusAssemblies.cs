@@ -39,6 +39,8 @@ internal static class CensusAssemblies
     internal const string Persistence = "Antiphon.Server.Persistence.Tests";
     internal const string PhoneHome = "Antiphon.Server.PhoneHome.Tests";
     internal const string ReceiptScan = "Antiphon.Server.ReceiptScan.Tests";
+    internal const string Scripts = "Antiphon.Tests.Scripts";
+    internal const string Release = "Antiphon.Tests.Release";
     internal const string ServerStack = "Antiphon.ServerStack.Tests";
     internal const string Settings = "Antiphon.Server.Settings.Tests";
 
@@ -46,7 +48,7 @@ internal static class CensusAssemblies
     internal static readonly string[] Projects =
     [
         Main, Checkpoints, CheckpointContracts, Invariants, HostCleanup, LiveLaneRoster.LiveClaudeProject, ApiKeys,
-        ContextCompaction, Core, DataRetention, Desktop, InstructionBundles, OperatorCli, Persistence, PhoneHome, ReceiptScan, ServerStack, Settings,
+        ContextCompaction, Core, DataRetention, Desktop, InstructionBundles, OperatorCli, Persistence, PhoneHome, ReceiptScan, Release, Scripts, ServerStack, Settings,
     ];
 
     private static readonly ConcurrentDictionary<string, Lazy<IReadOnlyList<LiveLaneNode>>> Listings = new(StringComparer.Ordinal);

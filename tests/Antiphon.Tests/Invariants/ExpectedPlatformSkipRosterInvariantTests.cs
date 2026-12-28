@@ -296,18 +296,20 @@ public sealed class ExpectedPlatformSkipRosterInvariantTests
     [Test]
     public void Land_graph_slow_evaluator_is_scheduled_only_on_linux()
     {
-        var className = typeof(LandGraphEvaluationTests).FullName!;
-        const string method = nameof(LandGraphEvaluationTests.EvaluationBudgetRefusesSlowDotnet);
+        // The class is in Antiphon.Tests.Release, so its rc exclusion is a row of suite antiphon-release.
+        const string suite = "antiphon-release";
+        const string className = "Antiphon.Tests.Application.LandGraphEvaluationTests";
+        const string method = "EvaluationBudgetRefusesSlowDotnet";
         const string trace = "Skipped: The slow evaluator is a PATH shim named dotnet; Windows process start resolves dotnet.exe.";
-        var identity = className + "." + method;
+        const string identity = className + "." + method;
         var skip = Verdict([Row(identity, "NotExecuted", trace)], processExit: 8);
         Flag(skip, "processExitTolerated").ShouldBeTrue(identity + " must retain its expected Windows skip.");
 
         var policy = NightlyPolicy.Read(Repo, "").Object;
         var node = new PlainObject(("ClassName", className), ("Method", method));
-        NightlyPolicy.NodeExcluded(node, NightlyPolicy.ProfileExclusions(policy, "rc", "antiphon", "windows"))
+        NightlyPolicy.NodeExcluded(node, NightlyPolicy.ProfileExclusions(policy, "rc", suite, "windows"))
             .ShouldBeTrue(identity + " must be excluded before Windows rc chunking.");
-        NightlyPolicy.NodeExcluded(node, NightlyPolicy.ProfileExclusions(policy, "rc", "antiphon", "linux"))
+        NightlyPolicy.NodeExcluded(node, NightlyPolicy.ProfileExclusions(policy, "rc", suite, "linux"))
             .ShouldBeFalse(identity + " must remain required on Linux.");
     }
 

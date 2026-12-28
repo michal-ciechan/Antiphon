@@ -1,0 +1,16 @@
+# CARD-1731: real PowerShell/Git publication matrices; three Linux methods exhausted the 300s harness budget before snapshot repair.
+Antiphon.Tests.Scripts.ReleaseGatePublicationAuthorityTests
+# CARD-1731: real PowerShell/Git snapshot isolation and write-count witnesses; baseline methods measured 22-26s on loaded Linux.
+Antiphon.Tests.Scripts.C599SnapshotTests
+# CARD-1042: real Git and PowerShell approved-fixture guard; review TRX measured four methods over 5s.
+Antiphon.Tests.Scripts.EvidenceApprovedFixtureGuardTests
+# CARD-1042: real Git evidence diff guard; review TRX measured two methods over 5s.
+Antiphon.Tests.Scripts.EvidenceDiffGuardTests
+# CARD-1042: real Git legacy evidence deletion; review TRX measured one method at 37s.
+Antiphon.Tests.Scripts.EvidenceDeletionGuardTests
+# CARD-1042: real Git supplemental evidence deletion; review TRX measured one method over 5s.
+Antiphon.Tests.Scripts.EvidenceSupplementalDeletionGuardTests
+# CARD-1733: real Git promotion matrices exceeded 300 seconds before native fixture containment.
+Antiphon.Tests.Scripts.ReleaseTagAllocatorTests
+# CARD-1733: native fixture/isolation regressions spawn PowerShell and real Git; baseline seed witness 48 seconds.
+Antiphon.Tests.Scripts.C1733AllocatorFixtureTests

@@ -559,7 +559,7 @@ public sealed class RcFullTimingContractTests
     [Test]
     public void NativeOwnerExitWitnessIsUnconditional()
     {
-        var path = Path.Combine(C1514Support.RepoRoot(), "tests", "Antiphon.Tests", "Scripts", "NightlyNativeOwnershipTests.cs");
+        var path = Path.Combine(C1514Support.RepoRoot(), "tests", "Antiphon.Tests.Scripts", "Scripts", "NightlyNativeOwnershipTests.cs");
         var tree = CSharpSyntaxTree.ParseText(File.ReadAllText(path));
         tree.GetDiagnostics().Where(item => item.Severity == DiagnosticSeverity.Error).Select(item => item.ToString()).ShouldBeEmpty("witness-parse-failed");
         var root = tree.GetRoot();
