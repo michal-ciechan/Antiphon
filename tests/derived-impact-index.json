@@ -4717,18 +4717,18 @@
     },
     {
       "path": "server/Application/Services/AgentSessionLaunchQueue.cs",
-      "classes": 108,
+      "classes": 107,
       "reason": "cap",
-      "owed": 83,
+      "owed": 82,
       "first": [
-        "GrokRulesCompactionAcceptanceTests",
         "MutationDispatchTests",
         "PinnedCodexProfileDispatchLaunchTests",
         "PostLandMutationDeliveryTests",
         "PostLandMutationWorktreeTests",
         "SessionGenerationDeliveryOverlapTests",
         "SessionGenerationExitTests",
-        "AgentSessionLaunchQueueUnitTests"
+        "AgentSessionLaunchQueueUnitTests",
+        "AgentTaskCheckInterpreterTests"
       ],
       "owedClasses": [
         "AgentSessionLaunchQueueUnitTests",
@@ -4770,7 +4770,6 @@
         "GitHubReviewPickupAdmissionTests",
         "GrokCredentialProbeDispatcherTests",
         "GrokDelegateDispatchTests",
-        "GrokRulesCompactionAcceptanceTests",
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesLaunchRefusalTests",
         "GrokRulesLiveMappedDispatchTests",
@@ -40802,9 +40801,9 @@
         "CodexCliObservationGapTests",
         "CodexCliObservationTests",
         "DelegationDispatchRecoveryBoundaryTests",
-        "DispatcherRemotePrepStarvationTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "GrokDelegateEndToEndTests",
+        "GrokRulesCompactionAcceptanceTests",
         "GrokSignInRuntimeTests",
         "HerdrAlwaysOnChannelParityTests",
         "LoadTimeoutBoundWitnessTests",
