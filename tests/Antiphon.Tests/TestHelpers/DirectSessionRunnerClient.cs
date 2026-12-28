@@ -34,6 +34,7 @@ internal sealed class DirectSessionRunnerClient : ISessionRunnerClient, IAsyncDi
     /// </summary>
     public Action? BeforeStart { get; set; }
     public int KillCalls { get; private set; }
+    public RunnerKillGenerationRequest? LastStopRequest { get; private set; }
     internal Antiphon.Agents.Pty.PtyBackend ActualBackend => _runtime.BackendDecision.Backend;
     internal IReadOnlyList<(Guid SessionId, string Input)> BackendWrites => _runtime.SnapshotBackendWrites();
     private readonly System.Collections.Concurrent.ConcurrentQueue<RunnerLaunchRequest> _startRequests = new();
@@ -406,9 +407,12 @@ internal sealed class DirectSessionRunnerClient : ISessionRunnerClient, IAsyncDi
         await _runtime.KillGenerationAsync(sessionId, expectedAcceptedStartedAt, TimeSpan.FromSeconds(5), ct);
 
     public Task<RunnerKillGenerationResult> StopGenerationAsync(
-        Guid sessionId, RunnerKillGenerationRequest request, CancellationToken ct) =>
-        _runtime.KillGenerationAsync(sessionId, request.ExpectedAcceptedStartedAt, TimeSpan.FromSeconds(5), ct,
+        Guid sessionId, RunnerKillGenerationRequest request, CancellationToken ct)
+    {
+        LastStopRequest = request;
+        return _runtime.KillGenerationAsync(sessionId, request.ExpectedAcceptedStartedAt, TimeSpan.FromSeconds(5), ct,
             detachLegacyAttachment: request.DetachLegacyAttachment);
+    }
 
     public async IAsyncEnumerable<SessionRunnerEvent> StreamEventsAsync(
         [EnumeratorCancellation] CancellationToken ct)
