@@ -11,6 +11,7 @@ internal static class ImmediateDeliveryAnswer
 {
     public const string UnknownCode = "input_delivery_unknown";
     public const string NotSentCode = "input_not_sent";
+    public const string TooLongCode = "input_too_long";
 
     public const string NoRow = "The message is not queued either. Send it again later.";
     public const string HasRow = "The message is still in the session's queue, so do not add it a second time.";
@@ -27,8 +28,13 @@ internal static class ImmediateDeliveryAnswer
         {
             return await deliver();
         }
-        catch (Exception ex) when (InputDeliveryUncertainException.Is(ex) || PhoneHomeTransportLoss.IsBeforeSend(ex))
+        catch (Exception ex) when (InputDeliveryUncertainException.Is(ex) || PhoneHomeTransportLoss.IsBeforeSend(ex)
+            || PhoneHomeTransportLoss.IsTooLargeToSend(ex))
         {
+            if (!trace.MayHaveLeft && PhoneHomeTransportLoss.IsTooLargeToSend(ex))
+                throw new ContentTooLargeException(
+                    "The message is too long for the connection to the runner of the session. Nothing was sent, and sending "
+                    + "it again does not help. If the session's queue shows it, remove it there." + unknown, TooLongCode, ex);
             if (!trace.MayHaveLeft && ex is not InputDeliveryUncertainException)
                 throw new ServiceUnavailableException(
                     "Nothing was sent. The runner of the session could not be reached. " + notSent, NotSentCode, ex);

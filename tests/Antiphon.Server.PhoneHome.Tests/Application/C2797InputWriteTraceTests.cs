@@ -62,6 +62,25 @@ public class C2797InputWriteTraceTests
         trace.MayHaveLeft.ShouldBeTrue();
     }
 
+    /// <summary>CARD-2815. The real connection refuses a frame above its limit before it writes a byte of it.</summary>
+    [Test]
+    [Arguments("input")]
+    [Arguments("conditional")]
+    public async Task C2815_The_phone_home_client_records_no_write_of_a_message_above_the_limit(string kind)
+    {
+        await using var h = await PhoneHomeOutageHarness.CreateAsync();
+        await using var peer = await h.RecoverAsync();
+        var client = new RoutingSessionRunnerClient(h.Host.Directory);
+
+        var trace = InputWriteTrace.Begin();
+        var refused = await Should.ThrowAsync<PhoneHomeTransportException>(() => WriteAsync(
+            client, kind, new string('x', PhoneHomeProtocol.DefaultMaxMessageUtf8Bytes), CancellationToken.None, h.SessionId));
+
+        refused.Code.ShouldBe(PhoneHomeProblemTypes.MessageTooLarge);
+        trace.MayHaveLeft.ShouldBeFalse();
+        peer.RequestCount(kind == "input" ? PhoneHomeOperation.Input : PhoneHomeOperation.ConditionalInput).ShouldBe(0);
+    }
+
     [Test]
     public async Task C2797_A_refused_write_does_not_take_back_an_earlier_one_and_an_Esc_is_no_message()
     {

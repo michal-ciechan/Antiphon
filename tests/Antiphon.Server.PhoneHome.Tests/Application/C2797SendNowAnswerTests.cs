@@ -138,6 +138,36 @@ public class C2797SendNowAnswerTests
             rows.ShouldAllBe(r => r.Status == QueuedMessageStatus.Pending && r.DeliveryAttempts == 0);
     }
 
+    /// <summary>CARD-2815. The connection takes no message of this length, now or later.</summary>
+    [Test]
+    [Arguments("send-now")]
+    [Arguments("enqueue")]
+    [Arguments("refine")]
+    [Arguments("reply")]
+    public async Task C2815_A_message_that_is_too_long_says_that_a_second_try_does_not_help(string caller)
+    {
+        await using var h = await PhoneHomeOutageHarness.CreateAsync(remote: false, queueClockSpeed: 5);
+        using var http = h.Http;
+        var task = await WorkingAsync(h);
+        h.Bridge.Adapter.BeforeInput = (_, _) => Task.FromException(new PhoneHomeTransportException(
+            PhoneHomeProblemTypes.MessageTooLarge, "UTF-8 message exceeded 16777216 bytes."));
+
+        using var answer = await PostAsync(h, http, caller, task);
+
+        var text = await answer.Content.ReadAsStringAsync();
+        answer.StatusCode.ShouldBe(HttpStatusCode.RequestEntityTooLarge, text);
+        var problem = JsonDocument.Parse(text).RootElement;
+        problem.GetProperty("code").GetString().ShouldBe("input_too_long");
+        problem.GetProperty("title").GetString().ShouldBe("Content Too Large");
+        var detail = problem.GetProperty("detail").GetString()!;
+        detail.ShouldContain("Nothing was sent, and sending it again does not help.");
+        detail.ShouldContain("If the session's queue shows it, remove it there.");
+        detail.ShouldNotContain("later");
+        h.Bridge.Adapter.Inputs.ShouldBeEmpty();
+        if (caller == "enqueue")
+            (await h.RowsAsync()).ShouldBeEmpty();
+    }
+
     /// <summary>Control. What is known not to have been sent keeps its own answer: sending it again is right.</summary>
     [Test]
     [Arguments("send-now")]
