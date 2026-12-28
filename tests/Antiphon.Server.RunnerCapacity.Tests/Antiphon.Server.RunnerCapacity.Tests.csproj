@@ -15,6 +15,7 @@
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.5.0" />
     <ProjectReference Include="../../src/Antiphon.SessionRunner/Antiphon.SessionRunner.csproj" />
     <ProjectReference Include="../Antiphon.Tests.Support/Antiphon.Tests.Support.csproj" />
+    <ProjectReference Include="../Antiphon.Tests.Support.Scripts/Antiphon.Tests.Support.Scripts.csproj" />
     <ProjectReference Include="../Antiphon.Tests.Support.Web/Antiphon.Tests.Support.Web.csproj" />
   </ItemGroup>
   <ItemGroup>
@@ -26,6 +27,10 @@
     <Compile Include="../Antiphon.Tests/Application/RunnerSeatReleaseFixture.cs" Link="Application/RunnerSeatReleaseFixture.cs" />
     <Compile Include="../Antiphon.Tests/Application/BlockedTaskParkReleaseFixture.cs" Link="Application/BlockedTaskParkReleaseFixture.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ParkGit.cs" Link="TestHelpers/ParkGit.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs" Link="TestHelpers/GitProcessSpawnLimit.cs" />
+    <Compile Include="../Antiphon.Server.WorktreeCleanup.Tests/TestHelpers/RepositoryRecoveryCommand.cs" Link="TestHelpers/RepositoryRecoveryCommand.cs" />
+    <Compile Include="../Antiphon.Server.WorktreeCleanup.Tests/TestHelpers/RepositoryChildJournalReader.cs" Link="TestHelpers/RepositoryChildJournalReader.cs" />
     <Compile Include="../Antiphon.Tests/ReflectionMode.cs" Link="ReflectionMode.cs" />
     <Compile Include="../Shared/TestTimingAttribute.cs" Link="Shared/TestTimingAttribute.cs" />
     <Compile Include="../Shared/TestTimingRegistration.cs" Link="Shared/TestTimingRegistration.cs" />

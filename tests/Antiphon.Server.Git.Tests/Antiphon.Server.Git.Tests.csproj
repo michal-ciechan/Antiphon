@@ -35,8 +35,8 @@
   <Import Project="../Shared/TestHelpers.targets" />
   <ItemGroup>
     <Compile Include="../Antiphon.Tests/TestHelpers/OwnedTempRoot.cs" Link="TestHelpers/OwnedTempRoot.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/RepositoryRecoveryCommand.cs" Link="TestHelpers/RepositoryRecoveryCommand.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/RepositoryChildJournalReader.cs" Link="TestHelpers/RepositoryChildJournalReader.cs" />
+    <Compile Include="../Antiphon.Server.WorktreeCleanup.Tests/TestHelpers/RepositoryRecoveryCommand.cs" Link="TestHelpers/RepositoryRecoveryCommand.cs" />
+    <Compile Include="../Antiphon.Server.WorktreeCleanup.Tests/TestHelpers/RepositoryChildJournalReader.cs" Link="TestHelpers/RepositoryChildJournalReader.cs" />
     <Compile Include="../Antiphon.Tests.Support/RepositoryLeaseTestExtensions.cs" Link="TestHelpers/RepositoryLeaseTestExtensions.cs" />
     <Compile Include="../Antiphon.Tests.Support/TestHelpers/LandObservation.cs" Link="TestHelpers/LandObservation.cs" />
     <Compile Include="../Antiphon.Tests.Support/TestHelpers/RemoteOnlyMovement.cs" Link="TestHelpers/RemoteOnlyMovement.cs" />

@@ -31,8 +31,6 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/OwnedTempRoot.cs" Link="TestHelpers/OwnedTempRoot.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProductionRunnerGuardAssemblyHook.cs" Link="TestHelpers/ProductionRunnerGuardAssemblyHook.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/RepositoryChildJournalReader.cs" Link="TestHelpers/RepositoryChildJournalReader.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/RepositoryRecoveryCommand.cs" Link="TestHelpers/RepositoryRecoveryCommand.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/RetirementScratch.cs" Link="TestHelpers/RetirementScratch.cs" />
     <Compile Include="../Antiphon.Tests/ReflectionMode.cs" Link="ReflectionMode.cs" />
     <Compile Include="../Shared/TestTimingAttribute.cs" Link="Shared/TestTimingAttribute.cs" />

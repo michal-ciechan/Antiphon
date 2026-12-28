@@ -82,7 +82,7 @@ public sealed class TestFixtureCleanupAnalyzer : DiagnosticAnalyzer
         new("tests/Antiphon.Server.CardFiles.Tests/Application/CardTaskFileServiceTests.cs", "dir", 1, "Board files and non-repository scratch. Repositories are disposed separately."),
         new("tests/Antiphon.Tests/Application/CodexCliDeliveryWorld.cs", "root", 1, "Harness and run evidence roots; Git is disposed separately."),
         new("tests/Antiphon.Tests/Application/CodexCliObservationTests.cs", "root", 1, "Session evidence and transcript roots."),
-        new("tests/Antiphon.Tests/Application/DefaultRunnerPinTests.cs", "Path", 1, "Plain temporary caller root."),
+        new("tests/Antiphon.Server.RunnerCapacity.Tests/Application/DefaultRunnerPinTests.cs", "Path", 1, "Plain temporary caller root."),
         new("tests/Antiphon.Server.TaskCommits.Tests/Application/DelegationWorktreeTests.V25.cs", "first.WorktreePath!", 1, "Removes a linked checkout to simulate missing registered path."),
         new("tests/Antiphon.Tests.Release/Application/LandGraphLandRefreshTests.cs", "root", 1, "Synthetic loose-object witness explicitly resets its one read-only file before fallback cleanup."),
         new("tests/Antiphon.Server.LandProtocol.Tests/Application/LandWarmArtifactsTests.cs", "cold.Path", 2, "Cold/warm build artifact directories."),

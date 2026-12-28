@@ -24,7 +24,7 @@ public sealed class HistoricalCheckpointCaseSelectionTests
         var root = DockerStackDocuments.RepoRoot;
         var failures = HistoricalCheckpointCaseAudit.Check(root, CensusAssemblies.Cases(CensusAssemblies.Main, CensusAssemblies.Checkpoints,
             CensusAssemblies.CheckpointContracts, CensusAssemblies.Invariants, CensusAssemblies.ApiKeys, CensusAssemblies.PhoneHome, CensusAssemblies.OperatorCli, CensusAssemblies.Release, CensusAssemblies.Scripts,
-            CensusAssemblies.ServerStack, CensusAssemblies.ServerGit, CensusAssemblies.WorktreeCleanup, CensusAssemblies.LandProtocol));
+            CensusAssemblies.ServerStack, CensusAssemblies.ServerGit, CensusAssemblies.WorktreeCleanup, CensusAssemblies.LandProtocol, CensusAssemblies.RunnerCapacity));
         failures.ShouldBeEmpty(string.Join('\n', failures));
     }
 }
@@ -67,7 +67,7 @@ internal static class HistoricalCheckpointCaseAudit
             // QualificationCheckoutSourceTests and the two delegate switch classes under the original assembly, and since
             // smaller builds group 2 the landing git, repository lease and land verification window classes.
             CensusAssemblies.Invariants or CensusAssemblies.ApiKeys or CensusAssemblies.PhoneHome or CensusAssemblies.OperatorCli
-                or CensusAssemblies.Release or CensusAssemblies.Scripts or CensusAssemblies.ServerStack or CensusAssemblies.ServerGit or CensusAssemblies.WorktreeCleanup or CensusAssemblies.LandProtocol => CensusAssemblies.Main,
+                or CensusAssemblies.Release or CensusAssemblies.Scripts or CensusAssemblies.ServerStack or CensusAssemblies.ServerGit or CensusAssemblies.WorktreeCleanup or CensusAssemblies.LandProtocol or CensusAssemblies.RunnerCapacity => CensusAssemblies.Main,
             CensusAssemblies.CheckpointContracts => CensusAssemblies.Checkpoints,
             _ => node.Project,
         };

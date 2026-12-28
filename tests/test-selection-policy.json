@@ -509,7 +509,8 @@
       "partition": "",
       "pattern": "^tests/Antiphon\\.Server\\.RunnerCapacity\\.Tests/.*$",
       "sets": [
-        "server.runner-capacity"
+        "server.runner-capacity",
+        "tests.assembly-census"
       ],
       "full": false,
       "id": "P-SERVER-RUNNER-CAPACITY"

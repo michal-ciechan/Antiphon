@@ -29,8 +29,8 @@ public sealed class RepositoryMutationLeaseInvariantTests
             foreach (var line in File.ReadAllLines(Path.Combine(dir.FullName, relative)))
                 if (line.Contains(deserialize) && line.Contains(unsharedRead))
                     violations.Add($"{relative}: {line.Trim()}");
-        var helper = Path.Combine(dir.FullName, "tests/Antiphon.Tests/TestHelpers/RepositoryChildJournalReader.cs");
-        if (!File.Exists(helper)) violations.Add("missing tests/Antiphon.Tests/TestHelpers/RepositoryChildJournalReader.cs");
+        var helper = Path.Combine(dir.FullName, "tests/Antiphon.Server.WorktreeCleanup.Tests/TestHelpers/RepositoryChildJournalReader.cs");
+        if (!File.Exists(helper)) violations.Add("missing tests/Antiphon.Server.WorktreeCleanup.Tests/TestHelpers/RepositoryChildJournalReader.cs");
         else if (!File.ReadAllText(helper).Contains("FileShare.ReadWrite | FileShare.Delete"))
             violations.Add("RepositoryChildJournalReader does not share ReadWrite | Delete");
         violations.ShouldBeEmpty();

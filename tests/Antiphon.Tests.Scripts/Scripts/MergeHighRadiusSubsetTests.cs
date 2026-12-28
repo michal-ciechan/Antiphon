@@ -509,12 +509,13 @@ public sealed class MergeHighRadiusSubsetTests
         // MigrateAsync(<token>) calls, so AgentTuiSecretMigratorTests (a data migrator, not EF) adds no ordinary
         // Tui row. NativeLinuxPolicyWitnessTests is linked into Tests.Tui and Tests.Scripts, so each adds one
         // CP-invariants row. Ids drops those rows, so they do not change the count of the ordinary rows.
-        // Thirteen rows: e2e, messaging, migrations, agenttui, persistence, land-1, land-2, land publication, receipt scan,
-        // tests, scripts, checkpoints and the census pair (scripts: the selector tests moved to Antiphon.Tests.Scripts).
-        // The classes whose migration code the squash removed left the migrations row, so no land-3 row follows.
+        // Fourteen rows: e2e, messaging, migrations, agenttui, persistence, runner capacity, land-1, land-2, land
+        // publication, receipt scan, tests, scripts, checkpoints and the census pair (scripts: the selector tests moved to
+        // Antiphon.Tests.Scripts). The classes whose migration code the squash removed left the migrations row, so no
+        // land-3 row follows.
         // AgentTuiSecretMigrationPolicyTests moved to Antiphon.Server.AgentTui.Tests (1d79767914, 2026-12-20), so the
         // range's AgentTui selection is its own project row instead of joining the tests row.
-        Ids(root, "filters").Count.ShouldBe(17); // Plus the four CARD-2691 cut companion rows.
+        Ids(root, "filters").Count.ShouldBe(18); // Plus the four CARD-2691 cut companion rows.
         filters.Count(row => row.GetProperty("project").GetString() == "tests/Antiphon.Tests.Tui"
             && row.GetProperty("id").GetString()!.StartsWith("CP-invariants-", StringComparison.Ordinal)).ShouldBe(1);
         filters.Count(row => row.GetProperty("project").GetString() == "tests/Antiphon.Tests.Scripts"
@@ -654,7 +655,7 @@ public sealed class MergeHighRadiusSubsetTests
         classes.Count.ShouldBeGreaterThan(FixedClasses.Length);
         var tests = Filter(root, "CP-merge-subset-tests");
         tests.ShouldContain("(HostCleanupCheckpointReceiptTests*)", Case.Sensitive);
-        tests.ShouldContain("(RunnerDefaultMigrationTests*)", Case.Sensitive);
+        Filter(root, "CP-merge-subset-antiphon.server.runnercapacity.tests").ShouldBe("/*/*/(RunnerDefaultMigrationTests*)/*");
         Filter(root, "CP-merge-subset-e2e").ShouldContain("(ContractSnapshotTests*)", Case.Sensitive);
         Filter(root, "CP-merge-subset-ReleaseGatePlatformTests").ShouldBe(CensusPairFilter);
         // A batch land class starts a new row; the fixed land rows keep their filters and floors.
