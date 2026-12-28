@@ -15,7 +15,10 @@
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.5.0" />
     <ProjectReference Include="../Antiphon.Tests.Support/Antiphon.Tests.Support.csproj" />
     <ProjectReference Include="../Antiphon.Tests.Support.Web/Antiphon.Tests.Support.Web.csproj" />
+    <!-- One Grok dispatch case checks the path of the fakegrok executable; it runs from its own output folder (TestHelperOutput). -->
+    <ProjectReference Include="../../src/Antiphon.FakeGrok/Antiphon.FakeGrok.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
+  <Import Project="../Shared/TestHelpers.targets" />
   <ItemGroup>
     <Compile Include="../Antiphon.Tests/TestHelpers/ProductionRunnerGuardAssemblyHook.cs" Link="TestHelpers/ProductionRunnerGuardAssemblyHook.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolation.cs" Link="TestHelpers/LibGit2ConfigIsolation.cs" />
