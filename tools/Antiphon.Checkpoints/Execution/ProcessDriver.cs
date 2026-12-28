@@ -122,6 +122,7 @@ public sealed class ProcessDriver : IDriver
         string? earlyDetail = null;
         DriverResult? prelaunch = null;
         OperationCanceledException? cancelled = null;
+        string? outputError = null;
         try
         {
             if (request.BeforeBuildStart is not null)
@@ -168,21 +169,36 @@ public sealed class ProcessDriver : IDriver
                         request.OnOutput?.Invoke(message);
                     }
                 }
+                catch (RowOutputException) { } // The cancellation stays the outcome.
             }
 
             cancelled = ex;
         }
+        catch (RowOutputException ex)
+        {
+            outputError = ex.Message;
+            stderr.AppendLine(ex.Message);
+        }
         finally
         {
-            if (started && process is IHeldPipeReport { HeldPipe: { } held })
+            if (started && process is IRowEndReport ended)
             {
-                lock (outputGate) log?.WriteLine(held);
-                (request.OnPipeHeld ?? request.OnOutput)?.Invoke(held);
+                try
+                {
+                    if (outputError is not null) request.OnPipeHeld?.Invoke(outputError);
+                    var held = ended.HeldPipe;
+                    if (held is not null) (request.OnPipeHeld ?? request.OnOutput)?.Invoke(held);
+                    lock (outputGate)
+                        foreach (var text in new[] { held, ended.Ended })
+                            if (text is not null) log?.WriteLine(text);
+                }
+                catch (IOException) { } // The row has its outcome; a full disk only costs this note.
             }
             try { leaseTemp?.Dispose(); }
             catch (Exception) { }
             _running.TryRemove(process, out _);
-            log?.Dispose();
+            try { log?.Dispose(); }
+            catch (IOException) when (outputError is not null) { }
         }
 
         if (prelaunch is not null)
@@ -193,6 +209,8 @@ public sealed class ProcessDriver : IDriver
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(cancelled).Throw();
         if (!started)
             return new DriverResult(ExitCodes.Invalid, "", "process did not start");
+        if (outputError is not null)
+            return new DriverResult(ExitCodes.Invalid, stdout.ToString(), stderr.ToString());
         return new DriverResult(processExit, stdout.ToString(), stderr.ToString()) { Exited = exitedAt };
     }
 

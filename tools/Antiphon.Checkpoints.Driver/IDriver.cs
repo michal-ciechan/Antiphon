@@ -21,7 +21,8 @@ public sealed record DriverRequest(
     // A non-null result refuses the already prepared request before the build child starts.
     internal Func<CancellationToken, Task<DriverResult?>>? BeforeBuildStart { get; init; }
     internal IBuildLaunchObservation? BuildObservation { get; init; }
-    // Told once when another process kept the child's output open after its end: names and pids, never a command line.
+    // Told when another process kept the child's output open after its end (names and pids, never a command line), and
+    // when the output could not be written.
     internal Action<string>? OnPipeHeld { get; init; }
 
     // Inherited environment names starting with one of these (ignoring case) are removed before Environment is applied.

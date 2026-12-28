@@ -209,6 +209,102 @@ public sealed class HeldPipeProcessContractTests : CheckpointTestBase
         finally { if (!sleeper.HasExited) sleeper.Kill(); }
     }
 
+    // The pipe still holds the output of an ended command that this tool hands over slowly. That is not a held pipe.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(120_000)]
+    public async Task a_slow_reader_gets_every_line(bool held, CancellationToken cancellationToken)
+    {
+        var dir = TempDir();
+        await using var holder = new Holder(dir);
+        await using var silent = new Holder(dir, "silent");
+        var notes = new List<string>();
+        var request = Shell(dir, Detach + $"""
+
+            (exec >/dev/null 2>&1; detach sh -c 'echo $$ > {silent.File}; exec sleep 60.774' &)
+            {(held ? $"(nohup sh -c 'echo $$ > {holder.File}; exec sleep 60.774' &)" : $"echo 0 > {holder.File}")}
+            while [ ! -s {silent.File} ] || [ ! -s {holder.File} ]; do sleep 0.05; done
+            i=0; while [ $i -lt 1500 ]; do echo "line $i"; i=$((i+1)); done
+            exit 7
+            """) with { OnOutput = _ => Thread.Sleep(6), OnPipeHeld = notes.Add };
+        var result = await new ProcessDriver().RunAsync(request, cancellationToken);
+
+        result.ExitCode.ShouldBe(7);
+        result.Stdout.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .ShouldBe(Enumerable.Range(0, 1500).Select(i => "line " + i));
+        if (held)
+        {
+            notes.ShouldHaveSingleItem().ShouldContain($"pid={holder.Pid} name=sleep ended");
+            holder.Lives().ShouldBeFalse();
+        }
+        else
+        {
+            notes.ShouldBeEmpty("nobody held the pipe");
+            silent.Lives().ShouldBeTrue("nobody held the pipe, so nothing is ended");
+        }
+    }
+
+    // 4096 bytes in one write, one of them the first half of a character: the runtime's text reader asks for more bytes
+    // before it hands over the block.
+    [Test]
+    [Timeout(60_000)]
+    public async Task a_full_block_with_a_wide_character_is_shown_at_once(CancellationToken cancellationToken)
+    {
+        var dir = TempDir();
+        var shown = Path.Combine(dir, "shown");
+        var request = Shell(dir, $$"""
+            perl -e 'syswrite STDOUT, ("\xc3\xa9" x 2047) . "x\n"'
+            i=0; while [ ! -e {{shown}} ] && [ $i -lt 300 ]; do sleep 0.05; i=$((i+1)); done; [ -e {{shown}} ]
+            """) with { OnOutput = _ => File.WriteAllText(shown, "") };
+        var result = await new ProcessDriver().RunAsync(request, cancellationToken);
+        result.ExitCode.ShouldBe(0, "the line arrived only when the command had ended");
+        result.Stdout.TrimEnd().ShouldBe(new string('\u00e9', 2047) + "x");
+    }
+
+    [Test]
+    [Timeout(60_000)]
+    public async Task a_canceled_row_names_every_process_it_ended(CancellationToken cancellationToken)
+    {
+        var dir = TempDir();
+        await using var child = new Holder(dir);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var notes = new List<string>();
+        var run = new ProcessDriver().RunAsync(Shell(dir, $"""
+            sh -c 'echo $$ > {child.File}; exec sleep 60.774' &
+            wait
+            """) with { OnPipeHeld = notes.Add }, cancel.Token);
+        while (!child.Lives()) await Task.Delay(50, cancellationToken);
+        cancel.Cancel();
+        await Should.ThrowAsync<OperationCanceledException>(() => run.WaitAsync(Prompt, cancellationToken));
+        child.Lives().ShouldBeFalse();
+        notes.ShouldBeEmpty("it was where it belonged");
+        var log = await File.ReadAllTextAsync(Path.Combine(dir, "console.log"), cancellationToken);
+        log.ShouldContain("processes ended with the row: ");
+        log.ShouldContain($"pid={child.Pid} name=sleep ended");
+        log.ShouldNotContain("60.774", Case.Sensitive, "a command line can hold a secret");
+    }
+
+    // A full disk: nobody reads the pipe any more, so the command would block in its next write until the row's limit.
+    [Test]
+    [Timeout(60_000)]
+    public async Task output_that_cannot_be_written_ends_the_row_at_once(CancellationToken cancellationToken)
+    {
+        var dir = TempDir();
+        await using var command = new Holder(dir, processName: "yes");
+        var notes = new List<string>();
+        var result = await new ProcessDriver().RunAsync(Shell(dir, $"echo $$ > {command.File}; exec yes") with
+        {
+            LogPath = null,
+            OnOutput = _ => { if (command.Lives()) throw new IOException("No space left on device"); },
+            OnPipeHeld = notes.Add,
+        }, cancellationToken).WaitAsync(Prompt, cancellationToken);
+        result.ExitCode.ShouldBe(ExitCodes.Invalid);
+        result.Stderr.ShouldContain("output could not be written: IOException: No space left on device");
+        notes.ShouldHaveSingleItem().ShouldStartWith("output could not be written");
+        command.Lives().ShouldBeFalse();
+    }
+
     [Test]
     [Timeout(60_000)]
     public async Task a_chatty_command_loses_no_line(CancellationToken cancellationToken)
@@ -238,6 +334,7 @@ public sealed class HeldPipeProcessContractTests : CheckpointTestBase
 
         public bool Lives()
         {
+            if (!Started) return false;
             _process ??= UnixRowProcessTable.Current.List("none").SingleOrDefault(item => item.Pid == Pid && item.Name == processName);
             return _process is not null && UnixRowProcessTable.Current.Lives(_process);
         }
