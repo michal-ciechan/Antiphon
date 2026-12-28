@@ -23,8 +23,13 @@ namespace Antiphon.Nightly
             var costs = ReadCosts(string.IsNullOrEmpty(costPath)
                 ? Path.Combine(repo, "scripts", "lib", "nightly-class-costs.json") : costPath);
             var policy = NightlyPolicy.Read(repo, null).Object;
-            var linuxOnly = Marks(NightlyPolicy.ProfileExclusions(policy, "rc", null, "windows"));
-            var windowsOnly = Marks(NightlyPolicy.ProfileExclusions(policy, "rc", null, "linux"));
+            var onWindows = NightlyPolicy.ProfileExclusions(policy, "rc", null, "windows");
+            var onLinux = NightlyPolicy.ProfileExclusions(policy, "rc", null, "linux");
+            // An explicit platform is an OS mark. A row with no platform is a profile skip: a whole class
+            // stays off both plans, and a method on a class that is already one OS stays on that OS.
+            var linuxOnly = Marks(onWindows.Where(row => row.Platform == "windows"));
+            var windowsOnly = Marks(onLinux.Where(row => row.Platform == "linux"));
+            var profileSkip = Marks(onWindows.Where(row => row.Platform == null));
             var files = IndexFiles(Path.Combine(repo, "tests"));
             var lanes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             var limits = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -35,7 +40,7 @@ namespace Antiphon.Nightly
                 foreach (var name in MergeSubsetPlan.ClassNames(row.Filter))
                 {
                     if (result.ContainsKey(name)) continue;
-                    result[name] = ReadClass(repo, row.Project, name, files, costs, linuxOnly, windowsOnly, lanes, limits);
+                    result[name] = ReadClass(repo, row.Project, name, files, costs, linuxOnly, windowsOnly, profileSkip, lanes, limits);
                 }
             }
             return result;
@@ -43,7 +48,8 @@ namespace Antiphon.Nightly
 
         private static MergeSubsetPlan.ClassInfo ReadClass(string repo, string project, string name,
             Dictionary<string, List<string>> files, CostTable costs, Dictionary<string, Mark> linuxOnly,
-            Dictionary<string, Mark> windowsOnly, Dictionary<string, int> lanes, Dictionary<string, int> limits)
+            Dictionary<string, Mark> windowsOnly, Dictionary<string, Mark> profileSkip,
+            Dictionary<string, int> lanes, Dictionary<string, int> limits)
         {
             var info = new MergeSubsetPlan.ClassInfo { Name = name, Lanes = ProjectLanes(repo, project, lanes) };
             var source = Source(repo, project, name, files);
@@ -62,6 +68,7 @@ namespace Antiphon.Nightly
             }
             Apply(info, linuxOnly, windows: false);
             Apply(info, windowsOnly, windows: true);
+            ApplyProfileSkip(info, profileSkip);
             if (costs.TryGet(full, name, out var nodes, out var seconds))
             {
                 info.Nodes = nodes;
@@ -90,6 +97,25 @@ namespace Antiphon.Nightly
                 var methodLimiter = marks.FirstOrDefault(item => AttrName(item) == "ParallelLimiter");
                 if (methodLimiter != null) entry.Lanes = Limit(repo, methodLimiter, limits);
                 info.Methods.Add(entry);
+            }
+        }
+
+        private static void ApplyProfileSkip(MergeSubsetPlan.ClassInfo info, Dictionary<string, Mark> marks)
+        {
+            if (!marks.TryGetValue(info.Name, out var mark)) return;
+            if (mark.Whole)
+            {
+                info.LinuxOnly = true;
+                info.WindowsOnly = true;
+                return;
+            }
+            foreach (var method in info.Methods)
+            {
+                if (!mark.Methods.Contains(method.Name)) continue;
+                if (info.LinuxOnly && !info.WindowsOnly) continue;
+                if (info.WindowsOnly && !info.LinuxOnly) continue;
+                method.LinuxOnly = true;
+                method.WindowsOnly = true;
             }
         }
 
