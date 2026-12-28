@@ -141,6 +141,12 @@ internal sealed class RepositoryChildJournal : IDisposable
     /// <summary>Process.Start definitely created no child (LandingGit.CreatedNoChild), so none needs fencing.</summary>
     public void NotStarted() => Remove();
 
+    internal void StartFailed(Exception error)
+    {
+        if (LandingGit.CreatedNoChild(error)) NotStarted();
+        else Dispose(); // The child may exist. Keep the fence and close only the parent's handle.
+    }
+
     public async Task ExitedAsync(CancellationToken ct)
     {
         if (await _record.IsAliveAsync(new LandingGit(), ct) != false)

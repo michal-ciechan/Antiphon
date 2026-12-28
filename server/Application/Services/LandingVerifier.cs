@@ -66,6 +66,7 @@ public sealed class LandingVerifier(ILogger<LandingVerifier>? logger = null, IBu
         private long? _startTicks;
         public async Task BeforeStartAsync(CancellationToken ct) => _journal = await RepositoryChildJournal.BeginAsync(repository,
             correlation?.WindowId is Guid window ? new(correlation.TaskId, "land-verifier", window) : null, ct);
+        public void StartFailed(Exception error) => _journal!.StartFailed(error);
         public async Task StartedAsync(int processId, long startTicks, CancellationToken ct)
         {
             await _journal!.StartedAsync(processId, startTicks, ct);

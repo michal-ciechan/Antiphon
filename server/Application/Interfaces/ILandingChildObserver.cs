@@ -4,6 +4,7 @@ namespace Antiphon.Server.Application.Interfaces;
 public interface ILandingChildObserver
 {
     Task BeforeStartAsync(CancellationToken ct);
+    void StartFailed(Exception error) { }
     Task StartedAsync(int processId, long startTicks, CancellationToken ct);
     Task ExitedAsync(CancellationToken ct);
     void Completed() { }

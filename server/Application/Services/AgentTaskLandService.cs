@@ -2284,7 +2284,17 @@ public sealed class AgentTaskLandService
                 start.Environment["TMPDIR"] = leaseDir;
         }
         if (observer is not null) await observer.BeforeStartAsync(ct);
-        using var process = startProcess(start) ?? throw new InvalidOperationException($"Could not start {file}.");
+        Process process;
+        try
+        {
+            process = startProcess(start) ?? throw new InvalidOperationException($"Could not start {file}.");
+        }
+        catch (Exception ex) when (observer is not null)
+        {
+            observer.StartFailed(ex);
+            throw;
+        }
+        using var processLifetime = process;
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();
         try
