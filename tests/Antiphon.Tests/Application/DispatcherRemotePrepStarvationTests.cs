@@ -29,6 +29,38 @@ namespace Antiphon.Tests.Application;
 public sealed class DispatcherRemotePrepStarvationTests
 {
     [Test]
+    public async Task Mirror_binding_insert_does_not_suppress_the_dispatchers_hold()
+    {
+        await using var rig = await RemoteWorkspacePreparerFixture.Rig.StartAsync();
+        var id = await rig.SeedAsync();
+        var task = await rig.ReadTaskAsync(id);
+        var detail = DispatchHoldDetails.RemoteMirrorRequested(rig.RunnerId, rig.Now);
+        await using var scope = rig.Provider.CreateAsyncScope();
+        var dispatcher = scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>();
+
+        // TryBegin can win the race with TraceHeldAsync. Keep the real binding FK's key-share
+        // lock until the dispatcher on the other connection has made its decision.
+        await using var prep = rig.NewDb();
+        await using var transaction = await prep.Database.BeginTransactionAsync();
+        prep.TaskWorktreeMirrorBindings.Add(new TaskWorktreeMirrorBinding
+        {
+            Id = Guid.NewGuid(), TaskId = id, Attempt = task.Attempt, PreparationId = Guid.NewGuid(),
+            RunnerId = rig.RunnerId, RunnerStoreId = rig.Host.StoreId.ToString("D"), CreatedAt = rig.Now,
+        });
+        await prep.SaveChangesAsync();
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        (await dispatcher.TraceHeldAsync(task, detail, [], budget.Token))
+            .ShouldBeTrue("an insert referencing the task does not change its readiness");
+
+        // A concurrent readiness update still has to exclude a stale hold writer.
+        await prep.AgentTasks.Where(t => t.Id == id)
+            .ExecuteUpdateAsync(set => set.SetProperty(t => t.RemoteWorktreePath, "/work/ready"));
+        (await dispatcher.TraceHeldAsync(task, detail, [], budget.Token)).ShouldBeFalse();
+        await transaction.CommitAsync();
+        (await rig.EventsAsync(id, AgentTaskEventType.Held)).Single().Detail.ShouldBe(detail);
+    }
+
+    [Test]
     [Arguments("after-receipt", false)]
     [Arguments("after-receipt", true)]
     [Arguments("queue-inserted", false)]
