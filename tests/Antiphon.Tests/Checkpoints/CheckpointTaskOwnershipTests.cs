@@ -563,6 +563,48 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         merged.Verdict.ShouldBe("RED");
     }
 
+    // case: one schema-1 receipt and one dirty schema-2 head receipt, same manifest hash.
+    // red: report --merge exits 2 without naming either run. Both stay refused.
+    [Test]
+    public async Task report_merge_names_the_legacy_and_dirty_runs_it_refuses()
+    {
+        var root = TempDir();
+        WriteReceipt(root, "run-legacy", schema: 1, dirty: false);
+        WriteReceipt(root, "run-dirty", schema: 2, dirty: true);
+        using var output = new StringWriter();
+        var exit = await Antiphon.Checkpoints.Program.RunAsync(
+            ["report", "--merge", "--repo-root", root, "--results-root", root],
+            new CheckpointApp.Runtime { Output = output });
+        var text = output.ToString();
+        exit.ShouldBe(ExitCodes.Invalid, text);
+        text.ShouldContain("receipt-merge-ineligible", Case.Sensitive, text);
+        text.ShouldContain("run-legacy=legacy", Case.Sensitive, text);
+        text.ShouldContain("run-dirty=dirty", Case.Sensitive, text);
+
+        static void WriteReceipt(string root, string runId, int schema, bool dirty)
+        {
+            var dir = Path.Combine(root, runId);
+            Directory.CreateDirectory(dir);
+            CheckpointFixtures.MarkRun(dir, alive: false);
+            var observed = new SourceObservation(new string('a', 40), dirty ? 1 : 0, new string('1', 64),
+                DateTimeOffset.UnixEpoch, "known");
+            var source = new SourceEvidence
+            {
+                Start = observed, End = observed, State = dirty ? "dirty" : "clean",
+                BuildSource = "verified", SourceMode = "head",
+            };
+            SafeWrite.Require(new RunStateStore().Write(Path.Combine(dir, "state.json"), new RunState
+            {
+                Source = source, RunId = runId, Phase = "done", ExitCode = 0,
+            }));
+            ReportWriter.WriteFiles(dir, new ReportModel
+            {
+                SchemaVersion = schema, Source = source, Commit = observed.Commit!, RunId = runId,
+                ManifestHash = "same-manifest", ExitCode = 0, Verdict = "GREEN",
+            });
+        }
+    }
+
     // ---- unbound runs and the starter --------------------------------------------------------
 
     // The default factory (CheckpointApp.CreateOwnerGuard) with the real HTTP guard. The scripted
