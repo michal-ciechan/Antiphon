@@ -824,11 +824,13 @@ public partial class DispatchBaseNotificationTests
 
         if (reason == "failed-baseline")
         {
-            var created = await verify.AgentTaskEvents.AsNoTracking()
-                .Where(e => e.AgentTaskId == task.Id && e.Type == AgentTaskEventType.Dispatched)
+            var events = await verify.AgentTaskEvents.AsNoTracking()
+                .Where(e => e.AgentTaskId == task.Id)
                 .ToListAsync(ct);
-            created.ShouldContain(e => e.Detail.Contains("Worktree created", StringComparison.Ordinal));
-            created.ShouldNotContain(e => e.Detail.StartsWith("Dispatched to agent", StringComparison.Ordinal));
+            events.ShouldNotContain(e => e.Type == AgentTaskEventType.Dispatched
+                || e.Detail.StartsWith("Dispatched to agent", StringComparison.Ordinal));
+            events.ShouldContain(e => e.Type == AgentTaskEventType.Created
+                && e.Detail.StartsWith("Worktree created", StringComparison.Ordinal));
         }
     }
 

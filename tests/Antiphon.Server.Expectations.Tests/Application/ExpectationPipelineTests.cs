@@ -82,6 +82,8 @@ public sealed class ExpectationPipelineTests
             new ExpectationStintEvent(AgentTaskEventType.HeldAged, created.AddMinutes(9)),
             new ExpectationStintEvent(AgentTaskEventType.Retried, retried),
             new ExpectationStintEvent(AgentTaskEventType.Held, retried.AddMinutes(1)),
+            // Creating the checkout after a wait does not requeue the task.
+            new ExpectationStintEvent(AgentTaskEventType.Created, retried.AddMinutes(2)),
         };
 
         ExpectationQueueStint.Start(created, events).ShouldBe(retried);
