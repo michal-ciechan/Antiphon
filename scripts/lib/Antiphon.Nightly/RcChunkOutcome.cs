@@ -56,7 +56,7 @@ namespace Antiphon.Nightly
         public static RcChunkOutcome Read(int? exitCode, bool outputDrainTimedOut, string resultsPath, RcSkipEntry[] expectedSkipRoster, string platform)
         {
             var exit = exitCode ?? 1;
-            if (exit == ZeroTestsRanExit && !outputDrainTimedOut)
+            if (exit == TestHostExit.ZeroTests && !outputDrainTimedOut)
             {
                 // Exit 8 ("Zero tests ran") is tolerated only when every row is an expected platform skip on this platform,
                 // as the native verdict tolerates it (NightlyChunkVerdict.CoverageVerdict); anything else stays Failed exit-8.
@@ -67,9 +67,6 @@ namespace Antiphon.Nightly
             if (outputDrainTimedOut) return NotRun("drain-timeout");
             return Results(resultsPath, expectedSkipRoster, platform, false);
         }
-
-        /// <summary>The Microsoft Testing Platform exit code for a run in which no test executed.</summary>
-        const int ZeroTestsRanExit = 8;
 
         static RcChunkOutcome Results(string resultsPath, RcSkipEntry[] expectedSkipRoster, string platform, bool zeroTestsRan)
         {

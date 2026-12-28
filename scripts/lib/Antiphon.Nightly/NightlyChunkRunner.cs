@@ -634,6 +634,13 @@ namespace Antiphon.Nightly
                 o.ReasonList.Add(fresh.Reason);
             }
 
+            if (s.IsNative && !run.TimedOut && run.ExitCode == TestHostExit.Abnormal)
+            {
+                var detail = TestHostExit.FromLog(run.ExitCode, logPath, run.LogText);
+                suiteRow["detail"] = detail;
+                host.Error.WriteLine(suiteId + "/" + chunkId + ": " + detail);
+            }
+
             object nativeVerdict = null;
             if (s.IsNative)
             {

@@ -227,7 +227,7 @@ namespace Antiphon.Nightly
             if (unknown.Length > 0) { coverageComplete = false; testsPassed = false; reasons.Add("unknown-outcome:" + Identities(unknown)); }
             if (processExit != 0)
             {
-                if (processExit == 8 && allExpectedSkips) processExitTolerated = true;
+                if (processExit == TestHostExit.ZeroTests && allExpectedSkips) processExitTolerated = true;
                 else { testsPassed = false; reasons.Add("process-exit-" + processExit.ToString(System.Globalization.CultureInfo.InvariantCulture)); }
             }
             if (skipped.Length > 0) { coverageComplete = false; reasons.Add("skipped:" + Identities(skipped)); }
