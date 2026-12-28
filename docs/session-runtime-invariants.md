@@ -2609,9 +2609,11 @@ owned by the task for reuse or cleanup. A correction that loses the short claim
 gets HTTP 409 `task_being_prepared` with no saved message.
 
 Checkout warnings survive a correction or remote preparation (CARD-2852).
-The sessionless Dispatched event stores pending warning drafts in InputBody
-when the checkout commits. The first successful launch clears that payload
-and captures the warning intents against its own session event in one transaction.
+The checkout commits a sessionless Created event with pending warning drafts
+in InputBody. The task's CreatedAt starts its first queue wait. Creating a
+checkout leaves that wait and any existing hold intact. The first successful
+launch commits the session's Dispatched event, captures the warning intents
+against it and clears the checkout payload in one transaction.
 Cancellation before launch leaves no warning or caller notification. Only
 Refined and Replied events can supply caller input.
 
