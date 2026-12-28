@@ -1220,6 +1220,10 @@ public class SessionMessageQueueWedgedHeadTests
         var swept = await ObserveAsync(shape,
             async h => await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None), primeComposer);
 
+        // CARD-2850: only the sweep settles this shape. It parks the row and types nothing.
+        if (shape is LoneRow.CrashedSentOutsideWindow)
+            direct = direct with { Status = QueuedMessageStatus.Pending, Attempts = 3, Verdict = DeliveryVerdict.NoTranscriptRecord };
+
         swept.ShouldBe(direct,
             $"{shape}: the sweep decides only WHICH sessions to flush. A shape the direct flush "
             + "settles and the sweep never reaches is a row stranded by discovery alone");

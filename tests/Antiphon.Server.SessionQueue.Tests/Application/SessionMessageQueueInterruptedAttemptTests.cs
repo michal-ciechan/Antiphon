@@ -324,7 +324,7 @@ public class SessionMessageQueueInterruptedAttemptTests
     }
 
     [Test]
-    public async Task Verdict_less_Sent_outside_the_window_is_untouched()
+    public async Task Verdict_less_Sent_outside_the_window_is_parked_and_never_typed()
     {
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync();
         await h.SeedPendingMessageAsync(
@@ -338,9 +338,10 @@ public class SessionMessageQueueInterruptedAttemptTests
 
         await using var db = CreateContext();
         var message = await db.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == h.SessionId);
-        message.Status.ShouldBe(QueuedMessageStatus.Sent);
-        message.DeliveryVerdict.ShouldBeNull();
-        message.DeliveryAttempts.ShouldBe(1);
+        // CARD-2850: it used to stay Sent, and nobody heard of it.
+        message.Status.ShouldBe(QueuedMessageStatus.Pending);
+        message.DeliveryVerdict.ShouldBe(DeliveryVerdict.NoTranscriptRecord);
+        message.DeliveryAttempts.ShouldBe(3);
         h.Adapter.Inputs.ShouldBeEmpty();
     }
 

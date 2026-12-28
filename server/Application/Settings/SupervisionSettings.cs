@@ -468,8 +468,8 @@ public sealed class DeliveryVerificationSettings
     /// <summary>
     /// CARD-0340 S3 / CARD-0342. The stranded sweep recovers a <c>Sent</c> row with a null
     /// verdict (interrupted confirm) and a Pending <see cref="DeliveryVerdict.NoSubmitOutput"/>
-    /// only when <c>LastDeliveryStartedAt</c> is inside this window, so pre-migration rows age
-    /// out. Default 60 minutes.
+    /// only when <c>LastDeliveryStartedAt</c> is inside this window. An older <c>Sent</c> row of
+    /// the last 24 hours is parked and paged (CARD-2850). Default 60 minutes.
     /// </summary>
     public int InterruptedAttemptWindowMinutes { get; set; } = 60;
 

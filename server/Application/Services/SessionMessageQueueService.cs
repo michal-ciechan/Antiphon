@@ -2282,6 +2282,7 @@ public sealed partial class SessionMessageQueueService
         var cutoff = now - TimeSpan.FromSeconds(_verification.StrandedAgeSeconds);
         var interruptedAge = now - InterruptedAttemptAge;
         var interruptedFloor = now - InterruptedAttemptWindow;
+        await ParkForgottenAsync(now, ct);
 
         List<Guid> candidates;
         await using (var scope = _scopeFactory.CreateAsyncScope())
@@ -3294,9 +3295,11 @@ public sealed partial class SessionMessageQueueService
                     await PageHeldByDraftAsync(sessionId, head, ct);
                     return FlushResult.Nothing;
                 }
-                // A server that was down has not looked, so its box gets the whole time from the start of this one.
+                // A server that was down has not looked, so its box gets the whole time from the start of this one. A server
+                // that restarts all the time never looks for so long, so after the window two minutes are enough (CARD-2850).
                 var typedAt = head.LastDeliveryStartedAt ?? head.CreatedAt;
-                if (UtcNow() - (typedAt > _startedAt ? typedAt : _startedAt) < PersonsTextLimit)
+                var wait = UtcNow() - typedAt > InterruptedAttemptWindow ? LookAfterRestart : PersonsTextLimit;
+                if (UtcNow() - (typedAt > _startedAt ? typedAt : _startedAt) < wait)
                     return FlushResult.Nothing;
                 return await ParkTypedAsync(store, sessionId, run, sessionGeneration, ct);
             }
@@ -3914,6 +3917,50 @@ public sealed partial class SessionMessageQueueService
         }
         // Not the caller's token: when the revert is racing shutdown, completing it is the point.
         await store.SaveAsync(CancellationToken.None);
+    }
+
+    // CARD-2850: a Sent row that nobody settled within the window, because the server was down or a turn lasted longer.
+    // An Enter or a second copy is no longer safe. The transcript is asked a last time, then a person decides.
+    private async Task ParkForgottenAsync(DateTime now, CancellationToken ct)
+    {
+        var forgotten = QueueAttention.InterruptedSent(now - InterruptedAttemptWindow, now - DeliveryFailurePage.Window);
+        List<RunningSessionBinding> sessions;
+        await using (var scope = _scopeFactory.CreateAsyncScope())
+        {
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            sessions = await store.ListRunningBindingsAsync(await store.ListDistinctSessionIdsAsync(forgotten, ct), ct);
+        }
+        foreach (var sessionId in sessions.Select(s => s.Id))
+        {
+            var sem = GetLock(sessionId);
+            await sem.WaitAsync(ct);
+            try
+            {
+                await using var scope = _scopeFactory.CreateAsyncScope();
+                var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+                // A kind without a composer reader keeps its row Sent, under an alert of its own.
+                if ((await store.ListComposerlessUnknownAsync(sessionId, ct)).Count > 0
+                    || await ReadWorkingAsync(store, sessionId, ct))
+                    continue;
+                var rows = (await store.ListTrackedForSessionAsync(sessionId, forgotten, orderBySequence: true, ct))
+                    .Where(m => m.MaintenanceKind == RemoteControlMaintenanceKind.None && m.RulesRefreshKey is null
+                        && !IsAutoCompact(m) && !StandingResumeNote.IsNote(m)).ToList();
+                // After a start of the server its runner may not be connected yet. Then a later pass asks.
+                if (rows.Count == 0 || await _runtime.CatchUpLastRecordsAsync(sessionId, ct) == AgentSessionRuntime.LastRecords.Unread)
+                    continue;
+                await LateConfirmAttemptedMessagesAsync(store, sessionId, rows, ct);
+                rows.RemoveAll(m => m.Status != QueuedMessageStatus.Sent || m.DeliveryVerdict != null);
+                foreach (var row in rows)
+                    row.DeliveryAttempts = MaxAttempts;
+                StampAttemptVerdict(rows, DeliveryVerdict.NoTranscriptRecord, UtcNow());
+                await RevertRunAsync(store, rows);
+            }
+            finally
+            {
+                sem.Release();
+            }
+            await PublishQueueChangedAsync(await GetQueueAsync(sessionId, ct), ct);
+        }
     }
 
     // Claude has a real composer region and Codex has its provider-specific pointer
@@ -4576,6 +4623,8 @@ public sealed partial class SessionMessageQueueService
     };
 
     private static readonly TimeSpan CompactReceiptWindow = TimeSpan.FromMinutes(5);
+
+    private static readonly TimeSpan LookAfterRestart = TimeSpan.FromMinutes(2);
 
     private TimeSpan InterruptedAttemptAge =>
         TimeSpan.FromSeconds(
