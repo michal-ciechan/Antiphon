@@ -1,5 +1,6 @@
 using Antiphon.TestSupport;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -1797,18 +1798,20 @@ public sealed class LandingGitTests
         public static string Script(string pidFile)
         {
             var quoted = pidFile.Replace("\\", "/").Replace("'", "");
+            // The Linux number of prctl differs by architecture.
+            var prctl = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? 167 : 157;
             return "#!/bin/sh\n" +
                 "perl -e '\n" +
                 "my $pidfile = shift;\n" +
                 "my $mid = fork();\n" +
                 "exit 1 if !defined $mid;\n" +
                 "if ($mid == 0) {\n" +
-                "  syscall(157, 1, 9) == 0 or exit 1;\n" +
+                $"  syscall({prctl}, 1, 9) == 0 or exit 1;\n" +
                 "  exit 0 if getppid() == 1;\n" +
                 "  my $grand = fork();\n" +
                 "  exit 1 if !defined $grand;\n" +
                 "  if ($grand == 0) {\n" +
-                "    syscall(157, 1, 0);\n" +
+                $"    syscall({prctl}, 1, 0);\n" +
                 "    open my $fh, q(>), $pidfile or exit 1;\n" +
                 "    print $fh \"$$\\n\";\n" +
                 "    close $fh;\n" +
