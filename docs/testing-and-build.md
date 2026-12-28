@@ -2813,13 +2813,14 @@ Linux supervisor-death custody is a known gap. The setsid, watchdog, and stdin-p
 ### Ref-only producer witnesses (CARD-0824 F1-F4)
 
 The producer acceptance classes are C0824RefOnlyProvisionTests, C0824RefOnlyPreparationTests
-and C0824RefOnlyProducerLifecycleTests. They dispatch new tasks through the production gate
+and C0824RefOnlyProducerLifecycleTests, in tests/Antiphon.Server.RunnerSettlement.Tests. They
+dispatch new tasks through the production gate
 and preparer against scratch Git and the shared isolated test database. The legacy gate-off
 and retained-Checkout cases, expected-absence local/remote races, committed claim boundary,
 restart with closed admission, exact settlement CAS, late land and moving-origin artifact
 reads are behavioral witnesses. They must never use a production runner or repository.
 
-C0824RefOnlyNativeTests contains three actual Windows witnesses. Run CP-8 from the
+C0824RefOnlyNativeTests, in the same project, contains three actual Windows witnesses. Run CP-8 from the
 2026-11-14 CARD-0824 all-roles plan on Windows with the exact committed source SHA.
 Linux skips do not discharge these methods. Record Windows source, counts and timings
 before producer activation. The portable checkpoints and all method-scoped positive
