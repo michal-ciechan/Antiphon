@@ -970,7 +970,7 @@ public sealed class QualificationRestartTests
             var resumed = Execute(chunk =>
             {
                 chunk.ShouldBe(remaining, "a journaled pass must not launch again");
-                return new OrderedDictionary { ["result"] = "pass" };
+                return new OrderedDictionary { ["result"] = "pass", ["exitCode"] = 0 };
             });
             resumed.AllGreen.ShouldBeTrue(resumed.Refusal);
             resumed.Launched.ShouldBe(stop == "remaining-work" ? new[] { remaining.Id } : Array.Empty<string>());
@@ -1071,7 +1071,7 @@ public sealed class QualificationRestartTests
                 File.ReadAllBytes(journal).ShouldBe(oldJournal, "the retained journal precedes the second generation");
                 var stale = Plan(run);
                 var repaired = RcIncrementalCut.Execute(options, entries, run, chunk => chunk.Id == roster.Id
-                    ? Launch(10) : new OrderedDictionary { ["result"] = "pass" }, "windows");
+                    ? Launch(10) : new OrderedDictionary { ["result"] = "pass", ["exitCode"] = 0 }, "windows");
                 repaired.Launched.ShouldBe([roster.Id, secondChunk.Id], repaired.Refusal);
                 File.ReadLines(journal).Count().ShouldBe(3);
                 AssertCredit(Plan(run), "skip", "");
