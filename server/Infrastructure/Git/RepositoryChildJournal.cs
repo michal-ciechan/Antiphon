@@ -305,8 +305,11 @@ internal sealed class RepositoryChildJournal : IDisposable
                     {
                         accepted = record;
                         alive = await record.ObserveAsync(path, git, ct);
+                        // The owner holds the lock until both streams drain, even after the root exits.
+                        // Only a live root permits preflight. Keep lock-based recovery independent below.
                         if (alive == true && !record.Completed && windowId is not null
-                            && record.WindowId == windowId && record.TaskId == taskId && record.Purpose == "land-verifier")
+                            && record.WindowId == windowId && record.TaskId == taskId && record.Purpose == "land-verifier"
+                            && await record.IsAliveAsync(git, ct) == true)
                             continue;
                         if (alive == true && record.Purpose is string purpose && LiveNonFencingPurposes.Contains(purpose))
                             continue;
