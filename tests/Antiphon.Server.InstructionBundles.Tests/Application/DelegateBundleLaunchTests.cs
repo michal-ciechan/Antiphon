@@ -29,6 +29,71 @@ namespace Antiphon.Tests.Application;
 public class DelegateBundleLaunchTests
 {
     [Test]
+    [Arguments(AgentKind.ClaudeCode)]
+    [Arguments(AgentKind.Codex)]
+    [Arguments(AgentKind.Grok)]
+    public async Task C2851_landing_changes_both_contracts_only_for_the_permitted_task(AgentKind kind)
+    {
+        var (dispatcher, provider) = CreateHarness(() => "Host=unused.invalid");
+        await using var services = provider;
+        var task = TaskFor(AgentTaskKind.Worker, AgentTaskRole.Code);
+        task.Workspace = WorkspaceMode.Worktree;
+        task.WorktreeBranch = "feat/card-task-12345678";
+        task.WorktreeBaseSha = new string('a', 40);
+        task.WorktreePath = @"C:\fixture\checkout";
+        task.RemoteWorktreePath = "/work/worktrees/ws-12-d2";
+        task.RunnerId = "fixture-linux";
+        var settings = new DelegationSettings();
+        string Instructions()
+        {
+            var spec = SpecOf(dispatcher, task, kind: kind);
+            spec.Env["ANTIPHON_CHECKPOINT_WORKTREE"].ShouldBe(task.RemoteWorktreePath);
+            var args = spec.Args.ToList();
+            return kind switch
+            {
+                AgentKind.Codex => ConfigValue(args, "developer_instructions").ShouldNotBeNull(),
+                AgentKind.Grok => spec.GrokRulesPayload.ShouldNotBeNull().Content,
+                _ => args[args.IndexOf("--append-system-prompt") + 1],
+            };
+        }
+
+        var original = Instructions();
+        original.ShouldContain("[fragment:git-common v6423a37a]");
+        original.ShouldContain("Use only the assigned branch");
+        var brief = DelegationReportFormatter.BuildBrief(task, settings);
+        brief.ShouldContain("Commit on this branch only and push after every slice");
+        brief.ShouldContain("Never build a second checkout here or in temp.");
+        brief.ShouldNotContain("HEAD:refs/heads/master");
+        task.MayPushMaster = false;
+        Instructions().ShouldBe(original);
+        DelegationReportFormatter.BuildBrief(task, settings).ShouldBe(brief);
+
+        task.MayPushMaster = true;
+        var permitted = Instructions();
+        permitted.ShouldNotContain("Use only the assigned branch");
+        permitted.ShouldContain("A branch under Review is frozen");
+        var runner = DelegationReportFormatter.BuildBrief(task, settings);
+        runner.ShouldContain("git push origin HEAD:refs/heads/feat/card-task-12345678");
+        runner.ShouldContain($"[antiphon-progress:{task.Id:D} commit=<that sha>]");
+        runner.ShouldNotContain("Never build a second checkout");
+        runner.ShouldNotContain("landing rebases onto the target itself");
+        task.RunnerId = null;
+        task.RemoteWorkspaceSlotId = "slot-1";
+        var desktop = DelegationReportFormatter.BuildBrief(task, settings);
+        desktop.ShouldContain("--- desktop slot branch contract ---");
+        foreach (var text in new[] { permitted, runner, desktop })
+        {
+            text.ShouldNotContain("Commit on this branch only");
+            foreach (var step in new[] { "detached", "origin/master", "cherry-pick", "content commits",
+                "regenerate-derived-impact-index", "once", "land-graph-audit --check", "one warm build",
+                "affected tests", "git fetch", "rebase", "git push origin HEAD:refs/heads/master",
+                "fast-forward only", "never force", "skip a hook", "tags", "release refs", "other branch",
+                "rewrite", "report the SHA" })
+                text.ShouldContain(step, Case.Insensitive);
+        }
+    }
+
+    [Test]
     public async Task C2269_worktree_launch_carries_checkpoint_policy()
     {
         const string runner = "fixture-linux", mirror = "/work/worktrees/ws-12-d2";

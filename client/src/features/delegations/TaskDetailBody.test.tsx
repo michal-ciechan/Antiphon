@@ -60,6 +60,15 @@ function detail(): AgentTaskDetailDto {
   }
 }
 
+it.each([[true, 'yes'], [false, 'no'], [undefined, 'no']] as const)(
+  'shows whether this task can push master (%s)',
+  async (mayPushMaster, label) => {
+    server.use(http.get('/api/agent-tasks/:id', () => HttpResponse.json({ ...detail(), mayPushMaster })))
+    renderWithProviders(<TaskDetailBody taskId={FLY_ID} onClose={() => {}} />)
+    expect(await screen.findByText(`May push master: ${label}`)).toBeInTheDocument()
+  },
+)
+
 it('shows the frozen requirement separately from the observed host', async () => {
   const task = {
     ...detail(),

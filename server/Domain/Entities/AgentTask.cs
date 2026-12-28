@@ -176,6 +176,9 @@ public class AgentTask
     /// </summary>
     public bool? DenyDirectEdits { get; set; }
 
+    /// <summary>Explicit permission for this task alone to fast-forward master. Null on older tasks.</summary>
+    public bool? MayPushMaster { get; set; }
+
     /// <summary>
     /// Absolute directory the delegate runs in. A property of the TASK, not inherited from the
     /// parent — that is what makes cross-repo orchestration (an agent per repo) work. Validated

@@ -20,6 +20,20 @@ public sealed class DelegateScriptWorkspaceDefaultTests
     private static readonly Guid Baseline = Guid.Parse("c6440000-1111-2222-3333-4444444444bb");
 
     [Test]
+    public async Task C2851_master_permission_is_opt_in_and_create_only()
+    {
+        using var server = new DelegateCreateStubApi();
+        var create = await DelegateScriptRunner.RunAsync(server.BaseUrl,
+            "create", "--goal", "publish tested change", "--may-push-master");
+        create.ExitCode.ShouldBe(0, create.Output);
+        server.LastBody.ShouldNotBeNull().RootElement.GetProperty("mayPushMaster").GetBoolean().ShouldBeTrue();
+        var reply = await DelegateScriptRunner.RunAsync(server.BaseUrl,
+            "reply", Subject.ToString(), "--may-push-master");
+        reply.ExitCode.ShouldBe(2);
+        server.RequestCount.ShouldBe(1);
+    }
+
+    [Test]
     public async Task DefaultUsesServerDefault()
     {
         foreach (var (row, args) in new (string, string[])[]
@@ -33,6 +47,7 @@ public sealed class DelegateScriptWorkspaceDefaultTests
 
             run.ExitCode.ShouldBe(0, $"{row}: {run.Output}");
             server.RequestCount.ShouldBe(1, row);
+            server.LastBody.ShouldNotBeNull().RootElement.TryGetProperty("mayPushMaster", out _).ShouldBeFalse();
             server.LastBody.ShouldNotBeNull(row).RootElement
                 .TryGetProperty("workspace", out _).ShouldBeFalse(row + ": omission is left to the server's fresh default");
         }
