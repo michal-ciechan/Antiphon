@@ -616,6 +616,10 @@ public sealed class GhostSeatReleaseTests
     [Arguments("pinned")]
     [Arguments("other task")]
     [Arguments("other agent")]
+    [Arguments("open child")]
+    [Arguments("land note")]
+    [Arguments("no transcript record")]
+    [Arguments("accepted answer")]
     [Arguments("human")]
     [Arguments("draft")]
     [Arguments("attempt")]
@@ -637,7 +641,8 @@ public sealed class GhostSeatReleaseTests
     public async Task C2808_one_hold_keeps_the_process(string scenario, CancellationToken ct)
     {
         await using var world = await World.StartAsync();
-        await world.SeedDesktopAsync(scenario, AgentTaskStatus.Failed);
+        await world.SeedDesktopAsync(scenario, scenario is "open child" or "land note" or "no transcript record" or "accepted answer"
+            ? AgentTaskStatus.Succeeded : AgentTaskStatus.Failed);
         await using var db = world.Open();
         var task = await db.AgentTasks.SingleAsync();
         var session = await db.AgentSessions.SingleAsync();
@@ -652,6 +657,26 @@ public sealed class GhostSeatReleaseTests
             case "reserved": agent.PoolReservedForRootTaskId = task.Id; break;
             case "pinned": task.Ephemeral = false; break;
             case "other task": await world.SeedOlderOpenOwnerAsync(task, AgentTaskStatus.Blocked); break;
+            case "open child":
+                db.AgentTasks.Add(new AgentTask { Id = Guid.NewGuid(), Title = "child", Goal = "answer parent",
+                    ParentSessionId = session.Id, Status = AgentTaskStatus.Queued, CreatedAt = session.StartedAt });
+                break;
+            case "land note":
+                var source = Guid.NewGuid();
+                db.AgentTaskEvents.Add(new AgentTaskEvent { Id = source, AgentTaskId = task.Id,
+                    Type = AgentTaskEventType.Completed, At = task.CompletedAt!.Value });
+                db.AgentTaskLandNotifications.Add(new AgentTaskLandNotification { Id = Guid.NewGuid(), TaskId = task.Id,
+                    SourceEventId = source, ParentSessionId = session.Id, State = LandNotificationState.AwaitingReceipt });
+                break;
+            case "no transcript record":
+                db.SessionQueuedMessages.Add(new SessionQueuedMessage { Id = Guid.NewGuid(), AgentSessionId = session.Id,
+                    Body = "follow-up", CreatedAt = session.StartedAt, Origin = QueuedMessageOrigin.Delegation,
+                    Status = QueuedMessageStatus.Sent, Sequence = 1, DeliveryVerdict = DeliveryVerdict.NoTranscriptRecord });
+                break;
+            case "accepted answer":
+                task.ReleasedSeatAnswerId = Guid.NewGuid();
+                task.ReleasedSeatAnswerTargetAttempt = task.Attempt;
+                break;
             case "other agent":
                 db.Agents.Add(new Agent { Id = Guid.NewGuid(), Name = "adopter", Slug = "adopter",
                     PersistentSessionId = agent.PersistentSessionId, WorkingDirectory = session.Cwd });
@@ -673,7 +698,7 @@ public sealed class GhostSeatReleaseTests
                 break;
             case "offline": world.Directory.Offline = true; break;
             case "unreadable": world.Runner.TranscriptFault = new IOException(); break;
-            case "exact day": break;
+            case "exact day": await world.ActivityAsync("transcript", 23 * 60); break;
             case "session":
             case "codex":
             case "transcript": await world.ActivityAsync(scenario, 60); break;
@@ -693,6 +718,7 @@ public sealed class GhostSeatReleaseTests
 
     [Test]
     [Arguments("detached")]
+    [Arguments("unknown agent")]
     [Arguments("exit reported")]
     [Arguments("wrong store")]
     public async Task C2808_ambiguous_owner_cannot_fall_back_to_a_ttl_stop(string scenario)
@@ -703,6 +729,7 @@ public sealed class GhostSeatReleaseTests
         switch (scenario)
         {
             case "detached": (await db.AgentTasks.SingleAsync()).AgentSessionId = null; break;
+            case "unknown agent": (await db.AgentTasks.SingleAsync()).AgentId = null; break;
             case "exit reported": world.Desktop.Live = world.Desktop.Live with { ExitCode = 0 }; break;
             case "wrong store": world.Desktop.Store = Guid.Empty; break;
         }
@@ -714,28 +741,99 @@ public sealed class GhostSeatReleaseTests
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C2808_reused_session_waits_a_full_day_from_the_later_completion(bool lastDispatchFinishedLast)
+    {
+        await using var world = await World.StartAsync();
+        await world.SeedDesktopAsync("reused", AgentTaskStatus.Succeeded);
+        await using var db = world.Open();
+        var task = await db.AgentTasks.SingleAsync();
+        var earlier = new AgentTask { Id = Guid.NewGuid(), Title = "previous", Goal = "earlier turn",
+            AgentId = task.AgentId, AgentSessionId = task.AgentSessionId, Status = AgentTaskStatus.Failed,
+            CreatedAt = task.CreatedAt, DispatchedAt = task.DispatchedAt, CompletedAt = task.CompletedAt };
+        db.AgentTasks.Add(earlier);
+        task.DispatchedAt = task.CompletedAt;
+        (lastDispatchFinishedLast ? task : earlier).CompletedAt = Now.UtcDateTime.AddDays(4).AddHours(1);
+        await db.SaveChangesAsync();
+
+        await world.SweepUntilQualifiedAsync();
+        world.Desktop.Stops.ShouldBe(0);
+        world.Stopper.Killed.ShouldBeEmpty();
+        world.Advance(TimeSpan.FromMinutes(30));
+        await world.SweepUntilQualifiedAsync();
+        world.Desktop.Stops.ShouldBe(1);
+        (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Stopped);
+    }
+
+    [Test]
+    public async Task C2808_held_seat_waits_thirty_minutes_before_any_runner_or_git_probe()
+    {
+        await using var world = await World.StartAsync();
+        await world.SeedDesktopAsync("local", AgentTaskStatus.Failed);
+        world.Git.RemoteRefs[World.Branch] = World.Parent;
+        await world.SweepUntilQualifiedAsync();
+        world.Git.ObserveCalls.ShouldBe(1);
+        var reads = world.Desktop.Reads;
+        world.Git.Trace.Clear();
+        world.Advance(TimeSpan.FromMinutes(30) - TimeSpan.FromSeconds(1));
+        await world.RetireAsync();
+        world.Desktop.Reads.ShouldBe(reads);
+        world.Git.Trace.ShouldBeEmpty();
+        world.Advance(TimeSpan.FromSeconds(1));
+        await world.RetireAsync();
+        world.Git.ObserveCalls.ShouldBe(2);
+    }
+
+    [Test]
+    public async Task C2808_only_one_due_desktop_seat_per_tick()
+    {
+        await using var world = await World.StartAsync();
+        await world.SeedDesktopAsync("first", AgentTaskStatus.Failed);
+        await world.SeedDesktopAsync("second", AgentTaskStatus.Failed);
+        world.Directory.Offline = true;
+        await world.RetireAsync();
+        world.Directory.OfflineResolves.ShouldBe(1);
+        await world.RetireAsync();
+        world.Directory.OfflineResolves.ShouldBe(2);
+        await world.RetireAsync();
+        world.Directory.OfflineResolves.ShouldBe(2);
+    }
+
+    [Test]
     [Arguments("dirty", AgentTaskStatus.Failed)]
     [Arguments("local", AgentTaskStatus.Failed)]
     [Arguments("dirty", AgentTaskStatus.Succeeded)]
     [Arguments("local", AgentTaskStatus.Canceled)]
+    [Arguments("folder", AgentTaskStatus.Canceled)]
+    [Arguments("branch", AgentTaskStatus.Succeeded)]
+    [Arguments("origin", AgentTaskStatus.Canceled)]
     public async Task C2808_unpublished_work_has_one_attention_item_until_published(string scenario, AgentTaskStatus status)
     {
         await using var world = await World.StartAsync();
         await world.SeedDesktopAsync(scenario, status);
-        if (scenario == "dirty")
-            world.Git.BeforeCommand = (_, args) => args[0] == "status" ? new(0, "?? keep.txt", "") : null;
-        else
-            world.Git.RemoteRefs[World.Branch] = World.Parent;
+        switch (scenario)
+        {
+            case "dirty": world.Git.BeforeCommand = (_, args) => args[0] == "status" ? new(0, "?? keep.txt", "") : null; break;
+            case "local": world.Git.RemoteRefs[World.Branch] = World.Parent; break;
+            case "folder": world.Git.BeforeCommand = (_, args) => args[0] == "status" ? new(1, "", "unreadable") : null; break;
+            case "branch": world.Git.LocalRefs.Clear(); break;
+            case "origin": world.Git.BeforeCommand = (_, args) => args[0] == "ls-remote" ? new(1, "", "offline") : null; break;
+        }
         await world.SweepUntilQualifiedAsync();
-        await world.RetireAsync();
+        await world.RestartAsync();
+        await world.SweepUntilQualifiedAsync();
         (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Running);
         world.Stopper.Killed.ShouldBeEmpty();
         world.Desktop.Stops.ShouldBe(0);
-        var item = (await world.HeldAsync(all: true)).Where(i => i.SessionId == world.SessionId).ShouldHaveSingleItem();
-        item.Evidence.ShouldContain("unpublished");
-        (await world.IncidentCountAsync(AgentIncidentKind.DelegateReleaseUnresolved)).ShouldBe(1);
+        var items = (await world.HeldAsync(all: true)).Where(i => i.SessionId == world.SessionId);
+        if (scenario == "origin") items.ShouldBeEmpty();
+        else items.ShouldHaveSingleItem().Evidence.ShouldContain("unpublished");
+        (await world.IncidentCountAsync(AgentIncidentKind.DelegateReleaseUnresolved)).ShouldBe(scenario == "origin" ? 0 : 1);
         world.Git.BeforeCommand = null;
+        world.Git.LocalRefs[World.Branch] = World.Tip;
         world.Git.RemoteRefs[World.Branch] = World.Tip;
+        world.Advance(TimeSpan.FromMinutes(30));
         await world.RetireAsync();
         world.Desktop.Stops.ShouldBe(1);
         (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Stopped);
@@ -749,13 +847,17 @@ public sealed class GhostSeatReleaseTests
         public Guid Store { get; set; } = Guid.NewGuid();
         public SessionRunnerSessionDto Live { get; set; } = null!;
         public bool Busy, Stale;
-        public int Stops;
+        public int Stops, Reads;
         private bool _observed;
 
         public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct) =>
             Task.FromResult<RunnerCapabilitiesDto?>(new("pty", "pty", "", false,
                 Features: [RunnerCapabilityFeatures.TerminalSeatReleaseV1], RunnerStoreId: Store));
-        public Task<SessionRunnerSessionDto> GetAsync(Guid sessionId, CancellationToken ct) => Task.FromResult(Live);
+        public Task<SessionRunnerSessionDto> GetAsync(Guid sessionId, CancellationToken ct)
+        {
+            Reads++;
+            return Task.FromResult(Live);
+        }
         public Task<TerminalSeatObservation> ObserveTerminalSeatAsync(Guid id, TerminalSeatObservationRequest request, CancellationToken ct)
         {
             var matches = id == Live.SessionId && request.ExpectedRunnerStoreId == Store
@@ -821,15 +923,18 @@ public sealed class GhostSeatReleaseTests
         public async Task SweepUntilQualifiedAsync()
         {
             for (var i = 0; i < 3; i++)
+            {
+                if (i > 0) Advance(TimeSpan.FromMinutes(30));
                 await RetireAsync();
+            }
         }
 
         public async Task SeedDesktopAsync(string scenario, AgentTaskStatus status)
         {
             var kind = scenario == "db58308e" ? AgentKind.Codex : AgentKind.ClaudeCode;
             await SeedFailedAsync(30, null, scenario == "7438fe05" ? AgentTaskFailureCode.CompletedWithoutProgress : null, status, kind: kind);
-            _root = System.IO.Directory.CreateTempSubdirectory("idle-delegate-");
-            var path = Path.Combine(_root.FullName, "card-task-12345678");
+            _root ??= System.IO.Directory.CreateTempSubdirectory("idle-delegate-");
+            var path = Path.Combine(_root.FullName, "card-task-" + _taskId.ToString("N")[..8]);
             if (scenario != "db58308e")
             {
                 System.IO.Directory.CreateDirectory(path);
@@ -841,9 +946,9 @@ public sealed class GhostSeatReleaseTests
             Git.SymbolicHeads[path] = Branch;
             Git.RemoteRefs[Branch] = Tip;
             await using var db = Open();
-            var task = await db.AgentTasks.SingleAsync();
-            var session = await db.AgentSessions.SingleAsync();
-            var agent = await db.Agents.SingleAsync();
+            var task = await db.AgentTasks.SingleAsync(t => t.Id == _taskId);
+            var session = await db.AgentSessions.SingleAsync(s => s.Id == SessionId);
+            var agent = await db.Agents.SingleAsync(a => a.Id == AgentId);
             session.RunnerId = session.RunnerCwd = null;
             session.RunnerStoreId = null;
             task.RunnerId = "desktop";
@@ -869,7 +974,7 @@ public sealed class GhostSeatReleaseTests
                     TranscriptBound: true, AcceptedStartedAt: session.StartedAt,
                     TaskConversations: [new(task.Id, task.Attempt, session.StartedAt, "native")]),
             };
-            Advance(scenario == "exact day" ? TimeSpan.FromMinutes(1440 - 19) : TimeSpan.FromDays(5));
+            Advance(scenario == "unknown agent" ? TimeSpan.FromHours(2) : TimeSpan.FromDays(5));
         }
 
         private World(IsolatedTestSchema schema, ServiceProvider provider, string connectionString,
