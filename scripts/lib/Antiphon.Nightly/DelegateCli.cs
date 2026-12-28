@@ -822,6 +822,14 @@ namespace Antiphon.Nightly
                 }
                 var safeApi = SafeApiBase(_o.Api);
                 var version = VersionProbe();
+                if (version.Status is null)
+                {
+                    var reason = version.Error is OperationCanceledException or TimeoutException
+                        ? "timed out after " + Number((long)_o.ProbeTimeout.TotalSeconds) + " s"
+                        : "did not complete";
+                    throw LandFailure("Antiphon land refused: GET " + safeApi + "/api/version " + reason
+                        + ". Could not verify land-v2. No land POST was sent.");
+                }
                 var observed = "unavailable";
                 var hasMarker = false;
                 if (version.Ok && !string.IsNullOrWhiteSpace(version.Body))
@@ -1514,7 +1522,7 @@ namespace Antiphon.Nightly
                 if (!version.Ok)
                 {
                     var why = version.Status?.ToString(CultureInfo.InvariantCulture);
-                    if (string.IsNullOrWhiteSpace(why)) why = version.Error;
+                    if (string.IsNullOrWhiteSpace(why)) why = version.Error == null ? StatusText(0) : Message(version.Error);
                     if (string.IsNullOrWhiteSpace(why)) why = "error";
                     head = "GET " + versionUri + " failed (" + why + ")";
                 }
@@ -1567,19 +1575,19 @@ namespace Antiphon.Nightly
                 }
             }
 
-            // GET /api/version on the probe transport (its own deadline): ok with the body, or the status (null for a transport
-            // failure) and the failure's message.
-            private (bool Ok, int? Status, string Body, string Error) VersionProbe()
+            // Keep transport failures distinct from HTTP replies so land can diagnose a missed
+            // deadline without printing a raw exception or inferring the server's capabilities.
+            private (bool Ok, int? Status, string Body, Exception Error) VersionProbe()
             {
                 try
                 {
                     var answer = _probe("GET", _o.Api + "/api/version", _headers, null);
                     if (OperatorApi.Succeeded(answer)) return (true, answer.Status, answer.Body ?? "", null);
-                    return (false, answer?.Status, null, StatusText(answer?.Status ?? 0));
+                    return (false, answer?.Status, null, null);
                 }
                 catch (Exception e)
                 {
-                    return (false, null, null, Message(e));
+                    return (false, null, null, e);
                 }
             }
 
