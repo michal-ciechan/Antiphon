@@ -1197,6 +1197,7 @@ public class SessionMessageQueueWedgedHeadTests
         var id = await SeedLoneRowAsync(h, shape);
         // The Sent shapes were typed before the crash, so their body is what is standing on screen.
         if (primeComposer) h.Adapter.PrimeComposer(Body);
+        if (shape is LoneRow.CrashedSentOutsideWindow) await C2850ForgottenAttemptTests.ReadByRunnerAsync(h);
         await act(h);
         var row = await MessageAsync(id);
         return new Rest(row.Status, row.DeliveryAttempts, row.DeliveryVerdict,

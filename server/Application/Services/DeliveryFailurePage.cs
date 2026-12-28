@@ -74,8 +74,10 @@ internal static class DeliveryFailurePage
 
     internal static AlertRaise Alert(
         SessionQueuedMessage row, Guid sessionId, Agent? agent, Reason reason, int maxAttempts, bool channelBound,
-        bool isCompact = false, string? sendNowRefusal = null)
+        bool isCompact = false, string? sendNowRefusal = null, IReadOnlyList<SessionQueuedMessage>? together = null)
     {
+        if (reason == Reason.Parked && together is { Count: > 1 })
+            return Forgotten(together, sessionId, agent, channelBound, sendNowRefusal);
         var who = Who(row, agent);
         var message = $"{Kind(row.Origin)} {DelegationReportFormatter.Short(row.Id)}";
         var session = DelegationReportFormatter.Short(sessionId);
@@ -130,6 +132,24 @@ internal static class DeliveryFailurePage
             AgentId: agent?.Id,
             SessionId: sessionId);
     }
+
+    internal static string ForgottenKey(Guid sessionId) => $"supervisor:DeliveriesLost:{sessionId:D}";
+
+    private static AlertRaise Forgotten(
+        IReadOnlyList<SessionQueuedMessage> rows, Guid sessionId, Agent? agent, bool channelBound, string? sendNowRefusal) => new(
+            channelBound ? AlertSeverity.Critical : AlertSeverity.Error,
+            Source: "supervisor",
+            Title: $"{Who(rows[0], agent)}: {rows.Count} messages on session {DelegationReportFormatter.Short(sessionId)} were typed, "
+                + "but nothing confirms that they arrived. They are parked. "
+                + (sendNowRefusal is null ? string.Empty : $"Send now was refused when this page was sent ({sendNowRefusal}). ")
+                + "Look at the session first: in the session queue delete each one that is there, and send the others "
+                + (sendNowRefusal is null ? "now." : "once that is over."),
+            Detail: $"Send now: POST /api/sessions/{sessionId:D}/messages/<id>/send-now. "
+                + $"Delete: DELETE /api/sessions/{sessionId:D}/messages/<id>. Messages: "
+                + string.Join(", ", rows.Select(m => $"{m.Id:D} ({Kind(m.Origin)})")) + ".",
+            DedupKey: ForgottenKey(sessionId),
+            AgentId: agent?.Id,
+            SessionId: sessionId);
 
     internal static string HeldByDraftKey(Guid sessionId) => $"supervisor:HeldByDraft:{sessionId:D}";
 

@@ -3924,6 +3924,15 @@ public sealed partial class SessionMessageQueueService
         await store.SaveAsync(CancellationToken.None);
     }
 
+    // CARD-2850: when the task is over, nobody needs its brief any more, and nobody needs to hear of it.
+    private static async Task<HashSet<Guid>> ListSettledTasksAsync(
+        ISessionMessageQueueStore store, IEnumerable<SessionQueuedMessage> rows, CancellationToken ct)
+    {
+        var ids = rows.Where(m => m.ExecutionTaskId != null).Select(m => m.ExecutionTaskId!.Value).Distinct().ToList();
+        return ids.Count == 0 ? [] : (await store.ListTaskStatusesAsync(ids, ct))
+            .Where(t => AgentTaskService.IsSettled(t.Status)).Select(t => t.Id).ToHashSet();
+    }
+
     // CARD-2850: a Sent row that nobody settled within the window, because the server was down or a turn lasted longer.
     // An Enter or a second copy is no longer safe. The transcript is asked a last time, then a person decides.
     private async Task ParkForgottenAsync(DateTime now, CancellationToken ct)
@@ -3943,17 +3952,25 @@ public sealed partial class SessionMessageQueueService
             {
                 await using var scope = _scopeFactory.CreateAsyncScope();
                 var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
-                // A kind without a composer reader keeps its row Sent, under an alert of its own.
-                if ((await store.ListComposerlessUnknownAsync(sessionId, ct)).Count > 0
-                    || await ReadWorkingAsync(store, sessionId, ct))
+                if (await ReadWorkingAsync(store, sessionId, ct))
                     continue;
                 var rows = (await store.ListTrackedForSessionAsync(sessionId, forgotten, orderBySequence: true, ct))
                     .Where(m => m.MaintenanceKind == RemoteControlMaintenanceKind.None && m.RulesRefreshKey is null
                         && !IsAutoCompact(m) && !StandingResumeNote.IsNote(m)).ToList();
+                var settled = await ListSettledTasksAsync(store, rows, ct);
+                rows.RemoveAll(m => m.ExecutionTaskId is { } task && settled.Contains(task));
                 // After a start of the server its runner may not be connected yet. Then a later pass asks.
-                if (rows.Count == 0 || await _runtime.CatchUpLastRecordsAsync(sessionId, ct) == AgentSessionRuntime.LastRecords.Unread)
+                if (rows.Count == 0
+                    || await _runtime.CatchUpLastRecordsAsync(sessionId, ct) is var records && records == AgentSessionRuntime.LastRecords.Unread)
                     continue;
                 await LateConfirmAttemptedMessagesAsync(store, sessionId, rows, ct);
+                // A runner that was restarted too answers, but has perhaps not found the transcript file yet.
+                if (records == AgentSessionRuntime.LastRecords.None && UtcNow() - _startedAt < PersonsTextLimit)
+                    continue;
+                // An attempt that a dialog held, or one of Grok, has its alert, and the decision is asked for there.
+                foreach (var row in rows.ToList())
+                    if (await store.HasIncidentSinceAsync(sessionId, UnknownInputReason, row.LastDeliveryStartedAt!.Value, ct))
+                        rows.Remove(row);
                 rows.RemoveAll(m => m.Status != QueuedMessageStatus.Sent || m.DeliveryVerdict != null);
                 // CARD-2844: a brief that names a file keeps its tries for a new process.
                 var kind = await TryGetSessionKindAsync(sessionId, ct);
@@ -3994,19 +4011,20 @@ public sealed partial class SessionMessageQueueService
             : late.Truncated > 0 ? FlushResult.Failed : FlushResult.Nothing;
     }
 
+    private const string UnknownInputReason = "input-delivery-unknown";
+
     private async Task RecordUnknownInputAttentionAsync(
         Guid sessionId, IReadOnlyList<SessionQueuedMessage> remaining, CancellationToken ct, string? heldBy = null)
     {
         var started = remaining.Min(m => m.LastDeliveryStartedAt ?? m.SentAt ?? m.CreatedAt);
         if (UtcNow() - started < InterruptedAttemptAge) return;
-        const string reason = "input-delivery-unknown";
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
             var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
             // Durable episode dedup survives service recreation. A genuinely new attempt
             // has a later start and therefore owes its own decision if it too stays unknown.
-            if (await store.HasIncidentSinceAsync(sessionId, reason, started, ct)) return;
+            if (await store.HasIncidentSinceAsync(sessionId, UnknownInputReason, started, ct)) return;
             var owner = await SessionOwnerLookup.ResolveOwningAgentIdAsync(store.Owners, sessionId, ct);
             await scope.ServiceProvider.GetRequiredService<AgentSupervisorService>().RecordIncidentAsync(
                 owner, sessionId, AgentIncidentKind.DeliveryTransportFailed, AlertSeverity.Error,
@@ -4017,7 +4035,7 @@ public sealed partial class SessionMessageQueueService
                     : $"Typed input is still unconfirmed after the transcript deadline: the screen reads '{heldBy}', "
                         + "so Enter is withheld. Recovery presses Enter only, never retypes, once the composer "
                         + "reads again. Orchestrator decision required.",
-                failureReason: reason, ct: ct);
+                failureReason: UnknownInputReason, ct: ct);
             await store.SaveAsync(ct);
             if (owner is Guid agentId)
                 await _eventBus.PublishToAllAsync("AgentChanged", new AgentChangedEventDto(agentId), ct);

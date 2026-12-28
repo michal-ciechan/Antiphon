@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -68,8 +69,7 @@ public class C2850ForgottenAttemptTests
             await SweepAtAsync(h, h.Now);
             (await PagesAsync(h)).ShouldBeEmpty();
             h.Runner.TranscriptPull = null;
-            h.Runner.SetTranscript(new(h.SessionId, [new(h.SessionId, baseline + 1, TranscriptKinds.UserPrompt,
-                Guid.NewGuid().ToString("N"), null, attempt.AddSeconds(1), "user", Body, null, null, null, null, null)], baseline + 1));
+            h.Runner.SetTranscript(new(h.SessionId, [Record(h, baseline + 1, TranscriptKinds.UserPrompt, Body)], baseline + 1));
         }
         else
             await h.InsertTurnAsync(Body, "done");
@@ -78,6 +78,113 @@ public class C2850ForgottenAttemptTests
 
         (await PagesAsync(h)).ShouldBeEmpty();
         (await RowAsync(h)).DeliveryVerdict.ShouldBe(DeliveryVerdict.LateConfirmed);
+    }
+
+    /// <summary>
+    /// Server and runner were restarted together. The runner answers, but has not found the transcript file yet, so an
+    /// empty answer proves nothing. When it stays empty for ten minutes, the operator must hear of it all the same.
+    /// </summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C2850_An_empty_transcript_after_a_restart_proves_nothing(bool found)
+    {
+        await using var h = await CreateAsync(AgentKind.Codex);
+        var start = h.Now;
+        var baseline = await h.CurrentTranscriptMaxSequenceAsync();
+        await SeedAsync(h, start.AddMinutes(-65), baseline: baseline);
+        h.Runner.SetTranscript(new(h.SessionId, [], 0));
+        for (var minute = 0; minute <= 9; minute += 3)
+            await SweepAtAsync(h, start.AddMinutes(minute));
+        (await PagesAsync(h)).ShouldBeEmpty();
+        (await RowAsync(h)).Status.ShouldBe(QueuedMessageStatus.Sent);
+
+        if (found) h.Runner.SetTranscript(new(h.SessionId, [Record(h, baseline + 1, TranscriptKinds.UserPrompt, Body)], baseline + 1));
+        await SweepAtAsync(h, start.AddMinutes(11));
+
+        (await PagesAsync(h)).Count.ShouldBe(found ? 0 : 1);
+        (await RowAsync(h)).DeliveryVerdict.ShouldBe(found ? DeliveryVerdict.LateConfirmed : DeliveryVerdict.NoTranscriptRecord);
+    }
+
+    /// <summary>One look at the session answers for all of them.</summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2850_Several_forgotten_attempts_of_a_session_get_one_page(bool ends)
+    {
+        await using var h = await CreateAsync(AgentKind.ClaudeCode, alwaysOn: false);
+        var ids = new List<Guid>();
+        for (var i = 0; i < 6; i++)
+            ids.Add(await SeedAsync(h, h.Now.AddMinutes(-65 - i * 60), body: $"forgotten message number {i} for the agent"));
+
+        for (var minute = 0; minute < 3; minute++)
+            await SweepAtAsync(h, h.Now.AddMinutes(1));
+        if (ends)
+        {
+            await using var db = BridgeQueueHarness.CreateContext();
+            await db.AgentSessions.Where(s => s.Id == h.SessionId)
+                .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Stopped));
+            await SweepAtAsync(h, h.Now.AddMinutes(1));
+        }
+
+        var page = (await PagesAsync(h)).ShouldHaveSingleItem();
+        page.Title.ShouldContain("6 messages");
+        page.Title.ShouldContain("nothing confirms that they arrived");
+        foreach (var id in ids)
+            page.Detail.ShouldNotBeNull().ShouldContain(id.ToString("D"));
+        if (ends) return;
+
+        // The operator follows the page. The last message is still covered by it.
+        foreach (var id in ids.Take(5))
+            await h.Queue.CancelAsync(h.SessionId, id, Ct);
+        await SweepAtAsync(h, h.Now.AddMinutes(1));
+        (await PagesAsync(h)).Count.ShouldBe(1);
+
+        // A message that is lost later is not covered by that page.
+        var later = await SeedAsync(h, h.Now.AddMinutes(-61), body: "another message for the agent");
+        await SweepAtAsync(h, h.Now.AddMinutes(1));
+        (await PagesAsync(h)).Count.ShouldBe(2);
+        (await PagesAsync(h)).ShouldContain(a => a.Id == later);
+    }
+
+    /// <summary>The page would ask for work that is done or not wanted any more.</summary>
+    [Test, MatrixDataSource]
+    public async Task C2850_A_brief_of_a_task_that_is_over_does_not_page(
+        [Matrix(AgentTaskStatus.Succeeded, AgentTaskStatus.Canceled, AgentTaskStatus.Working)] AgentTaskStatus status,
+        [Matrix(false)] bool file)
+    {
+        await using var h = await CreateAsync(AgentKind.Codex, alwaysOn: false);
+        var id = await SeedAsync(h, h.Now.AddMinutes(file ? -12 : -65), body: file ? Pointer() : Body);
+        var task = await SessionMessageQueueBootWedgeTests.SeedDispatchedTaskAsync(h);
+        await using (var db = BridgeQueueHarness.CreateContext())
+        {
+            await db.AgentTasks.Where(t => t.Id == task).ExecuteUpdateAsync(u => u.SetProperty(t => t.Status, status));
+            await db.SessionQueuedMessages.Where(m => m.Id == id)
+                .ExecuteUpdateAsync(u => u.SetProperty(m => m.ExecutionTaskId, task));
+        }
+
+        await SweepAtAsync(h, h.Now);
+        await SweepAtAsync(h, h.Now.AddMinutes(1));
+
+        (await PagesAsync(h)).Count(a => a.Severity >= AlertSeverity.Error).ShouldBe(status == AgentTaskStatus.Working ? 1 : 0);
+        h.Adapter.Inputs.ShouldBeEmpty();
+    }
+
+    /// <summary>The alert of the 80th second said that the operator must decide. A second one adds nothing.</summary>
+    [Test]
+    public async Task C2850_An_attempt_that_a_dialog_held_for_an_hour_alerts_once()
+    {
+        await using var h = await CreateAsync(AgentKind.ClaudeCode);
+        var attempt = h.Now;
+        await SeedAsync(h, attempt);
+        h.Adapter.BeforeRenderedSnapshot = () => h.Adapter.RenderedScreenOverride =
+            "\n Do you want to proceed?\n \u276f 1. Yes\n   2. No\n\n Esc to cancel";
+
+        foreach (var minute in new[] { 2, 30, 59, 61, 70 })
+            await SweepAtAsync(h, attempt.AddMinutes(minute));
+
+        (await PagesAsync(h)).ShouldHaveSingleItem();
+        h.Adapter.Inputs.ShouldBeEmpty();
     }
 
     /// <summary>A correction can wait in Claude for the end of a turn of more than an hour.</summary>
@@ -112,6 +219,66 @@ public class C2850ForgottenAttemptTests
 
         (await RowAsync(h)).Status.ShouldBe(QueuedMessageStatus.Sent);
         (await PagesAsync(h)).ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// Attempts of more than a day ago are left as they are, also when the session stops and is resumed. Nobody can say any
+    /// more what became of them, and a page for each of them would hide the ones that matter.
+    /// </summary>
+    [Test, MatrixDataSource]
+    public async Task C2850_An_attempt_of_more_than_a_day_ago_stays_as_it_is(
+        [Matrix(AgentKind.ClaudeCode, AgentKind.Codex)] AgentKind kind, [Matrix(true, false)] bool alwaysOn,
+        [Matrix(true, false)] bool file)
+    {
+        await using var h = await CreateAsync(kind, alwaysOn);
+        var attempt = h.Now.AddHours(-25);
+        await SeedAsync(h, attempt, body: file ? Pointer() : Body);
+
+        await SweepAtAsync(h, h.Now);
+        await SessionAsync(SessionStatus.Stopped);
+        await SweepAtAsync(h, h.Now.AddMinutes(1));
+        await SessionAsync(SessionStatus.Running);
+        foreach (var minutes in new[] { 1, 11, 50, 61 })
+            await SweepAtAsync(h, h.Now.AddMinutes(minutes));
+
+        var row = await RowAsync(h);
+        row.Status.ShouldBe(QueuedMessageStatus.Sent);
+        row.DeliveryVerdict.ShouldBeNull();
+        row.DeliveryAttempts.ShouldBe(1);
+        row.LastDeliveryStartedAt!.Value.ShouldBe(attempt, TimeSpan.FromMilliseconds(1));
+        (await PagesAsync(h)).ShouldBeEmpty();
+        h.Adapter.Inputs.ShouldBeEmpty();
+
+        async Task SessionAsync(SessionStatus status)
+        {
+            var started = h.Now;
+            await using var db = BridgeQueueHarness.CreateContext();
+            await db.AgentSessions.Where(s => s.Id == h.SessionId).ExecuteUpdateAsync(u => u
+                .SetProperty(s => s.Status, status).SetProperty(s => s.StartedAt, started));
+        }
+    }
+
+    /// <summary>An alert about an earlier attempt says nothing about this one.</summary>
+    [Test]
+    public async Task C2850_An_alert_about_an_earlier_attempt_does_not_hide_this_one()
+    {
+        await using var h = await CreateAsync(AgentKind.ClaudeCode);
+        var attempt = h.Now.AddMinutes(-65);
+        await SeedAsync(h, attempt);
+        await using (var db = BridgeQueueHarness.CreateContext())
+        {
+            db.AgentIncidents.Add(new AgentIncident
+            {
+                Id = Guid.NewGuid(), AgentId = h.AgentId, SessionId = h.SessionId, CreatedAt = attempt.AddMinutes(-5),
+                Kind = AgentIncidentKind.DeliveryTransportFailed, Severity = AlertSeverity.Error,
+                Message = "an earlier attempt", FailureReason = "input-delivery-unknown",
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await SweepAtAsync(h, h.Now);
+
+        (await PagesAsync(h)).ShouldHaveSingleItem();
     }
 
     /// <summary>These have an owner of their own, which tells the operator or decides.</summary>
@@ -259,6 +426,10 @@ public class C2850ForgottenAttemptTests
         throw new FileNotFoundException("CARD-1521 approved capture fixture");
     }
 
+    private static SessionRunnerTranscriptEvent Record(BridgeQueueHarness h, long sequence, string kind, string? text) =>
+        new(h.SessionId, sequence, kind, Guid.NewGuid().ToString("N"), null, h.Now, "user", text,
+            null, null, null, null, null);
+
     private static string Box(string text) => $"\n\u203a {text}\n\n  GPT-6.1-Sol medium \u00b7 /test/cwd";
 
     private static Task<Guid> SeedAsync(BridgeQueueHarness h, DateTime attempt, string body = Body, long? baseline = 2,
@@ -290,7 +461,16 @@ public class C2850ForgottenAttemptTests
         await db.AgentSessions.Where(s => s.Id == h.SessionId).ExecuteUpdateAsync(u => u
             .SetProperty(s => s.AgentKind, kind).SetProperty(s => s.GrokRulesState, GrokRulesState.Ready));
         await h.InsertTurnAsync("an earlier prompt", "an earlier answer");
+        // A test that says otherwise takes this away again.
+        await ReadByRunnerAsync(h);
         return h;
+    }
+
+    /// <summary>The runner has read the session's transcript file, so what is missing there did not arrive.</summary>
+    internal static async Task ReadByRunnerAsync(BridgeQueueHarness h)
+    {
+        var last = Math.Max(1, await h.CurrentTranscriptMaxSequenceAsync());
+        h.Runner.SetTranscript(new(h.SessionId, [Record(h, last, TranscriptKinds.TurnEnd, null)], last));
     }
 
     private static void Advance(BridgeQueueHarness h, DateTime at)

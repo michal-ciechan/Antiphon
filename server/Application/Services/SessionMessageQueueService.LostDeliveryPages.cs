@@ -48,11 +48,17 @@ public sealed partial class SessionMessageQueueService
                         || await alertStore.ExistsAsync(row.Id, ct))
                         continue;
 
+                    // CARD-2850: what one sweep parked in a session has one page, and the key of the session remembers it.
+                    var together = rows.Where(m => WasForgotten(m) && m.DeliveryVerdictAt == row.DeliveryVerdictAt).ToList();
+                    if (together.Count > 0
+                        && await store.HasAlertSinceAsync(DeliveryFailurePage.ForgottenKey(sid), row.DeliveryVerdictAt!.Value, ct))
+                        continue;
+
                     channelBound ??= agent is not null && await store.AgentHasChatChannelAsync(agent.Id, ct);
                     await alerts.TryRaiseAsync(row.Id, DeliveryFailurePage.Alert(row, sid, agent, reason, MaxAttempts,
                         channelBound.Value, IsCompactCommand(session?.AgentKind, row.Body),
                         reason == DeliveryFailurePage.Reason.SessionEnded || session is null
-                            ? null : await SendNowRefusalAsync(store, session, row, ct)), ct);
+                            ? null : await SendNowRefusalAsync(store, session, row, ct), together), ct);
                     paged++;
                 }
             }
@@ -64,6 +70,9 @@ public sealed partial class SessionMessageQueueService
 
         return paged;
     }
+
+    private bool WasForgotten(SessionQueuedMessage row) => row.DeliveryVerdict == DeliveryVerdict.NoTranscriptRecord
+        && row.DeliveryVerdictAt - row.LastDeliveryStartedAt >= InterruptedAttemptWindow;
 
     // CARD-2844: this process gets no second copy of a brief that names a file (CARD-1521), so no retry of it is owed. Its
     // record has as long to come as a person's text may stand.

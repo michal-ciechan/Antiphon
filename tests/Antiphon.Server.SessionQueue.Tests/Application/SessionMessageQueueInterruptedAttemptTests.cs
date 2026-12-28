@@ -332,6 +332,7 @@ public class SessionMessageQueueInterruptedAttemptTests
             deliveryAttempts: 1,
             status: QueuedMessageStatus.Sent,
             lastDeliveryStartedAt: DateTime.UtcNow - TimeSpan.FromMinutes(90));
+        await C2850ForgottenAttemptTests.ReadByRunnerAsync(h);
 
         (await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None))
             .ShouldBeGreaterThanOrEqualTo(0);
