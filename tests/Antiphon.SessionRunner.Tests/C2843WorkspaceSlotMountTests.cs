@@ -1,10 +1,10 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Antiphon.GitInProcess;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
+using Win32Exception = System.ComponentModel.Win32Exception;
 using static Antiphon.SessionRunner.Tests.C0824SlotScratch;
 
 namespace Antiphon.SessionRunner.Tests;
@@ -103,6 +103,8 @@ public sealed class C2843WorkspaceSlotMountTests
                     if (!SetVolumeMountPointW(folder, volume)) throw new Win32Exception();
                     attached = folder;
                     DirectoryLink.IsLink(nested).ShouldBeTrue();
+                    WorktreeMounts.Read(scratch.Worktrees).Refusal(a.Path)
+                        .ShouldBe("no_follow_mount: " + nested, StringCompareShould.IgnoreCase);
                     Console.WriteLine("Mounted a disposable Windows volume");
                 }
                 else
