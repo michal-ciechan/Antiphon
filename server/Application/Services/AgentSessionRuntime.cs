@@ -1441,6 +1441,10 @@ public sealed partial class AgentSessionRuntime
                 throw;
             }
             await PublishCommittedAsync(lease, result);
+            if (_pendingInputs.TryGetValue(sessionId, out var pendingInput))
+                foreach (var row in result.CommittedRows)
+                    if (row is { Kind: TranscriptKinds.UserPrompt or TranscriptKinds.QueuedUserPrompt, Text: { } text, Timestamp: { } at })
+                        pendingInput.Submitted(text, at);
             Actions().Hint(sessionId);
             return result;
         }
@@ -2397,14 +2401,18 @@ public sealed partial class AgentSessionRuntime
             if (correction && input != "\r" && (screen is null || !ClaudeScreen.TryReadComposer(screen, out var composer)
                 || !ClaudeScreen.ComposerContentIsEmpty(composer)))
                 throw new ProviderDialogInputRefusedException(ConditionalInputOutcomes.ObservationUnknown);
-            var result = await WriteConditionalAsync(sessionId, request, ct);
-            if (correction && result.Outcome == ConditionalInputOutcomes.StaleObservation && attempt < 3)
+            bool submitted;
+            try
+            {
+                submitted = await WriteTerminalInputAsync(sessionId, input, async () =>
+                    ProviderDialogObservationService.RequireWritten(await WriteConditionalAsync(sessionId, request, ct)));
+            }
+            catch (ProviderDialogInputRefusedException ex)
+                when (correction && ex.Reason == ConditionalInputOutcomes.StaleObservation && attempt < 3)
             {
                 first ??= observation;
                 continue;
             }
-            ProviderDialogObservationService.RequireWritten(result);
-            var submitted = RecordTerminalInput(sessionId, input);
             if (submitted && trackManualTurn) TryStartManualTurnTracking(sessionId, observation!.OutputSequence);
             return;
         }
@@ -2426,27 +2434,30 @@ public sealed partial class AgentSessionRuntime
         if (string.IsNullOrEmpty(input))
             return;
 
-        if (_testAdapters.TryGetValue(sessionId, out var adapter))
+        var sequenceBeforeInput = 0L;
+        var submittedCommand = await WriteTerminalInputAsync(sessionId, input, async () =>
         {
-            var testSequenceBeforeInput = GetDeltaSequenceOrDefault(sessionId);
-            var testSubmittedCommand = RecordTerminalInput(sessionId, input);
-            await InputWriteTrace.WriteAsync(input, () => adapter.SendInputAsync(input, ct));
-            if (testSubmittedCommand && trackManualTurn)
-                TryStartManualTurnTracking(sessionId, testSequenceBeforeInput);
-            return;
-        }
+            if (_testAdapters.TryGetValue(sessionId, out var adapter))
+            {
+                sequenceBeforeInput = GetDeltaSequenceOrDefault(sessionId);
+                await InputWriteTrace.WriteAsync(input, () => adapter.SendInputAsync(input, ct));
+                return;
+            }
 
-        var sequenceBeforeInput = await GetRunnerSequenceOrDefaultAsync(sessionId, ct);
-        var submittedCommand = RecordTerminalInput(sessionId, input);
-        if (taskLaunch is null)
-            await _runnerClient.SendInputAsync(sessionId, input, ct);
-        else
-            await _runnerClient.SendTaskInputAsync(sessionId, new RunnerInputRequest(input, taskLaunch), ct);
+            sequenceBeforeInput = await GetRunnerSequenceOrDefaultAsync(sessionId, ct);
+            if (taskLaunch is null)
+                await _runnerClient.SendInputAsync(sessionId, input, ct);
+            else
+                await _runnerClient.SendTaskInputAsync(sessionId, new RunnerInputRequest(input, taskLaunch), ct);
+        });
         if (submittedCommand && trackManualTurn)
             TryStartManualTurnTracking(sessionId, sequenceBeforeInput);
     }
 
-    /// <summary>Unsubmitted human text owns the terminal; a modal key must never type over it.</summary>
+    /// <summary>
+    /// Unsubmitted human text owns the terminal; a modal key must never type over it, and no automatic step may end
+    /// the session. CARD-2813: while a write has no answer, and after one whose result is unknown, there may be text.
+    /// </summary>
     public bool HasPendingTerminalInput(Guid sessionId) =>
         _pendingInputs.TryGetValue(sessionId, out var pending) && pending.HasText;
 
@@ -2745,10 +2756,28 @@ public sealed partial class AgentSessionRuntime
         }
     }
 
-    private bool RecordTerminalInput(Guid sessionId, string input)
+    /// <summary>One write to the terminal and what it says about unfinished text. True: it submitted a command.</summary>
+    private async Task<bool> WriteTerminalInputAsync(Guid sessionId, string input, Func<Task> write)
     {
         var pendingInput = _pendingInputs.GetOrAdd(sessionId, _ => new PendingTerminalInput());
-        return pendingInput.Append(input);
+        var entry = pendingInput.Begin(input, UtcNow());
+        var trace = InputWriteTrace.BeginWrite();
+        try
+        {
+            await write();
+        }
+        catch (Exception ex)
+        {
+            var unknown = trace.MayHaveLeft && ex is not ProviderDialogInputRefusedException;
+            pendingInput.Settle(entry, unknown ? TerminalWrite.Unknown : TerminalWrite.NotSent);
+            if (unknown && pendingInput.HasText)
+                _logger.LogWarning(
+                    "The result of a terminal write is unknown for session {SessionId}. It counts as holding unfinished text, "
+                    + "and automatic steps leave it alone, until an Enter, Ctrl-C or Ctrl-U arrives or the transcript shows the text",
+                    sessionId);
+            throw;
+        }
+        return pendingInput.Settle(entry, TerminalWrite.Sent);
     }
 
     private void TryStartManualTurnTracking(Guid sessionId, long sequenceAtSubmit)
@@ -2959,69 +2988,149 @@ public sealed partial class AgentSessionRuntime
 
     private DateTime UtcNow() => _timeProvider.GetUtcNow().UtcDateTime;
 
+    private enum TerminalWrite { InFlight, Sent, NotSent, Unknown }
+
+    /// <summary>
+    /// CARD-2813: the writes count in the order in which they began, each when its result and those before it are
+    /// known. Keys typed quickly are separate requests, whose answers can come in any order.
+    /// </summary>
     private sealed class PendingTerminalInput
     {
+        internal sealed record Write(string Input, DateTime StartedAt)
+        {
+            public TerminalWrite State { get; set; }
+        }
+
         private readonly object _gate = new();
         private readonly StringBuilder _buffer = new();
+        private readonly List<Write> _writes = [];
+        // Prompts recorded while a write had no answer: the record can be faster than the answer.
+        private readonly List<(string Text, DateTime At)> _prompts = [];
         private int _escapeStart = -1;
         private bool _pasting;
+        // The part of the buffer that an Enter with an unknown result may have submitted, and when it began.
+        private int _unconfirmed;
+        private DateTime _unconfirmedAt;
 
         public bool HasText
         {
             get
             {
                 lock (_gate)
-                    return _buffer.Length > 0;
+                    return _buffer.Length > 0 || _writes.Count > 0;
             }
         }
 
-        public bool Append(string input)
+        public Write Begin(string input, DateTime now)
+        {
+            var write = new Write(input, now);
+            lock (_gate)
+                _writes.Add(write);
+            return write;
+        }
+
+        public bool Settle(Write write, TerminalWrite state)
         {
             var submittedCommand = false;
             lock (_gate)
             {
-                foreach (var ch in input)
+                write.State = state;
+                while (_writes.Count > 0 && _writes[0].State != TerminalWrite.InFlight)
                 {
-                    if (_pasting)
+                    if (_writes[0].State != TerminalWrite.NotSent)
+                        submittedCommand |= Append(_writes[0]);
+                    _writes.RemoveAt(0);
+                }
+                if (_writes.Count == 0)
+                    _prompts.Clear();
+            }
+            return submittedCommand;
+        }
+
+        /// <summary>The transcript holds a prompt. It ends the mark of the text that an unknown Enter submitted.</summary>
+        public void Submitted(string text, DateTime at)
+        {
+            lock (_gate)
+            {
+                if (_writes.Count > 0)
+                    _prompts.Add((text, at));
+                Confirm(text, at);
+            }
+        }
+
+        private void Confirm(string text, DateTime at)
+        {
+            if (_unconfirmed == 0 || at < _unconfirmedAt
+                || !ComposerDeliveryEvidence.WholeBodyEquals(_buffer.ToString(0, _unconfirmed), text))
+                return;
+            _buffer.Remove(0, _unconfirmed);
+            if (_escapeStart >= 0)
+                _escapeStart -= _unconfirmed;
+            _unconfirmed = 0;
+        }
+
+        private void Clear()
+        {
+            _buffer.Clear();
+            _unconfirmed = 0;
+        }
+
+        /// <summary>A write with an unknown result can only add text. What it may have removed stays.</summary>
+        private bool Append(Write write)
+        {
+            var sent = write.State == TerminalWrite.Sent;
+            var submittedCommand = false;
+            foreach (var ch in write.Input)
+            {
+                if (_pasting)
+                {
+                    // Even a newline is literal until the closing marker arrives.
+                    _buffer.Append(ch);
+                    var end = PtyInputEncoding.PasteEnd;
+                    var start = _buffer.Length - end.Length;
+                    if (ch == end[^1] && start >= 0 && _buffer.ToString(start, end.Length) == end)
                     {
-                        // Even a newline is literal until the closing marker arrives.
-                        _buffer.Append(ch);
-                        var end = PtyInputEncoding.PasteEnd;
-                        var start = _buffer.Length - end.Length;
-                        if (ch == end[^1] && start >= 0 && _buffer.ToString(start, end.Length) == end)
-                        {
-                            _buffer.Length = start;
-                            _pasting = false;
-                        }
-                        continue;
+                        _buffer.Length = start;
+                        _pasting = false;
                     }
+                    continue;
+                }
 
-                    if (ConsumeEscape(ch))
-                        continue;
+                if (ConsumeEscape(ch))
+                    continue;
 
-                    if (ch is '\r' or '\n')
+                if (ch is '\r' or '\n')
+                {
+                    if (sent)
                     {
                         submittedCommand |= _buffer.ToString().Trim().Length > 0;
-                        _buffer.Clear();
-                        continue;
+                        Clear();
                     }
-
-                    if (ch is '\b' or '\u007f')
+                    else if (_unconfirmed != _buffer.Length)
                     {
-                        if (_buffer.Length > 0)
-                            _buffer.Length--;
-                        continue;
+                        (_unconfirmed, _unconfirmedAt) = (_buffer.Length, write.StartedAt);
+                        foreach (var (text, at) in _prompts)
+                            Confirm(text, at);
                     }
-
-                    if (ch is '\u0003' or '\u0015') // Ctrl-C or Ctrl-U
-                    {
-                        _buffer.Clear();
-                        continue;
-                    }
-
-                    if (!char.IsControl(ch))
-                        _buffer.Append(ch);
+                    continue;
                 }
+
+                if (ch is '\b' or '\u007f')
+                {
+                    if (sent && _buffer.Length > 0 && --_buffer.Length < _unconfirmed)
+                        _unconfirmed = 0;
+                    continue;
+                }
+
+                if (ch is '\u0003' or '\u0015') // Ctrl-C or Ctrl-U
+                {
+                    if (sent)
+                        Clear();
+                    continue;
+                }
+
+                if (!char.IsControl(ch))
+                    _buffer.Append(ch);
             }
 
             return submittedCommand;

@@ -9,13 +9,18 @@ public sealed class InputWriteTrace
 {
     private static readonly AsyncLocal<InputWriteTrace?> Current = new();
     private readonly bool _escapeIsMessage;
+    private readonly InputWriteTrace? _request;
     private volatile bool _mayHaveLeft;
 
-    private InputWriteTrace(bool escapeIsMessage) => _escapeIsMessage = escapeIsMessage;
+    private InputWriteTrace(bool escapeIsMessage, InputWriteTrace? request) =>
+        (_escapeIsMessage, _request) = (escapeIsMessage, request);
 
     public bool MayHaveLeft => _mayHaveLeft;
 
-    public static InputWriteTrace Begin(bool escapeIsMessage = false) => Current.Value = new(escapeIsMessage);
+    public static InputWriteTrace Begin(bool escapeIsMessage = false) => Current.Value = new(escapeIsMessage, null);
+
+    /// <summary>The record of one write inside a request, whose own record goes on (CARD-2813).</summary>
+    public static InputWriteTrace BeginWrite() => Current.Value = new(escapeIsMessage: true, Current.Value);
 
     /// <summary>
     /// Runs one write of input. It counts as sent unless the connection for it was never made or gave it up before
@@ -23,10 +28,13 @@ public sealed class InputWriteTrace
     /// </summary>
     public static async Task<T> WriteAsync<T>(string input, Func<Task<T>> write)
     {
-        if (Current.Value is not { } trace || input == "\u001b" && !trace._escapeIsMessage)
-            return await write();
-        var before = trace._mayHaveLeft;
-        trace._mayHaveLeft = true;
+        var marked = new List<InputWriteTrace>();
+        for (var trace = Current.Value; trace is not null; trace = trace._request)
+            if (!trace._mayHaveLeft && (input != "\u001b" || trace._escapeIsMessage))
+            {
+                trace._mayHaveLeft = true;
+                marked.Add(trace);
+            }
         try
         {
             return await write();
@@ -34,7 +42,7 @@ public sealed class InputWriteTrace
         catch (Exception ex) when (PhoneHomeTransportLoss.IsBeforeSend(ex)
             || ex is HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError })
         {
-            trace._mayHaveLeft = before;
+            marked.ForEach(trace => trace._mayHaveLeft = false);
             throw;
         }
     }
