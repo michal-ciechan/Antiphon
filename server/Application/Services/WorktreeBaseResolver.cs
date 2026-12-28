@@ -49,4 +49,7 @@ public static class WorktreeBaseResolver
 }
 
 /// <summary>Provisioning's recorded-or-fresh decision. Unresolved-default diagnostics fire only when newly recorded.</summary>
-public sealed record WorktreeBaseDecision(ResolvedBase Resolved, bool NewlyRecorded);
+public sealed record WorktreeBaseDecision(ResolvedBase Resolved, bool NewlyRecorded)
+{
+    internal Func<Task>? RollbackCreationAsync { get; init; }
+}

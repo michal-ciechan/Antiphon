@@ -544,7 +544,7 @@ public sealed class DelegationWorktreeService
             "Task {ShortId}: worktree at {Path} on {Branch} (base {BaseRef}, sha {Sha}, source {Source})",
             DelegationReportFormatter.Short(task.Id), info.Path, info.Branch, baseRef,
             task.WorktreeBaseSha ?? "(unknown)", resolved.Source);
-        return decision;
+        return decision with { RollbackCreationAsync = info.RollbackCreationAsync };
     }
 
     /// <summary>CARD-2140 S3b-3. The Worker roles a direct task may run in a desktop slot (Deploy and the internal roles never).</summary>

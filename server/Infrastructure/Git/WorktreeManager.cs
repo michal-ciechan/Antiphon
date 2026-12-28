@@ -163,7 +163,7 @@ public sealed partial class WorktreeManager : IWorktreeManager
         }
         catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException or TimeoutException)
         {
-            await RollbackFailedAddAsync(intent, branchExistedBefore);
+            if (!branchExistedBefore) await RollbackCreationAsync(intent);
             throw;
         }
 
@@ -182,8 +182,13 @@ public sealed partial class WorktreeManager : IWorktreeManager
         };
 
         var admin = CanonicalGitPath((await RunGitAsync(worktreePath, ["rev-parse", "--absolute-git-dir"], ct)).Stdout);
-        await SaveMetadataAsync(intent with { CreationComplete = true, GitDirectory = admin }, ct);
-        return info;
+        var completed = intent with { CreationComplete = true, GitDirectory = admin };
+        await SaveMetadataAsync(completed, ct);
+        return branchExistedBefore ? info : info with
+        {
+            RollbackCreationAsync = () => _creationLeases.Owns(lease, lease.CommonDirectory)
+                ? RollbackCreationAsync(completed) : Task.CompletedTask,
+        };
     }
 
     public async Task<WorktreeInfo> CreateVerificationAsync(string repoPath, string identifier, string sha,
@@ -1377,12 +1382,12 @@ public sealed partial class WorktreeManager : IWorktreeManager
         return completed;
     }
 
-    private async Task RollbackFailedAddAsync(WorktreeMetadata intent, bool branchExistedBefore)
+    private async Task RollbackCreationAsync(WorktreeMetadata intent)
     {
         try
         {
             var saved = await FindMetadataByPathAsync(ResolveWorktreeRoot(false), intent.Path, CancellationToken.None);
-            if (branchExistedBefore || saved != intent || intent.CreationComplete || intent.CreationId is null)
+            if (saved != intent || intent.CreationId is null)
                 return;
             var git = new LandingGit(_cardFiles);
             var common = await git.CommonDirectoryAsync(intent.RepoPath, CancellationToken.None);

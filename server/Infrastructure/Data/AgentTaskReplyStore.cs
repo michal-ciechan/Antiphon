@@ -102,6 +102,9 @@ public sealed class AgentTaskReplyStore(AppDbContext db) : IAgentTaskReplyStore
         db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {taskId} FOR UPDATE", ct);
 
+    public Task<bool> TryLockQueuedRevisionAsync(Guid taskId, Guid revision, CancellationToken ct) =>
+        new AgentTaskDispatcherPartialsStore(db).IsQueuedRevisionUnlockedAsync(taskId, revision, ct);
+
     public Task<int> ClearQueueHoldAsync(Guid messageId, CancellationToken ct) =>
         SetBased.UpdateAsync<SessionQueuedMessage>(
             m => m.Id == messageId,

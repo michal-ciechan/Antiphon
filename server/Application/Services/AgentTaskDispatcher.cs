@@ -6285,7 +6285,9 @@ public sealed partial class AgentTaskDispatcher
         IReadOnlyList<string>? baseSelectionWarnings = null;
         if (claimed.DesktopWorkspaceKind == DesktopWorkspaceKind.RefOnly)
             await new TaskWorkspaceContextResolver(_store.Tasks.TaskWorkspaceContexts, _store.UnitOfWork, _store.RowLocks).ResolveCurrentAsync(claimed, ct);
-        if (claimed.Workspace == WorkspaceMode.Worktree && claimed.WorktreePath is null)
+        var needsCheckout = claimed.Workspace == WorkspaceMode.Worktree && claimed.WorktreePath is null;
+        var resumeClaim = false;
+        if (needsCheckout)
         {
             CardWorktreeBaseSelection? selected = null;
             var adopting = await _worktrees.HasKeptTaskBranchAsync(claimed, ct);
@@ -6342,6 +6344,12 @@ public sealed partial class AgentTaskDispatcher
                 {
                     try
                     {
+                        // For an ordinary first checkout the repository lease already excludes a
+                        // competing cut. Keep the tracked changes private until we own this
+                        // queued revision again. Special claims retain their other locks.
+                        resumeClaim = preflight is not null && claimed.ReleasedSeatAnswerId is null
+                            && claimed.SpecialistInputPolicyJson is null;
+                        if (resumeClaim) await transaction.CommitAsync(ct);
                         baseDecision = await _worktrees.CreateForTaskAsync(claimed, repositoryLease!, ct,
                             repairStartSha, cardBase, selected?.SourceTaskId, selected?.SourceBranch);
                     }
@@ -6359,7 +6367,21 @@ public sealed partial class AgentTaskDispatcher
                 baseSelectionWarnings = selected.CandidateWarnings;
             }
             if (cardBase is not null) siblingObservation = null;
+        }
 
+        await using var resumed = resumeClaim ? await _store.BeginAsync(ct) : null;
+        if (resumeClaim && await _store.ClaimQueuedTaskSkipLockedAsync(
+                claimed.Id, claimed.ConcurrencyToken, UtcNow(), ct) is null)
+        {
+            // A cancel, refinement or other writer won. Discard the stale claim before
+            // touching Git. Only this attempt's fresh creation grants rollback authority.
+            await AbandonClaimAsync(claimed, ct);
+            if (baseDecision?.RollbackCreationAsync is { } rollback) await rollback();
+            return DispatchOneResult.NotClaimed;
+        }
+
+        if (needsCheckout)
+        {
             // The hard version of the orchestrator contract: a PreToolUse hook that refuses
             // Edit/Write with "delegate this instead". Only ever written into the task's OWN
             // worktree — a settings file in a shared directory changes every session there.
@@ -6508,7 +6530,7 @@ public sealed partial class AgentTaskDispatcher
             {
                 claimed.ConcurrencyToken = Guid.NewGuid();
                 await _store.SaveAsync(ct);
-                await transaction.CommitAsync(ct);
+                await (resumed ?? transaction).CommitAsync(ct);
                 _leaseWaiters?.Clear(claimed.Id);
                 if (repositoryLease is not null) await repositoryLease.DisposeAsync();
                 _remotePrep.TryBegin(claimed.Id, claimed.RunnerId);
@@ -6535,7 +6557,7 @@ public sealed partial class AgentTaskDispatcher
             }
             claimed.ConcurrencyToken = Guid.NewGuid();
             await _store.SaveAsync(ct);
-            await transaction.CommitAsync(ct);
+            await (resumed ?? transaction).CommitAsync(ct);
             _leaseWaiters?.Clear(claimed.Id);
             if (repositoryLease is not null) await repositoryLease.DisposeAsync();
             _remotePrep.TryBegin(claimed.Id, RunnerPlatformWire.DesktopId);

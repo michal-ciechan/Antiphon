@@ -23,4 +23,8 @@ public sealed record WorktreeInfo(
 
     /// <summary>The commit the branch was started at, with <see cref="Reattached"/>; otherwise null or equal to HEAD.</summary>
     public string? InitialSha { get; init; }
+
+    // A fresh creation can be abandoned by its caller while it still owns the
+    // creation lease. Never serialized, reconstructed from a listing or given to a reattachment.
+    internal Func<Task>? RollbackCreationAsync { get; init; }
 }
