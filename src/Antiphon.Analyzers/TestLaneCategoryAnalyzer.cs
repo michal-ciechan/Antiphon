@@ -21,6 +21,7 @@ public sealed class TestLaneCategoryAnalyzer : DiagnosticAnalyzer
     public static readonly ImmutableHashSet<string> LaneAssemblies = ImmutableHashSet.Create(System.StringComparer.Ordinal,
         "Antiphon.Tests",
         "Antiphon.Tests.Scripts",
+        "Antiphon.Tests.Release",
         "Antiphon.Tests.Invariants",
         "Antiphon.Tests.AssemblyCensus",
         "Antiphon.Tests.Tui",

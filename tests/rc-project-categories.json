@@ -433,6 +433,11 @@
       "qualification",
       "tooling"
     ],
+    "tests/Antiphon.Tests.Release/Antiphon.Tests.Release.csproj": [
+      "git-operations",
+      "qualification",
+      "tooling"
+    ],
     "tests/Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj": [
       "test-support"
     ],
@@ -703,6 +708,7 @@
     "tests/Antiphon.Tests.Invariants/Antiphon.Tests.Invariants.csproj",
     "tests/Antiphon.Tests.AssemblyCensus/Antiphon.Tests.AssemblyCensus.csproj",
     "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
+    "tests/Antiphon.Tests.Release/Antiphon.Tests.Release.csproj",
     "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj"
   ],
   "nonQualificationTests": {
