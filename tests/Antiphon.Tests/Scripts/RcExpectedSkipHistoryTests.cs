@@ -93,7 +93,8 @@ public sealed class RcExpectedSkipHistoryTests
               </UnitTestResult></Results>
             </TestRun>
             """);
-        var verdict = ExpectedPlatformSkipRosterTests.Verdict(NightlyTrx.ReadIdentities(trx), 8, platform: "windows");
+        var verdict = (PlainObject)NightlyChunkVerdict.CoverageVerdict(NightlyTrx.ReadIdentities(trx), 8, "a", "a", "r", "r", "p", "p", [], [], false, "windows",
+            NightlyChunkVerdict.SkipRoster(Path.Combine(NightlyPlanCases.Repo, "tests", "expected-platform-skips.json")), null!);
         if (outcome != "Failed")
         {
             verdict["processExitTolerated"].ShouldBe(true);

@@ -277,7 +277,7 @@ public sealed class NightlyTestsParityTests
     private static NightlyTestsWorld NewWorld(Scenario scenario, string side)
     {
         NightlyTestsWorld world;
-        if (scenario.Npm) world = NightlyTestsRunTests.NpmWorld(out _, out _);
+        if (scenario.Npm) world = NightlySelectionWorld.NpmWorld(out _, out _);
         else
         {
             world = new NightlyTestsWorld("s15-parity-" + side);
@@ -297,7 +297,7 @@ public sealed class NightlyTestsParityTests
 
     private static void BindSelection(NightlyTestsWorld world, Dictionary<string, object?> args)
     {
-        var request = NightlyTestsRunTests.SelectionFixture(world.Fixture, runId: RunId, timingRoot: Path.Combine(world.Logs, "timing-selection"));
+        var request = NightlySelectionWorld.SelectionFixture(world.Fixture, runId: RunId, timingRoot: Path.Combine(world.Logs, "timing-selection"));
         args["ReleaseRoot"] = request.ReleaseRoot;
         args["CandidateId"] = request.CandidateId;
         args["GitRef"] = request.CandidateRef;

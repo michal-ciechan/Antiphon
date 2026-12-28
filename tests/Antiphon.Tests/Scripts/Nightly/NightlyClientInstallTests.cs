@@ -32,7 +32,7 @@ public sealed class NightlyClientInstallTests
     /// <summary>A world whose npm install writes npm's record of installedVersion; every other launch passes.</summary>
     private static NightlyTestsWorld World(out string client, Func<string> installedVersion, int installExit = 0)
     {
-        var world = NightlyTestsRunTests.NpmWorld(out _, out client);
+        var world = NightlySelectionWorld.NpmWorld(out _, out client);
         var clientDir = client;
         var pass = NightlyTestsWorld.C487NativePass([], []);
         world.Behaviour = launch =>

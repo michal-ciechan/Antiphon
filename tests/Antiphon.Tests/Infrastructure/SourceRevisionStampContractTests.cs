@@ -157,7 +157,7 @@ public sealed class SourceRevisionStampContractTests
         launcherSource.ShouldContain("@('build', $project", customMessage: launcher);
         launcherSource.ShouldNotContain("SourceRevisionId", customMessage: launcher);
 
-        using var nightly = NightlyTestsRunTests.NpmWorld(out _, out _);
+        using var nightly = NightlySelectionWorld.NpmWorld(out _, out _);
         var nightlyBuild = CaptureCleanNightlyBuild(nightly);
         nightlyBuild.Arguments[1].ShouldBe("Antiphon.sln");
         AssertUnstampedNightlyBuild(nightlyBuild);
@@ -174,11 +174,11 @@ public sealed class SourceRevisionStampContractTests
     [Test]
     public void Selected_nightly_build_is_unstamped()
     {
-        using var nightly = NightlyTestsRunTests.NpmWorld(out _, out _);
+        using var nightly = NightlySelectionWorld.NpmWorld(out _, out _);
         File.Copy(Path.Combine(DockerStackDocuments.RepoRoot, "Antiphon.sln"),
             Path.Combine(nightly.Clone, "Antiphon.sln"));
         // CARD-2607: the impact document is retained beside the bound attempt and digest-bound in its selection.
-        var selection = NightlyTestsRunTests.SelectionFixture(nightly.Fixture, mode: "Impact", impactJson: """
+        var selection = NightlySelectionWorld.SelectionFixture(nightly.Fixture, mode: "Impact", impactJson: """
             { "ok": true, "mode": "release-uncapped", "schema": 1, "complete": true, "classes": ["Antiphon.Tests.Infrastructure.SourceRevisionStampContractTests"] }
             """);
         // Stop at the build invocation so the fixture needs no compiled suite hosts.
@@ -218,7 +218,7 @@ public sealed class SourceRevisionStampContractTests
     [Test]
     public async Task Cpu_capped_land_build_is_unstamped()
     {
-        using var nightly = NightlyTestsRunTests.NpmWorld(out _, out _);
+        using var nightly = NightlySelectionWorld.NpmWorld(out _, out _);
         var build = await CaptureLandBuild(nightly, new CappedBuildSlotGate());
         build.ShouldContain("-maxcpucount:2");
         AssertUnstampedBuild(build, "CPU-capped land verification");

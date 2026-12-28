@@ -70,15 +70,12 @@
     <Compile Include="../Antiphon.Tests/Scripts/Nightly/NightlyLockFixture.cs" Link="Scripts/Nightly/NightlyLockFixture.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/Nightly/NightlyRunHops.cs" Link="Scripts/Nightly/NightlyRunHops.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/Nightly/NightlyRunWorld.cs" Link="Scripts/Nightly/NightlyRunWorld.cs" />
-    <Compile Include="../Antiphon.Tests/Scripts/Nightly/NightlyTestsWorld.cs" Link="Scripts/Nightly/NightlyTestsWorld.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/RcAdmissionEvidenceFixture.cs" Link="Scripts/RcAdmissionEvidenceFixture.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/RcInputFixtureRepository.cs" Link="Scripts/RcInputFixtureRepository.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/ReleaseImpactGraphBuilder.cs" Link="Scripts/ReleaseImpactGraphBuilder.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/ReleaseImpactProjectGraph.cs" Link="Scripts/ReleaseImpactProjectGraph.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/ReleaseImpactTypeProofFixture.cs" Link="Scripts/ReleaseImpactTypeProofFixture.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/ReleaseImpactTypeResolver.cs" Link="Scripts/ReleaseImpactTypeResolver.cs" />
-    <Compile Include="../Antiphon.Tests/Scripts/ScriptHarnessHandleProbe.cs" Link="Scripts/ScriptHarnessHandleProbe.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/C1514Support.cs" Link="TestHelpers/C1514Support.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/C545World.cs" Link="TestHelpers/C545World.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs" Link="TestHelpers/GitProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolation.cs" Link="TestHelpers/LibGit2ConfigIsolation.cs" />

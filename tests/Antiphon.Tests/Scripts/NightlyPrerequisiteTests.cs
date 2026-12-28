@@ -47,7 +47,7 @@ public sealed class NightlyPrerequisiteTests
     [Test]
     public void Selected_build_refuses_incomplete_native_metadata()
     {
-        using var world = NightlyTestsRunTests.NpmWorld(out var npm, out _);
+        using var world = NightlySelectionWorld.NpmWorld(out var npm, out _);
         world.Variable("ANTIPHON_RC_BUILD_MODE", "selected");
         world.Probe.PlatformName = "linux";
         var json = JsonNode.Parse(File.ReadAllText(world.PolicyPath))!;
@@ -179,7 +179,7 @@ public sealed class NightlyPrerequisiteTests
     private static void CheckImpactBuild(string? mode, bool missingRoot, bool omitRunnerOutput = false,
         bool disabledRunnerRoot = false, bool staleApphost = false, bool filterUnavailable = false)
     {
-        using var world = NightlyTestsRunTests.NpmWorld(out _, out _);
+        using var world = NightlySelectionWorld.NpmWorld(out _, out _);
         world.Variable("ANTIPHON_RC_BUILD_MODE", mode);
         world.Probe.PlatformName = "linux";
         var solution = File.ReadAllText(Path.Combine(NightlyPlanCases.Repo, "Antiphon.sln"));
@@ -313,7 +313,7 @@ public sealed class NightlyPrerequisiteTests
     private static NightlyTestsOptions ImpactOptions(NightlyTestsWorld world, string[] suites)
     {
         // The digest-bound attempt selects a class only in antiphon. Other hosts still require preparation.
-        var request = NightlyTestsRunTests.SelectionFixture(world.Fixture, mode: "Impact", impactJson: JsonSerializer.Serialize(new
+        var request = NightlySelectionWorld.SelectionFixture(world.Fixture, mode: "Impact", impactJson: JsonSerializer.Serialize(new
         {
             ok = true,
             mode = "release-uncapped",
@@ -366,7 +366,7 @@ public sealed class NightlyPrerequisiteTests
     [Test]
     public void C487_PrerequisiteGate()
     {
-        using var world = NightlyTestsRunTests.NpmWorld(out _, out _);
+        using var world = NightlySelectionWorld.NpmWorld(out _, out _);
         world.Behaviour = launch => NightlyTestsWorld.Result(Regex.IsMatch(string.Join(" ", launch.Arguments), "(^| )run build($| )") ? 2 : 0, "");
         var result = world.Run(o => o.Suites = ["client"]);
         var launches = world.Launcher.Launches.Select(l => string.Join(" ", l.Arguments)).ToArray();
@@ -420,13 +420,13 @@ public sealed class NightlyPrerequisiteTests
     /// <summary>
     /// New-C1341NpmFixture and Write-C1391LintSeams, in-process since W2-nightly S17 (the entry scripts/nightly-tests.ps1 is
     /// deleted): a clone with the policy, a stub per policy project and a client directory; npm.cmd under a "Program Files"
-    /// directory first on PATH (NightlyTestsRunTests.NpmWorld); a launcher that records each launch's file and argv and fails
+    /// directory first on PATH (NightlySelectionWorld.NpmWorld); a launcher that records each launch's file and argv and fails
     /// "run lint". Then NightlyTests.Run for the client suite under the profile, read back from its summary; the exit is the
     /// command's.
     /// </summary>
     private static LintRun RunLintFixture(string profile)
     {
-        using var world = NightlyTestsRunTests.NpmWorld(out _, out _);
+        using var world = NightlySelectionWorld.NpmWorld(out _, out _);
         world.Behaviour = launch => NightlyTestsWorld.Result(Regex.IsMatch(string.Join(" ", launch.Arguments), "(^| )run lint($| )") ? 2 : 0, "");
         var result = world.Run(o =>
         {

@@ -120,13 +120,6 @@
     <Compile Include="../Antiphon.Tests/Agents/RealCliStubProcess.cs" Link="Agents/RealCliStubProcess.cs" />
     <Compile Include="../Antiphon.Tests/Agents/ScriptedClaudeInputGuard.cs" Link="Agents/ScriptedClaudeInputGuard.cs" />
     <Compile Include="../Antiphon.Tests/Agents/ScriptedCodexRunnerClient.cs" Link="Agents/ScriptedCodexRunnerClient.cs" />
-    <Compile Include="../Antiphon.Tests/Scripts/LinuxScriptHarnessProcess.cs" Link="Scripts/LinuxScriptHarnessProcess.cs" />
-    <Compile Include="../Antiphon.Tests/Scripts/ScriptHarness.cs" Link="Scripts/ScriptHarness.cs" />
-    <Compile Include="../Antiphon.Tests/Scripts/ScriptHarnessHandleProbe.cs" Link="Scripts/ScriptHarnessHandleProbe.cs" />
-    <Compile Include="../Antiphon.Tests/Scripts/ScriptHarnessProcess.cs" Link="Scripts/ScriptHarnessProcess.cs" />
-    <Compile Include="../Antiphon.Tests/Scripts/ScriptHarnessProcessFixture.cs" Link="Scripts/ScriptHarnessProcessFixture.cs" />
-    <Compile Include="../Antiphon.Tests/Scripts/ScriptHarnessWindowsProcessFixture.cs" Link="Scripts/ScriptHarnessWindowsProcessFixture.cs" />
-    <Compile Include="../Antiphon.Tests/Scripts/WindowsScriptHarnessProcess.cs" Link="Scripts/WindowsScriptHarnessProcess.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/AgentControlServiceFixture.cs" Link="TestHelpers/AgentControlServiceFixture.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/DirectSessionRunnerClient.cs" Link="TestHelpers/DirectSessionRunnerClient.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/EffortFixtureCompletion.cs" Link="TestHelpers/EffortFixtureCompletion.cs" />
@@ -136,7 +129,6 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/OwnedPtyFixtureCleanup.cs" Link="TestHelpers/OwnedPtyFixtureCleanup.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/RollingRunnerSettings.cs" Link="TestHelpers/RollingRunnerSettings.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/StartRefGit.cs" Link="TestHelpers/StartRefGit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/TestOwnedPtyHost.cs" Link="TestHelpers/TestOwnedPtyHost.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/WorktreeLockChild.cs" Link="TestHelpers/WorktreeLockChild.cs" />
   </ItemGroup>
