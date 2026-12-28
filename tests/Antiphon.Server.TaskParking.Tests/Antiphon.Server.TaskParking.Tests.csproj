@@ -40,7 +40,6 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/SaveSnapshotInterceptor.cs" Link="TestHelpers/SaveSnapshotInterceptor.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/TaskCeilingHarness.cs" Link="TestHelpers/TaskCeilingHarness.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/TaskParkPublicationKit.cs" Link="TestHelpers/TaskParkPublicationKit.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/TurnSeeding.cs" Link="TestHelpers/TurnSeeding.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/Ports/InMemoryTaskReportTurnStore.cs" Link="TestHelpers/Ports/InMemoryTaskReportTurnStore.cs" />
     <Compile Include="../Antiphon.Tests/ReflectionMode.cs" Link="ReflectionMode.cs" />
     <Compile Include="../Shared/TestTimingAttribute.cs" Link="Shared/TestTimingAttribute.cs" />
