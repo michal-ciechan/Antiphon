@@ -44,6 +44,21 @@ public sealed class ReleaseTestPlacementTests
     }
 
     [Test]
+    public void Does_not_follow_a_same_named_helper_in_an_unrelated_namespace()
+    {
+        var source = new Dictionary<string, string>
+        {
+            ["tests/Suite/Example.cs"] = "using Support; namespace Suite; class ExampleTests { [Test] void Run() => Helper.Open(); }",
+            ["tests/Suite/Helper.cs"] = "namespace Support; class Helper { public static void Open() {} }",
+            ["tests/Other/Helper.cs"] = "namespace Other; class Helper { public static void Open() => _ = FileShare.None; }",
+            ["tests/Other/Nested.cs"] = "namespace Support; class Container { private class Helper { public static void Open() => Process.Start(\"cmd.exe\"); } }",
+        };
+        var row = ReleasePlacementSources.Scan(source, new Dictionary<string, List<string>>()).Single();
+        row.Class.WindowsSignal.ShouldBeNull();
+        Place(row.Class, linuxPassed: true).Platform.ShouldBe("either");
+    }
+
+    [Test]
     public void Defaults_to_Windows_until_compiled_discovery_and_Linux_green_agree()
     {
         var type = Source("class ExampleTests { [Test, Arguments(1), Arguments(2)] void Run(int value) {} }");

@@ -180,13 +180,15 @@ Slices 1 and 2 need no decision.
 PC-1 is pending for SourceLanding Mutation. Remove the Linux pass requirement.
 PC-2 is pending for SourceLanding Mutation. Remove helper traversal and, separately,
 the impact edge lookup.
+PC-3 is pending for SourceLanding Mutation. Match an unrelated helper by simple name.
 
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S2 | tests/Antiphon.Tests.Scripts | release-test-placement | `/*/*/ReleaseTestPlacementTests/*` | V-1, V-2 | all listed, 0 failed | 14 | 6 |
+| CP-1 | S2 | tests/Antiphon.Tests.Scripts | release-test-placement | `/*/*/ReleaseTestPlacementTests/*` | V-1, V-2 | all listed, 0 failed | 15 | 6 |
 | CP-2 | S2 | tests/Antiphon.Tests | placement-adjacent-guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(LiveLaneRunnerTests*)\|(NightlyCoreGoldenTests*)/*` | R-1, R-2 | all listed, 0 failed | 78 | 14 |
+| CP-3 | S2 | tests/Antiphon.Tests.Invariants | placement-fixture-cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | all listed, 0 failed | 1 | 3 |
 
 ### Read the placement report
 
