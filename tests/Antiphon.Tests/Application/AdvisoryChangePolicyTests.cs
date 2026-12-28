@@ -12,6 +12,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
+using static Antiphon.Tests.Application.AdvisoryReviewRows;
 
 namespace Antiphon.Tests.Application;
 
@@ -71,7 +72,7 @@ public partial class AdvisoryChangePolicyTests
         var owner = TaskRow(git.Source, git.Repository, git.SourceRef, AgentTaskRole.Code);
         var helper = TaskRow(docsPath, git.Repository, "refs/heads/feat/docs-followup", AgentTaskRole.Docs);
         db.AgentTasks.AddRange(owner, helper);
-        var evidence = Review(owner, originalSha, StageOutcomeKind.Clean);
+        var evidence = ReviewRow(owner, originalSha, StageOutcomeKind.Clean);
         var actualDelta = delta with { After = await git.RequiredAsync(docsPath, "show", docsSha + ":" + delta.Path) };
         (await git.RequiredAsync(docsPath, "diff", "--name-only", originalSha, docsSha)).Trim().ShouldBe(actualDelta.Path);
         var source = new AdvisoryFollowUp(owner, evidence, helper,
@@ -182,7 +183,7 @@ public partial class AdvisoryChangePolicyTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using (var db = Context(schema))
         {
-            var row = Review(TaskRow("/tmp/source", "/tmp/repo", "refs/heads/old", AgentTaskRole.Code),
+            var row = ReviewRow(TaskRow("/tmp/source", "/tmp/repo", "refs/heads/old", AgentTaskRole.Code),
                 new string('a', 40), StageOutcomeKind.Found);
             row.CostUsd = 7.48m;
             row.ResolutionCostUsd = 2.51m;
@@ -215,20 +216,6 @@ public partial class AdvisoryChangePolicyTests
     private static string Compose(AgentTaskRole role) => InstructionBundleComposer.Compose(
         InstructionBundles.ForDelegate(AgentTaskKind.Worker, role)).Text;
     private static AppDbContext Context(IsolatedTestSchema schema) => new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-    private static AgentTask TaskRow(string path, string repo, string branch, AgentTaskRole role)
-    {
-        var id = Guid.NewGuid();
-        return new() { Id = id, RootTaskId = id, Title = "Advisory follow-up", Goal = "Narrative only",
-            Kind = AgentTaskKind.Worker, Role = role, Workspace = WorkspaceMode.Worktree,
-            WorkingDirectory = path, RepoPath = repo, WorktreePath = path, WorktreeBranch = branch,
-            Status = AgentTaskStatus.Succeeded, ReplyTo = AgentTaskReplyTo.None,
-            CreatedAt = DateTime.UtcNow, CompletedAt = DateTime.UtcNow };
-    }
-    private static StageOutcome Review(AgentTask owner, string sha, StageOutcomeKind outcome) => new() {
-        Id = Guid.NewGuid(), SubjectTaskId = owner.Id, StageTaskId = Guid.NewGuid(), Stage = OrchestrationStage.Review,
-        Source = StageOutcomeSource.Delegate, Outcome = outcome, ReviewedSourceSha = sha, ReviewedSourceClean = true,
-        ReviewedSourceRef = owner.WorktreeBranch, ReviewedRepositoryPath = owner.RepoPath,
-        CommissionedRound = VerificationRound.Final, OrdinaryScopeCompleted = VerificationScope.Full, RecordedAt = DateTime.UtcNow };
     private static AgentTaskLandService Land(AppDbContext db, AgentTaskLandQueue queue)
     {
         var clock = TimeProvider.System;

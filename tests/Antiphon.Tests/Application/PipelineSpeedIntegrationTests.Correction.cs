@@ -26,7 +26,7 @@ public sealed partial class PipelineSpeedIntegrationTests
     {
         foreach (var allowed in new[] { "task", "session", "capability", "operator" })
         {
-            await using var w = await AdvisoryChangePolicyTests.CorrectionWorld.CreateAsync(configure: services =>
+            await using var w = await CorrectionWorld.CreateAsync(configure: services =>
                 services.AddScoped(sp => new AgentTaskService(new AgentTaskStore(sp.GetRequiredService<AppDbContext>()),
                     new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
                     Options.Create(new DelegationSettings()), new MockEventBus(), new RecordingSessionStopper(),
@@ -72,10 +72,10 @@ public sealed partial class PipelineSpeedIntegrationTests
         }
     }
 
-    private static string CorrectionUrl(AdvisoryChangePolicyTests.CorrectionWorld w) =>
+    private static string CorrectionUrl(CorrectionWorld w) =>
         $"/api/agent-tasks/{w.Review.Id:D}/review-evidence/corrections";
 
-    private static async Task<(Guid Project, Guid Board, Guid Card)> SeedCorrectionScopeAsync(AdvisoryChangePolicyTests.CorrectionWorld w)
+    private static async Task<(Guid Project, Guid Board, Guid Card)> SeedCorrectionScopeAsync(CorrectionWorld w)
     {
         await using var db = w.Db();
         var project = new Project { Id = Guid.NewGuid(), Name = "correction scope" };
@@ -90,7 +90,7 @@ public sealed partial class PipelineSpeedIntegrationTests
     }
 
     private static async Task<(string Token, string Actor)> CorrectionCredentialAsync(
-        AdvisoryChangePolicyTests.CorrectionWorld w, Guid project, Guid board, Guid card, string variant)
+        CorrectionWorld w, Guid project, Guid board, Guid card, string variant)
     {
         if (variant == "invalid") return ("invalid-test-credential", "");
         var token = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
@@ -146,7 +146,7 @@ public sealed partial class PipelineSpeedIntegrationTests
 
     private static async Task ReceiptVariantsAsync()
     {
-        await using var w = await AdvisoryChangePolicyTests.CorrectionWorld.CreateAsync();
+        await using var w = await CorrectionWorld.CreateAsync();
         using (var producer = await w.PostAsync(w.Request with { ProducerIdentity = "foreign-producer" }))
             await RequireProblemAsync(producer, "review_evidence_correction_producer_untrusted");
         foreach (var selection in new[] { w.Request.Selection with { CommitSha = new string('a', 40) },
@@ -175,11 +175,11 @@ public sealed partial class PipelineSpeedIntegrationTests
         var arguments = proof.RootElement.GetProperty("arguments").EnumerateArray().Select(a => a.GetString()).ToArray();
         arguments.ShouldContain(w.Request.SourceSha, "actual-validator-source-argument");
         arguments.ShouldContain(string.Join(',', w.Request.Selection.Rows), "actual-validator-rows-argument");
-        AdvisoryChangePolicyTests.CorrectionWorld.Digest(await File.ReadAllTextAsync(retained.ImportedEvidenceIdentity))
+        CorrectionWorld.Digest(await File.ReadAllTextAsync(retained.ImportedEvidenceIdentity))
             .ShouldBe(w.Request.BundleDigest, "retained-content-digest");
         // The input was copied from the authentic producer. Corrupt a referenced blob only;
         // the pinned inventory stays unchanged, so import must detect its digest mismatch.
-        await using var tampered = await AdvisoryChangePolicyTests.CorrectionWorld.CreateAsync();
+        await using var tampered = await CorrectionWorld.CreateAsync();
         var inventory = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(tampered.ProducerRoot, "producer-pack-index.json")));
         using (inventory)
         {
@@ -199,7 +199,7 @@ public sealed partial class PipelineSpeedIntegrationTests
         foreach (var cut in new[] { "before-audit", "before-save", "before-commit", "committed", "prepared-report", "prepared-predecessor" })
         {
             var boundary = new CorrectionBoundary();
-            await using var w = await AdvisoryChangePolicyTests.CorrectionWorld.CreateAsync(configure: services =>
+            await using var w = await CorrectionWorld.CreateAsync(configure: services =>
                 services.AddSingleton<LandDeliveryBoundary>(boundary));
             boundary.Observe = async point =>
             {
@@ -243,7 +243,7 @@ public sealed partial class PipelineSpeedIntegrationTests
             (await fresh.ReviewEvidenceCorrections.CountAsync()).ShouldBe(1);
             (await fresh.AgentTaskEvents.CountAsync()).ShouldBe(1);
         }
-        await using var concurrent = await AdvisoryChangePolicyTests.CorrectionWorld.CreateAsync();
+        await using var concurrent = await CorrectionWorld.CreateAsync();
         var pair = await Task.WhenAll(concurrent.PostAsync(concurrent.Request), concurrent.PostAsync(concurrent.Request));
         try
         {

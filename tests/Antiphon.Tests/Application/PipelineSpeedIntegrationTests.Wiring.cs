@@ -52,14 +52,14 @@ public sealed partial class PipelineSpeedIntegrationTests
     [Test]
     public async Task C1281_B1ReceiptImport()
     {
-        await new AdvisoryChangePolicyTests().C1281_IncompleteNeverClean();
+        await CorrectionScenarios.IncompleteNeverCleanAsync();
         await ReceiptVariantsAsync();
     }
 
     [Test]
     public async Task C1281_B1CorrectionTransaction()
     {
-        await new AdvisoryChangePolicyTests().C1281_ReceiptCorrection();
+        await CorrectionScenarios.ReceiptCorrectionAsync();
         await CorrectionTransactionsAsync();
     }
 

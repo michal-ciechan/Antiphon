@@ -39,7 +39,7 @@ public sealed class CompletionWarningDeliveryTests
             }
             await rig.DeliverAsync(row);
             await rig.ScanAsync();
-            await VerificationRoundDeliveryTests.AssertReceivedOnceAsync(rig, taskId, row,
+            await CompletionReceiptAssertions.AssertReceivedOnceAsync(rig, taskId, row,
                 ["progress=none; reason=no_movement", "refs/heads/feat/card-task-"],
                 expectKind: distilledSpill ? "distilled" : "raw", expectSpill: distilledSpill);
         }
@@ -104,7 +104,7 @@ public sealed class CompletionWarningDeliveryTests
             if (rig.Busy) await rig.EndCallerTurnAsync();
             await rig.FlushAsync();
             await rig.ScanAsync();
-            await VerificationRoundDeliveryTests.AssertReceivedOnceAsync(rig, taskId, row,
+            await CompletionReceiptAssertions.AssertReceivedOnceAsync(rig, taskId, row,
                 ["progress=none; reason=no_movement", "refs/heads/feat/card-task-"],
                 expectKind: null, expectSpill: distilledSpill ? null : false);
             (await rig.NotificationAsync(taskId))!.Id.ShouldBe(note.Id);

@@ -41,7 +41,7 @@ public sealed class ReviewEvidenceDeliveryTests
         string? kind = null, bool? spill = null, bool expectLandHandoff = true)
     {
         var headerBits = expectLandHandoff ? HeaderBits : HeaderBits.Where(bit => bit != "next=land").ToArray();
-        await VerificationRoundDeliveryTests.AssertReceivedOnceAsync(rig, taskId, row, headerBits, kind, spill);
+        await CompletionReceiptAssertions.AssertReceivedOnceAsync(rig, taskId, row, headerBits, kind, spill);
         var note = (await rig.NotificationAsync(taskId))!;
         var snapshot = TaskCompletionNotification.TryReadSnapshot(note.CompletionSnapshotJson)!;
         var delivery = TaskCompletionNotification.TryReadDelivery(note.CompletionDeliveryJson)!;

@@ -163,7 +163,7 @@ public sealed partial class PipelineSpeedIntegrationTests
     [Test]
     public async Task C1281_WiredRoundtrip()
     {
-        await using (var correction = await AdvisoryChangePolicyTests.CorrectionWorld.CreateAsync())
+        await using (var correction = await CorrectionWorld.CreateAsync())
         await using (var factory = new WiringFactory(correction: correction))
         using (var client = factory.CreateClient())
         {
@@ -234,7 +234,7 @@ public sealed partial class PipelineSpeedIntegrationTests
             await rig.ScanAsync(); if (rig.Busy) await rig.EndCallerTurnAsync();
             await rig.FlushAsync(); await rig.ScanAsync();
             (await rig.NotificationAsync(task))!.Id.ShouldBe(note.Id, "same-notification-after-restart");
-            await VerificationRoundDeliveryTests.AssertReceivedOnceAsync(rig, task, label, ["next=code"], expectKind: null,
+            await CompletionReceiptAssertions.AssertReceivedOnceAsync(rig, task, label, ["next=code"], expectKind: null,
                 expectSpill: spill);
             await ConsumeAndRequestAsync(rig, task);
         }
@@ -298,7 +298,7 @@ public sealed partial class PipelineSpeedIntegrationTests
         problem.RootElement.GetProperty("code").GetString().ShouldBe(code);
     }
 
-    private sealed class WiringFactory(C544World? world = null, AdvisoryChangePolicyTests.CorrectionWorld? correction = null) : AntiphonWebAppFactory
+    private sealed class WiringFactory(C544World? world = null, CorrectionWorld? correction = null) : AntiphonWebAppFactory
     {
         protected override string ConnectionString => world?.Schema.ConnectionString ?? correction!.ConnectionString;
         protected override void ApplyTestOverrides(IServiceCollection services)

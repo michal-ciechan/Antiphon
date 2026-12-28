@@ -64,7 +64,6 @@ public sealed class TestFixtureCleanupAnalyzer : DiagnosticAnalyzer
         new("tests/Antiphon.SessionRunner.Tests/RunnerWorkspaceServiceTests.cs", "root", 1, "Session runtime scratch root."),
         new("tests/Antiphon.SessionRunner.Tests/RunnerWorkspaceServiceTests.cs", "outside", 3, "Outside directories for spill-path containment tests."),
         new("tests/Antiphon.Tests/Agents/RunnerGrokAdapterReadyTestsPty.cs", "root", 1, "Pty scratch root. The separate linked checkout has its own Git removal."),
-        new("tests/Antiphon.Tests/Application/AdvisoryChangePolicyTests.Correction.cs", "w.ProducerRoot", 1, "Producer-pack report files. The selection repository has a separate root."),
         new("tests/Antiphon.Tests/Application/AgentTaskDeadSessionReconciliationTests.cs", "projectsRoot", 1, "Project discovery stubs and a plain working directory."),
         new("tests/Antiphon.Tests/Application/AgentTaskDeadSessionReconciliationTests.cs", "cwd", 1, "Project discovery stubs and a plain working directory."),
         new("tests/Antiphon.Tests/Application/AgentTaskDispatchFailureTests.cs", "Path", 1, "Plain workspace for a rejected dispatch."),

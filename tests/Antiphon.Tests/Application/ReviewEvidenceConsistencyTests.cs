@@ -236,7 +236,7 @@ public sealed class ReviewEvidenceConsistencyTests
             }
             await rig.DeliverAsync(row);
             await rig.ScanAsync();
-            await VerificationRoundDeliveryTests.AssertReceivedOnceAsync(rig, taskId, row,
+            await CompletionReceiptAssertions.AssertReceivedOnceAsync(rig, taskId, row,
                 ["review_evidence_sha_not_review_base", "review_evidence_subject_tip_mismatch", A, B, C],
                 expectKind: distilledSpill ? "distilled" : "raw", expectSpill: distilledSpill);
         }
@@ -313,7 +313,7 @@ public sealed class ReviewEvidenceConsistencyTests
             if (rig.Busy) await rig.EndCallerTurnAsync();
             await rig.FlushAsync();
             await rig.ScanAsync();
-            await VerificationRoundDeliveryTests.AssertReceivedOnceAsync(rig, taskId, row,
+            await CompletionReceiptAssertions.AssertReceivedOnceAsync(rig, taskId, row,
                 ["review_evidence_sha_not_review_base", "review_evidence_subject_tip_mismatch", A, B, C],
                 expectKind: null, expectSpill: distilledSpill ? null : false);
             (await rig.NotificationAsync(taskId))!.Id.ShouldBe(note.Id);
