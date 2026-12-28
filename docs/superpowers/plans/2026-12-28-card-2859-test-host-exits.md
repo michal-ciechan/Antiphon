@@ -38,10 +38,10 @@ are unsupported.
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-1 | S1 | tests/Antiphon.Tests.Checkpoints | exits-1 | `/*/*/(RowRunnerTests*)\|(RerunPolicyTests*)/*` | V-1 | pass after repairs | 2 | 3 |
-| CP-2 | S1 | tests/Antiphon.Tests.Checkpoints.Contracts | exits-2 | `/*/*/CheckpointTempLifecycleTests/*` | V-2 | pass after repairs | 1 | 3 |
-| CP-3 | S1 | tests/Antiphon.Tests.Scripts | exits-3 | `/*/*/(NightlyChunkRunnerTests*)\|(NightlyDiscoveryParserTests*)\|(NightlyReportTests*)\|(LinuxTestsRunTests*)\|(PostLandEarlyWarningTests*)\|(HerdrUpstreamCheckTests*)\|(WatchedTestRunTests*)\|(ServerTestsCommandTests*)/*` | V-3 | pass after repairs | 8 | 3 |
-| CP-4 | S1 | tests/Antiphon.Tests | exits-4 | `/*/*/(LiveLaneEvidenceTests*)\|(LandVerificationBuildSlotTests*)/*` | V-4 | pass after repairs | 2 | 3 |
+| CP-1 | S2 | tests/Antiphon.Tests.Checkpoints | exits-1 | `/*/*/(RowRunnerTests*)\|(RerunPolicyTests*)/*` | V-1 | pass after repairs | 2 | 3 |
+| CP-2 | S2 | tests/Antiphon.Tests.Checkpoints.Contracts | exits-2 | `/*/*/CheckpointTempLifecycleTests/*` | V-2 | pass after repairs | 1 | 3 |
+| CP-3 | S2 | tests/Antiphon.Tests.Scripts | exits-3 | `/*/*/(NightlyChunkRunnerTests*)\|(NightlyDiscoveryParserTests*)\|(NightlyReportTests*)\|(LinuxTestsRunTests*)\|(PostLandEarlyWarningTests*)\|(HerdrUpstreamCheckTests*)\|(WatchedTestRunTests*)\|(ServerTestsCommandTests*)/*` | V-3 | pass after repairs | 8 | 3 |
+| CP-4 | S2 | tests/Antiphon.Tests | exits-4 | `/*/*/(LiveLaneEvidenceTests*)\|(LandVerificationBuildSlotTests*)/*` | V-4 | pass after repairs | 2 | 3 |
 | CP-5 | S2 | tests/Antiphon.Tests.Checkpoints | exits-5 | `/*/*/CheckpointReceiptSafetyTests/*` | R-1 | pass after repairs | 1 | 3 |
 | CP-6 | S2 | tests/Antiphon.Tests.Checkpoints.Contracts | exits-6 | `/*/*/(C1981LeaseTempDriverTests*)\|(CheckpointBoundedReaderTests*)\|(CheckpointFixtureGitEnvironmentTests*)\|(CheckpointFixtureProcessTests*)\|(CheckpointLargeStampTests*)\|(CheckpointRecoveryFixtureTests*)\|(CheckpointRecoveryLinuxTests*)\|(CheckpointRepeatHostTests*)\|(CheckpointShadowCustodyTests*)\|(CheckpointSourceGitBoundsTests*)\|(CheckpointStatePublicationTests*)\|(CheckpointStepDeadlineProcessContractTests*)\|(CheckpointTerminalReceiptTests*)\|(DetachedLauncherTests*)\|(RerunFilterHostTests*)\|(SafeDeleteProcessBoundaryTests*)\|(TempRootSweepAnchoredDeleteTests*)/*` | R-1 | pass after repairs | 17 | 6 |
 | CP-7 | S2 | tests/Antiphon.Tests.Scripts | exits-7 | `/*/*/(LiveLaneRunnerTests*)\|(NightlyCoreGoldenTests*)\|(LiveLaneDiscoveryTests*)\|(NightlyProbeSupervisorTests*)/*` | R-2 | pass after repairs | 4 | 3 |
@@ -50,6 +50,6 @@ are unsupported.
 | CP-10 | S2 | tests/Antiphon.SessionRunner.Tests | exits-10 | `/*/*/(C1677TempFamilyRegistryTests*)\|(ProcessSpawnLimitTests*)/*` | R-2 | pass after repairs | 2 | 3 |
 | CP-11 | S2 | tests/Antiphon.Agents.Pty.Tests | exits-11 | `/*/*/ProcessSpawnLimitTests/*` | R-2 | pass after repairs | 1 | 3 |
 | CP-12 | S2 | tests/Antiphon.Tests.AssemblyCensus | exits-12 | `/*/*/CheckpointLaneCensusTests/*` | R-2 | pass after repairs | 1 | 3 |
-| CP-13 | S1b | tests/Antiphon.Tests.Release | credit | `/*/*/QualificationRestartTests/*` | V-5 | pass after repair | 1 | 2 |
-| CP-14 | S1b | tests/Antiphon.Tests.Scripts | exact | `/*/*/(TestSelectionExecutionTests*)\|(NightlyNativeOwnershipTests*)\|(NightlyExecutionDiagnosticTests*)/*` | V-5 | pass after repair | 3 | 2 |
-| CP-15 | S1b | tests/Antiphon.Tests | live | `/*/*/ReviewEngineScriptsTests/*` | V-5 | pass after repair | 1 | 1 |
+| CP-13 | S2 | tests/Antiphon.Tests.Release | credit | `/*/*/QualificationRestartTests/*` | V-5 | pass after repair | 1 | 2 |
+| CP-14 | S2 | tests/Antiphon.Tests.Scripts | exact | `/*/*/(TestSelectionExecutionTests*)\|(NightlyNativeOwnershipTests*)\|(NightlyExecutionDiagnosticTests*)/*` | V-5 | pass after repair | 3 | 2 |
+| CP-15 | S2 | tests/Antiphon.Tests | live | `/*/*/ReviewEngineScriptsTests/*` | V-5 | pass after repair | 1 | 1 |
