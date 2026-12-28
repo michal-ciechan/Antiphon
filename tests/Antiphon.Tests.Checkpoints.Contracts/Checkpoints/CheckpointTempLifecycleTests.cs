@@ -76,6 +76,8 @@ public sealed class CheckpointTempLifecycleTests : CheckpointTestBase
         psi.Environment["TMPDIR"] = sandbox;
         psi.Environment["TEMP"] = sandbox;
         psi.Environment["TMP"] = sandbox;
+        // The host puts a socket into its temp directory, and on macOS the path of a socket has at most 103 bytes.
+        if (OperatingSystem.IsMacOS()) psi.Environment["TESTINGPLATFORM_PIPE_DIRECTORY"] = "/tmp";
         psi.Environment["C804_LIFECYCLE_ROOTS"] = inventory;
         psi.Environment["C804_LIFECYCLE_CHILD_PID"] = childPid;
         psi.Environment.Remove("C804_ROSTER_FILE");

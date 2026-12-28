@@ -81,6 +81,8 @@ public sealed class RerunFilterHostTests
         psi.Environment["TMPDIR"] = sandbox;
         psi.Environment["TEMP"] = sandbox;
         psi.Environment["TMP"] = sandbox;
+        // The host puts a socket into its temp directory, and on macOS the path of a socket has at most 103 bytes.
+        if (OperatingSystem.IsMacOS()) psi.Environment["TESTINGPLATFORM_PIPE_DIRECTORY"] = "/tmp";
         using var process = Process.Start(psi)!;
         registerChild(process);
         var stdout = await process.StandardOutput.ReadToEndAsync();

@@ -90,6 +90,8 @@ public sealed class CheckpointRepeatHostTests : CheckpointTestBase
         psi.Environment["TMPDIR"] = root;
         psi.Environment["TEMP"] = root;
         psi.Environment["TMP"] = root;
+        // The host puts a socket into its temp directory, and on macOS the path of a socket has at most 103 bytes.
+        if (OperatingSystem.IsMacOS()) psi.Environment["TESTINGPLATFORM_PIPE_DIRECTORY"] = "/tmp";
         psi.Environment["C885_PROBE_LOG"] = log;
         psi.Environment["ANTIPHON_CHECKPOINT_NONCE"] = nonce;
         psi.Environment["TUNIT_MAX_PARALLEL_TESTS"] = "1";
