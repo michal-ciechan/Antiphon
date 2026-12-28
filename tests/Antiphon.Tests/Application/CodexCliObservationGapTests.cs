@@ -546,8 +546,8 @@ public sealed class CodexCliObservationGapTests
                 {
                     (await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().FailNeverStartedAsync(CancellationToken.None)).ShouldBe(1);
                 }
-                var retried = await RetryUnlaunchedAsync(w, original);
                 w.Recipient.MissingStop.ShouldBe(oldSession);
+                var retried = await RetryUnlaunchedAsync(w, original);
                 retried.Id.ShouldBe(original.Id);
                 retried.Workspace.ShouldBe(WorkspaceMode.Worktree);
                 retried.RunnerId.ShouldBe(original.RunnerId);
@@ -563,6 +563,29 @@ public sealed class CodexCliObservationGapTests
                 (await finalDb.TranscriptEntries.CountAsync(e => e.AgentSessionId == oldSession && e.Kind == TranscriptKinds.UserPrompt)).ShouldBe(0);
             }
         });
+    }
+
+    [Test]
+    public async Task C2847_Missing_during_owned_desktop_launch_does_not_prove_exit()
+    {
+        await using var w = await World.CreateAsync(remote: false);
+        var id = await w.CreateTaskAsync(Body);
+        await w.DispatchAsync();
+        var session = (await TaskAsync(w, id)).AgentSessionId.ShouldNotBeNull();
+        await using var db = w.Context();
+        var generation = await db.AgentSessions.Where(s => s.Id == session).Select(s => s.StartedAt).SingleAsync();
+        var launches = w.Harness.Provider.GetRequiredService<AgentSessionLaunchQueue>();
+        launches.TryRegister(session, generation).ShouldBeTrue();
+        try
+        {
+            using var scope = w.Harness.Provider.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<AgentSessionService>().KillAsync(session, CancellationToken.None);
+            w.Recipient.MissingStop.ShouldBe(session);
+            var held = await db.AgentSessions.SingleAsync(s => s.Id == session);
+            held.Status.ShouldBe(SessionStatus.Stopping);
+            held.EndedAt.ShouldBeNull();
+        }
+        finally { launches.Unregister(session); }
     }
 
     [Test]
