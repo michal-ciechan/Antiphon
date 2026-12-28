@@ -7,6 +7,10 @@ public interface IWorktreeManager
     Task<VerificationWorktreeCreation?> ReadVerificationCreationAsync(string path, CancellationToken ct)
         => Task.FromResult<VerificationWorktreeCreation?>(null);
 
+    /// <summary>CARD-2829: the record of the creation at this path, complete or cut off. Null without a usable one.</summary>
+    Task<WorktreeCreationRecord?> ReadCreationAsync(string path, CancellationToken ct)
+        => Task.FromResult<WorktreeCreationRecord?>(null);
+
     Task<WorktreeInfo> CreateVerificationAsync(string repoPath, string identifier, string sha, RepositoryLease lease, CancellationToken ct)
         => throw new NotSupportedException("Verification creation is unavailable.");
 

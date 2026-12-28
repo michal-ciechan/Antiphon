@@ -13,6 +13,7 @@ public sealed class WorktreeRemovalDefaultTests
     [Arguments("publication")]
     [Arguments("local")]
     [Arguments("settled")]
+    [Arguments("creation")]
     [Arguments("unknown")]
     public async Task C448_V36_InterfaceDefaultsNeverDelegateDeletion(string entry)
     {
@@ -25,6 +26,7 @@ public sealed class WorktreeRemovalDefaultTests
             "publication" => WorktreeRemovalPurpose.Publication,
             "local" => WorktreeRemovalPurpose.LocalMerge,
             "settled" => WorktreeRemovalPurpose.SettledTask,
+            "creation" => WorktreeRemovalPurpose.UnclaimedCreation,
             _ => (WorktreeRemovalPurpose)999,
         }, source, "fixture-common", "fixture-admin", new string('a', 40), new string('b', 40),
             Guid.NewGuid(), null!);

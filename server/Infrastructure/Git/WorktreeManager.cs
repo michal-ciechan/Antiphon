@@ -97,11 +97,7 @@ public sealed partial class WorktreeManager : IWorktreeManager
         EnsurePathUnderRoot(worktreePath, worktreeRoot, nameof(worktreePath));
         if (!_creationLeases.AllowsWorktree(lease, worktreePath, branch))
             throw new ConflictException("verification_window_worktree_mismatch");
-        var creationLocks = Path.Combine(worktreeRoot, MetadataDirectoryName, "creation-locks");
-        Directory.CreateDirectory(creationLocks);
-        var lockName = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(NormalizePathForComparison(worktreePath))));
-        using var creationLock = new FileStream(Path.Combine(creationLocks, lockName + ".lock"),
-            FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        using var creationLock = LockCreation(worktreeRoot, worktreePath);
 
         if (DescribeUnusablePath(worktreePath) is { } unusable)
             throw RefuseRecovery(unusable, Run("Make it readable if it is not. To move it away", MoveFolderAway(worktreePath)));
@@ -189,6 +185,16 @@ public sealed partial class WorktreeManager : IWorktreeManager
             RollbackCreationAsync = () => _creationLeases.Owns(lease, lease.CommonDirectory)
                 ? RollbackCreationAsync(completed) : Task.CompletedTask,
         };
+    }
+
+    /// <summary>One creation, or the removal of what one left (CARD-2829), at a time for each path.</summary>
+    private static FileStream LockCreation(string worktreeRoot, string worktreePath)
+    {
+        var creationLocks = Path.Combine(worktreeRoot, MetadataDirectoryName, "creation-locks");
+        Directory.CreateDirectory(creationLocks);
+        var lockName = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(NormalizePathForComparison(worktreePath))));
+        return new FileStream(Path.Combine(creationLocks, lockName + ".lock"),
+            FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
     }
 
     public async Task<WorktreeInfo> CreateVerificationAsync(string repoPath, string identifier, string sha,
@@ -606,6 +612,8 @@ public sealed partial class WorktreeManager : IWorktreeManager
     {
         if (!IsPathUnderRoot(request.Source.WorktreePath, ResolveWorktreeRoot(create: false)))
             return Task.FromResult(new WorktreeRemoval(false, false, false, "worktree_outside_managed_root"));
+        if (request.Purpose == WorktreeRemovalPurpose.UnclaimedCreation)
+            return RemoveUnclaimedCreationAsync(request, ct);
         return _guardedRemoval?.RemoveAsync(request with { ManagedRoot = ResolveWorktreeRoot(create: false) }, ct)
             ?? Task.FromResult(new WorktreeRemoval(false, false, false, "removal_evidence_reader_required"));
     }
@@ -1464,12 +1472,13 @@ public sealed partial class WorktreeManager : IWorktreeManager
         bool forceEnglish = false,
         string? gitDirectory = null,
         string? workTree = null,
-        string? input = null)
+        string? input = null,
+        string? indexFile = null)
     {
         // Verb (and the worktree subcommand) only: arguments carry paths and branch names.
         using var span = ServerGitProcess.Span("worktree", arguments, "git " + (arguments.Count == 0 ? ""
             : arguments[0] == "worktree" && arguments.Count > 1 ? "worktree " + arguments[1] : arguments[0]));
-        var mutating = arguments.Any(a => a is "add" or "remove" or "checkout-index" or "update-ref");
+        var mutating = arguments.Any(a => a is "add" or "remove" or "checkout-index" or "update-ref" or "read-tree" or "unlock");
         // Reads git answers without a word on stderr are answered in process when libgit2's answer is git's own
         // (InProcessGitReads; ANTIPHON_GIT_INPROCESS=off turns it off). A fresh repository handle per call, so
         // every check before a mutation still reads the repository as it is now.
@@ -1505,6 +1514,8 @@ public sealed partial class WorktreeManager : IWorktreeManager
             psi.Environment["GIT_DIR"] = gitDirectory;
         if (workTree is not null)
             psi.Environment["GIT_WORK_TREE"] = workTree;
+        if (indexFile is not null)
+            psi.Environment["GIT_INDEX_FILE"] = indexFile;
         foreach (var argument in arguments)
             psi.ArgumentList.Add(argument);
 

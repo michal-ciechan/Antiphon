@@ -1181,6 +1181,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<MasterCiSweep>();
         builder.Services.AddScoped<MasterCiSweepJob>();
         builder.Services.AddScoped<IWorktreeResidueSweepStore, WorktreeResidueSweepStore>();
+        builder.Services.AddScoped<UnclaimedWorktreeCreationCleanup>();
         builder.Services.AddScoped<WorktreeResidueSweepService>();
         builder.Services.AddScoped<IAbandonedLandingStore, AbandonedLandingStore>();
         builder.Services.AddScoped<AbandonedLandingReconciler>();

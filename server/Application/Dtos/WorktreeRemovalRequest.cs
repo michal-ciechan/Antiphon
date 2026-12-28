@@ -2,7 +2,17 @@ using Antiphon.Server.Application.Interfaces;
 
 namespace Antiphon.Server.Application.Dtos;
 
-public enum WorktreeRemovalPurpose { Publication, LocalMerge, Verification, SettledTask }
+public enum WorktreeRemovalPurpose { Publication, LocalMerge, Verification, SettledTask, UnclaimedCreation }
+
+/// <summary>
+/// CARD-2829: what <c>WorktreeManager.CreateAsync</c> writes before the folder and the branch exist. It says which
+/// creation made them and at which commit, never that they may be deleted.
+/// </summary>
+public sealed record WorktreeCreationRecord(Guid CreationId, string RepositoryPath, string WorktreePath, string Branch,
+    string StartSha, string? GitDirectory, DateTimeOffset LastTouchedAt);
+
+/// <summary>The one task a creation belongs to, and why its folder must stay. No reason: nobody can claim it any more.</summary>
+public sealed record UnclaimedCreationVerdict(Guid? TaskId, string? Reason);
 
 /// <summary>Coordinates to recheck, never authority by themselves.</summary>
 public sealed record WorktreeRemovalRequest(WorktreeRemovalPurpose Purpose,
@@ -18,7 +28,9 @@ public sealed record WorktreeRemovalRequest(WorktreeRemovalPurpose Purpose,
     Func<CancellationToken, ValueTask<string?>>? LiveAuthorization = null,
     // CARD-1708. Set for a system:desktop-legacy-policy release: before anything moves, each commit only the tree's
     // HEAD reflog or its branch reflog reaches gets refs/antiphon/salvage/<SalvageScope>/<sha>; a failure refuses.
-    string? SalvageScope = null)
+    string? SalvageScope = null,
+    // CARD-2829. The creation record an UnclaimedCreation removal is about; it is read again before each step.
+    Guid? CreationId = null)
 {
     internal Services.RetirementLeaseScope? Retirement { get; init; }
 }

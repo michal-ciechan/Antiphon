@@ -5,9 +5,11 @@ using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Server.Infrastructure.Files;
+using Microsoft.Extensions.Options;
 
 namespace Antiphon.Server.Infrastructure.Data;
 
@@ -158,6 +160,46 @@ public sealed class WorktreeRemovalEvidence(IServiceScopeFactory scopes) : IWork
             && !TaskWorktreeRetirementService.MatchesReportAbsence(row, task))
             return null;
         return row;
+    }
+
+    public async Task<UnclaimedCreationVerdict> ReadUnclaimedCreationAsync(WorktreeCreationRecord creation, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var store = services.GetRequiredService<IWorktreeRemovalEvidenceStore>();
+        // The record on disk, not the caller's copy: a new creation at this path writes a new one before anything else.
+        var saved = await services.GetRequiredService<IWorktreeManager>().ReadCreationAsync(creation.WorktreePath, ct);
+        if (saved is null || saved.CreationId != creation.CreationId || saved.Branch != creation.Branch
+            || saved.StartSha != creation.StartSha || !SamePath(saved.RepositoryPath, creation.RepositoryPath)
+            || !SamePath(saved.WorktreePath, creation.WorktreePath))
+            return new(null, "creation_record_changed");
+        if (!DelegateBranchName.TryParse(saved.Branch, out var name)
+            || Path.GetFileName(Path.TrimEndingDirectorySeparator(saved.WorktreePath)) != "card-task-" + name.ShortId)
+            return new(null, "creation_owner_unknown");
+        // No row at all proves nothing: another server with another database can have made this folder.
+        var owners = await store.ReadTasksByShortIdAsync(name.ShortId, ct);
+        if (owners.Count != 1) return new(null, owners.Count == 0 ? "creation_owner_unknown" : "creation_owner_ambiguous");
+        var task = owners[0];
+        UnclaimedCreationVerdict Keep(string reason) => new(task.Id, reason);
+        if (await store.IsWorktreeRecordedAsync(saved.WorktreePath, saved.Branch, ct)
+            || !string.IsNullOrWhiteSpace(task.WorktreePath) || !string.IsNullOrWhiteSpace(task.WorktreeBranch))
+            return Keep("creation_claimed");
+        if (task.Status is not (AgentTaskStatus.Succeeded or AgentTaskStatus.Failed or AgentTaskStatus.Canceled))
+            return Keep("creation_owner_live");
+        if (DesktopWorkspaceCleanup.Reason(task) is not null || task.Role == AgentTaskRole.Mutation
+            || task.SourceLandingOperationId is not null || task.VerificationCreationJson is not null
+            || task.RepoPath is not null && !SamePath(task.RepoPath, saved.RepositoryPath))
+            return Keep("creation_owner_special");
+        var settled = services.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime
+            - TimeSpan.FromMinutes((services.GetService<IOptions<WorktreeResidueSettings>>()?.Value ?? new()).MinSettledMinutes);
+        if (task.CompletedAt is not { } ended || ended > settled || saved.LastTouchedAt.UtcDateTime > settled)
+            return Keep("creation_owner_settling");
+        if (services.GetService<WorkspaceUseAdmission>() is not { } admission)
+            return Keep("creation_use_unknown");
+        if (task.RemoteWorkspaceSlotId is not null && task.RemoteWorkspaceSlotReleasedAt is null
+            || await admission.HasLiveUseAsync(saved.WorktreePath, "refs/heads/" + saved.Branch, saved.RepositoryPath, task.Id, ct))
+            return Keep("creation_in_use");
+        return new(task.Id, null);
     }
 
     public async Task<bool> CanDisposeCardDoneAsync(WorktreeRemovalRequest request, CancellationToken ct)

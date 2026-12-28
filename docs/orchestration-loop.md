@@ -3141,6 +3141,24 @@ unchanged. Failed-add
 rollback and stale-registration healing retain uncertain state for inspection. They no longer
 force-remove or recursively erase a directory. This increases residue intentionally.
 
+**Creations that were cut off (CARD-2829).** A task can end while its worktree is being created, so that its row
+names no folder and no branch. The daily scan reads the creation record of such a folder or branch
+(`<worktree root>/.antiphon/worktrees/`), which is written before the folder exists. With
+`WorktreeResidue:Execute` on it removes both through the guarded removal, only when:
+
+- exactly one task has the short id, it has ended, and it and the record are older than
+  `WorktreeResidue:MinSettledMinutes`;
+- no task records the folder or the branch, and no open task, session or reservation uses it;
+- the repository lease is free (a creation holds it to its end, in any server) and stays held to the end;
+- branch and HEAD never left the commit they started at, another branch or tag still has that commit, and the
+  folder holds nothing of its own.
+
+A checkout that git still marks `locked initializing` is first finished: there a missing file is git's own
+unfinished work. A file that is changed, cut short, added or ignored keeps the folder. Without that mark a
+missing file counts as a change. The `Inventory` row names the task and says `creation_unclaimed` when a run with
+`Execute` would try the removal, otherwise why it is held. A refused one waits 24 hours. A folder without a
+record stays `identity_unknown`.
+
 **Removal siblings (CARD-2401).** Each preview and daily scan records every matching
 `.card-task-<id8>.removing-<key>` directory under the worktree root as
 `Inventory` / `Held` / `set_aside_present`, even with execution off. The scan checks

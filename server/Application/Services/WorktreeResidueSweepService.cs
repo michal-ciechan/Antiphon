@@ -34,6 +34,7 @@ public sealed class WorktreeResidueSweepService
     private readonly TaskWorktreeRetirementService? _retirement;
     private readonly AgentTaskLandService? _lands;
     private readonly IWorkspaceReservationJournal? _reservations;
+    private readonly UnclaimedWorktreeCreationCleanup? _creations;
     internal Func<string, Guid, CancellationToken, Task>? DesktopBoundaryAsync { get; set; }
 
     public WorktreeResidueSweepService(
@@ -46,7 +47,8 @@ public sealed class WorktreeResidueSweepService
         ILogger<WorktreeResidueSweepService> logger,
         TaskWorktreeRetirementService? retirement = null,
         AgentTaskLandService? lands = null,
-        IWorkspaceReservationJournal? reservations = null)
+        IWorkspaceReservationJournal? reservations = null,
+        UnclaimedWorktreeCreationCleanup? creations = null)
     {
         _store = store;
         _unitOfWork = unitOfWork;
@@ -58,6 +60,7 @@ public sealed class WorktreeResidueSweepService
         _retirement = retirement;
         _lands = lands;
         _reservations = reservations;
+        _creations = creations;
     }
 
     public Task<WorktreeResidueRunDto> PreviewAsync(Guid? projectId, Guid? boardId, CancellationToken ct) =>
@@ -384,6 +387,7 @@ public sealed class WorktreeResidueSweepService
             var path = entry.Path;
             string? branch = entry.Branch;
             string reason;
+            UnclaimedCreationResult? creation = null;
             if (entry.IsSetAside)
             {
                 reason = SetAsidePresent;
@@ -400,21 +404,38 @@ public sealed class WorktreeResidueSweepService
                     || BranchesEqual(t.WorktreeBranch, entry.Branch));
                 if (matched == 1) continue;
                 reason = matched == 0 ? "identity_unknown" : "identity_ambiguous";
+                // CARD-2829: only the creation record can tell whose this is. A project's preview sees that project's
+                // tasks only, so there an unmatched folder means nothing.
+                if (matched == 0 && projectId is null && path.Length > 0 && _creations is not null)
+                    creation = await SweepCreationAsync(_creations, path, execute && !preview && actions < run.ActionBudget, now, ct);
+                if (creation is not null) reason = creation.Reason;
+                if (creation is { Outcome: not (WorktreeResidueCandidateOutcome.Held or WorktreeResidueCandidateOutcome.Deferred) }) actions++;
             }
             _store.AddCandidate(new Domain.Entities.WorktreeResidueRunCandidate
             {
                 Id = Guid.NewGuid(),
                 RunId = run.Id,
                 Lane = nameof(WorktreeResidueLane.Inventory),
-                Outcome = WorktreeResidueCandidateOutcome.Held.ToString(),
+                Outcome = (creation?.Outcome ?? WorktreeResidueCandidateOutcome.Held).ToString(),
                 ReasonCode = reason,
+                TaskId = creation?.TaskId,
+                DirectoryRemoved = creation?.Removal?.DirectoryGone,
+                RegistrationRemoved = creation?.Removal?.Unregistered,
+                BranchRemoved = creation?.Removal?.BranchDeleted,
                 Path = path,
                 Branch = branch,
                 EvaluatedAt = now,
             });
             rows++;
             run.Candidates++;
-            run.Held++;
+            switch (creation?.Outcome)
+            {
+                case WorktreeResidueCandidateOutcome.Removed: run.Removed++; break;
+                case WorktreeResidueCandidateOutcome.Partial: run.Partial++; break;
+                case WorktreeResidueCandidateOutcome.Refused: run.Refused++; break;
+                case WorktreeResidueCandidateOutcome.Deferred: run.Deferred++; break;
+                default: run.Held++; break;
+            }
         }
 
         run.ActionsAccepted = actions;
@@ -431,6 +452,27 @@ public sealed class WorktreeResidueSweepService
                 c.Id, c.Lane, c.Outcome, c.ReasonCode, c.TaskId, c.RetirementId, c.LandingOperationId, c.LandRequestId,
                 c.Path, c.Branch, c.DirectoryRemoved, c.RegistrationRemoved, c.BranchRemoved)).ToList(),
             0, _settings.RunResultPageSize, run.Candidates);
+    }
+
+    /// <summary>
+    /// CARD-2829. Null when no creation record describes the path. A refused one waits like a refused retirement, so
+    /// that it does not use up the actions of the next run.
+    /// </summary>
+    private async Task<UnclaimedCreationResult?> SweepCreationAsync(
+        UnclaimedWorktreeCreationCleanup creations, string path, bool remove, DateTime now, CancellationToken ct)
+    {
+        var found = await creations.EvaluateAsync(path, ct);
+        if (found is null || !remove || found.Reason != UnclaimedWorktreeCreationCleanup.Removable) return found;
+        var key = "creation:" + found.CreationId.ToString("N");
+        var cursors = await LoadCursorsAsync([key], ct);
+        if (cursors.GetValueOrDefault(key)?.NotBefore is DateTime notBefore && notBefore > now) return found with { Reason = "cooldown" };
+        var result = await creations.RemoveAsync(path, found, ct);
+        if (result.Outcome is WorktreeResidueCandidateOutcome.Refused or WorktreeResidueCandidateOutcome.Partial)
+        {
+            StampTaskCooldown(cursors, key, now);
+            cursors[key].LastOutcomeKey = OutcomeKey(nameof(WorktreeResidueLane.Inventory), result.Outcome, result.Reason);
+        }
+        return result;
     }
 
     /// <summary>

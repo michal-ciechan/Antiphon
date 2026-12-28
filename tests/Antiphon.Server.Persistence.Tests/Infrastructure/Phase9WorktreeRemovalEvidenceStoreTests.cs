@@ -47,4 +47,34 @@ public sealed class Phase9WorktreeRemovalEvidenceStoreTests
         }
         (await store.ReadTaskAsync(task.Id, default))!.VerificationCleanupStartedAt.ShouldBe(at);
     }
+
+    [Test]
+    public async Task Creation_owner_is_found_by_its_short_id_and_a_recorded_worktree_by_path_or_branch()
+    {
+        // CARD-2829
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var at = DateTime.UnixEpoch.AddDays(1);
+        AgentTask Add(string id)
+        {
+            var task = Phase9Rows.Task(at);
+            task.Id = task.RootTaskId = Guid.Parse(id);
+            db.AgentTasks.Add(task);
+            return task;
+        }
+        var first = Add("9abcdef0-0000-0000-0000-000000000000");
+        var last = Add("9abcdef0-ffff-ffff-ffff-ffffffffffff");
+        Add("9abcdeef-ffff-ffff-ffff-ffffffffffff");
+        var alone = Add("9abcdef1-0000-0000-0000-000000000000");
+        (alone.WorktreePath, alone.WorktreeBranch) = ("/trees/card-task-9abcdef1", "refs/heads/feat/card-task-9abcdef1");
+        await db.SaveChangesAsync();
+        var store = new WorktreeRemovalEvidenceStore(db);
+
+        (await store.ReadTasksByShortIdAsync("9abcdef0", default)).Select(t => t.Id).Order().ShouldBe(new[] { first.Id, last.Id }.Order());
+        (await store.ReadTasksByShortIdAsync("9abcdef1", default)).ShouldHaveSingleItem().Id.ShouldBe(alone.Id);
+        (await store.ReadTasksByShortIdAsync("9abcdef2", default)).ShouldBeEmpty();
+        (await store.IsWorktreeRecordedAsync("/TREES/card-task-9abcdef1", "feat/other", default)).ShouldBeTrue("by its folder");
+        (await store.IsWorktreeRecordedAsync("/trees/other", "feat/card-task-9ABCDEF1", default)).ShouldBeTrue("by its branch");
+        (await store.IsWorktreeRecordedAsync("/trees/other", "feat/other", default)).ShouldBeFalse();
+    }
 }

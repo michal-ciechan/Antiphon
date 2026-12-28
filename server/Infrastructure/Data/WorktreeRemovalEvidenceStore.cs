@@ -13,6 +13,26 @@ public sealed class WorktreeRemovalEvidenceStore(AppDbContext db) : IWorktreeRem
     public Task<AgentTask?> ReadTaskAsync(Guid id, CancellationToken ct) =>
         db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, ct);
 
+    public async Task<IReadOnlyList<AgentTask>> ReadTasksByShortIdAsync(string shortId, CancellationToken ct)
+    {
+        // A range of ids, so that the primary key answers it.
+        var first = Guid.Parse(shortId + "-0000-0000-0000-000000000000");
+        var last = Guid.Parse(shortId + "-ffff-ffff-ffff-ffffffffffff");
+        return await db.AgentTasks.AsNoTracking()
+            .Where(t => t.Id.CompareTo(first) >= 0 && t.Id.CompareTo(last) <= 0).Take(2).ToListAsync(ct);
+    }
+
+    public Task<bool> IsWorktreeRecordedAsync(string worktreePath, string branch, CancellationToken ct)
+    {
+        // Without case everywhere: on Windows it is the same folder, elsewhere it only holds one folder too many.
+        var path = worktreePath.ToLower();
+        var name = branch.ToLower();
+        var fullRef = "refs/heads/" + name;
+        return db.AgentTasks.AsNoTracking().AnyAsync(t =>
+            t.WorktreePath != null && t.WorktreePath.ToLower() == path
+            || t.WorktreeBranch != null && (t.WorktreeBranch.ToLower() == name || t.WorktreeBranch.ToLower() == fullRef), ct);
+    }
+
     public async Task<IReadOnlyList<VerificationExecution>> ReadExecutionsAsync(Guid taskId, CancellationToken ct) =>
         await db.VerificationExecutions.AsNoTracking().Where(e => e.TaskId == taskId).ToListAsync(ct);
 

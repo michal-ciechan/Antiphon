@@ -65,7 +65,8 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
         }
         try
         {
-            if ((request.CleanupContext is not null || request.Purpose == WorktreeRemovalPurpose.SettledTask)
+            if ((request.CleanupContext is not null
+                    || request.Purpose is WorktreeRemovalPurpose.SettledTask or WorktreeRemovalPurpose.UnclaimedCreation)
                 && !IsAbsent(source.WorktreePath))
             {
                 if (request.ManagedRoot is null || !WorktreeNativeIO.Within(source.WorktreePath, request.ManagedRoot)
@@ -367,6 +368,9 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                 return Finish(null);
             else if (request.Purpose == WorktreeRemovalPurpose.SettledTask && request.HasDeletionIntent)
                 return Finish(null);
+            // CARD-2829: a creation cut off between its branch and its folder. The branch is still at its start.
+            else if (request.Purpose == WorktreeRemovalPurpose.UnclaimedCreation)
+                return Finish(null);
             else
                 return Finish("missing_source_without_cleanup_receipt");
         }
@@ -475,7 +479,7 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
     private async Task<string?> AuthorityAsync(WorktreeRemovalRequest request, CancellationToken ct, bool refreshRemote = true)
     {
         if (request.Purpose is not (WorktreeRemovalPurpose.Publication or WorktreeRemovalPurpose.LocalMerge
-            or WorktreeRemovalPurpose.SettledTask))
+            or WorktreeRemovalPurpose.SettledTask or WorktreeRemovalPurpose.UnclaimedCreation))
             return "removal_purpose_unsupported";
         var source = request.Source;
         var lease = request.Retirement is { } scope ? await scope.AcquireAsync(ct) : request.Lease;
@@ -517,6 +521,18 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
             var retirementObserved = await git.ObserveRetirementAsync(source.RepositoryPath, destination,
                 request.ExpectedSourceSha, retirement.Id, "cleanup-observed", ct);
             return retirementObserved.Reason ?? (retirementObserved.ContainsSource ? null : "remote_no_longer_contains_source");
+        }
+        if (request.Purpose == WorktreeRemovalPurpose.UnclaimedCreation)
+        {
+            if (request.CreationId is not Guid creationId || request.LiveAuthorization is null
+                || !source.SourceFullRef.StartsWith("refs/heads/", StringComparison.Ordinal))
+                return "creation_receipt_required";
+            var branch = source.SourceFullRef["refs/heads/".Length..];
+            var verdict = await evidence.ReadUnclaimedCreationAsync(new(creationId, source.RepositoryPath, source.WorktreePath,
+                branch, request.ExpectedSourceSha, null, default), ct);
+            if (verdict.Reason is not null) return verdict.Reason;
+            if (verdict.TaskId != source.TaskId) return "creation_owner_changed";
+            return await StartOnlyHereAsync(git, source.RepositoryPath, branch, request.ExpectedSourceSha, ct);
         }
         if (request.Purpose == WorktreeRemovalPurpose.LocalMerge)
         {
@@ -578,6 +594,17 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
             new(op.RemoteName, op.DestinationFullRef, op.RemoteFingerprint), Landed(request),
             op.RecoveryRefPrefix + "/cleanup-observed", ct);
         return observed.Reason ?? (observed.ContainsSource ? null : "remote_no_longer_contains_source");
+    }
+
+    /// <summary>
+    /// CARD-2829. The branch is at the commit it started from, so its delete loses no work of its own. That commit can
+    /// still be somebody's: a reason when no other branch, tag or remote branch reaches it.
+    /// </summary>
+    internal static async Task<string?> StartOnlyHereAsync(ILandingGit git, string repository, string branch, string start, CancellationToken ct)
+    {
+        var only = await git.RunAsync(repository,
+            ["rev-list", "--max-count=1", start, "--not", "--exclude=" + branch, "--branches", "--tags", "--remotes"], ct);
+        return !only.Succeeded ? "creation_check_failed" : only.Output.Trim().Length == 0 ? null : "creation_start_only_here";
     }
 
     /// <summary>CARD-0688 D-6: a schema-3 land never moved the branch, so the branch/worktree identity
