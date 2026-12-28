@@ -197,6 +197,18 @@ public sealed class MergeSubsetPlanTests
     }
 
     [Test]
+    public void shipped_policy_keeps_the_linux_companions()
+    {
+        var rows = CompanionRows();
+        var classes = MergeSubsetCatalog.Load(RepoRoot(), rows, null);
+        var linux = MergeSubsetPlan.Plan(rows, classes, "linux");
+        var windows = MergeSubsetPlan.Plan(rows, classes, "windows");
+
+        linux.Rows.Select(row => row.Id).ShouldBe(rows.Select(row => row.Id));
+        windows.Rows.Select(row => row.Id).ShouldBe(new[] { "CP-cut-companion-C495_VersionAdvertisesLandV2" });
+    }
+
+    [Test]
     public void windows_plan_strips_a_linux_only_class_from_a_mixed_row()
     {
         var plan = MergeSubsetPlan.Plan(new[]
