@@ -165,3 +165,25 @@ Slices 1 and 2 need no decision.
 - Whether today's restart can repeat a single group at the same commit (decision 3) was not checked.
 - The suite minutes of run 8d38f36d are from the card. The run was still going.
 - The desktop's load from other projects is not separated from the run's own load.
+
+## Verification design for slice 2
+
+- V-1 covers markers, platform policy and the conservative default, including partial
+  platform exclusions and classes with no discovered Linux pass.
+- V-2 covers class-local signals, partial types, test dependencies and impact-linked source.
+  The staged ReceiptScan host and the CRLF expectation are negative scanner witnesses.
+- V-3 compares text and JSON on the same checkout and checks class, case and timing totals,
+  including visible gaps in compiled and timing inputs.
+- R-1 runs the named policy and layering guards. R-2 runs the nightly live-lane classes
+  selected by the changed scripts paths. R-3 checks evidence-diff and the merge tree.
+
+PC-1 is pending for SourceLanding Mutation. Remove the Linux pass requirement.
+PC-2 is pending for SourceLanding Mutation. Remove helper traversal and, separately,
+the impact edge lookup.
+
+### Checkpoints
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+|---|---|---|---|---|---|---|---:|---:|
+| CP-1 | S2 | tests/Antiphon.Tests.Scripts | release-test-placement | `/*/*/ReleaseTestPlacementTests/*` | V-1, V-2 | all listed, 0 failed | 14 | 6 |
+| CP-2 | S2 | tests/Antiphon.Tests | placement-adjacent-guards | `/*/*/(TestClassificationPolicyTests*)|(TestClassificationGuardTests*)|(SlowTestRegistryMergeTests*)|(SlowTestTripwireTests*)|(NativeLinuxPolicyWitnessTests*)|(TestLaneCategoryGuardTests*)|(MechanicalPcContractTests*)|(TaskPlatformGuidanceTests*)|(C1729LayeringGuardTests*)|(LiveLaneRunnerTests*)|(NightlyCoreGoldenTests*)/*` | R-1, R-2 | all listed, 0 failed | 78 | 14 |
