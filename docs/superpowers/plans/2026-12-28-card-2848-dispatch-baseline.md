@@ -6,7 +6,7 @@ Code f5541d03 starts at 9abf7d191470a27ace3317a512bea7b605482baf. The incident b
 
 - V-1 pauses baseline remote observation in a real Code dispatch. Probe the row from another connection. A queued reply refuses, refinement commits once, and only a fresh claim sends the corrected brief.
 - V-2 pauses remote observation for cancel, closed-card settlement and competing dispatch. A cancel or settlement wins with no session. Exactly one competing claim launches. Close the card during the Git pin without settlement and require the final claim to honor it.
-- R-1 covers checkout rollback, short locked refinement refusal with no edit, cancellation through launch, baseline failure and pin warnings, and repository lease lifetime.
+- R-1 covers checkout rollback, short locked refinement refusal with no edit, cancellation through launch, baseline failure and pin warnings, repository lease lifetime, admission fault handling and the remote preparer handoff.
 - R-2 covers the matched dispatcher composition, delivery, receipt, expectation and statement-budget globs. R-3 covers the batched policy, mechanical, platform, cleanup and layering guards. Check evidence, merge tree and finish with one analyzer-enabled build of the changed projects. No schema or OS behavior change. Zero PCs assigned.
 
 ## Cost
@@ -27,3 +27,4 @@ Use the shared seeded Git template and a separate database schema per case. One 
 | CP-8 | green | tests/Antiphon.Server.LandDelivery.Tests | notifications | `/*/*/(AgentTaskLandHeldNotificationTests*)\|(AgentTaskLandNotificationParkFollowUpTests*)\|(AgentTaskLandNotificationPersistenceTests*)\|(AgentTaskLandNotificationReconcileLoadTests*)/*` | R-2 | pass | 4 | 3 |
 | CP-9 | green | CP-8 | delivery-receipts | `/*/*/(AgentTaskLandNotificationRescanTests*)\|(AgentTaskLandReceiptTests*)\|(AgentTaskLandReceiptWatermarkSafetyTests*)\|(AgentTaskLandReceiptWatermarkTests*)/*` | R-2 | pass | 4 | 2 |
 | CP-10 | green | tests/Antiphon.Server.ReceiptScan.Tests | scan | `/*/*/(LandNotificationDestinationUnitTests*)\|(LandReceiptScanCacheTests*)/*` | R-2 | pass | 2 | 2 |
+| CP-11 | green | CP-2 | admission | `/*/*/(DispatcherLockedQueueTests*)\|(RemoteWorkspacePreparerTests*)/*` | R-1 | pass | 35 | 5 |

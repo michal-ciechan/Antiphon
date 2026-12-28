@@ -2600,6 +2600,14 @@ that reason while the failure write is waiting for the row. The failure,
 caller outbox and release of the observed capacity grant commit together only
 for the expected status and revision.
 
+An ordinary worktree task can be Queued with a recorded checkout and no progress
+baseline (CARD-2848). The dispatcher commits the checkout before releasing the
+repository lease. It reads and pins the Git baseline outside the task transaction,
+then claims the same queued revision and checks card closure before applying the
+result. A correction or cancellation during capture wins. The checkout remains
+owned by the task for reuse or cleanup. A correction that loses the short claim
+gets HTTP 409 `task_being_prepared` with no saved message.
+
 The full and lease-ready passes share `Delegation:AdmissionPassBudgetSeconds`
 and log examined, dispatched, failed and skipped counts. The deadline stops
 preflight and new claims. An in-flight claim finishes its launch and brief
