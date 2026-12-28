@@ -58,6 +58,9 @@ public sealed class DispatchPreparationTests
         var task = await SeedAsync(db, repo.Path);
         task.ReplyTo = AgentTaskReplyTo.Session;
         task.ParentSessionId = Guid.NewGuid();
+        // Model an uninterrupted create. Restart recovery would need another task write before enqueue.
+        var (token, hash) = AgentTaskService.NewToken();
+        task.TokenHash = hash;
         await db.SaveChangesAsync();
         await db.Database.OpenConnectionAsync();
         var pid = ((NpgsqlConnection)db.Database.GetDbConnection()).ProcessID;
@@ -83,10 +86,12 @@ public sealed class DispatchPreparationTests
         AgentTaskSummaryDto? response = null;
         try
         {
+            AgentTaskService.RawTokens[task.Id] = token;
             result = await owner.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().DispatchOneAsync(task, default);
         }
         finally
         {
+            AgentTaskService.RawTokens.TryRemove(task.Id, out _);
             waiter.Launched.TrySetResult();
             if (cancel is not null) response = await cancel;
         }
