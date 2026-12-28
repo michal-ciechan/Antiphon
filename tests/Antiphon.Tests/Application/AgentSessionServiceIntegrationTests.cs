@@ -1445,11 +1445,180 @@ public class AgentSessionServiceIntegrationTests
         return (graph, session);
     }
 
-    private static ServiceProvider BuildProvider()
+    [Test]
+    [Arguments(SessionStatus.Stopped, "arrival")]
+    [Arguments(SessionStatus.Running, "arrival")]
+    [Arguments(SessionStatus.Stopped, "ack")]
+    [Arguments(SessionStatus.Running, "ack")]
+    [Arguments(SessionStatus.Running, "error")]
+    public async Task C2834_Delayed_first_stop_leaves_the_resumed_session_alone(SessionStatus initial, string delay)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = schema.CreateDbContext();
+        var cwd = Directory.GetCurrentDirectory();
+        var (_, session) = await AddStoppedClaudeSessionAsync(db, cwd, cwd);
+        var original = SessionGeneration.Normalize(session.StartedAt);
+        session.Status = initial;
+        if (initial == SessionStatus.Running) session.EndedAt = null;
+        await db.SaveChangesAsync();
+        var runner = new FakeSessionRunnerClient();
+        var replacement = new FakeAgentProtocolAdapter();
+        var events = new MockEventBus();
+        await using var provider = BuildProvider(schema.ConnectionString);
+        var (service, runtime) = BuildServiceWithFakes(db, events, provider, replacement, cwd,
+            CreateSessionSettings(cwd), runner: runner);
+        runner.StopOverride = async (id, expected) =>
+        {
+            // G1 exits while the request (or its reply) is in transit. The real resume
+            // publishes a new StartedAt and registers the replacement under the same id.
+            await ResumeAfterExitAsync(db, service, session);
+            if (delay == "error") throw new HttpRequestException("late stop error");
+            if (delay == "arrival")
+            {
+                if (expected is null)
+                    await replacement.KillAsync(TimeSpan.Zero, default);
+                else if (!SessionGeneration.Equal(expected, replacement.StartedAcceptedGeneration))
+                    return new(id, false, KillGenerationOutcomes.Mismatch, replacement.StartedAcceptedGeneration);
+                else
+                    await replacement.KillGenerationAsync(expected.Value, TimeSpan.Zero, default);
+            }
+            return new(id, true, KillGenerationOutcomes.Killed, original);
+        };
+
+        var stop = service.KillAsync(session.Id, SessionTerminationSource.OperatorRequest, default);
+        if (delay == "error") await Should.ThrowAsync<HttpRequestException>(() => stop);
+        else await stop;
+
+        await AssertReplacementAsync(db, session.Id, original, replacement, runtime);
+        runner.KillCalls.ShouldBe(0);
+        runner.KillGenerationCalls.ShouldBe([(session.Id, original)]);
+        events.PublishedEvents.ShouldNotContain(e => e.EventName == "SessionExited");
+    }
+
+    [Test]
+    public async Task C2834_Stall_scan_waiting_for_an_earlier_stop_spares_a_resumed_later_entry()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = schema.CreateDbContext();
+        var cwd = Directory.GetCurrentDirectory();
+        var (_, first) = await AddStoppedClaudeSessionAsync(db, cwd, cwd);
+        var (_, later) = await AddStoppedClaudeSessionAsync(db, cwd, cwd);
+        var now = DateTime.UtcNow;
+        foreach (var session in new[] { first, later })
+        {
+            var at = now.AddMinutes(session == first ? -10 : -5);
+            session.StartedAt = at;
+            session.Status = SessionStatus.Running;
+            session.EndedAt = null;
+            db.RunAttempts.Add(new RunAttempt
+            {
+                Id = Guid.NewGuid(), CardId = session.CardId!.Value, AgentSessionId = session.Id,
+                AttemptNumber = 1, Phase = RunPhase.StreamingTurn, CreatedAt = at, StartedAt = at,
+                LastEventAt = at, PhaseStartedAt = at, Prompt = "stall"
+            });
+        }
+        await db.SaveChangesAsync();
+        var original = SessionGeneration.Normalize(later.StartedAt);
+        var runner = new FakeSessionRunnerClient();
+        var replacement = new FakeAgentProtocolAdapter();
+        var events = new MockEventBus();
+        await using var provider = BuildProvider(schema.ConnectionString);
+        var settings = CreateSessionSettings(cwd);
+        settings.StallTimeoutMs = 1000;
+        var (service, runtime) = BuildServiceWithFakes(db, events, provider, replacement, cwd, settings, runner: runner);
+        runner.StopOverride = async (id, expected) =>
+        {
+            // The first RPC cannot return until the other session has resumed.
+            if (id == first.Id) await ResumeAfterExitAsync(db, service, later);
+            return new(id, true, KillGenerationOutcomes.Killed, expected);
+        };
+        await using var scan = schema.CreateDbContext();
+        var detector = new RunAttemptStallDetector(new RunAttemptStallStore(scan), new EfUnitOfWork(scan),
+            runtime, events, Options.Create(settings), new Microsoft.Extensions.Time.Testing.FakeTimeProvider(now),
+            NullLogger<RunAttemptStallDetector>.Instance);
+
+        var count = await detector.ScanAsync(default);
+
+        await AssertReplacementAsync(db, later.Id, original, replacement, runtime);
+        runner.KillCalls.ShouldBe(0);
+        runner.KillGenerationCalls.ShouldBe([(first.Id, SessionGeneration.Normalize(first.StartedAt))]);
+        replacement.KillGenerationCalls.ShouldBe([original]);
+        count.ShouldBe(1);
+        events.PublishedEvents.Single(e => e.EventName == "RunAttemptStalled")
+            .Group.ShouldBe(AgentSessionGroups.Session(first.Id));
+        (await db.RunAttempts.AsNoTracking().SingleAsync(a => a.AgentSessionId == later.Id))
+            .Phase.ShouldBe(RunPhase.StreamingTurn);
+        scan.ChangeTracker.Clear();
+        (await detector.ScanAsync(default)).ShouldBe(0);
+        replacement.Killed.ShouldBeFalse();
+    }
+
+    private static async Task ResumeAfterExitAsync(AppDbContext db, AgentSessionService service, AgentSession session)
+    {
+        await db.Entry(session).ReloadAsync();
+        session.Status = SessionStatus.Stopped;
+        session.EndedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+        var spec = new AgentLaunchSpec("fake", AgentKind.ClaudeCode, "fake", [],
+            new Dictionary<string, string>(), session.Cwd, 100, 25);
+        await service.ResumeAsync(session.Id, spec, AgentSessionResumeMode.Resume, default);
+    }
+
+    private static async Task AssertReplacementAsync(AppDbContext db, Guid id, DateTime original,
+        FakeAgentProtocolAdapter replacement, AgentSessionRuntime runtime)
+    {
+        replacement.Started.ShouldBeTrue();
+        replacement.StartedAcceptedGeneration.ShouldNotBeNull().ShouldBeGreaterThan(original);
+        replacement.Killed.ShouldBeFalse("the delayed G1 stop ended G2");
+        replacement.Disposed.ShouldBeFalse();
+        runtime.ListLiveSessions().ShouldContain(id);
+        var current = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == id);
+        current.StartedAt.ShouldBe(replacement.StartedAcceptedGeneration.Value);
+        current.Status.ShouldBe(SessionStatus.Running);
+        current.TerminationSource.ShouldBe(SessionTerminationSource.Unknown);
+        current.FailureReason.ShouldBeNull();
+        current.EndedAt.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task C2834_Legacy_runner_gets_neither_kill_and_one_visible_notice()
+    {
+        await using var db = CreateContext();
+        var cwd = Directory.GetCurrentDirectory();
+        var (_, session) = await AddStoppedClaudeSessionAsync(db, cwd, cwd);
+        var runner = new FakeSessionRunnerClient { AdvertiseSessionGeneration = false };
+        var alerts = new StopAlerts();
+        await using var provider = BuildProvider(alerts: alerts);
+        var (service, _) = BuildServiceWithFakes(db, new MockEventBus(), provider, new FakeAgentProtocolAdapter(),
+            cwd, CreateSessionSettings(cwd), runner: runner);
+
+        await service.KillAsync(session.Id, default);
+        await service.KillAsync(session.Id, default);
+
+        runner.KillCalls.ShouldBe(0);
+        runner.KillGenerationCalls.ShouldBeEmpty();
+        var warning = alerts.Items.ShouldHaveSingleItem();
+        warning.SessionId.ShouldBe(session.Id);
+        warning.Severity.ShouldBe(AlertSeverity.Warning);
+        warning.Detail.ShouldContain(RunnerCapabilityFeatures.SessionGenerationV1);
+    }
+
+    private sealed class StopAlerts : IAlertService
+    {
+        public List<AlertRaise> Items { get; } = [];
+        public Task RaiseAsync(AlertRaise alert, CancellationToken ct)
+        {
+            Items.Add(alert);
+            return Task.CompletedTask;
+        }
+    }
+
+    private static ServiceProvider BuildProvider(string? connectionString = null, IAlertService? alerts = null)
     {
         var services = new ServiceCollection();
+        if (alerts is not null) services.AddSingleton(alerts);
         services.AddDbContext<AppDbContext>(options =>
-            options.UseNpgsql(TestDbFixture.ConnectionString, npgsql =>
+            options.UseNpgsql(connectionString ?? TestDbFixture.ConnectionString, npgsql =>
             {
                 npgsql.MigrationsAssembly(AppDbContext.MigrationsAssembly);
                 npgsql.SetPostgresVersion(16, 0);
@@ -1541,15 +1710,14 @@ public class AgentSessionServiceIntegrationTests
         IAgentProtocolAdapter adapter,
         string worktreePath,
         AgentSessionSettings settings,
-        IWorktreeManager? worktreeManager = null)
+        IWorktreeManager? worktreeManager = null,
+        ISessionRunnerClient? runner = null)
     {
         var sessionSettings = Options.Create(settings);
-        var runtime = new AgentSessionRuntime(
-            eventBus,
-            sessionSettings,
-            provider.GetRequiredService<IServiceScopeFactory>(),
-            TimeProvider.System,
-            NullLogger<AgentSessionRuntime>.Instance);
+        var scopes = provider.GetRequiredService<IServiceScopeFactory>();
+        var runtime = runner is null
+            ? new AgentSessionRuntime(eventBus, sessionSettings, scopes, TimeProvider.System, NullLogger<AgentSessionRuntime>.Instance)
+            : new AgentSessionRuntime(runner, eventBus, sessionSettings, scopes, TimeProvider.System, NullLogger<AgentSessionRuntime>.Instance);
         var hookRunner = new WorkspaceHookRunner(NullLogger<WorkspaceHookRunner>.Instance);
         var hookService = new WorkspaceHookService(hookRunner, NullLogger<WorkspaceHookService>.Instance);
         var service = new AgentSessionService(
