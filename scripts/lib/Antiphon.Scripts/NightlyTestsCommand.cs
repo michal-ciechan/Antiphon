@@ -30,7 +30,9 @@ namespace Antiphon.Scripts
             try
             {
                 var host = NightlyHost.Production(Console.Out, Console.Error, PrepareChild);
-                return NightlyTests.Run(options, host, NightlyTestsBindings.Production(host)).ProcessExitCode;
+                var result = NightlyTests.Run(options, host, NightlyTestsBindings.Production(host));
+                if (result.Refusal.Length > 0) Console.Error.WriteLine("nightly-tests: refused: " + result.Refusal);
+                return result.ProcessExitCode;
             }
             catch (Exception e) when (!(e is NightlyUsageException))
             {

@@ -694,6 +694,22 @@ public sealed class NightlyRunTests
         refused.ExitCode.ShouldBe(2, refused.Text);
     }
 
+    /// <summary>A refusal says its reason on stderr. A host that is neither Windows nor Linux is refused before the selection is read.</summary>
+    [Test]
+    [Timeout(120_000)]
+    public async Task A_refused_nightly_tests_command_says_why(CancellationToken cancellationToken)
+    {
+        var start = new ProcessStartInfo("dotnet") { WorkingDirectory = Path.GetTempPath(), RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var argument in new[] { "exec", NightlyRunWorld.StagedCli, "nightly-tests", "--repo-root", Path.GetTempPath(), "--selection-mode", "Impact", "--what-if" })
+            start.ArgumentList.Add(argument);
+        using var process = Process.Start(start)!;
+        var output = process.StandardOutput.ReadToEndAsync(cancellationToken);
+        var error = await process.StandardError.ReadToEndAsync(cancellationToken);
+        await process.WaitForExitAsync(cancellationToken);
+        process.ExitCode.ShouldBe(3, await output + error);
+        error.Trim().ShouldBe("nightly-tests: refused: " + (OperatingSystem.IsWindows() || OperatingSystem.IsLinux() ? "selection-attempt-required" : "unsupported-host-platform"));
+    }
+
     /// <summary>A host whose git is the real one (the bootstrap cases), on this fixture's writers.</summary>
     internal static NightlyHost RealGitHost(NightlyFixture fixture)
     {
