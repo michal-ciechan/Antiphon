@@ -1980,6 +1980,7 @@ internal static class AntiphonComposition
         builder.Services.AddSingleton<IReviewTaskGateway, AgentTaskReviewGateway>();
         builder.Services.AddScoped<IReviewTaskGatewayStore, ReviewTaskGatewayStore>();
         builder.Services.AddSingleton<IReviewGitCredentials, GitHubReviewGitCredentials>();
+        builder.Services.AddSingleton<IScratchFolders, ScratchFolders>();
         builder.Services.AddSingleton<IReviewCheckout, GitReviewCheckout>();
         // GitHub #330: reviewer answers saved as soon as they are in, so a restart before the walk takes one does not run it again.
         builder.Services.AddSingleton<IReviewAgentAnswerStore, ReviewAgentAnswerStore>();

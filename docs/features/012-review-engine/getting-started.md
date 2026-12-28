@@ -920,7 +920,7 @@ picks checks.
   ([per check](#choosing-the-reviewer-model-per-check-github-143)). At most `Cli:MaxParallel` reviewers run at once, live reviews first
   ([CARD-2524](#regression-evals-github-94)). Running reviews
   are held in memory, so a restart loses them; the Refresh button on the run page reruns them.
-  GitHub #162: the reviewers of one iteration share one working folder (`antiphon-review-cli/<run>-<iteration>`), and the brief
+  GitHub #162: the reviewers of one iteration share one working folder (`antiphon-review-cli/<run>-<iteration>-own`), and the brief
   puts the reviewer group, attempt, assigned checks and pack hash after the context pack, so everything up to the end of the
   pack's shared prefix is the same bytes for every reviewer and can be read from the provider's prompt cache. Each
   reviewer node records its prompt-cache read, write and uncached input tokens; the node panel shows them under the tokens, and

@@ -726,6 +726,26 @@
       "platform": "linux",
       "test": "Antiphon.Tests.Application.C2696BuildOutputPruneTests.C2839_a_folder_kept_for_a_mount_names_the_mount",
       "reasonPrefix": "CARD-2838: this host cannot make this mount"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Infrastructure.ScratchCheckoutTests.A_mount_in_a_reviewers_checkout_is_not_emptied",
+      "reasonPrefix": "CARD-2838: this host cannot make this mount"
+    },
+    {
+      "platform": "linux",
+      "test": "Antiphon.Tests.Infrastructure.ScratchCheckoutTests.A_mount_in_a_reviewers_checkout_is_not_emptied",
+      "reasonPrefix": "CARD-2838: this host cannot make this mount"
+    },
+    {
+      "platform": "windows",
+      "test": "Antiphon.Tests.Infrastructure.ScratchCheckoutTests.A_mount_in_a_commands_checkout_is_not_emptied",
+      "reasonPrefix": "CARD-2838: this host cannot make this mount"
+    },
+    {
+      "platform": "linux",
+      "test": "Antiphon.Tests.Infrastructure.ScratchCheckoutTests.A_mount_in_a_commands_checkout_is_not_emptied",
+      "reasonPrefix": "CARD-2838: this host cannot make this mount"
     }
   ]
 }

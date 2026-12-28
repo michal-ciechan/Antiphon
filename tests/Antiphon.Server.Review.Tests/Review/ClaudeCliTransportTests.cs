@@ -482,6 +482,51 @@ public class ClaudeCliTransportTests
         Directory.Delete(root, recursive: true);
     }
 
+    /// <summary>CARD-2842: such a folder has no record of who made it, so its delete is refused, and with it every reviewer that needs the path.</summary>
+    [Test]
+    public async Task A_folder_left_by_an_older_server_is_not_in_the_way()
+    {
+        var root = NewRoot();
+        var cli = new FakeClaudeCli(_ => Task.FromResult(new ClaudeCliResult(Findings, "claude-sonnet-5-5", 10, 5, 0.01m)));
+        var settings = new ReviewAgentSettings { Repos = [new ReviewAgentRepo { Repo = "acme/widgets", LocalPath = @"C:\repos\widgets" }] };
+        var checkout = new FakeCheckout();
+        using var runner = new CliReviewAgentRunner(cli, checkout, Options.Create(settings), TimeProvider.System,
+            NullLogger<CliReviewAgentRunner>.Instance, root);
+        var request = Request("## Diff\n+ x", tier: "standard");
+        var older = Directory.CreateDirectory(Path.Combine(root, $"{request.RunId:N}-{request.Iteration}")).FullName;
+
+        var started = await runner.RunAsync(request, CancellationToken.None);
+        await runner.Completion(started.Handle!)!.WaitAsync(TimeSpan.FromSeconds(30));
+
+        cli.Requests.ShouldHaveSingleItem();
+        checkout.Calls.ShouldNotContain(call => call.EndsWith(older));
+        Directory.Delete(root, recursive: true);
+    }
+
+    /// <summary>CARD-2842: the runner used to delete the folder itself, right through a volume mounted in it.</summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_folder_the_checkout_refuses_to_delete_is_left_alone(bool mapped)
+    {
+        var root = NewRoot();
+        var cli = new FakeClaudeCli(_ => Task.FromResult(new ClaudeCliResult(Findings, "claude-sonnet-5-5", 10, 5, 0.01m)));
+        var settings = new ReviewAgentSettings { Repos = [new ReviewAgentRepo { Repo = "acme/identity", LocalPath = @"C:\repos\identity" }] };
+        if (mapped) settings.Repos.Add(new ReviewAgentRepo { Repo = "acme/widgets", LocalPath = @"C:\repos\widgets" });
+        using var runner = new CliReviewAgentRunner(cli, new FakeCheckout { Keeps = true }, Options.Create(settings), TimeProvider.System,
+            NullLogger<CliReviewAgentRunner>.Instance, root);
+        var request = Request("## Diff\n+ x", tier: "standard") with
+        {
+            PackageCheckouts = [new ReviewPackageCheckout("acme/identity", new string('c', 40), ".antiphon-packages/Acme.Identity@1.5.3")],
+        };
+
+        var started = await runner.RunAsync(request, CancellationToken.None);
+        await runner.Completion(started.Handle!)!.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Directory.Exists(Path.Combine(cli.Requests.ShouldHaveSingleItem().WorkingDirectory, ".antiphon-packages", "Acme.Identity@1.5.3")).ShouldBeTrue();
+        Directory.Delete(root, recursive: true);
+    }
+
     /// <summary>
     /// GitHub #232: the first-party package sources the packs offered are cut into the reviewers' shared folder from their mirrors at the tag's
     /// commit, beside the reviewed code; one that cannot be checked out is left out and the reviewer still runs; they go before the folder.
@@ -693,6 +738,9 @@ public class ClaudeCliTransportTests
     {
         public List<string> Calls { get; } = [];
 
+        /// <summary>CARD-2842: the folder is refused, such as for a volume mounted in it.</summary>
+        public bool Keeps { get; init; }
+
         public List<ReviewCheckoutRemote?> Remotes { get; } = [];
 
         /// <summary>GitHub #232: a repo path whose checkout fails.</summary>
@@ -715,6 +763,8 @@ public class ClaudeCliTransportTests
         {
             lock (Calls)
                 Calls.Add($"remove {repoPath} {directory}");
+            if (!Keeps && Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
             return Task.CompletedTask;
         }
     }

@@ -777,8 +777,11 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         }
     }
 
-    /// <summary>GitHub #162: the working folder every reviewer of the request's run iteration shares.</summary>
-    internal string FolderFor(ReviewAgentRequest request) => Path.Combine(_root, $"{request.RunId:N}-{request.Iteration}");
+    /// <summary>
+    /// GitHub #162: the working folder every reviewer of the request's run iteration shares. CARD-2842: "own" keeps clear of the
+    /// folders of older servers, which have no record of their maker and would be refused.
+    /// </summary>
+    internal string FolderFor(ReviewAgentRequest request) => Path.Combine(_root, $"{request.RunId:N}-{request.Iteration}-own");
 
     /// <summary>
     /// GitHub #162 follow-up: writes the shared prefix (UTF-8, no byte order mark) to a file of its own under the work root, outside every
@@ -907,23 +910,18 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 {
                     if (Directory.Exists(directory))
                         await RemoveFolderAsync(directory, repoPath, folder);
-                    var cut = false;
                     try
                     {
                         if (repoPath is not null)
                             await add(ct);
                         else
                             Directory.CreateDirectory(directory);
-                        cut = true;
                         // GitHub #232: the first-party package sources the packs offered, read-only beside the reviewed code.
                         folder.Packages = packages is null ? [] : await packages(ct);
                     }
                     catch
                     {
-                        if (cut)
-                            await RemoveFolderAsync(directory, repoPath, folder);
-                        else
-                            TryDelete(directory);
+                        await RemoveFolderAsync(directory, repoPath, folder);
                         throw;
                     }
                 }
@@ -980,7 +978,9 @@ public sealed class CliReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
         folder.Packages = [];
         if (repoPath is not null)
             await _checkout.RemoveAsync(repoPath, directory, cleanup.Token);
-        TryDelete(directory);
+        else if (Path.Combine(directory, ReviewPackageSources.FolderRoot) is var kept
+            && (!Directory.Exists(kept) || !Directory.EnumerateDirectories(kept).Any()))
+            TryDelete(directory);
     }
 
     /// <param name="prompt">The whole brief (the prompt artifact and its spans); <see cref="ClaudeCliRequest.Prompt"/> is its part on stdin.</param>

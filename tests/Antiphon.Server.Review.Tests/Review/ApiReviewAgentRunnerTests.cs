@@ -240,6 +240,25 @@ public class ApiReviewAgentRunnerTests
         }
     }
 
+    /// <summary>CARD-2842: the runner used to delete the folder itself, right through a volume mounted in it.</summary>
+    [Test]
+    public async Task A_folder_the_checkout_refuses_to_delete_is_left_alone()
+    {
+        var root = NewRoot();
+        await using var runner = Runner([new ScriptedModel(_ => Respond(Findings))], Settings(tools: true), root, null,
+            new ReviewReviewerSettings { PrefixWarmup = "off" }, new FakeCheckout { Keeps = true });
+        try
+        {
+            await RunToEndAsync(runner, Group("security", "SEED-0001"));
+
+            File.Exists(Path.Combine(Directory.GetDirectories(root).ShouldHaveSingleItem(), "src", "Lease.cs")).ShouldBeTrue();
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
     [Test]
     public async Task The_tool_loop_stops_cleanly_at_a_per_call_cap_and_keeps_the_partial_output()
     {
@@ -994,6 +1013,10 @@ public class ApiReviewAgentRunnerTests
     private sealed class FakeCheckout : IReviewCheckout
     {
         public List<string> Calls { get; } = [];
+
+        /// <summary>CARD-2842: the folder is refused, such as for a volume mounted in it.</summary>
+        public bool Keeps { get; init; }
+
         public Action? OnAdd { get; init; }
 
         public Task AddAsync(string repoPath, ReviewCheckoutRemote? remote, int? prNumber, string headSha, string directory, CancellationToken ct)
@@ -1009,6 +1032,8 @@ public class ApiReviewAgentRunnerTests
         {
             lock (Calls)
                 Calls.Add($"remove {repoPath} {directory}");
+            if (!Keeps && Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
             return Task.CompletedTask;
         }
     }

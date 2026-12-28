@@ -15,13 +15,17 @@ public sealed record RepoCommandJob(string Repo, string Sha, string Name, string
 /// the commit (fetching it when missing), never from the caller: the request names a command, it carries no command text. A command
 /// for another operating system, or one that needs a tag this machine does not advertise, is refused before anything runs. The
 /// command runs in a scratch worktree at that commit, removed afterwards, with <c>ANTIPHON_COMMAND_REPO</c>, <c>_SHA</c>, <c>_NAME</c>
-/// and <c>_WHERE</c> set.
+/// and <c>_WHERE</c> set. A run whose worktree had to be left says so in its log.
 /// </summary>
 public static class RepoCommandExecutor
 {
     public static readonly TimeSpan GitTimeout = TimeSpan.FromMinutes(5);
 
-    public static async Task<RepoCommandRun> RunAsync(RepoCommandJob job, CancellationToken ct)
+    public static Task<RepoCommandRun> RunAsync(RepoCommandJob job, CancellationToken ct) => RunAsync(job, null, ct);
+
+    /// <param name="makeScratch">Makes the empty folder for the worktree and returns its removal: null when the folder is gone, else its
+    /// path and why it was left. Null leaves both to git.</param>
+    public static async Task<RepoCommandRun> RunAsync(RepoCommandJob job, Func<string, Func<string?>>? makeScratch, CancellationToken ct)
     {
         RepoCommandRun NotRun(string why) => RepoCommandRun.NotRun(job.Repo, job.Sha, job.Name, job.Where, why);
 
@@ -60,11 +64,25 @@ public static class RepoCommandExecutor
 
         Directory.CreateDirectory(job.ScratchRoot);
         var worktree = Path.Combine(job.ScratchRoot, $"cmd-{job.Name}-{RepoCommandRun.Short(job.Sha)}-{Guid.NewGuid().ToString("N")[..8]}");
-        var add = await GitAsync(job.Checkout, ["worktree", "add", "--detach", "--quiet", worktree, job.Sha], ct);
-        if (add.Code != 0)
-            return NotRun($"Could not make a worktree at {RepoCommandRun.Short(job.Sha)}: {Cap(add.Error, 300)}") with { Display = definition.Display };
+        var removeScratch = makeScratch?.Invoke(worktree);
+        RepoCommandRun run;
+        string? left;
         try
         {
+            run = await RunInWorktreeAsync();
+        }
+        finally
+        {
+            left = await RemoveWorktreeAsync(job.Checkout, worktree, removeScratch);
+        }
+
+        return left is null ? run : run with { LogTail = $"{run.LogTail}\n[antiphon] The command's checkout {left}".TrimStart('\n') };
+
+        async Task<RepoCommandRun> RunInWorktreeAsync()
+        {
+            var add = await GitAsync(job.Checkout, ["worktree", "add", "--detach", "--quiet", worktree, job.Sha], ct);
+            if (add.Code != 0)
+                return NotRun($"Could not make a worktree at {RepoCommandRun.Short(job.Sha)}: {Cap(add.Error, 300)}") with { Display = definition.Display };
             string program;
             try
             {
@@ -95,10 +113,6 @@ public static class RepoCommandExecutor
             return new RepoCommandRun(job.Repo, job.Sha, job.Name, job.Where, result.ExitCode, result.TimedOut, null, result.DurationMs,
                 result.LogTail, result.LastStdoutLine, result.TimedOut ? null : RepoCommandReport.TryParse(result.LastStdoutLine), definition.Display);
         }
-        finally
-        {
-            await RemoveWorktreeAsync(job.Checkout, worktree);
-        }
     }
 
     /// <summary>Why a command may not run on a machine with this operating system and these tags; null when it may.</summary>
@@ -112,22 +126,33 @@ public static class RepoCommandExecutor
             : null;
     }
 
-    private static async Task RemoveWorktreeAsync(string checkout, string worktree)
+    private static async Task<string?> RemoveWorktreeAsync(string checkout, string worktree, Func<string?>? removeScratch)
     {
         try
         {
+            // CARD-2842: git too empties what is mounted in the worktree before it finds the folder busy.
+            if ((removeScratch is null ? MountIn(worktree) : removeScratch()) is { } left)
+                return left;
             var removed = await GitAsync(checkout, ["worktree", "remove", "--force", worktree], CancellationToken.None);
             if (removed.Code != 0 && Directory.Exists(worktree))
             {
                 Directory.Delete(worktree, recursive: true);
                 await GitAsync(checkout, ["worktree", "prune"], CancellationToken.None);
             }
+
+            return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Left for the next prune; the scratch root is the machine's own temp folder.
+            return $"{worktree} was left: {ex.Message}";
         }
     }
+
+    // macOS names a mount below its temporary folder by the path without the link, /private/var/... for /var/...
+    private static string? MountIn(string worktree) => OperatingSystem.IsWindows() ? null
+        : DriveInfo.GetDrives().Select(drive => drive.Name).FirstOrDefault(name => $"{name}/".StartsWith($"{worktree}/", StringComparison.Ordinal)
+            || $"{name}/".StartsWith($"/private{worktree}/", StringComparison.Ordinal)) is { } mount
+            ? $"{worktree} was left: no_follow_mount: {mount}" : null;
 
     internal static bool IsSha(string sha) => sha.Length is >= 7 and <= 64 && sha.All(Uri.IsHexDigit);
 

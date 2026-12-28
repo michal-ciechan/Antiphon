@@ -96,6 +96,7 @@ public sealed class RepoCommandHosts(
     ISessionRunnerDirectory runners,
     IServiceScopeFactory scopes,
     IOptions<ScheduleSettings> settings,
+    IScratchFolders folders,
     ILogger<RepoCommandHosts> logger) : IRepoCommandHosts
 {
     private readonly ConcurrentDictionary<Guid, Task<RepoCommandRun>> _serverRuns = new();
@@ -131,7 +132,7 @@ public sealed class RepoCommandHosts(
                 : settings.Value.CommandScratchRoot!;
             var job = new RepoCommandJob(repo, sha, name, target.Where, checkout, scratch, target.Tags);
             // The run belongs to the process, not to the request that started it.
-            _serverRuns[runId] = Task.Run(() => RepoCommandExecutor.RunAsync(job, CancellationToken.None), CancellationToken.None);
+            _serverRuns[runId] = Task.Run(() => RepoCommandExecutor.RunAsync(job, MakeScratch, CancellationToken.None), CancellationToken.None);
             return new RepoCommandProgress(true, null);
         }
 
@@ -145,6 +146,18 @@ public sealed class RepoCommandHosts(
         return started is null
             ? Done(RepoCommandRun.NotRun(repo, sha, name, target.Where, $"Runner '{target.Where}' did not start the command (not connected, or it has not opted in)."))
             : FromStatus(started, repo, sha, name, target.Where);
+    }
+
+    private Func<string?> MakeScratch(string folder)
+    {
+        folders.Make(folder);
+        return () =>
+        {
+            var left = folders.Delete(folder);
+            if (left is not null)
+                logger.LogWarning("The checkout of a command is still there: {Reason}", left);
+            return left;
+        };
     }
 
     public async Task<RepoCommandProgress> ProgressAsync(RepoCommandTarget target, Guid runId, string repo, string sha, string name, CancellationToken ct)

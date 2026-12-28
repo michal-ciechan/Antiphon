@@ -309,8 +309,6 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
             {
                 repoPath = path;
                 directory = Path.Combine(_root, $"{request.RunId:N}-{request.Iteration}-{Safe(request.GroupKey)}-{run.Id[..8]}");
-                if (Directory.Exists(directory))
-                    TryDelete(directory);
                 var remote = request.Host == ReviewHost.GitHub
                     ? new ReviewCheckoutRemote(request.Repo, CreateMirror: path == CliReviewAgentRunner.MirrorPath(options.MirrorRoot, request.Repo))
                     : null;
@@ -411,7 +409,6 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
                 using var cleanup = new CancellationTokenSource(CleanupBudget);
                 await ReviewPackageFolders.RemoveAsync(_checkout, packages, cleanup.Token);
                 await _checkout.RemoveAsync(repoPath, directory, cleanup.Token);
-                TryDelete(directory);
             }
         }
     }
@@ -699,18 +696,6 @@ public sealed class ApiReviewAgentRunner : IReviewAgentRunner, IDisposable, IAsy
     {
         var safe = new string(key.Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray());
         return safe.Length <= 40 ? safe : safe[..40];
-    }
-
-    private static void TryDelete(string directory)
-    {
-        try
-        {
-            if (Directory.Exists(directory))
-                Directory.Delete(directory, recursive: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-        }
     }
 
     /// <summary>Where one reviewer's artifacts are kept.</summary>

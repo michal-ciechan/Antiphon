@@ -202,7 +202,8 @@ public interface IReviewCheckout
     Task AddCommitAsync(string repoPath, ReviewCheckoutRemote remote, string sha, string directory, CancellationToken ct) =>
         AddAsync(repoPath, remote, null, sha, directory, ct);
 
-    /// <summary>Removes the worktree and prunes; never throws (a failure is logged).</summary>
+    /// <summary>Removes the worktree and prunes; never throws. A folder it cannot safely delete is left and logged with the reason: the
+    /// caller must not delete it either.</summary>
     Task RemoveAsync(string repoPath, string directory, CancellationToken ct);
 
     /// <summary>
@@ -213,6 +214,22 @@ public interface IReviewCheckout
     /// </summary>
     Task<string?> DiffAsync(string repoPath, ReviewCheckoutRemote? remote, int? prNumber, string fromSha, string headSha, CancellationToken ct) =>
         Task.FromResult<string?>(null);
+}
+
+/// <summary>
+/// CARD-2842: throwaway folders for git checkouts that this server makes and deletes itself, before git drops the registration:
+/// <c>git worktree remove --force</c> empties a volume that is mounted in the folder, and follows a link that took its place.
+/// </summary>
+public interface IScratchFolders
+{
+    /// <summary>Makes the empty folder, which must not exist yet; <c>git worktree add</c> accepts it.</summary>
+    void Make(string folder);
+
+    /// <summary>
+    /// Null when the folder is gone, else its path and why it was left: something is mounted in it, it is not the one made here, or a
+    /// file in it could not be deleted (only then is a part of it gone).
+    /// </summary>
+    string? Delete(string folder);
 }
 
 /// <summary>

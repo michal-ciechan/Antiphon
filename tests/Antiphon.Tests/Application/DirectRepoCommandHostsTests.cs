@@ -94,7 +94,7 @@ public sealed class DirectRepoCommandHostsTests
         var uri = new Uri(runner.Urls.Single());
         var client = new SessionRunnerHttpClient(new HttpClient(), new PlainClients(),
             Options.Create(new SessionRunnerSettings { BaseUrl = uri.ToString(), WorkspaceSlotSecretPath = secretPath }));
-        return new RepoCommandHosts(new DesktopDirectory(client), null!, Options.Create(new ScheduleSettings()), NullLogger<RepoCommandHosts>.Instance);
+        return new RepoCommandHosts(new DesktopDirectory(client), null!, Options.Create(new ScheduleSettings()), null!, NullLogger<RepoCommandHosts>.Instance);
     }
 
     private static string WriteSecret(string root, string name, string value)

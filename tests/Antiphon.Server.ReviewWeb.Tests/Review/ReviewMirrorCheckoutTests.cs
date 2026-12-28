@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Review;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Git;
 using Antiphon.Server.Infrastructure.Review;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -157,7 +158,7 @@ public class ReviewMirrorCheckoutGitTests
 
             var mirror = CliReviewAgentRunner.MirrorPath(Path.Combine(root, "mirrors"), "Acme/Widgets")!;
             var credentials = new FixedCredentials(new ReviewGitCredential(new Uri(webRoot), Token));
-            var checkout = new GitReviewCheckout(NullLogger<GitReviewCheckout>.Instance, credentials);
+            var checkout = new GitReviewCheckout(NullLogger<GitReviewCheckout>.Instance, new ScratchFolders(), credentials);
             var directory = Path.Combine(root, "worktrees", "r1");
             var remote = new ReviewCheckoutRemote("acme/widgets", CreateMirror: true);
 
@@ -218,7 +219,7 @@ public class ReviewMirrorCheckoutGitTests
             await GitAsync(work, "push", "--quiet", "--force", origin, "HEAD:refs/pull/7/head");
 
             var mirror = CliReviewAgentRunner.MirrorPath(Path.Combine(root, "mirrors"), "acme/widgets")!;
-            var checkout = new GitReviewCheckout(NullLogger<GitReviewCheckout>.Instance,
+            var checkout = new GitReviewCheckout(NullLogger<GitReviewCheckout>.Instance, new ScratchFolders(),
                 new FixedCredentials(new ReviewGitCredential(new Uri(webRoot), Token)));
             var directory = Path.Combine(root, "worktrees", "r1");
             var remote = new ReviewCheckoutRemote("acme/widgets", CreateMirror: true);
@@ -269,7 +270,7 @@ public class ReviewMirrorCheckoutGitTests
 
             var mirror = CliReviewAgentRunner.MirrorPath(Path.Combine(root, "mirrors"), "acme/widgets")!;
             var credentials = new FixedCredentials(new ReviewGitCredential(new Uri(webRoot), Token));
-            var checkout = new GitReviewCheckout(NullLogger<GitReviewCheckout>.Instance, credentials);
+            var checkout = new GitReviewCheckout(NullLogger<GitReviewCheckout>.Instance, new ScratchFolders(), credentials);
             var remote = new ReviewCheckoutRemote("acme/widgets", CreateMirror: true);
 
             var diff = (await checkout.DiffAsync(mirror, remote, 7, baseSha, head, CancellationToken.None)).ShouldNotBeNull();

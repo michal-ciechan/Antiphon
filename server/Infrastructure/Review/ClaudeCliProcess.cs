@@ -507,15 +507,15 @@ public sealed partial class ClaudeCliProcess(IOptions<ReviewAgentSettings> setti
 /// <summary>
 /// <see cref="IReviewCheckout"/> over the <c>git</c> CLI: <c>git -C &lt;repo&gt; fetch --no-tags origin
 /// +refs/pull/&lt;n&gt;/head:refs/antiphon/review/pull/&lt;n&gt;</c> when the head is missing, then
-/// <c>git -C &lt;repo&gt; worktree add --detach &lt;dir&gt; &lt;sha&gt;</c>; afterwards
-/// <c>worktree remove --force</c> and <c>worktree prune</c>. Calls on one repository run one at a time,
-/// so two reviewer groups never fetch the same ref at once. A GitHub remote's fetch carries the code host's
+/// <c>git -C &lt;repo&gt; worktree add --detach &lt;dir&gt; &lt;sha&gt;</c>; afterwards the folder
+/// is deleted here (<see cref="IScratchFolders"/>), and <c>worktree remove --force</c> and <c>worktree prune</c> drop its
+/// registration. Calls on one repository run one at a time, so two reviewer groups never fetch the same ref at once. A GitHub remote's fetch carries the code host's
 /// token as an <c>http.&lt;web root&gt;.extraheader</c> given to git through <c>GIT_CONFIG_COUNT</c> /
 /// <c>GIT_CONFIG_KEY_0</c> / <c>GIT_CONFIG_VALUE_0</c> in its environment only, scoped to that host; and a
 /// missing mirror (<c>Review:Agents:MirrorRoot</c>) is first created with <c>git init --bare</c> and an origin
 /// of <c>{web root}/{owner}/{name}.git</c>.
 /// </summary>
-public sealed class GitReviewCheckout(ILogger<GitReviewCheckout> logger, IReviewGitCredentials? credentials = null) : IReviewCheckout
+public sealed class GitReviewCheckout(ILogger<GitReviewCheckout> logger, IScratchFolders folders, IReviewGitCredentials? credentials = null) : IReviewCheckout
 {
     private static readonly TimeSpan LocalTimeout = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan FetchTimeout = TimeSpan.FromMinutes(3);
@@ -564,10 +564,22 @@ public sealed class GitReviewCheckout(ILogger<GitReviewCheckout> logger, IReview
             if (await ReachAsync(repoPath, remote, prNumber, headSha, fetchSha, ct) is { } problem)
                 throw new ReviewAgentRunnerException(problem);
 
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(directory))!);
-            var add = await GitAsync(repoPath, ["worktree", "add", "--detach", directory, headSha], AddTimeout, ct);
-            if (!add.Succeeded)
-                throw new ReviewAgentRunnerException($"git worktree add at {headSha} in {repoPath} failed: {add.Diagnostic}");
+            if (folders.Delete(directory) is { } left)
+                throw new ReviewAgentRunnerException($"There is no room for the checkout: {left}");
+            folders.Make(directory);
+            try
+            {
+                // Forced twice, here and below: a server stopped earlier may have left the path registered, and locked if git was adding it.
+                var add = await GitAsync(repoPath, ["worktree", "add", "--force", "--force", "--detach", directory, headSha], AddTimeout, ct);
+                if (!add.Succeeded)
+                    throw new ReviewAgentRunnerException($"git worktree add at {headSha} in {repoPath} failed: {add.Diagnostic}");
+            }
+            catch
+            {
+                if (folders.Delete(directory) is { } rest)
+                    logger.LogWarning("The failed one-shot reviewer worktree of {RepoPath} is still there: {Reason}", repoPath, rest);
+                throw;
+            }
         }
         finally
         {
@@ -689,13 +701,16 @@ public sealed class GitReviewCheckout(ILogger<GitReviewCheckout> logger, IReview
 
         try
         {
-            var remove = await GitAsync(repoPath, ["worktree", "remove", "--force", directory], LocalTimeout, ct);
-            if (!remove.Succeeded)
+            if (await Task.Run(() => folders.Delete(directory), CancellationToken.None) is { } left)
             {
-                logger.LogWarning("git worktree remove {Directory} in {RepoPath} failed ({Diagnostic}); deleting the folder", directory, repoPath,
-                    remove.Diagnostic);
-                ReviewChildProcess.TryDeleteDirectory(directory);
+                logger.LogWarning("The one-shot reviewer worktree of {RepoPath} is still there: {Reason}", repoPath, left);
+                return;
             }
+
+            // The folder is gone, so this only drops the registration.
+            var remove = await GitAsync(repoPath, ["worktree", "remove", "--force", "--force", directory], LocalTimeout, ct);
+            if (!remove.Succeeded)
+                logger.LogWarning("git worktree remove {Directory} in {RepoPath} failed: {Diagnostic}", directory, repoPath, remove.Diagnostic);
 
             var prune = await GitAsync(repoPath, ["worktree", "prune"], LocalTimeout, ct);
             if (!prune.Succeeded)
