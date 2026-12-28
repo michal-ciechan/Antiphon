@@ -41,8 +41,8 @@ public sealed class NeedsMeService(
     {
         var chosen = NormalizeLens(lens);
         var isOperator = await directory.IsOperatorAsync(viewer.Login, ct);
-        var (items, fleet) = await CollectAsync(chosen, isOperator, ct);
-        var count = chosen == LensMe ? items.Count : (await CollectAsync(LensMe, isOperator, ct)).Items.Count;
+        var (items, fleet) = await CollectAsync(chosen, isOperator, includeFleet: isOperator, ct);
+        var count = chosen == LensMe ? items.Count : (await CollectAsync(LensMe, isOperator, includeFleet: false, ct)).Items.Count;
         return new NeedsMeDto(viewer.Login, viewer.DisplayName, isOperator, viewer.Teams, chosen, items,
             isOperator && HasFleetAccess(viewer) ? fleet : null, count, time.GetUtcNow().UtcDateTime);
     }
@@ -50,8 +50,9 @@ public sealed class NeedsMeService(
     public async Task<NeedsMeCountDto> CountAsync(CancellationToken ct)
     {
         var isOperator = await directory.IsOperatorAsync(viewer.Login, ct);
-        var (items, fleet) = await CollectAsync(LensMe, isOperator, ct);
-        return new NeedsMeCountDto(items.Count, isOperator ? fleet.Count : 0, items.Select(i => i.Id).ToList(),
+        var (items, _) = await CollectAsync(LensMe, isOperator, includeFleet: false, ct);
+        // The badge uses personal items only. FleetCount stays on the wire for compatibility.
+        return new NeedsMeCountDto(items.Count, 0, items.Select(i => i.Id).ToList(),
             items.OrderByDescending(i => i.Since).Take(5).Select(i => new NeedsMeHeadlineDto(i.Id, i.Title, i.Link, i.Since)).ToList());
     }
 
@@ -84,7 +85,7 @@ public sealed class NeedsMeService(
     };
 
     private async Task<(List<NeedsMeItemDto> Items, List<AttentionItemDto> Fleet)> CollectAsync(string lens, bool isOperator,
-        CancellationToken ct)
+        bool includeFleet, CancellationToken ct)
     {
         var me = viewer.Login;
         var items = new List<NeedsMeItemDto>();
@@ -117,7 +118,9 @@ public sealed class NeedsMeService(
         var reviewOnly = (hostMode ?? ServerHostMode.Full).ReviewOnly;
 
         // 3 and 4. NeedsDecision cards and blocked questions, from Attention, filtered by owner.
-        IReadOnlyList<AttentionItemDto> feed = reviewOnly ? [] : (await attention.GetAsync(ct, includeProgressProbe: false)).Items;
+        IReadOnlyList<AttentionItemDto> feed = reviewOnly ? [] : includeFleet
+            ? (await attention.GetAsync(ct, includeProgressProbe: false)).Items
+            : await attention.GetPersonalItemsAsync(ct);
         var personal = feed.Where(i => PersonalKinds.Contains(i.Kind)).ToList();
         var taskOwners = (await store.TaskOwnersAsync(personal.Where(i => i.Kind == AttentionKind.BlockedQuestion)
                 .Select(i => i.TaskId).OfType<Guid>().Distinct().ToList(), ct))
@@ -151,7 +154,7 @@ public sealed class NeedsMeService(
         if (schedules is not null)
             items.AddRange(await schedules.CommandNeedsMeAsync(viewer.Login, isOperator, ct));
 
-        var fleet = isOperator ? feed.Where(i => !PersonalKinds.Contains(i.Kind)).ToList() : [];
+        var fleet = includeFleet ? feed.Where(i => !PersonalKinds.Contains(i.Kind)).ToList() : [];
         return (items.OrderBy(i => SlaRank(i.SlaState)).ThenBy(i => i.Since).ToList(), fleet);
     }
 
