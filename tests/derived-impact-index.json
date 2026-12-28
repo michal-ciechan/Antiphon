@@ -26083,23 +26083,24 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/RecordingOperatorHttp.cs",
-      "classes": 35,
+      "classes": 36,
       "reason": "cap",
-      "owed": 10,
+      "owed": 11,
       "first": [
         "HangfireDashboardCommandTests",
         "RegisteredCallerScriptTests",
         "C2140WorkspaceSlotsDesktopVerbsTests",
         "C2503WorkspaceSlotsColdResetGateTests",
         "C2549TerminalLeaseReleaseTests",
+        "DelegateScriptAdoptTests",
         "OrchestratorWorkspaceCommandTests",
-        "ProjectScriptWorkspaceTests",
-        "RoutingPinScriptTests"
+        "ProjectScriptWorkspaceTests"
       ],
       "owedClasses": [
         "C2140WorkspaceSlotsDesktopVerbsTests",
         "C2503WorkspaceSlotsColdResetGateTests",
         "C2549TerminalLeaseReleaseTests",
+        "DelegateScriptAdoptTests",
         "DelegateScriptInterruptSwitchTests",
         "DelegateScriptRunnerSwitchTests",
         "HangfireDashboardCommandTests",
@@ -67350,6 +67351,7 @@
       "classes": [
         "DelegateCommandTests",
         "DelegateInboxCommandTests",
+        "DelegateScriptAdoptTests",
         "DelegateScriptInterruptSwitchTests",
         "DelegateScriptRunnerSwitchTests"
       ]
