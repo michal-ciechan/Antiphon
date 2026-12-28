@@ -8,6 +8,28 @@ namespace Antiphon.Tests.Checkpoints;
 public sealed class RerunPolicyTests : CheckpointTestBase
 {
     [Test]
+    [Arguments(7, 0, 1)]
+    [Arguments(0, 7, 2)]
+    [Arguments(2, 0, 1)]
+    public async Task A_nonzero_exit_cannot_be_recovered_by_a_flaky_name(int first, int second, int runs)
+    {
+        const string name = "Antiphon.Tests.Sample.alpha";
+        var driver = new FakeDriver();
+        var calls = 0;
+        driver.When(CheckpointFixtures.IsBuild, (_, _) => Task.FromResult(new DriverResult(0, "", "")));
+        driver.When(CheckpointFixtures.IsRun, (request, _) =>
+        {
+            var initial = ++calls == 1;
+            CheckpointFixtures.WriteResults(CheckpointFixtures.TrxFile(request), (name, initial ? "Failed" : "Passed"));
+            return Task.FromResult(new DriverResult(initial ? first : second, "", "host tail"));
+        });
+        var result = await Run(driver, [name]);
+        result.ExitCode.ShouldNotBe(0);
+        calls.ShouldBe(runs);
+        if (first == 7 || second == 7) result.Output.ShouldContain("the test host ended abnormally");
+    }
+
+    [Test]
     public async Task reruns_only_known_flaky_names_once()
     {
         var name = "Antiphon.Tests.Sample.alpha";

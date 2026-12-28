@@ -13,6 +13,61 @@ namespace Antiphon.Tests.Checkpoints;
 public sealed class CheckpointTempLifecycleTests : CheckpointTestBase
 {
     [Test]
+    [Arguments("exit")]
+    [Arguments("deadline")]
+    [Arguments("cancel")]
+    [Timeout(60_000)]
+    public async Task Controller_reaches_the_test_host(string end, CancellationToken cancellationToken)
+    {
+        var directory = TempDir();
+        var ready = Path.Combine(directory, "ready");
+        var request = new DriverRequest("dotnet", [TestHelperOutput.PathOf("Antiphon.Checkpoints.LifecycleHost"),
+            "--treenode-filter", "/*/*/LifecycleHostTests/controlled_host", "--report-trx", "--results-directory", directory],
+            directory, Environment: new Dictionary<string, string> { ["C2859_READY"] = ready, ["C2859_END"] = end });
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var deadline = TimeSpan.FromMinutes(1);
+        var run = RowTimeout.RunWithDeadlineAsync(new ProcessDriver(), request, deadline, clock, stop.Token);
+        try
+        {
+            while (!File.Exists(ready) && !run.IsCompleted) await Task.Delay(25, cancellationToken);
+            if (!File.Exists(ready)) throw new InvalidOperationException("host never started: " + await run);
+            var marker = File.ReadAllLines(ready);
+            if (end == "exit")
+            {
+                var result = await run;
+                result.ExitCode.ShouldBe(7, result.Stdout + result.Stderr);
+            }
+            else
+            {
+                using var host = Process.GetProcessById(int.Parse(marker[0]));
+                host.HasExited.ShouldBeFalse();
+                if (end == "deadline")
+                {
+                    clock.Advance(deadline);
+                    (await run).TimedOut.ShouldBeTrue();
+                }
+                else
+                {
+                    stop.Cancel();
+                    await Should.ThrowAsync<OperationCanceledException>(async () => await run);
+                }
+                host.WaitForExit(5000).ShouldBeTrue("the test host survived its controller");
+            }
+            if (OperatingSystem.IsLinux())
+            {
+                marker[1].ShouldStartWith("/tmp/aslot-");
+                Directory.Exists(marker[1]).ShouldBeFalse("the row retained the host lease");
+            }
+        }
+        finally
+        {
+            stop.Cancel();
+            try { await run; } catch (OperationCanceledException) { }
+        }
+    }
+
+    [Test]
     public Task passing_test_runs_teardown() => Verify("LifecycleHostTests", "passing", 1, success: true);
 
     [Test]

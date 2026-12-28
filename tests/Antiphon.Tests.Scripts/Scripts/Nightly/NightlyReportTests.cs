@@ -342,6 +342,15 @@ public sealed class NightlyReportTests
     // ---- top level: ASCII and T1-T10 ----
 
     [Test]
+    public void A_tolerance_flag_does_not_turn_a_crash_into_an_expected_skip()
+    {
+        var row = new JsonObject { ["id"] = "antiphon", ["exitCode"] = 7, ["result"] = "pass", ["processExitTolerated"] = true };
+        NightlyReport.CountLine(row).ShouldContain("the test host ended abnormally");
+        var summary = new JsonObject { ["suites"] = new JsonArray(row) };
+        NightlyReport.RedTitle(summary, DateTime.UnixEpoch, "Nightly").ShouldContain("exit 7");
+    }
+
+    [Test]
     public void Ascii()
     {
         var rows = new Rows();

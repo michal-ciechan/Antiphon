@@ -24,6 +24,16 @@ public sealed class WatchedTestRunTests
     private const int Pid = 4242;
 
     [Test]
+    public void The_watcher_names_an_abnormal_exit_beside_the_tails()
+    {
+        var run = Watch(new Machine { ExitAfterSeconds = 5, ExitCode = 7 }, "--tag", "app", "--filter", "/*/*/Sample/*");
+
+        run.Exit.ShouldBe(7);
+        run.Output.ShouldContain("the test host ended abnormally");
+        run.Output.ShouldContain("stdout tail");
+    }
+
+    [Test]
     public void A_run_that_exits_keeps_its_code_and_notes_its_progress()
     {
         var machine = new Machine { ExitAfterSeconds = 60, ExitCode = 3, CpuPerSecond = 0.5 };

@@ -8,6 +8,17 @@ namespace Antiphon.Checkpoints.LifecycleHost;
 public sealed class LifecycleHostTests : CheckpointTestBase
 {
     [Test]
+    public async Task controlled_host()
+    {
+        var marker = Environment.GetEnvironmentVariable("C2859_READY")
+            ?? throw new InvalidOperationException("missing controller witness path");
+        File.WriteAllLines(marker + ".tmp", [Environment.ProcessId.ToString(), Environment.GetEnvironmentVariable("TMPDIR") ?? ""]);
+        File.Move(marker + ".tmp", marker);
+        if (Environment.GetEnvironmentVariable("C2859_END") == "exit") Environment.Exit(1);
+        await Task.Delay(Timeout.InfiniteTimeSpan);
+    }
+
+    [Test]
     public void passing()
     {
         var root = TempDir();

@@ -54,6 +54,27 @@ public sealed class PostLandEarlyWarningTests
         RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     [Test]
+    [Arguments(3)]
+    [Arguments(7)]
+    [Arguments(10)]
+    [Arguments(15)]
+    public void A_passing_trx_from_a_failed_shard_is_incomplete(int exit)
+    {
+        var root = OwnedTempRoot.CreateOwned();
+        try
+        {
+            var payload = new PostLandPayload { TipSha = new string('a', 40), BaseSha = new string('b', 40),
+                Shards = [new PostLandShard { Id = "one", Exit = exit }] };
+            var folder = Directory.CreateDirectory(Path.Combine(root, payload.TipSha));
+            File.WriteAllText(Path.Combine(folder.FullName, "one.trx"), Trx(("Ns.Tests", "Ok", "Passed")));
+
+            PostLandEarlyWarning.CompleteOutcome(payload, root, root).ShouldBe(1);
+            payload.SummaryLine.ShouldContain("new-reds=unknown");
+        }
+        finally { OwnedTempRoot.Release(root); }
+    }
+
+    [Test]
     public async Task Docs_only_range_skips()
     {
         using var fixture = Fixture.Create();

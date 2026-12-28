@@ -60,6 +60,23 @@ public class LiveLaneEvidenceTests
     ];
 
     [Test]
+    public void A_nonzero_raw_exit_vetoes_clean_publication()
+    {
+        var root = OwnedTempRoot.CreateOwned();
+        try
+        {
+            var clean = Build(Path.Combine(root, "clean"), cleanFiles: true);
+            foreach (var code in new[] { 7, 10, 15, 42 })
+            {
+                var context = Variant(clean, Path.Combine(root, "exit-" + code), node => node["rawExit"] = code);
+                Expect("Publish", context, 2, "nonzero-exit");
+                if (File.Exists(clean.Public)) throw new InvalidOperationException("published a failed run");
+            }
+        }
+        finally { OwnedTempRoot.Release(root); }
+    }
+
+    [Test]
     public void C680EvidenceIsSanitized()
     {
         var root = Path.Combine("/tmp", "c1545-evidence-" + Guid.NewGuid().ToString("N"));

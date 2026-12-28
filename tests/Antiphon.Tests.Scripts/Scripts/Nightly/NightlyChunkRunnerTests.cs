@@ -22,6 +22,32 @@ namespace Antiphon.Tests.Scripts.Nightly;
 [NotInParallel("QualificationTimingTests")]
 public sealed class NightlyChunkRunnerTests
 {
+    [Test]
+    [Arguments(3)]
+    [Arguments(7)]
+    [Arguments(10)]
+    [Arguments(15)]
+    public void A_complete_trx_cannot_excuse_a_controller_failure(int code)
+    {
+        using var world = new NightlyChunkWorld(NightlyChunkWorld.NativeThen(_ => new NightlyLaunchResult
+        {
+            ExitCode = code, ChildrenExited = true, LogText = "early\nlast native line"
+        }));
+        var outcome = NightlyChunkRunner.Run(world.Context(), world.Suite(), NightlyChunkWorld.Chunk());
+
+        outcome.Error.ShouldBeNull();
+        outcome.TestsPassed.ShouldBeFalse();
+        outcome.Row!["result"].ShouldBe("FAIL");
+        outcome.Row["exitCode"].ShouldBe(code);
+        Items(outcome.Row, "evidenceReasons").Select(PsValue.Str).ShouldContain("process-exit-" + code);
+        if (code == 7)
+        {
+            var detail = PsValue.Str(outcome.Row["detail"]);
+            detail.ShouldContain("the test host ended abnormally");
+            detail.ShouldContain("last native line");
+        }
+    }
+
     // CARD-1836 S1 (CP-1, V-1, R-1, G-1..G-4, G-25, G-26): sealed v2 rows separate a clean execution from unproven work.
     [Test, Timeout(60_000)]
     public void Sealed_rows_distinguish_clean_execution_from_unproven_work(CancellationToken cancellationToken)
