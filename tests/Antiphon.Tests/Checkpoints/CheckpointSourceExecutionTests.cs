@@ -264,10 +264,7 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
         var slotDriver = new FakeDriver();
         var slotClient = new DriftingSlotClient(() => slotSource = sameCountAfter);
         (await CheckpointApp.ExecuteAsync(slotRun, CancellationToken.None,
-            new CheckpointApp.Runtime
-            {
-                Driver = slotDriver, Slots = slotClient, SourceCapture = _ => slotSource,
-            })).ShouldBe(ExitCodes.Invalid, "slot-wait-fingerprint-drift");
+            Runtime(slotDriver, _ => slotSource, slots: slotClient))).ShouldBe(ExitCodes.Invalid, "slot-wait-fingerprint-drift");
         slotClient.Acquires.ShouldBe(1, "slot-wait-acquired-once");
         slotDriver.Calls.ShouldBeEmpty("slot-wait-no-driver");
         Read(slotRun).Source.State.ShouldBe("changed");
@@ -1123,9 +1120,13 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
     // --version, and five git children in an unborn fixture repository) stay in
     // host_written_entries_under_the_row_output_are_adopted_and_cleaned_on_green; GitSnapshot itself is pinned by
     // EvidenceFolderTests and EvidenceFolderGitContractTests.
-    private static CheckpointApp.Runtime Runtime(FakeDriver driver, Func<string, SourceObservation> capture, bool realSnapshots = false) => new()
+    private static CheckpointApp.Runtime Runtime(FakeDriver driver, Func<string, SourceObservation> capture,
+        bool realSnapshots = false, IBuildSlotClient? slots = null) => new()
     {
-        Driver = driver, Slots = new FixedSlotClient("off"), SourceCapture = capture,
+        // The fixture has no task owner. Inheriting the enclosing delegate's identity can refuse
+        // admission before the first source observation, even with a fake driver and slots off.
+        EnvironmentLookup = _ => null,
+        Driver = driver, Slots = slots ?? new FixedSlotClient("off"), SourceCapture = capture,
         HostSnapshotText = realSnapshots ? null : "fixture", GitSnapshotText = realSnapshots ? null : "fixture",
     };
 

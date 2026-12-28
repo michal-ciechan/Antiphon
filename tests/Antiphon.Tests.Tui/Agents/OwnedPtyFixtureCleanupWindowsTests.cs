@@ -1,3 +1,4 @@
+using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -10,7 +11,7 @@ public class OwnedPtyFixtureCleanupWindowsTests
     [Test, Arguments(true), Arguments(false)]
     public async Task Refusal_names_holder_and_never_stops_it(bool release)
     {
-        if (!OperatingSystem.IsWindows()) throw new InvalidOperationException("Native Windows checkpoint required");
+        NativeWindowsGate.Require("CARD-1515 needs Windows file sharing denial and native holder diagnostics.");
         var root = Directory.CreateTempSubdirectory("c1515-holder-").FullName;
         var image = Path.Combine(root, "OpenConsole.exe");
         await File.WriteAllTextAsync(image, "owned file");

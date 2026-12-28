@@ -1,3 +1,4 @@
+using Antiphon.TestSupport;
 using Shouldly;
 using TUnit.Core;
 
@@ -14,6 +15,7 @@ public sealed class DirectoryLinkFixtureWindowsTests
     [Test]
     public async Task C1061_Junction_fixture_creates_moves_and_disposes_owned_link()
     {
+        NativeWindowsGate.Require("CARD-1061 needs native NTFS junction creation and removal on Windows.");
         using var scratch = new NativeJunctionScratch();
         var target = Directory.CreateDirectory(Path.Combine(scratch.Root, "target caf\u00e9 space")).FullName;
         var sentinel = Path.Combine(target, "sentinel.txt");
@@ -74,7 +76,6 @@ internal sealed class NativeJunctionScratch : IDisposable
     private readonly HashSet<string> _createdEntries = [];
     internal NativeJunctionScratch()
     {
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Native Windows qualification required.");
         Root = Directory.CreateTempSubdirectory("c1061-junction-").FullName;
         NativeHardLink.RequireNtfs(Root);
     }

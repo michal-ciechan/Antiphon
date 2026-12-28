@@ -82,6 +82,9 @@ public sealed class CodexTestResidueTests
     [Test]
     public async Task T11_to_T13_a_read_only_reader_sees_the_WAL_deletion_and_the_source_is_ascii()
     {
+        File.ReadAllBytes(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "lib", "Antiphon.Nightly", "CodexTestResidue.cs"))
+            .Count(b => b > 127).ShouldBe(0, "T13 cleanup source is ASCII-only");
+
         using var work = new Work();
         // Keep the writer connected after deleting the row so the deletion remains in the WAL. A read-only SQLite connection
         // must observe the WAL rather than return the stale base database.
@@ -109,7 +112,15 @@ public sealed class CodexTestResidueTests
             """.Replace("\r\n", "\n"));
         var start = new ProcessStartInfo("python") { UseShellExecute = false, CreateNoWindow = true };
         foreach (var argument in new[] { "-I", writer, db, ready, release, Temp + "\\antiphon-codex-canary-wal-regression" }) start.ArgumentList.Add(argument);
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("python did not start");
+        using var process = new Process { StartInfo = start };
+        try
+        {
+            process.Start().ShouldBeTrue("python did not start");
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (OperatingSystem.IsLinux() && ex.NativeErrorCode == 2)
+        {
+            throw new TUnit.Core.Exceptions.SkipTestException("The production WAL reader launches python, which is missing from PATH.");
+        }
         try
         {
             var deadline = DateTime.UtcNow.AddSeconds(10);
@@ -129,9 +140,6 @@ public sealed class CodexTestResidueTests
             File.WriteAllText(release, "");
             if (!process.WaitForExit(10000)) process.Kill(entireProcessTree: true);
         }
-
-        File.ReadAllBytes(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "lib", "Antiphon.Nightly", "CodexTestResidue.cs"))
-            .Count(b => b > 127).ShouldBe(0, "T13 cleanup source is ASCII-only");
     }
 
     [Test]
