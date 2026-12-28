@@ -114,7 +114,7 @@ public partial class AgentTaskReplyIntegrationTests
         {
             services.AddSingleton<TimeProvider>(clock);
             services.AddSingleton(replies);
-        });
+        }, ReplyConnection);
         await using var sweep = provider.CreateAsyncScope();
         await sweep.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().SettleDeferredReportsAsync(default);
         provider.GetRequiredService<DeferredReportSweepMarks>().ShouldHandOff(session, end, null, clock.GetUtcNow().UtcDateTime, 60)
