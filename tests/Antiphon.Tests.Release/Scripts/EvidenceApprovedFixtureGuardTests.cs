@@ -9,7 +9,7 @@ namespace Antiphon.Tests.Scripts;
 
 [Category("Integration")]
 [Category("Slow")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class EvidenceApprovedFixtureGuardTests
 {
     private const string FixturePath = ".antiphon/fixtures/c1022-guard-probe.approved.json";

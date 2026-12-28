@@ -9,7 +9,8 @@ using Shouldly;
 
 namespace Antiphon.Tests.Scripts;
 
-/// <summary>Owned, bounded children and object-only Git plumbing; borrowed objects are read-only. The guards
+/// <summary>Owned, bounded children and object-only Git plumbing; the repository is a --shared clone of the checkout, whose borrowed
+/// objects are read-only. The guards
 /// (EvidencePolicy: antiphon-scripts evidence-diff and evidence-deletion) run in-process.</summary>
 internal sealed class EvidenceGitFixture : IAsyncDisposable
 {

@@ -51,7 +51,7 @@ namespace Antiphon.Tests.Scripts;
 /// </summary>
 [Category("Integration")]
 [Category("Slow")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class ReleaseGatePublicationAuthorityTests
 {
     private const string LedgerControlRow = "C599 V-12: the valid 13-chunk 19-UID control ledger passes the publication gate";

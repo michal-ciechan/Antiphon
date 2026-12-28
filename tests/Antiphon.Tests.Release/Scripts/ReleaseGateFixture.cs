@@ -789,21 +789,7 @@ public sealed class ReleaseGateFixture : IDisposable
     /// New-C599AEvidenceLink: a directory link pointing at target (a junction on Windows, no privilege needed; a symbolic
     /// link elsewhere).
     /// </summary>
-    public static void DirectoryLink(string link, string target)
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            var start = new System.Diagnostics.ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-            foreach (var argument in new[] { "/d", "/c", "mklink", "/J", Path.GetFullPath(link), Path.GetFullPath(target) }) start.ArgumentList.Add(argument);
-            using var process = System.Diagnostics.Process.Start(start)!;
-            process.StandardOutput.ReadToEnd();
-            process.StandardError.ReadToEnd();
-            process.WaitForExit();
-            if (process.ExitCode != 0) throw new InvalidOperationException("mklink /J failed for " + link);
-            return;
-        }
-        Directory.CreateSymbolicLink(link, target);
-    }
+    public static void DirectoryLink(string link, string target) => EvidenceLinks.Owned(link, target);
 
     public void Dispose()
     {
@@ -1087,7 +1073,7 @@ public sealed class FakeReleaseGitHub
 /// The fake Antiphon API of the D-14 readback over real loopback HTTP (the driver's Get-C599CardStub): one listener per
 /// fixture answers GET /fx/&lt;route&gt;/api/cards/&lt;id&gt; from this store, so each fixture's card is its own recipient state; every
 /// request line is logged for the read-only proof. A non-200 Status or a Raw body replaces the card answer; a method other
-/// than GET answers 405.
+/// than GET answers 405. It is a thread of this process on a free loopback port, so its fixtures can run side by side.
 /// </summary>
 public sealed class ReleaseCardApi : IDisposable
 {

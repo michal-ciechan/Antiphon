@@ -37,7 +37,7 @@ namespace Antiphon.Tests.Scripts;
 //    (ReleaseGateGitFixture.Copy).
 [Category("Slow")]
 [Category("Integration")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class ReleaseTagAllocatorTests
 {
     private const string NightlyTree = "lib/Antiphon.Nightly";

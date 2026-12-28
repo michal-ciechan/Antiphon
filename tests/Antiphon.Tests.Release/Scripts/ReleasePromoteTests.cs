@@ -18,7 +18,7 @@ namespace Antiphon.Tests.Scripts;
 /// a moved rc tip is ReleaseCandidateTests' C1311_LongLivedRcRef row "an existing rc/2026-10-15 tip is journalled and not pushed".
 /// </summary>
 [Category("Integration")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class ReleasePromoteTests
 {
     private static readonly DateTime LineDay = new(2026, 10, 15, 12, 0, 0, DateTimeKind.Utc);

@@ -27,7 +27,7 @@ namespace Antiphon.Tests.Scripts;
 /// fields bound to the tested SHA.</para>
 /// </summary>
 [Category("Integration")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class ReleasePublishTests
 {
     private const string StampTag = "v1.20260923.0";

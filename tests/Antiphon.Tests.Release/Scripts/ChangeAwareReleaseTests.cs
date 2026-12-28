@@ -17,7 +17,7 @@ namespace Antiphon.Tests.Scripts;
 /// the tests run applies), on an rc chain's seed repository (NightlyRcChain).
 /// </summary>
 [Category("Integration")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class ChangeAwareReleaseTests
 {
     private static readonly object[] FullMembers = ["antiphon", "session-runner", "client", "scripts"];
