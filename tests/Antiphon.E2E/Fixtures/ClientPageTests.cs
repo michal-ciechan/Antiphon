@@ -177,9 +177,10 @@ public sealed class ClientPageTests
         w.Builds.ShouldBe(1);
     }
 
+    // "x": changed and changed back, as git stash and git stash pop do.
     [Test]
     [Arguments("changed")]
-    [Arguments("x")] // Changed and changed back, as git stash and git stash pop do.
+    [Arguments("x")]
     public void A_source_saved_during_the_build_is_built_again_by_the_same_run(string content)
     {
         using var w = new World();
