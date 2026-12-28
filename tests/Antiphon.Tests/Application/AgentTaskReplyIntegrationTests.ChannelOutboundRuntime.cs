@@ -129,11 +129,10 @@ public partial class AgentTaskReplyIntegrationTests
     }
 
     [Test]
-    public Task Deferred_is_durable_and_releases_runtime() => VerifyDeferredRuntimeAsync();
+    public Task Deferred_is_durable_and_releases_runtime() => VerifyDeferredRuntimeAsync(ReplyDatabase!);
 
-    internal async Task VerifyDeferredRuntimeAsync()
+    internal static async Task VerifyDeferredRuntimeAsync(IsolatedTestSchema isolated)
     {
-        var isolated = ReplyDatabase!;
         var projectId = Guid.NewGuid();
         var boardId = Guid.NewGuid();
         var converterId = Guid.NewGuid();

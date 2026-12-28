@@ -216,8 +216,11 @@ public sealed class ChannelOutboundUnifiedPathTests
         new ChannelOutboundDeliveryTests().VerifyTargetIndependenceAsync(true);
 
     [Test]
-    public Task C519_Deferred_runtime_releases_without_claiming_publication() =>
-        new AgentTaskReplyIntegrationTests().VerifyDeferredRuntimeAsync();
+    public async Task C519_Deferred_runtime_releases_without_claiming_publication()
+    {
+        await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await AgentTaskReplyIntegrationTests.VerifyDeferredRuntimeAsync(isolated);
+    }
 
     // A world's teardown (its harness and its cloned database: about 0.1 s of each ~0.35 s world on the HP laptop on AC)
     // runs in the background while the next world is built and used. A world starts no process and has its own schema
