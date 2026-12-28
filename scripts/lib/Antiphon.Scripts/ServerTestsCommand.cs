@@ -106,7 +106,7 @@ namespace Antiphon.Scripts
 
                 if (exit != 0)
                 {
-                    var detail = phase == "run" && exit == TestHostExit.Abnormal ? " - " + TestHostExit.Name(exit) : "";
+                    var detail = phase == "run" && WatchedTestRun.AbnormalExitNote(exit) is { } note ? " - " + note : "";
                     error.WriteLine($"{Name}: {project} {phase} exited {exit}{detail}");
                 }
                 return exit;
