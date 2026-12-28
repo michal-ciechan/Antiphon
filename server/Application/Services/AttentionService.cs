@@ -121,8 +121,9 @@ public sealed partial class AttentionService
     /// </summary>
     private const int RecentIncidentVisibleLines = 3;
 
-    private static readonly AgentTaskEventType[] HistoricalReceiptEventTypes =
+    private static readonly AgentTaskEventType[] HistoricalLandEventTypes =
     [
+        AgentTaskEventType.LandRefused,
         AgentTaskEventType.Landed,
         AgentTaskEventType.AlreadyPresent,
         AgentTaskEventType.LandedWithResidue,
@@ -1660,113 +1661,33 @@ public sealed partial class AttentionService
             .GroupBy(i => i.ConditionKey ?? i.Kind + ":" + i.TaskId)
             .Select(g => g.First())
             .ToList();
-        // Eligibility stays split. EligibleHistoricalReceiptsAsync omits the receipt group when
-        // the newest event's notification is confirmed (SourceEventId matches and ConfirmedAt is
-        // set), when task.ReplyTo is None, or when task.Status is Succeeded or Canceled and now
-        // minus the newest receipt event's At is at least RecencyWindow (24 hours). That At is
-        // AgentTaskEvent.At on the newest LandRequestId-null Landed, AlreadyPresent,
-        // LandedWithResidue, or LandingCleanup event. It is not AgentTask.CompletedAt.
-        // EligibleHistoricalRefusalsAsync omits a LandRefused when LandRefusalResolvedAsync is
-        // true or task.ReplyTo is None. An unresolved LandRefused has no age check.
-        // A missing AgentTasks row is omitted. The event scan and the task lookup are separate
-        // reads, so a task deleted between them is not a row.
-        // AppendHistoricalLandRowsAsync emits one row. When both groups are eligible the
-        // representative is refusal.Newest. When only the refusal is eligible the representative
-        // is refusal.Newest, the LandRefused event. When only the receipt is eligible the
-        // representative is the newest receipt event.
-        await AppendHistoricalLandRowsAsync(items, now, ct);
+        var groups = await _store.ListHistoricalLandGroupsAsync(HistoricalLandEventTypes, RecentIncidentVisibleLines, ct);
+        foreach (var task in groups.Where(g => Eligible(g.Newest)).GroupBy(g => g.Newest.TaskId).OrderBy(g => g.Key))
+        {
+            // An unresolved refusal represents the task even when the receipt is newer.
+            var source = task.OrderByDescending(g => g.Newest.Refused).First().Newest;
+            var count = task.Sum(g => g.Count);
+            var evidence = task.Count() == 1 ? HistoricalReceiptSentence(count)
+                : FoldHistoricalEvidence(count, task.SelectMany(g => g.Recent).Where(e => e.Id != source.Id));
+            items.Add(new AttentionItemDto(AttentionKind.LandLegacyUnverified, AlertSeverity.Info,
+                source.TaskId, null, source.AgentId, null, source.Title, "Historical Land receipt: LegacyUnverified",
+                evidence, source.At, null, [AttentionAction.OpenDrawer], source.CardId,
+                ConditionKey: $"legacy-land:{source.Id:N}"));
+        }
         return items;
+
+        // Only settled receipts age out, measured from the newest event, never task completion.
+        bool Eligible(AttentionHistoricalLandEvent e) =>
+            !e.Resolved && e.ReplyTo != AgentTaskReplyTo.None
+            && (e.Refused || e.Status is not (AgentTaskStatus.Succeeded or AgentTaskStatus.Canceled)
+                || now - e.At < RecencyWindow);
     }
 
-    private async Task AppendHistoricalLandRowsAsync(
-        List<AttentionItemDto> items, DateTime now, CancellationToken ct)
-    {
-        var receipts = await EligibleHistoricalReceiptsAsync(now, ct);
-        var refusals = await EligibleHistoricalRefusalsAsync(ct);
-        foreach (var taskId in receipts.Keys.Union(refusals.Keys).OrderBy(id => id))
-        {
-            receipts.TryGetValue(taskId, out var receipt);
-            refusals.TryGetValue(taskId, out var refusal);
-            if (receipt is not null && refusal is not null)
-            {
-                var folded = await FoldedHistoricalEventsAsync(taskId, refusal.Newest.Id, ct);
-                AddHistoricalLandRow(
-                    items, refusal.Task, refusal.Newest, receipt.Count + refusal.Count,
-                    FoldHistoricalEvidence(receipt.Count + refusal.Count, folded));
-                continue;
-            }
-
-            var only = refusal ?? receipt!;
-            AddHistoricalLandRow(items, only.Task, only.Newest, only.Count);
-        }
-    }
-
-    private async Task<Dictionary<Guid, EligibleHistoricalGroup>> EligibleHistoricalReceiptsAsync(
-        DateTime now, CancellationToken ct)
-    {
-        var result = new Dictionary<Guid, EligibleHistoricalGroup>();
-        foreach (var group in await LoadHistoricalLandGroupsAsync(ct, HistoricalReceiptEventTypes))
-        {
-            var source = group.Newest;
-            if (await LegacyReceiptConfirmedAsync(source, ct)) continue;
-            var task = await _store.FindTaskOrDefaultAsync(source.AgentTaskId, ct);
-            if (task is null) continue;
-            if (task.ReplyTo == AgentTaskReplyTo.None) continue;
-            // No new delivery obligation. source is the newest receipt event in this group
-            // (OrderByDescending At). The comparison is now - source.At against RecencyWindow
-            // (24 hours), and only after status is already Succeeded or Canceled.
-            if (task.Status is AgentTaskStatus.Succeeded or AgentTaskStatus.Canceled
-                && now - source.At >= RecencyWindow)
-                continue;
-            result[task.Id] = new EligibleHistoricalGroup(task, group.Count, source);
-        }
-
-        return result;
-    }
-
-    /// <summary>
-    /// Task success is not publication. A historical LandRefused is omitted when ReplyTo is
-    /// None, or when its own notification is confirmed, a later outcome receipt for the task is
-    /// confirmed, or a later event records publication Landed or AlreadyPresent. It has no age
-    /// check.
-    /// </summary>
-    private async Task<Dictionary<Guid, EligibleHistoricalGroup>> EligibleHistoricalRefusalsAsync(
-        CancellationToken ct)
-    {
-        var result = new Dictionary<Guid, EligibleHistoricalGroup>();
-        foreach (var group in await LoadHistoricalLandGroupsAsync(ct, AgentTaskEventType.LandRefused))
-        {
-            var source = group.Newest;
-            if (await LandRefusalResolvedAsync(source, ct)) continue;
-            var task = await _store.FindTaskOrDefaultAsync(source.AgentTaskId, ct);
-            if (task is null) continue;
-            if (task.ReplyTo == AgentTaskReplyTo.None) continue;
-            result[task.Id] = new EligibleHistoricalGroup(task, group.Count, source);
-        }
-
-        return result;
-    }
-
-    private async Task<List<AgentTaskEvent>> FoldedHistoricalEventsAsync(
-        Guid taskId, Guid representativeId, CancellationToken ct)
-    {
-        var typeList = HistoricalReceiptEventTypes.Append(AgentTaskEventType.LandRefused).ToArray();
-        var events = await _store.ListFoldedHistoricalEventsAsync(taskId, typeList, ct);
-        return events
-            .Where(e => e.Id != representativeId)
-            .OrderByDescending(e => e.At)
-            .ThenByDescending(e => e.Id)
-            .ToList();
-    }
-
-    private static string FoldHistoricalEvidence(int count, IReadOnlyList<AgentTaskEvent> others)
+    private static string FoldHistoricalEvidence(int count, IEnumerable<AttentionHistoricalLandEvent> others)
     {
         var summary = HistoricalReceiptSentence(count);
-        if (others.Count == 0)
-            return summary;
-
-        var shown = others.Take(RecentIncidentVisibleLines).ToList();
-        var hidden = others.Count - shown.Count;
+        var shown = others.OrderByDescending(e => e.At).ThenByDescending(e => e.Id).Take(RecentIncidentVisibleLines).ToList();
+        var hidden = count - 1 - shown.Count;
         var lines = string.Join("\n", shown.Select(e => Excerpt(e.Detail)));
         if (hidden > 0)
             lines = string.IsNullOrEmpty(lines) ? $"{hidden} more" : lines + $"\n{hidden} more";
@@ -1775,43 +1696,6 @@ public sealed partial class AttentionService
 
     private static string HistoricalReceiptSentence(int count) =>
         $"Historical routing/receipt is unknown; no new message is inferred or replayed. receipts={count}.";
-
-    private async Task<List<HistoricalLandGroup>> LoadHistoricalLandGroupsAsync(
-        CancellationToken ct, params AgentTaskEventType[] types)
-    {
-        var rows = await _store.ListHistoricalLandGroupsAsync(types, ct);
-        return rows.Select(g => new HistoricalLandGroup(g.Count, g.Newest)).ToList();
-    }
-
-    /// <summary>The acknowledgment this projection already used: a notification sourced from the event was confirmed.</summary>
-    private Task<bool> LegacyReceiptConfirmedAsync(AgentTaskEvent source, CancellationToken ct) =>
-        _store.LegacyReceiptConfirmedAsync(source.Id, ct);
-
-    /// <summary>
-    /// Resolved when that acknowledgment covers the refusal, a later outcome receipt for the task
-    /// is confirmed, or a later event records publication Landed or AlreadyPresent.
-    /// </summary>
-    private async Task<bool> LandRefusalResolvedAsync(AgentTaskEvent source, CancellationToken ct)
-    {
-        if (await LegacyReceiptConfirmedAsync(source, ct))
-            return true;
-        if (await _store.LaterLandPublicationAsync(source.AgentTaskId, source.At, ct))
-            return true;
-        return await _store.LaterOutcomeReceiptConfirmedAsync(source.AgentTaskId, source.Id, source.At, ct);
-    }
-
-    private static void AddHistoricalLandRow(
-        List<AttentionItemDto> items, AgentTask task, AgentTaskEvent source, int count, string? evidence = null)
-    {
-        items.Add(new AttentionItemDto(AttentionKind.LandLegacyUnverified, AlertSeverity.Info, task.Id, null, task.AgentId, null,
-            task.Title, "Historical Land receipt: LegacyUnverified",
-            evidence ?? HistoricalReceiptSentence(count),
-            source.At, null, [AttentionAction.OpenDrawer], task.CardId, ConditionKey: $"legacy-land:{source.Id:N}"));
-    }
-
-    private sealed record HistoricalLandGroup(int Count, AgentTaskEvent Newest);
-
-    private sealed record EligibleHistoricalGroup(AgentTask Task, int Count, AgentTaskEvent Newest);
 
     private static List<AttentionItemDto> CollapseLandOutcomeReceipts(List<AttentionItemDto> items)
     {

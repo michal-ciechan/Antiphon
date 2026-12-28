@@ -10,8 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Antiphon.Server.Infrastructure.Data;
 
 /// <summary>
-/// CARD-1729 Phase 9: the queries <c>AttentionService.cs</c> ran on its context, moved unchanged. Locals the feed
-/// captured keep their names, and a per-row read stays a per-row read.
+/// Database projections for the attention feed.
 /// </summary>
 public sealed partial class AttentionStore
 {
@@ -265,9 +264,6 @@ public sealed partial class AttentionStore
     public Task<AgentTask> FindTaskAsync(Guid id, CancellationToken ct) =>
         db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == id, ct);
 
-    public Task<AgentTask?> FindTaskOrDefaultAsync(Guid id, CancellationToken ct) =>
-        db.AgentTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, ct);
-
     public Task<List<AgentTaskDispatchWarningIntent>> ListPendingDispatchWarningIntentsAsync(CancellationToken ct) =>
         db.AgentTaskDispatchWarningIntents.AsNoTracking()
             .Where(i => i.MaterializedAt == null && i.ReplyTo != AgentTaskReplyTo.None)
@@ -285,41 +281,33 @@ public sealed partial class AttentionStore
              (int?)m.DeliveryAttempts)).ToListAsync(ct);
 
     public async Task<List<AttentionHistoricalLandGroup>> ListHistoricalLandGroupsAsync(
-        AgentTaskEventType[] types, CancellationToken ct)
+        AgentTaskEventType[] types, int visibleLines, CancellationToken ct)
     {
-        var typeList = types.ToArray();
-        var rows = await db.AgentTaskEvents.AsNoTracking()
-            .Where(e => e.LandRequestId == null && typeList.Contains(e.Type))
-            .GroupBy(e => e.AgentTaskId)
-            .Select(g => new { Count = g.Count(), Newest = g.OrderByDescending(e => e.At).First() })
-            .ToListAsync(ct);
-        return rows.Select(g => new AttentionHistoricalLandGroup(g.Count, g.Newest)).ToList();
+        // Include the representative plus enough events from each side for a mixed evidence tail.
+        // A later publication or confirmed outcome resolves only a refusal, even on a newer request.
+        var groups = await db.AgentTaskEvents.AsNoTracking().AsSingleQuery()
+            .Where(e => e.LandRequestId == null && types.Contains(e.Type))
+            .GroupBy(e => new { e.AgentTaskId, Refused = e.Type == AgentTaskEventType.LandRefused })
+            .Select(g => new
+            {
+                Count = g.Count(),
+                Recent = g.OrderByDescending(e => e.At).ThenByDescending(e => e.Id).Take(visibleLines + 1)
+                    .Select(e => new AttentionHistoricalLandEvent(
+                        e.Id, e.At, e.Detail, e.AgentTaskId, e.AgentTask.AgentId, e.AgentTask.CardId,
+                        e.AgentTask.Title, e.AgentTask.ReplyTo, e.AgentTask.Status, e.Type == AgentTaskEventType.LandRefused,
+                        db.AgentTaskLandNotifications.Any(n => n.SourceEventId == e.Id && n.ConfirmedAt != null)
+                        || (e.Type == AgentTaskEventType.LandRefused && (
+                            db.AgentTaskEvents.Any(later => later.AgentTaskId == e.AgentTaskId && later.At > e.At
+                                && (later.LandingPublication == LandPublicationOutcome.Landed
+                                    || later.LandingPublication == LandPublicationOutcome.AlreadyPresent))
+                            || db.AgentTaskLandNotifications.Any(n => n.TaskId == e.AgentTaskId && n.ConfirmedAt != null
+                                && n.Kind == LandNotificationKind.Outcome && n.SourceEventId != e.Id
+                                && db.AgentTaskEvents.Any(later => later.Id == n.SourceEventId && later.At > e.At))))))
+                    .ToList(),
+            }).ToListAsync(ct);
+        // The required task join can leave an orphan event group without a representative.
+        return groups.Where(g => g.Recent.Count > 0).Select(g => new AttentionHistoricalLandGroup(g.Count, g.Recent)).ToList();
     }
-
-    public Task<List<AgentTaskEvent>> ListFoldedHistoricalEventsAsync(
-        Guid taskId, AgentTaskEventType[] typeList, CancellationToken ct) =>
-        db.AgentTaskEvents.AsNoTracking()
-            .Where(e => e.AgentTaskId == taskId && e.LandRequestId == null && typeList.Contains(e.Type))
-            .ToListAsync(ct);
-
-    public Task<bool> LegacyReceiptConfirmedAsync(Guid sourceId, CancellationToken ct) =>
-        db.AgentTaskLandNotifications.AnyAsync(n => n.SourceEventId == sourceId && n.ConfirmedAt != null, ct);
-
-    public Task<bool> LaterLandPublicationAsync(Guid agentTaskId, DateTime at, CancellationToken ct) =>
-        db.AgentTaskEvents.AnyAsync(e =>
-            e.AgentTaskId == agentTaskId
-            && e.At > at
-            && (e.LandingPublication == LandPublicationOutcome.Landed
-                || e.LandingPublication == LandPublicationOutcome.AlreadyPresent), ct);
-
-    public Task<bool> LaterOutcomeReceiptConfirmedAsync(
-        Guid agentTaskId, Guid sourceId, DateTime at, CancellationToken ct) =>
-        db.AgentTaskLandNotifications.AnyAsync(n =>
-            n.TaskId == agentTaskId
-            && n.ConfirmedAt != null
-            && n.Kind == LandNotificationKind.Outcome
-            && n.SourceEventId != sourceId
-            && db.AgentTaskEvents.Any(e => e.Id == n.SourceEventId && e.At > at), ct);
 
     public async Task<AttentionParkedPage> ListParkedMessagesAsync(int maxAttempts, int skip, int limit, CancellationToken ct)
     {
