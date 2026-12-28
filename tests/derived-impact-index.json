@@ -28146,9 +28146,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestBase.Diagnostics.cs",
-      "classes": 95,
+      "classes": 96,
       "reason": "cap",
-      "owed": 70,
+      "owed": 71,
       "first": [
         "CheckpointProcessIdentityTests",
         "CheckpointReceiptSafetyTests",
@@ -28196,6 +28196,7 @@
         "DetachedLauncherTests",
         "EvidenceFolderGitContractTests",
         "EvidenceFolderTests",
+        "HeldPipeProcessContractTests",
         "HostCleanupCheckpointCompatibilityTests",
         "LifecycleHostTests",
         "LifecycleSetupFailureTests",
@@ -28234,9 +28235,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestScope.cs",
-      "classes": 98,
+      "classes": 99,
       "reason": "cap",
-      "owed": 73,
+      "owed": 74,
       "first": [
         "CheckpointReceiptSafetyTests",
         "CheckpointReceiptStallBudgetTests",
@@ -28286,6 +28287,7 @@
         "DetachedLauncherTests",
         "EvidenceFolderGitContractTests",
         "EvidenceFolderTests",
+        "HeldPipeProcessContractTests",
         "HostCleanupCheckpointExtractionTests",
         "LifecycleHostTests",
         "LifecycleSetupFailureTests",
@@ -28325,9 +28327,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointTestSupport.cs",
-      "classes": 68,
+      "classes": 69,
       "reason": "cap",
-      "owed": 43,
+      "owed": 44,
       "first": [
         "TimingJournalTests",
         "ProjectReportTests",
@@ -28365,6 +28367,7 @@
         "CheckpointTerminalReceiptTests",
         "CheckpointToolCopyCleanupTests",
         "CheckpointWindowsAnchoredDeleteTests",
+        "DetachedLauncherTests",
         "EvidenceFolderTests",
         "LoadTimeoutBoundWitnessTests",
         "OutputCleanupContractTests",
@@ -28603,9 +28606,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/CheckpointToolSpawnLimit.cs",
-      "classes": 53,
+      "classes": 54,
       "reason": "cap",
-      "owed": 28,
+      "owed": 29,
       "first": [
         "CheckpointRecoveryWindowsTests",
         "CheckpointScriptedBuildFidelityTests",
@@ -28636,6 +28639,7 @@
         "DetachedLauncherTests",
         "EvidenceFolderGitContractTests",
         "EvidenceFolderTests",
+        "HeldPipeProcessContractTests",
         "PlanCoverageHandleTests",
         "ProcStatVanishedReadTests",
         "ProcessSpawnLimitTests",
@@ -65024,7 +65028,8 @@
         "CheckpointLaunchCleanupTests",
         "CheckpointRecoveryWindowsTests",
         "CheckpointTaskOwnershipTests",
-        "CheckpointToolSourceTests"
+        "CheckpointToolSourceTests",
+        "DetachedLauncherTests"
       ]
     },
     {
@@ -71411,7 +71416,8 @@
         "CheckpointScriptedBuildFidelityTests",
         "CheckpointShapeConflictTests",
         "CheckpointTrackedBaselineTests",
-        "ProcessDriverTests"
+        "ProcessDriverTests",
+        "RowRunnerTests"
       ]
     },
     {
@@ -74066,6 +74072,7 @@
         "ScriptHarnessWindowsOwnershipTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionMessageQueuePtyIntegrationTests",
+        "TimeoutProcessContractTests",
         "WorktreeLockDiagnosticsWindowsTests"
       ]
     },
