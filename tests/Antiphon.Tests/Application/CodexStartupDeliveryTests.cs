@@ -363,7 +363,7 @@ public sealed class CodexStartupDeliveryTests
         await using var h = await CreateCodexHarnessAsync(SessionStatus.Running);
         var adapter = h.Adapter;
         adapter.ReadyResult = true;
-        adapter.EchoTypedInputToScreen = true;
+        ShowCodexBox(adapter);
         const string body = "held composer body";
         adapter.PrimeComposer(body);
         await h.SeedPendingMessageAsync(body, deliveryAttempts: 1, status: QueuedMessageStatus.Sent);
@@ -533,6 +533,7 @@ public sealed class CodexStartupDeliveryTests
         await using var h = await CreateCodexHarnessAsync(SessionStatus.Running);
         var adapter = h.Adapter;
         adapter.ReadyResult = true;
+        ShowCodexBox(adapter);
         const string body = "untyped after commit";
         var id = await h.SeedPendingMessageAsync(body, deliveryAttempts: 1, status: QueuedMessageStatus.Sent);
         await h.Queue.FlushSessionAsync(h.SessionId, CancellationToken.None);
@@ -803,6 +804,14 @@ public sealed class CodexStartupDeliveryTests
         await adapter.StartAsync(SpecWithGeneration(DateTime.UtcNow), CancellationToken.None);
         (await adapter.WaitForReadyAsync(CancellationToken.None)).ShouldBeFalse();
         client.Writes.ShouldBeEmpty();
+    }
+
+    // A recovery presses Enter only into a message in the box, and types again only into a box that reads empty.
+    private static void ShowCodexBox(FakeAgentProtocolAdapter adapter)
+    {
+        adapter.RenderedScreenIncludesComposer = true;
+        adapter.BeforeRenderedSnapshot = () => adapter.RenderedScreenOverride =
+            $"\n\u203a {adapter.ComposerText}\n\n  GPT-6.1-Sol medium \u00b7 /test/cwd";
     }
 
     private static async Task<BridgeQueueHarness> CreateCodexHarnessAsync(
