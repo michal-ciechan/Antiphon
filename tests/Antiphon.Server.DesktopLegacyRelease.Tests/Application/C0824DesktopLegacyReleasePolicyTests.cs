@@ -1698,9 +1698,9 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
         var real = new List<DesktopLegacyWorld.Handle>();
         using (phases.Begin(TestPhaseKind.FixtureSetup, "seed-real"))
             for (var i = 0; i < BacklogCap + 2; i++) real.Add(await w.AddTaskAsync(ageHours: 24 * 30 + BacklogCap + 2 - i));
-        var absent = new List<DesktopLegacyWorld.Handle>();
+        List<DesktopLegacyWorld.Handle> absent;
         using (phases.Begin(TestPhaseKind.FixtureSetup, "seed-absent"))
-            for (var i = 0; i < BacklogAbsent; i++) absent.Add(await w.AddTaskAsync(shape: "none", ageHours: 24 * 3 + i));
+            absent = await w.AddAbsentTasksAsync(BacklogAbsent, 24 * 3);
         var oldest = real.Take(BacklogCap).ToList();
         var origin = await w.OriginRefsAsync();
         w.ClearTrace();
@@ -1727,7 +1727,7 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
                 paged.ShouldBe(300);
             }
             await using (var db = w.Db()) (await db.TaskWorktreeRetirements.CountAsync()).ShouldBe(0);
-            foreach (var t in real.Skip(BacklogCap).Concat(absent)) w.AssertNoGit(t);
+            w.AssertNoGit(real.Skip(BacklogCap).Concat(absent));
             return;
         }
 
@@ -1737,7 +1737,7 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
         clock.Elapsed.ShouldBeLessThan(BacklogTickBudget, "the bounded tick's wall time");
         first.Retired.ShouldBe(BacklogCap);
         foreach (var t in oldest) await w.AssertRetiredAsync(t, origin);
-        foreach (var t in real.Skip(BacklogCap).Concat(absent)) w.AssertNoGit(t);
+        w.AssertNoGit(real.Skip(BacklogCap).Concat(absent));
         (await w.RowsAsync(first.RunId)).Count(r => r.ReasonCode == "directory_absent").ShouldBe(BacklogAbsent);
         DesktopLegacyReleasePolicyService.TickResult second;
         using (phases.Begin(TestPhaseKind.OurCode, "tick-2")) second = await w.TickAsync();
@@ -1848,8 +1848,7 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
         hook.Inner = w.Clock;
         var pauses = 0;
         hook.OnPause = () => pauses++;
-        var absent = new List<DesktopLegacyWorld.Handle>();
-        for (var i = 0; i < 1000; i++) absent.Add(await w.AddTaskAsync(shape: "none", ageHours: 24 * 30 + i));
+        var absent = await w.AddAbsentTasksAsync(1000, 24 * 30);
         var absentIds = absent.Select(t => (Guid?)t.Id).ToHashSet();
         // dirty[0] is the oldest held tree; the eligible tree is the newest candidate of all.
         var dirty = new List<DesktopLegacyWorld.Handle>();
@@ -1877,7 +1876,7 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
                 prechecked.ShouldBe(dirty.Skip(2 * (tick - 1)).Take(2).ToList(), $"tick {tick} continues where the last one stopped");
             else
                 prechecked.ShouldBe([dirty[0]], "tick 4: the eligible tree first, then the least recently checked held tree");
-            foreach (var t in absent) w.AssertNoGit(t);
+            w.AssertNoGit(absent);
             rows.Count(r => absentIds.Contains(r.TaskId)).ShouldBe(tick == 1 ? 1000 : 0, $"tick {tick}: a missing directory is recorded once");
             rows.Where(r => absentIds.Contains(r.TaskId)).ShouldAllBe(r => r.ReasonCode == "directory_absent");
             if (tick > 1) rows.Count.ShouldBeLessThanOrEqualTo(4, $"tick {tick}: no unbounded row growth (2 x cap)");
