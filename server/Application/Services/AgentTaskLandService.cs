@@ -2178,12 +2178,14 @@ public sealed class AgentTaskLandService
                 "--no-build", "--artifacts-path", output, "--configuration", "Debug", "--", "--treenode-filter", filter,
                 "--report-trx", "--results-directory", results, "--report-trx-filename", "landing-verification.trx"]);
             // MTP uses exit 8 when the selected filter executes no cases in this assembly.
-            if (!tests.Ok && tests.ExitCode != 8)
-                return Finish(LandVerification.Failure("tests", project + ": " + Output(tests)));
+            if (!tests.Ok && tests.ExitCode != TestHostExit.ZeroTests)
+                return Finish(LandVerification.Failure("tests", project + ": " + (tests.ExitCode == TestHostExit.Abnormal
+                    ? TestHostExit.Describe(TestHostExit.Abnormal, tests.StdOut, tests.StdErr)
+                    : Output(tests))));
             var reportPath = Path.Combine(results, "landing-verification.trx");
             if (!File.Exists(reportPath))
             {
-                if (tests.ExitCode == 8) continue;
+                if (tests.ExitCode == TestHostExit.ZeroTests) continue;
                 return Finish(LandVerification.Failure("tests", "fresh_test_report_missing_or_ambiguous"));
             }
 
@@ -2196,7 +2198,7 @@ public sealed class AgentTaskLandService
             var counters = report.Descendants().Where(e => e.Name.LocalName == "Counters").Take(2).ToArray();
             if (counters.Length != 1)
                 return Finish(LandVerification.Failure("tests", "fresh_test_report_missing_or_ambiguous"));
-            if (tests.ExitCode == 8 && (string?)counters[0].Attribute("executed") == "0"
+            if (tests.ExitCode == TestHostExit.ZeroTests && (string?)counters[0].Attribute("executed") == "0"
                 && (string?)counters[0].Attribute("failed") == "0")
                 continue;
             if (!tests.Ok || !HasPassingTestCounters(counters[0], out var count))
