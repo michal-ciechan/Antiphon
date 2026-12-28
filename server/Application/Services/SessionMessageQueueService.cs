@@ -750,6 +750,13 @@ public sealed partial class SessionMessageQueueService
                         }
                     }
 
+                    if (outcome.Verdict == DeliveryVerdict.NoTranscriptRecord && IsCompactCommand(kind, nowBody)
+                        && !await ClaudeBoxHoldsAsync(sessionId, nowBody, ct))
+                    {
+                        await KeepUnfinishedCompactAsync(sessionId, nowBody, origin, nowBaseline, ct);
+                        throw new InputDeliveryUncertainException(sessionId);
+                    }
+
                     await HandleDeliveryFailureAsync(sessionId, null, outcome.Verdict, ct, capturedGeneration, pointerConsumed: outcome.PointerConsumed);
                     throw new ConflictException(
                         "Message delivery could not be verified — the terminal did not accept it "
@@ -4447,6 +4454,33 @@ public sealed partial class SessionMessageQueueService
     private static bool IsCompactCommand(AgentKind? kind, string body) =>
         kind == AgentKind.ClaudeCode && body.StartsWith('/')
         && FirstCommandToken(body) == ProviderContractCatalog.For(kind.Value).RefocusCompact.Command;
+
+    // CARD-2809: Mode:Now has no row. Without one nothing would wait for the boundary of a /compact that outlasts the
+    // confirm window, and the next message would be typed into the compaction. Keep the attempt as the queue does.
+    private async Task KeepUnfinishedCompactAsync(
+        Guid sessionId, string body, QueuedMessageOrigin origin, TranscriptBaseline baseline, CancellationToken ct)
+    {
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+        var started = baseline.CapturedAt ?? UtcNow();
+        store.Add(new SessionQueuedMessage
+        {
+            Id = Guid.NewGuid(),
+            AgentSessionId = sessionId,
+            Body = body,
+            Status = QueuedMessageStatus.Sent,
+            Sequence = await store.NextQueueSequenceAsync(sessionId, ct),
+            CreatedAt = started,
+            SentAt = started,
+            Origin = origin,
+            DeliveryAttempts = 1,
+            LastDeliveryStartedAt = started,
+            LastDeliveryGeneration = baseline.Generation,
+            LastDeliveryBaselineSequence = baseline.Observable ? baseline.MaxSequence : null,
+        });
+        await store.SaveAsync(ct);
+        await PublishQueueChangedAsync(await GetQueueAsync(sessionId, ct), ct);
+    }
 
     // Unlike an echoed command, a boundary carries no body. Exclude backfill as well as
     // earlier sequence numbers, and never transfer a receipt between process generations.

@@ -103,6 +103,28 @@ public class C2809RefocusAlwaysOnTests
         h.Adapter.KillGenerationCalls.ShouldBeEmpty();
     }
 
+    /// <summary>"Send now" keeps no queue row, so nothing remembered the command once the wait was over.</summary>
+    [Test]
+    public async Task C2809_A_compact_sent_now_keeps_the_session_and_holds_the_next_message()
+    {
+        await using var h = await CreateAsync();
+        AfterCompact(h, () => Task.CompletedTask);
+        var write = h.Now;
+
+        var answer = await Should.ThrowAsync<Exception>(() =>
+            h.Queue.EnqueueAsync(h.SessionId, Compact, MessageSendMode.Now, Ct));
+
+        h.Adapter.KillGenerationCalls.ShouldBeEmpty("the compaction is still running");
+        answer.ShouldBeOfType<InputDeliveryUncertainException>("the caller hears that the result is unknown");
+        await h.Queue.EnqueueAsync(h.SessionId, Brief, MessageSendMode.WhenIdle, Ct);
+        h.Adapter.SubmittedBodies.ShouldBe([Compact], "Claude would not record it in time, and that ends the session too");
+
+        await BoundaryAsync(h, write.AddSeconds(111));
+        await FlushAtAsync(h, write.AddSeconds(112));
+        h.Adapter.SubmittedBodies.ShouldBe([Compact, Brief]);
+        h.Adapter.KillGenerationCalls.ShouldBeEmpty();
+    }
+
     /// <summary>Control. A command that never left the box is a wedged terminal, as for every message.</summary>
     [Test]
     [Arguments(MessageSendMode.WhenIdle)]
