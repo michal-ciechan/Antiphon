@@ -664,6 +664,8 @@ public sealed partial class SessionMessageQueueService
             var nowLock = GetLock(sessionId);
             await nowLock.WaitAsync(ct);
             DeliveryOutcome outcome;
+            var written = InputWriteTrace.BeginWrite();
+            (string Body, TranscriptBaseline Baseline)? unfinishedCompact = null;
             try
             {
                 if (!await CanWriteResumeInputAsync(sessionId, ct))
@@ -688,7 +690,11 @@ public sealed partial class SessionMessageQueueService
                         Math.Max(0, _verification.UnobservableBaselineConfirmClockToleranceSeconds));
 
                 var capturedGeneration = await CaptureSessionGenerationAsync(sessionId, ct);
+                if (IsCompactCommand(kind, nowBody))
+                    unfinishedCompact = (nowBody, nowBaseline);
                 outcome = await DeliverAsync(sessionId, nowBody, ct, nowBaseline);
+                if (outcome.Verdict != DeliveryVerdict.NoTranscriptRecord && !outcome.SubmitWithheld)
+                    unfinishedCompact = null;
                 if (outcome.ScreenEnters is int enters)
                     await ReportScreenOnlyAsync(sessionId, enters, ct);
                 if (outcome.Verdict == DeliveryVerdict.ForbiddenBody)
@@ -750,18 +756,21 @@ public sealed partial class SessionMessageQueueService
                         }
                     }
 
-                    if (outcome.Verdict == DeliveryVerdict.NoTranscriptRecord && IsCompactCommand(kind, nowBody)
-                        && !await ClaudeBoxHoldsAsync(sessionId, nowBody, ct))
-                    {
-                        await KeepUnfinishedCompactAsync(sessionId, nowBody, origin, nowBaseline, ct);
+                    if (unfinishedCompact is not null && !await ClaudeBoxHoldsAsync(sessionId, nowBody, ct))
                         throw new InputDeliveryUncertainException(sessionId);
-                    }
-
+                    unfinishedCompact = null;
                     await HandleDeliveryFailureAsync(sessionId, null, outcome.Verdict, ct, capturedGeneration, pointerConsumed: outcome.PointerConsumed);
                     throw new ConflictException(
                         "Message delivery could not be verified — the terminal did not accept it "
                         + $"({Describe(outcome.Verdict)}). See the agent's incidents.");
                 }
+            }
+            catch (Exception ex) when (unfinishedCompact is not null && written.MayHaveLeft
+                && InputDeliveryUncertainException.Is(ex))
+            {
+                // Also when the caller has gone or the connection broke during the wait: Claude compacts all the same.
+                await KeepUnfinishedCompactAsync(sessionId, unfinishedCompact.Value.Body, origin, unfinishedCompact.Value.Baseline);
+                throw;
             }
             finally
             {
@@ -4460,8 +4469,9 @@ public sealed partial class SessionMessageQueueService
     // CARD-2809: Mode:Now has no row. Without one nothing would wait for the boundary of a /compact that outlasts the
     // confirm window, and the next message would be typed into the compaction. Keep the attempt as the queue does.
     private async Task KeepUnfinishedCompactAsync(
-        Guid sessionId, string body, QueuedMessageOrigin origin, TranscriptBaseline baseline, CancellationToken ct)
+        Guid sessionId, string body, QueuedMessageOrigin origin, TranscriptBaseline baseline)
     {
+        var ct = CancellationToken.None; // The caller may be gone.
         await using var scope = _scopeFactory.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
         var started = baseline.CapturedAt ?? UtcNow();

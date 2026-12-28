@@ -112,17 +112,28 @@ public class C2809RefocusAlwaysOnTests
 
     /// <summary>"Send now" keeps no queue row, so nothing remembered the command once the wait was over.</summary>
     [Test]
-    public async Task C2809_A_compact_sent_now_keeps_the_session_and_holds_the_next_message()
+    [Arguments("waited")]
+    [Arguments("caller-gone")]
+    [Arguments("runner-away")]
+    public async Task C2809_A_compact_sent_now_keeps_the_session_and_holds_the_next_message(string shape)
     {
         await using var h = await CreateAsync();
-        AfterCompact(h, () => Task.CompletedTask);
+        using var caller = new CancellationTokenSource();
+        AfterCompact(h, () => shape == "caller-gone" ? caller.CancelAsync() : Task.CompletedTask);
+        var enters = 0;
+        h.Adapter.BeforeConditionalAdmission = (request, _) =>
+        {
+            h.Adapter.ConditionalOutcomeOverride = shape == "runner-away" && request.Input == "\r" && ++enters == 2
+                ? ConditionalInputOutcomes.ObservationUnknown : null;
+            return Task.CompletedTask;
+        };
         var write = h.Now;
 
         var answer = await Should.ThrowAsync<Exception>(() =>
-            h.Queue.EnqueueAsync(h.SessionId, Compact, MessageSendMode.Now, Ct));
+            h.Queue.EnqueueAsync(h.SessionId, Compact, MessageSendMode.Now, caller.Token));
 
         h.Adapter.KillGenerationCalls.ShouldBeEmpty("the compaction is still running");
-        answer.ShouldBeOfType<InputDeliveryUncertainException>("the caller hears that the result is unknown");
+        InputDeliveryUncertainException.Is(answer).ShouldBeTrue("the caller hears that the result is unknown");
         await h.Queue.EnqueueAsync(h.SessionId, Brief, MessageSendMode.WhenIdle, Ct);
         h.Adapter.SubmittedBodies.ShouldBe([Compact], "Claude would not record it in time, and that ends the session too");
 
@@ -130,6 +141,21 @@ public class C2809RefocusAlwaysOnTests
         await FlushAtAsync(h, write.AddSeconds(112));
         h.Adapter.SubmittedBodies.ShouldBe([Compact, Brief]);
         h.Adapter.KillGenerationCalls.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task C2809_A_compact_sent_now_of_which_nothing_left_is_not_kept()
+    {
+        await using var h = await CreateAsync();
+        using var caller = new CancellationTokenSource();
+        h.Adapter.BeforeRenderedSnapshot = caller.Cancel;
+
+        await Should.ThrowAsync<OperationCanceledException>(() =>
+            h.Queue.EnqueueAsync(h.SessionId, Compact, MessageSendMode.Now, caller.Token));
+
+        h.Adapter.Inputs.ShouldBeEmpty();
+        await using var db = BridgeQueueHarness.CreateContext();
+        (await db.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == h.SessionId)).ShouldBeFalse();
     }
 
     /// <summary>
