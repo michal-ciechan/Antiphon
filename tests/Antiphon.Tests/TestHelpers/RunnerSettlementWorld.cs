@@ -231,7 +231,9 @@ internal sealed class RunnerSettlementWorld : IAsyncDisposable
             sp.GetRequiredService<IEventBus>(),
             DebtClock,
             sp.GetRequiredService<ILogger<SettlementSyncRecoveryService>>(),
-            sp.GetRequiredService<IOptions<DelegationSettings>>()));
+            sp.GetRequiredService<IOptions<DelegationSettings>>(),
+            new SettlementSyncPublicationReader(sp.GetRequiredService<ILandingGit>(),
+                sp.GetRequiredService<ILogger<SettlementSyncPublicationReader>>())));
         services.AddPhase9DispatcherStore();
         services.AddScoped<AgentTaskDispatcher>();
         services.AddScoped<AgentReviewCheckpointService>();

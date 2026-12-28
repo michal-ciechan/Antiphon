@@ -1,6 +1,7 @@
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace Antiphon.Server.Infrastructure.Data;
@@ -9,12 +10,20 @@ public sealed class SettlementSyncRecoveryStore(AppDbContext db) : ISettlementSy
 {
     public bool HasPendingChanges => db.ChangeTracker.HasChanges();
 
-    public Task<List<Guid>> ListDueAsync(DateTime now, CancellationToken ct) =>
+    public Task<List<DueSettlementSyncDebt>> ListDueAsync(DateTime now, CancellationToken ct) =>
         db.AgentTaskSyncDebts.AsNoTracking()
             .Where(d => (d.State == AgentTaskSyncDebtState.Pending && d.NextAttemptAt <= now)
                 || (d.State == AgentTaskSyncDebtState.Held
                     && (d.NextAttemptAt == null || d.NextAttemptAt <= now)))
-            .OrderBy(d => d.NextAttemptAt).ThenBy(d => d.Id).Select(d => d.Id).Take(32).ToListAsync(ct);
+            .OrderBy(d => d.NextAttemptAt).ThenBy(d => d.Id).Take(32)
+            .Select(d => new DueSettlementSyncDebt(d, db.AgentTaskLandings.AsNoTracking()
+                .Where(l => l.TaskId == d.TaskId && l.OriginalSourceSha == d.SourceSha
+                    && l.RepositoryPath == d.RepositoryPath && l.SourceFullRef == d.FullRef
+                    && (d.EndpointFingerprint == null || l.RemoteFingerprint == d.EndpointFingerprint)
+                    && l.RemoteName == "origin" && l.DestinationFullRef == "refs/heads/master"
+                    && l.RemoteConfirmedAt != null
+                    && (l.Publication == LandPublicationOutcome.Landed || l.Publication == LandPublicationOutcome.AlreadyPresent))
+                .ToList())).AsSingleQuery().ToListAsync(ct);
 
     public Task<AgentTaskSyncDebt?> FindDebtAsync(Guid id, CancellationToken ct) =>
         db.AgentTaskSyncDebts.AsNoTracking().SingleOrDefaultAsync(d => d.Id == id, ct);

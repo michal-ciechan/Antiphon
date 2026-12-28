@@ -803,6 +803,7 @@ internal static class AntiphonComposition
         builder.Services.AddScoped<IBlockedTaskSyncRecoveryStore, BlockedTaskSyncRecoveryStore>();
         builder.Services.AddScoped<BlockedTaskSyncRecoveryService>();
         builder.Services.AddScoped<ISettlementSyncRecoveryStore, SettlementSyncRecoveryStore>();
+        builder.Services.AddScoped<ISettlementSyncPublicationReader, SettlementSyncPublicationReader>();
         builder.Services.AddScoped<ICardWorktreeMirrorCleanupStore, CardWorktreeMirrorCleanupStore>();
         builder.Services.AddScoped<SettlementSyncRecoveryService>();
         builder.Services.AddScoped<IAgentTaskInputStore, AgentTaskInputStore>();

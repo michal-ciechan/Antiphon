@@ -14,9 +14,9 @@ namespace Antiphon.Server.Application.Services;
 /// runs outside the claim transaction, and the only write is the debt row. An exhausted Held
 /// recheck reads desktop HEAD inside its claim and does not fast-forward. An empty table costs the one
 /// indexed read in <see cref="SweepAsync"/>. A Held row is re-checked every
-/// <see cref="HeldRecheckMinutes"/> by restamping <c>NextAttemptAt</c>. Every Held reason
-/// except <c>settlement_sync_attempts_exhausted</c> does not read the filesystem, match a path,
-/// query a retirement, run Git, or fast-forward, and it does not supersede:
+/// <see cref="HeldRecheckMinutes"/> by restamping <c>NextAttemptAt</c>. Publication on master
+/// can supersede a due row before the claim, with no change to the desktop checkout.
+/// The Held claim does not infer retirement from registration because
 /// <see cref="AgentTaskSyncDebt"/> has no registration id a complete retirement can be bound to.
 /// A debt held for exhausted attempts is re-checked on that same hour by reading the desktop
 /// worktree HEAD only. When that HEAD is the recorded source and the episode still matches, the
@@ -32,7 +32,7 @@ namespace Antiphon.Server.Application.Services;
 public sealed class SettlementSyncRecoveryService(ISettlementSyncRecoveryStore store, IUnitOfWork work,
     IRowLocks locks, TaskWorkspaceContextResolver workspaceContexts, RemoteWorkspaceService workspace,
     IEventBus events, TimeProvider clock, ILogger<SettlementSyncRecoveryService> logger,
-    IOptions<DelegationSettings> delegation)
+    IOptions<DelegationSettings> delegation, ISettlementSyncPublicationReader? publicationReader = null)
 {
     /// <summary>CARD-1136 D-3. Not a setting. A Held row is revisited at most once per hour.</summary>
     private const int HeldRecheckMinutes = 60;
@@ -97,13 +97,26 @@ public sealed class SettlementSyncRecoveryService(ISettlementSyncRecoveryStore s
         if (work.InTransaction || System.Transactions.Transaction.Current is not null
             || store.HasPendingChanges) return 0;
         var now = clock.GetUtcNow().UtcDateTime;
-        var ids = await store.ListDueAsync(now, ct);
+        var due = await store.ListDueAsync(now, ct);
+        var published = publicationReader is null || due.Count == 0
+            ? [] : await publicationReader.FindPublishedAsync(due, ct);
         var attempted = 0;
-        foreach (var id in ids)
+        foreach (var row in due)
         {
+            var debt = row.Debt;
+            var id = debt.Id;
             ct.ThrowIfCancellationRequested();
             try
             {
+                if (published.Contains(id))
+                {
+                    if (await store.MarkTerminalAsync(debt, AgentTaskSyncDebtState.Superseded,
+                            "settlement_sync_published_on_master", null, now, ct) == 1
+                        && await store.FindTaskAsync(debt.TaskId, ct) is { } task)
+                        await events.PublishToGroupAsync("dashboard", "AgentTaskChanged",
+                            new { taskId = task.Id, rootId = task.RootTaskId }, ct);
+                    continue;
+                }
                 var claim = await ClaimAsync(id, now, ct);
                 if (claim is null) continue;
                 attempted++;
@@ -121,7 +134,7 @@ public sealed class SettlementSyncRecoveryService(ISettlementSyncRecoveryStore s
             {
                 // The claim already paced this row. A poison row must not starve its neighbor,
                 // and the log must not keep a path or Git stderr.
-                logger.LogWarning("Settlement sync debt {DebtId} remains pending ({Type})", id, ex.GetType().Name);
+                logger.LogWarning("Settlement sync debt {DebtId} sweep failed ({Type})", id, ex.GetType().Name);
             }
         }
         return attempted;
