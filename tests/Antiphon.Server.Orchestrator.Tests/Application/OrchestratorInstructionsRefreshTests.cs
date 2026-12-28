@@ -14,6 +14,7 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -570,6 +571,38 @@ public class OrchestratorInstructionsRefreshTests
         h.Adapter.SubmittedBodies.Count.ShouldBe(1);
     }
 
+    /// <summary>
+    /// CARD-2816: a refresh whose rendered version still matches the row must put the last written
+    /// text back when the file was replaced, without a new revision or another notice.
+    /// </summary>
+    [Test]
+    public async Task A_replaced_file_is_rewritten_on_the_next_refresh_without_a_new_revision()
+    {
+        var log = new List<string>();
+        await using var h = await CreateHarnessAsync(log: log);
+        await AttachBundleAsync(h);
+        await Instructions(h).ReconcileNowAsync("startup");
+        var state = await ReadStateAsync(h);
+        var expected = OrchestratorInstructionsService.FileText(state.Version, state.Revision, state.Body);
+        var path = state.WrittenPath;
+        (await File.ReadAllTextAsync(path)).ShouldBe(expected);
+        log.ShouldBeEmpty();
+
+        await File.WriteAllTextAsync(path, expected + "replaced\n");
+        await Instructions(h).ReconcileNowAsync("sweep");
+
+        (await File.ReadAllTextAsync(path)).ShouldBe(expected);
+        (await ReadStateAsync(h)).Revision.ShouldBe(state.Revision);
+        h.Adapter.SubmittedBodies.Count.ShouldBe(1);
+        log.ShouldHaveSingleItem().ShouldContain("wrote it again");
+
+        log.Clear();
+        await Instructions(h).ReconcileNowAsync("sweep again");
+        log.ShouldBeEmpty();
+        (await ReadStateAsync(h)).Revision.ShouldBe(state.Revision);
+        (await File.ReadAllTextAsync(path)).ShouldBe(expected);
+    }
+
     [Test]
     public async Task A_busy_session_gets_the_notice_after_its_turn_ends_and_a_second_change_replaces_the_pending_row()
     {
@@ -852,7 +885,9 @@ public class OrchestratorInstructionsRefreshTests
         }
     }
 
-    private static async Task<BridgeQueueHarness> CreateHarnessAsync(DbCommandInterceptor? interceptor = null)
+    private static async Task<BridgeQueueHarness> CreateHarnessAsync(
+        DbCommandInterceptor? interceptor = null,
+        List<string>? log = null)
     {
         var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var settings = new DelegationSettings();
@@ -898,6 +933,8 @@ public class OrchestratorInstructionsRefreshTests
                     sp.GetRequiredService<TimeProvider>()));
                 services.AddSingleton<ISessionRunnerDirectory>(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
                 services.AddSingleton<IPhoneHomeRunnerDirectory>(sp => sp.GetRequiredService<PhoneHomeRunnerDirectory>());
+                if (log is not null)
+                    services.AddSingleton<ILogger<OrchestratorInstructionsService>>(new RewriteLog(log));
             },
         };
         // The rc fixture predates the supported-dialog option and its production input gate.
@@ -950,6 +987,24 @@ public class OrchestratorInstructionsRefreshTests
 
     private static OrchestratorInstructionsService Instructions(BridgeQueueHarness h) =>
         h.Provider.GetRequiredService<OrchestratorInstructionsService>();
+
+    private sealed class RewriteLog(List<string> sink) : ILogger<OrchestratorInstructionsService>
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            lock (sink)
+                sink.Add(formatter(state, exception));
+        }
+    }
 
     private sealed class RecordingSignals(OrchestratorInstructionsService instructions) : IOrchestratorInstructionsSignals
     {
