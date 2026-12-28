@@ -230,9 +230,7 @@ public class C2822PersonsDraftTests
         var write = h.Now;
         await SendAsync(h, MessageSendMode.WhenIdle, Lines);
         await TypeAsync(h, "\u007f");
-        h.Adapter.BeforeRenderedSnapshot = null;
-        h.Adapter.RenderedScreenIncludesComposer = true;
-        h.Adapter.RenderedScreenOverride = "  Allow the command?\n\n› 1. Yes\n  2. No\n\n  Press enter to confirm";
+        ShowDialog(h, kind);
         var before = h.Adapter.Inputs.Count;
 
         await SweepAtAsync(h, write.AddMinutes(3));
@@ -247,6 +245,114 @@ public class C2822PersonsDraftTests
         var row = await RowAsync(h);
         (row.Status, row.DeliveryAttempts).ShouldBe((QueuedMessageStatus.Pending, 3));
         (await PagesAsync(h)).ShouldBe(1);
+    }
+
+    /// <summary>A person who is still busy with the dialog has ten minutes from the last key there too.</summary>
+    [Test]
+    [Arguments(AgentKind.Codex, "\u001b[B")]
+    [Arguments(AgentKind.Grok, "\u001b[B")]
+    [Arguments(AgentKind.Codex, "x")]
+    public async Task C2822_A_key_in_a_dialog_extends_the_wait(AgentKind kind, string key)
+    {
+        await using var h = await CreateAsync(kind);
+        h.Adapter.SwallowSubmits = 1;
+        AfterFirstEnter(h, () => TypeAsync(h, "x"));
+        var write = h.Now;
+        await SendAsync(h, MessageSendMode.WhenIdle, Lines);
+        await TypeAsync(h, "\u007f");
+        ShowDialog(h, kind);
+        await SweepAtAsync(h, write.AddMinutes(8));
+        await TypeAsync(h, key);
+
+        await SweepAtAsync(h, write.AddMinutes(12));
+
+        (await RowAsync(h)).DeliveryAttempts.ShouldBe(1);
+        (await PagesAsync(h)).ShouldBe(0);
+        await SweepAtAsync(h, write.AddMinutes(19));
+        (await RowAsync(h)).DeliveryAttempts.ShouldBe(3);
+        (await PagesAsync(h)).ShouldBe(1);
+        h.Adapter.Inputs.Count(i => i == "\r").ShouldBe(1);
+    }
+
+    /// <summary>
+    /// The Enter after the limit sent the draft alone, and its turn opened a dialog. Another Enter would choose there, and
+    /// a terminal that shows a dialog does not hang.
+    /// </summary>
+    [Test]
+    [Arguments(AgentKind.ClaudeCode)]
+    [Arguments(AgentKind.Codex)]
+    [Arguments(AgentKind.Grok)]
+    public async Task C2822_The_Enter_after_the_limit_is_not_repeated_into_a_dialog(AgentKind kind)
+    {
+        await using var h = await CreateAsync(kind);
+        h.Adapter.OnSubmitted = text =>
+        {
+            if (text == Draft) ShowDialog(h, kind);
+            return Task.CompletedTask;
+        };
+        AfterFirstEnter(h, () => TypeAsync(h, Draft));
+        var write = h.Now;
+        await SendAsync(h, MessageSendMode.WhenIdle);
+
+        await SweepAtAsync(h, write.AddMinutes(12));
+
+        h.Adapter.Inputs.Count(i => i == "\r").ShouldBe(2, "one for the message and one for the draft");
+        await AssertParkedAsync(h);
+    }
+
+    /// <summary>The Enter after the limit sent the draft. The person comes back before the queue has given up waiting.</summary>
+    [Test]
+    [Arguments(AgentKind.ClaudeCode)]
+    [Arguments(AgentKind.Codex)]
+    [Arguments(AgentKind.Grok)]
+    public async Task C2822_A_person_who_comes_back_after_the_limit_loses_no_session(AgentKind kind)
+    {
+        await using var h = await CreateAsync(kind);
+        DateTime? sent = null;
+        h.Adapter.OnSubmitted = text =>
+        {
+            if (text == Draft) sent = h.Now;
+            return Task.CompletedTask;
+        };
+        AfterFirstEnter(h, () => TypeAsync(h, Draft));
+        var write = h.Now;
+        await SendAsync(h, MessageSendMode.WhenIdle);
+        var draw = h.Adapter.BeforeRenderedSnapshot;
+        h.Adapter.BeforeRenderedSnapshot = () =>
+        {
+            if (sent is { } at && h.Now >= at.AddSeconds(16))
+            {
+                sent = null;
+                TypeAsync(h, "a new thought").GetAwaiter().GetResult();
+            }
+            draw?.Invoke();
+        };
+
+        await SweepAtAsync(h, write.AddMinutes(12));
+
+        h.Adapter.ComposerText.ShouldBe("a new thought");
+        h.Adapter.Inputs.Count(i => i == "\r").ShouldBe(2, "an empty box needs no other Enter");
+        await AssertParkedAsync(h);
+    }
+
+    /// <summary>Control. A terminal that swallows the Enter after the limit still shows the draft, and gets another one.</summary>
+    [Test]
+    [Arguments(AgentKind.ClaudeCode)]
+    [Arguments(AgentKind.Codex)]
+    [Arguments(AgentKind.Grok)]
+    public async Task C2822_The_Enter_after_the_limit_is_repeated_while_the_draft_stands(AgentKind kind)
+    {
+        await using var h = await CreateAsync(kind);
+        h.Adapter.OnSubmitted = _ => Task.CompletedTask;
+        AfterFirstEnter(h, () => TypeAsync(h, Draft));
+        var write = h.Now;
+        await SendAsync(h, MessageSendMode.WhenIdle);
+        h.Adapter.SwallowSubmits = 1;
+
+        await SweepAtAsync(h, write.AddMinutes(12));
+
+        h.Adapter.SubmittedBodies.ShouldBe([Body, Draft]);
+        await AssertParkedAsync(h);
     }
 
     /// <summary>A key is shown a moment after it was sent. Until then an empty box says nothing.</summary>
@@ -516,6 +622,24 @@ public class C2822PersonsDraftTests
         h.Adapter.Inputs.Count(i => i == "\r").ShouldBe(2);
         h.Adapter.SubmittedBodies.ShouldBe([Body]);
         (await RowAsync(h)).DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+    }
+
+    private static async Task AssertParkedAsync(BridgeQueueHarness h)
+    {
+        h.Adapter.KillGenerationCalls.ShouldBeEmpty("the terminal took the Enter");
+        h.Adapter.Inputs.Count(i => i.Contains(Body)).ShouldBe(1);
+        var row = await RowAsync(h);
+        (row.Status, row.DeliveryAttempts).ShouldBe((QueuedMessageStatus.Pending, 3));
+        (await PagesAsync(h)).ShouldBe(1);
+        (await IncidentsAsync(h)).ShouldContain(i => i.Contains("may have arrived"));
+    }
+
+    private static void ShowDialog(BridgeQueueHarness h, AgentKind kind)
+    {
+        h.Adapter.BeforeRenderedSnapshot = null;
+        h.Adapter.RenderedScreenIncludesComposer = true;
+        h.Adapter.RenderedScreenOverride = kind == AgentKind.ClaudeCode ? ClaudeDialogFixture.CapturedPermissionFrame
+            : "  Allow the command?\n\n› 1. Yes\n  2. No\n\n  Press enter to confirm";
     }
 
     private static void AssertHeld(BridgeQueueHarness h, string box, string? submitted = null)

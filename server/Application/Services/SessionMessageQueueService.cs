@@ -3184,7 +3184,8 @@ public sealed partial class SessionMessageQueueService
             {
                 if (retry == Retry.EnterOnly)
                     return await EnterOnlyConfirmLockedAsync(store, sessionId, run, body, ct, ceilings, boxNotEmpty: true);
-                if (UtcNow() - (head.LastDeliveryStartedAt ?? head.CreatedAt) < PersonsTextLimit)
+                if (UtcNow() - (head.LastDeliveryStartedAt ?? head.CreatedAt) < PersonsTextLimit
+                    || UtcNow() - _runtime.LastPersonsKeyAt(sessionId) < PersonsTextLimit)
                     return FlushResult.Nothing;
                 foreach (var message in run)
                     message.DeliveryAttempts = MaxAttempts;
@@ -4126,7 +4127,7 @@ public sealed partial class SessionMessageQueueService
             outcome = await WaitForTranscriptConfirmAsync(
                 sessionId, body, baseline, submitBaseline.Sequence, before.RenderedScreen, kind,
                 ct, ceilings, unobservableFrom, firstInputDeadlineAt: FirstInputDeadline(run), pointerAttempt: pointerAttempt,
-                resumeNote: StandingResumeNote.IsNote(head), correction: correction);
+                resumeNote: StandingResumeNote.IsNote(head), correction: correction, onlyIntoText: mayHaveArrived);
             outcome = outcome with { PointerConsumed = pointerAttempt is not null };
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -4198,9 +4199,9 @@ public sealed partial class SessionMessageQueueService
             if (boundaryScope.ServiceProvider.GetService<LandDeliveryBoundary>() is { } chargeBoundary)
                 await chargeBoundary.ReachedAsync(
                     "queue-enter-only-charged", head.ExecutionTaskId ?? Guid.Empty, head.Id, ct);
-        // A terminal that took the Enter does not hang.
-        var tookEnter = mayHaveArrived && await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } after
-            && ComposerReadsEmpty(kind, after.RenderedScreen);
+        // A terminal that took the Enter does not hang. A dialog over the box is an effect of it too.
+        var tookEnter = mayHaveArrived && CanReadBoxOf(kind)
+            && await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } after && !BoxHoldsText(kind, after.RenderedScreen);
         await HandleDeliveryFailureAsync(sessionId, ids, outcome.Verdict, ct, capturedGeneration,
             enterOnlyRecovery: true, pointerConsumed: outcome.PointerConsumed,
             heldByDraft: outcome.HeldByDraft || tookEnter, mayHaveArrived: mayHaveArrived);
@@ -5005,7 +5006,8 @@ public sealed partial class SessionMessageQueueService
         Guid sessionId, string body, TranscriptBaseline baseline, long? sequenceBeforeSubmit,
         string screenBeforeSubmit, AgentKind? kind, CancellationToken ct,
         PtyDeliveryCeilings? ceilings = null, DateTime? unobservableConfirmFrom = null,
-        DateTime? firstInputDeadlineAt = null, PointerAttempt? pointerAttempt = null, bool resumeNote = false, bool correction = false)
+        DateTime? firstInputDeadlineAt = null, PointerAttempt? pointerAttempt = null, bool resumeNote = false, bool correction = false,
+        bool onlyIntoText = false)
     {
         var strong = PromptSubmissionMatch.RequiresTextMatch(body);
         var fullInline = correction || resumeNote || await RequiresCompleteSpecialistPromptAsync(sessionId, body, ct);
@@ -5242,6 +5244,10 @@ public sealed partial class SessionMessageQueueService
                 mayReEnter = false;
                 heldByDraft = true;
             }
+            // The first Enter may have sent a person's text alone. An empty box needs no other one, and a dialog must not get it.
+            if (mayReEnter && onlyIntoText && !(await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } box
+                && BoxHoldsText(kind, box.RenderedScreen)))
+                mayReEnter = false;
             if (mayReEnter)
             {
                 await using var receiptScope = _scopeFactory.CreateAsyncScope();

@@ -391,9 +391,17 @@ public sealed partial class SessionMessageQueueService
         return BoxHoldsText(kind, snapshot.RenderedScreen) ? Retry.EnterOnly : Retry.Wait;
     }
 
-    private bool BoxHoldsText(AgentKind? kind, string screen) => kind == AgentKind.Grok
-        ? GrokComposerScreen.Classify(screen) == GrokComposerState.Draft
-        : DeliveryEvidenceFor(kind).ComposerHoldsText(screen);
+    // The box is readable for certain and holds some text.
+    private bool BoxHoldsText(AgentKind? kind, string screen) => kind switch
+    {
+        AgentKind.ClaudeCode => TryReadComposerRegion(AgentKind.ClaudeCode, screen, out var composer)
+            && !ClaudeScreen.ComposerContentIsEmpty(composer),
+        AgentKind.Grok => GrokComposerScreen.Classify(screen) == GrokComposerState.Draft,
+        _ => DeliveryEvidenceFor(kind).ComposerHoldsText(screen),
+    };
+
+    private bool CanReadBoxOf(AgentKind? kind) =>
+        kind is AgentKind.ClaudeCode or AgentKind.Grok || DeliveryEvidenceFor(kind).JudgesSubmitFromComposer;
 
     // Shared CARD-0650 screen judgement: Claude's box must read empty twice; a hidden or
     // unreadable box holds even when a collapsed paste has no visible body head.

@@ -2475,9 +2475,12 @@ public sealed partial class AgentSessionRuntime
     public TimeSpan? PersonsTextAge(Guid sessionId) =>
         _pendingInputs.TryGetValue(sessionId, out var pending) ? pending.PersonsTextAge(UtcNow()) : null;
 
+    /// <summary>Also a key that is no text, such as an arrow in a dialog. Long ago if the server knows of none.</summary>
+    public DateTime LastPersonsKeyAt(Guid sessionId) =>
+        _pendingInputs.TryGetValue(sessionId, out var pending) ? pending.LastKeyAt : DateTime.MinValue;
+
     /// <summary>A person pressed a key a moment ago, so the screen need not show it yet.</summary>
-    public bool IsPersonTyping(Guid sessionId) =>
-        _pendingInputs.TryGetValue(sessionId, out var pending) && UtcNow() - pending.LastKeyAt < TimeSpan.FromSeconds(3);
+    public bool IsPersonTyping(Guid sessionId) => UtcNow() - LastPersonsKeyAt(sessionId) < TimeSpan.FromSeconds(3);
 
     /// <summary>
     /// A numbered approval key is consumed by the provider modal, not by the composer. Do not
