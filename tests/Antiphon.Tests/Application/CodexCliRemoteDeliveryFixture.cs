@@ -186,7 +186,7 @@ internal static partial class CodexCliRemoteDeliveryFixture
 
     }
 
-    internal sealed class HeldLaunches(Recipient recipient) : IAgentTaskLaunchSink
+    internal sealed class HeldLaunches : IAgentTaskLaunchSink
     {
         private readonly List<(Guid Session, Guid Agent, DateTime Generation, AgentLaunchSpec Spec)> _items = [];
         public bool LoseAcknowledgement { get; set; }
@@ -195,14 +195,7 @@ internal static partial class CodexCliRemoteDeliveryFixture
             _items.Add((sessionId, agentId, acceptedGeneration, spec));
             if (LoseAcknowledgement) throw new IOException("C2269 launch acknowledgement lost");
         }
-        public void Discard()
-        {
-            // A discarded launch cannot start later. Retain the generation accepted
-            // at enqueue so the runner can answer a stop independently of its request.
-            foreach (var item in _items)
-                recipient.Discarded[item.Session] = item.Generation;
-            _items.Clear();
-        }
+        public void Discard() => _items.Clear();
         public void Release(AgentSessionLaunchQueue queue)
         {
             _items.ShouldHaveSingleItem("C959-v21-one-real-launch");
@@ -301,7 +294,6 @@ internal static partial class CodexCliRemoteDeliveryFixture
             _heldAcks.Clear();
         }
         public Dictionary<Guid, FakeAgentProtocolAdapter> Terminals { get; } = [];
-        public Dictionary<Guid, DateTime> Discarded { get; } = [];
         private readonly Dictionary<Guid, List<RunnerTranscriptEvent>> _transcripts = [];
         public List<RunnerCodexCliProbeRequest> ProbeRequests { get; } = [];
         public Func<Guid, string, Task>? BeforeBody { get; set; }
@@ -327,12 +319,13 @@ internal static partial class CodexCliRemoteDeliveryFixture
         private RunnerSessionDto Session(Guid id) => new(id, 1234, Terminals[id].StartedAcceptedGeneration!.Value,
             Terminals[id].Killed ? "Exited" : "Running", Terminals[id].Killed ? 0 : null, "Unknown", OutputSequence(id),
             GrokRulesReceipt: _rules.GetValueOrDefault(id), AcceptedStartedAt: Terminals[id].StartedAcceptedGeneration);
-        public Task<RunnerSessionDto> GetAsync(Guid id, CancellationToken ct) => Task.FromResult(Terminals.ContainsKey(id)
-            ? Session(id)
-            : new RunnerSessionDto(id, null, DateTime.UtcNow, "Exited", 0, "Unknown", 0,
-                AcceptedStartedAt: Discarded.TryGetValue(id, out var generation) ? generation : null));
+        public Guid? RefuseLaunch { get; set; }
+        public Guid? MissingStop { get; private set; }
+        public Task<RunnerSessionDto> GetAsync(Guid id, CancellationToken ct) => Task.FromResult(Session(id));
         public async Task<RunnerSessionDto> StartAsync(RunnerLaunchRequest request, CancellationToken ct)
         {
+            if (request.SessionId == RefuseLaunch)
+                throw new InvalidOperationException("C2847 launch refused before start");
             var terminal = new FakeAgentProtocolAdapter();
             if (Kind == AgentKind.Codex) terminal.CodexComposerChrome = true;
             if (Kind == AgentKind.ClaudeCode)
@@ -424,10 +417,8 @@ internal static partial class CodexCliRemoteDeliveryFixture
         {
             if (!Terminals.TryGetValue(id, out var terminal))
             {
-                if (!Discarded.TryGetValue(id, out var generation))
-                    return new(id, false, KillGenerationOutcomes.Missing);
-                return new(id, false, SessionGeneration.Equal(expected, generation)
-                    ? KillGenerationOutcomes.AlreadyExited : KillGenerationOutcomes.Mismatch, generation);
+                MissingStop = id;
+                return new(id, false, KillGenerationOutcomes.Missing);
             }
             var killed = (await terminal.KillGenerationAsync(expected, TimeSpan.FromSeconds(1), ct)).Killed;
             return new(id, killed, killed ? KillGenerationOutcomes.Killed : KillGenerationOutcomes.Mismatch,
