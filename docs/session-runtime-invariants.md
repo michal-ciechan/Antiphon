@@ -655,7 +655,9 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   A drain redirect can retain the old release time and slot identity beside a new per-task path.
   A live path must match the debt exactly. Only a cleared path requires stamped release evidence.
   A stamped slot is never owed again unless a new lease clears its stamp.
-- CARD-2831. An ordinary phone-home release records Releasing before cleaning. The dispatcher
+- CARD-2831. Phone-home settlement records Releasing before cleaning. Ordinary release,
+  deferred retries and recovery share the same cleanup path. After giving up the lock,
+  a pass skips a queued slot if its lease changed or it no longer needs work. The dispatcher
   keeps launch admission, custody and publication checks, checkout, ref changes and ledger
   transitions ordered. It drops the mutation lock for evidence copying, sizing, the clean
   (including nested repository custody and holder scans) and quarantine sizing. A live writer
