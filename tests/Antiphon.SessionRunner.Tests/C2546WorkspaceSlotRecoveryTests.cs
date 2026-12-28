@@ -100,6 +100,64 @@ public sealed class C2546WorkspaceSlotRecoveryTests
     }
 
     [Test]
+    public async Task C2841_DeferredReleasePassSkipsReusedGeneration(CancellationToken ct)
+    {
+        using var scratch = Create();
+        scratch.GitTrace = scratch.Root + "/trace";
+        await using var runner = new Runner(scratch);
+        var a = await runner.Mirror(scratch.RequestA(), ct);
+        var b = await runner.Mirror(scratch.RequestB(), ct);
+        var releaseB = ReleaseFrame(b, TaskB);
+        scratch.Processes.Holders = _ => [new(42, "busy", "cwd")];
+        Outcome(await runner.Send(ReleaseFrame(a, TaskA), ct)).ShouldBe("deferred");
+        Outcome(await runner.Send(releaseB, ct)).ShouldBe("deferred");
+        scratch.Processes.Holders = _ => [];
+        scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        var cutoff = scratch.Clock.GetUtcNow();
+
+        var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var resume = new ManualResetEventSlim();
+        runner.Pool.PhaseCut = phase =>
+        {
+            if (phase == "before-clean" && paused.TrySetResult()) resume.Wait(ct);
+        };
+        var pass = Task.Run(() => runner.Mirror(scratch.RequestA(), ct), ct);
+        const string file = ".playwright/new-owner.txt";
+        const string content = "new owner's output";
+        try
+        {
+            (await Task.WhenAny(paused.Task, pass).WaitAsync(ct)).ShouldBe(paused.Task);
+            runner.Pool.Ledger().Slot(a.SlotId!)!.State.ShouldBe(WorkspaceSlotStates.Releasing);
+            Outcome(await runner.Send(releaseB, ct)).ShouldBe("released");
+            var c = await runner.Mirror(scratch.RequestC(), ct);
+            c.SlotId.ShouldBe(b.SlotId);
+            c.Generation.ShouldBe(b.Generation + 1);
+            c.Path.ShouldBe(b.Path);
+            Plant(c.Path, file, content);
+
+            // A backward clock correction makes the new release due at the pass's original cutoff.
+            scratch.Clock.AdjustTime(cutoff - TimeSpan.FromMinutes(1));
+            scratch.Processes.Holders = _ => [new(42, "busy", "cwd")];
+            Outcome(await runner.Send(ReleaseFrame(c, TaskC), ct)).ShouldBe("deferred");
+            scratch.Clock.AdjustTime(cutoff);
+            scratch.Processes.Holders = _ => [];
+            runner.Pool.Ledger().Slot(c.SlotId!)!.NextLingerAt.ShouldBe(cutoff);
+        }
+        finally
+        {
+            resume.Set();
+            await pass;
+        }
+
+        var preserved = runner.Pool.Ledger().Slot(b.SlotId!)!;
+        preserved.State.ShouldBe(WorkspaceSlotStates.Leased, "the paused pass must skip a newer lease generation");
+        preserved.TaskId.ShouldBe(TaskC);
+        preserved.LeaseGeneration.ShouldBe(b.Generation!.Value + 1);
+        File.ReadAllText(Path.Combine(b.Path, file)).ShouldBe(content);
+        ReportGitStarts(scratch);
+    }
+
+    [Test]
     public async Task C2831_CleaningKeepsOnlyItsOwnSlotBusy(CancellationToken ct)
     {
         using var scratch = Create();
