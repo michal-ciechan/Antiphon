@@ -122,7 +122,7 @@ public class C2822PersonsDraftTests
         AfterFirstEnter(h, () => TypeAsync(h, "x"));
         await SendAsync(h, MessageSendMode.WhenIdle);
         (await PagesAsync(h)).ShouldBe(1);
-        ((ScaledTimeProvider)h.Clock).Advance(TimeSpan.FromMinutes(11));
+        Clock(h).Advance(TimeSpan.FromMinutes(11));
 
         await h.Queue.RequireSendNowAsync(h.SessionId, (await RowAsync(h)).Id, Ct);
 
@@ -682,7 +682,7 @@ public class C2822PersonsDraftTests
         h.Adapter.BeforeRenderedSnapshot = () =>
         {
             if (h.Adapter.Inputs.Contains("\r") && ++looks == look)
-                ((ScaledTimeProvider)h.Clock).Advance(TimeSpan.FromSeconds(seconds));
+                Clock(h).Advance(TimeSpan.FromSeconds(seconds));
             draw?.Invoke();
         };
 
@@ -752,22 +752,22 @@ public class C2822PersonsDraftTests
         // The key goes in while the queue still waits for the record. A pass that presses no Enter gets none.
         async Task<DateTime> PassAsync(Func<Task> pass)
         {
-            DateTime? enter = null;
+            Task? typing = null;
+            var over = false;
             h.Adapter.BeforeInput = (input, _) =>
             {
-                if (input == "\r") enter ??= h.Now;
+                if (input == "\r") typing ??= Clock(h).At(h.Now.AddSeconds(3), async () =>
+                {
+                    if (over) return;
+                    await TypeAsync(h, key);
+                    h.Adapter.PrimeComposer(Body);
+                });
                 return Task.CompletedTask;
             };
             var start = h.Now;
-            var running = pass();
-            while (!running.IsCompleted && !(enter is { } at && h.Now >= at.AddSeconds(3)))
-                await Task.Delay(5);
-            if (!running.IsCompleted)
-            {
-                await TypeAsync(h, key);
-                h.Adapter.PrimeComposer(Body);
-            }
-            await running;
+            await pass();
+            over = true;
+            if (typing is { IsCompleted: true }) await typing;
             return start;
         }
     }
@@ -828,20 +828,21 @@ public class C2822PersonsDraftTests
     // The person types this many seconds after the queue's first Enter, whether or not the queue looks at the screen then.
     private static async Task<DateTime> TypeAtAsync(BridgeQueueHarness h, int second, Func<Task> send, Func<Task>? type = null)
     {
-        var enter = new TaskCompletionSource<DateTime>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var enter = default(DateTime);
+        Task? typing = null;
         h.Adapter.BeforeInput = (input, _) =>
         {
-            if (input == "\r") enter.TrySetResult(h.Now);
+            if (input == "\r" && typing is null)
+            {
+                enter = h.Now;
+                typing = Clock(h).At(enter.AddSeconds(second), () => type?.Invoke() ?? TypeAsync(h, Draft));
+            }
             return Task.CompletedTask;
         };
-        var sending = send();
-        var at = (await enter.Task).AddSeconds(second);
-        while (h.Now < at)
-            await Task.Delay(5);
-        sending.IsCompleted.ShouldBeFalse("the queue still waits for the record");
-        await (type?.Invoke() ?? TypeAsync(h, Draft));
-        await sending;
-        return at.AddSeconds(-second);
+        await send();
+        typing.ShouldNotBeNull().IsCompleted.ShouldBeTrue("the queue still waited for the record");
+        await typing;
+        return enter;
     }
 
     private static async Task AssertParkedAsync(BridgeQueueHarness h)
@@ -913,12 +914,14 @@ public class C2822PersonsDraftTests
         }
     }
 
+    private static SkippingTimeProvider Clock(BridgeQueueHarness h) => (SkippingTimeProvider)h.Clock;
+
     private static async Task<BridgeQueueHarness> CreateAsync(AgentKind kind, bool alwaysOn = true)
     {
         var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
             AlwaysOn = alwaysOn,
-            TimeProvider = QueueTestClock.Advancing(20),
+            TimeProvider = QueueTestClock.SkippingDelays(),
             ConfigureDeliveryVerification = v =>
             {
                 v.PollIntervalMs = 500;
@@ -949,7 +952,7 @@ public class C2822PersonsDraftTests
     private static async Task SweepAtAsync(BridgeQueueHarness h, DateTime at)
     {
         if (at > h.Now)
-            ((ScaledTimeProvider)h.Clock).Advance(at - h.Now);
+            Clock(h).Advance(at - h.Now);
         await h.Queue.FlushStrandedQueuesAsync(Ct);
     }
 
