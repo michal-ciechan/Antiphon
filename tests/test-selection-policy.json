@@ -1885,6 +1885,7 @@
       "paths": [
         "tests/test-execution-policy.json",
         "tests/Antiphon.Tests/Scripts/LinuxOnlyCensus.cs",
+        "tests/Antiphon.Tests.Scripts/Scripts/LinuxBuildSlotPhaseTests.cs",
         "tests/Antiphon.ServerStack.Tests/Scripts/RetiredTempContainerDockerTests.cs",
         "tests/Antiphon.ServerStack.Tests/Scripts/RollingVolumeRecycleDockerTests.cs",
         "tests/Antiphon.Tests.Tui/Agents/PtyHostReconnectTests.cs",
@@ -5957,7 +5958,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "86308a28efd60933c3d5a35a685ad131070d10d77c5f2a60812b90e221b14e57",
+  "catalogHash": "4fab5748cfe608fd8e4334badcb2c63aa977c9a74c3529e7963e1cfd14511d20",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

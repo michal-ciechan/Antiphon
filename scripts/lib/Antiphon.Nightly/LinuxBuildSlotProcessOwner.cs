@@ -12,7 +12,7 @@ using System.Threading;
 
 namespace Antiphon.Nightly
 {
-    /// <summary>One private Linux subreaper per server-test phase.</summary>
+    /// <summary>One private Linux subreaper per phase of test-server and test-linux.</summary>
     public static class LinuxBuildSlotProcessOwner
     {
         public const string WorkerArgument = "--internal-build-slot-phase";
@@ -20,33 +20,62 @@ namespace Antiphon.Nightly
         private const int NoChild = 10;
         private const int Interrupted = 4;
 
-        internal static int Run(ProcessStartInfo start, CancellationToken cancellation)
+        // Side by side phases: no worker may inherit another's pipe ends.
+        private static readonly object Starting = new object();
+
+        internal static int Run(ProcessStartInfo start, CancellationToken cancellation, string outputFile = null, TimeSpan? timeout = null, string cli = null)
         {
-            using var stop = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
-            using var result = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
             var command = start.FileName;
             var arguments = start.ArgumentList.ToArray();
             start.ArgumentList.Clear();
             start.FileName = Environment.ProcessPath ?? throw new InvalidOperationException("cannot find the scripts CLI executable");
-            if (BuildSlotCommandLine.IsDotnet(start.FileName))
-                start.ArgumentList.Add(Assembly.GetEntryAssembly()?.Location
+            // cli: a test host names the CLI assembly; the CLI is its own worker.
+            if (cli != null) start.FileName = "dotnet";
+            if (cli != null || BuildSlotCommandLine.IsDotnet(start.FileName))
+                start.ArgumentList.Add(cli ?? Assembly.GetEntryAssembly()?.Location
                     ?? throw new InvalidOperationException("cannot find the scripts CLI assembly"));
             start.ArgumentList.Add(WorkerArgument);
-            start.ArgumentList.Add(stop.GetClientHandleAsString());
-            start.ArgumentList.Add(result.GetClientHandleAsString());
-            start.ArgumentList.Add(command);
-            foreach (var argument in arguments) start.ArgumentList.Add(argument);
 
-            using var worker = Process.Start(start) ?? throw new InvalidOperationException("the Linux phase worker did not start");
-            stop.DisposeLocalCopyOfClientHandle();
-            result.DisposeLocalCopyOfClientHandle();
-            while (!cancellation.IsCancellationRequested && !worker.WaitForExit(50)) { }
+            Monitor.Enter(Starting);
+            var starting = true;
+            try
+            {
+                using var stop = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
+                using var result = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
+                start.ArgumentList.Add(stop.GetClientHandleAsString());
+                start.ArgumentList.Add(result.GetClientHandleAsString());
+                start.ArgumentList.Add(outputFile ?? "");
+                start.ArgumentList.Add(command);
+                foreach (var argument in arguments) start.ArgumentList.Add(argument);
+                using var worker = Process.Start(start) ?? throw new InvalidOperationException("the Linux phase worker did not start");
+                stop.DisposeLocalCopyOfClientHandle();
+                result.DisposeLocalCopyOfClientHandle();
+                Monitor.Exit(Starting);
+                starting = false;
+                return Wait(worker, stop, result, cancellation, timeout);
+            }
+            finally
+            {
+                if (starting) Monitor.Exit(Starting);
+            }
+        }
+
+        private static int Wait(Process worker, AnonymousPipeServerStream stop, AnonymousPipeServerStream result, CancellationToken cancellation, TimeSpan? timeout)
+        {
+            var clock = Stopwatch.StartNew();
+            var timedOut = false;
+            while (!cancellation.IsCancellationRequested && !timedOut && !worker.WaitForExit(50)) timedOut = clock.Elapsed >= timeout;
             // EOF also requests cleanup if the CLI dies. Never signal a worker by a recycled PID.
             stop.Close();
             if (!worker.WaitForExit(BuildSlotProcesses.CleanupMilliseconds) || worker.ExitCode != 0)
                 throw new BuildSlotCleanupException("Linux phase worker did not confirm process cleanup");
             using var reader = new BinaryReader(result);
-            try { return reader.ReadInt32(); }
+            try
+            {
+                var exit = reader.ReadInt32();
+                // The worker answers a stop with Interrupted; a command that ended first keeps its own code.
+                return timedOut && exit == BuildSlot.Interrupted ? BuildSlot.TimedOut : exit;
+            }
             catch (EndOfStreamException e)
             {
                 throw new BuildSlotCleanupException("Linux phase worker returned no exit status", e);
@@ -56,7 +85,7 @@ namespace Antiphon.Nightly
         /// <summary>Entry point for a fresh worker before the CLI creates any other children.</summary>
         public static int RunWorker(string[] args)
         {
-            if (!OperatingSystem.IsLinux() || Environment.ProcessId == 1 || args.Length < 4) return 1;
+            if (!OperatingSystem.IsLinux() || Environment.ProcessId == 1 || args.Length < 5) return 1;
             try
             {
                 using var stop = new AnonymousPipeClientStream(PipeDirection.In, args[1]);
@@ -69,14 +98,20 @@ namespace Antiphon.Nightly
                 Check(Signal(17, IntPtr.Zero) != new IntPtr(-1), "reset SIGCHLD");
                 Check(Prctl(36, 1, 0, 0, 0) == 0, "set child subreaper");
                 Check(SetSid() >= 0, "isolate phase from the CLI console signal group");
+                if (args[3].Length > 0)
+                {
+                    using var output = File.OpenHandle(args[3], FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite);
+                    var outputFd = output.DangerousGetHandle().ToInt32();
+                    Check(Dup2(outputFd, 1) == 1 && Dup2(outputFd, 2) == 2, "send the output to " + args[3]);
+                }
 
                 using var writer = new BinaryWriter(result);
-                writer.Write(StopRequested(stopFd) ? BuildSlot.Interrupted : RunDriver(args[3..], stopFd));
+                writer.Write(StopRequested(stopFd) ? BuildSlot.Interrupted : RunDriver(args[4..], stopFd));
                 return 0;
             }
             catch (Exception e) when (e is Win32Exception || e is IOException || e is UnauthorizedAccessException)
             {
-                Console.Error.WriteLine("test-server: Linux phase worker: " + e.Message);
+                Console.Error.WriteLine("build slot phase: Linux worker: " + e.Message);
                 return 1;
             }
         }
@@ -89,19 +124,21 @@ namespace Antiphon.Nightly
             var error = PosixSpawnPath(out var pid, arguments[0], IntPtr.Zero, IntPtr.Zero, argv.Pointer, env.Pointer);
             if (error != 0)
             {
-                Console.Error.WriteLine("test-server: cannot start " + arguments[0] + ": " + new Win32Exception(error).Message);
+                Console.Error.WriteLine("build slot phase: cannot start " + arguments[0] + ": " + new Win32Exception(error).Message);
                 return 1;
             }
             try
             {
                 while (!StopRequested(stopFd))
                 {
-                    if (Wait(pid, out var status) == pid)
+                    // Any child: an adopted orphan that ended must not stay a zombie while the driver runs.
+                    var reaped = Reap(out var status);
+                    if (reaped == pid)
                     {
                         var signal = status & 0x7f;
                         return signal != 0 ? 128 + signal : (status >> 8) & 0xff;
                     }
-                    Thread.Sleep(20);
+                    if (reaped <= 0) Thread.Sleep(20);
                 }
                 return BuildSlot.Interrupted;
             }
@@ -116,7 +153,7 @@ namespace Antiphon.Nightly
             var clock = Stopwatch.StartNew();
             while (clock.ElapsedMilliseconds < BuildSlotProcesses.CleanupMilliseconds)
             {
-                var reaped = Wait(-1, out _);
+                var reaped = Reap(out _);
                 if (reaped < 0) return; // ECHILD: the private worker has no descendants left.
                 if (reaped > 0) continue;
 
@@ -141,12 +178,12 @@ namespace Antiphon.Nightly
             throw new IOException("Linux phase still has children with no confirmed exit");
         }
 
-        private static int Wait(int pid, out int status)
+        private static int Reap(out int status)
         {
             int waited;
-            do { waited = WaitPid(pid, out status, NoHang); }
+            do { waited = WaitPid(-1, out status, NoHang); }
             while (waited < 0 && Marshal.GetLastPInvokeError() == Interrupted);
-            if (waited < 0 && (pid != -1 || Marshal.GetLastPInvokeError() != NoChild))
+            if (waited < 0 && Marshal.GetLastPInvokeError() != NoChild)
                 throw new Win32Exception();
             return waited;
         }
@@ -210,6 +247,9 @@ namespace Antiphon.Nightly
 
         [DllImport("libc", EntryPoint = "fcntl", SetLastError = true)]
         private static extern int Fcntl(int fd, int command, int value);
+
+        [DllImport("libc", EntryPoint = "dup2", SetLastError = true)]
+        private static extern int Dup2(int fd, int target);
 
         [DllImport("libc", EntryPoint = "signal", SetLastError = true)]
         private static extern IntPtr Signal(int signal, IntPtr handler);

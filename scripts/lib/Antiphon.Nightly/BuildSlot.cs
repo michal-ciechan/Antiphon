@@ -84,6 +84,18 @@ namespace Antiphon.Nightly
         public bool ConfirmPhaseCleanup { get; init; }
 
         /// <summary>
+        /// With ConfirmPhaseCleanup on Linux: the command's stdout and stderr go to this new file, so several phases can run
+        /// side by side. The runner's capture then gets only the BUILD SLOT lines. Null: the attached standard handles.
+        /// </summary>
+        public string OutputFile { get; init; }
+
+        /// <summary>With ConfirmPhaseCleanup on Linux: how long the command may run (the wait for a slot not counted); then BuildSlot.TimedOut.</summary>
+        public TimeSpan? Timeout { get; init; }
+
+        /// <summary>Called when the slot is held, just before the command starts.</summary>
+        public Action Starting { get; init; }
+
+        /// <summary>
         /// The arguments after the command name: --label, --slot-wait-minutes, --no-slot and --holder-pid, then "--" and the
         /// command verbatim (the first argument that is not a flag also starts it). A missing command, an unknown or repeated
         /// flag, a valueless flag, a negative or unreadable wait and a holder PID below 1 are NightlyUsageExceptions.
@@ -217,6 +229,8 @@ namespace Antiphon.Nightly
         IReadOnlyDictionary<string, string> Environment, int CompilerGrant)
     {
         internal bool ConfirmPhaseCleanup { get; init; }
+        internal string OutputFile { get; init; }
+        internal TimeSpan? Timeout { get; init; }
     }
 
     /// <summary>A serial phase could not establish or confirm the cleanup needed to start another phase.</summary>
@@ -530,9 +544,11 @@ namespace Antiphon.Nightly
             _prepare?.Invoke(start, child.CompilerGrant);
             if (child.ConfirmPhaseCleanup)
             {
-                if (_capture != null)
-                    throw new BuildSlotCleanupException("phase ownership requires attached standard handles");
-                if (OperatingSystem.IsLinux()) return LinuxBuildSlotProcessOwner.Run(start, _cancellation);
+                if (_capture != null && child.OutputFile == null)
+                    throw new BuildSlotCleanupException("phase ownership requires attached standard handles or an output file");
+                if (OperatingSystem.IsLinux()) return LinuxBuildSlotProcessOwner.Run(start, _cancellation, child.OutputFile, child.Timeout);
+                if (child.OutputFile != null || child.Timeout != null)
+                    throw new BuildSlotCleanupException("a phase's output file and time limit require Linux");
                 if (OperatingSystem.IsWindows()) return NativeProcessOwner.RunBuildSlotPhase(start, _cancellation);
                 throw new BuildSlotCleanupException("phase ownership requires Linux or Windows");
             }
@@ -914,6 +930,9 @@ namespace Antiphon.Nightly
         /// <summary>Interrupted (Ctrl+C or a termination signal): the child's tree was killed, the lease released.</summary>
         public const int Interrupted = 130;
 
+        /// <summary>The command ran longer than its BuildSlotOptions.Timeout: its processes were killed, the lease released.</summary>
+        public const int TimedOut = 124;
+
         /// <summary>
         /// Runs the command under a slot (see the file header) and answers with its exit code; 4 when no slot came, 1 when the
         /// command cannot be resolved or started, 130 when interrupted. A missing command is a NightlyUsageException.
@@ -925,6 +944,8 @@ namespace Antiphon.Nightly
             if (host == null) throw new ArgumentNullException(nameof(host));
             IReadOnlyList<string> command = (options.Command ?? Array.Empty<string>()).Select(token => token ?? "").ToList();
             if (command.Count == 0) throw new NightlyUsageException("missing command: build-slot --label <what> -- <command...>");
+            if (!options.ConfirmPhaseCleanup && (options.OutputFile != null || options.Timeout != null))
+                throw new ArgumentException("an output file and a time limit need ConfirmPhaseCleanup", nameof(options));
             var label = string.IsNullOrWhiteSpace(options.Label) ? string.Join(" ", command.Take(2)) : options.Label;
 
             BuildSlotLease lease = null;
@@ -1002,8 +1023,9 @@ namespace Antiphon.Nightly
                     environment["PSModulePath"] = null;
                 var child = new BuildSlotChild(target.FileName, target.Arguments, options.WorkingDirectory ?? "", environment, lease?.MaxCpuCount ?? 0)
                 {
-                    ConfirmPhaseCleanup = options.ConfirmPhaseCleanup,
+                    ConfirmPhaseCleanup = options.ConfirmPhaseCleanup, OutputFile = options.OutputFile, Timeout = options.Timeout,
                 };
+                options.Starting?.Invoke();
                 try
                 {
                     return host.Children.Run(child);

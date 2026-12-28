@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "9f641608e05944438759620ab0fd11d74ddfdf192387145c4c8b2e818db0d549",
+  "policyHash": "4c4b911b73a590980ef4d0c0057544ca8bdd352cff95b302e0f7e8edb943710c",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -257,6 +257,13 @@
           "platform": "linux",
           "reason": "The live cancellation witness requires a native Windows job and private console.",
           "owner": "CARD-0275"
+        },
+        {
+          "suite": "antiphon-scripts",
+          "class": "LinuxBuildSlotPhaseTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: the build slot phase worker and its process group. The cases remain required on Linux.",
+          "owner": "CARD-2810"
         },
         {
           "suite": "e2e",
@@ -3627,7 +3634,7 @@
     }
   ],
   "selectionCatalog": {
-    "hash": "86308a28efd60933c3d5a35a685ad131070d10d77c5f2a60812b90e221b14e57",
+    "hash": "4fab5748cfe608fd8e4334badcb2c63aa977c9a74c3529e7963e1cfd14511d20",
     "path": "tests/test-selection-policy.json"
   }
 }
