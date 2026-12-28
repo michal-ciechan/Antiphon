@@ -38,8 +38,11 @@ Use the shared PostgreSQL template and isolated clones for competing scopes, one
 | CP-17 | green | tests/Antiphon.Server.PhoneHome.Tests | mention | `/*/*/PhoneHomeOutageMentionTests/*` | R-2 | pass | 1 | 5 |
 | CP-18 | green | tests/Antiphon.Server.Hosting.Tests | abandon | `/*/*/SessionQueueAbandonTests/*` | R-2 | pass | 1 | 5 |
 | CP-19 | green | tests/Antiphon.Server.Runners.Tests | wire | `/*/*/SessionRunnerGenerationWireTests/*` | D-1 | pass | 10 | 4 |
-| CP-20 | green | tests/Antiphon.SessionRunner.Tests | generation | `/*/*/RunnerSessionGenerationTests/*` | D-1, R-1 | pass | 4 | 4 |
+| CP-20 | windows | tests/Antiphon.SessionRunner.Tests | generation | `/*/*/RunnerSessionGenerationTests/*` | D-1, R-1 | pass | 5 | 4 |
+| CP-21 | green | tests/Antiphon.SessionRunner.Tests | portable-generation | `/*/*/RunnerSessionGenerationTests/(C502_V26_*)\|(C502_V27_*)` | D-1, R-1 | pass | 4 | 4 |
 
 ### Review 47947192 repair
+
+CP-20 ran on Linux with four passes and the unmarked Windows-only C502_V25 skip. Receipt validation refused that skip. Keep the full class for Windows and collect the four portable cases in CP-21 on Linux.
 
 D-1 uses the in-process runner and fake Herdr with a single pane. Assert the persisted start reaches a new attachment. Restart the runner with a legacy sidecar and check detach, process survival and row completion. A launched pane with no generation and a replacement attachment with a different generation must stay live. D-2 in CP-1 and CP-2 injects a transport failure before a genuine feature refusal for the same session. Check that the error reaches the operator and the single warning remains available. These cases add no shell processes, sleeps or polling. CP-10 records the original nightly cost roster impact. CP-13 through CP-18 cover the AgentControlService input-delivery-uncertainty glob.

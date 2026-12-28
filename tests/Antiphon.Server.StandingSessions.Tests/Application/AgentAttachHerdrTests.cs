@@ -464,11 +464,17 @@ public class AgentAttachHerdrTests
 
             // The pane process has the same creation time on reattach. A delayed first
             // stop must still miss the replacement binding.
+            var original = harness.Runner.LastStopRequest.ShouldNotBeNull();
+            original.ExpectedAcceptedStartedAt.ShouldBe(row.StartedAt);
+            original.DetachLegacyAttachment.ShouldBeTrue();
             await harness.Control.AttachPaneAsync(agent.Id, new AttachHerdrPaneRequest(pane.PaneId), default);
-            var late = await harness.Runner.StopGenerationAsync(nativeId,
-                new RunnerKillGenerationRequest(row.StartedAt, DetachLegacyAttachment: true), default);
-            late.Outcome.ShouldBe(KillGenerationOutcomes.Mismatch);
-            (await harness.Runner.GetAsync(nativeId, default)).Status.ShouldBe("Running");
+            var late = await harness.Runner.StopGenerationAsync(nativeId, original, default);
+            late.Outcome.ShouldBe("mismatch");
+            late.Killed.ShouldBeFalse();
+            var current = await harness.Runner.GetAsync(nativeId, default);
+            current.Status.ShouldBe("Running");
+            current.AcceptedStartedAt.ShouldNotBeNull().ShouldBeGreaterThan(row.StartedAt);
+            late.AcceptedStartedAt.ShouldBe(current.AcceptedStartedAt);
         }
         finally
         {
@@ -498,7 +504,7 @@ public class AgentAttachHerdrTests
             // Restore the legacy wire state through the runner's real adoption path.
             var path = HerdrPaneSidecar.PathFor(Path.Combine(tempRoot, "session-logs"), nativeId);
             var saved = HerdrPaneSidecar.TryLoad(path).ShouldNotBeNull();
-            DateTime? generation = replacement ? SessionGeneration.Normalize(saved.LaunchedAtUtc.AddHours(1)) : null;
+            DateTime? generation = replacement ? saved.LaunchedAtUtc.Date.AddDays(1) : null;
             (saved with { Origin = origin, AcceptedStartedAt = generation }).SaveAtomic(path);
             await harness.Runner.SimulateRunnerRestartAsync();
             var adopted = await harness.Runner.GetAsync(nativeId, default);
@@ -507,7 +513,8 @@ public class AgentAttachHerdrTests
             adopted.AcceptedStartedAt.ShouldBe(generation);
 
             var strict = await harness.Runner.KillGenerationAsync(nativeId, saved.LaunchedAtUtc, default);
-            strict.Outcome.ShouldBe(KillGenerationOutcomes.Mismatch);
+            strict.Outcome.ShouldBe("mismatch");
+            strict.Killed.ShouldBeFalse();
             await harness.Control.StopAsync(agent.Id, default);
 
             var detach = origin == HerdrPaneOrigins.Attached && !replacement;
