@@ -15,16 +15,16 @@ public sealed class UnrunClassWarningTests
     [Test]
     public void Names_classes_without_a_passed_or_failed_result_by_reason()
     {
-        UnrunClassWarning.Bucket("Linux-only by construction: bash. The case remains required on Linux.").ShouldBe(UnrunClassWarning.LinuxOnly);
-        UnrunClassWarning.Bucket("real headed provider canary").ShouldBe(UnrunClassWarning.OptInCanary);
-        UnrunClassWarning.Bucket("manual benchmark placeholder").ShouldBe(UnrunClassWarning.Other);
+        UnrunClassWarning.Bucket("Linux-only by construction: bash. The case remains required on Linux.", "windows").ShouldBe(UnrunClassWarning.LinuxOnly);
+        UnrunClassWarning.Bucket("real headed provider canary", null).ShouldBe(UnrunClassWarning.OptInCanary);
+        UnrunClassWarning.Bucket("manual benchmark placeholder", null).ShouldBe(UnrunClassWarning.Other);
 
         var text = UnrunClassWarning.Render(new[]
         {
-            Row("RanAlready", 4, "Linux-only by construction: sample. The case remains required on Linux."),
-            Row("VolumeRetirementContentTests", 36, "Linux-only by construction: deletion. The case remains required on Linux."),
-            Row("OutputDistillationApplyCanaryTests", 2, "real headed provider canary"),
-            Row("ManualBenchmarkTests", 1, "manual benchmark placeholder"),
+            Row("RanAlready", 4, "Linux-only by construction: sample. The case remains required on Linux.", "windows"),
+            Row("VolumeRetirementContentTests", 36, "Linux-only by construction: deletion. The case remains required on Linux.", "windows"),
+            Row("OutputDistillationApplyCanaryTests", 2, "real headed provider canary", null),
+            Row("ManualBenchmarkTests", 1, "manual benchmark placeholder", null),
         }, new HashSet<string>(StringComparer.Ordinal) { "RanAlready" });
 
         text.ShouldContain(UnrunClassWarning.Heading);
@@ -57,8 +57,8 @@ public sealed class UnrunClassWarningTests
 
             var text = UnrunClassWarning.FromRelease(root, new[]
             {
-                Exclusion("PresentTests", "Linux-only by construction: ran. The case remains required on Linux."),
-                Exclusion("AbsentTests", "Linux-only by construction: never. The case remains required on Linux."),
+                Windows("PresentTests", "Linux-only by construction: ran. The case remains required on Linux."),
+                Windows("AbsentTests", "Linux-only by construction: never. The case remains required on Linux."),
                 Exclusion("StaleTests", "opt-in canary"),
                 Exclusion("ListedTests", "opt-in canary", "OnlyMethod"),
             }, Now);
@@ -102,6 +102,7 @@ public sealed class UnrunClassWarningTests
             text.ShouldContain("CarriedOld");
             text.ShouldContain("SkippedOnly");
             text.ShouldNotContain("RanNow");
+            text.ShouldNotContain("classes which are not excluded could not be judged");
         }
         finally
         {
@@ -150,7 +151,7 @@ public sealed class UnrunClassWarningTests
     }
 
     [Test]
-    public void A_long_bucket_names_its_count_and_the_twenty_oldest()
+    public void A_long_bucket_names_its_count_and_twenty_names()
     {
         var root = FreshRoot();
         try
@@ -167,11 +168,12 @@ public sealed class UnrunClassWarningTests
             }
             var text = UnrunClassWarning.FromRelease(root, rows, Now);
             text.ShouldContain("21 classes");
-            text.ShouldContain("- ZNever");
-            text.ShouldNotContain("ANewest");
-            var never = text.IndexOf("- ZNever", StringComparison.Ordinal);
-            var later = text.IndexOf("- B19", StringComparison.Ordinal);
-            (never >= 0 && later > never).ShouldBeTrue(text);
+            text.ShouldContain("- ANewest");
+            text.ShouldNotContain("- ZNever");
+            var newest = text.IndexOf("- ANewest", StringComparison.Ordinal);
+            var first = text.IndexOf("- B01", StringComparison.Ordinal);
+            var last = text.IndexOf("- B19", StringComparison.Ordinal);
+            (newest >= 0 && first > newest && last > first).ShouldBeTrue(text);
         }
         finally
         {
@@ -226,23 +228,119 @@ public sealed class UnrunClassWarningTests
             Directory.Delete(broken, true);
         }
 
-        var hiddenRoot = FreshRoot();
-        var hidden = Path.Combine(hiddenRoot, "hidden");
-        Directory.CreateDirectory(hidden);
+        if (!OperatingSystem.IsWindows())
+        {
+            var hiddenRoot = FreshRoot();
+            var hidden = Path.Combine(hiddenRoot, "hidden");
+            Directory.CreateDirectory(hidden);
+            try
+            {
+                WriteTrx(hidden, "pass.trx", Now, ("HiddenTests", "Ok", "Passed"));
+                WriteTrx(hiddenRoot, "visible.trx", Now, ("AnchorTests", "Ok", "Passed"));
+                File.SetUnixFileMode(hidden, UnixFileMode.None);
+                var text = UnrunClassWarning.FromRelease(hiddenRoot, new[] { Exclusion("HiddenTests", "opt-in canary") }, Now);
+                text.ShouldBe("could not judge: the evidence could not be read (0 files, 1 folder unreadable)" + Environment.NewLine);
+                text.ShouldNotContain("HiddenTests");
+            }
+            finally
+            {
+                File.SetUnixFileMode(hidden, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                Directory.Delete(hiddenRoot, true);
+            }
+        }
+    }
+
+    [Test]
+    public void Non_excluded_classes_need_an_in_window_profile()
+    {
+        var line = "classes which are not excluded could not be judged";
+        var root = FreshRoot();
         try
         {
-            WriteTrx(hidden, "pass.trx", Now, ("HiddenTests", "Ok", "Passed"));
-            WriteTrx(hiddenRoot, "visible.trx", Now, ("AnchorTests", "Ok", "Passed"));
-            File.SetUnixFileMode(hidden, UnixFileMode.None);
-            var text = UnrunClassWarning.FromRelease(hiddenRoot, new[] { Exclusion("HiddenTests", "opt-in canary") }, Now);
-            text.ShouldBe("could not judge: the evidence could not be read (0 files, 1 folder unreadable)" + Environment.NewLine);
-            text.ShouldNotContain("HiddenTests");
+            WriteTrx(root, "recent.trx", Now, ("AnchorTests", "Ok", "Passed"));
+            var text = UnrunClassWarning.FromRelease(root, new[] { Exclusion("SecretTests", "opt-in canary") }, Now);
+            text.ShouldBe(UnrunClassWarning.Heading + Environment.NewLine
+                + UnrunClassWarning.OptInCanary + Environment.NewLine
+                + "- SecretTests (0 methods)" + Environment.NewLine
+                + line + Environment.NewLine);
+            text.ShouldNotContain("AnchorTests");
         }
         finally
         {
-            File.SetUnixFileMode(hidden, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            Directory.Delete(hiddenRoot, true);
+            Directory.Delete(root, true);
         }
+
+        var staleProfile = FreshRoot();
+        try
+        {
+            WriteTrx(staleProfile, "recent.trx", Now, ("AnchorTests", "Ok", "Passed"));
+            WriteDiscovery(staleProfile, "antiphon-profile.discovery.json", "NeverSelected");
+            File.SetLastWriteTimeUtc(Path.Combine(staleProfile, "antiphon-profile.discovery.json"), Now.UtcDateTime.AddDays(-20));
+            var text = UnrunClassWarning.FromRelease(staleProfile, new[] { Exclusion("SecretTests", "opt-in canary") }, Now);
+            text.ShouldContain("- SecretTests (0 methods)");
+            text.ShouldContain(line);
+            text.ShouldNotContain("NeverSelected");
+        }
+        finally
+        {
+            Directory.Delete(staleProfile, true);
+        }
+
+        var selection = FreshRoot();
+        try
+        {
+            WriteTrx(selection, "recent.trx", Now, ("AnchorTests", "Ok", "Passed"));
+            WriteDiscovery(selection, "suite.discovery.json", "NeverSelected");
+            var text = UnrunClassWarning.FromRelease(selection, new[] { Exclusion("SecretTests", "opt-in canary") }, Now);
+            text.ShouldContain("- SecretTests (0 methods)");
+            text.ShouldContain(line);
+            text.ShouldNotContain("NeverSelected");
+        }
+        finally
+        {
+            Directory.Delete(selection, true);
+        }
+
+        var noNodes = FreshRoot();
+        try
+        {
+            WriteTrx(noNodes, "recent.trx", Now, ("AnchorTests", "Ok", "Passed"));
+            var path = Path.Combine(noNodes, "antiphon-profile.discovery.json");
+            File.WriteAllText(path, "{}");
+            File.SetLastWriteTimeUtc(path, Now.UtcDateTime);
+            var text = UnrunClassWarning.FromRelease(noNodes, new[] { Exclusion("SecretTests", "opt-in canary") }, Now);
+            text.ShouldBe("could not judge: the evidence could not be read (1 file, 0 folders unreadable)" + Environment.NewLine);
+            text.ShouldNotContain("SecretTests");
+            text.ShouldNotContain(line);
+        }
+        finally
+        {
+            Directory.Delete(noNodes, true);
+        }
+    }
+
+    [Test]
+    public void The_warning_leaves_room_for_the_commit_footer()
+    {
+        var sha = new string('a', 40);
+        var manifest = new Hashtable { ["sha"] = sha, ["tag"] = "v1.20261228.0" };
+        var commit = new string('c', 200_000);
+        var bare = ReleasePublish.NotesBody(manifest, "", new[] { commit });
+        var marker = "Commits" + Environment.NewLine;
+        var used = bare.IndexOf(marker, StringComparison.Ordinal);
+        used.ShouldBeGreaterThan(0);
+        var footer = "- and 1 more commit (" + sha + ")" + Environment.NewLine;
+        var warningLength = 120_000 - used - marker.Length - (footer.Length - 1);
+        var head = "kept-warning-line" + Environment.NewLine;
+        var warning = head + new string('x', warningLength - head.Length - Environment.NewLine.Length) + Environment.NewLine;
+        warning.Length.ShouldBe(warningLength);
+
+        var notes = ReleasePublish.NotesBody(manifest, "", new[] { commit }, warning);
+        notes.EnumerateRunes().Count().ShouldBeLessThanOrEqualTo(120_000);
+        notes.ShouldContain(footer.TrimEnd());
+        notes.ShouldContain("kept-warning-line");
+        notes.ShouldNotContain(new string('x', 20));
+        notes.ShouldContain(sha);
     }
 
     [Test]
@@ -257,11 +355,18 @@ public sealed class UnrunClassWarningTests
         notes.ShouldContain("- abcdef0 subject");
     }
 
-    private static UnrunClassWarning.ClassRow Row(string name, int methods, string reason) =>
-        new() { Name = name, Methods = methods, Reason = reason };
+    private static UnrunClassWarning.ClassRow Row(string name, int methods, string reason, string platform) =>
+        new() { Name = name, Methods = methods, Reason = reason, Platform = platform };
 
     private static AuthorityExclusion Exclusion(string name, string reason, params string[] methods) =>
         new() { Suite = "antiphon", Class = name, Reason = reason, Owner = "CARD-2810", Methods = methods };
+
+    private static AuthorityExclusion Windows(string name, string reason, params string[] methods)
+    {
+        var row = Exclusion(name, reason, methods);
+        row.Platform = "windows";
+        return row;
+    }
 
     private static string FreshRoot()
     {
