@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -15,7 +16,6 @@ using Shouldly;
 using TUnit.Core;
 using Antiphon.Tests.Application;
 using Antiphon.Tests.Infrastructure;
-using static Antiphon.Tests.Application.LandNonCodeSkipTests;
 
 namespace Antiphon.Tests.Invariants;
 
@@ -64,5 +64,24 @@ public sealed class LandNonCodeSkipInvariantTests
         manifestLines.Length.ShouldBe(2);
         manifestLines[0].ShouldBe(digest);
         int.Parse(manifestLines[1], CultureInfo.InvariantCulture).ShouldBe(selected.Count);
+    }
+
+    private static async Task<string> ReadHeadTreeAsync(string root)
+    {
+        var start = new ProcessStartInfo("git", "ls-tree -r -z HEAD")
+        {
+            WorkingDirectory = root,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+            UseShellExecute = false,
+        };
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("git did not start.");
+        var stdout = await process.StandardOutput.ReadToEndAsync();
+        var stderr = await process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        process.ExitCode.ShouldBe(0, stderr);
+        return stdout;
     }
 }

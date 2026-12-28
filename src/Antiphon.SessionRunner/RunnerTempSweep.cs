@@ -103,7 +103,7 @@ public sealed class RunnerTempSweep
             "tests/Antiphon.Tests.Release/Scripts/RcFullTimingContractTests.cs", "\"rcspeed-\" + Guid.NewGuid().ToString(\"N\")",
             "rcspeed-0123456789abcdef0123456789abcdef.ps1"),
         new("c459", "^c459-[0-9a-f]{8}\\z",
-            "tests/Antiphon.Tests/Application/TaskWorktreeRetirementTests.cs", "\"c459-\"",
+            "tests/Antiphon.Tests/TestHelpers/RetirementScratch.cs", "\"c459-\"",
             "c459-0123abcd"),
         new("c487-tw", "^c487-tw-[0-9a-f]{32}\\z",
             "tests/Antiphon.Tests/TestHelpers/TestClassificationPolicyTests.cs", "\"c487-tw-\"",

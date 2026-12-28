@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
-using static Antiphon.Tests.Application.C0824PublishedBranchDeletionTests;
+using static Antiphon.Tests.TestHelpers.PublishedBranchDeletionKit;
 
 namespace Antiphon.Tests.Application;
 

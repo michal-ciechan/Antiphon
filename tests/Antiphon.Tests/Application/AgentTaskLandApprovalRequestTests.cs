@@ -13,6 +13,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
+using static Antiphon.Tests.TestHelpers.LandApprovalSeeds;
 
 namespace Antiphon.Tests.Application;
 
@@ -194,24 +195,6 @@ public class AgentTaskLandApprovalRequestTests
             error!.Message.ShouldContain(ShaC, customMessage: variant);
             error.Message.ShouldContain("parent receipts", customMessage: variant);
         }
-    }
-
-    internal static async Task SeedConflictAsync(AppDbContext db, AgentTask owner, Guid requestId)
-    {
-        var old = await db.AgentTaskLandRequests.SingleAsync(r => r.Id == requestId);
-        var op = new AgentTaskLanding
-        {
-            Id = Guid.NewGuid(), TaskId = owner.Id, SchemaVersion = 3, ApprovalLandRequestId = old.Id,
-            Phase = LandPhase.Refused, LastReason = "rebase_conflict", RepositoryPath = owner.RepoPath!,
-            WorktreePath = owner.WorktreePath!, SourceFullRef = FullRef(owner.WorktreeBranch),
-            OriginalSourceSha = old.ExpectedSourceSha!, TargetFullRef = "refs/heads/master",
-            DestinationFullRef = "refs/heads/master", CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow,
-        };
-        db.AgentTaskLandings.Add(op);
-        old.State = LandRequestState.NeedsResolution;
-        old.LandingOperationId = owner.ActiveLandingId = op.Id;
-        owner.Status = AgentTaskStatus.Blocked;
-        await db.SaveChangesAsync();
     }
 
     private static readonly string ShaA = new('a', 40);
@@ -567,26 +550,6 @@ public class AgentTaskLandApprovalRequestTests
             new LandAgentTaskRequest(ExpectedSourceSha: ShaB), CancellationToken.None));
         error.Code.ShouldBe("land_request_identity_conflict");
         (await db.AgentTaskLandRequests.SingleAsync(r => r.Id == first.RequestId)).ExpectedSourceSha.ShouldBe(ShaA);
-    }
-
-    private static string FullRef(string? branch) =>
-        branch is null ? "refs/heads/missing" : branch.StartsWith("refs/", StringComparison.Ordinal) ? branch : "refs/heads/" + branch;
-
-    internal static async Task<Guid> SeedCardAsync(AppDbContext db)
-    {
-        var now = DateTime.UtcNow;
-        var project = Guid.NewGuid(); var board = Guid.NewGuid();
-        var column = Guid.NewGuid(); var card = Guid.NewGuid();
-        db.Projects.Add(new Project { Id = project, Name = $"land approval {project:N}",
-            LocalRepositoryPath = "C:/tmp/land-approval", CreatedAt = now, UpdatedAt = now });
-        db.Boards.Add(new Board { Id = board, ProjectId = project, Name = "land approval",
-            CreatedAt = now, UpdatedAt = now });
-        db.BoardColumns.Add(new BoardColumn { Id = column, BoardId = board, Name = "Ready",
-            StateKey = "ready", CreatedAt = now, UpdatedAt = now });
-        db.Cards.Add(new Card { Id = card, BoardId = board, BoardColumnId = column,
-            Identifier = "CARD-0788", Title = "land approval", CreatedAt = now, UpdatedAt = now });
-        await db.SaveChangesAsync();
-        return card;
     }
 
     private static async Task<StageOutcome> SeedReviewAsync(AppDbContext db, AgentTask subject, string sha,

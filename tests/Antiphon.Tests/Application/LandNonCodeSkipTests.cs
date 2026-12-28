@@ -3020,25 +3020,6 @@ public sealed class LandNonCodeSkipTests
         seededRows.ShouldBe(graphRows, "the fixture graph must match committed blob IDs and modes before testing a skip");
     }
 
-    internal static async Task<string> ReadHeadTreeAsync(string root)
-    {
-        var start = new ProcessStartInfo("git", "ls-tree -r -z HEAD")
-        {
-            WorkingDirectory = root,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8,
-            UseShellExecute = false,
-        };
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("git did not start.");
-        var stdout = await process.StandardOutput.ReadToEndAsync();
-        var stderr = await process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
-        process.ExitCode.ShouldBe(0, stderr);
-        return stdout;
-    }
-
     private static string AuditManifest(string root) => Path.Combine(root, "server", "Application", "Services",
         "LandVerificationBuildGraph.manifest.txt");
 

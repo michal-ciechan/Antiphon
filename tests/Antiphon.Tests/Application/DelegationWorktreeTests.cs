@@ -1554,23 +1554,6 @@ public partial class DelegationWorktreeTests
         return (graph.Worktrees, graph.Manager);
     }
 
-    internal sealed class TemporaryDirectory : IDisposable
-    {
-        public string Path { get; }
-
-        public TemporaryDirectory(string prefix)
-        {
-            Path = Directory.CreateTempSubdirectory(prefix).FullName;
-        }
-
-        public void Dispose()
-        {
-            try { Directory.Delete(Path, recursive: true); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-        }
-    }
-
     internal static async Task<string?> RebaseStateDirectoryAsync(string worktree)
     {
         foreach (var name in new[] { "rebase-merge", "rebase-apply" })

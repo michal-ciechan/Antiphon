@@ -208,7 +208,7 @@ public sealed class AgentTaskLandBoundaryControlledTests
             var (tip, target, _) = await SeedGraphAsync(h);
             Guid evidence;
             await using (var db = h.CreateContext())
-                evidence = await AgentTaskLandAdoptionTests.AddReviewAsync(db, await db.AgentTasks.SingleAsync(), tip);
+                evidence = await LandApprovalSeeds.AddReviewAsync(db, await db.AgentTasks.SingleAsync(), tip);
             var request = await h.RequestAsync(Selected, tip, evidence);
             var lostAck = cut == "lost ack";
             if (lostAck) h.Fault.Matches = op => op.Phase == LandPhase.PushStarted && op.PushExitCode.HasValue;

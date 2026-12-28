@@ -228,8 +228,8 @@ public sealed class RetirementLeaseTests
             Waiters = new(Options.Create(new DelegationSettings { LandYieldToDispatchMaxSeconds = 5 }), Clock);
             Leases = new RepositoryMutationLease(Git, leaseWaiters: Waiters, clock: Clock, logger: Log);
             var work = new InMemoryDatabase().OpenUnitOfWork();
-            _service = new(new TaskWorktreeRetirementPolicyTests.ReleaseStore(work, _tasks), work,
-                new InMemoryRowLocks(work), new TaskWorktreeRetirementPolicyTests.UnusedWorkspaceContext(),
+            _service = new(new InMemoryTaskWorktreeRetirementStore(work, _tasks), work,
+                new InMemoryRowLocks(work), new UnusedWorkspaceContext(),
                 Clock, Options.Create(new WorktreeResidueSettings()), Options.Create(new GitSettings()),
                 NullLogger<TaskWorktreeRetirementService>.Instance, commands: this, worktrees: this, leases: Leases,
                 legacyRelease: new MutableMonitor<WorktreeLegacyReleaseSettings>(new()), leaseWaiters: Waiters);

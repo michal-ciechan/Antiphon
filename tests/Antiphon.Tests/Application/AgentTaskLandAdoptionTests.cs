@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using TUnit.Core;
+using static Antiphon.Tests.TestHelpers.LandApprovalSeeds;
 
 namespace Antiphon.Tests.Application;
 
@@ -152,12 +153,12 @@ public sealed class AgentTaskLandAdoptionTests
         var first = prior ? await h.RequestAsync(expectedSourceSha: g.Owner) : null;
         await using var db = h.CreateContext();
         var owner = await db.AgentTasks.SingleAsync(t => t.Id == h.Fixture.TaskId);
-        var card = await AgentTaskLandApprovalRequestTests.SeedCardAsync(db);
+        var card = await SeedCardAsync(db);
         owner.CardId = card;
         owner.ProjectId = await db.Cards.Where(c => c.Id == card).Select(c => c.Board.ProjectId).SingleAsync();
         if (first is not null)
         {
-            await AgentTaskLandApprovalRequestTests.SeedConflictAsync(db, owner, first.RequestId);
+            await SeedConflictAsync(db, owner, first.RequestId);
             await h.SweepAsync();
             h.Queue.PendingCount.ShouldBe(0);
         }
@@ -1079,22 +1080,5 @@ public sealed class AgentTaskLandAdoptionTests
             Case.Sensitive, row + ": corrective mode retained");
         (await verify.AgentTaskLandings.AsNoTracking().Where(o => o.TaskId == h.Fixture.TaskId).ToListAsync())
             .ShouldAllBe(o => !new AgentTaskLandingState().HasPublication(o), row + ": no publication");
-    }
-
-    internal static async Task<Guid> AddReviewAsync(
-        Antiphon.Server.Infrastructure.Data.AppDbContext db, AgentTask subject, string sha)
-    {
-        var row = new StageOutcome
-        {
-            Id = Guid.NewGuid(), Stage = OrchestrationStage.Review, Outcome = StageOutcomeKind.Clean,
-            Source = StageOutcomeSource.Delegate, SubjectTaskId = subject.Id, StageTaskId = Guid.NewGuid(),
-            ReviewedSourceSha = sha, ReviewedSourceClean = true,
-            ReviewedSourceRef = "refs/heads/" + subject.WorktreeBranch,
-            ReviewedRepositoryPath = subject.RepoPath, CommissionedRound = VerificationRound.Final,
-            OrdinaryScopeCompleted = VerificationScope.Full, RecordedAt = DateTime.UtcNow,
-        };
-        db.StageOutcomes.Add(row);
-        await db.SaveChangesAsync();
-        return row.Id;
     }
 }

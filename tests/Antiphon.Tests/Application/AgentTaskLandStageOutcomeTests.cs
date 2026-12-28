@@ -12,6 +12,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
+using static Antiphon.Tests.TestHelpers.WorktreeLandKit;
 
 namespace Antiphon.Tests.Application;
 
@@ -677,78 +678,9 @@ public class AgentTaskLandStageOutcomeTests
         return (AgentTaskLandService.UnlandedMarker(siblings), warnings);
     }
 
-    internal static async Task<AgentTask> SeedSucceededWorktreeAsync(
-        AppDbContext db, DelegationWorktreeService worktrees, ScratchGitRepo repo, Guid? cardId = null)
-    {
-        var id = Guid.NewGuid();
-        var task = new AgentTask
-        {
-            Id = id,
-            RootTaskId = id,
-            Title = "land stage-outcome task",
-            Goal = "Land me.",
-            Kind = AgentTaskKind.Worker,
-            Role = AgentTaskRole.Code,
-            Workspace = WorkspaceMode.Worktree,
-            WorkingDirectory = repo.Path,
-            RepoPath = repo.Path,
-            CardId = cardId,
-            Status = AgentTaskStatus.Succeeded,
-            ReplyTo = AgentTaskReplyTo.None,
-            CreatedAt = DateTime.UtcNow,
-            CompletedAt = DateTime.UtcNow,
-        };
-        await worktrees.CreateForTaskAsync(task, CancellationToken.None);
-        db.AgentTasks.Add(task);
-        await db.SaveChangesAsync();
-        return task;
-    }
-
     private static (AgentTaskLandService Land, DelegationWorktreeService Worktrees) CreateRecordingLand(
         AppDbContext db, ScratchGitRepo repo, bool passed = true) =>
         CreateLand(db, repo, new LandingSafetyHarness.ControlledVerifier { Passed = passed });
-
-    internal static (AgentTaskLandService Land, DelegationWorktreeService Worktrees) CreateLand(
-        AppDbContext db, ScratchGitRepo repo, ILandingVerifier? verifier = null)
-    {
-        var graph = DelegationTestServices.CreateGitGraph(new GitSettings { WorktreeBasePath = repo.WorktreeRoot }, db);
-        var worktrees = graph.Worktrees;
-        var tasks = new AgentTaskService(
-            new AgentTaskStore(db),
-            new DelegationWorkspaceResolver(NullLogger<DelegationWorkspaceResolver>.Instance),
-            Options.Create(new DelegationSettings { MaxTasksPerRoot = 40, MaxDepth = 5 }),
-            new MockEventBus(),
-            new RecordingSessionStopper(),
-            TimeProvider.System,
-            NullLogger<AgentTaskService>.Instance);
-        var land = new AgentTaskLandService(
-            new AgentTaskLandStore(db), new EfUnitOfWork(db), new EfRowLocks(db), new EfSetBasedWriter(db),
-            worktrees,
-            tasks,
-            new AgentTaskLandQueue(),
-            null!,
-            new MockEventBus(),
-            TimeProvider.System,
-            Options.Create(new DelegationSettings()),
-            NullLogger<AgentTaskLandService>.Instance,
-            new AgentTaskLandingProtocol(new AgentTaskLandingProtocolStore(db), new LandingProtocolAdmissionReader(db), new EfUnitOfWork(db), new EfRowLocks(db), graph.Git, graph.Leases, graph.Manager, verifier ?? new LandingVerifier(), TimeProvider.System, graph.Journal,
-                gitSettings: Options.Create(new GitSettings { WorktreeBasePath = repo.WorktreeRoot }),
-                landWorkspace: new LandWorkspace(graph.Git,
-                    Options.Create(new GitSettings { WorktreeBasePath = repo.WorktreeRoot }), TimeProvider.System)),
-            graph.Leases, graph.Git,
-            gitSettings: Options.Create(new GitSettings()));
-        return (land, worktrees);
-    }
-
-    internal static async Task<LandRequestResult> RequestHeadAsync(AgentTaskLandService land, AgentTask task)
-    {
-        var sha = (await ScratchGitRepo.GitInAsync(task.WorktreePath!, "rev-parse", "HEAD")).StdOut.Trim();
-        var branch = task.WorktreeBranch!.StartsWith("refs/", StringComparison.Ordinal)
-            ? task.WorktreeBranch : "refs/heads/" + task.WorktreeBranch;
-        var fetch = (await ScratchGitRepo.GitInAsync(task.WorktreePath!, "remote", "get-url", "origin")).StdOut.Trim();
-        (await ScratchGitRepo.GitInAsync(task.WorktreePath!, "push", fetch, $"HEAD:{branch}")).Ok.ShouldBeTrue();
-        return await land.RequestAsync(task.Id, new LandAgentTaskRequest(ExpectedSourceSha: sha), CancellationToken.None);
-    }
 
     private static async Task<Card> SeedCardAsync(AppDbContext db)
     {
@@ -797,24 +729,6 @@ public class AgentTaskLandStageOutcomeTests
         return card;
     }
 
-    internal static async Task SeedBuildableAsync(ScratchGitRepo repo)
-    {
-        await File.WriteAllTextAsync(Path.Combine(repo.Path, "LandProbe.csproj"),
-            """
-            <Project Sdk="Microsoft.NET.Sdk">
-              <PropertyGroup>
-                <TargetFramework>net9.0</TargetFramework>
-                <ImplicitUsings>enable</ImplicitUsings>
-                <Nullable>enable</Nullable>
-              </PropertyGroup>
-            </Project>
-            """);
-        await File.WriteAllTextAsync(Path.Combine(repo.Path, "Marker.cs"),
-            "namespace LandProbe; public static class Marker { public static int Value => 1; }\n");
-        await repo.GitAsync("add", ".");
-        await repo.GitAsync("commit", "-m", "buildable");
-    }
-
     private static async Task AssertPendingClearedAsync(AppDbContext db, Guid taskId, int attempt)
     {
         var stored = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == taskId);
@@ -832,21 +746,4 @@ public class AgentTaskLandStageOutcomeTests
 
     private static AppDbContext CreateContext(IsolatedTestSchema schema) =>
         new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-
-    private sealed class TemporaryDirectory : IDisposable
-    {
-        public string Path { get; }
-
-        public TemporaryDirectory(string prefix)
-        {
-            Path = Directory.CreateTempSubdirectory(prefix).FullName;
-        }
-
-        public void Dispose()
-        {
-            try { ReadOnlyDirectory.Delete(Path); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-        }
-    }
 }

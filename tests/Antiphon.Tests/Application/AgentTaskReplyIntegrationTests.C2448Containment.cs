@@ -111,7 +111,7 @@ public partial class AgentTaskReplyIntegrationTests
         Func<ScratchGitRepo, string, Task> arrange, bool holdLease = false, Func<string, string?>? expected = null)
     {
         using var repo = new ScratchGitRepo("antiphon-c2448-" + name);
-        using var remote = new DelegationWorktreeTests.TemporaryDirectory("antiphon-c2448-" + name + "-remote");
+        using var remote = new TemporaryDirectory("antiphon-c2448-" + name + "-remote");
         await ScratchGitRepo.GitInAsync(remote.Path, "init", "--bare");
         await repo.CommitFileAsync("shared.md", "base\n");
         await repo.GitAsync("remote", "add", "origin", remote.Path);
