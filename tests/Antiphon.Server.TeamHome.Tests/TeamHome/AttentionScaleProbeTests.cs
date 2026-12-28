@@ -82,13 +82,19 @@ public sealed class AttentionScaleProbeTests(TeamHomeApiTests.Factory factory)
         }
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
+        for (int i = 0; i < 10; i++)
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO "AgentTaskEvents" ("Id","AgentTaskId","Type","At","Detail","IsLandTerminal")
             SELECT gen_random_uuid(), t."Id", {(int)AgentTaskEventType.Created}, {now}, 'seed', false
-            FROM "AgentTasks" t CROSS JOIN generate_series(1, 10);
+            FROM "AgentTasks" t;
+            """);
+        for (int start = 0; start < 150000; start += 10000)
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO "TranscriptEntries" ("Id","AgentSessionId","Kind","Sequence","CreatedAt","Timestamp","Text")
             SELECT gen_random_uuid(), {callers[0]}, CASE WHEN n % 20 = 0 THEN 'TurnEnd' ELSE 'AssistantText' END,
-                n, {now}, {now}, 'text' FROM generate_series(1, 150000) n;
+                n + {start}, {now}, {now}, 'text' FROM generate_series(1, 10000) n;
+            """);
+        await db.Database.ExecuteSqlRawAsync("""
             ANALYZE "AgentTasks"; ANALYZE "AgentTaskEvents"; ANALYZE "TranscriptEntries";
             ANALYZE "AgentTaskLandNotifications"; ANALYZE "SessionQueuedMessages"; ANALYZE "StageOutcomes";
             """);
