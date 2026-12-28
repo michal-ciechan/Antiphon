@@ -14,9 +14,11 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
@@ -451,6 +453,9 @@ public sealed class TeamHomeApiTests(TeamHomeApiTests.Factory factory)
     {
         protected override void ApplyTestOverrides(IServiceCollection services)
         {
+            // The sign-in test issues and reads cookies on this host alone.
+            services.RemoveAll<IDataProtectionProvider>();
+            services.AddSingleton<IDataProtectionProvider, EphemeralDataProtectionProvider>();
             services.PostConfigure<ReviewSettings>(s =>
             {
                 // Use sign-in's own key ring in the factory's disposable workspace. The Linux
