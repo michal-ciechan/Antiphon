@@ -12,6 +12,7 @@ using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.SessionRunner;
+using ScratchGit = Antiphon.SessionRunner.Tests.ScratchGit;
 using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -34,6 +35,110 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 public sealed partial class PhoneHomeRollingRunnerTests
 {
+    [Test]
+    [Arguments("partial")]
+    [Arguments("detached")]
+    [Arguments("rebase")]
+    [Arguments("dirty")]
+    [Arguments("pushed")]
+    [Arguments("other-ref")]
+    [Arguments("other-patch")]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task C0837_Settlement_accounts_for_mirror_commits_on_origin(string scenario)
+    {
+        await using var rolling = await RollingWorld.StartAsync();
+        await using var world = await RunnerSettlementWorld.CreateAsync();
+        var git = world.Git;
+        var published = scenario is "detached" or "rebase" or "dirty"
+            ? git.Baseline : await git.RunnerPushAsync("first.txt", "first");
+        var mirror = await CreatePublishMirrorAsync(git);
+        var dispatcher = PublishDispatcher(git);
+        rolling.PeerA.Reply = frame => frame.Operation == PhoneHomeOperation.WorkspacePublish
+            ? dispatcher.DispatchAsync(frame, CancellationToken.None).GetAwaiter().GetResult()
+            : null;
+        await using (var db = world.CreateContext())
+        {
+            (await db.AgentTasks.SingleAsync()).RemoteWorktreePath = mirror;
+            await db.SaveChangesAsync();
+        }
+        world.ConfigureServices = services => services.AddScoped<IRemoteSettlementSync>(
+            _ => PublishSync(git, rolling.RunnerDirectory));
+        await world.RestartServicesAsync();
+
+        static string Commit(string path, string subject)
+        {
+            File.WriteAllText(Path.Combine(path, "README.md"), subject + "\n");
+            return ScratchGit.CommitPath(path, "README.md", subject, "c0837");
+        }
+
+        var missing = new List<string>();
+        if (scenario != "pushed")
+        {
+            var local = Commit(mirror, "second slice");
+            if (scenario == "other-ref")
+                ScratchGit.Push(git.Runner, git.FullRef + ":refs/heads/rescue");
+            else if (scenario == "other-patch")
+            {
+                // Same diff, different parent. Only a different origin branch contains the patch.
+                Commit(git.Runner, "second slice").ShouldNotBe(local);
+                ScratchGit.Push(git.Runner, "refs/heads/runner-repository:refs/heads/rescue");
+            }
+            else
+                missing.Add(local + " second slice");
+
+            if (scenario == "detached")
+            {
+                ScratchGit.DetachAt(mirror, git.Baseline);
+                missing.Add(Commit(mirror, "detached work") + " detached work");
+            }
+            if (scenario == "rebase")
+            {
+                var onto = Commit(git.Runner, "conflicting upstream");
+                ScratchGit.Push(git.Runner, "refs/heads/runner-repository:refs/heads/master");
+                (await git.TryRunAsync(mirror, "rebase", onto)).ShouldBe(1);
+                ScratchGit.Head(mirror).ShouldBe(onto);
+                Directory.Exists(Path.Combine(ScratchGit.GitDir(mirror), "rebase-merge")).ShouldBeTrue();
+            }
+            if (scenario == "dirty")
+                File.WriteAllText(Path.Combine(mirror, "unfinished.txt"), "unfinished");
+        }
+        var head = ScratchGit.Head(mirror);
+
+        await world.SettleAsync(RunnerSettlementWorld.Report("Work complete."));
+
+        ScratchGit.RefSha(git.Origin, git.FullRef).ShouldBe(published, "settlement must not push unfinished work");
+        ScratchGit.Head(mirror).ShouldBe(head);
+        var sync = world.Evidence()!.RemoteSync!;
+        var note = (await world.NoteAsync())!.Body;
+        var events = await world.EventsAsync();
+        if (missing.Count == 0)
+        {
+            world.Task.Status.ShouldBe(AgentTaskStatus.Succeeded, note);
+            sync.ConfirmedSha.ShouldBe(published);
+            note.ShouldNotContain("commits not pushed");
+            events.ShouldNotContain(e => e.Detail.Contains("commits not pushed"));
+        }
+        else
+        {
+            world.Task.Status.ShouldBe(AgentTaskStatus.Blocked, note);
+            world.Task.NextStage.ShouldBe(PipelineHandoffKind.Decide);
+            sync.State.ShouldBe(RemoteSettlementSyncState.Refused);
+            sync.ConfirmedSha.ShouldBeNull();
+            ScratchGit.Head(git.Worktree).ShouldBe(git.Baseline);
+            note.ShouldContain(mirror);
+            note.ShouldContain($"{missing.Count} commits not pushed:");
+            foreach (var entry in missing)
+            {
+                note.ShouldContain(entry);
+                events.ShouldContain(e => e.Type == AgentTaskEventType.Warning && e.Detail.Contains(entry));
+            }
+            if (scenario == "rebase") note.ShouldContain("sequencer_active");
+            if (scenario == "detached") note.ShouldContain("not_on_branch");
+        }
+        sync.MirrorSha.ShouldBe(head);
+        rolling.PeerA.RequestCount(PhoneHomeOperation.WorkspacePublish).ShouldBe(1);
+    }
+
     [Test]
     [Timeout(120_000)]
     [ParallelLimiter<ProcessSpawnLimit>]
