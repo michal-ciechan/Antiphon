@@ -13,7 +13,7 @@ internal sealed class LandVerificationWindowHarness : IAsyncDisposable
     public LandingVerifier Verifier { get; }
     public Process? RootProcess { get; private set; }
     public string ReleasePath => Path.Combine(_root, "release");
-    public LandVerificationWindowHarness(string? scriptBody = null)
+    public LandVerificationWindowHarness(string? scriptBody = null, Task? allowJoin = null)
     {
         Directory.CreateDirectory(_root);
         var script = Path.Combine(_root, "compiler.ps1");
@@ -32,7 +32,7 @@ internal sealed class LandVerificationWindowHarness : IAsyncDisposable
             {
                 var index = Array.IndexOf(args, "--results-directory");
                 var results = index >= 0 ? args[index + 1] : "";
-                return AgentTaskLandService.RunProcessAsync(cwd, new StartedObserver(observer!, Started,
+                return AgentTaskLandService.RunProcessAsync(cwd, new StartedObserver(observer!, Started, allowJoin,
                         pid =>
                         {
                             RootProcess?.Dispose();
@@ -51,7 +51,7 @@ internal sealed class LandVerificationWindowHarness : IAsyncDisposable
         return ValueTask.CompletedTask;
     }
 
-    private sealed class StartedObserver(ILandingChildObserver inner, TaskCompletionSource started,
+    private sealed class StartedObserver(ILandingChildObserver inner, TaskCompletionSource started, Task? allowJoin,
         Action<int> capture) : ILandingChildObserver
     {
         public Task BeforeStartAsync(CancellationToken ct) => inner.BeforeStartAsync(ct);
@@ -61,7 +61,11 @@ internal sealed class LandVerificationWindowHarness : IAsyncDisposable
             capture(pid);
             started.TrySetResult();
         }
-        public Task ExitedAsync(CancellationToken ct) => inner.ExitedAsync(ct);
+        public async Task ExitedAsync(CancellationToken ct)
+        {
+            if (allowJoin is not null) await allowJoin.WaitAsync(ct);
+            await inner.ExitedAsync(ct);
+        }
         public void Line(string line) => inner.Line(line);
         public void Completed() => inner.Completed();
     }

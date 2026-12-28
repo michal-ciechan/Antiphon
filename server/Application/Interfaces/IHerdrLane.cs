@@ -151,9 +151,9 @@ public interface IHerdrLane
     /// </summary>
     Task<string> ResolveAttachWorkspaceKeyAsync(AgentSession session, Agent agent, CancellationToken cancellationToken);
 
-    /// <summary>Asks the runner to bind <paramref name="pane"/> to <paramref name="sessionId"/>.</summary>
+    /// <summary>Bind the pane to the saved session and its accepted generation.</summary>
     Task AttachPaneAsync(
-        ISessionRunnerClient runner, Guid sessionId, AdoptablePane pane, AgentKind kind, string workspaceKey,
+        ISessionRunnerClient runner, AgentSession session, AdoptablePane pane, string workspaceKey,
         CancellationToken cancellationToken);
 
     // Delivery (CARD-0186 S3): Herdr unreachable defers queued input; never a kill.

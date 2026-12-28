@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Infrastructure.Git;
+using Antiphon.SessionRunner;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -774,7 +775,7 @@ public sealed class RepositoryMutationLeaseTests
                 described.ShouldBeNull();
                 File.Exists(recordPath).ShouldBeFalse();
             }
-            else if (state == "alive" || OperatingSystem.IsLinux())
+            else if (state == "alive")
             {
                 admitted.ShouldNotBeNull();
                 described.ShouldBeNull();
@@ -784,7 +785,10 @@ public sealed class RepositoryMutationLeaseTests
             {
                 admitted.ShouldBeNull();
                 described.ShouldNotBeNull();
-                described.ShouldContain("scripts/antiphon recover-repository-children");
+                File.Exists(recordPath).ShouldBeTrue();
+                // On Linux the child still holds the inherited lock, even without a matching identity.
+                if (OperatingSystem.IsLinux()) described.ShouldContain("wait for it to finish");
+                else described.ShouldContain("scripts/antiphon recover-repository-children");
                 described.ShouldContain("purpose=remote-prep-push");
                 described.ShouldContain(taskId.ToString("N"));
             }
@@ -797,5 +801,65 @@ public sealed class RepositoryMutationLeaseTests
             await child.WaitForExitAsync();
             journal.Exited(child);
         }
+    }
+
+    [Test]
+    [Timeout(30_000)]
+    public async Task C1076_ExitedPrepPushFencesLandWhileHookChildStillOwnsStderr(CancellationToken ct)
+    {
+        await using var fixture = new LandingGitFixture();
+        await fixture.InitializeAsync();
+        var git = fixture.Git;
+        var leases = new RepositoryMutationLease(git);
+        var common = await git.CommonDirectoryAsync(fixture.Repository, ct);
+        var children = Directory.CreateDirectory(Path.Combine(common, "antiphon", "children"));
+        using var hook = ShellHold.Create();
+        using var descendant = ShellHold.Create();
+        git.HooksPathOverride = fixture.Root;
+        var path = Path.Combine(fixture.Root, "pre-push");
+        const string writtenRef = "refs/heads/hook-child";
+        await File.WriteAllTextAsync(path, $"#!/bin/sh\n{hook.ReadCommand}\n" +
+            $"( {descendant.ReadCommand}\ngit update-ref {writtenRef} HEAD ) </dev/null >/dev/null &\nexit 0\n", ct);
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+
+        var push = git.RunAsync(fixture.Repository, ["push", "origin", "HEAD:refs/heads/prep"],
+            new LandingGitRunOptions(Child: new(fixture.TaskId, RepositoryChildPurposes.RemotePrepPush)), ct);
+        try
+        {
+            // Keep Git in the hook until we have a handle on the exact journalled root.
+            string? entry;
+            int pid;
+            while (true)
+            {
+                entry = Directory.EnumerateFiles(children.FullName, "*.json").SingleOrDefault();
+                if (entry is not null && (await RepositoryChildJournalReader.ReadAsync(entry, ct))?.ProcessId is int id)
+                {
+                    pid = id;
+                    break;
+                }
+                push.IsCompleted.ShouldBeFalse();
+                await Task.Delay(20, ct);
+            }
+            using var root = Process.GetProcessById(pid);
+            hook.Release();
+            await root.WaitForExitAsync(ct);
+            push.IsCompleted.ShouldBeFalse();
+            RepositoryChildLock.Read(entry).ShouldBe(ChildLockState.Held);
+
+            await using var land = await leases.TryAcquireAsync(fixture.Source, new(Guid.NewGuid(), RepositoryLeasePurposes.Land), ct);
+            descendant.Release();
+            (await push).Succeeded.ShouldBeTrue();
+            (await fixture.RequiredAsync(fixture.Repository, "rev-parse", writtenRef)).Trim().ShouldBe(fixture.SeedSha);
+            land.ShouldBeNull("the hook child could still write refs after the push root exited");
+        }
+        finally
+        {
+            hook.Release();
+            descendant.Release();
+            await push;
+        }
+        await using var joined = await leases.TryAcquireAsync(fixture.Source, ct);
+        joined.ShouldNotBeNull();
     }
 }
