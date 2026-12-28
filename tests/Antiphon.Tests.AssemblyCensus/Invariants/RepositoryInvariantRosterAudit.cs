@@ -26,6 +26,10 @@ internal static class RepositoryInvariantRosterAudit
         var errors = new List<string>();
         var byOwner = cases.ToLookup(test => test.Project + "/" + test.Namespace + "."
             + NightlyCensus.BareClassIdentity(test.TypeOrClass) + "/" + test.Method, StringComparer.Ordinal);
+        // Each half of a split compiles in one of the given projects. A copy left behind in another one is an error.
+        var holders = cases.GroupBy(test => test.Namespace + "." + NightlyCensus.BareClassIdentity(test.TypeOrClass) + "/" + test.Method, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Select(test => test.Project).Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal).ToArray(), StringComparer.Ordinal);
 
         foreach (var (assembly, name, disposition) in obligations)
         {
@@ -40,8 +44,8 @@ internal static class RepositoryInvariantRosterAudit
             switch (entry.GetProperty("status").GetString())
             {
                 case "applied":
-                    var owner = assembly + "/" + entry.GetProperty("owner").GetString();
-                    var observed = OwnerCases(assembly, entry.GetProperty("owner").GetString()).ToArray();
+                    var owner = (OwnerProject(entry) ?? assembly) + "/" + entry.GetProperty("owner").GetString();
+                    var observed = OwnerCases(OwnerProject(entry), assembly, entry.GetProperty("owner").GetString()).ToArray();
                     if (checkCases && (observed.Length == 0 || observed.Any(test => !Invariant(test))))
                         errors.Add($"{name}: no compiled invariant cases at {owner}");
                     var expected = entry.GetProperty("uids").EnumerateArray().Select(value => value.GetString()).Order(StringComparer.Ordinal);
@@ -57,6 +61,9 @@ internal static class RepositoryInvariantRosterAudit
                         var retained = byOwner[ordinaryProject + "/" + ordinaryOwner];
                         if (!retained.Any() || retained.Any(Classified))
                             errors.Add(name + ": compiled SPLIT needs the extracted and retained cases");
+                        foreach (var half in new[] { entry.GetProperty("owner").GetString()!, ordinaryOwner })
+                            if (holders.GetValueOrDefault(half) is { Length: > 1 } several)
+                                errors.Add($"{name}: compiled SPLIT half {half} compiles in {string.Join(" and ", several)}");
                     }
                     break;
                 case "deferred":
@@ -109,8 +116,10 @@ internal static class RepositoryInvariantRosterAudit
         return errors;
 
         // An applied owner recorded against Antiphon.Tests may compile in the server-free invariant project or in this one.
-        IEnumerable<LiveLaneNode> OwnerCases(string? assembly, string? owner) =>
-            assembly == CensusAssemblies.Main
+        // An owner that moved with its retained half names its project in the entry, and is read there only.
+        IEnumerable<LiveLaneNode> OwnerCases(string? ownerProject, string? assembly, string? owner) =>
+            ownerProject is not null ? byOwner[ownerProject + "/" + owner]
+            : assembly == CensusAssemblies.Main
                 ? byOwner[assembly + "/" + owner].Concat(byOwner[CensusAssemblies.Invariants + "/" + owner])
                     .Concat(byOwner[CensusAssemblies.Self + "/" + owner])
                 : byOwner[assembly + "/" + owner];
@@ -132,6 +141,10 @@ internal static class RepositoryInvariantRosterAudit
     private static (string Project, string Owner) OrdinaryOwner(JsonElement entry, string project, string owner) => (
         entry.TryGetProperty("ordinaryProject", out var movedProject) ? movedProject.GetString()! : project,
         entry.TryGetProperty("ordinaryOwner", out var movedOwner) ? movedOwner.GetString()! : owner);
+
+    // The project of an extracted half that compiles beside its retained half, outside the projects OwnerCases reads.
+    private static string? OwnerProject(JsonElement entry) =>
+        entry.TryGetProperty("ownerProject", out var ownerProject) ? ownerProject.GetString() : null;
 
     private static bool Classified(LiveLaneNode test) => test.Categories.Contains(Category, StringComparer.Ordinal);
 
@@ -160,9 +173,8 @@ internal static class RepositoryInvariantRosterAudit
                     continue;
                 var extracted = disposition.GetProperty("owner").GetString()!;
                 var (ordinaryProject, ordinaryOwner) = OrdinaryOwner(disposition, project, original);
-                var ordinaryAssembly = ordinaryProject == CensusAssemblies.Core ? CensusAssemblies.Load(CensusAssemblies.Core) : assembly;
-                var before = ordinaryAssembly.GetName().Name == ordinaryProject ? Method(ordinaryAssembly, ordinaryOwner) : null;
-                var after = Method(assembly, extracted);
+                var before = Method(ordinaryProject == project ? assembly : CensusAssemblies.Load(ordinaryProject), ordinaryOwner);
+                var after = Method(OwnerProject(disposition) is { } ownerProject ? CensusAssemblies.Load(ownerProject) : assembly, extracted);
                 if (before is null || after is null)
                 {
                     errors.Add($"{project}/{original} -> {extracted}: compiled SPLIT method missing");
