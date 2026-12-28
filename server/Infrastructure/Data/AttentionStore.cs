@@ -33,13 +33,22 @@ public sealed partial class AttentionStore(AppDbContext db) : IAttentionStore
     // Told confirms this late report. A receipt on the task can be for the original failure
     // before the late report existed, and a superseded notice may never have reached anyone.
     public Task<List<TaskSupervisionNotice>> ListLateFailedNoticesAsync(CancellationToken ct) =>
-        db.TaskSupervisionNotices.AsNoTracking().Where(n =>
-                n.Purpose == TaskSupervisionNoticePurpose.LateFailedParent
-                && (n.State == TaskSupervisionNoticeState.Pending || n.State == TaskSupervisionNoticeState.Superseded))
-            .Where(n => !db.AgentTasks.Any(t => t.Id == n.TaskId && t.CardId != null
-                && db.AgentTasks.Any(later => later.CardId == t.CardId && later.CreatedAt > t.CreatedAt
-                    && later.Status == AgentTaskStatus.Succeeded && later.CompletedAt > t.CompletedAt)))
-            .OrderBy(n => n.CreatedAt).ThenBy(n => n.Id).ToListAsync(ct);
+        (from n in db.TaskSupervisionNotices.AsNoTracking()
+         where n.Purpose == TaskSupervisionNoticePurpose.LateFailedParent
+             && (n.State == TaskSupervisionNoticeState.Pending || n.State == TaskSupervisionNoticeState.Superseded)
+         join task in db.AgentTasks on n.TaskId equals task.Id into tasks
+         from t in tasks.DefaultIfEmpty()
+         // Retry reuses the row. The notice was created while the failed attempt was current.
+         where t == null || !(t.Attempt > n.Attempt && t.Status == AgentTaskStatus.Succeeded && t.CompletedAt > n.CreatedAt)
+         join source in db.AgentTaskEvents on n.SourceEventId equals source.Id into events
+         from failure in events.DefaultIfEmpty()
+         let failedAt = t.Attempt == n.Attempt ? t.CompletedAt : (DateTime?)failure.At
+         where t == null || t.CardId == null || !db.AgentTasks.Any(later => later.CardId == t.CardId
+             && later.CreatedAt > failedAt && later.CompletedAt > failedAt && later.Status == AgentTaskStatus.Succeeded
+             && (later.FollowUpOfTaskId == t.Id || later.RepairSourceTaskId == t.Id
+                 || (!string.IsNullOrWhiteSpace(t.WorktreeBranch) && later.WorktreeBranch == t.WorktreeBranch)))
+         orderby n.CreatedAt, n.Id
+         select n).ToListAsync(ct);
 
     public Task<Dictionary<Guid, AgentTaskPark>> LoadSeatReleaseParksAsync(CancellationToken ct) =>
         db.AgentTaskParks.AsNoTracking()

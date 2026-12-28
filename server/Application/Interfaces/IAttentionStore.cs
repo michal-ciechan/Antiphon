@@ -515,7 +515,8 @@ public sealed record AttentionParkedPage(int Total, List<AttentionParkedMessageR
 public sealed record AttentionOwedReportGroup(Guid SessionId, int Count, DateTime? Oldest);
 
 public sealed record AttentionCallerNoteRow(
-    Guid Id, Guid AgentSessionId, QueuedMessageOrigin Origin, Guid? SourceTaskId, string? ConversationKey, DateTime CreatedAt);
+    Guid Id, Guid AgentSessionId, QueuedMessageOrigin Origin, Guid? SourceTaskId, string? ConversationKey, DateTime CreatedAt,
+    int DeliveryAttempts);
 
 public sealed record AttentionCallerNoteTaskRow(
     Guid Id, string Title, AgentTaskReplyTo ReplyTo, Guid? ParentSessionId, Guid? AgentId, AgentTaskStatus Status);
