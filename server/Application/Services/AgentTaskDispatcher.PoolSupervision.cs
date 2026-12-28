@@ -229,6 +229,10 @@ public sealed partial class AgentTaskDispatcher
             var task = tasks.GetValueOrDefault(owner.Id);
             var desktopWorktree = sessionRunnerIds[sessionId] is null
                 && (task?.Workspace == WorkspaceMode.Worktree || IsWorktreeWorkingDirectory(row.Agent.WorkingDirectory));
+            // Retry and usage-wall blocking clear both links even when the kill fails. Ordinary TTL then applies.
+            if (desktopWorktree && !owners.ContainsKey(sessionId) && !protectedAgents.Contains(row.Agent)
+                && !await _store.HasTaskOnSeatAsync(row.Agent.Id, sessionId, ct))
+                continue;
             var aged = desktopWorktree && generation <= now - FinishedIdleLimit;
             // Unknown ownership must not fall back to TTL or capacity retirement.
             if (aged || desktopWorktree && task?.AgentId != row.Agent.Id)
@@ -366,6 +370,7 @@ public sealed partial class AgentTaskDispatcher
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
+                _runtime.TerminalProbes[sessionId] = (now, null);
                 _logger.LogWarning(ex,
                     "Ghost seat release kept session {SessionId} for Failed task {TaskId}", sessionId, task.Id);
                 continue;
