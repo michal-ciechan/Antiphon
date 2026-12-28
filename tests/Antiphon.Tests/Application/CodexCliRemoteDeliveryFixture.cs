@@ -321,6 +321,7 @@ internal static partial class CodexCliRemoteDeliveryFixture
             GrokRulesReceipt: _rules.GetValueOrDefault(id), AcceptedStartedAt: Terminals[id].StartedAcceptedGeneration);
         public Guid? RefuseLaunch { get; set; }
         public Guid? MissingStop { get; private set; }
+        public Action<Guid>? OnMissingStop { get; set; }
         public Task<RunnerSessionDto> GetAsync(Guid id, CancellationToken ct) => Task.FromResult(Session(id));
         public async Task<RunnerSessionDto> StartAsync(RunnerLaunchRequest request, CancellationToken ct)
         {
@@ -418,6 +419,7 @@ internal static partial class CodexCliRemoteDeliveryFixture
             if (!Terminals.TryGetValue(id, out var terminal))
             {
                 MissingStop = id;
+                OnMissingStop?.Invoke(id);
                 return new(id, false, KillGenerationOutcomes.Missing);
             }
             var killed = (await terminal.KillGenerationAsync(expected, TimeSpan.FromSeconds(1), ct)).Killed;
