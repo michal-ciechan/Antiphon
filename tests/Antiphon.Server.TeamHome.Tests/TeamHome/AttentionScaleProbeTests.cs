@@ -100,14 +100,13 @@ public sealed class AttentionScaleProbeTests(TeamHomeApiTests.Factory factory)
             ANALYZE "AgentTasks"; ANALYZE "AgentTaskEvents"; ANALYZE "TranscriptEntries";
             ANALYZE "AgentTaskLandNotifications"; ANALYZE "SessionQueuedMessages"; ANALYZE "StageOutcomes";
             """);
-        using var timing = new Timing();
+        using var timing = new Timing(db);
         using var subscription = DiagnosticListener.AllListeners.Subscribe(timing);
         foreach (var path in new[] { "/api/needs-me/count", "/api/attention" })
         {
             var timer = Stopwatch.StartNew();
             var data = await client.GetByteArrayAsync(path);
             Console.WriteLine($"CARD-2833 {path} ms={timer.Elapsed.TotalMilliseconds:F1} bytes={data.Length}");
-            timing.Summarize();
             using var json = JsonDocument.Parse(data);
             if (path == "/api/attention")
             {
@@ -129,7 +128,7 @@ public sealed class AttentionScaleProbeTests(TeamHomeApiTests.Factory factory)
         timing.Summarize();
     }
 
-    private sealed class Timing : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
+    private sealed class Timing(AppDbContext measured) : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
     {
         private IDisposable? _events;
         private readonly List<(double Duration, string Sql)> _rows = [];
@@ -140,7 +139,7 @@ public sealed class AttentionScaleProbeTests(TeamHomeApiTests.Factory factory)
         }
         public void OnNext(KeyValuePair<string, object?> entry)
         {
-            if (entry.Value is CommandExecutedEventData command)
+            if (entry.Value is CommandExecutedEventData command && command.Context == measured)
                 _rows.Add((command.Duration.TotalMilliseconds, command.Command.CommandText));
         }
         public void Summarize()
