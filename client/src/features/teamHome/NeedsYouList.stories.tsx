@@ -55,7 +55,7 @@ export const Loading: Story = { beforeEach: answers(NEVER) }
 export const ActionRefused: Story = {
   beforeEach: answers(needsMe(BUSY_ITEMS.slice(2, 4)), {
     'POST /api/review-gates/:id/assign': status(409, { title: 'Conflict', detail: 'Dana Ruiz took this gate 2 minutes ago.' }),
-    'GET /api/needs-me/count': { count: 2, fleetCount: 0, ids: [], newest: [] },
+    'GET /api/needs-me/count': { count: 2, ids: [], newest: [] },
   }),
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Take' }))

@@ -83,7 +83,7 @@ public sealed record NeedsMeDto(
     DateTime GeneratedAt);
 
 /// <summary>GitHub #235: <c>GET /api/needs-me/count</c>: the header badge and the push check.</summary>
-public sealed record NeedsMeCountDto(int Count, int FleetCount, IReadOnlyList<string> Ids, IReadOnlyList<NeedsMeHeadlineDto> Newest);
+public sealed record NeedsMeCountDto(int Count, IReadOnlyList<string> Ids, IReadOnlyList<NeedsMeHeadlineDto> Newest);
 
 public sealed record NeedsMeHeadlineDto(string Id, string Title, string Link, DateTime Since);
 

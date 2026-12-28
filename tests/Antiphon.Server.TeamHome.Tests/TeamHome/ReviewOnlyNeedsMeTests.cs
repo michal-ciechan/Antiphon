@@ -40,7 +40,6 @@ public sealed class ReviewOnlyNeedsMeTests(ReviewOnlyNeedsMeTests.Factory factor
         var before = factory.SessionRunner.ListCalls;
 
         var count = (await admin.GetFromJsonAsync<NeedsMeCountDto>("/api/needs-me/count", Json))!;
-        count.FleetCount.ShouldBe(0, "the fleet group is Attention's, and a review-only host has no agents");
         var page = (await admin.GetFromJsonAsync<NeedsMeDto>("/api/needs-me?lens=everyone", Json))!;
         page.IsOperator.ShouldBeTrue();
         page.Fleet.ShouldNotBeNull().ShouldBeEmpty();

@@ -86,7 +86,7 @@ export const ME: MeDto = {
 export function needsMeCount(count: number): NeedsMeCountDto {
   const newest = count === 0 ? [] : [{ id: 'gate:g1', title: 'payments-api #612: Split the ledger writer', link: '/reviews/r1',
     since: SEEN }]
-  return { count, fleetCount: 0, ids: Array.from({ length: count }, (_, i) => `gate:g${i + 1}`), newest }
+  return { count, ids: Array.from({ length: count }, (_, i) => `gate:g${i + 1}`), newest }
 }
 
 export const BYOA_AUTH: ByoaAuthModeDto = {

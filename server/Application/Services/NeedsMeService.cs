@@ -51,8 +51,7 @@ public sealed class NeedsMeService(
     {
         var isOperator = await directory.IsOperatorAsync(viewer.Login, ct);
         var (items, _) = await CollectAsync(LensMe, isOperator, includeFleet: false, ct);
-        // The badge uses personal items only. FleetCount stays on the wire for compatibility.
-        return new NeedsMeCountDto(items.Count, 0, items.Select(i => i.Id).ToList(),
+        return new NeedsMeCountDto(items.Count, items.Select(i => i.Id).ToList(),
             items.OrderByDescending(i => i.Since).Take(5).Select(i => new NeedsMeHeadlineDto(i.Id, i.Title, i.Link, i.Since)).ToList());
     }
 
