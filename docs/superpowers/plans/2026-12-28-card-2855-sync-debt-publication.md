@@ -9,14 +9,17 @@ The [attention investigation](../../investigations/2026-12-28-attention-list.md#
 - R-2. Run the named guard batch and matching impacted-classes selections, evidence-diff and merge-tree. Build the changed projects once with analyzers enabled.
 - V-4. Read the live attention and task evidence to count conclusively eligible rows where the API can establish both publication and desktop safety.
 
-PC-1 removes exact ancestry as a way to end the debt. PC-2 ignores the publication receipt. PC-3 ignores desktop-only files. PC-4 ignores desktop-only commits. The first, sixth, seventh and eighth arguments of the C2855 method respectively are the witnesses. These controls are pending SourceLanding Mutation.
+The [mutation candidate](../mutations/2026-12-28-card-2855-sync-debt-candidate.md) lists PC-1 through PC-8 and their arguments. All controls await SourceLanding Mutation.
 
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Environment |
 |---|---|---|---|---|---|---|---|---|---|
-| CP-1 | red | tests/Antiphon.Tests | recovery | `/*/*/SettlementSyncRecoveryTests/C2855_MasterPublicationEndsOnlyTheDebtWithoutLocalResidue` | V-1, V-2 | Two intended assertion failures | 8 | 5 | |
+| CP-1 | red | tests/Antiphon.Tests | recovery | `/*/*/SettlementSyncRecoveryTests/C2855_MasterPublicationEndsOnlyTheDebtWithoutLocalResidue` | V-1, V-2 | Three intended assertion failures | 10 | 5 | |
 | CP-2 | red, green | tests/Antiphon.Server.TeamHome.Tests | scale | `/*/*/AttentionScaleProbeTests/Time_card_linked_Reviews_over_HTTP` | V-3 | Full CARD-2833 seed | 1 | 5 | `ANTIPHON_ATTENTION_SCALE=1` |
-| CP-3 | green | tests/Antiphon.Tests | recovery | `/*/*/SettlementSyncRecoveryTests/*` | V-1, V-2, R-1 | Pass | 8 | 8 | |
+| CP-3 | green | tests/Antiphon.Tests | recovery | `/*/*/SettlementSyncRecoveryTests/*` | V-1, V-2, R-1 | Pass | 10 | 8 | |
 | CP-4 | green | tests/Antiphon.Server.Attention.Tests | attention | `/*/*/SettlementSyncDebtAttentionTests/*` | R-1 | Pass | 1 | 3 | |
 | CP-5 | green | tests/Antiphon.Tests | guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)/*` | R-2 | Pass | 9 | 5 | |
+| CP-6 | green | tests/Antiphon.Tests | adjacent | `/*/*/(C2531HeldSyncDebtTests*)\|(SettlementSyncRecoveryUnitTests*)\|(SettlementSyncDebtLandingTests*)\|(DispatcherSweepLifetimeRegistrationTests*)/*` | R-1 | Pass | 4 | 5 | |
+| CP-7 | green | tests/Antiphon.Server.Persistence.Tests | model | `/*/*/(AppDbContextModelTests*)\|(SessionTranscriptSummaryMigrationInvariantTests*)/*` | R-2, persistence-model-checks | Pass | 2 | 4 | |
+| CP-8 | green | tests/Antiphon.Tests.Invariants | fixture | `/*/*/TestFixtureCleanupGuardTests/*` | R-2, test-fixture-cleanup | Pass | 1 | 1 | |
