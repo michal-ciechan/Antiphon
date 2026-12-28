@@ -334,8 +334,15 @@ public static class Program
     {
         runtime ??= new CheckpointApp.Runtime();
         var context = runtime.CleanupContext;
-        var run = ResolveRun(options, repo, context);
-        var refusal = new CheckpointWrite(context).Preflight(repo, [Path.GetFullPath(run)]);
+        var run = Path.GetFullPath(ResolveRun(options, repo, context));
+        // The starter reserves the directory before it publishes state.
+        if (!context.Io.DirectoryExists(run))
+        {
+            (runtime.Output ?? Console.Out).WriteLine("invalid run: directory not found: " + run);
+            return ExitCodes.Invalid;
+        }
+
+        var refusal = new CheckpointWrite(context).Preflight(repo, [run]);
         if (refusal is not null)
         {
             Console.Out.WriteLine("refused: " + refusal);
