@@ -1831,16 +1831,46 @@ public sealed partial class SessionMessageQueueService
     /// </summary>
     internal static readonly TimeSpan WaitInGrokLimit = TimeSpan.FromMinutes(60);
 
-    // The message was typed and may have arrived. It is not typed again and the session is not restarted: a person decides.
-    // A record that comes later still confirms it.
+    /// <summary>
+    /// CARD-2835: a Grok in its turn draws several times a second, also during a silent command (measured with 1.0.41). If it
+    /// shows a running turn and its terminal printed nothing for this long, it hangs. A gap of half of it between two
+    /// readings, such as the sleep of a machine, starts the count again.
+    /// </summary>
+    internal static readonly TimeSpan FrozenGrokAfter = TimeSpan.FromMinutes(5);
+
+    // In memory only: a restart of the server starts the count again.
+    private readonly ConcurrentDictionary<Guid, (DateTime Generation, long Counter, DateTime Since, DateTime Last)> _still = new();
+
+    // The counter of a terminal that has stood still for long enough, otherwise null. A herdr counter does not mean this. The
+    // runner serves its last picture and counter also while it has no connection to the terminal, and then says Pending.
+    private async Task<long?> ReadFrozenCounterAsync(ISessionMessageQueueStore store, Guid sessionId, DateTime generation,
+        CancellationToken ct)
+    {
+        if (await store.FindSessionUntrackedAsync(sessionId, ct) is not { SessionBackend: SessionBackend.PtyHost }
+            || await _runtime.TryGetLiveMetadataAsync(sessionId, ct) is not { Pending: null, LastSequence: var counter })
+        {
+            _still.TryRemove(sessionId, out _);
+            return null;
+        }
+        var now = UtcNow();
+        if (!_still.TryGetValue(sessionId, out var seen) || seen.Generation != generation || seen.Counter != counter
+            || now - seen.Last > FrozenGrokAfter / 2)
+            seen = (generation, counter, now, now);
+        _still[sessionId] = seen with { Last = now };
+        return now - seen.Since >= FrozenGrokAfter
+            && await store.FindAgentByPersistentSessionAsync(sessionId.ToString("D"), ct) is { AlwaysOn: true } ? counter : null;
+    }
+
+    // The message was typed and may have arrived. It is not typed again: a person decides. A record that comes later still
+    // confirms it. The session is not restarted, unless its terminal still stands at frozenCounter after the last look.
     private async Task<FlushResult> ParkTypedAsync(ISessionMessageQueueStore store, Guid sessionId,
-        IReadOnlyList<SessionQueuedMessage> run, DateTime? generation, CancellationToken ct)
+        IReadOnlyList<SessionQueuedMessage> run, DateTime? generation, CancellationToken ct, long? frozenCounter = null)
     {
         foreach (var message in run)
             message.DeliveryAttempts = MaxAttempts;
         await store.SaveAsync(ct);
         await HandleDeliveryFailureAsync(sessionId, run.Select(m => m.Id).ToList(), DeliveryVerdict.NoTranscriptRecord,
-            ct, generation, heldByDraft: true, mayHaveArrived: true);
+            ct, generation, heldByDraft: true, mayHaveArrived: true, frozenCounter: frozenCounter);
         return FlushResult.Failed;
     }
 
@@ -3232,8 +3262,12 @@ public sealed partial class SessionMessageQueueService
             // CARD-2825: it is not in the box, so Grok may keep it for the end of the turn. It gets no Enter and no second copy.
             if (sessionKind == AgentKind.Grok && await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { RenderedScreen: var screen }
                 && GrokComposerScreen.IsBusy(screen) && !BoxHoldsText(sessionKind, screen))
-                return UtcNow() - (head.LastDeliveryStartedAt ?? head.CreatedAt) < WaitInGrokLimit
-                    ? FlushResult.Nothing : await ParkTypedAsync(store, sessionId, run, sessionGeneration, ct);
+            {
+                var frozen = await ReadFrozenCounterAsync(store, sessionId, sessionGeneration, ct);
+                return frozen is null && UtcNow() - (head.LastDeliveryStartedAt ?? head.CreatedAt) < WaitInGrokLimit
+                    ? FlushResult.Nothing : await ParkTypedAsync(store, sessionId, run, sessionGeneration, ct, frozen);
+            }
+            _still.TryRemove(sessionId, out _);
             var retryReading = await ClassifyTypedComposerAsync(sessionId, sessionKind, [(head.Id, body)], ct);
             // CARD-2836: the message can also stand in the conversation, above a dialog.
             var noBox = retryReading.Finding == TypedComposerFinding.HeadOccupied && await MayBeDialogAsync(sessionId, sessionKind, body, ct);
@@ -5938,10 +5972,10 @@ public sealed partial class SessionMessageQueueService
     internal async Task HandleDeliveryFailureAsync(
         Guid sessionId, IReadOnlyList<Guid>? messageIds, DeliveryVerdict verdict, CancellationToken ct,
         DateTime? capturedGeneration = null, bool enterOnlyRecovery = false, bool pointerConsumed = false,
-        bool heldByDraft = false, bool mayHaveArrived = false)
+        bool heldByDraft = false, bool mayHaveArrived = false, long? frozenCounter = null)
     {
         await HandleDeliveryFailureCoreAsync(sessionId, messageIds, verdict, ct, capturedGeneration,
-            enterOnlyRecovery, pointerConsumed, heldByDraft, mayHaveArrived);
+            enterOnlyRecovery, pointerConsumed, heldByDraft, mayHaveArrived, frozenCounter);
         if (messageIds is { Count: > 0 })
             await PageLostDeliveriesAsync(sessionId, ct);
     }
@@ -5949,7 +5983,7 @@ public sealed partial class SessionMessageQueueService
     private async Task HandleDeliveryFailureCoreAsync(
         Guid sessionId, IReadOnlyList<Guid>? messageIds, DeliveryVerdict verdict, CancellationToken ct,
         DateTime? capturedGeneration, bool enterOnlyRecovery, bool pointerConsumed, bool heldByDraft,
-        bool mayHaveArrived)
+        bool mayHaveArrived, long? frozenCounter)
     {
         CompletionDeliveryFailed();
         if (messageIds is { Count: > 0 })
@@ -6188,8 +6222,11 @@ public sealed partial class SessionMessageQueueService
             // Asked before the kill decision AND before the incident text is written, so both tell
             // the same story. Never kill over a Supervision compact — the session may be the
             // operator's own live conversation (CARD-0056 re-adoption).
-            var working = await ReadWorkingAsync(store, sessionId, ct)
-                || failureSession?.AgentKind == AgentKind.Grok && await ShowsBusyGrokAsync(sessionId, ct);
+            var busy = failureSession?.AgentKind == AgentKind.Grok && await ShowsBusyGrokAsync(sessionId, ct);
+            // CARD-2835: the grace above took its time, so the terminal is asked once more.
+            var frozen = frozenCounter is { } counter
+                && await _runtime.TryGetLiveMetadataAsync(sessionId, ct) is { Pending: null } live && live.LastSequence == counter;
+            var working = await ReadWorkingAsync(store, sessionId, ct) || busy && !frozen;
             // CARD-0103 withholds the always-on kill for the refunded shape too: the fresh composer
             // a kill buys is worthless against a TUI that has not started reading, and killing and
             // relaunching straight back into the same race is CARD-0047's restart loop by another
@@ -6197,13 +6234,13 @@ public sealed partial class SessionMessageQueueService
             // CARD-2488: ModalBlocked withheld input before a byte was typed (an open dialog or an
             // unreadable snapshot); a kill cannot clear either, so it never kills.
             // CARD-2822: with an Enter held back for a person's text, the missing record accuses nobody.
-            var kill = agent is { AlwaysOn: true } && !working && !allSupervision && !preFirstTurn && !persistBlind && !heldByDraft
+            var kill = agent is { AlwaysOn: true } && !working && !allSupervision && !preFirstTurn && !persistBlind && (!heldByDraft || frozen)
                 && verdict is not (DeliveryVerdict.ForbiddenBody
                     or DeliveryVerdict.LocalCommandNotAccepted
                     or DeliveryVerdict.BackendUnreachable
                     or DeliveryVerdict.ModalBlocked);
 
-            await TryReportAsync(auditId, failedRun, ct, working: working, restart: kill);
+            await TryReportAsync(auditId, failedRun with { Frozen = frozen }, ct, working: working, restart: kill);
 
             if (agent is not null)
             {

@@ -19,7 +19,7 @@ public sealed partial class SessionMessageQueueService
         AgentSessionRuntime.TranscriptPersistFailure? Blind = null, bool EnterOnly = false,
         bool AlwaysOn = false, bool ConsumedPointer = false, string? BootHint = null,
         int SentLength = 0, int RecordedLength = 0, string? ForbiddenToken = null, string? ForbiddenReason = null, int? ScreenEnters = null,
-        DateTime? HeldByDraftSince = null, bool MayHaveArrived = false);
+        DateTime? HeldByDraftSince = null, bool MayHaveArrived = false, bool Frozen = false);
 
     private async Task SaveAndReportAsync(ISessionMessageQueueStore store, ReportableDelivery failure,
         CancellationToken ct)
@@ -268,7 +268,10 @@ public sealed partial class SessionMessageQueueService
                 ? " The session is mid-turn, so the submit may have succeeded unseen. The message"
                   + " stays queued and is re-checked against the transcript before any redelivery."
                 : " The message has been returned to the queue.";
-        var restart = kill && f.MayHaveArrived
+        var restart = kill && f.Frozen
+            ? " Restarting the session: it shows a running turn, but its terminal has printed nothing for "
+              + $"{FrozenGrokAfter.TotalMinutes:0} minutes."
+            : kill && f.MayHaveArrived
             ? " Restarting the session: the terminal took no Enter."
             : kill
             ? " Restarting the session; a fresh composer is what makes redelivery safe."
