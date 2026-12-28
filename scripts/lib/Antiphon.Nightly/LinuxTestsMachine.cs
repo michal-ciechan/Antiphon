@@ -13,6 +13,7 @@ using System.Net.Http;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 
 namespace Antiphon.Nightly
 {
@@ -27,10 +28,18 @@ namespace Antiphon.Nightly
         private readonly BuildSlotRunner _runner;
         private readonly TextWriter _slotLines;
         private readonly bool _hangupIgnored;
+        private readonly CancellationToken _cancellation;
+        private readonly Func<LinuxSlotHolder> _holder;
 
-        /// <summary>hangupIgnored: HangupIgnored of this process's status, read before the command registered its own handler.</summary>
-        public LinuxTestsMachine(string checkout, ExecutionPolicy policy, BuildSlotRunner runner, TextWriter slotLines, bool hangupIgnored)
+        /// <summary>
+        /// hangupIgnored: HangupIgnored of this process's status, read before the command registered its own handler.
+        /// cancellation: the runner's own. holder: LinuxSlotHolder.Start, or a test's.
+        /// </summary>
+        public LinuxTestsMachine(string checkout, ExecutionPolicy policy, BuildSlotRunner runner, TextWriter slotLines, bool hangupIgnored,
+            CancellationToken cancellation, Func<LinuxSlotHolder> holder)
         {
+            _cancellation = cancellation;
+            _holder = holder;
             _checkout = checkout;
             _policy = policy;
             _runner = runner;
@@ -122,7 +131,7 @@ namespace Antiphon.Nightly
             Directory.CreateDirectory(diagnostics);
             var command = Host(suite.Assembly).Concat(new[] { "--list-tests", "--no-progress", "--no-ansi", "--diagnostic", "--diagnostic-output-directory", diagnostics });
             var exit = Phase("list " + suite.Assembly, command, log, ListLimit, noSlot: true, HostEnvironment(suite.Id), null);
-            if (exit == BuildSlot.Interrupted) return Array.Empty<object>();
+            if (Stopped(exit)) return Array.Empty<object>();
             var found = exit == 0 ? NightlyDiagnosticLog.Latest(diagnostics) : null;
             if (found == null) throw new NightlyRefusal("the tests of " + suite.Assembly + " could not be listed (exit code " + exit + "): see " + log);
             return PsValue.AsArray(PsValue.Prop(NightlyDiagnosticLog.Read(found, "discovery"), "Nodes"));
@@ -139,10 +148,13 @@ namespace Antiphon.Nightly
             var exit = Phase(group.Id + " " + group.Assembly, command, Path.Combine(folder, LinuxTestsFolder.OutputName), TimeSpan.FromSeconds(group.LimitSeconds), noSlot, HostEnvironment(group.Suite),
                 () => clock = Stopwatch.StartNew());
             var seconds = clock?.Elapsed.TotalSeconds ?? 0;
-            if (exit == BuildSlot.Interrupted) return new LinuxGroupRun(LinuxGroupEnd.Interrupted, null, seconds);
-            if (clock == null) return new LinuxGroupRun(LinuxGroupEnd.NoSlot, null, 0);
-            return exit == BuildSlot.TimedOut ? new LinuxGroupRun(LinuxGroupEnd.OutOfTime, null, seconds) : new LinuxGroupRun(LinuxGroupEnd.Ended, exit, seconds);
+            if (Stopped(exit)) return new LinuxGroupRun(LinuxGroupEnd.Interrupted, null, seconds);
+            if (clock == null && exit == BuildSlot.SlotTimeout) return new LinuxGroupRun(LinuxGroupEnd.NoSlot, null, 0);
+            return exit == BuildSlot.TimedOut && seconds >= group.LimitSeconds ? new LinuxGroupRun(LinuxGroupEnd.OutOfTime, null, seconds) : new LinuxGroupRun(LinuxGroupEnd.Ended, exit, seconds);
         }
+
+        // A host can end with these numbers by itself (130: it was sent SIGINT). Only this command's own stop interrupts a run.
+        private bool Stopped(int exit) => exit == BuildSlot.Interrupted && _cancellation.IsCancellationRequested;
 
         // "dotnet" by name gives the phase a temporary directory of its own (BuildSlotPlatform.LeaseTemp).
         private IEnumerable<string> Host(string assembly) =>
@@ -163,9 +175,10 @@ namespace Antiphon.Nightly
         private int Phase(string what, IEnumerable<string> command, string log, TimeSpan limit, bool noSlot, IReadOnlyDictionary<string, string> environment, Action starting)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(log));
+            using var holder = noSlot ? null : _holder();
             return _runner(new BuildSlotOptions
             {
-                Label = LinuxTestsOptions.Name + " " + what, WaitMinutes = SlotWaitMinutes, NoSlot = noSlot, WorkingDirectory = _checkout,
+                Label = LinuxTestsOptions.Name + " " + what, WaitMinutes = SlotWaitMinutes, NoSlot = noSlot, HolderPid = holder?.Pid, WorkingDirectory = _checkout,
                 Command = command.ToArray(), Environment = environment, ConfirmPhaseCleanup = true, OutputFile = log, Timeout = limit, Starting = starting,
             }, new SlotLines(_slotLines, what));
         }

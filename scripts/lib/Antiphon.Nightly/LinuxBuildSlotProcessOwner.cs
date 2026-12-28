@@ -23,6 +23,12 @@ namespace Antiphon.Nightly
         // Side by side phases: no worker may inherit another's pipe ends.
         private static readonly object Starting = new object();
 
+        /// <summary>Starts a process that is no phase, while no phase is starting: it must not inherit a phase's pipe ends either.</summary>
+        internal static Process StartAlone(ProcessStartInfo start)
+        {
+            lock (Starting) return Process.Start(start) ?? throw new InvalidOperationException(start.FileName + " did not start");
+        }
+
         internal static int Run(ProcessStartInfo start, CancellationToken cancellation, string outputFile = null, TimeSpan? timeout = null, string cli = null)
         {
             var command = start.FileName;

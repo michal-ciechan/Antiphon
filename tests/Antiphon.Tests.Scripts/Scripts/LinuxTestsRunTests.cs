@@ -532,6 +532,51 @@ public sealed class LinuxTestsRunTests
         }
     }
 
+    // ---- the machine and its slots ----------------------------------------------------------------------------------
+
+    [Test]
+    public void Only_the_commands_own_stop_is_an_interruption()
+    {
+        using var world = World.WithTwoSuites();
+        using var cancel = new CancellationTokenSource();
+        var exit = BuildSlot.Interrupted;
+        var policy = world.Policy();
+        var machine = new LinuxTestsMachine(world.Root, policy, (options, _) => { options.Starting?.Invoke(); return exit; }, TextWriter.Null, false, cancel.Token, FakeHolders.None);
+        var group = world.List().Groups(world.Suites(), new HashSet<string>(), world.CostTable, "p1-")[0];
+
+        Should.Throw<NightlyRefusal>(() => machine.List(policy.Suites["beta"], Path.Combine(world.Root, "list"))).Message.ShouldContain("exit code 130");
+        machine.Run(group, Path.Combine(world.Root, "group"), noSlot: true).ShouldSatisfyAllConditions(
+            run => run.Ended.ShouldBe(LinuxGroupEnd.Ended), run => run.Exit.ShouldBe(130));
+        // A host's own 124 is no time limit either.
+        exit = BuildSlot.TimedOut;
+        machine.Run(group, Path.Combine(world.Root, "group"), noSlot: true).Exit.ShouldBe(124);
+        cancel.Cancel();
+        exit = BuildSlot.Interrupted;
+        machine.List(policy.Suites["beta"], Path.Combine(world.Root, "list")).ShouldBeEmpty();
+        machine.Run(group, Path.Combine(world.Root, "group"), noSlot: true).Ended.ShouldBe(LinuxGroupEnd.Interrupted);
+    }
+
+    [Test]
+    [Arguments(1, 1)]
+    [Arguments(2, 2)]
+    [Arguments(4, 2)]
+    public void Every_lane_holds_its_own_slot_of_the_real_broker(int lanes, int slots)
+    {
+        using var world = new World();
+        world.AddSuite("alpha", Alpha, Enumerable.Range(0, 6).SelectMany(i => Tests($"Ns.Class{i:00}Tests", "Works", 40, "Integration")).ToArray());
+        foreach (var i in Enumerable.Range(0, 6)) world.Costs[$"Ns.Class{i:00}Tests"] = 20.0;
+        var broker = new RealBroker(slots: 2);
+        var slotted = new SlottedMachine(world, broker);
+
+        world.RunOn(slotted, "--lanes", lanes.ToString(CultureInfo.InvariantCulture)).ShouldBe(LinuxTestsSummary.GreenExit, world.Output);
+
+        broker.MostHosts.ShouldBe(slots);
+        broker.EveryHostHadItsOwnLease.ShouldBeTrue();
+        broker.Leases.ShouldBe(0);
+        broker.Holders.Started.ShouldBe(6);
+        broker.Holders.Alive.ShouldBeEmpty();
+    }
+
     // ---- the command line and the checks --------------------------------------------------------------------------
 
     [Test]
@@ -717,14 +762,16 @@ public sealed class LinuxTestsRunTests
             return markers;
         }
 
-        internal int Run(params string[] arguments)
+        internal int Run(params string[] arguments) => RunOn(Machine, arguments);
+
+        internal int RunOn(ILinuxTestsMachine machine, params string[] arguments)
         {
             _output = new StringWriter();
             _errors = new StringWriter();
             _clock.Advance(TimeSpan.FromMinutes(1));
             var inputs = new LinuxTestsInputs { Policy = Policy(), Costs = CostTable, SkipRoster = _roster.ToArray(), RunsFolder = Runs };
             var options = LinuxTestsOptions.Parse(arguments);
-            var exit = LinuxTestsRun.Execute(options, inputs, Machine, _output, _errors, _clock, Cancel.Token);
+            var exit = LinuxTestsRun.Execute(options, inputs, machine, _output, _errors, _clock, Cancel.Token);
             if (options.Resume == null && exit != LinuxTestsSummary.RefusedExit) Folder = Newest();
             return exit;
         }
@@ -853,6 +900,129 @@ public sealed class LinuxTestsRunTests
                 var failed = group.Tests.Any(test => Outcomes.TryGetValue(test.Class + "." + test.Method, out var outcome) && outcome.Word == "Failed");
                 return new LinuxGroupRun(LinuxGroupEnd.Ended, failed ? 2 : Exit(group), Seconds(group));
             }
+        }
+    }
+
+    // Holder processes without processes: a number, and whether it still lives.
+    private sealed class FakeHolders : Antiphon.SessionRunner.IProcessLivenessProbe
+    {
+        private static readonly DateTime Start = new(2026, 12, 28, 5, 0, 0, DateTimeKind.Utc);
+        private readonly HashSet<int> _alive = [];
+
+        internal static LinuxSlotHolder None() => throw new InvalidOperationException("no slot, no holder");
+
+        internal int Started { get; private set; }
+        internal int[] Alive { get { lock (_alive) return [.. _alive]; } }
+
+        internal LinuxSlotHolder Open()
+        {
+            lock (_alive)
+            {
+                var pid = 9001 + Started++;
+                _alive.Add(pid);
+                return new LinuxSlotHolder(pid, () => { lock (_alive) _alive.Remove(pid); });
+            }
+        }
+
+        public bool IsAlive(int pid, DateTime startedAt) { lock (_alive) return _alive.Contains(pid); }
+        public string? TryGetProcessName(int pid) => null;
+        public DateTime? TryGetStartTimeUtc(int pid) => Start;
+    }
+
+    // The runner's broker class behind the HTTP calls of the real build slot code; the hosts are fakes.
+    private sealed class RealBroker : IBuildSlotChildren, INightlyProcessTable
+    {
+        private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
+        private readonly Antiphon.SessionRunner.BuildSlotBroker _broker;
+        private readonly object _gate = new();
+        private int _hosts;
+
+        internal RealBroker(int slots) => _broker = new(Microsoft.Extensions.Options.Options.Create(new Antiphon.SessionRunner.BuildSlotSettings
+        {
+            MaxConcurrent = slots, MinAvailableMemoryMb = 0, RetryAfterMs = 20,
+        }), Holders, new Antiphon.SessionRunner.SystemHostMemoryProbe(), TimeProvider.System,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Antiphon.SessionRunner.BuildSlotBroker>.Instance);
+
+        internal FakeHolders Holders { get; } = new();
+        internal int MostHosts { get; private set; }
+        internal bool EveryHostHadItsOwnLease { get; private set; } = true;
+        internal int Leases => _broker.List().Leases.Count;
+        internal Action<string> Host { get; set; } = _ => { };
+
+        public int CurrentPid => 4242;
+        public DateTime? StartTimeUtc(int processId) => Holders.TryGetStartTimeUtc(processId);
+        public bool IsAlive(int processId) => Holders.IsAlive(processId, default);
+        public NightlyParent Parent(int processId) => NightlyParent.None;
+        public string BootId() => "";
+        public string HostId() => "";
+
+        internal BuildSlotRunner Runner => (options, capture) => BuildSlot.Run(options, new BuildSlotHost
+        {
+            Out = capture, Error = capture, Clock = TimeProvider.System, Sleep = _ => Thread.Sleep(5), Http = Http, Children = this, Processes = this,
+            Variables = name => name == "ANTIPHON_BUILD_SLOTS_URL" ? "http://slots.test/build-slots" : name == "PATH" ? Environment.GetEnvironmentVariable(name) : null,
+            Files = new System.IO.Abstractions.FileSystem(), Windows = false,
+        });
+
+        private NightlyReportHttpResponse Http(string method, string uri, IReadOnlyDictionary<string, string> headers, string body)
+        {
+            if (method == "DELETE") return new(_broker.Release(Guid.Parse(uri[(uri.LastIndexOf('/') + 1)..])) ? 204 : 404, "");
+            _broker.TryAcquire(JsonSerializer.Deserialize<Antiphon.SessionRunner.Contracts.BuildSlotRequest>(body, Web)!, out var outcome);
+            return outcome switch
+            {
+                Antiphon.SessionRunner.BuildSlotOutcome.Granted granted => new(200, JsonSerializer.Serialize(granted.Grant, Web)),
+                Antiphon.SessionRunner.BuildSlotOutcome.Busy busy => new(409, JsonSerializer.Serialize(new { type = "build_slot_busy", queuePosition = busy.Refusal.QueuePosition }, Web)),
+                _ => new(400, ""),
+            };
+        }
+
+        public int Run(BuildSlotChild child)
+        {
+            Seen(+1);
+            // Long enough that the lanes overlap.
+            Thread.Sleep(60);
+            Host(child.Arguments[child.Arguments.ToList().IndexOf("--results-directory") + 1]);
+            Seen(-1);
+            return 0;
+        }
+
+        private void Seen(int change)
+        {
+            lock (_gate)
+            {
+                if (change > 0) MostHosts = Math.Max(MostHosts, ++_hosts);
+                if (Leases < _hosts) EveryHostHadItsOwnLease = false;
+                if (change < 0) _hosts--;
+            }
+        }
+    }
+
+    // The real machine starts the groups; the rest is the fake one's.
+    private sealed class SlottedMachine : ILinuxTestsMachine
+    {
+        private readonly FakeMachine _fake;
+        private readonly LinuxTestsMachine _real;
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, LinuxTestGroup> _groups = new();
+
+        internal SlottedMachine(World world, RealBroker broker)
+        {
+            _fake = world.Machine;
+            _real = new LinuxTestsMachine(world.Root, world.Policy(), broker.Runner, TextWriter.Synchronized(new StringWriter()), false, CancellationToken.None, broker.Holders.Open);
+            broker.Host = folder => File.WriteAllText(Path.Combine(folder, LinuxTestsFolder.TrxName),
+                Trx(_groups[folder].Tests.Select(test => (test.Class, test.Method, test.Cases, Outcome.Passed))));
+        }
+
+        public string HostId => "slotted";
+        public IReadOnlyList<string> Missing(bool docker) => [];
+        public string Head() => _fake.Head();
+        public IReadOnlyList<string> Changes() => [];
+        public int Build(string log, bool noSlot) => 0;
+        public object[] List(PolicySuite suite, string folder) => _fake.List(suite, folder);
+        public LinuxTestsMarkers Markers(PolicySuite suite) => _fake.Markers(suite);
+
+        public LinuxGroupRun Run(LinuxTestGroup group, string folder, bool noSlot)
+        {
+            _groups[folder] = group;
+            return _real.Run(group, folder, noSlot);
         }
     }
 }

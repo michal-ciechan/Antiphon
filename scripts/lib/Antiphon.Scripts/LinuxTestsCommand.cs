@@ -37,7 +37,8 @@ namespace Antiphon.Scripts
             try
             {
                 var inputs = LinuxTestsInputs.Of(checkout);
-                var machine = new LinuxTestsMachine(checkout, inputs.Policy, BuildSlot.Runner(BuildSlotCommands.Platform, output, error, cancellation.Token), output, hangupIgnored);
+                var machine = new LinuxTestsMachine(checkout, inputs.Policy, BuildSlot.Runner(BuildSlotCommands.Platform, output, error, cancellation.Token), output, hangupIgnored,
+                    cancellation.Token, LinuxSlotHolder.Start);
                 return LinuxTestsRun.Execute(options, inputs, machine, output, error, TimeProvider.System, cancellation.Token);
             }
             catch (NightlyRefusal e)
