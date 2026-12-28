@@ -1782,3 +1782,114 @@ The projects do not depend on each other, so a landing can stop after any of the
 The order is the order of the groups. The workspace slots and the ref-only cleanup are what is left of group 2. They share sixteen fixtures, and they need the helper commits of group 3 first. Channels are in group 4, because three of their classes settle tasks with the private service harness of AgentTaskReplyIntegrationTests. The sessions and the runners share their fixtures, so group 3 needs its helper commits first.
 
 These stay for good: the classes that check this assembly itself, and the six classes of the CARD-1210 audit until that audit can start another assembly.
+
+### Group 3 — Sessions, runners and providers (proposal, nothing moved)
+
+Read on master d790681538 of 2026-12-28, before groups 1 and 2 landed. The group has 256 classes with 2,865 cases. 227 classes with 2,703 cases can leave, into nine existing projects and two new ones; 29 classes with 162 cases stay. The fixture needs are read on the branch of group 2, because it has already moved eight of the shared fixtures. The reading of the code decides; the move has to confirm it.
+
+**Two batches, because the fixtures fall into two families.** The runner family hangs on RunnerSyncKit, RemoteWorkspacePreparerFixture, RunnerSettlementWorld and DefaultRunnerKit. The session family hangs on the session state fixtures, the launch fixtures and the pty hosts. Both need AgentControlServiceFixture, AgentSupervisionHarness, InMemoryWatchdogStore, TestShell and C544World, but only one class of the runner family needs each. So each batch can land without the other.
+
+| Batch 3a, runners first | Classes | Cases | What it takes |
+|---|---:|---:|---|
+| Antiphon.Server.RunnerSettlement.Tests (new) | 19 | 318 | the sync of runner worktrees, settlement and its debt, the preparation of a remote workspace, rolling runners |
+| Antiphon.Server.RunnerCapacity.Tests | 30 | 200 | the default runner, task platforms, runner alarms, retirement, credential probes |
+| Antiphon.Server.PhoneHome.Tests | 20 | 186 | launch transport, restart resume, spills, several runners, exit evidence, the read poll |
+| **Together** | 69 | 704 | |
+
+| Batch 3b, sessions and providers | Classes | Cases | What it takes |
+|---|---:|---:|---|
+| Antiphon.Server.Sessions.Tests (new) | 80 | 1164 | launch, runtime activity, session state and its projection, transcripts, reconciliation, runtime actions, the rules file for Grok sessions |
+| Antiphon.Server.SessionQueue.Tests | 25 | 254 | watchdogs, notes, parked messages, the delegate watch |
+| Antiphon.Tests.Tui | 31 | 288 | screens and adapters of Grok, Codex and Claude, input ceilings, the deliveries through a real pty |
+| Antiphon.Server.Routing.Tests | 6 | 204 | model aliases and ladders, the dispatch of Grok and Codex delegates |
+| Antiphon.Server.Herdr.Tests | 5 | 49 | placement, observation, channel parity |
+| Antiphon.Server.RemoteControl.Tests | 1 | 9 | recovery through a real pty |
+| Antiphon.Server.StandingSessions.Tests | 1 | 2 | the specialist role contract |
+| Antiphon.Server.Hosting.Tests | 9 | 29 | database rate and metrics, compiled queries, the operator shutdown |
+| **Together** | 158 | 1999 | |
+
+The runners go first. Their batch is smaller and changes less, and it frees what group 2 had to leave: the 17 classes of the ref-only cleanup and the 16 of the workspace slots use the same three fixtures, and RunnerSettlement is their natural project.
+
+Both new projects are needed. No project holds the session runtime today, and SessionQueue would have 124 classes with it, so that every edit of a session rebuilds both areas. The settlement classes need the server, so they cannot go to Antiphon.Server.Runners.Tests, which references only its library and stays quick that way. The other projects that take runner classes would rebuild the git fixtures for tests that have no git.
+
+**Shared fixtures first.** None of these needs another file of Antiphon.Tests. All go to Antiphon.Tests.Support unless the table says otherwise.
+
+| Fixture | Batch | Used outside the group by |
+|---|---|---|
+| RunnerSyncKit, RemoteWorkspacePreparerFixture, RefOnlyDispatchFixture, RunnerSettlementWorld | 3a | BlockedReplyReportRetentionTests (group 4), 20 classes of the ref-only cleanup and the workspace slots, six review evidence classes, C1677RetentionServerTests, C1677TempSweepServerTests, ClassTeardownTrackerTests; TaskParking links the first |
+| DefaultRunnerKit, InMemoryRunnerDefaultSettingsStore | 3a | OutboundConversionPublicCreateTests and RoutingExhaustedPlacementTests (group 4), C1744G2PlacementTests, CardPlatformTests; TaskParking links the first |
+| BlockedTaskParkReleaseFixture, RunnerSeatReleaseFixture, ParkGit | 3a | C0824RefOnlyConsumerTests, C0824RefOnlyContinuationTests, DelegateBranchDeliveryTests. ParkGit uses LibGit2ConfigIsolation, which every project compiles by link, so ParkGit stays linked too |
+| C544World, C544DeliveryRig, C544DeliveryFault | 3a | four classes of group 4 (completion warnings, continuation settlement, the two pipeline classes), nine of group 5, four of the landing. RunnerTaskSettlementTests needs them in 3a, the delegate watch in 3b |
+| Card1619NativeExitFixture, Card1619ConsumerFixture, RollingRunnerSettings | 3a | one class of the workspace slots |
+| AgentControlServiceFixture, AgentSupervisionHarness, InMemoryWatchdogStore | 3a | WorktreeDefaultCallerTests (group 4). Seven projects link the first, four the second |
+| TranscriptHotPathFixture, SessionStateTestFixture, QueryBudget | 3b | DelegationDispatchRecoveryBoundaryTests (group 4), PostgresJitPolicyTests, C2622OutputWriterTests; CapacityAdmission links the first two |
+| Card0714Transcript, ConfirmedTranscript, EscalateClockHistoricalFixture | 3b | five classes of the replies and the dispatcher (group 4), TaskReportHousekeepingTests |
+| GrokRulesLaunchReadRefusalFixture with its assertions, LocalRunnerDirectory, SessionQueueTranscriptPump, NativePtyDiagnostics | 3b | LiveFixtureTextTests, two review classes with a real pty |
+| the startup helpers nested in GrokStartupReadinessTests (nine users), GrokDelegateEndToEndTests, RunnerClaudeAdapterEffortPromptTests and GrokRulesLaunchRefusalTests; GrokLinuxStartupFixture | 3b, to files of their own | WindowsDeliveryFixtureWitnessTests, two container tests, the live canaries that stay |
+| AbsenceCertificateShape | 3b | two dispatcher classes (group 4) |
+| DirectSessionRunnerClient, TestOwnedPtyHost, RemoteControlPtyLane, UnownedLaunches | stay, compiled by link as in seven projects today | ChannelOutboundRecoveryTests and DispatcherLeaseSpanTests (group 4), two review classes, 15 live canaries. They start the session runner in process, and Support must not reference it |
+| the Codex startup worker with ScriptedCodexRunnerClient | 3b, to Sessions with its class | four tests of the test database name the worker; the check compaction worker can stand in |
+
+**What group 4 needs from them.** Sixteen of its classes use these fixtures, and the table moves each fixture once, in 3a or 3b, so group 4 finds them in Support. LoadTimeoutParallelLimit (four classes) stays compiled by link. What group 4 has to bring itself: InternalDecisionFixtures (nine classes), DispatchBaseGuardFixture (nine), DispatchSiblingSeed and SiblingInspectionDispatch (five each), the harness nested in AgentTaskReplyIntegrationTests (five classes and TerminalTaskResidueTests) and the one nested in AgentTaskDispatchBaseGuardTests (four and DelegateBranchDeliveryTests). None of them has a user in group 3.
+
+**What decides the run time.** Seconds are recorded costs, 98 of the 227 classes have one. The chain is the work under the one-wide process limiter. The last column divides by the cap or takes the chain, whichever is longer.
+
+| Project | Moved seconds | With today's classes | Chain | Cap | At most, minutes |
+|---|---:|---:|---:|---:|---:|
+| Antiphon.Server.Sessions.Tests (new) | 1,685 | 1,685 | 585 | 4 | 10 |
+| Antiphon.Tests.Tui | 1,426 | 1,448 | 1,367 | none | 23 |
+| Antiphon.Server.RunnerSettlement.Tests (new) | 1,723 | 1,723 | 162 | 4 | 12 |
+| Antiphon.Server.RunnerCapacity.Tests | 778 | 1,376 | 61 | 4 | 6 |
+| Antiphon.Server.SessionQueue.Tests | 386 | 856 | 6 | none | 5 |
+| Antiphon.Server.PhoneHome.Tests | 334 | 844 | 31 | none | 5 |
+
+- CodexCliObservationTests and CodexCliObservationGapTests are 968 of the 1,367 seconds in the chain of Tui. They run one at a time under two keys, so no lane change helps. Measure them first.
+- 1,353 of the settlement seconds are on the git lane, two to four at a time. The number above takes two.
+- AgentTaskDeliveryWatchdogTests runs alone in its assembly for 227 seconds, more than half of what moves to SessionQueue. That project also gets its first strict lane, with the delegate watch, which has no price.
+- SessionStatePinQueryTests and TranscriptHotPathQueryTests read the statistics of the database server. Check them with a cap of four.
+- 129 classes have no price, among them the whole delegate watch and 44 classes of Sessions. No project comes near an hour, but the first timed run has to say it.
+
+**What stays, and why.**
+
+- 21 live canaries with 89 cases: the real CLI, headed and opt-in classes of Grok, Codex and Claude, CallerWakeTests and SpecialistToolPolicyTests. The live lane catalogue, its rc exclusions, the gate scanner and the plan rows of the live lanes name Antiphon.Tests for each of them. They share their gates and the stub server only with each other, so they can follow as one commit of their own that moves the catalogue too.
+- CheckCompactionCrashTests and CheckNoteDeliveryHandoffTests, 39 cases. TestDbFixtureLazyInitializationTests starts the first one in a child process, and Antiphon.Tests must keep one crash worker for its own checks.
+- Six classes with 34 cases that the CARD-2082 roster defers: LaunchModelArgumentAppenderTests, GrokLinuxBlockingPromptTests, UnixDeliveryCeilingTests, CodexGpt62LadderTests, SettlementSyncDebtSchemaTests, DbRateSamplerTests. The assembly census would have to load five more projects for them.
+
+**What other sessions changed in the last seven days** (54 classes, commits on master without the split; a number is the count of commits when it is more than one):
+
+- Batch 3a, 16 classes: C2531HeldSyncDebt 6, PhoneHomeRollingRunner 5, C2531CheckoutDebtEpisode 3, RunnerTaskSettlement 3, RemotePoolFollowUpAdmission 2, ClaudeCredentialProbeDispatcher, CodexPhoneHomeCreate, MultiRunnerProjection, PhoneHomeLaunchTransport, PhoneHomeRestartResume, RemoteExecutableLaunch, RemoteWorkspaceReadinessUnit, RemoteWorkspaceServiceUnit, RemoteWorktreeMirror, RunnerAlarmCoordinator, RunnerSettlementSync.
+- Batch 3b, 37 classes: AgentSessionLaunchFailure 6, CodexCliObservationGap 5, AgentSessionRuntime 4, C2719CallerNoteCollect 4, GrokRulesMidTurnReach 4, PtyInlineCeiling 4, SessionStatePinQuery 4, SessionStateWarmup 4, SubagentNotification 4, TranscriptLocalCommandEcho 4, GrokComposerScreen 3, SessionMessageQueueGrokPtyIntegration 3, SessionMessageQueuePtyIntegration 3, C2719CallerNoteRoute 2, DelegateWatchDelivery 2, HerdrPlacementPreflight 2, QueuedInputWatchdog 2, TranscriptWorkingStateQuery 2, AgentSessionCancelledTurn, AgentSessionInterruptedLaunchResume, AgentSystemPromptLaunch, AgentTaskDeliveryWatchdog, GrokDelegateEndToEnd, GrokRulesReadyOrdering, HerdrLaunchReadRefusal, ModelAlias, PendingNoteWithhold, QueuedInputWatchdogUnit, RestartFailureClassification, RunnerClaudeAdapterEffortPrompt, SessionReconciliationExitEvidence, SessionReconciliationPolicy, SessionReconciliationService, SessionStateSnapshotCompaction, SessionTranscriptRedaction, TranscriptHotPathQuery, TranscriptPromptSpan. PtyInlineCeiling, SubagentNotification and TranscriptLocalCommandEcho count edits of DelegationUnitTests.cs, which holds nine classes.
+- Staying: CheckNoteDeliveryHandoff 2.
+- Fixtures: CodexCliDeliveryWorld 4, RemoteWorkspacePreparerFixture 3, SessionMessageQueuePtyIntegrationTests 3, TranscriptHotPathFixture 2, CodexCliRemoteDeliveryFixture 2, and eleven with one.
+
+The cards behind it: 2531, 2761, 2737, 2140, 2802, 2786, 0923, 0750 and 0744 for the runners; 2787, 2785, 2798, 2790, 2823, 2824, 2719, 2746, 2766, 2748, 2756, 2675, 2693, 0686, 0736, 1038, 2737, 2735, 2269, 2248 and 2677 for sessions and providers.
+
+**Open branches on origin** (last 21 days, commits whose subject is not on master):
+
+- CARD-2144, custody of a resume: feat/card-task-db0f22a6 is the newest of six branches, last commit 2026-12-23. It changes AgentSessionLaunchFailureTests, SessionReconciliationServiceTests and SessionReconciliationPolicyTests, all batch 3b, and already conflicts with master.
+- CARD-2819, faster test sets: feat/card-task-d273950f of 2026-12-28 and its older copy. In group 3 it touches only Card0714Transcript. It matters more for group 2: it puts AgentTaskLandPublicationTests on the git lane too (85 passed in 189 seconds with four workers on Linux) and edits DesktopLegacyWorld, which group 2 moves to Support.
+- CARD-0668 (four branches) and CARD-2495 (two) touch RunnerAlarmCoordinatorTests, CodexCliObservationTests and DurableRunnerSpillReceiptTests. Their work is on master in another form.
+
+A freeze is needed for 16 classes in 3a and 37 in 3b. CARD-2144 should land or be dropped before 3b.
+
+**Text checks before the first build.** Group 1 failed its first build and its first runs for five reasons that a text check can find. All five ran over group 2, and the last two found errors there. For group 3 they say:
+
+- Friend entries. The tools under tools/ and src/Antiphon.HostCleanup keep them in AssemblyInfo.cs or in a source file, not in the project file. Tui, Sessions and Herdr need the session runner, whose friends are in its project file.
+- Packages of moved and linked files, compared through the closure of project references with what Antiphon.Tests has.
+- `[Before(Assembly)]` in a file with `using System.Reflection` is ambiguous. A hook file that needs reflection writes `HookType.Assembly`. Seven classes that move import System.Reflection; none declares a hook.
+- Code that reads a fixed list of project folders. LiveLaneGateScan lists the projects with gates: only the canaries that stay have any. The gate check of CARD-1210 lists source folders: no class here calls its gate. The historical checkpoint rows name cases of DefaultRunnerEligibilityTests, MultiRunnerDirectoryTests and MultiRunnerRecoveryTests, so the census has to load RunnerCapacity too; it loads PhoneHome already. ImpactedClassesSelectorTests names 17 classes of the group with their project, WindowsUnitSkipRoster four.
+- Plans that a test reads with their project. The coverage test binds the plan of CARD-1037, whose rows select RemotePoolFollowUpAdmissionTests, TaskPlatformPlacementTests and RunnerDefaultPlacementTests under Antiphon.Tests; those rows have to name RunnerCapacity.
+
+The classes per project:
+
+- Antiphon.Server.RunnerSettlement.Tests (new): C2531CheckoutDebtEpisodeTests, C2531HeldSyncDebtTests, Card1619ExitConsumerTests, PendingSettlementDeliveryTests, PhoneHomeRollingRunnerTests, RemoteWorkspacePreparationUnitTests, RemoteWorkspacePreparerTests, RemoteWorkspaceReadinessTests, RemoteWorkspaceReadinessUnitTests, RemoteWorkspaceServiceUnitTests, RunnerCompletionProgressTests, RunnerSettlementSyncTests, RunnerSyncLeaseFairnessTests, RunnerTaskSettlementTests, RunnerWorktreeRetentionServiceUnitTests, SettlementSyncDebtPolicyTests, SettlementSyncRecoveryTests, SettlementSyncRecoveryUnitTests, SharedWriterLeaseProjectionTests.
+- Antiphon.Server.RunnerCapacity.Tests: ClaudeCredentialProbeDispatcherTests, DefaultRunnerCreateTests, DefaultRunnerEligibilityTests, DefaultRunnerPinTests, DefaultRunnerRerouteTests, GrokCredentialProbeDispatcherTests, NativeWindowsRunnerProjectionTests, RemotePoolFollowUpAdmissionTests, RunnerAlarmCoordinatorTests, RunnerAlarmCoordinatorUnitTests, RunnerAlarmDeliveryTests, RunnerAlarmHostedServiceTests, RunnerAlarmNotifierTests, RunnerAlarmWiringTests, RunnerCatalogueTests, RunnerDefaultMigrationTests, RunnerDefaultPlacementTests, RunnerDefaultSettingsTests, RunnerDefaultSettingsUnitTests, RunnerDefaultsWireTests, RunnerGrokCredentialProbeDispatcherTests, RunnerRetireJobTests, RunnerRetireJobUnitTests, RunnerRetireServiceUnitTests, RunnerStateAlarmExclusionTests, TaskPlatformDispatchTests, TaskPlatformPersistenceTests, TaskPlatformPlacementTests, TaskPlatformWireTests, WindowsGrokRoutingPolicyTests.
+- Antiphon.Server.PhoneHome.Tests: C1964RecoveryPumpStallTests, Card1619ExitPersistenceTests, Card1619ExitPolicyTests, Card1619StopAttributionTests, Card1761RunnerReadPollTests, CodexPhoneHomeCreateTests, CodexPhoneHomeProjectionTests, DurableRunnerSpillReceiptTests, MultiRunnerDirectoryTests, MultiRunnerProjectionTests, MultiRunnerRecoveryTests, PhoneHomeCompletedCardTransportTests, PhoneHomeLaunchTransportTests, PhoneHomeMirrorJoinTests, PhoneHomeRestartResumeTests, RemoteCompletionSpillTests, RemoteExecutableLaunchTests, RemoteSpillCourierUnitTests, RemoteWorktreeMirrorTests, RunnerStateServiceUnitTests.
+- Antiphon.Server.Sessions.Tests (new): AgentSessionBackendTests, AgentSessionCancelledTurnTests, AgentSessionInterruptedLaunchResumeTests, AgentSessionLaunchComposerUnitTests, AgentSessionLaunchFailureTests, AgentSessionLaunchQueueOwnershipTests, AgentSessionLaunchQueueUnitTests, AgentSessionRuntimeActivityTests, AgentSessionRuntimeBoundedReadTests, AgentSessionRuntimeTests, AgentSessionServiceIntegrationTests, AgentSystemPromptLaunchTests, CodexStartupDeliveryTests, GrokRulesChannelTests, GrokRulesCompactionRecoveryTests, GrokRulesCompactionTests, GrokRulesCompositionTests, GrokRulesFailureTests, GrokRulesInitializationTests, GrokRulesLaunchRefusalTests, GrokRulesLiveEvidenceTests, GrokRulesMidTurnReachTests, GrokRulesPrepareLaunchReadRefusalTests, GrokRulesQueueBarrierTests, GrokRulesReadyOrderingTests, GrokRulesReceiptTests, GrokRulesReplayMatrixTests, GrokRulesResumeMigrationTests, GrokRulesTransactionTests, LaunchHandoffDeadlineTests, LocalCommandRecordTests, PromptSpanOutcomeReadTests, PromptSpanOutcomeTests, RestartFailureClassificationTests, RunnerClaudeFinalLaunchArgvTests, RunnerGrokAdapterReadRefusalTests, RuntimeActionClaimQueryTests, SessionContextUsagePersistenceTests, SessionGenerationExitTests, SessionHealthServiceUnitTests, SessionHealthTests, SessionMessageQueueGrokPtyIntegrationTests, SessionMessageQueuePtyIntegrationTests, SessionOwnerLookupUnitTests, SessionQueueReceiptPlumbingTests, SessionReAdoptionStateTests, SessionReconciliationExitEvidenceTests, SessionReconciliationPolicyTests, SessionReconciliationServiceTests, SessionRunnerCatalogueUnitTests, SessionRunnerEventPumpTests, SessionRunnerHttpGrokRulesReadRefusalTests, SessionRunnerStreamReadinessTests, SessionRuntimeActionDeferralTests, SessionRuntimeActionDiscoveryTests, SessionRuntimeActionLogVolumeTests, SessionRuntimeActionRecoveryTests, SessionRuntimeActionRoutingTests, SessionRuntimeActionTemporaryBlockTests, SessionRuntimeActionTests, SessionStateCacheReadTests, SessionStateCommitTests, SessionStatePinQueryTests, SessionStateProjectionTests, SessionStateSnapshotCompactionTests, SessionStateWarmupTests, SessionTerminationSourcePersistenceTests, SessionTranscriptRedactionTests, SessionTranscriptSummaryAppendCostTests, SessionTranscriptSummaryAppendTests, SessionTranscriptTraceServiceUnitTests, StaleWorkingTranscriptRecoveryUnitTests, StaleWorkingTranscriptWatchdogTests, SubagentNotificationTests, TranscriptHotPathQueryTests, TranscriptLocalCommandEchoTests, TranscriptPromptSpanTests, TranscriptPromptSpanUnitTests, TranscriptWorkingStateQueryTests, WorkingTranscriptRecoveryTests.
+- Antiphon.Server.SessionQueue.Tests: AgentTaskDeliveryWatchdogTests, C2719CallerNoteCollectTests, C2719CallerNoteRouteTests, CallerWakePolicyTests, CompletionHeaderOverlapTests, CompletionNoteDurableSweepTests, CompletionNoteWorkQueueTests, DelegateWatchDeliveryTests, DeliveryUnverifiedDiagnosticTests, DeliveryWatchdogConditionalFailTests, LegacyCheckNotePublicationTests, LegacyCheckNotePublicationUnitTests, LinkedUnattemptedQueueWakeTests, ParkedMessageSweepServiceTests, ParkedMessageSweepUnitTests, PendingNoteWithholdTests, PolledCompletionNoteShrinkTests, QueuedInputWatchdogTests, QueuedInputWatchdogUnitTests, ReadyGateFailureNoticeDeliveryTests, SessionDeliveryProfileUnitTests, SessionFinishedDuplicateTests, SessionGenerationDeliveryOverlapTests, TurnEndGapReproductionTests, TurnEndGapRestartDeliveryTests.
+- Antiphon.Tests.Tui: Card1277PtyHostFixtureTests, ClaudeAdapterEffortPromptTests, ClaudeDialogDeliveryTests, CodexCliObservationGapTests, CodexCliObservationTests, DelegationBriefCeilingPtyTests, DialogDeliveryAdmissionTests, DirectSessionRunnerClientDisposalTests, GrokComposerScreenTests, GrokDelegateEndToEndTests, GrokDeliveryShapeTests, GrokFreshWorktreeQualificationTests, GrokLinuxStartupReadinessTests, GrokNativeSessionResumeTests, GrokQuestionPopupTests, GrokSignInRuntimeTests, GrokStartupReadiness1092Tests, GrokStartupReadinessTests, GrokStartupReadyOrderingTests, GrokStartupSizeTests, PtyDeliveryCeilingsTests, PtyInlineCeilingTests, RunnerClaudeAdapterEffortPromptTests, RunnerCodexCliEvidenceTests, RunnerGrokAdapterReadyTests, RunnerGrokAdapterSignInPromptTests, RunnerGrokAdapterTrustPromptTests, SessionRunnerAbsenceEvidenceClientTests, SessionRunnerRuntimeTests, TypedBodySpillTests, UnixDelegateLaunchArgvTests.
+- Antiphon.Server.Routing.Tests: ClaudeEffortByRoleDispatchTests, CodexDelegateDispatchTests, CodexGpt63AstraTests, GrokDelegateDispatchTests, ModelAliasTests, ModelLevelAliasDisplayTests.
+- Antiphon.Server.Herdr.Tests: HerdrAlwaysOnChannelParityTests, HerdrLaunchReadRefusalTests, HerdrPlacementPreflightTests, HerdrPlacementSettingsTests, HerdrRunnerObservationTests.
+- Antiphon.Server.RemoteControl.Tests: RemoteControlRecoveryPtyIntegrationTests.
+- Antiphon.Server.StandingSessions.Tests: SpecialistRoleContractTests.
+- Antiphon.Server.Hosting.Tests: DbCommandMetricsTests, DbRateAvailabilityTests, DbRateEndpointTests, DbRateSamplerWiringTests, EfCompiledQueryCacheTests, EfProductionClockQueryTests, OperatorShutdownCoordinatorTests, OperatorShutdownCoordinatorUnitTests, OperatorShutdownEndpointTests.
