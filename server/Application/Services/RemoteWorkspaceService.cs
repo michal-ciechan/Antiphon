@@ -672,7 +672,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
     /// </summary>
     public Task<RemoteSettlementSyncResult> SyncAsync(
         AgentTask task, CancellationToken ct, IReadOnlyCollection<string>? reportedTips = null) =>
-        SyncCoreAsync(task, reportedTips, inspectMirror: false, ct);
+        SyncCoreAsync(task, reportedTips, reviewEvidenceRepair: false, ct);
 
     /// <summary>
     /// Recover already-published park debt. Never publish the mirror or follow a new remote
@@ -690,7 +690,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
             || park.SyncSourceSha != park.VerifiedRemoteSha || baseline is null
             || park.BaselineSha != baseline.LocalSha || park.FullRef != baseline.FullRef)
             return Task.FromResult(Outcome(RemoteSettlementSyncState.Refused, "park_sync_source_changed"));
-        return SyncCoreAsync(task, [park.SyncSourceSha!], inspectMirror: false, ct, singleAttempt: true);
+        return SyncCoreAsync(task, [park.SyncSourceSha!], reviewEvidenceRepair: false, ct, singleAttempt: true);
     }
 
     /// <summary>
@@ -704,12 +704,12 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
         if (!SettlementSyncWorkspaceSnapshot.MatchesSource(task, debt))
             return Task.FromResult(Outcome(RemoteSettlementSyncState.Refused,
                 RemoteSettlementSyncReasons.SettlementSyncSourceChanged));
-        return SyncCoreAsync(task, [debt.SourceSha!], inspectMirror: false, ct, singleAttempt: true, beginAttempt);
+        return SyncCoreAsync(task, [debt.SourceSha!], reviewEvidenceRepair: false, ct, singleAttempt: true, beginAttempt);
     }
 
     public Task<RemoteSettlementSyncResult> SyncForReviewEvidenceAsync(
         AgentTask task, IReadOnlyCollection<string>? reportedTips, CancellationToken ct) =>
-        SyncCoreAsync(task, reportedTips, inspectMirror: true, ct);
+        SyncCoreAsync(task, reportedTips, reviewEvidenceRepair: true, ct);
 
     /// <summary>
     /// CARD-1479. The fairness waiter <see cref="WhileLeaseBusyAsync"/> registers outlives this
@@ -720,15 +720,15 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
     /// The durable <paramref name="singleAttempt"/> recovery never registers and is left alone.
     /// </summary>
     private async Task<RemoteSettlementSyncResult> SyncCoreAsync(
-        AgentTask task, IReadOnlyCollection<string>? reportedTips, bool inspectMirror, CancellationToken ct,
+        AgentTask task, IReadOnlyCollection<string>? reportedTips, bool reviewEvidenceRepair, CancellationToken ct,
         bool singleAttempt = false, Func<CancellationToken, Task<bool>>? beginAttempt = null)
     {
         if (singleAttempt || _leaseWaiters is null)
-            return WithWorkspace(task, await SyncEligibleAsync(task, reportedTips, inspectMirror, ct, singleAttempt, beginAttempt));
+            return WithWorkspace(task, await SyncEligibleAsync(task, reportedTips, reviewEvidenceRepair, ct, singleAttempt, beginAttempt));
         var waiting = false;
         try
         {
-            var result = await SyncEligibleAsync(task, reportedTips, inspectMirror, ct, singleAttempt);
+            var result = await SyncEligibleAsync(task, reportedTips, reviewEvidenceRepair, ct, singleAttempt);
             waiting = result.Reason == RemoteSettlementSyncReasons.LeaseWaiting;
             return WithWorkspace(task, result);
         }
@@ -740,7 +740,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
     }
 
     private async Task<RemoteSettlementSyncResult> SyncEligibleAsync(
-        AgentTask task, IReadOnlyCollection<string>? reportedTips, bool inspectMirror, CancellationToken ct,
+        AgentTask task, IReadOnlyCollection<string>? reportedTips, bool reviewEvidenceRepair, CancellationToken ct,
         bool singleAttempt, Func<CancellationToken, Task<bool>>? beginAttempt = null)
     {
         if (!IsEligible(task))
@@ -785,7 +785,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
         RemoteSettlementSyncResult result;
         try
         {
-            result = await SyncAdmittedAsync(task, baseline, fullRef, reportedTips, inspectMirror, waitStartedAt,
+            result = await SyncAdmittedAsync(task, baseline, fullRef, reportedTips, reviewEvidenceRepair, waitStartedAt,
                 deadline.Token, ct, beginAttempt);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && budget.IsCancellationRequested)
@@ -819,7 +819,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
     /// </summary>
     private async Task<RemoteSettlementSyncResult> SyncAdmittedAsync(
         AgentTask task, ProgressSourceBaseline baseline, string fullRef, IReadOnlyCollection<string>? reportedTips,
-        bool inspectMirror, DateTimeOffset? waitStartedAt, CancellationToken ct, CancellationToken caller,
+        bool reviewEvidenceRepair, DateTimeOffset? waitStartedAt, CancellationToken ct, CancellationToken caller,
         Func<CancellationToken, Task<bool>>? beginAttempt)
     {
         async Task<RemoteSettlementSyncResult> SyncAsync()
@@ -827,7 +827,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
             if (beginAttempt is not null && !await beginAttempt(ct))
                 return Outcome(RemoteSettlementSyncState.Refused,
                     RemoteSettlementSyncReasons.SettlementSyncEpisodeChanged, fullRef, baseline.LocalSha);
-            return await SyncOwnedCheckoutAsync(task, baseline, fullRef, reportedTips, inspectMirror,
+            return await SyncOwnedCheckoutAsync(task, baseline, fullRef, reportedTips, reviewEvidenceRepair,
                 waitStartedAt ?? Clock.GetUtcNow(), ct, caller, singleAttempt: waitStartedAt is null);
         }
 
@@ -865,7 +865,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
             // Only an ordinary correlated report can use the owned ref alone. Review repair
             // needs the mirror inspection performed inside admission.
             var expired = AdmissionBusy(true);
-            var result = reportedTips is not null || inspectMirror
+            var result = reportedTips is not null || reviewEvidenceRepair
                 ? expired
                 : await ObserveAfterAdmissionExpiryAsync(task, baseline, fullRef, expired, caller);
             return result with { AdmissionExpired = true };
@@ -981,7 +981,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
 
     private async Task<RemoteSettlementSyncResult> SyncOwnedCheckoutAsync(
         AgentTask task, ProgressSourceBaseline baseline, string fullRef, IReadOnlyCollection<string>? reportedTips,
-        bool inspectMirror, DateTimeOffset waitStartedAt, CancellationToken ct, CancellationToken caller, bool singleAttempt)
+        bool reviewEvidenceRepair, DateTimeOffset waitStartedAt, CancellationToken ct, CancellationToken caller, bool singleAttempt)
     {
         var repo = baseline.CanonicalRepository;
         var b = baseline.LocalSha;
@@ -1002,9 +1002,11 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
 
         PhoneHomeWorkspacePublishResponse? mirror = null;
         string? mirrorInspection = null;
+        // Recovery is pinned to an already reported tip. Ordinary settlement also needs
+        // the mirror when the first slice reached origin but a later slice did not.
         if (reportedTips is null
-            && (observed.State is ProgressRemoteState.Missing or ProgressRemoteState.Present)
-            && (inspectMirror || observed.State == ProgressRemoteState.Missing || observed.Sha == b))
+            && (observed.State is ProgressRemoteState.Missing or ProgressRemoteState.Present
+                || observeSpent && observed.Reason == "repository_lease_busy" && observed.Sha != b && GitObjectId.IsFull(observed.Sha)))
         {
             try
             {
@@ -1021,16 +1023,22 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
                 mirrorInspection = RemoteSettlementSyncReasons.MirrorUnavailable;
             }
 
-            if (mirror?.Relation is "diverged" or "behind")
-                return new(RemoteSettlementSyncState.Refused, RemoteSettlementSyncReasons.MirrorDiverged,
-                    fullRef, b, observed.Sha, l0, MirrorSha: mirror.Tip,
-                    MirrorRelation: mirror.Relation, MirrorDirty: mirror.Dirty,
-                    MirrorInspection: mirror.Refusal);
-            if (mirror?.Relation == "descends" && !mirror.Pushed)
-                return new(RemoteSettlementSyncState.Unavailable, RemoteSettlementSyncReasons.MirrorPublishFailed,
-                    fullRef, b, observed.Sha, l0, MirrorSha: mirror.Tip,
-                    MirrorRelation: mirror.Relation, MirrorDirty: mirror.Dirty,
-                    MirrorInspection: mirror.Refusal);
+            // A refused Review repair still goes through its clean-mirror binding gate.
+            // Older runners have no commit list. Never treat a known ahead tip as published.
+            var refusal = mirror switch
+            {
+                { Refusal: "sequencer_active" } when !reviewEvidenceRepair => RemoteSettlementSyncReasons.MirrorSequencer,
+                { Refusal: "not_on_branch" } when !reviewEvidenceRepair => RemoteSettlementSyncReasons.MirrorNotOnBranch,
+                { Relation: "diverged" or "behind" } => RemoteSettlementSyncReasons.MirrorDiverged,
+                { Refusal: "push_rejected" } => RemoteSettlementSyncReasons.MirrorPublishFailed,
+                { UnpublishedCommits.Length: > 0 } => RemoteSettlementSyncReasons.MirrorUnpublished,
+                { Refusal: "inspection_unavailable" } when !reviewEvidenceRepair => RemoteSettlementSyncReasons.MirrorUnavailable,
+                { Relation: "descends", Pushed: false, UnpublishedCommits: null } => RemoteSettlementSyncReasons.MirrorUnavailable,
+                _ => null,
+            };
+            if (refusal is not null)
+                return WithMirror(Outcome(refusal is RemoteSettlementSyncReasons.MirrorPublishFailed or RemoteSettlementSyncReasons.MirrorUnavailable
+                    ? RemoteSettlementSyncState.Unavailable : RemoteSettlementSyncState.Refused, refusal, fullRef, b, observed.Sha, l0));
             if (mirror?.Pushed == true)
             {
                 var (afterPublish, spent) = await WhileLeaseBusyAsync(task.Id, baseline.CanonicalCommonDirectory,
@@ -1071,6 +1079,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
             MirrorDirty = mirror?.Dirty,
             MirrorPushed = mirror?.Pushed == true,
             MirrorInspection = mirrorInspection ?? mirror?.Refusal,
+            UnpublishedCommits = mirror?.UnpublishedCommits is { Length: > 0 } commits ? commits : null,
         };
         switch (observed.State)
         {

@@ -641,18 +641,17 @@ public sealed partial class RunnerWorkspaceService
                 "Publish target is not a runner mirror.", 409);
         await OwningRepositoryAsync(path, ct);
         var symbolic = await GitAsync(path, ct, "symbolic-ref", "-q", "HEAD");
-        if (symbolic.ExitCode != 0 || symbolic.Stdout.Trim() != "refs/heads/" + request.Branch)
-            return new(null, "unknown", null, false, false, "not_on_branch");
+        var onBranch = symbolic.ExitCode == 0 && symbolic.Stdout.Trim() == "refs/heads/" + request.Branch;
         var gitDir = await GitAsync(path, ct, "rev-parse", "--path-format=absolute", "--git-dir");
         if (gitDir.ExitCode != 0)
             return new(null, "unknown", null, false, false, "inspection_unavailable");
         var directory = gitDir.Stdout.Trim();
-        if (Directory.Exists(Path.Combine(directory, "rebase-merge"))
-            || Directory.Exists(Path.Combine(directory, "rebase-apply"))
+        var rebase = new[] { "rebase-merge", "rebase-apply" }
+            .Select(name => Path.Combine(directory, name)).FirstOrDefault(Directory.Exists);
+        var sequencer = rebase is not null || Directory.Exists(Path.Combine(directory, "sequencer"))
             || File.Exists(Path.Combine(directory, "MERGE_HEAD"))
             || File.Exists(Path.Combine(directory, "CHERRY_PICK_HEAD"))
-            || File.Exists(Path.Combine(directory, "REVERT_HEAD")))
-            return new(null, "unknown", null, false, false, "sequencer_active");
+            || File.Exists(Path.Combine(directory, "REVERT_HEAD"));
 
         var head = await GitAsync(path, ct, "rev-parse", "HEAD");
         var status = await GitAsync(path, ct, "status", "--porcelain");
@@ -660,6 +659,10 @@ public sealed partial class RunnerWorkspaceService
             return new(null, "unknown", null, false, false, "inspection_unavailable");
         var tip = head.Stdout.Trim();
         var dirty = status.Stdout.Length > 0;
+        if (sequencer || !onBranch)
+            return await InspectUnpublishedAsync(request, new(tip, "unknown", null, dirty, false,
+                sequencer ? "sequencer_active" : "not_on_branch"), onBranch, rebase, ct);
+
         var baseAncestor = await GitAsync(path, ct, "merge-base", "--is-ancestor", request.BaselineSha, tip);
         bool? descendsFromBaseline = baseAncestor.ExitCode switch { 0 => true, 1 => false, _ => null };
         var remote = request.RemoteSha ?? request.BaselineSha;
@@ -677,8 +680,11 @@ public sealed partial class RunnerWorkspaceService
                 relation = reverse.ExitCode switch { 0 => "behind", 1 => "diverged", _ => "unknown" };
             }
         }
-        if (!request.Publish || relation != "descends")
+        if (relation == "equal")
             return new(tip, relation, descendsFromBaseline, dirty, false, null);
+        if (!request.Publish || dirty || relation != "descends")
+            return await InspectUnpublishedAsync(request,
+                new(tip, relation, descendsFromBaseline, dirty, false, null), onBranch, rebase, ct);
         using var pushBudget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         pushBudget.CancelAfter(TimeSpan.FromSeconds(60));
         (int ExitCode, string Stdout, string Stderr) push;
@@ -694,7 +700,57 @@ public sealed partial class RunnerWorkspaceService
         // Git stderr can contain a credential-bearing remote URL; keep only a stable refusal.
         return push.ExitCode == 0
             ? new(tip, relation, descendsFromBaseline, dirty, true, null)
-            : new(tip, relation, descendsFromBaseline, dirty, false, "push_rejected");
+            : await InspectUnpublishedAsync(request,
+                new(tip, relation, descendsFromBaseline, dirty, false, "push_rejected"), onBranch, rebase, ct);
+    }
+
+    // CARD-0837. The usual attached, equal tip is already proved by the server's exact ref
+    // observation. Only an exceptional mirror needs the other origin heads. Publication by
+    // patch is reporting evidence only and never authorizes deletion of a slot's history.
+    private async Task<PhoneHomeWorkspacePublishResponse> InspectUnpublishedAsync(
+        PhoneHomeWorkspacePublishRequest request, PhoneHomeWorkspacePublishResponse result,
+        bool onBranch, string? rebase, CancellationToken ct)
+    {
+        var path = request.Path;
+        var unavailable = result with { Refusal = "inspection_unavailable" };
+        var tips = new HashSet<string>(StringComparer.Ordinal) { result.Tip! };
+        if (!onBranch)
+        {
+            var branch = await GitAsync(path, ct, "rev-parse", "--verify", "--quiet", "refs/heads/" + request.Branch);
+            if (branch.ExitCode == 0) tips.Add(branch.Stdout.Trim());
+            else if (branch.ExitCode != 1) return unavailable;
+        }
+        if (rebase is not null)
+        {
+            // HEAD can already be on the new base. The pre-rebase tip and the commit
+            // stopped on a conflict still belong to this worktree, even for a detached rebase.
+            var original = Path.Combine(rebase, "orig-head");
+            if (File.Exists(original)) tips.Add((await File.ReadAllTextAsync(original, ct)).Trim());
+            var stopped = Path.Combine(Path.GetDirectoryName(rebase)!, "REBASE_HEAD");
+            if (File.Exists(stopped)) tips.Add((await File.ReadAllTextAsync(stopped, ct)).Trim());
+        }
+        if (tips.Any(sha => !ShaPattern.IsMatch(sha))) return unavailable;
+
+        var fetch = await GitAsync(path, ct, "fetch", "--atomic", "--prune", "--no-tags", "--no-write-fetch-head",
+            "origin", "+refs/heads/*:refs/remotes/origin/*");
+        if (fetch.ExitCode != 0) return unavailable;
+        var local = await GitAsync(path, ct, ["--no-replace-objects", "log", "--format=%H %s",
+            .. tips, "--not", "--remotes=origin", "--"]);
+        if (local.ExitCode != 0) return unavailable;
+        var commits = local.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        if (commits.Length == 0) return result with { UnpublishedCommits = [] };
+
+        // One patch comparison across all heads. The symmetric ranges put our tips on
+        // the left and exclude their shared base. Merge commits still require an exact SHA.
+        var patches = await GitAsync(path, ct, ["--no-replace-objects", "rev-list", "--left-only",
+            "--cherry-mark", "--remotes=origin", .. tips.Select(t => t + "..." + request.BaselineSha), "--"]);
+        if (patches.ExitCode != 0) return unavailable;
+        var equivalent = patches.Stdout.Split('\n').Where(line => line.StartsWith('='))
+            .Select(line => line[1..].TrimEnd()).ToHashSet(StringComparer.Ordinal);
+        return result with
+        {
+            UnpublishedCommits = commits.Where(line => !equivalent.Contains(line[..40])).Select(line => line.TrimEnd()).ToArray(),
+        };
     }
 
     internal async Task<string> OwningRepositoryAsync(string path, CancellationToken ct)
