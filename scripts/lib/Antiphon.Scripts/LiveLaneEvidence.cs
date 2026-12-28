@@ -473,9 +473,8 @@ namespace Antiphon.Scripts
             private string PublicationGate(Ctx ctx)
             {
                 if (Same(ctx.Phase, "wait75") && !Mutated("wait75")) return "wait75"; // GUARD wait75
-                var rawExit = 0;
-                if (!string.IsNullOrWhiteSpace(ctx.RawExit)) int.TryParse(ctx.RawExit, out rawExit);
-                if ((rawExit == 1 || rawExit == 2 || rawExit == 3 || rawExit == 8) && !Mutated("nonzero-exit")) return "nonzero-exit"; // GUARD nonzero-exit
+                if (!string.IsNullOrWhiteSpace(ctx.RawExit) && (!int.TryParse(ctx.RawExit, out var rawExit) || rawExit != 0)
+                    && !Mutated("nonzero-exit")) return "nonzero-exit"; // GUARD nonzero-exit
                 return PublicationFault(ctx);
             }
 
@@ -494,9 +493,7 @@ namespace Antiphon.Scripts
                 foreach (var producer in ctx.Producers)
                 {
                     if (!Same(producer.State, "green") && !Same(producer.State, "red") && !Mutated("producer-running")) return "producer-running"; // GUARD producer-running
-                    var exitCode = 0;
-                    if (!string.IsNullOrWhiteSpace(producer.Exit)) int.TryParse(producer.Exit, out exitCode);
-                    if ((Same(producer.State, "red") || exitCode != 0) && !Mutated("child-red")) return "child-red"; // GUARD child-red
+                    if ((Same(producer.State, "red") || !int.TryParse(producer.Exit, out var exitCode) || exitCode != 0) && !Mutated("child-red")) return "child-red"; // GUARD child-red
                     if (!Same(producer.Source, ctx.Source) && !Mutated("stale-source")) return "stale-source"; // GUARD stale-source
                     if ((!Same(producer.Build, "verified") || !Same(producer.BuildCommit, ctx.Source)) && !Mutated("stale-build")) return "stale-build"; // GUARD stale-build
                     if ((!Same(producer.RunId, ctx.CheckpointRun) || string.IsNullOrWhiteSpace(ctx.CheckpointRun)) && !Mutated("cross-run")) return "cross-run"; // GUARD cross-run
