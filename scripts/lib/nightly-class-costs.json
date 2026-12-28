@@ -12,9 +12,10 @@
     },
     "Antiphon.E2E.AgentTaskLandDeliveryE2ETests": {
       "nodes": 53,
-      "seconds": 3229,
-      "basis": "measured-wall",
-      "source": "CARD-2830: task ac17e9de measured the 1-lane wall at 53m 49s (3229 s) for all 53 cases across seven sequential desktop launches (land-b1 through land-b7), SHA 160a45d9226b964b2b7647fb83164fd5296963db. The class is NotInParallel and ParallelLimiter ProcessSpawnLimit (limit 1), so this wall is not divided by that launch's TUNIT_MAX_PARALLEL_TESTS=4. Replaces the CARD-1584 per-case upper bound of a truncated run."
+      "seconds": 31800,
+      "basis": "observed-bound",
+      "mergeWallSeconds": 3229,
+      "source": "CARD-1584: Windows rc run a779085c09ec4397a4b49941fd3cad07 at a97194ee7a4adf215454fd82c453ba46362596ee. Single watchdog-truncated run: 51 completed landing cases summed 7147.9 s; slowest completed supplied case C488_ReviewToLandReceiptMatrix(idle, spill) 348.1 s. Provisional bound 600 s PER EXPANDED CASE (1.72x slowest), including unobserved siblings; not a complete-class wall measurement or p95. Matrices retain every argument in methods of at most two rows. C467_RetainedEvidenceCompletesCleanup uses that same 600 s default: no separate Windows timing exists for it. This row is 53 expanded cases / 31800 s. Original denominator: committed expanded source census at e5a867361937752b959c1451824ab9716fac83c0 (177 total, seven policy-excluded); no native run in this task. CARD-2830: task ac17e9de measured the complete 1-lane wall at 3229 s (53 cases, 53m 49s, seven sequential desktop launches, SHA 160a45d9226b964b2b7647fb83164fd5296963db). The class is NotInParallel and ParallelLimiter ProcessSpawnLimit (limit 1), so that wall is not divided by the launch's TUNIT_MAX_PARALLEL_TESTS=4. mergeWallSeconds is that wall for the merge-subset plan. seconds stays this per-case launch bound."
     },
     "Antiphon.E2E.BoardE2ETests": {
       "nodes": 10,
