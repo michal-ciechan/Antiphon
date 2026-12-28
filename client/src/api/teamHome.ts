@@ -68,7 +68,6 @@ export interface NeedsMeHeadlineDto {
 
 export interface NeedsMeCountDto {
   count: number
-  fleetCount: number
   ids: string[]
   newest: NeedsMeHeadlineDto[]
 }

@@ -56,7 +56,7 @@ export const ROLE_POLICY_FIXTURE: RolePolicyDto = {
  */
 export const handlers: HttpHandler[] = [
   // GitHub #235: the menu's Needs you count polls on every page; nothing needs anyone unless a test says so.
-  http.get('/api/needs-me/count', () => HttpResponse.json({ count: 0, fleetCount: 0, ids: [], newest: [] })),
+  http.get('/api/needs-me/count', () => HttpResponse.json({ count: 0, ids: [], newest: [] })),
   http.get('/api/me', () =>
     HttpResponse.json({ login: 'admin', displayName: null, isOperator: true, teams: [], isBootstrapAdmin: true })),
   http.get('/api/push/config', () => HttpResponse.json({ enabled: false, publicKey: null })),
