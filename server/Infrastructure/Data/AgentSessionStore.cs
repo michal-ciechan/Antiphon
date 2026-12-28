@@ -452,7 +452,7 @@ public sealed class AgentSessionStore : IAgentSessionStore, IDisposable
             && c.ConcurrencyToken == claimToken && c.BoardColumn.IsTerminal);
         return db.AgentSessions.Where(s => s.Id == sessionId && s.StartedAt == generation && s.CardId == cardId)
             .Where(s => s.Status == ownerStatus && claim.Any()
-                && s.FailureReason != DirectResumeCancellation.PendingReason)
+                && s.FailureReason != DirectResumeCancellation.PendingReason && s.FailureReason != DirectResumeCancellation.DeferredReason)
             .ExecuteUpdateAsync(u => u
                 .SetProperty(s => s.Status, SessionStatus.Stopping)
                 .SetProperty(s => s.LastSeenAt, observedAt)

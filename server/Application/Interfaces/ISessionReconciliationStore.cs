@@ -5,6 +5,9 @@ namespace Antiphon.Server.Application.Interfaces;
 
 public interface ISessionReconciliationStore
 {
+    IRunnerSlotStore RunnerSlots { get; }
+    Task<int> DeferCancellationAsync(AgentSession session, CancellationToken ct);
+
     Task<List<AgentSession>> ListPendingCancellationsAsync(string runnerId, CancellationToken ct);
 
     Task<bool> CompleteCancellationAsync(Guid sessionId, Guid? cardId, DateTime generation, DateTime now, CancellationToken ct);

@@ -14,6 +14,8 @@ namespace Antiphon.Server.Infrastructure.Data;
 /// </summary>
 public sealed class RunnerSlotStore(AppDbContext db) : IRunnerSlotStore
 {
+    public IUnitOfWork UnitOfWork => new EfUnitOfWork(db);
+
     private const string PendingPrefix = RunnerSlotIntentMarkers.Pending;
     private const string PendingCustodyReleasePrefix = RunnerSlotIntentMarkers.PendingCustodyRelease;
     private const string ReconciledMarker = RunnerSlotIntentMarkers.Reconciled;
@@ -137,16 +139,31 @@ public sealed class RunnerSlotStore(AppDbContext db) : IRunnerSlotStore
                 s.FailureReason == null ? proof : s.FailureReason.Substring(0, room) + " " + proof), ct);
     }
 
-    public Task CloseStoppingAsync(Guid sessionId, DateTime generation, DateTime now, CancellationToken ct) =>
+    public Task StopReleasedAsync(Guid sessionId, DateTime requestedAt, string reason, DateTime now, CancellationToken ct) =>
         db.AgentSessions
+            .Where(s => s.Id == sessionId && s.StartedAt <= requestedAt && (s.Status == SessionStatus.Created
+                || s.Status == SessionStatus.Starting || s.Status == SessionStatus.Running || s.Status == SessionStatus.Stopping))
+            .ExecuteUpdateAsync(set => set.SetProperty(s => s.Status, SessionStatus.Stopped)
+                .SetProperty(s => s.TerminationSource, s => s.TerminationSource == SessionTerminationSource.Unknown
+                    ? SessionTerminationSource.OperatorRequest : s.TerminationSource)
+                .SetProperty(s => s.EndedAt, now).SetProperty(s => s.LastSeenAt, now).SetProperty(s => s.FailureReason, reason), ct);
+
+    public async Task CloseStoppingAsync(Guid sessionId, DateTime generation, DateTime now, string proof, CancellationToken ct)
+    {
+        var changed = await db.AgentSessions
             .Where(s => s.Id == sessionId && s.StartedAt == generation && s.RunnerId != null && s.RunnerId != ""
                 && s.Status == SessionStatus.Stopping
-                && (s.FailureReason == null || s.FailureReason != DirectResumeCancellation.PendingReason))
+                && (proof == SessionEndProof.Operator || s.FailureReason != DirectResumeCancellation.PendingReason))
             .ExecuteUpdateAsync(set => set
                 .SetProperty(s => s.Status, SessionStatus.Stopped)
                 .SetProperty(s => s.EndedAt, now)
                 .SetProperty(s => s.LastSeenAt, now)
-                .SetProperty(s => s.FailureReason, SessionEndProof.Runner), ct);
+                .SetProperty(s => s.FailureReason, proof), ct);
+        if (changed == 1)
+            await db.Cards.Where(c => c.OwnerSessionId == sessionId && db.AgentSessions.Any(s => s.Id == sessionId && s.CardId == c.Id))
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.OwnerSessionId, (Guid?)null)
+                    .SetProperty(c => c.ConcurrencyToken, Guid.NewGuid()).SetProperty(c => c.UpdatedAt, now), ct);
+    }
 
     public Task<Guid?> FindPointerAgentIdAsync(string sessionKey, CancellationToken ct) =>
         db.Agents.AsNoTracking()

@@ -921,6 +921,8 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
         return Read<CompactionTailObservation>(frame) ?? CompactionTailObservation.Unsupported();
     }
 
+    public bool KillStopsLaunch => _connection.Capabilities?.Features?.Contains(RunnerCapabilityFeatures.KillStopsLaunchV1) == true;
+
     public async Task<RunnerKillGenerationResult> KillGenerationAsync(
         Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct)
     {

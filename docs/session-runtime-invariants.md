@@ -1457,7 +1457,12 @@ isolates each item and reports errors after processing the remaining batch.
   standing resume, persists the launch fence in the Stopping row. Cancellation of a
   remote card resume uses the same fence. A missing process can still be in provider
   preflight. Even if the launch caller receives a rejection, the generation, runner
-  store, workspace and any card stay bound until the runner returns `LaunchFenced`.
+  store, workspace and any card stay bound while the fence is pending. After ten minutes since
+  `LastSeenAt`, if no launch here owns the generation, reconciliation records a deferred kill
+  even without inventory (CARD-2144). Time and an empty list release nothing. The retry accepts
+  an ordinary generation kill on a connection advertising `killStopsLaunchV1` (CARD-0683).
+  Older connections still require `LaunchFenced` from the original store. An operator can
+  [close the intent with evidence](ops-http.md#close-a-runner-slot-release-intent-card-2078).
   Recovery refuses attachment to a generation with a pending kill. Provider readiness
   can type probes before any queue call and promote a legacy Starting session. The queue checks
   the exact runner, session and generation before any automatic input or attempt charge,
@@ -2354,8 +2359,8 @@ configuration. An exit code, a signal, or `SessionEndProof.Runner` at the end of
 runner that releases a process forgets its exit code, so a confirmed kill, deferred kill, launch cancellation or slot
 release of a remote session writes that sentence, for the generation it observed, and so does an exit that the
 runner reports without code or signal (not for a pane that keeps a process). A slot release proves only the generation
-that its answer names; one that is finished later from the runner's list proves nothing and leaves a launch that began
-after it open. A runner that does not answer is
+that its answer names. A release finished later from the runner's list proves nothing. Both audits leave any
+generation that started after the release request untouched. A runner that does not answer is
 also settled by `SessionEndProof.Operator` (a kill intent that an operator closed with evidence), by "not known to the
 runner", by an operator's forced retirement, and by a stored retirement (`SessionRunnerStates`) that is not older than
 the conversation's start, unless the runner was retired while disconnected. A resume clears the reason.

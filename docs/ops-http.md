@@ -901,8 +901,8 @@ After verifying the outcome,
 send `POST /api/session-runners/slots/release-intents/{intentId}/close` with
 `{ "requester": "your name or operator handle", "evidence": "what you verified" }`.
 Both fields are required, and evidence can be up to 2,000 characters.
-Closing a deferred kill also records that the process is gone, so the agent may start elsewhere while that runner is
-silent (CARD-2787). Make sure on that host first.
+Closing a deferred kill records that the process is gone and ends the matching Stopping generation, even when the
+runner is silent (CARD-2144, CARD-2787). Verify on that host first, including any launch still in progress.
 `GET /api/session-runners/slots/release-intents/{intentId}` reads the same incident history.
 All three routes require `X-Antiphon-Operator-Token`.
 

@@ -190,6 +190,7 @@ public static class RunnerCapabilityFeatures
     /// generation-conditional kill all work on this runner.
     /// </summary>
     public const string SessionGenerationV1 = "sessionGenerationV1";
+    public const string KillStopsLaunchV1 = "killStopsLaunchV1";
 
     /// <summary>
     /// CARD-0514: generation-and-sequence-conditional maintenance input
