@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "28b6d02f3d1cd07d5f230d4383240d3d242c7263b44bcd363bc4afe386b72458",
+  "policyHash": "084015f71db03073b7ccf583307303aabc2ea64074d3ed1622ac3341b001c110",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -1095,6 +1095,27 @@
           "platform": "windows",
           "reason": "Linux-only by construction: native Linux pin qualification. The case remains required on Linux.",
           "owner": "CARD-1210"
+        },
+        {
+          "suite": "tui",
+          "class": "PtyHostReconnectTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: the agent is a Unix shell script. The case remains required on Linux.",
+          "owner": "CARD-2785"
+        },
+        {
+          "suite": "tui",
+          "class": "PtyHostSlowReaderTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: the paused agent is a Unix shell script. The CARD-2786 stuck-session cases live in this class. The case remains required on Linux.",
+          "owner": "CARD-2780"
+        },
+        {
+          "suite": "session-runner",
+          "class": "LinuxStatLayoutTests",
+          "platform": "windows",
+          "reason": "Linux-only by construction: struct stat and the open flags are read natively on Linux only. The case remains required on Linux.",
+          "owner": "CARD-1677"
         },
         {
           "suite": "server-stack",
@@ -3560,7 +3581,7 @@
     }
   ],
   "selectionCatalog": {
-    "hash": "bd9fcf10520f46a1611ad14567547863b0e1533e573ae569cf5be3f921b55302",
+    "hash": "86308a28efd60933c3d5a35a685ad131070d10d77c5f2a60812b90e221b14e57",
     "path": "tests/test-selection-policy.json"
   }
 }

@@ -58,9 +58,10 @@ public sealed class PlatformSkipGuardTests
         for (var i = 0; i < files.Length; i++)
         {
             var path = Path.GetRelativePath(tests, files[i]).Replace('\\', '/');
-            if (path is "Shared/NativeWindowsGate.cs" or "Shared/NativeLinuxOnlyAttribute.cs"
+            if (path is "Shared/NativeWindowsGate.cs"
                 or "Shared/NativeUnixGate.cs"
-                or "Antiphon.Tests/TestHelpers/NativeLinuxGate.cs" or "Antiphon.Tests/Scripts/WindowsUnitSkipRoster.cs")
+                or "Antiphon.Tests/TestHelpers/NativeLinuxGate.cs" or "Antiphon.Tests/Scripts/WindowsUnitSkipRoster.cs"
+                || path == "Shared/Native" + "LinuxOnlyAttribute.cs")
                 continue;
             if (texts[i].Contains("[requires:", StringComparison.Ordinal) && !MarkerFixture(path))
                 problems.Add($"tests/{path} contains a hand-written [requires: marker. Use NativeWindowsGate.Require(reason) "

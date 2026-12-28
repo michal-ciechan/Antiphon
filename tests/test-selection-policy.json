@@ -1886,7 +1886,9 @@
         "tests/test-execution-policy.json",
         "tests/Antiphon.Tests/Scripts/LinuxOnlyCensus.cs",
         "tests/Antiphon.ServerStack.Tests/Scripts/RetiredTempContainerDockerTests.cs",
-        "tests/Antiphon.ServerStack.Tests/Scripts/RollingVolumeRecycleDockerTests.cs"
+        "tests/Antiphon.ServerStack.Tests/Scripts/RollingVolumeRecycleDockerTests.cs",
+        "tests/Antiphon.Tests.Tui/Agents/PtyHostReconnectTests.cs",
+        "tests/Antiphon.Tests.Tui/Agents/PtyHostSlowReaderTests.cs"
       ],
       "sets": [
         "release-gate.platform"
@@ -5955,7 +5957,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "bd9fcf10520f46a1611ad14567547863b0e1533e573ae569cf5be3f921b55302",
+  "catalogHash": "86308a28efd60933c3d5a35a685ad131070d10d77c5f2a60812b90e221b14e57",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",
