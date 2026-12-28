@@ -9,6 +9,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Git;
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -26,6 +27,7 @@ namespace Antiphon.Tests.Application;
 public sealed class DispatchPreparationTests
 {
     private const string Message = "Include the deferred invoice.";
+    private const string MissingDefault = "missing-c2852";
 
     [Test]
     public Task Cancel_during_checkout_wins_and_removes_only_the_new_checkout() => DuringCheckoutAsync("cancel");
@@ -53,6 +55,7 @@ public sealed class DispatchPreparationTests
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var provider = DispatchBaseGuardFixture.CreateProvider(schema.ConnectionString, repo.WorktreeRoot,
+            defaultBranch: MissingDefault,
             configure: services =>
             {
                 services.AddSingleton<IAgentTaskLaunchSink>(sink);
@@ -87,6 +90,8 @@ public sealed class DispatchPreparationTests
         {
             await Task.WhenAny(dispatch, entered.Task);
             if (dispatch.IsCompleted) throw new InvalidOperationException($"Baseline bypassed {pause}: {await dispatch}");
+            (await db.AgentTasks.AsNoTracking().SingleAsync()).WorktreeBaseSource.ShouldBe(WorktreeBaseSource.RepoHead);
+            await AssertNoBaseWarningsAsync(db);
             var unlocked = await db.Database.SqlQuery<int>(
                 $"SELECT 1 AS \"Value\" FROM \"AgentTasks\" WHERE \"Id\" = {task.Id} FOR UPDATE SKIP LOCKED").ToListAsync();
             var replies = provider.GetRequiredService<AgentTaskReplyService>();
@@ -142,6 +147,7 @@ public sealed class DispatchPreparationTests
         if (action is "cancel" or "settle" or "close")
         {
             stored.Status.ShouldBe(AgentTaskStatus.Canceled);
+            await AssertNoBaseWarningsAsync(db);
             (await db.AgentSessions.AnyAsync()).ShouldBeFalse();
             sink.Specs.ShouldBeEmpty();
             return;
@@ -161,6 +167,94 @@ public sealed class DispatchPreparationTests
         Directory.Exists(launched.WorktreePath).ShouldBeTrue();
         (await db.AgentSessions.SingleAsync()).Id.ShouldBe(launched.AgentSessionId!.Value);
         sink.Specs.Count.ShouldBe(1);
+        var warning = (await db.AgentTaskDispatchWarningIntents.ToListAsync()).ShouldHaveSingleItem();
+        warning.WarningKey.ShouldBe(DispatchBaseNotificationPayload.DefaultUnresolvedKey);
+        warning.Detail.ShouldContain(MissingDefault);
+        (await db.AgentTaskEvents.SingleAsync(e => e.Id == warning.DispatchEventId))
+            .AgentSessionId.ShouldBe(launched.AgentSessionId);
+        (await db.AgentTaskEvents.CountAsync(e => e.Type == AgentTaskEventType.Warning
+            && e.Detail.Contains(MissingDefault))).ShouldBe(1);
+    }
+
+    private static async Task AssertNoBaseWarningsAsync(AppDbContext db)
+    {
+        (await db.AgentTaskDispatchWarningIntents.AnyAsync()).ShouldBeFalse();
+        (await db.AgentTaskLandNotifications.AnyAsync(n => n.Kind == LandNotificationKind.DispatchBase)).ShouldBeFalse();
+        (await db.AgentTaskEvents.AnyAsync(e => e.Type == AgentTaskEventType.Warning
+            && e.Detail.Contains(MissingDefault))).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task C2852_remote_launch_delivers_the_checkout_warnings_once_after_preparation()
+    {
+        using var repo = await ScratchGitRepo.CreateSeededWithOriginAsync("c2852", "seed.txt", "seed\n");
+        await using var rig = await RemoteWorkspacePreparerFixture.Rig.StartAsync(configure: services =>
+        {
+            // Real sibling inspection and checkout. Only the push to the simulated runner is faked.
+            services.AddSingleton(Options.Create(new GitSettings
+            {
+                WorktreeBasePath = repo.WorktreeRoot, DefaultBranch = MissingDefault,
+            }));
+            services.AddSingleton<ILandingGit, LandingGit>();
+            services.AddSingleton<IRepositoryMutationLease, RepositoryMutationLease>();
+            services.AddScoped(sp => ActivatorUtilities.CreateInstance<RemoteWorkspaceService>(
+                sp, new RemoteWorkspacePreparerFixture.PushOnlyGit()));
+        });
+        await using var db = rig.NewDb();
+        var card = await DispatchSiblingSeed.CardAsync(db);
+        var sibling = await DispatchSiblingSeed.SourceAsync(db, repo, card.Id, "omitted", "master");
+        var parent = Guid.NewGuid();
+        db.AgentSessions.Add(new AgentSession
+        {
+            Id = parent, DefinitionName = "caller", AgentKind = AgentKind.ClaudeCode,
+            Status = SessionStatus.Running, Cwd = repo.Path, Cols = 120, Rows = 30,
+            CreatedAt = rig.Now, StartedAt = rig.Now, LastSeenAt = rig.Now,
+        });
+        await db.SaveChangesAsync();
+        var id = await rig.SeedAsync(t =>
+        {
+            t.RepoPath = t.WorkingDirectory = repo.Path;
+            t.WorktreePath = t.WorktreeBranch = null;
+            t.CardId = card.Id;
+            t.RequestedWorktreeBaseMode = RequestedWorktreeBaseMode.Target;
+            t.ReplyTo = AgentTaskReplyTo.Session;
+            t.ParentSessionId = parent;
+        });
+        rig.Peer.SilentFor(PhoneHomeOperation.WorkspaceMirror);
+        await using (var scope = rig.Provider.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickInspectedAsync(default);
+        var queued = await rig.ReadTaskAsync(id);
+        queued.Status.ShouldBe(AgentTaskStatus.Queued, queued.FailureReason);
+        queued.WorktreeBaseSource.ShouldBe(WorktreeBaseSource.RepoHead);
+        await AssertNoBaseWarningsAsync(db);
+        var request = await rig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, 1);
+        var mirror = "/work/worktrees/" + RemoteWorkspaceService.MirrorName(id);
+        await rig.Peer.EmitAsync(RemoteWorkspacePreparerFixture.MirrorResult(request, mirror));
+        await rig.Preparer.WhenIdleAsync();
+        await rig.RestartAsync();
+        await rig.TickAsync();
+        rig.Sink.Specs.Single().Cwd.ShouldBe(mirror);
+
+        var dispatch = await db.AgentTaskEvents.SingleAsync(e => e.AgentTaskId == id
+            && e.Type == AgentTaskEventType.Dispatched && e.AgentSessionId != null);
+        var intents = await db.AgentTaskDispatchWarningIntents.Where(i => i.TaskId == id).ToListAsync();
+        intents.Count.ShouldBe(2);
+        intents.Single(i => i.WarningKey == DispatchBaseNotificationPayload.DefaultUnresolvedKey)
+            .Detail.ShouldContain(MissingDefault);
+        intents.Single(i => i.WarningKey == DispatchBaseNotificationPayload.SiblingKey(sibling.Id))
+            .Detail.ShouldContain(sibling.WorktreeBranch!);
+        await using var delivery = rig.Provider.CreateAsyncScope();
+        var notifier = delivery.ServiceProvider.GetRequiredService<AgentTaskLandNotificationService>();
+        foreach (var intent in intents)
+        {
+            intent.DispatchEventId.ShouldBe(dispatch.Id);
+            await notifier.ReconcileAsync(intent.NotificationId, default);
+            await notifier.ReconcileAsync(intent.NotificationId, default);
+        }
+        var rows = await db.SessionQueuedMessages.Where(m => m.AgentSessionId == parent).ToListAsync();
+        rows.Count.ShouldBe(2);
+        foreach (var intent in intents)
+            rows.Single(m => m.SourceLandNotificationId == intent.NotificationId).Body.ShouldContain(intent.Detail);
     }
 
     [Test]
