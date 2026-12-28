@@ -20,14 +20,9 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/ProductionRunnerGuardAssemblyHook.cs" Link="TestHelpers/ProductionRunnerGuardAssemblyHook.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolation.cs" Link="TestHelpers/LibGit2ConfigIsolation.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" Link="TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" />
-    <Compile Include="../Antiphon.Tests/Application/DesktopLegacyWorld.cs" Link="Application/DesktopLegacyWorld.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs" Link="TestHelpers/GitProcessSpawnLimit.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/LandingHarnessSnapshot.cs" Link="TestHelpers/LandingHarnessSnapshot.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/PostLandWorldSnapshot.Copy.cs" Link="TestHelpers/PostLandWorldSnapshot.Copy.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/RefOnlyTaskBinding.cs" Link="TestHelpers/RefOnlyTaskBinding.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/SettledRemovalHarness.cs" Link="TestHelpers/SettledRemovalHarness.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/WorkspaceAdmissionWaitProbe.cs" Link="TestHelpers/WorkspaceAdmissionWaitProbe.cs" />
     <Compile Include="../Antiphon.Tests/ReflectionMode.cs" Link="ReflectionMode.cs" />
     <Compile Include="../Shared/TestTimingAttribute.cs" Link="Shared/TestTimingAttribute.cs" />
     <Compile Include="../Shared/TestTimingRegistration.cs" Link="Shared/TestTimingRegistration.cs" />

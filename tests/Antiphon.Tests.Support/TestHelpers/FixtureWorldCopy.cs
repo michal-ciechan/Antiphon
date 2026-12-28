@@ -5,10 +5,10 @@ using Npgsql;
 namespace Antiphon.Tests.TestHelpers;
 
 /// <summary>
-/// The copy itself, of a frozen tree and its database. It knows no world, so a project that needs only
-/// <see cref="LandingHarnessSnapshot"/> compiles this file without PostLandWorldSnapshot.cs.
+/// Copies a frozen fixture tree and its database, replacing the token that names the fixture. It knows no world: the
+/// post-land snapshot, <see cref="LandingHarnessSnapshot"/> and other fixtures with a template build on it.
 /// </summary>
-internal static partial class PostLandWorldSnapshot
+internal static class FixtureWorldCopy
 {
     public const string EnvVar = "ANTIPHON_TEST_WORLD_SNAPSHOT";
 
@@ -195,7 +195,7 @@ internal static partial class PostLandWorldSnapshot
         new DirectoryInfo(root).EnumerateFileSystemInfos("*", SearchOption.AllDirectories)
             .Any(i => (i.Attributes & FileAttributes.ReparsePoint) != 0);
 
-    private static void DeleteTree(string root)
+    internal static void DeleteTree(string root)
     {
         try
         {

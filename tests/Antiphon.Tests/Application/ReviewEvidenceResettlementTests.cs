@@ -126,7 +126,7 @@ public sealed class ReviewEvidenceResettlementTests
 
     private static async Task<(RunnerSettlementWorld World, Guid Subject, StageOutcome Old)> IncidentAsync()
     {
-        if (!PostLandWorldSnapshot.Enabled)
+        if (!FixtureWorldCopy.Enabled)
             return await BuildIncidentAsync(TestCancellation);
 
         IncidentSeed seed;
@@ -146,12 +146,12 @@ public sealed class ReviewEvidenceResettlementTests
         IsolatedTestSchema? schema = null;
         try
         {
-            PostLandWorldSnapshot.CopyTree(seed.World.Git.Root, root, seed.Token, token);
+            FixtureWorldCopy.CopyTree(seed.World.Git.Root, root, seed.Token, token);
             var desktop = Path.Combine(root, "desktop");
             var fingerprint = await new TaskProgressGit(seed.World.Git.Leases)
                 .EndpointFingerprintAsync(desktop, TestCancellation)
                 ?? throw new InvalidOperationException("Cloned review incident has no remote endpoint.");
-            schema = await PostLandWorldSnapshot.CloneDatabaseAsync(seed.Database, seed.World.Schema.ConnectionString,
+            schema = await FixtureWorldCopy.CloneDatabaseAsync(seed.Database, seed.World.Schema.ConnectionString,
                 seed.Token, token, (seed.Fingerprint, fingerprint));
             var git = seed.World.Git.AttachPreparedTree(root, text => text?
                 .Replace(seed.Token, token, StringComparison.OrdinalIgnoreCase)
@@ -181,7 +181,7 @@ public sealed class ReviewEvidenceResettlementTests
         {
             var leaf = Path.GetFileName(world.Git.Root);
             if (!leaf.StartsWith("c657-", StringComparison.Ordinal) || leaf.Length != 17
-                || !leaf[5..].All(Uri.IsHexDigit) || !PostLandWorldSnapshot.IsPlainTree(world.Git.Root))
+                || !leaf[5..].All(Uri.IsHexDigit) || !FixtureWorldCopy.IsPlainTree(world.Git.Root))
                 throw new InvalidOperationException("Review incident is not a plain fixture tree.");
             using var fingerprintBound = new CancellationTokenSource(GitHelperBound);
             var fingerprint = await new TaskProgressGit(world.Git.Leases)
@@ -189,10 +189,10 @@ public sealed class ReviewEvidenceResettlementTests
                 ?? throw new InvalidOperationException("Review incident has no remote endpoint.");
             var connection = world.Schema.ConnectionString;
             await world.Services.DisposeAsync();
-            await PostLandWorldSnapshot.FreezeDatabaseAsync(connection);
+            await FixtureWorldCopy.FreezeDatabaseAsync(connection);
             // The test container owns the frozen database. The fixture directory has
             // the same process lifetime as the template.
-            PostLandWorldSnapshot.DeleteTreeAtExit(world.Git.Root);
+            FixtureWorldCopy.DeleteTreeAtExit(world.Git.Root);
             return new IncidentSeed(world, subject, leaf[5..],
                 new NpgsqlConnectionStringBuilder(connection).Database!, fingerprint);
         }

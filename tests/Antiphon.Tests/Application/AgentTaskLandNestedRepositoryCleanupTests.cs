@@ -134,7 +134,7 @@ public sealed class AgentTaskLandNestedRepositoryCleanupTests
     [Test]
     public async Task C971_LateNestedRepositorySurvivesSetAsideResume()
     {
-        await using var h = await WorktreeGuardedCleanupTests.RemovalHarness.CreateAsync();
+        await using var h = await GuardedRemovalHarness.CreateAsync();
         h.CleanFirst = true;
         string? nested = null;
         string[]? adminBytes = null;

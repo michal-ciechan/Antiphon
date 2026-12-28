@@ -253,7 +253,7 @@ public sealed class AgentTaskLandBareRepositoryCleanupTests
     [Test]
     public async Task C1211_LateBareRepositorySurvivesSetAsideResume()
     {
-        await using var h = await WorktreeGuardedCleanupTests.RemovalHarness.CreateAsync();
+        await using var h = await GuardedRemovalHarness.CreateAsync();
         h.CleanFirst = true;
         string? nested = null;
         string[]? bytes = null;

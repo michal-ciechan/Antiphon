@@ -50,7 +50,7 @@ internal sealed class PostLandMutationWorld : IAsyncDisposable
     /// </summary>
     public static Task<PostLandMutationWorld> CreateAsync(bool native = false, bool provision = true,
         bool custodySupport = true) =>
-        !native && provision && custodySupport && PostLandWorldSnapshot.Enabled
+        !native && provision && custodySupport && FixtureWorldCopy.Enabled
             ? PostLandWorldSnapshot.CopyAsync(() => BuildAsync(false, true, true))
             : BuildAsync(native, provision, custodySupport);
 

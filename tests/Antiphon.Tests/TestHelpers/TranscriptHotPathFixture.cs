@@ -96,7 +96,7 @@ internal sealed class TranscriptHotPathFixture : IAsyncDisposable
                 await seeder.SeedSessionsAsync().ConfigureAwait(false);
                 await seeder.SeedLargeAsync().ConfigureAwait(false);
                 await seeder.ReleaseConnectionsAsync().ConfigureAwait(false);
-                await PostLandWorldSnapshot.FreezeDatabaseAsync(schema.ConnectionString).ConfigureAwait(false);
+                await FixtureWorldCopy.FreezeDatabaseAsync(schema.ConnectionString).ConfigureAwait(false);
                 _largeSeedSessions = seeder.SessionIds;
                 _largeSeed = schema;
             }

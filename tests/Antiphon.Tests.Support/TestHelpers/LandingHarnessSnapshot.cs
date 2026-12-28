@@ -4,7 +4,7 @@ namespace Antiphon.Tests.TestHelpers;
 
 /// <summary>
 /// A <see cref="LandingSafetyHarness"/> world built once per process by a shared setup (typically a first land), then
-/// copied for each test that starts from it, the way <see cref="PostLandWorldSnapshot"/> copies the post-land world.
+/// copied for each test that starts from it, the way PostLandWorldSnapshot copies the post-land world.
 /// <para>
 /// The first request for a key builds the world normally (<c>configure</c>, then <c>setup</c>), then freezes it: its
 /// services are disposed and its database's pooled connections and backends ended, so the folder and database become
@@ -37,7 +37,7 @@ internal static class LandingHarnessSnapshot
     public static async Task<LandingSafetyHarness> CreateAsync(string key, Action<LandingSafetyHarness> configure,
         Func<LandingSafetyHarness, Task> setup)
     {
-        var template = PostLandWorldSnapshot.Enabled
+        var template = FixtureWorldCopy.Enabled
             ? await Templates.GetOrAdd(key, _ => new Lazy<Task<Template?>>(() => BuildAsync(configure, setup))).Value.ConfigureAwait(false)
             : null;
         if (template is null)
@@ -54,10 +54,10 @@ internal static class LandingHarnessSnapshot
         try
         {
             using (TestTrace.Span("harness-snapshot files"))
-                PostLandWorldSnapshot.CopyTree(template.Root, root, template.Token, token);
+                FixtureWorldCopy.CopyTree(template.Root, root, template.Token, token);
             IsolatedTestSchema schema;
             using (TestTrace.Span("harness-snapshot database"))
-                schema = await PostLandWorldSnapshot.CloneDatabaseAsync(template.Database, template.ConnectionString,
+                schema = await FixtureWorldCopy.CloneDatabaseAsync(template.Database, template.ConnectionString,
                     template.Token, token, (Fingerprint(template.Root), Fingerprint(root))).ConfigureAwait(false);
             configure(harness);
             harness.Attach(schema, template.SeedSha);
@@ -87,12 +87,12 @@ internal static class LandingHarnessSnapshot
             await setup(harness).ConfigureAwait(false);
             var root = Path.GetFullPath(harness.Fixture.Root);
             var token = Path.GetFileName(root)[RootPrefix.Length..];
-            if (token.Length != 32 || !token.All(Uri.IsHexDigit) || !PostLandWorldSnapshot.IsPlainTree(root))
+            if (token.Length != 32 || !token.All(Uri.IsHexDigit) || !FixtureWorldCopy.IsPlainTree(root))
                 throw new InvalidOperationException("harness root is not a plain antiphon-c448-<id> tree");
             var connection = harness.Schema.ConnectionString;
             await harness.Services.DisposeAsync().ConfigureAwait(false);
-            await PostLandWorldSnapshot.FreezeDatabaseAsync(connection).ConfigureAwait(false);
-            PostLandWorldSnapshot.DeleteTreeAtExit(root);
+            await FixtureWorldCopy.FreezeDatabaseAsync(connection).ConfigureAwait(false);
+            FixtureWorldCopy.DeleteTreeAtExit(root);
             var database = new Npgsql.NpgsqlConnectionStringBuilder(connection).Database!;
             return new Template(root, token, harness.Fixture.TaskId, harness.Fixture.SeedSha, database, connection);
         }
