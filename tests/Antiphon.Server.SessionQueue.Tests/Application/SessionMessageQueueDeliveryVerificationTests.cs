@@ -44,11 +44,12 @@ public partial class SessionMessageQueueDeliveryVerificationTests
     private static Task<BridgeQueueHarness> CreateClaudeHarnessAsync(BridgeQueueHarness.HarnessOptions options) =>
         BridgeQueueHarness.CreateAsync(options with { ClaudeDialogObservation = true });
 
-    private static Task<BridgeQueueHarness> CreateHarnessAsync(bool alwaysOn, bool rePressMargin = false) =>
+    // secondFlow: the test itself waits on the clock beside the queue, so the time between the two has to pass.
+    private static Task<BridgeQueueHarness> CreateHarnessAsync(bool alwaysOn, bool rePressMargin = false, bool secondFlow = false) =>
         CreateClaudeHarnessAsync(new BridgeQueueHarness.HarnessOptions
         {
             AlwaysOn = alwaysOn,
-            ClockSpeed = TestClockSpeed,
+            TimeProvider = secondFlow ? QueueTestClock.Advancing(TestClockSpeed) : QueueTestClock.SkippingDelays(),
             ConfigureDeliveryVerification = rePressMargin
                 ? v => v.TranscriptConfirmTimeoutSeconds = RePressConfirmTimeoutSeconds
                 : null,
@@ -538,9 +539,9 @@ public partial class SessionMessageQueueDeliveryVerificationTests
     // states are reproducible — SwallowSubmits (redraw, no submit, composer keeps the body) and
     // StaleSubmitBody (someone else's body goes in, ours stays behind).
 
-    private static async Task<BridgeQueueHarness> ObservableHarnessAsync(bool alwaysOn = true, bool rePressMargin = false)
+    private static async Task<BridgeQueueHarness> ObservableHarnessAsync(bool alwaysOn = true, bool rePressMargin = false, bool secondFlow = false)
     {
-        var h = await CreateHarnessAsync(alwaysOn, rePressMargin);
+        var h = await CreateHarnessAsync(alwaysOn, rePressMargin, secondFlow);
         // The observability gate wants a bound, ingesting transcript. One completed turn is the
         // cheapest honest way to say "this session's transcript is live" — and it leaves the
         // session idle, so a WhenIdle enqueue delivers straight away.
@@ -993,7 +994,7 @@ public partial class SessionMessageQueueDeliveryVerificationTests
         await using var h = await CreateClaudeHarnessAsync(new BridgeQueueHarness.HarnessOptions
         {
             AlwaysOn = true,
-            ClockSpeed = TestClockSpeed,
+            TimeProvider = QueueTestClock.SkippingDelays(),
             // The fallback fires only AT the deadline. Reaching it pulls the transcript
             // (PC-D: OnSubmitted that writes no row). A stored timestamped row returns first.
             ConfigureDeliveryVerification = v => v.TranscriptConfirmTimeoutSeconds = 20,
@@ -1041,7 +1042,7 @@ public partial class SessionMessageQueueDeliveryVerificationTests
         await using var h = await CreateClaudeHarnessAsync(new BridgeQueueHarness.HarnessOptions
         {
             AlwaysOn = true,
-            ClockSpeed = TestClockSpeed,
+            TimeProvider = QueueTestClock.SkippingDelays(),
             Bridge = new Antiphon.Server.Application.Settings.ChannelBridgeSettings
             {
                 Enabled = true,
@@ -1349,7 +1350,7 @@ public partial class SessionMessageQueueDeliveryVerificationTests
         await using var h = await CreateClaudeHarnessAsync(new BridgeQueueHarness.HarnessOptions
         {
             AlwaysOn = true,
-            ClockSpeed = TestClockSpeed,
+            TimeProvider = QueueTestClock.SkippingDelays(),
             Supervision = new SupervisionSettings
             {
                 DeliveryVerification = new DeliveryVerificationSettings
@@ -1422,7 +1423,7 @@ public partial class SessionMessageQueueDeliveryVerificationTests
     [Test]
     public async Task A_record_that_lands_just_after_the_deadline_confirms_instead_of_killing()
     {
-        await using var h = await ObservableHarnessAsync();
+        await using var h = await ObservableHarnessAsync(secondFlow: true);
         // Submitted for real, but the row shows up after the confirm deadline (3s) and inside the
         // grace (3s) — modelling ingestion lag, not a failed submit.
         h.Adapter.OnSubmitted = body =>
@@ -1949,7 +1950,7 @@ public partial class SessionMessageQueueDeliveryVerificationTests
         const string compact = "/compact Prepare for unrelated work";
         const string brief = "[antiphon-task:12345678] deliver this brief once";
         const string ordinary = "ordinary message after the brief";
-        var clock = QueueTestClock.Advancing(TestClockSpeed);
+        var clock = QueueTestClock.SkippingDelays();
         await using var original = await CreateClaudeHarnessAsync(new() { TimeProvider = clock, AlwaysOn = shape == "timeout" });
         await original.MarkIdleAsync();
         var submit = original.Adapter.OnSubmitted!;
@@ -2304,7 +2305,7 @@ public partial class SessionMessageQueueDeliveryVerificationTests
     public async Task Card0164_unobservable_matching_complete_row_with_fresh_timestamp_confirms()
     {
         // (i) Headline false-negative pin — RED without B2 (NoSubmitOutput).
-        await using var h = await CreateHarnessAsync(alwaysOn: false);
+        await using var h = await CreateHarnessAsync(alwaysOn: false, secondFlow: true);
         h.Adapter.SubmitAck = ""; // sequence never advances
         const string body = "CARD0164 unobservable confirm body that is long enough";
         h.Adapter.OnSubmitted = b =>
@@ -2392,7 +2393,7 @@ public partial class SessionMessageQueueDeliveryVerificationTests
     public async Task Card0164_unobservable_identity_without_completeness_is_Truncated()
     {
         // (iii) CARD-0024 Truncated from zero baseline.
-        await using var h = await CreateHarnessAsync(alwaysOn: false);
+        await using var h = await CreateHarnessAsync(alwaysOn: false, secondFlow: true);
         h.Adapter.SubmitAck = "";
         // Body longer than MatchWindowChars so a head-only record identity-matches but is incomplete.
         var body = "CARD0164 truncation head " + new string('X', 220) + " TAIL-MARKER-MUST-BE-ABSENT";
@@ -2446,7 +2447,7 @@ public partial class SessionMessageQueueDeliveryVerificationTests
     public async Task Card0164_unobservable_weak_arm_confirms_on_fresh_timestamp()
     {
         // (v) Short body: any fresh-timestamped row confirms.
-        await using var h = await CreateHarnessAsync(alwaysOn: false);
+        await using var h = await CreateHarnessAsync(alwaysOn: false, secondFlow: true);
         h.Adapter.SubmitAck = "";
         const string body = "ok"; // under MinMatchChars
         h.Adapter.OnSubmitted = _ =>
@@ -2547,7 +2548,7 @@ public partial class SessionMessageQueueDeliveryVerificationTests
     public async Task Card0164_ModeNow_grace_confirms_late_record_without_409()
     {
         // (vii) Record lands during PostFailureConfirmGraceSeconds after NoSubmitOutput.
-        await using var h = await CreateHarnessAsync(alwaysOn: false);
+        await using var h = await CreateHarnessAsync(alwaysOn: false, secondFlow: true);
         h.Adapter.SubmitAck = "";
         const string body = "CARD0164 ModeNow grace body that is long enough";
         h.Adapter.OnSubmitted = b =>
@@ -2750,7 +2751,7 @@ public partial class SessionMessageQueueDeliveryVerificationTests
         await using var h = await CreateClaudeHarnessAsync(new BridgeQueueHarness.HarnessOptions
         {
             AlwaysOn = true,
-            ClockSpeed = TestClockSpeed,
+            TimeProvider = QueueTestClock.SkippingDelays(),
             ConfigureDeliveryVerification = v => v.OverlayRecoveryEnabled = false,
         });
         await h.InsertTurnAsync("prior", "answer");

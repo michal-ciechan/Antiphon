@@ -5,7 +5,7 @@ namespace Antiphon.Tests.TestHelpers;
 /// A frozen <see cref="TimeProvider"/> hangs the queue's poll loops (CARD-0222):
 /// <see cref="Advance"/> moves <see cref="GetUtcNow"/> only and does not fire pending timers.
 /// </summary>
-internal sealed class ScaledTimeProvider : TimeProvider
+internal class ScaledTimeProvider : TimeProvider
 {
     private readonly double _speed;
     private readonly TimeProvider _source;
