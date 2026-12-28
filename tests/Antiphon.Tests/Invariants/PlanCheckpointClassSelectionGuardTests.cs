@@ -20,6 +20,9 @@ namespace Antiphon.Tests.Invariants;
 [Category("Unit")]
 public sealed class PlanCheckpointClassSelectionGuardTests
 {
+    /// <summary>Every plan checkpoint row's class operands against the classes declared under tests/, once per run.</summary>
+    private static readonly Lazy<PlanCheckpointClassAudit.Result> PlanClasses = new(() => PlanCheckpointClassAudit.Run(DockerStackDocuments.RepoRoot));
+
     // The compiled half, the roster of the discovered cases, is RepositoryInvariantRosterTests (Antiphon.Tests.AssemblyCensus).
     [Test]
     public void C2082_Repository_readers_belong_to_the_invariant_namespace()
@@ -56,7 +59,7 @@ public sealed class PlanCheckpointClassSelectionGuardTests
                 .ShouldContain("../Shared/TestClassificationGuardTests.cs", project);
         }
 
-        var classAudit = CheckoutSnapshot.PlanClasses();
+        var classAudit = PlanClasses.Value;
         classAudit.Unresolved.ShouldBeEmpty(string.Join('\n', classAudit.Unresolved));
         classAudit.UnusedRetirements.ShouldBeEmpty(string.Join('\n', classAudit.UnusedRetirements));
     }
@@ -154,7 +157,7 @@ public sealed class PlanCheckpointClassSelectionGuardTests
     public void Plan_checkpoint_rows_select_declared_test_classes_or_are_retired()
     {
         var root = DockerStackDocuments.RepoRoot;
-        var audit = CheckoutSnapshot.PlanClasses();
+        var audit = PlanClasses.Value;
         Console.WriteLine(audit.Summary);
         if (Directory.Exists(Path.Combine(root, PlanCheckpointClassAudit.PlansPath)))
         {

@@ -17,13 +17,9 @@ internal static class CheckoutSnapshot
     internal static readonly CSharpParseOptions Options = new(LanguageVersion.Preview);
     private static readonly ConcurrentDictionary<string, Lazy<SyntaxTree>> Trees = new(StringComparer.Ordinal);
     private static readonly Lazy<LiveLaneGateScanResult> SharedGates = new(() => LiveLaneGateScan.Scan(DockerStackDocuments.RepoRoot));
-    private static readonly Lazy<PlanCheckpointClassAudit.Result> SharedPlanAudit = new(() => PlanCheckpointClassAudit.Run(DockerStackDocuments.RepoRoot));
 
     /// <summary>The live gates of the checkout's test projects.</summary>
     internal static LiveLaneGateScanResult LiveGates() => SharedGates.Value;
-
-    /// <summary>Every plan checkpoint row's class operands against the classes declared under tests/.</summary>
-    internal static PlanCheckpointClassAudit.Result PlanClasses() => SharedPlanAudit.Value;
 
     /// <summary>The parsed source of a checkout file, named by its path from the checkout root with '/'.</summary>
     internal static SyntaxTree Tree(string path) => Trees.GetOrAdd(path, static key => new(() =>
