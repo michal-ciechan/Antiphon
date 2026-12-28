@@ -17,6 +17,118 @@ namespace Antiphon.SessionRunner.Tests;
 [Timeout(60_000)] // CARD-1722 Git floor. CARD-2546 records the provisional samples.
 public sealed class C2546WorkspaceSlotRecoveryTests
 {
+    private static PhoneHomeFrame Launch(string path, Guid session) =>
+        Frame(PhoneHomeOperation.Launch, new RunnerLaunchRequest(session, "grok", [], new Dictionary<string, string>(),
+            path, 80, 24, AcceptedStartedAt: T0.UtcDateTime));
+
+    [Test]
+    public async Task C2831_CleaningKeepsOnlyItsOwnSlotBusy(CancellationToken ct)
+    {
+        using var scratch = Create();
+        scratch.GitTrace = scratch.Root + "/trace";
+        var runtime = new PhoneHomeCommandDispatcherTests.RecordingRuntime();
+        await using var runner = new Runner(scratch, runtime: runtime);
+        var request = scratch.RequestA();
+        var a = await runner.Mirror(request, ct);
+        var old = Guid.NewGuid();
+        (await runner.Send(Launch(a.Path, old), ct)).Kind.ShouldBe(PhoneHomeFrameKind.Result);
+        runtime.MarkExited(old, 0, "done");
+        var output = OperatingSystem.IsLinux() ? "src/P/bin/a.dll" : ".playwright/a";
+        Plant(a.Path, output);
+        scratch.Disk.Physical = new PhysicalWorkspaceSlotDiskProbe();
+        scratch.Disk.Bytes[a.Path] = 20 * FakeDisk.GiB;
+        var release = Frame(PhoneHomeOperation.WorkspaceSlotRelease,
+            new PhoneHomeWorkspaceSlotReleaseRequest(a.SlotId!, a.Generation!.Value, TaskA, true));
+        var cleaning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var resume = new ManualResetEventSlim();
+        void Pause()
+        {
+            if (cleaning.TrySetResult()) resume.Wait(ct);
+        }
+        if (OperatingSystem.IsLinux())
+            runner.Pool.BeforeTrimEntry = _ => Pause();
+        else
+            runner.Service.GitCallForTest = args => { if (args.Contains("clean")) Pause(); };
+        var writer = Task.Run(() => runner.Send(release, ct), ct);
+        Task<PhoneHomeFrame>? stop = null;
+        try
+        {
+            (await Task.WhenAny(cleaning.Task, writer).WaitAsync(ct)).ShouldBe(cleaning.Task);
+            runner.OnlySlot.State.ShouldBe(WorkspaceSlotStates.Releasing);
+            // This runtime completes the exited session's release synchronously unless the dispatcher queues it.
+            stop = runner.Send(Frame(PhoneHomeOperation.ReleaseSlot, new { sessionId = old, reason = "done" }), ct);
+            stop.IsCompleted.ShouldBeTrue("cleaning held the runner mutation lock across deletion");
+            (await stop).Kind.ShouldBe(PhoneHomeFrameKind.Result);
+            runtime.List().ShouldBeEmpty();
+            (await runner.Send(Launch(a.Path, Guid.NewGuid()), ct)).ErrorCode.ShouldBe("workspace_slot_not_leased");
+            Outcome(await runner.Send(release, ct)).ShouldBe("deferred");
+            (await runner.Send(MirrorFrame(request), ct)).Kind.ShouldBe(PhoneHomeFrameKind.Error);
+
+            // No Free slot yet. The mirror must not wait for this writer while holding the gate it needs to finish.
+            runner.Pool.WaitingForRelease = () => throw new ShouldAssertException("mirror queued behind cleanup");
+            var b = await runner.Mirror(scratch.RequestB(), ct);
+            b.SlotId.ShouldNotBe(a.SlotId);
+            var session = Guid.NewGuid();
+            (await runner.Send(Launch(b.Path, session), ct)).Kind.ShouldBe(PhoneHomeFrameKind.Result);
+            var kill = await runner.Send(Frame(PhoneHomeOperation.KillGeneration,
+                new { sessionId = session, expectedAcceptedStartedAt = T0.UtcDateTime }), ct);
+            kill.Payload!.Value.Deserialize<RunnerKillGenerationResult>(PhoneHomeFraming.Json)!.Outcome
+                .ShouldBe(KillGenerationOutcomes.Killed);
+            Plant(b.Path, "b.txt", "publish this change");
+            var tip = ScratchGit.CommitPath(b.Path, "b.txt", "published", "c2831");
+            var publish = await runner.Send(Frame(PhoneHomeOperation.WorkspacePublish,
+                new PhoneHomeWorkspacePublishRequest(b.Path, BranchB, scratch.ShaB, null, true)), ct);
+            publish.Payload!.Value.Deserialize<PhoneHomeWorkspacePublishResponse>(PhoneHomeFraming.Json)!.Pushed.ShouldBeTrue();
+            ScratchGit.RefSha(scratch.Origin, "refs/heads/" + BranchB).ShouldBe(tip);
+            runner.Pool.Ledger().Slot(a.SlotId!)!.State.ShouldBe(WorkspaceSlotStates.Releasing);
+            writer.IsCompleted.ShouldBeFalse();
+        }
+        finally
+        {
+            resume.Set();
+            await writer;
+            if (stop is not null) await stop;
+        }
+        Outcome(await writer).ShouldBe("released");
+        var ledger = runner.Pool.Ledger();
+        ledger.Slot(a.SlotId!)!.State.ShouldBe(WorkspaceSlotStates.Free);
+        ledger.Slots.Single(s => s.TaskId == TaskB).State.ShouldBe(WorkspaceSlotStates.Leased);
+        File.Exists(Path.Combine(a.Path, output)).ShouldBeFalse();
+        ReportGitStarts(scratch);
+    }
+
+    [Test]
+    public async Task C2831_InterruptedCleanRefusesLaunchUntilRecovery(CancellationToken ct)
+    {
+        using var scratch = Create();
+        scratch.GitTrace = scratch.Root + "/trace";
+        PhoneHomeWorkspaceMirrorResponse a;
+        const string residue = ".playwright/unfinished";
+        await using (var runner = new Runner(scratch))
+        {
+            a = await runner.Mirror(scratch.RequestA(), ct);
+            Plant(a.Path, residue);
+            await runner.Interrupt(ReleaseFrame(a, TaskA), "before-clean", ct);
+            runner.OnlySlot.State.ShouldBe(WorkspaceSlotStates.Releasing);
+        }
+
+        await using var restarted = new Runner(scratch, runtime: new PhoneHomeCommandDispatcherTests.RecordingRuntime());
+        var launch = Launch(a.Path, Guid.NewGuid());
+        File.Exists(Path.Combine(a.Path, residue)).ShouldBeTrue();
+        (await restarted.Send(launch, ct)).ErrorCode.ShouldBe("workspace_slot_not_leased");
+        var b = await restarted.Mirror(scratch.RequestB(), ct);
+        b.Path.ShouldBe(a.Path);
+        b.Generation.ShouldBe(a.Generation + 1);
+        File.Exists(Path.Combine(b.Path, residue)).ShouldBeFalse();
+        ScratchGit.Head(b.Path).ShouldBe(scratch.ShaB);
+        (await restarted.Send(launch, ct)).Kind.ShouldBe(PhoneHomeFrameKind.Result);
+        ReportGitStarts(scratch);
+    }
+
+    private static void ReportGitStarts(C0824SlotScratch scratch) =>
+        Console.WriteLine("Git starts including helpers=" + File.ReadLines(scratch.GitTrace!)
+            .Count(line => line.Contains("\"event\":\"version\"")));
+
     [Test]
     public async Task FailedFirstAddAtRestartDoesNotBlockSiblingSlots(CancellationToken ct)
     {
@@ -573,20 +685,23 @@ public sealed class C2546WorkspaceSlotRecoveryTests
         public RunnerWorkspaceSlotPool Pool { get; }
         public WorkspaceSlotRecord OnlySlot => Pool.Ledger().Slots.ShouldHaveSingleItem();
 
-        public Runner(C0824SlotScratch scratch, bool enabled = true)
+        public RunnerWorkspaceService Service { get; }
+
+        public Runner(C0824SlotScratch scratch, bool enabled = true, IPhoneHomeRuntimeSurface? runtime = null)
         {
             var settings = new PhoneHomeSettings
             {
                 Enabled = true, RunnerId = "runner-a", AllowedCwd = scratch.Work, StoreIdPath = scratch.Root + "/store-id",
                 RunnerRepository = scratch.Clone, Capacity = 2, CapacityStatePath = scratch.Root + "/capacity",
+                LaunchGenerationsPath = scratch.Root + "/generations",
                 WorkspaceSlots = Settings(s => { s.Enabled = enabled; s.RcFencePath = scratch.Root + "/rc.lock"; }),
             };
             File.WriteAllText(settings.StoreIdPath, Store.ToString("D"));
-            var service = scratch.Service();
+            var service = Service = scratch.Service();
             Pool = new(service, settings.WorkspaceSlots, settings.Capacity, scratch.Clock, scratch.FileSystem,
                 scratch.Processes, scratch.Disk, logger: Log);
             if (enabled) service.SlotPool = Pool;
-            _dispatcher = new(new C0824StoreRuntime(Store), settings, logger: Log, time: scratch.Clock);
+            _dispatcher = new(runtime ?? new C0824StoreRuntime(Store), settings, logger: Log, time: scratch.Clock);
             _dispatcher.UseWorkspace(service);
             _runtime = new(Options.Create(new SessionRunnerSettings { SessionLogPath = scratch.Root + "/sessions" }),
                 NullLogger<SessionRunnerRuntime>.Instance);
