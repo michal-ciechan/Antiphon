@@ -451,6 +451,10 @@ public sealed class FileReviewArtifactStore(IOptions<ReviewArtifactSettings> set
         return full.Length > prefix.Length && full.StartsWith(prefix, PathComparison);
     }
 
+    // Windows: sharing or lock violation. Linux: EAGAIN 11. macOS: EWOULDBLOCK 35.
+    private static bool IsHeldElsewhere(IOException ex) =>
+        (ex.HResult & 0xffff) is 11 or 32 or 33 || OperatingSystem.IsMacOS() && ex.HResult == 35;
+
     private static async Task<FileStream> LockDirectoryAsync(string directory, CancellationToken ct)
     {
         var path = Path.Combine(directory, ".artifact.lock");
@@ -458,7 +462,7 @@ public sealed class FileReviewArtifactStore(IOptions<ReviewArtifactSettings> set
         {
             ct.ThrowIfCancellationRequested();
             try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
-            catch (IOException ex) when ((ex.HResult & 0xffff) is 11 or 32 or 33 && retry < 20)
+            catch (IOException ex) when (IsHeldElsewhere(ex) && retry < 20)
             {
                 await Task.Delay(50, ct);
             }

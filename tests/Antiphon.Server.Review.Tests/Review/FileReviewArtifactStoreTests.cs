@@ -30,6 +30,36 @@ public sealed class FileReviewArtifactStoreTests : ReviewArtifactStoreContract
     }
 
     [Test]
+    public async Task A_held_folder_lock_is_waited_for()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var clock = CreateClock();
+            var settings = Options.Create(new ReviewArtifactSettings { Path = root.FullName, RetentionDays = 1 });
+            var store = new FileReviewArtifactStore(settings, clock, NullLogger<FileReviewArtifactStore>.Instance);
+            var location = new ReviewArtifactLocation(Guid.NewGuid(), Guid.NewGuid(), 1, clock.GetUtcNow().UtcDateTime,
+                clock.GetUtcNow().UtcDateTime, "owner/repo", 110, "review", "security");
+            await store.WriteAsync(location, 1, "input", "text", CancellationToken.None);
+            var file = Directory.EnumerateFiles(root.FullName, "1-input.txt.gz", SearchOption.AllDirectories).Single();
+            Task delete;
+            await using (new FileStream(Path.Combine(Path.GetDirectoryName(file)!, ".artifact.lock"),
+                             FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+            {
+                // The call runs up to its first wait, which is the one for the lock.
+                delete = store.DeleteAsync(location, 1, "input", CancellationToken.None);
+                delete.IsCompleted.ShouldBeFalse(delete.Exception?.ToString());
+            }
+            await delete;
+            File.Exists(file).ShouldBeFalse();
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Test]
     public async Task Run_dated_parts_survive_restart_and_expire_individually()
     {
         var root = Directory.CreateTempSubdirectory();
