@@ -416,7 +416,7 @@ there too. No private Git command executes. This strict proof is implemented by
 [`LandingGit.InspectRecoveryCheckoutAsync`](../server/Infrastructure/Git/LandingGit.cs), with
 residue and obstruction coverage in
 [`AgentTaskLandHalfResetTests`](../tests/Antiphon.Server.LandCleanup.Tests/Application/AgentTaskLandHalfResetTests.cs)
-and [`LandRecoveryCheckoutTests`](../tests/Antiphon.Tests/Infrastructure/LandRecoveryCheckoutTests.cs).
+and [`LandRecoveryCheckoutTests`](../tests/Antiphon.Server.Git.Tests/Infrastructure/LandRecoveryCheckoutTests.cs).
 An unknown proof remains
 `source_dirty` with `recovery_checkout_unproven`; do not reset the owner tree based only on HEAD.
 The repair never runs for ordinary land or cleanup-only requests. The request's
