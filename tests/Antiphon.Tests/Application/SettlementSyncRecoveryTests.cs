@@ -34,11 +34,13 @@ public sealed class SettlementSyncRecoveryTests
 {
     [Test]
     [Arguments("ancestor", true)]
+    [Arguments("pending-ancestor", true)]
     [Arguments("unpublished", false)]
     [Arguments("missing-repository", false)]
     [Arguments("missing-commit", false)]
     [Arguments("rewritten", false)]
     [Arguments("rewritten-with-receipt", true)]
+    [Arguments("rewritten-to-release", false)]
     [Arguments("dirty-with-receipt", false)]
     [Arguments("desktop-only-commit", false)]
     public async Task C2855_MasterPublicationEndsOnlyTheDebtWithoutLocalResidue(string scenario, bool ends)
@@ -46,16 +48,16 @@ public sealed class SettlementSyncRecoveryTests
         await using var world = await RunnerSettlementWorld.CreateAsync();
         var source = await world.Git.RunnerPushAsync("work.txt", "recorded");
         string? published = null;
-        if (scenario is "ancestor" or "missing-repository" or "missing-commit" or "desktop-only-commit")
+        if (scenario is "ancestor" or "pending-ancestor" or "missing-repository" or "missing-commit" or "desktop-only-commit")
         {
             using var runner = new LibGit2Sharp.Repository(world.Git.Runner);
             var author = new LibGit2Sharp.Signature("Publisher", "publisher@example.invalid", DateTimeOffset.UnixEpoch);
             published = runner.Commit("later on master", author, author, new() { AllowEmptyCommit = true }).Sha;
         }
-        else if (scenario is "rewritten" or "rewritten-with-receipt" or "dirty-with-receipt")
+        else if (scenario is "rewritten" or "rewritten-with-receipt" or "rewritten-to-release" or "dirty-with-receipt")
         {
             using var runner = new LibGit2Sharp.Repository(world.Git.Runner);
-            var original = runner.Lookup<LibGit2Sharp.Commit>(source);
+            var original = (runner.Lookup(new LibGit2Sharp.ObjectId(source)) as LibGit2Sharp.Commit).ShouldNotBeNull();
             var author = new LibGit2Sharp.Signature("Publisher", "publisher@example.invalid", DateTimeOffset.UnixEpoch);
             published = runner.ObjectDatabase.CreateCommit(author, author, "rewritten", original.Tree,
                 original.Parents, false).Sha;
@@ -74,19 +76,20 @@ public sealed class SettlementSyncRecoveryTests
         await using (var db = world.CreateContext())
         {
             var debt = await db.AgentTaskSyncDebts.SingleAsync();
-            debt.State = AgentTaskSyncDebtState.Held;
+            debt.State = scenario == "pending-ancestor" ? AgentTaskSyncDebtState.Pending : AgentTaskSyncDebtState.Held;
             debt.ReasonCode = RemoteSettlementSyncReasons.TipNotReported;
             if (scenario == "missing-repository") debt.RepositoryPath = Path.Combine(world.Git.Root, "missing");
-            if (scenario is "rewritten-with-receipt" or "dirty-with-receipt")
+            if (scenario is "rewritten-with-receipt" or "rewritten-to-release" or "dirty-with-receipt")
             {
                 var id = Guid.NewGuid();
+                var target = scenario == "rewritten-to-release" ? "refs/heads/release" : "refs/heads/master";
                 db.AgentTaskLandings.Add(new AgentTaskLanding
                 {
                     Id = id, TaskId = world.TaskId, Phase = LandPhase.PublicationConfirmed,
                     RepositoryPath = world.Git.Desktop, CommonDirectory = Path.Combine(world.Git.Desktop, ".git"),
                     WorktreePath = world.Git.Worktree, GitDirectory = Path.Combine(world.Git.Desktop, ".git", "worktrees", "wt"),
                     SourceFullRef = world.Git.FullRef, OriginalSourceSha = source, RebasedSourceSha = published,
-                    TargetFullRef = "refs/heads/master", DestinationFullRef = "refs/heads/master",
+                    TargetFullRef = target, DestinationFullRef = target,
                     TargetBeforeSha = world.Git.Baseline, RemoteFingerprint = debt.EndpointFingerprint!,
                     SourcePinned = true, TargetPinned = true, PreparedPinned = true, VerificationPassed = true,
                     VerifiedSourceSha = published, VerifiedAt = debt.CreatedAt, ObservedRemoteTargetSha = published,
@@ -110,6 +113,8 @@ public sealed class SettlementSyncRecoveryTests
             new DelegationSettings()).Count.ShouldBe(ends ? 0 : 1);
         (await world.Git.HeadAsync()).ShouldBe(head);
         (await world.Git.RunAsync(world.Git.Worktree, "status", "--porcelain")).ShouldBe(status);
+        if (scenario == "dirty-with-receipt")
+            File.ReadAllText(Path.Combine(world.Git.Worktree, "local.txt")).ShouldBe("desktop only");
     }
 
     /// <summary>
