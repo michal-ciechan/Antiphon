@@ -110,7 +110,8 @@ public sealed class NightlyNativeOwnershipTests
         native.Assert(refused.WaitForExit(30_000), "assignment refusal exact root handle signalled");
     }, cancellationToken);
 
-    [Test, Timeout(120_000)]
+    [Test]
+    [Timeout(120_000)]
     public Task C1039_DescendantExit(CancellationToken cancellationToken) => RunAsync(nameof(C1039_DescendantExit), native =>
     {
         var witnessRoot = native.NewRoot("owner exit witness");
