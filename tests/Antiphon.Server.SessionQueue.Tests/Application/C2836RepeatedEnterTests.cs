@@ -164,7 +164,7 @@ public class C2836RepeatedEnterTests
 
         h.Adapter.Inputs.ShouldBeEmpty();
         (await RowAsync(h)).DeliveryAttempts.ShouldBe(1);
-        await SweepAtAsync(h, typed.AddMinutes(12));
+        await SweepAtAsync(h, typed.AddMinutes(14)); // Ten minutes after the start of the server.
         h.Adapter.Inputs.ShouldBeEmpty();
         h.Adapter.KillGenerationCalls.ShouldBeEmpty();
         (await RowAsync(h)).DeliveryAttempts.ShouldBe(3);

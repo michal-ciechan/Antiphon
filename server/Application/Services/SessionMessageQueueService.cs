@@ -88,6 +88,8 @@ public sealed partial class SessionMessageQueueService
     /// </summary>
     internal Func<ISessionMessageQueueStore, Guid, CancellationToken, Task>? OverlayQuestionInsertBoundary { get; set; }
 
+    private readonly DateTime _startedAt;
+
     public SessionMessageQueueService(
         IServiceScopeFactory scopeFactory,
         AgentSessionRuntime runtime,
@@ -122,6 +124,7 @@ public sealed partial class SessionMessageQueueService
         _runtime = runtime;
         _eventBus = eventBus;
         _timeProvider = timeProvider;
+        _startedAt = UtcNow();
         _supervision = supervisionSettings ?? Microsoft.Extensions.Options.Options.Create(new SupervisionSettings());
         _bridgeSettings = bridgeSettings?.Value ?? new Settings.ChannelBridgeSettings();
         _delegationOptions = delegationSettings ?? Microsoft.Extensions.Options.Options.Create(new DelegationSettings());
@@ -3284,7 +3287,9 @@ public sealed partial class SessionMessageQueueService
                     await PageHeldByDraftAsync(sessionId, head, ct);
                     return FlushResult.Nothing;
                 }
-                if (UtcNow() - (head.LastDeliveryStartedAt ?? head.CreatedAt) < PersonsTextLimit)
+                // A server that was down has not looked, so its box gets the whole time from the start of this one.
+                var typedAt = head.LastDeliveryStartedAt ?? head.CreatedAt;
+                if (UtcNow() - (typedAt > _startedAt ? typedAt : _startedAt) < PersonsTextLimit)
                     return FlushResult.Nothing;
                 return await ParkTypedAsync(store, sessionId, run, sessionGeneration, ct);
             }

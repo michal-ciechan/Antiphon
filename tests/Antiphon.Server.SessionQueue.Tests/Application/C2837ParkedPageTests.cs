@@ -34,7 +34,8 @@ public class C2837ParkedPageTests
     {
         await using var h = await CreateAsync(kind);
         Show(h, Dialog);
-        var id = await SeedAsync(h, attempts: 1, DeliveryVerdict.NoTranscriptRecord, typedAgo: TimeSpan.FromMinutes(12));
+        var id = await SeedAsync(h, attempts: 1, DeliveryVerdict.NoTranscriptRecord, typedAgo: TimeSpan.FromMinutes(1));
+        ((ScaledTimeProvider)h.Clock).Advance(TimeSpan.FromMinutes(11));
 
         await h.Queue.FlushStrandedQueuesAsync(Ct);
 
@@ -235,7 +236,8 @@ public class C2837ParkedPageTests
     {
         await using var h = await CreateAsync(AgentKind.Codex);
         Show(h, Dialog);
-        await SeedAsync(h, attempts: 1, DeliveryVerdict.NoTranscriptRecord, typedAgo: TimeSpan.FromMinutes(12));
+        await SeedAsync(h, attempts: 1, DeliveryVerdict.NoTranscriptRecord, typedAgo: TimeSpan.FromMinutes(1));
+        ((ScaledTimeProvider)h.Clock).Advance(TimeSpan.FromMinutes(11));
 
         await h.Queue.FlushStrandedQueuesAsync(Ct);
 
