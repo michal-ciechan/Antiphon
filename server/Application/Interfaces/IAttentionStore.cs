@@ -40,7 +40,7 @@ public interface IAttentionStore
 
     // Supervision
 
-    /// <summary>The first 32 Pending or Superseded LateFailedParent notices by creation then id.</summary>
+    /// <summary>Untold late reports without a later successful task on the same card, by creation then id.</summary>
     Task<List<TaskSupervisionNotice>> ListLateFailedNoticesAsync(CancellationToken ct);
 
     // Leaks
