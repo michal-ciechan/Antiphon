@@ -364,7 +364,20 @@ export const attentionKeys = {
 export function useAttention(enabled = true, parkedSkip = 0) {
   return useQuery({
     queryKey: parkedSkip === 0 ? attentionKeys.all : [...attentionKeys.all, 'parked', parkedSkip],
-    queryFn: () => apiGet<AttentionDto>(parkedSkip > 0 ? `/attention?parkedSkip=${parkedSkip}` : '/attention'),
+    queryFn: async () => {
+      const controller = new AbortController()
+      const timeout = setTimeout(() => {
+        controller.abort(new DOMException('Attention request timed out', 'TimeoutError'))
+      }, 30_000)
+      try {
+        const path = parkedSkip > 0 ? `/attention?parkedSkip=${parkedSkip}` : '/attention'
+        return await apiGet<AttentionDto>(path, controller.signal)
+      } finally {
+        clearTimeout(timeout)
+      }
+    },
+    // A queued invalidation or the next poll can refresh immediately after the deadline.
+    retry: false,
     refetchInterval: 15_000,
     enabled,
   })

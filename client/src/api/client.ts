@@ -183,8 +183,8 @@ async function handleResponse<T>(response: Response): Promise<T> {
   return response.json() as Promise<T>
 }
 
-export async function apiGet<T>(path: string): Promise<T> {
-  const response = await apiFetch(path, { method: 'GET' })
+export async function apiGet<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const response = await apiFetch(path, { method: 'GET', signal })
   return handleResponse<T>(response)
 }
 
