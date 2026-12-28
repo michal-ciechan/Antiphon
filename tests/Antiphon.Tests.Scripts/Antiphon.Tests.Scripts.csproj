@@ -98,11 +98,13 @@
     <Compile Include="../Shared/LiveClaude/LiveClaudeSettingsProjection.cs" Link="Shared/LiveClaude/LiveClaudeSettingsProjection.cs" />
     <Compile Include="../Shared/NativeLinuxOnlyAttribute.cs" Link="Shared/NativeLinuxOnlyAttribute.cs" />
     <Compile Include="../Shared/NativeLinuxPolicyWitness.cs" Link="Shared/NativeLinuxPolicyWitness.cs" />
+    <Compile Include="../Shared/NativeLinuxPolicyWitnessTests.cs" Link="Shared/NativeLinuxPolicyWitnessTests.cs" />
     <Compile Include="../Shared/NativeWindowsGate.cs" Link="Shared/NativeWindowsGate.cs" />
     <Compile Include="../Shared/PlatformTaxonomy.cs" Link="Shared/PlatformTaxonomy.cs" />
     <Compile Include="../Shared/TestTimingAttribute.cs" Link="Shared/TestTimingAttribute.cs" />
     <Compile Include="../Shared/TestTimingRegistration.cs" Link="Shared/TestTimingRegistration.cs" />
     <EmbeddedResource Include="../Shared/NativeLinuxOnlyAttribute.cs" LogicalName="Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs" />
+    <EmbeddedResource Include="../Shared/NativeLinuxWindowsBaseline.json" LogicalName="Antiphon.TestSupport.NativeLinuxWindowsBaseline.json" />
   </ItemGroup>
   <ItemGroup>
     <!-- Repository rules the compiler checks in every test project (src/Antiphon.Analyzers): Git fixture cleanup, the build-slot clock and, in the lane projects, one lane per test class. -->

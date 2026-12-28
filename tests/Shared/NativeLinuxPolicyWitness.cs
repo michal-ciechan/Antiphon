@@ -101,7 +101,10 @@ public static class NativeLinuxPolicyWitness
     // They are frozen or prefixed rows, so this digest does not change.
     // Smaller builds step 5ay moves the CARD-1811 and CARD-1814 records (CapabilityScriptTests, DelegateScriptCapabilityTests)
     // from suite antiphon to suite operator-cli with their classes. Record count, order and every other field are unchanged.
-    public const string LegacyExclusionDigest = "77a0ed55677e5569b67dc36e2a9e025ae217efe88d30c52a0ffdc16e24821912";
+    // CARD-2810 adds "platform": "windows" to five records whose tests only Linux (or a Unix shell) can run: LinuxPhoneHomeRunnerTests,
+    // LinuxPtyHostLauncherTests, the ShadowCopyStoreTests method, and the MarkdownPdfCommandTests and MarkdownPdfRendererTests
+    // methods. The Windows profile excluded them before, too. Record count, order and every other field are unchanged.
+    public const string LegacyExclusionDigest = "a4e06c34a10828ffe97f566660f0ed80b7b986ceb9de862e04d314d70c411ffd";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
     public const string BaselineResourceName = "Antiphon.TestSupport.NativeLinuxWindowsBaseline.json";
@@ -177,6 +180,7 @@ public static class NativeLinuxPolicyWitness
         "agents-pty",
         "server-stack",
         "tui",
+        "antiphon-scripts",
     ];
 
     public static string? KnownSuite(Assembly assembly) => assembly.GetName().Name switch
@@ -189,6 +193,7 @@ public static class NativeLinuxPolicyWitness
         "Antiphon.Agents.Pty.Tests" => "agents-pty",
         "Antiphon.ServerStack.Tests" => "server-stack",
         "Antiphon.Tests.Tui" => "tui",
+        "Antiphon.Tests.Scripts" => "antiphon-scripts",
         _ => null,
     };
 
