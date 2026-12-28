@@ -67,7 +67,7 @@ public sealed class SettlementLockOrderTests
         var (task, session) = SeedReset(db);
         await db.SaveChangesAsync(ct);
         await using var applying = WallRerouteFixture.CreateContext(schema);
-        var directory = new RunnerRetireServiceUnitTests.PhoneHomeDirectory();
+        var directory = new RetirePhoneHomeDirectory();
         var service = Reset(applying, directory, new());
         var preview = await PreviewAsync(service, ct);
 
@@ -107,7 +107,7 @@ public sealed class SettlementLockOrderTests
             AttachSessionId = parent.Id, AttachAgentId = Guid.NewGuid()
         });
         await using var applying = WallRerouteFixture.CreateContext(schema);
-        var directory = new RunnerRetireServiceUnitTests.PhoneHomeDirectory();
+        var directory = new RetirePhoneHomeDirectory();
         var service = Reset(applying, directory, new());
         var preview = await PreviewAsync(service, ct);
         await applying.Database.OpenConnectionAsync(ct);
@@ -299,7 +299,7 @@ public sealed class SettlementLockOrderTests
         await using var db = WallRerouteFixture.CreateContext(schema);
         SeedReset(db);
         await db.SaveChangesAsync(ct);
-        var directory = new RunnerRetireServiceUnitTests.PhoneHomeDirectory();
+        var directory = new RetirePhoneHomeDirectory();
         var tickets = new RunnerResetPreviewStore();
         var service = Reset(db, directory, tickets);
         var preview = await PreviewAsync(service, ct);
@@ -327,7 +327,7 @@ public sealed class SettlementLockOrderTests
         var (task, session) = SeedReset(db);
         await db.SaveChangesAsync(ct);
         var tickets = new RunnerResetPreviewStore();
-        var directory = new RunnerRetireServiceUnitTests.PhoneHomeDirectory();
+        var directory = new RetirePhoneHomeDirectory();
         directory.Inventory(Runner).Add(new(session.Id, 42, session.StartedAt, "Running", null, AgentExitReason.Unknown, 0));
         await using var first = WallRerouteFixture.CreateContext(schema);
         var service = Reset(first, directory, tickets);
@@ -365,7 +365,7 @@ public sealed class SettlementLockOrderTests
             .Code.ShouldBe(RunnerRetireService.OperationUnknown);
     }
 
-    private static RunnerRetireService Reset(AppDbContext db, RunnerRetireServiceUnitTests.PhoneHomeDirectory directory,
+    private static RunnerRetireService Reset(AppDbContext db, RetirePhoneHomeDirectory directory,
         RunnerResetPreviewStore tickets) =>
         new(new RunnerRetireStore(db), new EfUnitOfWork(db), directory, new PhoneHomeRunnerSettings(),
             TimeProvider.System, NullLogger.Instance, previews: tickets);

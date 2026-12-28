@@ -25,9 +25,7 @@
     <Compile Include="../Antiphon.Tests/Application/ParallelWorlds.cs" Link="Application/ParallelWorlds.cs" />
     <Compile Include="../Antiphon.Tests/Application/RunnerSeatReleaseFixture.cs" Link="Application/RunnerSeatReleaseFixture.cs" />
     <Compile Include="../Antiphon.Tests/Application/TaskParkProofWire.cs" Link="Application/TaskParkProofWire.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/BlockedTaskParkFixture.cs" Link="TestHelpers/BlockedTaskParkFixture.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/BootStallWorld.cs" Link="TestHelpers/BootStallWorld.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/C544DeliveryFault.cs" Link="TestHelpers/C544DeliveryFault.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ConfirmedTranscript.cs" Link="TestHelpers/ConfirmedTranscript.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/OverdueSweepHarness.cs" Link="TestHelpers/OverdueSweepHarness.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ParkGit.cs" Link="TestHelpers/ParkGit.cs" />
