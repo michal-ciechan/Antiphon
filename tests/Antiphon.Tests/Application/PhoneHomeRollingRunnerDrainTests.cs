@@ -78,6 +78,14 @@ public sealed partial class PhoneHomeRollingRunnerTests
     public async Task A_draining_runner_still_serves_input_transcript_kill_and_release_for_its_sessions()
     {
         await using var world = await RollingWorld.StartAsync();
+        // Attach the scripted terminal and load its generation before the queue's bounded
+        // dialog read. The session must already be ready for input when the drain starts.
+        var routing = new RoutingSessionRunnerClient(world.RunnerDirectory);
+        var start = System.Diagnostics.Stopwatch.GetTimestamp();
+        var ready = await routing.GetSnapshotAsync(world.SessionA, CancellationToken.None);
+        Console.WriteLine($"Initial runner snapshot {System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds:F1}ms");
+        ready.Dialog.ShouldNotBeNull().State.ShouldBe(ProviderDialogState.Clear);
+
         var drained = await PostDrainAsync(
             world, RollingRunnerSettings.Server2, new DrainBody("keep sessions", RollingRunnerSettings.Server2Temp), token: true);
         drained.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -87,7 +95,6 @@ public sealed partial class PhoneHomeRollingRunnerTests
         world.PeerA.Inputs.ShouldContain(frame => InputText(frame) == message);
         world.PeerB.Inputs.ShouldNotContain(frame => InputText(frame) == message);
 
-        var routing = new RoutingSessionRunnerClient(world.RunnerDirectory);
         await routing.SendInputAsync(world.SessionA, "still-here", CancellationToken.None);
         await routing.GetTranscriptAsync(world.SessionA, CancellationToken.None);
         await routing.KillGenerationAsync(world.SessionA, DateTime.UtcNow, CancellationToken.None);
