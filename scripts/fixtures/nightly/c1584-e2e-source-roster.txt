@@ -15,7 +15,7 @@
 # CARD-2639 adds the fixture disk-alarm drive-root witness (207).
 # The E2E page build adds the ClientPageTests cases. Both argument rows of
 # A_source_saved_during_the_build_is_built_again_by_the_same_run are in the census (248). They start no app and no browser.
-# CARD-2818 adds the fixture user-data isolation witness (249).
+# The user data path witness of the fixture workspace follows (249).
 # Planner-only identities, not captured TUnit UIDs or native execution evidence.
 # class|original method|Arguments contents (empty for a non-data test)
 Antiphon.E2E.AgentE2ETests|Agents_page_creates_agent_and_assigns_card_to_queue|
