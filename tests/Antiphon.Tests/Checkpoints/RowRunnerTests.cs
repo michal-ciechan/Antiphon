@@ -42,6 +42,49 @@ public sealed class RowRunnerTests : CheckpointTestBase
     }
 
     [Test]
+    public async Task Attachment_refusal_keeps_the_trx_counts_and_failure_identity()
+    {
+        var driver = new FakeDriver();
+        driver.When(CheckpointFixtures.IsBuild, (_, _) => Task.FromResult(new DriverResult(0, "", "")));
+        driver.When(CheckpointFixtures.IsRun, (request, _) =>
+        {
+            var trx = CheckpointFixtures.TrxFile(request);
+            CheckpointFixtures.WriteResults(trx, ("Antiphon.Tests.Sample.alpha", "Failed"),
+                ("Antiphon.Tests.Sample.beta", "Passed"));
+            using var oversized = File.Create(Path.Combine(Path.GetDirectoryName(trx)!, "oversized.log"));
+            oversized.SetLength(30L << 20);
+            return Task.FromResult(new DriverResult(1, "", ""));
+        });
+
+        var result = await Run(driver, passed: false, min: 1);
+
+        result.ExitCode.ShouldBe(2);
+        result.Trx.ShouldNotBeNull();
+        result.Trx.Executed.ShouldBe(2);
+        result.Trx.Passed.ShouldBe(1);
+        result.Trx.Failed.ShouldBe(1);
+        result.Trx.FailureNames.ShouldContain("Antiphon.Tests.Sample.alpha");
+        result.Output.ShouldContain("evidence_file_too_large: oversized.log");
+    }
+
+    [Test]
+    public async Task green_row_is_exit_0()
+    {
+        var result = await Run(passed: true, min: 1);
+        result.ExitCode.ShouldBe(0);
+        result.Line.ShouldContain("build=ok");
+        result.Line.ShouldContain("executed=1");
+    }
+
+    [Test]
+    public async Task red_row_is_exit_1()
+    {
+        var result = await Run(passed: false, min: 1);
+        result.ExitCode.ShouldBe(1);
+        result.Output.ShouldContain("FAILED ");
+    }
+
+    [Test]
     [Arguments(1)]
     [Arguments(2)]
     [Arguments(3)]
@@ -89,49 +132,6 @@ public sealed class RowRunnerTests : CheckpointTestBase
         result.Output.ShouldContain("the test host ended abnormally");
         result.Output.ShouldContain("last line before exit");
         result.Output.ShouldNotContain("reason=zero-tests-executed");
-    }
-
-    [Test]
-    public async Task Attachment_refusal_keeps_the_trx_counts_and_failure_identity()
-    {
-        var driver = new FakeDriver();
-        driver.When(CheckpointFixtures.IsBuild, (_, _) => Task.FromResult(new DriverResult(0, "", "")));
-        driver.When(CheckpointFixtures.IsRun, (request, _) =>
-        {
-            var trx = CheckpointFixtures.TrxFile(request);
-            CheckpointFixtures.WriteResults(trx, ("Antiphon.Tests.Sample.alpha", "Failed"),
-                ("Antiphon.Tests.Sample.beta", "Passed"));
-            using var oversized = File.Create(Path.Combine(Path.GetDirectoryName(trx)!, "oversized.log"));
-            oversized.SetLength(30L << 20);
-            return Task.FromResult(new DriverResult(1, "", ""));
-        });
-
-        var result = await Run(driver, passed: false, min: 1);
-
-        result.ExitCode.ShouldBe(2);
-        result.Trx.ShouldNotBeNull();
-        result.Trx.Executed.ShouldBe(2);
-        result.Trx.Passed.ShouldBe(1);
-        result.Trx.Failed.ShouldBe(1);
-        result.Trx.FailureNames.ShouldContain("Antiphon.Tests.Sample.alpha");
-        result.Output.ShouldContain("evidence_file_too_large: oversized.log");
-    }
-
-    [Test]
-    public async Task green_row_is_exit_0()
-    {
-        var result = await Run(passed: true, min: 1);
-        result.ExitCode.ShouldBe(0);
-        result.Line.ShouldContain("build=ok");
-        result.Line.ShouldContain("executed=1");
-    }
-
-    [Test]
-    public async Task red_row_is_exit_1()
-    {
-        var result = await Run(passed: false, min: 1);
-        result.ExitCode.ShouldBe(1);
-        result.Output.ShouldContain("FAILED ");
     }
 
     [Test]
