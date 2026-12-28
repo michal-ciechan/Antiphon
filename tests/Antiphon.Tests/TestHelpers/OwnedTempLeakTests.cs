@@ -57,13 +57,13 @@ public sealed class OwnedTempLeakTests
     [Test]
     public async Task Bridge_temp_root_stays_when_the_database_is_preserved()
     {
-        var root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),
-            "antiphon-bridge-queue-" + Guid.NewGuid().ToString("N"))).FullName;
+        var root = Directory.CreateDirectory(BridgeQueueHarness.TempRootCleanup.NewRoot()).FullName;
         try
         {
             await BridgeQueueHarness.TempRootCleanup.FinishAsync(root, preserveDatabase: true,
                 () => Task.CompletedTask);
             Directory.Exists(root).ShouldBeTrue();
+            BridgeQueueHarness.TempRootCleanup.IsRemovedAtExit(root).ShouldBeTrue("nobody else deletes it");
         }
         finally
         {
