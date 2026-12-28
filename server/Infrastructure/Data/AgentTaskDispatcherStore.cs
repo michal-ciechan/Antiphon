@@ -296,15 +296,16 @@ public sealed partial class AgentTaskDispatcherStore(
                 || t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working
                 || t.Status == AgentTaskStatus.Blocked), ct);
 
-    public Task<bool> HasOtherSeatOwnerAsync(Guid agentId, Guid sessionId, Guid taskId, CancellationToken ct) =>
-        db.AgentSessions.AnyAsync(s => s.Id == sessionId && (
+    public async Task<bool> HasSeatHoldAsync(Guid agentId, Guid sessionId, Guid taskId, DateTime cutoff, CancellationToken ct) =>
+        await db.AgentSessions.AnyAsync(s => s.Id == sessionId && (
             PoolDelegateReleaseQueries.Reservations(db).Any(p => p.AgentId == agentId)
             || db.Agents.Any(a => a.Id != agentId && a.PersistentSessionId == sessionId.ToString())
-            || db.AgentTasks.Any(t => t.Id != taskId && (t.AgentSessionId == s.Id || t.AgentId == agentId))
             || db.Cards.Any(c => c.OwnerSessionId == s.Id)
-            || db.SessionQueuedMessages.Any(m => m.AgentSessionId == s.Id && m.Status != QueuedMessageStatus.Canceled
-                && (m.Origin == QueuedMessageOrigin.Ui || m.Origin == QueuedMessageOrigin.Channel
-                    || m.Status == QueuedMessageStatus.Pending && m.ExecutionTaskId != taskId))), ct);
+            || db.AgentTasks.Any(t => (t.AgentSessionId == s.Id || t.AgentId == agentId || t.ParentSessionId == s.Id)
+                && (t.Status != AgentTaskStatus.Succeeded && t.Status != AgentTaskStatus.Failed && t.Status != AgentTaskStatus.Canceled
+                    || t.AgentSessionId == s.Id && (t.CompletedAt == null || t.CompletedAt >= cutoff || t.RepliedAt >= cutoff
+                        || t.SourceLandingOperationId != null)))), ct)
+        || await new TerminalRunnerSeatReleaseStore(db).HasPendingDeliveryAsync(sessionId, taskId, ct);
 
     public Task<bool> HasUnpublishedSeatIncidentAsync(Guid sessionId, DateTime startedAt, CancellationToken ct) =>
         db.AgentIncidents.AnyAsync(i => i.SessionId == sessionId && i.CreatedAt >= startedAt

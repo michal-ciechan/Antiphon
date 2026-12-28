@@ -90,8 +90,13 @@ public sealed class TerminalRunnerSeatReleaseStore(AppDbContext db) : ITerminalR
                 || e.Type == AgentTaskEventType.Canceled || e.Type == AgentTaskEventType.Blocked))
             .OrderBy(e => e.Id).Select(e => (Guid?)e.Id).FirstOrDefaultAsync(ct);
 
-    public async Task<bool> HasPendingDeliveryAsync(Guid sessionId, CancellationToken ct) =>
+    public Task<bool> HasPendingDeliveryAsync(Guid sessionId, CancellationToken ct) =>
+        HasPendingDeliveryAsync(sessionId, null, ct);
+
+    internal async Task<bool> HasPendingDeliveryAsync(Guid sessionId, Guid? exceptBrief, CancellationToken ct) =>
         await db.SessionQueuedMessages.AnyAsync(m => m.AgentSessionId == sessionId
+            && (exceptBrief == null || m.ExecutionTaskId != exceptBrief || m.Origin != QueuedMessageOrigin.Delegation
+                || m.SourceTaskId != null || m.SourceLandNotificationId != null || m.ConversationKey != null)
             && (m.Status == QueuedMessageStatus.Pending
                 || ((m.Status == QueuedMessageStatus.Sent || m.DeliveryAttempts > 0)
                     && m.DeliveryVerdict != DeliveryVerdict.Delivered && m.DeliveryVerdict != DeliveryVerdict.LateConfirmed)), ct)
