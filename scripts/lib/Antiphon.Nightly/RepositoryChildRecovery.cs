@@ -138,7 +138,7 @@ namespace Antiphon.Nightly
                         if (Recoverable.Contains(state, StringComparer.Ordinal)) recoverableKept++;
                         var reason = lockState == ChildLockState.Missing && !Recoverable.Contains(state, StringComparer.Ordinal)
                             ? " " + MissingLockReason : "";
-                        host.Out.WriteLine($"retained ({state}): {path}{detail}{reason} written={written}");
+                        host.Out.WriteLine($"retained ({state}): {path}{detail} written={written}{reason}");
                     }
                 }
                 if (retained > 0)
