@@ -5,9 +5,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/signalr'
 import { FitAddon } from '@xterm/addon-fit'
 import type { AgentSessionSummaryDto } from '../../api/boards'
-import { getApiErrorMessage } from '../../api/client'
 import { getSessionBuffer, resizeSession, sendSessionInput } from '../../api/sessions'
-import { useSuggestion } from '../../shared/suggestions'
+import { deliveryErrorMessage } from './deliveryErrorMessage'
 import { TerminalKeypad } from './TerminalKeypad'
 import { createTerminalCopyKeyHandler } from './terminalCopy'
 import { createMirrorTerminal } from './terminalMirror'
@@ -31,19 +30,16 @@ export function SessionTerminal({ session, fill = false }: SessionTerminalProps)
   const inputEnabled = session.status === 'Running'
   // Touch devices / narrow viewports can't produce TUI keys (arrows, esc, tab, ctrl) — give them buttons.
   const showKeypad = useMediaQuery('(max-width: 48em), (pointer: coarse)')
-  const deliveryErrors = useSuggestion('delivery-errors')
   const [failed, setFailed] = useState<{ sessionId: string; at: number; message: string } | null>(null)
 
   const sendKeys = useCallback((input: string) => {
-    const sent = sendSessionInput(sessionId, input)
-    if (!deliveryErrors) return
     const at = Date.now()
-    sent.then(
+    sendSessionInput(sessionId, input).then(
       // Only a key pressed after the hint takes it away, not an answer that was already on its way.
       () => setFailed((shown) => (shown && shown.at > at ? shown : null)),
-      (error: unknown) => setFailed({ sessionId, at: Date.now(), message: getApiErrorMessage(error, 'The key may not have arrived') }),
+      (error: unknown) => setFailed({ sessionId, at: Date.now(), message: deliveryErrorMessage(error, 'The key may not have arrived') }),
     )
-  }, [deliveryErrors, sessionId])
+  }, [sessionId])
 
   useEffect(() => {
     const host = hostRef.current

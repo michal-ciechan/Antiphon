@@ -5,7 +5,7 @@ import { status } from '../../stories/support/stubApi'
 import { BOARD_ID, inApp, storyApi } from '../agents/agentsSeed'
 import { DiffReview } from './DiffReview'
 import { DIFF, REVIEW, cardRoutes } from './cardSeed'
-import { NOT_SENT, UNKNOWN } from './deliveryErrorSeed'
+import { NOT_SENT, TOO_LONG, UNKNOWN } from './deliveryErrorSeed'
 
 /** A finished card's Diff tab: read the change, comment to the agent, or open the pull request. */
 const meta: Meta<typeof DiffReview> = {
@@ -35,7 +35,7 @@ export const LoadError: Story = {
 
 /**
  * Sends one comment, then keeps the message about it open: a story is looked at for longer than a message lasts.
- * Plain events, because the frames of a suggestion page would take the focus from each other while userEvent types.
+ * Plain events leave the focus where it is, so no cursor blinks in a picture of the story.
  */
 const sendsAComment: Story['play'] = async ({ canvasElement }) => {
   const canvas = within(canvasElement)
@@ -57,3 +57,6 @@ export const CommentUnknown: Story = { beforeEach: commentAnswers(UNKNOWN.commen
 
 /** The runner could not be reached, so the comment was not sent (503). */
 export const CommentNotSent: Story = { beforeEach: commentAnswers(NOT_SENT.comment), play: sendsAComment }
+
+/** The comment is above the limit of the runner's connection: nothing was sent, and sending it again does not help (413). */
+export const CommentTooLong: Story = { beforeEach: commentAnswers(TOO_LONG.comment), play: sendsAComment }

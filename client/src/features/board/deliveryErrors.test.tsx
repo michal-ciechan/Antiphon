@@ -1,15 +1,13 @@
-import { Notifications, notifications } from '@mantine/notifications'
+import { Notifications, notifications, notificationsStore } from '@mantine/notifications'
 import { HttpResponse, http } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { ReactNode } from 'react'
-import { SuggestionContext } from '../../shared/suggestions'
 import { server } from '../../test/mocks/server'
 import { renderWithProviders, screen, userEvent, waitFor } from '../../test/utils'
 import { DiffReview } from './DiffReview'
 import { SessionTerminal } from './SessionTerminal'
 import { DIFF, REVIEW, RUNNING } from './cardSeed'
+import { NOT_SENT, TOO_LONG, UNKNOWN } from './deliveryErrorSeed'
 
-// CARD-2807: the suggestion `delivery-errors`. With the switch off both screens are today's.
 vi.mock('./TerminalKeypad', () => ({
   TerminalKeypad: ({ onKey }: { onKey: (sequence: string) => void }) => <button onClick={() => onKey('y')}>key y</button>,
 }))
@@ -34,53 +32,106 @@ vi.mock('@microsoft/signalr', () => ({
 }))
 vi.mock('@xterm/addon-fit', () => ({ FitAddon: class { fit() {} } }))
 
-const detail = 'The message may already have reached the session. Do not send it again.'
-const unknown = () => HttpResponse.json({ status: 409, code: 'input_delivery_unknown', detail }, { status: 409 })
-const show = (on: boolean, screenUnderTest: ReactNode) => renderWithProviders(
-  <SuggestionContext.Provider value={new Set(on ? ['delivery-errors'] : [])}><Notifications />{screenUnderTest}</SuggestionContext.Provider>,
-)
+const sentence = (answer: { body: unknown }) => (answer.body as { detail: string }).detail
+const answers = [['may have arrived (409)', UNKNOWN], ['was not sent (503)', NOT_SENT], ['is too long (413)', TOO_LONG]] as const
+/** Failures that carry no sentence of the server. */
+const wordless = [
+  ['the connection is lost', () => HttpResponse.error()],
+  ['the answer is empty', () => new HttpResponse(null, { status: 502, statusText: 'Bad Gateway' })],
+  ['the sentence is blank', () => HttpResponse.json({ status: 409, detail: ' ' }, { status: 409 })],
+  ['a proxy answers with its page', () => new HttpResponse('<html><body>Bad Gateway</body></html>', { status: 502 })],
+] as const
 
-async function sendAComment(on: boolean) {
+async function sendAComment(answer: () => Response) {
   const posted = vi.fn()
   server.use(
     http.get('/api/cards/:id/diff', () => HttpResponse.json(DIFF)),
-    http.post('/api/cards/:id/comments', () => { posted(); return unknown() }),
+    http.post('/api/cards/:id/comments', () => { posted(); return answer() }),
   )
-  show(on, <DiffReview boardId="board-1" card={REVIEW} />)
+  renderWithProviders(<><Notifications /><DiffReview boardId="board-1" card={REVIEW} /></>)
   await userEvent.click(await screen.findByLabelText('Comment on src/Webhooks/DeliveryJob.cs new line 23'))
   await userEvent.type(screen.getByLabelText('Comment for src/Webhooks/DeliveryJob.cs new line 23'), 'Stop here.')
   await userEvent.click(screen.getByLabelText('Send comment for src/Webhooks/DeliveryJob.cs new line 23'))
   return posted
 }
 
-describe('CARD-2807 delivery errors', () => {
+/** Presses one key. Each key of the test gets the next answer. */
+async function pressAKey(...inOrder: (() => Response)[]) {
+  const posted = vi.fn()
+  server.use(
+    http.get('/api/sessions/:id/buffer', () => HttpResponse.json({ buffer: '', lastSequence: 0 })),
+    http.post('/api/sessions/:id/input', () => { posted(); return inOrder[posted.mock.calls.length - 1]() }),
+  )
+  renderWithProviders(<SessionTerminal session={RUNNING.sessions[0]} />)
+  await userEvent.click(screen.getByText('key y'))
+  return posted
+}
+const strip = 'session-terminal-input-error'
+
+describe('CARD-2807 a comment that failed', () => {
   afterEach(() => notifications.clean())
 
-  it('shows what the server says about a comment, and sends it once', async () => {
-    const posted = await sendAComment(true)
-    expect(await screen.findByText(detail)).toBeInTheDocument()
+  it.each(answers)('shows the server’s sentence when it %s, and sends it once', async (_, { comment }) => {
+    const posted = await sendAComment(() => HttpResponse.json(comment.body as object, { status: comment.code }))
+    expect(await screen.findByText(sentence(comment))).toBeInTheDocument()
+    expect(screen.queryByText(/API Error/)).not.toBeInTheDocument()
+    expect(notificationsStore.getState().notifications).toMatchObject([{ autoClose: 10_000 }])
+    expect(screen.getByLabelText('Comment for src/Webhooks/DeliveryJob.cs new line 23')).toHaveValue('Stop here.')
     expect(posted).toHaveBeenCalledTimes(1)
   })
 
-  it('keeps today’s message with the switch off', async () => {
-    await sendAComment(false)
-    expect(await screen.findByText(/^API Error 409/)).toBeInTheDocument()
-    expect(screen.queryByText(detail)).not.toBeInTheDocument()
+  it.each(wordless)('shows a plain text when %s', async (_, answer) => {
+    await sendAComment(answer)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^The comment may not have arrived$/)
+  })
+})
+
+describe('CARD-2807 a key that failed', () => {
+  it.each(answers)('shows the server’s sentence when it %s, over the terminal', async (_, { input }) => {
+    const posted = await pressAKey(() => HttpResponse.json(input.body as object, { status: input.code }))
+    const shown = await screen.findByTestId(strip)
+    expect(shown).toHaveTextContent(sentence(input))
+    // Out of the flow, so that the terminal keeps its size.
+    expect(shown).toHaveStyle({ position: 'absolute' })
+    expect(posted).toHaveBeenCalledTimes(1)
   })
 
-  it('shows a key that failed until a later key arrives', async () => {
-    let answers = 0
+  it.each(wordless)('shows a plain text when %s', async (_, answer) => {
+    await pressAKey(answer)
+    expect(await screen.findByTestId(strip)).toHaveTextContent(/^The key may not have arrived$/)
+  })
+
+  it('goes when a later key arrives', async () => {
+    await pressAKey(() => HttpResponse.json(UNKNOWN.input.body as object, { status: 409 }), () => new HttpResponse(null, { status: 204 }))
+    await screen.findByTestId(strip)
+    await userEvent.click(screen.getByText('key y'))
+    await waitFor(() => expect(screen.queryByTestId(strip)).not.toBeInTheDocument())
+  })
+
+  it('stays when only a key pressed before it arrives', async () => {
+    let arrive!: () => void
+    const early = new Promise<void>((resolve) => { arrive = resolve })
+    let presses = 0
     server.use(
       http.get('/api/sessions/:id/buffer', () => HttpResponse.json({ buffer: '', lastSequence: 0 })),
-      http.post('/api/sessions/:id/input', () => (++answers === 1 ? unknown() : new HttpResponse(null, { status: 204 }))),
+      http.post('/api/sessions/:id/input', async () => {
+        if (++presses > 1) return HttpResponse.json(UNKNOWN.input.body as object, { status: 409 })
+        await early
+        return new HttpResponse(null, { status: 204 })
+      }),
     )
-    show(true, <SessionTerminal session={RUNNING.sessions[0]} />)
-
+    const answered = vi.fn()
+    server.events.on('response:mocked', answered)
+    renderWithProviders(<SessionTerminal session={RUNNING.sessions[0]} />)
     await userEvent.click(screen.getByText('key y'))
-    expect(await screen.findByTestId('session-terminal-input-error')).toHaveTextContent(detail)
-    expect(answers).toBe(1)
-
+    await waitFor(() => expect(presses).toBe(1))
     await userEvent.click(screen.getByText('key y'))
-    await waitFor(() => expect(screen.queryByTestId('session-terminal-input-error')).not.toBeInTheDocument())
+    await screen.findByTestId(strip)
+    answered.mockClear()
+    arrive()
+    await waitFor(() => expect(answered).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    server.events.removeAllListeners()
+    expect(screen.getByTestId(strip)).toBeInTheDocument()
   })
 })
