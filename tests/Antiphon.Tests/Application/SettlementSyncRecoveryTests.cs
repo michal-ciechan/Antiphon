@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -138,7 +139,7 @@ public sealed class SettlementSyncRecoveryTests
         var sql = counter.Texts.Single();
         sql.ShouldContain("AgentTaskSyncDebts");
         sql.ShouldContain("NextAttemptAt");
-        sql.ShouldNotContain("UPDATE");
+        AssertReadOnlyDueStatement(sql);
 
         world.Services.GetRequiredService<IOptions<DelegationSettings>>().Value.RunnerSyncDebtOnSettlement = false;
         counter.Reset();
@@ -169,7 +170,7 @@ public sealed class SettlementSyncRecoveryTests
         heldSql.ShouldContain("AgentTaskSyncDebts");
         heldSql.ShouldContain("NextAttemptAt");
         heldSql.ShouldContain("IS NULL");
-        heldSql.ShouldNotContain("UPDATE");
+        AssertReadOnlyDueStatement(heldSql);
         await using (var db = world.CreateContext())
         {
             var probe = await db.AgentTaskSyncDebts.SingleAsync(d => d.TaskId == world.TaskId);
@@ -866,7 +867,7 @@ public sealed class SettlementSyncRecoveryTests
         sql.ShouldContain("AgentTaskSyncDebts");
         sql.ShouldContain("NextAttemptAt");
         sql.ShouldContain("IS NULL");
-        sql.ShouldNotContain("UPDATE");
+        AssertReadOnlyDueStatement(sql);
         (await DebtAsync(world)).Revision.ShouldBe(before.Revision);
 
         world.DebtClock.Advance(TimeSpan.FromMinutes(60));
@@ -1507,6 +1508,13 @@ public sealed class SettlementSyncRecoveryTests
     {
         await using var db = world.CreateContext();
         return await db.AgentTaskSyncDebts.AsNoTracking().SingleAsync(d => d.TaskId == world.TaskId);
+    }
+
+    private static void AssertReadOnlyDueStatement(string sql)
+    {
+        sql.ShouldStartWith("SELECT ");
+        Regex.IsMatch(sql, @"\b(?:UPDATE|INSERT|DELETE|MERGE)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            .ShouldBeFalse("the due statement must only read debt and publication facts");
     }
 
     private static async Task<string> HistoryAsync(RunnerSettlementWorld world)
