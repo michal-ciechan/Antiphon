@@ -52,6 +52,18 @@ internal abstract class UnixRowProcessTable
     /// <summary>The identity of the pipe this process reads at <paramref name="descriptor"/>.</summary>
     internal abstract string? PipeRead(int descriptor);
 
+    /// <summary>Whether something is in the pipe right now, and whether somebody can still write to it.</summary>
+    internal static (bool Empty, bool HasWriter) Look(int descriptor)
+    {
+        var look = new PollFd { Descriptor = descriptor, Events = 1 }; // POLLIN
+        var ready = poll(ref look, 1, 0);
+        return (ready == 0, ready >= 0 && (look.Returned & 0x10) == 0); // POLLHUP, also while there is still something to read
+    }
+
+    /// <summary>The most that a pipe holds: 64 KiB, unless a Linux writer changed it.</summary>
+    internal static int Capacity(int descriptor) =>
+        OperatingSystem.IsLinux() && fcntl(descriptor, 1032) is > 0 and var size ? size : 65_536; // F_GETPIPE_SZ
+
     /// <summary>The descriptors through which <paramref name="pid"/> can write to one of these pipes.</summary>
     internal abstract IReadOnlyList<int> Writes(int pid, IReadOnlyCollection<string> pipes);
 
@@ -220,12 +232,17 @@ internal abstract class UnixRowProcessTable
         }
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PollFd { public int Descriptor; public short Events, Returned; }
+
     // <asm-generic/unistd.h>: the same numbers on x86-64 and arm64.
     private const int PidFdSendSignal = 424, PidFdOpen = 434;
 
     [DllImport("libc")] private static extern nint syscall(nint number, nint first, nint second, nint third, nint fourth);
     [DllImport("libc")] private static extern int kill(int pid, int signal);
     [DllImport("libc")] private static extern int close(int descriptor);
+    [DllImport("libc")] private static extern int poll(ref PollFd descriptors, nuint count, int timeout);
+    [DllImport("libc")] private static extern int fcntl(int descriptor, int command);
     [DllImport("libc")] private static extern uint geteuid();
     [DllImport("libc")] private static extern int sysctl(int[] name, uint nameLength, byte[]? value, ref nuint length, nint newValue, nuint newLength);
     [DllImport("libproc")] private static extern int proc_listpids(uint type, uint typeInfo, int[]? buffer, int size);

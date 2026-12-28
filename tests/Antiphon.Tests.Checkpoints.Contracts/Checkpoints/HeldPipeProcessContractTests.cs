@@ -245,6 +245,80 @@ public sealed class HeldPipeProcessContractTests : CheckpointTestBase
         }
     }
 
+    // A setuid program, or another user's: /proc shows neither its marker nor its pipe. It goes on printing, now and then
+    // or faster than the reader takes it, and what the command itself wrote still arrives in full.
+    [Test]
+    [Arguments("echo tick; sleep 0.3")]
+    [Arguments("echo tick ........................................................................................................")]
+    [Timeout(120_000)]
+    public async Task a_writer_that_cannot_be_seen_does_not_keep_the_row_open(string step, CancellationToken cancellationToken)
+    {
+        var dir = TempDir();
+        await using var writer = new Holder(dir, processName: OperatingSystem.IsMacOS() ? "bash" : "sh");
+        var notes = new List<string>();
+        var clock = Stopwatch.StartNew();
+        var result = await new ProcessDriver(new Blind()).RunAsync(Shell(dir, $"""
+            i=0; while [ $i -lt 1500 ]; do echo "line $i"; i=$((i+1)); done
+            (sh -c 'echo $$ > {writer.File}; while :; do {step}; done' &)
+            while [ ! -s {writer.File} ]; do sleep 0.05; done
+            exit 4
+            """) with { OnOutput = _ => Thread.Sleep(1), OnPipeHeld = notes.Add }, cancellationToken).WaitAsync(Prompt, cancellationToken);
+
+        clock.Elapsed.ShouldBeGreaterThan(TimeSpan.FromSeconds(9), "nobody can say yet that the output has ended");
+        result.ExitCode.ShouldBe(4);
+        var lines = result.Stdout.ReplaceLineEndings("\n").Split('\n');
+        lines.Where(line => line.StartsWith("line ", StringComparison.Ordinal)).ShouldBe(Enumerable.Range(0, 1500).Select(i => "line " + i));
+        lines.ShouldContain(line => line.StartsWith("tick", StringComparison.Ordinal));
+        notes.ShouldBe(["output pipe held by a process this user cannot see"]);
+        writer.Lives().ShouldBeTrue();
+    }
+
+    // The bound counts from the command's end: the limit does not start it again.
+    [Test]
+    [Timeout(60_000)]
+    public async Task a_writer_that_cannot_be_seen_is_named_at_the_limit_too(CancellationToken cancellationToken)
+    {
+        var dir = TempDir();
+        await using var writer = new Holder(dir, processName: OperatingSystem.IsMacOS() ? "bash" : "sh");
+        var notes = new List<string>();
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(TimeSpan.FromSeconds(5));
+        await Should.ThrowAsync<OperationCanceledException>(new ProcessDriver(new Blind()).RunAsync(Shell(dir, $"""
+            (sh -c 'echo $$ > {writer.File}; while :; do echo tick; sleep 0.3; done' &)
+            while [ ! -s {writer.File} ]; do sleep 0.05; done
+            """) with { OnPipeHeld = notes.Add }, limit.Token).WaitAsync(Prompt, cancellationToken));
+
+        notes.ShouldBe(["output pipe held by a process this user cannot see"]);
+    }
+
+    // The writer went on after the command and is gone too: the rest is in the pipe and ends by itself.
+    [Test]
+    [Timeout(120_000)]
+    public async Task a_slow_reader_gets_everything_from_a_writer_that_is_gone(CancellationToken cancellationToken)
+    {
+        var dir = TempDir();
+        var notes = new List<string>();
+        var result = await new ProcessDriver(new Blind()).RunAsync(Shell(dir, """
+            (sh -c 'i=0; while [ $i -lt 12000 ]; do echo "line $i"; i=$((i+1)); done' &)
+            exit 4
+            """) with { OnOutput = _ => Thread.Sleep(2), OnPipeHeld = notes.Add }, cancellationToken);
+
+        result.ExitCode.ShouldBe(4);
+        result.Stdout.ReplaceLineEndings("\n").TrimEnd('\n').Split('\n').ShouldBe(Enumerable.Range(0, 12_000).Select(i => "line " + i));
+        notes.ShouldBeEmpty();
+    }
+
+    // The table of a tool that may look at nobody.
+    private sealed class Blind : UnixRowProcessTable, IProcessHandleFactory
+    {
+        public IProcessHandle Create(ProcessStartInfo startInfo) => new UnixRowProcessHandle(startInfo, this);
+        internal override string? PipeRead(int descriptor) => Current.PipeRead(descriptor);
+        internal override IReadOnlyList<int> Writes(int pid, IReadOnlyCollection<string> pipes) => [];
+        protected override IEnumerable<int> Pids() => [];
+        protected override (int Parent, long Token, bool Alive, string Name)? Stat(int pid) => null;
+        protected override (IReadOnlyList<string> Arguments, IReadOnlyList<string>? Environment) Strings(int pid) => ([], null);
+    }
+
     // 4096 bytes in one write, one of them the first half of a character: the runtime's text reader asks for more bytes
     // before it hands over the block.
     [Test]

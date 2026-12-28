@@ -1198,7 +1198,8 @@ timeout. `CHECKPOINT-PIPE <row> output pipe held by pid=<pid> name=<name> ended`
 names the holder, never its arguments (CARD-0774). Only a process proven to be the row's is ended: a descendant of the
 live command, or one that carries the row's `ANTIPHON_CHECKPOINT_CHILD` marker in its environment. macOS hides the
 environment of its own programs, so there the row's pipe as stdout or stderr is the proof. Any other holder, and a shared
-compiler or build server, is `left running`. A row that is canceled or reaches its
+compiler or build server, is `left running`. A writer that cannot be seen (a setuid program, another user's) is `a process
+this user cannot see`; the row ends about ten seconds after its command, once the command's own output has arrived. A row that is canceled or reaches its
 limit also ends a daemon that it started first, even one that holds no pipe; the row's log names every process that ended
 with the row. Output that cannot be written (a full disk) ends the row at once. Windows rows are unchanged: they keep the
 job object and the sweep described below. When the detached executor cannot start at all, `wait` names

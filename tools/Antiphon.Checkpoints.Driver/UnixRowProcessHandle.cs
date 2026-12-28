@@ -37,11 +37,12 @@ internal sealed class UnixRowProcessHandle : IProcessHandle, IRowEndReport
     private static readonly TimeSpan Grace = TimeSpan.FromSeconds(2);
     // No writer is visible (another user's process, or this host is too busy to read) and nothing arrives.
     private static readonly TimeSpan IdleGrace = TimeSpan.FromSeconds(5);
-    // A writer that is not this row's to end keeps writing.
-    private static readonly TimeSpan LeftBound = TimeSpan.FromSeconds(10);
+    // A writer that is not this row's to end, or that nobody can see, keeps writing.
+    private static readonly TimeSpan WriterBound = TimeSpan.FromSeconds(10);
     private const int MaxNamed = 8;
 
     private readonly Process _process;
+    private Stopwatch? _sinceEnd;
     private readonly UnixRowProcessTable _table;
     private readonly string _marker = Guid.NewGuid().ToString("N");
     private readonly object _gate = new();
@@ -98,9 +99,9 @@ internal sealed class UnixRowProcessHandle : IProcessHandle, IRowEndReport
     {
         foreach (var (reader, line) in new[] { (_process.StandardOutput, stdout), (_process.StandardError, stderr) })
         {
-            if (reader.BaseStream is PipeStream pipe && _table.PipeRead((int)pipe.SafePipeHandle.DangerousGetHandle()) is { } identity)
-                _pipes.Add(identity);
-            _pumps.Add(new Pump(reader, line, cause => _failed.TrySetResult(cause)));
+            var descriptor = reader.BaseStream is PipeStream pipe ? (int)pipe.SafePipeHandle.DangerousGetHandle() : -1;
+            if (_table.PipeRead(descriptor) is { } identity) _pipes.Add(identity);
+            _pumps.Add(new Pump(reader, descriptor, line, cause => _failed.TrySetResult(cause)));
         }
         _closed = Task.WhenAll(_pumps.Select(pump => pump.Done));
     }
@@ -118,21 +119,34 @@ internal sealed class UnixRowProcessHandle : IProcessHandle, IRowEndReport
     // The child has ended. What it wrote is still handed over, however slowly the reader takes it.
     private async Task HandOverAsync(CancellationToken cancellationToken)
     {
+        if (_sinceEnd is null)
+        {
+            _sinceEnd = Stopwatch.StartNew();
+            foreach (var pump in _pumps) pump.ChildEnded();
+        }
         if (await ClosedWithinAsync(Grace, cancellationToken).ConfigureAwait(false)) return;
-        var since = Stopwatch.StartNew();
         for (var before = _pumps.Sum(pump => pump.Read); ;)
         {
             var writers = EndRow(detachedOnly: false);
             if (await ClosedWithinAsync(writers == Writers.Left ? Grace : IdleGrace, cancellationToken).ConfigureAwait(false)) return;
             var now = _pumps.Sum(pump => pump.Read);
             var moving = now != before || _pumps.Any(pump => pump.Busy);
-            // Without a writer the end comes by itself. One that is left running may write for ever.
-            if (!moving || writers == Writers.Left && since.Elapsed > LeftBound) break;
+            if (!moving) break;
+            // Output without a writer ends by itself. What comes after the child's own is a writer's, who may write for ever.
+            if (_sinceEnd.Elapsed > WriterBound && await OnlyLaterOutputAsync(cancellationToken).ConfigureAwait(false)) break;
             before = now;
         }
         if (HeldPipe is null)
             lock (_gate) _held[0] = default;
         foreach (var pump in _pumps) pump.Abandon();
+    }
+
+    // Two looks: a block that was just read is in neither the pipe nor the reader's hands.
+    private async Task<bool> OnlyLaterOutputAsync(CancellationToken cancellationToken)
+    {
+        var first = _pumps.ConvertAll(pump => pump.IsIdle);
+        await Task.Delay(100, cancellationToken).ConfigureAwait(false);
+        return _pumps.Select((pump, index) => pump.PastChild || first[index] && pump.IsIdle).All(past => past);
     }
 
     // Nobody reads the pipe any more, so the child would block in its next write until the row's limit.
@@ -239,15 +253,18 @@ internal sealed class UnixRowProcessHandle : IProcessHandle, IRowEndReport
         private readonly object _gate = new();
         private readonly CancellationTokenSource _stop = new();
         private readonly StreamReader _reader;
+        private readonly int _descriptor;
         private readonly Action<string?> _line;
         private readonly Action<Exception> _fail;
+        private readonly byte[] _bytes = new byte[4096];
         private readonly StringBuilder _rest = new();
         private bool _afterReturn, _ended;
-        private long _read;
+        private long _read, _childsLast = long.MaxValue;
         private volatile bool _busy;
 
-        public Pump(StreamReader reader, Action<string?> line, Action<Exception> fail)
+        public Pump(StreamReader reader, int descriptor, Action<string?> line, Action<Exception> fail)
         {
+            _descriptor = descriptor;
             _fail = fail;
             _reader = reader;
             _line = line;
@@ -257,11 +274,16 @@ internal sealed class UnixRowProcessHandle : IProcessHandle, IRowEndReport
         public Task Done { get; }
         public long Read => Interlocked.Read(ref _read);
         public bool Busy => _busy;
+        /// <summary>Everything written so far has been handed over.</summary>
+        public bool IsIdle => Done.IsCompleted || !_busy && UnixRowProcessTable.Look(_descriptor).Empty;
+        /// <summary>More was handed over than the pipe can have held when the child ended, and somebody can still write.</summary>
+        public bool PastChild => Read > _childsLast && UnixRowProcessTable.Look(_descriptor).HasWriter;
+        public void ChildEnded() => _childsLast = Read + _bytes.Length + UnixRowProcessTable.Capacity(_descriptor);
 
         private async Task ReadAsync()
         {
             // Bytes, not text: a text reader asks for more when a full block ends inside a character, and the lines wait.
-            var bytes = new byte[4096];
+            var bytes = _bytes;
             var decoder = _reader.CurrentEncoding.GetDecoder();
             var buffer = new char[_reader.CurrentEncoding.GetMaxCharCount(bytes.Length)];
             while (true)
