@@ -17,28 +17,24 @@ namespace Antiphon.Tests.TestHelpers;
 /// </summary>
 internal static class QueuedReceiptAssertions
 {
-    // SessionStarted follows the launch's Running write and restart boundary, before its boot flush.
-    public static PauseBarrier PauseBeforeBootFlush(BridgeQueueHarness h)
-    {
-        var pause = new PauseBarrier();
-        h.EventBus.OnSessionStarted = () =>
-        {
-            pause.SignalPaused();
-            return pause.WaitReleaseAsync();
-        };
-        return pause;
-    }
-
     public static async Task ConfirmLaunchedReceiptAsync(
-        BridgeQueueHarness h, SessionQueuedMessage queued, Guid sessionId, bool busy, string cut, PauseBarrier? pause)
+        BridgeQueueHarness h, SessionQueuedMessage queued, Guid sessionId, bool busy, string cut)
     {
         var launches = h.Provider.GetRequiredService<AgentSessionLaunchQueue>();
-        if (pause is not null)
+        if (h.Adapter.ReadyHold is { } ready)
         {
+            // Dispatch has finished its inline delivery check against Starting. Let the launch
+            // promote its own generation and close old turns, then pause before the boot flush.
+            var pause = new PauseBarrier();
+            h.EventBus.OnSessionStarted = () =>
+            {
+                pause.SignalPaused();
+                return pause.WaitReleaseAsync();
+            };
+            ready.SetResult(true);
             try
             {
                 await pause.WaitPausedAsync();
-                h.Adapter.StartedSessionId.ShouldBe(sessionId);
                 if (busy)
                     await SetWorkingAsync(h.ConnectionString, sessionId, true, h.Runtime);
                 else
@@ -46,11 +42,13 @@ internal static class QueuedReceiptAssertions
             }
             finally
             {
+                h.EventBus.OnSessionStarted = null;
                 pause.SignalRelease();
             }
         }
 
         await launches.WaitForIdleAsync(TimeSpan.FromSeconds(15), CancellationToken.None);
+        h.Adapter.StartedSessionId.ShouldBe(sessionId, "the production launch owns this actual recipient");
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(h.ConnectionString));
         var session = await db.AgentSessions.SingleAsync(s => s.Id == sessionId);
         session.Status.ShouldBe(SessionStatus.Running, session.FailureReason);
@@ -62,7 +60,7 @@ internal static class QueuedReceiptAssertions
             pending.Status.ShouldBe(QueuedMessageStatus.Pending);
             pending.DeliveryAttempts.ShouldBe(0);
         }
-        if (pause is null || busy)
+        if (h.Adapter.ReadyHold is null || busy)
             await ConfirmQueuedReceiptAsync(h.ConnectionString, h, queued, sessionId, busy, cut, busyBeforeDelivery: busy);
     }
 

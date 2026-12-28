@@ -171,7 +171,8 @@ public partial class DispatcherSiblingInspectionSchedulingTests
         });
         slot.Adapter = harness.Adapter;
         harness.Adapter.RegisterOnStart = harness.Runtime;
-        var pause = scenario == "eligible" ? null : QueuedReceiptAssertions.PauseBeforeBootFlush(harness);
+        if (scenario != "eligible")
+            harness.Adapter.ReadyHold = new(TaskCreationOptions.RunContinuationsAsynchronously);
         harness.Adapter.OnSubmitted = async submitted =>
         {
             var sid = harness.Adapter.StartedSessionId.ShouldNotBeNull();
@@ -220,8 +221,7 @@ public partial class DispatcherSiblingInspectionSchedulingTests
             var queued = await read.SessionQueuedMessages.SingleAsync(m => m.ExecutionTaskId == laterId);
             queued.AgentSessionId.ShouldBe(recipient); queued.Body.ShouldContain(DelegationReportFormatter.TaskMarker(laterId));
             await QueuedReceiptAssertions.ConfirmLaunchedReceiptAsync(
-                harness, queued, recipient, scenario == "busy", scenario, pause);
-            harness.Adapter.StartedSessionId.ShouldBe(recipient, "the production launch owns this actual recipient");
+                harness, queued, recipient, scenario == "busy", scenario);
             var prompts = await read.TranscriptEntries.AsNoTracking()
                 .Where(p => p.AgentSessionId == recipient && p.Kind == TranscriptKinds.UserPrompt).ToListAsync();
             prompts.ShouldHaveSingleItem().Text.ShouldContain(DelegationReportFormatter.TaskMarker(laterId));
@@ -232,7 +232,7 @@ public partial class DispatcherSiblingInspectionSchedulingTests
         }
         finally
         {
-            pause?.SignalRelease();
+            harness.Adapter.ReadyHold?.TrySetResult(true);
             git.Block = false; git.Release.TrySetResult();
             await hosted.StopAsync(default);
             await harness.Provider.GetRequiredService<AgentSessionLaunchQueue>().WaitForIdleAsync(TimeSpan.FromSeconds(15), default);

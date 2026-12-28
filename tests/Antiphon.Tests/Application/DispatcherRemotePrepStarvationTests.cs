@@ -90,9 +90,8 @@ public sealed class DispatcherRemotePrepStarvationTests
             },
             ConfigureServices = services => Configure(services, host, receiptAdapter),
         });
-        var pause = busy || cut is "queue-inserted" or "lost-wakeup"
-            ? QueuedReceiptAssertions.PauseBeforeBootFlush(harness)
-            : null;
+        if (busy || cut is "queue-inserted" or "lost-wakeup")
+            harness.Adapter.ReadyHold = new(TaskCreationOptions.RunContinuationsAsynchronously);
         receiptAdapter.Adapter = harness.Adapter;
         harness.Adapter.RegisterOnStart = harness.Runtime;
         harness.Adapter.OnSubmitted = async submitted =>
@@ -146,7 +145,7 @@ public sealed class DispatcherRemotePrepStarvationTests
 
         var queued = await db.SessionQueuedMessages.AsNoTracking()
             .SingleAsync(m => m.ExecutionTaskId == localId);
-        await QueuedReceiptAssertions.ConfirmLaunchedReceiptAsync(harness, queued, sessionId, busy, cut, pause);
+        await QueuedReceiptAssertions.ConfirmLaunchedReceiptAsync(harness, queued, sessionId, busy, cut);
 
         await Task.Delay(100);
         clock.Advance(PhoneHomeLiveConnection.RequestTimeoutFor(PhoneHomeOperation.WorkspaceMirror)
