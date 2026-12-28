@@ -5928,7 +5928,7 @@ public sealed partial class AgentTaskDispatcher
         // Admission and landing read running claims under the same common-directory lease.
         // Held from the pre-claim preflight through the last leased crossing (the worktree cut, a
         // repair source, the SourceLanding validation); CARD-1430 D-4 releases it before the
-        // baseline capture, so the claim commits with R free. Warm-agent and follow-up paths too.
+        // baseline capture, so the launch commits with R free. Warm-agent and follow-up paths too.
         // CARD-0672 D-1 (invariant I-A): a runner session never writes the desktop checkout; only
         // the leased settlement sync moves it. So the launch of a prepared runner task - its own
         // worktree already cut, its mirror already recorded - mutates nothing a land relies on and
@@ -6396,16 +6396,7 @@ public sealed partial class AgentTaskDispatcher
         }
 
         await using var resumed = resumeClaim ? await _store.BeginAsync(ct) : null;
-        if (resumeClaim && await _store.ClaimQueuedTaskSkipLockedAsync(
-                claimed.Id, claimed.ConcurrencyToken, UtcNow(), ct) is null)
-        {
-            // A cancel, refinement or other writer won. Discard the stale claim before
-            // touching Git. Only this attempt's fresh creation grants rollback authority.
-            await AbandonClaimAsync(claimed, ct);
-            if (baseDecision?.RollbackCreationAsync is { } rollback) await rollback();
-            return DispatchOneResult.NotClaimed;
-        }
-        if (resumeClaim && await CancelClosedCardClaimAsync(claimed, ct, baseDecision?.RollbackCreationAsync))
+        if (resumeClaim && !await ResumeQueuedClaimAsync(claimed, baseDecision?.RollbackCreationAsync, ct))
             return DispatchOneResult.NotClaimed;
 
         if (needsCheckout)
@@ -6438,28 +6429,40 @@ public sealed partial class AgentTaskDispatcher
         if (claimed.SourceLandingOperationId is not null)
             await _worktrees.ValidateVerificationAsync(claimed, repositoryLease!, ct);
 
-        // CARD-1430 D-4: for a cut, the last leased crossing is behind us. The baseline capture
-        // below runs read-only git plus a journaled pin that takes its own short lease
-        // (TaskProgressGit.PinBaselineAsync), and the claim transaction commits after it, so R is
-        // released here instead of after the commit: a cut leaves R in about 3 s rather than
-        // holding it through the capture (13 s idle, up to 2 min under a land). The later disposals
-        // stay and are idempotent (OwnedLease.Disposed). An acquirer that lands inside the pin's
-        // update-ref is refused once and re-picked (CARD-1082 D-3). A Shared claim has no cut and
-        // no capture; it keeps R through its commit so a land's writer search
-        // (AgentTaskLandService.FindWriterAsync) still reads it under the same lease.
-        // DispatcherLeaseSpanTests.C1430_lease_is_released_before_the_baseline_capture.
-        // DispatcherLeaseSpanTests.C1476_shared_claim_keeps_the_lease_through_commit.
+        // CARD-0657 D-3: every ordinary runner-bound Worktree role needs the same source identity,
+        // because its settlement synchronizes against it. Code keeps its existing capture rule.
+        var needsBaseline = claimed.Workspace == WorkspaceMode.Worktree
+            && (claimed.Role == AgentTaskRole.Code || RemoteWorkspaceService.IsEligible(claimed))
+            && string.IsNullOrEmpty(claimed.ProgressBaselineJson)
+            && _progressGit is not null;
+        // CARD-2848: publish a new checkout while we still own it. A racing dispatcher
+        // can then reuse it, and no stale attempt may roll it back. Keep special claims
+        // with their ownership locks. A retry with a recorded checkout needs no write.
+        var ordinaryRetry = !needsCheckout
+            && claimed.ReleasedSeatAnswerId is null && claimed.SpecialistInputPolicyJson is null
+            && claimed.RepairSourceTaskId is null && claimed.SourceLandingOperationId is null
+            && claimed.VerificationRound != VerificationRound.Interim;
+        var resumeAfterBaseline = needsBaseline && (resumeClaim || ordinaryRetry);
+        if (resumeAfterBaseline)
+        {
+            if (needsCheckout)
+            {
+                claimed.ConcurrencyToken = Guid.NewGuid();
+                await _store.SaveAsync(ct);
+            }
+            await _store.CommitCurrentAsync(ct);
+            if (needsCheckout && candidate is not null)
+                candidate.CheckoutCommitted(claimed.ConcurrencyToken);
+        }
+
+        // CARD-1430: baseline pins take their own short lease. A Shared claim still
+        // keeps the repository lease through commit for the land writer search.
         if (claimed.Workspace == WorkspaceMode.Worktree && repositoryLease is not null)
             await repositoryLease.DisposeAsync();
 
-        // CARD-0657 D-3: every ordinary runner-bound Worktree role needs the same source identity,
-        // because its settlement synchronizes against it. Code keeps its existing capture rule.
-        if (claimed.Workspace == WorkspaceMode.Worktree
-            && (claimed.Role == AgentTaskRole.Code || RemoteWorkspaceService.IsEligible(claimed))
-            && string.IsNullOrEmpty(claimed.ProgressBaselineJson)
-            && _progressGit is not null)
+        BaselineCapture? capture = null;
+        if (needsBaseline)
         {
-            BaselineCapture capture;
             if (claimed.Role == AgentTaskRole.Code)
                 capture = await CaptureProgressBaselineAsync(claimed, now, ct);
             else
@@ -6482,7 +6485,14 @@ public sealed partial class AgentTaskDispatcher
                     capture = capture with { FailureReason = null, Warning = null };
                 }
             }
+        }
 
+        await using var finalClaim = resumeAfterBaseline ? await _store.BeginAsync(ct) : null;
+        if (resumeAfterBaseline && !await ResumeQueuedClaimAsync(claimed, null, ct))
+            return DispatchOneResult.NotClaimed;
+
+        if (capture is not null)
+        {
             if (capture.FailureReason is not null)
             {
                 await FailAsync(claimed, capture.FailureReason, ct);
@@ -6558,7 +6568,7 @@ public sealed partial class AgentTaskDispatcher
             {
                 claimed.ConcurrencyToken = Guid.NewGuid();
                 await _store.SaveAsync(ct);
-                await (resumed ?? transaction).CommitAsync(ct);
+                await _store.CommitCurrentAsync(ct);
                 _leaseWaiters?.Clear(claimed.Id);
                 if (repositoryLease is not null) await repositoryLease.DisposeAsync();
                 _remotePrep.TryBegin(claimed.Id, claimed.RunnerId);
@@ -6585,7 +6595,7 @@ public sealed partial class AgentTaskDispatcher
             }
             claimed.ConcurrencyToken = Guid.NewGuid();
             await _store.SaveAsync(ct);
-            await (resumed ?? transaction).CommitAsync(ct);
+            await _store.CommitCurrentAsync(ct);
             _leaseWaiters?.Clear(claimed.Id);
             if (repositoryLease is not null) await repositoryLease.DisposeAsync();
             _remotePrep.TryBegin(claimed.Id, RunnerPlatformWire.DesktopId);
@@ -8429,6 +8439,19 @@ public sealed partial class AgentTaskDispatcher
         string relationship) => $"{code}: owner {DelegationReportFormatter.Short(ownerId)} local={local} remote={remote}. "
             + $"The desktop mirror is {relationship}; dispatch --worktree --start-ref {remote} and land it with "
             + $"land <owner> --from-task <repair> after Review.";
+
+    private async Task<bool> ResumeQueuedClaimAsync(AgentTask claimed, Func<Task>? rollbackCreation, CancellationToken ct)
+    {
+        if (await _store.ClaimQueuedTaskSkipLockedAsync(claimed.Id, claimed.ConcurrencyToken, UtcNow(), ct) is null)
+        {
+            // A cancel, refinement or competing claim won. Only an unpublished creation
+            // under the original repository lease grants rollback authority.
+            await AbandonClaimAsync(claimed, ct);
+            if (rollbackCreation is not null) await rollbackCreation();
+            return false;
+        }
+        return !await CancelClosedCardClaimAsync(claimed, ct, rollbackCreation);
+    }
 
     private sealed record BaselineCapture(string? Json, string? Warning, string? FailureReason);
 
