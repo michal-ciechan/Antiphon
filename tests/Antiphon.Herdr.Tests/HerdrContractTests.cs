@@ -68,7 +68,7 @@ public class HerdrContractTests
         orchTabs[0].PaneCount.ShouldBe(1, $"[{target}] the Orch tab has one pane");
         var pane = await client.PaneGetAsync(orch.InitialPaneId, cancellationToken);
         (pane.Cwd ?? "").Replace('/', '\\')
-            .Contains(cwd.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
+            .Contains(cwd.Replace('/', '\\').TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
             .ShouldBeTrue($"[{target}] pane cwd should be the disposable temp dir, was '{pane.Cwd}'");
 
         var opts = new HerdrLaunchOptions(
