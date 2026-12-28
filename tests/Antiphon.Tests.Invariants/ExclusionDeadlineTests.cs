@@ -112,7 +112,6 @@ public sealed class ExclusionDeadlineTests
             foreach (var row in rows.EnumerateArray())
             {
                 var name = row.TryGetProperty("class", out var klass) ? klass.GetString() ?? "" : "";
-                var reason = row.TryGetProperty("reason", out var reasonElement) ? reasonElement.GetString() ?? "" : "";
                 var owner = row.TryGetProperty("owner", out var ownerElement) && ownerElement.ValueKind == JsonValueKind.String
                     ? ownerElement.GetString() ?? ""
                     : "";
@@ -126,7 +125,7 @@ public sealed class ExclusionDeadlineTests
                 var hasUntil = Text(row, "until", out var untilText)
                     && DateOnly.TryParseExact(untilText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
                 var until = hasUntil ? date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : null;
-                var owed = platform == "windows" || LinuxOwed(reason);
+                var owed = platform == "windows";
                 if (hasRun && !KnownRuns.ContainsKey(run))
                 {
                     violations.Add(Dated(name, owner, until) + " names an unknown run");
@@ -159,9 +158,6 @@ public sealed class ExclusionDeadlineTests
 
     private static string Dated(string name, string owner, string? until) =>
         until is null ? Who(name, owner) : Who(name, owner) + " until " + until;
-
-    private static bool LinuxOwed(string reason) =>
-        reason.Contains("remains required on Linux", StringComparison.Ordinal) || reason.Contains("Linux-only", StringComparison.Ordinal);
 
     private static bool Text(JsonElement row, string name, out string value)
     {

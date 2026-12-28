@@ -1,7 +1,7 @@
 // CARD-2810: the release report names test classes with no Passed or Failed result in the last 14 days.
 // The class list is the in-window profile discovery plus the exclusions. A method excluded on its own is
-// named when the class otherwise has a result. An empty, missing or unreadable window says it could not
-// judge, and no class is listed because a file could not be read. The warning is advisory.
+// named when the class otherwise has a result. An empty, missing or unreadable window, including a
+// discovery file without nodes, says it could not judge. No profile class adds one line for the rest.
 // ASCII only.
 #nullable disable
 using System;
@@ -22,6 +22,7 @@ namespace Antiphon.Nightly
         public const string OptInCanary = "opt-in canary";
         public const string Other = "other";
         public const string NotSelected = "not excluded, not selected or carried";
+        public const string Unjudged = "classes which are not excluded could not be judged";
 
         public const string Heading = "Warning: test classes with no Passed or Failed result in the last 14 days. This does not block publication.";
 
@@ -33,20 +34,14 @@ namespace Antiphon.Nightly
             public int Total;
             public string Reason;
             public string Platform;
-            public DateTime LastResult;
         }
 
-        /// <summary>A windows exclusion is Linux-owed. Otherwise Linux-only wording wins, then a canary, then everything else.</summary>
-        public static string Bucket(string reason) => Bucket(reason, null);
-
+        /// <summary>A windows exclusion is Linux-owed. Otherwise a canary, then everything else.</summary>
         public static string Bucket(string reason, string platform)
         {
             if (string.Equals(platform, "windows", StringComparison.Ordinal))
                 return LinuxOnly;
             reason = reason ?? "";
-            if (reason.IndexOf("Linux-only", StringComparison.Ordinal) >= 0
-                || reason.IndexOf("remains required on Linux", StringComparison.Ordinal) >= 0)
-                return LinuxOnly;
             if (reason.IndexOf("canary", StringComparison.Ordinal) >= 0
                 || reason.IndexOf("opt-in", StringComparison.Ordinal) >= 0
                 || reason.IndexOf("OptIn", StringComparison.Ordinal) >= 0
@@ -55,7 +50,7 @@ namespace Antiphon.Nightly
             return Other;
         }
 
-        /// <summary>One block per reason that has a class. A long block names its count and the twenty oldest. Empty blocks are omitted.</summary>
+        /// <summary>One block per reason that has a class. A long block names its count and the first twenty names. Empty blocks are omitted.</summary>
         public static string Render(IEnumerable<ClassRow> classes, ISet<string> resulted)
         {
             var groups = new Dictionary<string, List<ClassRow>>(StringComparer.Ordinal);
@@ -76,7 +71,7 @@ namespace Antiphon.Nightly
             foreach (var bucket in new[] { LinuxOnly, OptInCanary, Other, NotSelected })
             {
                 if (!groups.TryGetValue(bucket, out var list) || list.Count == 0) continue;
-                list.Sort(CompareAge);
+                list.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
                 sb.AppendLine(bucket);
                 if (list.Count > 20)
                     sb.Append(list.Count).AppendLine(" classes");
@@ -92,41 +87,37 @@ namespace Antiphon.Nightly
         /// </summary>
         public static string FromRelease(string releaseRoot, IEnumerable<AuthorityExclusion> exclusions, DateTimeOffset now)
         {
-            try
-            {
-                if (string.IsNullOrWhiteSpace(releaseRoot) || !Directory.Exists(releaseRoot))
-                    return CouldNot("the release root is missing", 0, 0);
-                var walk = new Walk();
-                Collect(releaseRoot, walk);
-                if (walk.UnreadableFiles > 0 || walk.UnreadableFolders > 0)
-                    return CouldNot("the evidence could not be read", walk.UnreadableFiles, walk.UnreadableFolders);
+            if (string.IsNullOrWhiteSpace(releaseRoot) || !Directory.Exists(releaseRoot))
+                return CouldNot("the release root is missing", 0, 0);
+            var walk = new Walk();
+            Collect(releaseRoot, walk);
+            if (walk.UnreadableFolders > 0)
+                return CouldNot("the evidence could not be read", 0, walk.UnreadableFolders);
 
-                var resulted = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-                var last = new Dictionary<string, DateTime>(StringComparer.Ordinal);
-                var defined = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-                var profile = new HashSet<string>(StringComparer.Ordinal);
-                var bad = 0;
-                var open = 0;
-                foreach (var path in walk.Trx)
-                {
-                    if (!TryWriteTime(path, out var written)) { bad++; continue; }
-                    var inWindow = InWindow(written, now);
-                    if (inWindow) open++;
-                    if (!ReadTrx(path, inWindow ? resulted : null, last, written) && inWindow) bad++;
-                }
-                foreach (var path in walk.Discovery)
-                {
-                    if (!TryWriteTime(path, out var written) || !InWindow(written, now)) continue;
-                    var census = path.EndsWith("-profile.discovery.json", StringComparison.OrdinalIgnoreCase) ? profile : null;
-                    if (!ReadDiscovery(path, defined, census)) bad++;
-                }
-                if (bad > 0) return CouldNot("the evidence could not be read", bad, 0);
-                if (open == 0) return CouldNot("no TRX in the last 14 days", 0, 0);
-                var ran = new HashSet<string>(resulted.Keys, StringComparer.Ordinal);
-                return Render(Rows(exclusions, resulted, defined, profile, last), ran);
+            var resulted = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            var defined = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            var profile = new HashSet<string>(StringComparer.Ordinal);
+            var bad = 0;
+            var open = 0;
+            foreach (var path in walk.Trx)
+            {
+                if (!TryWriteTime(path, out var written)) { bad++; continue; }
+                if (!InWindow(written, now)) continue;
+                open++;
+                if (!ReadTrx(path, resulted)) bad++;
             }
-            catch (IOException) { return CouldNot("the evidence could not be read", 0, 0); }
-            catch (UnauthorizedAccessException) { return CouldNot("the evidence could not be read", 0, 0); }
+            foreach (var path in walk.Discovery)
+            {
+                if (!TryWriteTime(path, out var written) || !InWindow(written, now)) continue;
+                var census = path.EndsWith("-profile.discovery.json", StringComparison.OrdinalIgnoreCase) ? profile : null;
+                if (!ReadDiscovery(path, defined, census)) bad++;
+            }
+            if (bad > 0) return CouldNot("the evidence could not be read", bad, 0);
+            if (open == 0) return CouldNot("no TRX in the last 14 days", 0, 0);
+            var ran = new HashSet<string>(resulted.Keys, StringComparer.Ordinal);
+            var text = Render(Rows(exclusions, resulted, defined, profile), ran);
+            if (profile.Count == 0) text += Unjudged + Environment.NewLine;
+            return text;
         }
 
         static string CouldNot(string reason, int files, int folders)
@@ -140,8 +131,7 @@ namespace Antiphon.Nightly
             IEnumerable<AuthorityExclusion> exclusions,
             Dictionary<string, HashSet<string>> resulted,
             Dictionary<string, HashSet<string>> defined,
-            HashSet<string> profile,
-            Dictionary<string, DateTime> last)
+            HashSet<string> profile)
         {
             var byName = new Dictionary<string, Acc>(StringComparer.Ordinal);
             if (exclusions != null)
@@ -175,17 +165,16 @@ namespace Antiphon.Nightly
                 ran ??= Empty;
                 defined.TryGetValue(acc.Name, out var found);
                 found ??= Empty;
-                last.TryGetValue(acc.Name, out var when);
                 if (acc.Bucket == NotSelected)
                 {
-                    yield return new ClassRow { Name = acc.Name, Methods = found.Count, Reason = NotSelected, LastResult = when };
+                    yield return new ClassRow { Name = acc.Name, Methods = found.Count, Reason = NotSelected };
                     continue;
                 }
                 if (acc.Whole)
                 {
                     if (ran.Count > 0) continue;
                     var count = found.Count > 0 ? found.Count : acc.Listed.Count;
-                    yield return new ClassRow { Name = acc.Name, Methods = count, Reason = acc.Bucket, LastResult = when };
+                    yield return new ClassRow { Name = acc.Name, Methods = count, Reason = acc.Bucket };
                     continue;
                 }
                 var missing = 0;
@@ -195,7 +184,7 @@ namespace Antiphon.Nightly
                 if (ran.Count == 0)
                 {
                     var count = found.Count > 0 ? found.Count : acc.Listed.Count;
-                    yield return new ClassRow { Name = acc.Name, Methods = count, Reason = acc.Bucket, LastResult = when };
+                    yield return new ClassRow { Name = acc.Name, Methods = count, Reason = acc.Bucket };
                     continue;
                 }
                 var universe = new HashSet<string>(found, StringComparer.Ordinal);
@@ -203,12 +192,12 @@ namespace Antiphon.Nightly
                 foreach (var method in ran) universe.Add(method);
                 yield return new ClassRow
                 {
-                    Name = acc.Name, Missing = missing, Total = universe.Count, Reason = acc.Bucket, LastResult = when,
+                    Name = acc.Name, Missing = missing, Total = universe.Count, Reason = acc.Bucket,
                 };
             }
         }
 
-        static bool ReadTrx(string path, Dictionary<string, HashSet<string>> resulted, Dictionary<string, DateTime> last, DateTime written)
+        static bool ReadTrx(string path, Dictionary<string, HashSet<string>> resulted)
         {
             XDocument doc;
             try { doc = XDocument.Load(path); }
@@ -229,8 +218,6 @@ namespace Antiphon.Nightly
                 if (outcome != "Passed" && outcome != "Failed") continue;
                 var id = Attr(result, "testId");
                 if (!methods.TryGetValue(id, out var hit)) continue;
-                if (!last.TryGetValue(hit.Class, out var prior) || written > prior) last[hit.Class] = written;
-                if (resulted == null) continue;
                 if (!resulted.TryGetValue(hit.Class, out var set)) resulted[hit.Class] = set = new HashSet<string>(StringComparer.Ordinal);
                 set.Add(hit.Method);
             }
@@ -242,7 +229,7 @@ namespace Antiphon.Nightly
             try
             {
                 using var doc = JsonDocument.Parse(File.ReadAllText(path));
-                if (!doc.RootElement.TryGetProperty("nodes", out var nodes) || nodes.ValueKind != JsonValueKind.Array) return true;
+                if (!doc.RootElement.TryGetProperty("nodes", out var nodes) || nodes.ValueKind != JsonValueKind.Array) return false;
                 foreach (var node in nodes.EnumerateArray())
                 {
                     if (node.ValueKind != JsonValueKind.Object || !node.TryGetProperty("type", out var type)) continue;
@@ -271,7 +258,6 @@ namespace Antiphon.Nightly
             catch (UnauthorizedAccessException) { walk.UnreadableFolders++; return; }
             foreach (var file in files)
             {
-                if (!TryWriteTime(file, out _)) { walk.UnreadableFiles++; continue; }
                 var name = Path.GetFileName(file);
                 if (name.EndsWith(".trx", StringComparison.OrdinalIgnoreCase)) walk.Trx.Add(file);
                 else if (name.EndsWith(".discovery.json", StringComparison.OrdinalIgnoreCase)) walk.Discovery.Add(file);
@@ -301,12 +287,6 @@ namespace Antiphon.Nightly
             }
             var word = row.Methods == 1 ? "method" : "methods";
             sb.Append("- ").Append(row.Name).Append(" (").Append(row.Methods).Append(' ').Append(word).Append(')').AppendLine();
-        }
-
-        static int CompareAge(ClassRow a, ClassRow b)
-        {
-            var time = a.LastResult.CompareTo(b.LastResult);
-            return time != 0 ? time : string.CompareOrdinal(a.Name, b.Name);
         }
 
         static bool Known(string reason) =>
@@ -360,7 +340,6 @@ namespace Antiphon.Nightly
         {
             public List<string> Trx = new List<string>();
             public List<string> Discovery = new List<string>();
-            public int UnreadableFiles;
             public int UnreadableFolders;
         }
     }
