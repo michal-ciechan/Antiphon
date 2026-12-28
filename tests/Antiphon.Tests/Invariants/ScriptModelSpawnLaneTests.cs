@@ -30,12 +30,11 @@ public class ScriptModelSpawnLaneTests
         "HostJqPrerequisiteScriptTests.C1025_Preflight_is_fresh_for_each_entry",
     ];
 
-    // S1 floor was HostJq. S2 appends the three Rolling classes. Two of them, and the rolling entries of the keep list, are in
+    // S1 floor was HostJq. S2 appended the three Rolling classes. They, and the rolling entries of the keep list, are in
     // Antiphon.ServerStack.Tests now; ServerStackScriptLaneTests holds them to the same rules.
     private static readonly string[] Families =
     [
         "HostJqPrerequisiteScriptTests",
-        "RollingProductionMountTests",
     ];
 
     [Test]

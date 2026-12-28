@@ -319,10 +319,6 @@ Antiphon.Tests.Application.SessionTranscriptSummaryAppendTests
 
 # CARD-1915 round 2: shared 3,118,500-row fixture and descriptive append-option matrix; measured 268s in CP-36 at 017ef0fc4c.
 Antiphon.Tests.Application.SessionTranscriptSummaryAppendCostTests
-# CARD-1901: real Git origins, bound host proofs and native offline retirement audit corpus.
-Antiphon.Tests.Scripts.VolumeRetirementPublicationTests
-# CARD-2082 binding-clock source check retains the parent fixture's Slow category and timeout.
-Antiphon.Tests.Invariants.VolumeRetirementPublicationInvariantTests
 
 # CARD-2441: ReviewRecoveryWorld fixture with real Git refs and isolated PostgreSQL; Ready-debt rebind refusal matrix over lease-busy settlements.
 Antiphon.Tests.Application.C2441ReviewRebindAfterLeaseBusyTests

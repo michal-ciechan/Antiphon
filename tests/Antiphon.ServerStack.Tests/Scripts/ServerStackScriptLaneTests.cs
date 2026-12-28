@@ -13,7 +13,7 @@ namespace Antiphon.Tests.Scripts;
 [Category("Unit")]
 public sealed class ServerStackScriptLaneTests
 {
-    private static readonly string[] Families = ["RollingVolumeRecycleCensusChurnTests", "RollingVolumeRecycleScriptTests"];
+    private static readonly string[] Families = ["RollingProductionMountTests", "RollingVolumeRecycleCensusChurnTests", "RollingVolumeRecycleScriptTests"];
 
     // D-5 keep list: their children ran in the shared checkout and wrote there. Unit 65 made the rolling deploy a command in
     // process on a temporary checkout; the entries stay on the strict lane, because a lane move is its own change.

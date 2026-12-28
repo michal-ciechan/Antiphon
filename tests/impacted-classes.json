@@ -127,8 +127,8 @@
         "tests/Antiphon.*Tests/Application/C1514HostLoad*.cs",
         "tests/Antiphon.*Tests/Scripts/C1514HostLoad*.cs",
         "tests/Antiphon.*Tests/TestHelpers/C1514HostLoad*.cs",
-        "tests/Antiphon.Tests/Scripts/ComposeFixtureRoot.cs",
-        "tests/Antiphon.Tests/Scripts/RunnerLinuxCompilerPolicyTests.cs",
+        "tests/Antiphon.ServerStack.Tests/Scripts/ComposeFixtureRoot.cs",
+        "tests/Antiphon.ServerStack.Tests/Scripts/RunnerLinuxCompilerPolicyTests.cs",
         "tests/Antiphon.Tests*/Scripts/C1008ComposeSeed.cs",
         "scripts/fixtures/compose-fixture-root.mjs",
         "scripts/fixtures/compose-fixture-cleanup.test.mjs",
@@ -427,7 +427,7 @@
       "globs": [
         "scripts/lib/Antiphon.Nightly/ServerRepositoryMirrors.cs",
         "scripts/lib/Antiphon.Scripts/Server2RepositoryMirrorsCommand.cs",
-        "tests/Antiphon.Tests/Scripts/ServerRepositoryMirrorsTests.cs"
+        "tests/Antiphon.ServerStack.Tests/Scripts/ServerRepositoryMirrorsTests.cs"
       ],
       "classes": [
         "ServerRepositoryMirrorsTests"

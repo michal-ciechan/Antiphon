@@ -1308,7 +1308,7 @@
           "until": "2027-02-18"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-stack",
           "class": "RetiredTempContainerHostTests",
           "platform": "windows",
           "reason": "Linux-only by construction: native Linux host contracts (bash, flock and POSIX filesystem semantics). The case remains required on Linux.",
@@ -1317,7 +1317,7 @@
           "until": "2027-02-16"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-stack",
           "class": "RetiredTempContainerHostInvariantTests",
           "platform": "windows",
           "reason": "Linux-only by construction: native Linux host contracts (bash, flock and POSIX filesystem semantics). The case remains required on Linux.",
@@ -1380,7 +1380,7 @@
           "until": "2027-02-16"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-stack",
           "class": "RollingProductionMountTests",
           "platform": "windows",
           "reason": "Linux-only by construction: native Linux production mount contracts. The case remains required on Linux.",
@@ -2050,7 +2050,7 @@
           "until": "2027-02-06"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-stack",
           "class": "C1364BoundLandWaitProofTests",
           "methods": [
             "C1364_Host_recycle_admission_reports_waited",
@@ -2559,7 +2559,7 @@
           "until": "2027-03-15"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-stack",
           "class": "RunnerLinuxCompilerPolicyTests",
           "platform": "windows",
           "reason": "Linux-only by construction: deployment grammar and Compose rendering use bash and POSIX fixture paths; the native PTY inheritance witness requires Linux. No daemon is contacted.",
@@ -2685,7 +2685,7 @@
           "owner": "CARD-2068"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-stack",
           "class": "VolumeRetirementPublicationTests",
           "methods": [
             "Origin_salvage_graph_passes_the_full_offline_audit",
