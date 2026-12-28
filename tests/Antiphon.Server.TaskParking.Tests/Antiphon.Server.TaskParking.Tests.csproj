@@ -29,13 +29,10 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/BootStallWorld.cs" Link="TestHelpers/BootStallWorld.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/C544DeliveryFault.cs" Link="TestHelpers/C544DeliveryFault.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ConfirmedTranscript.cs" Link="TestHelpers/ConfirmedTranscript.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/DefaultRunnerKit.cs" Link="TestHelpers/DefaultRunnerKit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/OverdueSweepHarness.cs" Link="TestHelpers/OverdueSweepHarness.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ParkGit.cs" Link="TestHelpers/ParkGit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/QueryBudget.cs" Link="TestHelpers/QueryBudget.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/RefOnlyWorkspaceTestSetup.cs" Link="TestHelpers/RefOnlyWorkspaceTestSetup.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/RunnerSyncKit.cs" Link="TestHelpers/RunnerSyncKit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/SaveSnapshotInterceptor.cs" Link="TestHelpers/SaveSnapshotInterceptor.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/TaskCeilingHarness.cs" Link="TestHelpers/TaskCeilingHarness.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/TaskParkPublicationKit.cs" Link="TestHelpers/TaskParkPublicationKit.cs" />
