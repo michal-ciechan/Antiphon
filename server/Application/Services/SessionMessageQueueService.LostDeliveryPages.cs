@@ -1,5 +1,7 @@
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
+using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -46,8 +48,10 @@ public sealed partial class SessionMessageQueueService
                         continue;
 
                     channelBound ??= agent is not null && await store.AgentHasChatChannelAsync(agent.Id, ct);
-                    await alerts.TryRaiseAsync(
-                        row.Id, DeliveryFailurePage.Alert(row, sid, agent, reason, MaxAttempts, channelBound.Value), ct);
+                    await alerts.TryRaiseAsync(row.Id, DeliveryFailurePage.Alert(row, sid, agent, reason, MaxAttempts,
+                        channelBound.Value, IsCompactCommand(session?.AgentKind, row.Body),
+                        reason == DeliveryFailurePage.Reason.SessionEnded || session is null
+                            ? null : await SendNowRefusalAsync(store, session, row, ct)), ct);
                     paged++;
                 }
             }
@@ -58,6 +62,33 @@ public sealed partial class SessionMessageQueueService
         }
 
         return paged;
+    }
+
+    /// <summary>
+    /// CARD-2837: what <see cref="SendNowAsync"/> would refuse this row for at the moment, in its order. Null if it types.
+    /// </summary>
+    private async Task<string?> SendNowRefusalAsync(
+        ISessionMessageQueueStore store, AgentSession session, SessionQueuedMessage row, CancellationToken ct)
+    {
+        var kind = session.AgentKind;
+        var typed = WasTyped(row, kind);
+        if (session.Status != SessionStatus.Running)
+            return "the session is not running";
+        if (await ReadDialogWithholdAsync(store, session.Id, includeOverflow: false, ct) is { } withhold)
+            return withhold.Text;
+        if (kind == AgentKind.Grok && await IsGrokInTurnAsync(store, session.Id, ct))
+            return "Grok is in a turn";
+        if (!typed)
+            return null;
+        if (_runtime.PersonsTextAge(session.Id) < PersonsTextLimit)
+            return "somebody's text stands in the terminal";
+        var sameProcess = !DeliveryGenerationChanged(row, SessionGeneration.Normalize(session.StartedAt));
+        if (kind != AgentKind.ClaudeCode)
+            return sameProcess && await HowToRetryAsync(session.Id, kind, ct) == Retry.Wait
+                ? "the terminal shows no readable input box" : null;
+        var box = (await ClassifyTypedComposerAsync(session.Id, kind, [(row.Id, row.Body)], ct)).Finding;
+        return box == TypedComposerFinding.Clear || sameProcess && ComposerStillHoldsTypedBody(box)
+            ? null : "the terminal shows no empty input box";
     }
 
     /// <summary>CARD-2832: for this long somebody may type in the terminal in front of a message before the operator hears of it.</summary>

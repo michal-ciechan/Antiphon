@@ -37,8 +37,9 @@ public class DeliveryFailurePageTests
     private static string Short(Guid id) => id.ToString("N")[..8];
 
     private static string ParkedTitle(BridgeQueueHarness h, Guid id, string who = "BridgeQueue", string kind = "task message") =>
-        $"{who}: {kind} {Short(id)} on session {Short(h.SessionId)} parked after 3 tries. "
-        + "Send it now or delete it in the session queue.";
+        $"{who}: {kind} {Short(id)} on session {Short(h.SessionId)} was typed, but nothing "
+        + "confirms that it arrived. It is parked. Look at the session first: delete the message in the session queue if it "
+        + "is there, otherwise send it now.";
 
     private static string NoRetryTitle(BridgeQueueHarness h, Guid id) =>
         $"BridgeQueue: message {Short(id)} on session {Short(h.SessionId)} was not delivered and nothing "

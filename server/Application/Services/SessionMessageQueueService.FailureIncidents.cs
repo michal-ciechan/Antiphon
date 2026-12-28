@@ -258,7 +258,8 @@ public sealed partial class SessionMessageQueueService
               + " It stays queued and is neither submitted nor typed again before the box is back."
             : f.MayHaveArrived
             ? " The terminal did not show the message for certain, so it may have arrived."
-              + " It is PARKED in the queue and is not typed again. Send it now only if the session does not show it."
+              + " It is PARKED in the queue and is not typed again. Look at the session: if the message is there, delete it"
+              + " in the queue, otherwise send it once the terminal shows its input box."
             : f.Parked
             ? $" It has now failed {MaxAttempts} delivery attempts and is PARKED in the queue"
               + " for a human — nothing will retry it automatically."

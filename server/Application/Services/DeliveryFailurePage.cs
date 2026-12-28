@@ -70,27 +70,48 @@ internal static class DeliveryFailurePage
     }
 
     internal static AlertRaise Alert(
-        SessionQueuedMessage row, Guid sessionId, Agent? agent, Reason reason, int maxAttempts, bool channelBound)
+        SessionQueuedMessage row, Guid sessionId, Agent? agent, Reason reason, int maxAttempts, bool channelBound,
+        bool isCompact = false, string? sendNowRefusal = null)
     {
         var who = Who(row, agent);
         var message = $"{Kind(row.Origin)} {DelegationReportFormatter.Short(row.Id)}";
         var session = DelegationReportFormatter.Short(sessionId);
+        // CARD-2837. Several ways to park a row fill up its tries, so for these verdicts the count is none.
+        var counted = row.DeliveryAttempts < maxAttempts || row.DeliveryVerdict is not (null or DeliveryVerdict.NoTranscriptRecord
+            or DeliveryVerdict.NoSubmitOutput or DeliveryVerdict.Truncated or DeliveryVerdict.ForbiddenBody);
+        var canSend = reason != Reason.SessionEnded && !isCompact
+            && row.DeliveryVerdict is not (DeliveryVerdict.Truncated or DeliveryVerdict.ForbiddenBody);
+        const string look = "Look at the session first: delete the message in the session queue if it is there, otherwise send it ";
+        var advice = row.DeliveryVerdict switch
+        {
+            DeliveryVerdict.Truncated => "Delete it in the session queue and send what is missing as a new message.",
+            DeliveryVerdict.ForbiddenBody => "Delete it in the session queue.",
+            _ when isCompact => "Look at the session, then delete it in the session queue.",
+            _ when sendNowRefusal is not null =>
+                $"Send now is refused at the moment ({sendNowRefusal}). {look}once that is over.",
+            _ when !counted => look + "now.",
+            _ => "Send it now or delete it in the session queue.",
+        };
         var title = reason switch
         {
-            Reason.Parked =>
-                $"{who}: {message} on session {session} parked after {row.DeliveryAttempts} tries. "
-                + "Send it now or delete it in the session queue.",
+            Reason.Parked => $"{who}: {message} on session {session} " + row.DeliveryVerdict switch
+            {
+                DeliveryVerdict.Truncated => "arrived only in part and is parked. ",
+                DeliveryVerdict.ForbiddenBody => "is parked, because the queue does not type it into this agent. ",
+                _ when !counted => "was typed, but nothing confirms that it arrived. It is parked. ",
+                _ => $"parked after {row.DeliveryAttempts} tries. ",
+            } + advice,
             Reason.NoRetry =>
                 $"{who}: {message} on session {session} was not delivered and nothing retries it before "
-                + "the next turn end. Send it now or delete it in the session queue.",
+                + "the next turn end. " + advice,
             _ =>
                 $"{who}: {message} was not delivered before session {session} ended. It stays queued and "
                 + "goes out only if that session resumes; delete it there and resend it where it is still needed.",
         };
         var detail =
-            $"Origin {row.Origin}, {row.DeliveryAttempts} of {maxAttempts} tries, last verdict "
+            $"Origin {row.Origin}, " + (counted ? $"{row.DeliveryAttempts} of {maxAttempts} tries, " : string.Empty) + "last verdict "
             + $"{row.DeliveryVerdict?.ToString() ?? "none (the attempt was interrupted)"}. "
-            + $"Send now: POST /api/sessions/{sessionId:D}/messages/{row.Id:D}/send-now. "
+            + (canSend ? $"Send now: POST /api/sessions/{sessionId:D}/messages/{row.Id:D}/send-now. " : string.Empty)
             + $"Delete: DELETE /api/sessions/{sessionId:D}/messages/{row.Id:D}.";
         return new AlertRaise(
             channelBound ? AlertSeverity.Critical : AlertSeverity.Error,
