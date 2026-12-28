@@ -724,6 +724,107 @@ public class C2822PersonsDraftTests
         h.Adapter.SubmittedBodies.ShouldBe([Body]);
     }
 
+    /// <summary>
+    /// Three seconds after each Enter of the queue somebody presses a key. That holds the message back and is no failure of
+    /// the terminal, so a terminal that hangs is not restarted. After an hour the operator hears of it.
+    /// </summary>
+    [Test]
+    [Arguments("\r")]
+    [Arguments("\u001b")]
+    [Arguments("\u001b[A")]
+    public async Task C2849_Keys_after_each_Enter_page_after_an_hour(string key)
+    {
+        await using var h = await CreateAsync(AgentKind.Codex);
+        h.Adapter.SwallowSubmits = int.MaxValue;
+        var write = await PassAsync(() => SendAsync(h, MessageSendMode.WhenIdle));
+
+        foreach (var minute in new[] { 2, 12, 24, 36, 48, 58 })
+            await PassAsync(() => SweepAtAsync(h, write.AddMinutes(minute)));
+        (await TitlesAsync(h)).ShouldBeEmpty();
+        foreach (var minute in new[] { 62, 66 })
+            await PassAsync(() => SweepAtAsync(h, write.AddMinutes(minute)));
+
+        h.Adapter.KillGenerationCalls.ShouldBeEmpty();
+        var page = (await TitlesAsync(h)).ShouldHaveSingleItem();
+        page.ShouldContain("Somebody is using its terminal");
+        page.ShouldContain("restart the session");
+
+        // The key goes in while the queue still waits for the record. A pass that presses no Enter gets none.
+        async Task<DateTime> PassAsync(Func<Task> pass)
+        {
+            DateTime? enter = null;
+            h.Adapter.BeforeInput = (input, _) =>
+            {
+                if (input == "\r") enter ??= h.Now;
+                return Task.CompletedTask;
+            };
+            var start = h.Now;
+            var running = pass();
+            while (!running.IsCompleted && !(enter is { } at && h.Now >= at.AddSeconds(3)))
+                await Task.Delay(5);
+            if (!running.IsCompleted)
+            {
+                await TypeAsync(h, key);
+                h.Adapter.PrimeComposer(Body);
+            }
+            await running;
+            return start;
+        }
+    }
+
+    /// <summary>
+    /// A "yes" cannot be found in the transcript, so no later look can tell that it arrived. It must not go out twice.
+    /// </summary>
+    [Test, MatrixDataSource]
+    public async Task C2849_A_short_message_with_Now_is_parked(
+        [Matrix(AgentKind.ClaudeCode, AgentKind.Codex)] AgentKind kind, [Matrix(3, 36)] int second)
+    {
+        await using var h = await CreateAsync(kind);
+        h.Adapter.OnSubmitted = _ => Task.CompletedTask;
+        ConflictException? answer = null;
+
+        var write = await TypeAtAsync(h, second, async () => answer = await Should.ThrowAsync<ConflictException>(() =>
+            ImmediateDeliveryAnswer.ForAsync(ImmediateDeliveryAnswer.NoRow,
+                () => h.Queue.EnqueueAsync(h.SessionId, "yes", MessageSendMode.Now, Ct))));
+
+        answer!.Code.ShouldBe(ImmediateDeliveryAnswer.UnknownCode);
+        answer.Message.ShouldContain("Check the session first");
+        (await TitlesAsync(h)).ShouldHaveSingleItem().ShouldContain("It is parked. ");
+        await h.InsertTurnAsync("yes", "done");
+        await ClearAsync(h);
+        await SweepAtAsync(h, write.AddMinutes(3));
+        await SweepAtAsync(h, write.AddMinutes(14));
+        h.Adapter.SubmittedBodies.ShouldBe(["yes"]);
+        h.Adapter.KillGenerationCalls.ShouldBeEmpty();
+        (await TitlesAsync(h)).Count.ShouldBe(1);
+    }
+
+    /// <summary>
+    /// The terminal took the first Enter, and a key of the person overtook the second. A later pass
+    /// must not type the message again. A /compact is short as well, but its boundary in the transcript proves it, so it waits.
+    /// </summary>
+    [Test]
+    [Arguments("yes", true)]
+    [Arguments("/compact", false)]
+    public async Task C2849_A_short_message_whose_repeated_Enter_was_overtaken_is_parked(string body, bool parked)
+    {
+        await using var h = await CreateAsync(AgentKind.ClaudeCode);
+        h.Adapter.OnSubmitted = _ => Task.CompletedTask;
+        var enters = 0;
+        h.Adapter.BeforeConditionalAdmission = async (request, _) =>
+        {
+            var second = request.Input == "\r" && ++enters == (body == "yes" ? 2 : 1);
+            if (second) await TypeAsync(h, Draft);
+            h.Adapter.ConditionalOutcomeOverride = second ? ConditionalInputOutcomes.StaleObservation : null;
+        };
+
+        await Should.ThrowAsync<ConflictException>(() => ImmediateDeliveryAnswer.ForAsync(ImmediateDeliveryAnswer.NoRow,
+            () => h.Queue.EnqueueAsync(h.SessionId, body, MessageSendMode.Now, Ct)));
+
+        (await RowAsync(h)).DeliveryAttempts.ShouldBe(parked ? 3 : 1);
+        (await TitlesAsync(h)).Count.ShouldBe(parked ? 1 : 0);
+    }
+
     // The person types this many seconds after the queue's first Enter, whether or not the queue looks at the screen then.
     private static async Task<DateTime> TypeAtAsync(BridgeQueueHarness h, int second, Func<Task> send, Func<Task>? type = null)
     {
@@ -857,6 +958,12 @@ public class C2822PersonsDraftTests
         await using var db = BridgeQueueHarness.CreateContext();
         return await db.AgentIncidents.AsNoTracking().Where(i => i.AgentId == h.AgentId
             && i.Kind == AgentIncidentKind.DeliveryVerificationFailed).Select(i => i.Message).ToListAsync();
+    }
+
+    private static async Task<List<string>> TitlesAsync(BridgeQueueHarness h)
+    {
+        await using var db = BridgeQueueHarness.CreateContext();
+        return await db.Alerts.AsNoTracking().Where(a => a.SessionId == h.SessionId).Select(a => a.Title).ToListAsync();
     }
 
     private static async Task<int> PagesAsync(BridgeQueueHarness h)

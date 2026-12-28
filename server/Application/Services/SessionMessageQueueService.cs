@@ -668,7 +668,7 @@ public sealed partial class SessionMessageQueueService
             await nowLock.WaitAsync(ct);
             DeliveryOutcome outcome;
             var written = InputWriteTrace.BeginWrite();
-            (string Body, TranscriptBaseline Baseline, bool Waits)? unfinished = null;
+            (string Body, TranscriptBaseline Baseline, bool Waits, bool Parks)? unfinished = null;
             try
             {
                 if (!await CanWriteResumeInputAsync(sessionId, ct))
@@ -705,8 +705,10 @@ public sealed partial class SessionMessageQueueService
 
                 var capturedGeneration = await CaptureSessionGenerationAsync(sessionId, ct);
                 if (IsCompactCommand(kind, nowBody))
-                    unfinished = (nowBody, nowBaseline, false);
+                    unfinished = (nowBody, nowBaseline, false, false);
                 outcome = await DeliverAsync(sessionId, nowBody, ct, nowBaseline);
+                // CARD-2849: a "yes" cannot be found in the transcript later, and its Enter may have been pressed. A person decides.
+                var noLaterProof = !PromptSubmissionMatch.RequiresTextMatch(nowBody) && !IsCompactCommand(kind, nowBody);
                 if (outcome.SubmitWithheld || outcome.HeldByDraft || outcome.NoBox)
                 {
                     // CARD-2821: a screen that nobody could read says nothing about the session. As a row, the
@@ -715,8 +717,10 @@ public sealed partial class SessionMessageQueueService
                     // A /compact whose Enter was sent keeps its own rule (CARD-2809).
                     var waits = (outcome.HeldByDraft || outcome.NoBox)
                         && (outcome.Verdict == DeliveryVerdict.NoComposerEvidence || !IsCompactCommand(kind, nowBody));
-                    unfinished = (nowBody, nowBaseline, waits);
-                    throw new InputDeliveryUncertainException(sessionId, !waits ? null : outcome.NoBox ? NoBoxAnswer : HeldByDraftAnswer);
+                    var parks = waits && noLaterProof;
+                    unfinished = (nowBody, nowBaseline, waits, parks);
+                    throw new InputDeliveryUncertainException(sessionId,
+                        !waits || parks ? null : outcome.NoBox ? NoBoxAnswer : HeldByDraftAnswer);
                 }
                 if (outcome.Verdict != DeliveryVerdict.NoTranscriptRecord)
                     unfinished = null;
@@ -785,8 +789,8 @@ public sealed partial class SessionMessageQueueService
                     if (!IsCompactCommand(kind, nowBody)
                         && await ReadPersonsTextAsync(sessionId, kind, nowBody, ct) == PersonsText.Stands)
                     {
-                        unfinished = (nowBody, nowBaseline, true);
-                        throw new InputDeliveryUncertainException(sessionId, HeldByDraftAnswer);
+                        unfinished = (nowBody, nowBaseline, true, noLaterProof);
+                        throw new InputDeliveryUncertainException(sessionId, noLaterProof ? null : HeldByDraftAnswer);
                     }
                     if (unfinished is not null && !await ClaudeBoxHoldsAsync(sessionId, nowBody, ct))
                         throw new InputDeliveryUncertainException(sessionId);
@@ -810,7 +814,8 @@ public sealed partial class SessionMessageQueueService
                 && InputDeliveryUncertainException.Is(ex))
             {
                 // Also when the caller has gone or the connection broke during the wait: Claude compacts all the same.
-                await KeepUnfinishedAsync(sessionId, unfinished.Value.Body, origin, unfinished.Value.Baseline, unfinished.Value.Waits);
+                await KeepUnfinishedAsync(sessionId, unfinished.Value.Body, origin, unfinished.Value.Baseline,
+                    unfinished.Value.Waits, unfinished.Value.Parks);
                 throw;
             }
             finally
@@ -4371,6 +4376,8 @@ public sealed partial class SessionMessageQueueService
         await HandleDeliveryFailureAsync(sessionId, ids, outcome.Verdict, ct, capturedGeneration,
             enterOnlyRecovery: true, pointerConsumed: outcome.PointerConsumed,
             heldByDraft: outcome.HeldByDraft || outcome.NoBox || tookEnter, mayHaveArrived: mayHaveArrived || outcome.NoBox);
+        // CARD-2849: such a cycle is not counted, so a key after each Enter would hide a terminal that hangs for good.
+        if (outcome.HeldByDraft) await PageHeldByDraftAsync(sessionId, head, ct);
         return FlushResult.Failed;
     }
 
@@ -4727,7 +4734,7 @@ public sealed partial class SessionMessageQueueService
     // confirm window, and the next message would be typed into the compaction. Keep the attempt as the queue does.
     // CARD-2821: the same for a message whose Enter was withheld. It may still stand in the box.
     private async Task KeepUnfinishedAsync(
-        Guid sessionId, string body, QueuedMessageOrigin origin, TranscriptBaseline baseline, bool waits)
+        Guid sessionId, string body, QueuedMessageOrigin origin, TranscriptBaseline baseline, bool waits, bool parks)
     {
         var ct = CancellationToken.None; // The caller may be gone.
         await using var scope = _scopeFactory.CreateAsyncScope();
@@ -4745,13 +4752,14 @@ public sealed partial class SessionMessageQueueService
             DeliveryVerdict = waits ? DeliveryVerdict.NoTranscriptRecord : null,
             DeliveryVerdictAt = waits ? UtcNow() : null,
             Origin = origin,
-            DeliveryAttempts = 1,
+            DeliveryAttempts = parks ? MaxAttempts : 1,
             LastDeliveryStartedAt = started,
             LastDeliveryGeneration = baseline.Generation,
             LastDeliveryBaselineSequence = baseline.Observable ? baseline.MaxSequence : null,
         });
         await store.SaveAsync(ct);
-        if (waits) await ReportHeldByDraftAsync(sessionId, started);
+        if (parks) await PageLostDeliveriesAsync(sessionId, ct);
+        else if (waits) await ReportHeldByDraftAsync(sessionId, started);
         await PublishQueueChangedAsync(await GetQueueAsync(sessionId, ct), ct);
     }
 

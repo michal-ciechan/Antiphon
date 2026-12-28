@@ -139,11 +139,11 @@ internal static class DeliveryFailurePage
             channelBound ? AlertSeverity.Critical : AlertSeverity.Error,
             Source: "supervisor",
             Title: $"{Who(row, agent)}: a message on session {DelegationReportFormatter.Short(sessionId)} has waited for "
-                + $"{(int)(now - row.CreatedAt).TotalMinutes} minutes. Somebody's typing in its terminal holds it back, for "
-                + $"the first time more than {SessionMessageQueueService.HeldByDraftPageAfter.TotalMinutes:0} minutes ago. "
-                + "Submit or clear the text there.",
-            Detail: $"{Kind(row.Origin)} {DelegationReportFormatter.Short(row.Id)}. The queue does not press Enter on a "
-                + "person's unfinished text, and every key makes it wait longer. Messages behind this one wait too.",
+                + $"{(int)(now - row.CreatedAt).TotalMinutes} minutes. Somebody is using its terminal, and that holds it back, "
+                + $"for the first time more than {SessionMessageQueueService.HeldByDraftPageAfter.TotalMinutes:0} minutes ago. "
+                + "Submit or clear any text there. If the terminal does not react, restart the session.",
+            Detail: $"{Kind(row.Origin)} {DelegationReportFormatter.Short(row.Id)}. The queue does not press Enter while "
+                + "somebody types or presses keys there, and every key makes it wait longer. Messages behind this one wait too.",
             DedupKey: HeldByDraftKey(sessionId),
             AgentId: agent?.Id,
             SessionId: sessionId);
