@@ -6,7 +6,96 @@ Investigated at `9c3ebd7bf71e700840c9e7f73d145a8d6d1f837d` on 2026-12-28. No cod
 **By running the groups that do not depend on Windows on server2 at the same time as the desktop run, plus fewer and larger groups. Two light groups at once on the desktop come last.**
 **The main risk is not a missed Windows fault. It is server2: it needs three of its four build slots for about as long as the desktop runs, and under load some groups there are green only on a second try.**
 
+**Review of slice 2: five hours is only reached if the landing, worktree and process tests also leave Windows. With the safer rule about 7 to 9 hours remain. See the next section.**
+
 Status: root cause confirmed. The wall time is the sum of the group times, because the runner refuses a second group. Minutes marked (e) are estimates, the others are measured or come from the named run.
+
+## Result of slice 2, checked in Review (2026-12-28)
+
+Reviewed at `2d8d025aae8c766334a8878525349d207e785465`. The savings estimates in section 5 are older than this section. Where they differ, use this section.
+
+**Neither number is right.** The text scan's 58 to 72% is about right for "the test's own code has no Windows signal" (52% of the Antiphon.Tests cases). It is too high for what can safely leave. The command's 10.84% is too low, because it counts harmless words in shared helpers as a need for Windows. Its 0.65 minutes is the time of 18 of the 1,647 cases. The other 1,629 have no usable time and count as zero.
+
+### Why the command keeps a class on Windows
+
+Release cases from the source count. "Touches the system" means that the class has a process or git limiter, starts a process, uses a real git fixture, or opens, moves or deletes files. That was read from the text and is approximate.
+
+| Reason | Antiphon.Tests classes | Cases | Of these, touches the system | All suites, cases |
+|---|---:|---:|---:|---:|
+| Only a shared helper has the signal | 513 | 5,824 | 3,832 | 14,078 |
+| Own code: OS branch, Windows program, file sharing, gate | 163 | 4,060 | 3,690 | 6,419 |
+| Own code: only a path literal, the name `PtyHost`, or the word `WindowsOnly` in a string | 122 | 2,026 | 1,267 | 4,218 |
+| No signal, only the Linux proof is missing | 218 | 1,647 | 304 | 7,128 |
+| Mixed with Linux-only cases | 31 | 978 | 831 | 1,806 |
+| Only an impact edge | 40 | 381 | 137 | 1,196 |
+| Policy row, marker or base class | 7 | 79 | 37 | 165 |
+| Whole suite by rule | 0 | 0 | 0 | 5,443 |
+| Linux only | 19 | 192 | 192 | 871 |
+
+1,080 of the 1,426 helper-only classes are there because they use the test database. The database fixture reaches three files with a "signal": an error text in `ProductionRunnerGuard` that names `C:\src\Antiphon`, and two uses of `FileShare` in the database cache. By this rule no database test can ever leave Windows. `BridgeQueueHarness` counts because it stores a `cmd.exe` path as configuration.
+
+### Two samples, judged by reading
+
+30 classes, drawn with a fixed seed from the 3,475 that the command keeps on Windows (all suites):
+
+| Judgement | Classes |
+|---|---|
+| Needs Windows (3) | LandRecoveryCheckoutTests, StandingRunnerCwdTests, ModernPtyDa1Tests |
+| A Windows fault could hide, since it uses real git, worktrees or processes (8) | TaskWorktreeRetirementTests, PostLandMutationDeliveryTests, RepairSourceDispatchTests, AgentTaskScopeOverlapCreateTests, LandingGitBatchingTests, LandGraphEvaluationTests, RcShadowDirtyDifferentialTests, OrchestratorInvestigationHookSuiteTests |
+| No need (19) | 13 only through a helper, 2 only without proof, 2 path literals as data, 1 impact edge, 1 suite rule |
+
+15 more Antiphon.Tests classes with a signal in their own code: 5 need Windows (locked files, junctions, ACLs, OS-specific roots), 5 possibly, 5 do not.
+
+Rule (b) below would free 19 of these 45 classes. None of the 19 was judged to need Windows. With 19 classes, up to about 15% wrong ones could still go unseen.
+
+### What could leave the desktop
+
+Rule (a) is the command as built. Rule (b) is the one Review would defend. Rule (b+) also moves the classes that touch the system, and is an upper limit.
+
+Changes from (a) to (b), with the reason for each:
+
+1. **Ignore signals in shared helpers.** They describe the helper. A class that really works on the system is caught by point 4.
+2. **Ignore impact edges.** An edge says that a file is used, not that its Windows branch runs.
+3. **Path literals, `SessionBackends.PtyHost` and the word `WindowsOnly` in a string are data.** `PtyHost` is also the Linux backend.
+4. **Tighter than (a): a class that touches the system stays.** Past Windows faults were junctions, slashes, locked files and batch files.
+5. Suite rules, markers, policy rows and OS branches in the test's own code stay as they are. A green Linux run is still required.
+
+Minutes are for the desktop. The run's measured suite time is split once by price and once by number of cases, because only 372 of the 1,113 Antiphon.Tests classes have a price and those prices sum to three times the real time.
+
+| Suite (minutes in the run) | (a) cases | (a) min | (b) cases | (b) min | (b+) cases | (b+) min |
+|---|---:|---:|---:|---:|---:|---:|
+| Antiphon.Tests (304) | 1,647 | 8 to 34 | 4,338 | 30 to 89 | 9,878 | 174 to 202 |
+| E2E (130) | 38 | 9 to 20 | 58 | 18 to 31 | 114 | 37 to 61 |
+| ServerStack (69) | 18 | 0 to 2 | 215 | 2 to 20 | 332 | 2 to 31 |
+| SessionRunner (22) | 0 | 0 | 0 | 0 | 0 | 0 |
+| Rest (75) | 5,425 | 5 to 18 | 11,923 | 20 to 40 | 16,296 | 55 to 56 |
+| **Sum (600)** | **7,128** | **22 to 74** | **16,534** | **70 to 180** | **26,620** | **269 to 349** |
+
+The command itself confirms 0 cases today, since it was given no Linux run folder. Of the 16,534 cases in (b), 6,902 are Integration, the kind that ran on Linux on 2026-12-28. The others are not covered by that run. That run left the browser tests out.
+
+**How sure:** the case counts are good to a few percent. The minutes are good to a factor of three for (a) and (b). The lower end is more likely, because the classes that stay are the slow ones.
+
+### What this makes of "ten hours to about five"
+
+| Rule | Desktop time left | With slice 1 (30 to 50 min, partly the same minutes) |
+|---|---:|---:|
+| (a) | 8.8 to 9.6 h | 8 to 9 h |
+| (b) | 7 to 8.8 h | 6.2 to 8.3 h |
+| (b+) | 4.2 to 5.5 h | 3.3 to 5 h |
+
+**Five hours needs (b+).** That means moving the landing, worktree and process tests too. A Windows fault could hide there, so it needs a decision and a regular Windows sample.
+
+**ServerStack is not a good first slice.** Two classes, `RemoteScriptContractTests` and `RollingVolumeRecycleScriptTests`, hold about 64 of its 69 minutes by price. Both also check Windows paths or an OS branch. They have to be split first. One E2E class, `AgentTaskLandDeliveryE2ETests`, holds about 54 of the 130 E2E minutes and stays on Windows by policy.
+
+### Faults in the command
+
+1. Helper signals are taken over whatever the helper does with them. This is the main reason for the low number.
+2. Classes without a time count as 0 minutes. The text shows how many classes were timed, but not that this is 18 of 1,647 cases.
+3. 437 Linux-only cases sit in mixed classes and are counted under Windows. The true Linux-only number is 1,308, not 871.
+4. The enum name `PtyHost` and the word `WindowsOnly` in a string count as Windows signals.
+5. Real git, process and file work is not a signal. 83 candidate classes (629 cases) do such work and would be marked "either" after one green Linux run.
+
+**Recommendation: do not land the command.** It is 729 lines with tests, no other code uses it, and its answer is now here. If a run is split later, the placement belongs beside `LinuxTestsList`, which already reads the compiled tests.
 
 ## 1. Where the ten hours go
 
