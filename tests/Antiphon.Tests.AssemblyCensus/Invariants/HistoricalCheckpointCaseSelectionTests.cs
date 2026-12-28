@@ -23,7 +23,8 @@ public sealed class HistoricalCheckpointCaseSelectionTests
     {
         var root = DockerStackDocuments.RepoRoot;
         var failures = HistoricalCheckpointCaseAudit.Check(root, CensusAssemblies.Cases(CensusAssemblies.Main, CensusAssemblies.Checkpoints,
-            CensusAssemblies.CheckpointContracts, CensusAssemblies.Invariants, CensusAssemblies.ApiKeys, CensusAssemblies.PhoneHome, CensusAssemblies.Release, CensusAssemblies.Scripts, CensusAssemblies.ServerStack));
+            CensusAssemblies.CheckpointContracts, CensusAssemblies.Invariants, CensusAssemblies.ApiKeys, CensusAssemblies.PhoneHome, CensusAssemblies.OperatorCli, CensusAssemblies.Release, CensusAssemblies.Scripts,
+            CensusAssemblies.ServerStack));
         failures.ShouldBeEmpty(string.Join('\n', failures));
     }
 }
@@ -62,8 +63,10 @@ internal static class HistoricalCheckpointCaseAudit
         // namespace in Antiphon.Tests.Checkpoints.Contracts and answer for the Checkpoints rows recorded before the split.
         string Owner(LiveLaneNode node) => node.Project switch
         {
-            // Historical rows still bind ApiKeys, PhoneHomeDirectoryTests, C1008PlatformContractTests, DerivedImpactIndexTests and QualificationCheckoutSourceTests under the original assembly.
-            CensusAssemblies.Invariants or CensusAssemblies.ApiKeys or CensusAssemblies.PhoneHome or CensusAssemblies.Release or CensusAssemblies.Scripts or CensusAssemblies.ServerStack => CensusAssemblies.Main,
+            // Historical rows still bind ApiKeys, PhoneHomeDirectoryTests, C1008PlatformContractTests, DerivedImpactIndexTests,
+            // QualificationCheckoutSourceTests and the two delegate switch classes under the original assembly.
+            CensusAssemblies.Invariants or CensusAssemblies.ApiKeys or CensusAssemblies.PhoneHome or CensusAssemblies.OperatorCli
+                or CensusAssemblies.Release or CensusAssemblies.Scripts or CensusAssemblies.ServerStack => CensusAssemblies.Main,
             CensusAssemblies.CheckpointContracts => CensusAssemblies.Checkpoints,
             _ => node.Project,
         };
