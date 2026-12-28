@@ -175,7 +175,7 @@ public sealed class AgentTaskRetryLivingSessionTests(RetryLivingSessionWebAppFac
         var sent = await PostAsync(task, verb, "{}");
 
         sent.Status.ShouldBe(HttpStatusCode.OK, sent.Text);
-        factory.Directory.Kills.ShouldBe([task.SessionId]);
+        StopsOf(task).ShouldBe(1);
         factory.Directory.Asked.Count.ShouldBe(1);
         var again = await TaskAsync(task);
         (again.Status, again.Attempt).ShouldBe((AgentTaskStatus.Queued, 2));
@@ -337,7 +337,7 @@ public sealed class AgentTaskRetryLivingSessionTests(RetryLivingSessionWebAppFac
 
         var blocked = await TaskAsync(task);
         (blocked.Status, blocked.AgentSessionId).ShouldBe((AgentTaskStatus.Blocked, (Guid?)null));
-        factory.Directory.Kills.ShouldBeEmpty();
+        StopsOf(task).ShouldBe(0);
     }
 
     /// <summary>The only automatic caller of a retry. An accepted answer continues the task, so it is no repeat.</summary>
@@ -544,7 +544,7 @@ public sealed class AgentTaskRetryLivingSessionTests(RetryLivingSessionWebAppFac
         var plain = reason is null ? "Canceled." : "Canceled: " + reason;
         if (why is null)
         {
-            factory.Directory.Kills.ShouldBe([task.SessionId]);
+            StopsOf(task).ShouldBe(1);
             text.ShouldBe(plain);
             return;
         }
@@ -566,12 +566,15 @@ public sealed class AgentTaskRetryLivingSessionTests(RetryLivingSessionWebAppFac
 
         (await PostAsync(task, "retry", "{}")).Status.ShouldBe(HttpStatusCode.OK);
 
-        factory.Directory.Kills.ShouldBe([task.SessionId]);
+        StopsOf(task).ShouldBe(1);
     }
+
+    /// <summary>The stop of a launch that this host refused can arrive after its test, so only the own session counts.</summary>
+    private int StopsOf(Seeded task) => factory.Directory.Kills.Count(id => id == task.SessionId);
 
     private async Task ShouldStillRunAsync(Seeded task)
     {
-        factory.Directory.Kills.ShouldBeEmpty();
+        StopsOf(task).ShouldBe(0);
         await using var scope = factory.Services.CreateAsyncScope();
         (await scope.ServiceProvider.GetRequiredService<AppDbContext>().AgentSessions.AsNoTracking()
             .SingleAsync(s => s.Id == task.SessionId)).Status.ShouldBe(SessionStatus.Running);
@@ -964,7 +967,7 @@ public sealed class AgentTaskRetryLivingSessionTests(RetryLivingSessionWebAppFac
         (row.Status, row.Attempt, row.AgentSessionId, row.ModelLevel, row.EscalatedFrom)
             .ShouldBe((task.Status, 1, (Guid?)task.SessionId, AgentModelLevel.Medium, (AgentModelLevel?)null));
         if (!stopped)
-            factory.Directory.Kills.ShouldBeEmpty();
+            StopsOf(task).ShouldBe(0);
     }
 
     private async Task<Seeded> SeedAsync(string? runner, AgentTaskStatus status = AgentTaskStatus.Failed,
