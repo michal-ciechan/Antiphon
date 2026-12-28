@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 
 // Unit 40 of the 2026-11-22 plan: the owned fake `codex --version` child of CodexCliVersionTestFixture
-// (SessionRunner.Tests) and RunnerCodexCliEvidenceTests' ProbeIo (Antiphon.Tests). It replaced
+// (SessionRunner.Tests) and RunnerCodexCliEvidenceTests' ProbeIo (Antiphon.Tests.Tui). It replaced
 // tests/Antiphon.SessionRunner.Tests/Fixtures/CodexVersionChild.ps1, which ran under pwsh -File. Both suites stage this
 // program as custody-child and start it as: dotnet <custody-child>/Antiphon.CustodyTestChild.dll codex-version <mode>
 // <receipt-root>, with the environment the probe gave its child. The output is the script's: Write is the literal text,

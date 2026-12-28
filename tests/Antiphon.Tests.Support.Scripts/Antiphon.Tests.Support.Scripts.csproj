@@ -23,6 +23,7 @@
     <InternalsVisibleTo Include="Antiphon.Server.RunnerSettlement.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Scripts" />
     <InternalsVisibleTo Include="Antiphon.Tests.Release" />
+    <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
     <InternalsVisibleTo Include="Antiphon.Tests.Invariants" />
     <ProjectReference Include="../Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj" />
     <ProjectReference Include="../../scripts/lib/Antiphon.Nightly/Antiphon.Nightly.csproj" />

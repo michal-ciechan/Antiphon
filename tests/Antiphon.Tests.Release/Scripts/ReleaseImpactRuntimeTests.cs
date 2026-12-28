@@ -223,7 +223,7 @@ public sealed class ReleaseImpactRuntimeTests
             "tests/Antiphon.Server.SessionQueue.Tests/Application/SessionMessageQueuePhoneHomeDropTests.cs",
             "tests/Antiphon.Tests.Support.Web/Antiphon.Tests.Support.Web.csproj",
             "tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs",
-            "tests/Antiphon.Tests/Agents/GrokStartupReadinessTests.cs", "tests/Antiphon.Tests/Agents/GrokStartupFixture.cs",
+            "tests/Antiphon.Tests/Agents/GrokLinuxBlockingPromptTests.cs", "tests/Antiphon.Tests/Agents/GrokStartupFixture.cs",
             "tests/Antiphon.Tests/Agents/Fixtures/card0778/startup-frames.json",
             "tests/Antiphon.Tests.Release/Scripts/ReleaseImpactRuntimeTests.cs",
             "server/Antiphon.Server.csproj", "server/Program.cs", "server/appsettings.json",
@@ -240,7 +240,7 @@ public sealed class ReleaseImpactRuntimeTests
         string[] expected =
         [
             release + "::Antiphon.Tests.Scripts.ReleaseImpactRuntimeTests",
-            "tests/Antiphon.Tests/Antiphon.Tests.csproj::Antiphon.Tests.Agents.GrokStartupReadinessTests",
+            "tests/Antiphon.Tests/Antiphon.Tests.csproj::Antiphon.Tests.Agents.GrokLinuxBlockingPromptTests",
         ];
         foreach (var path in new[] { "server/Program.cs", "server/appsettings.json" })
         {

@@ -554,7 +554,7 @@
     {
       "id": "pty-host-fixture",
       "globs": [
-        "tests/Antiphon.Tests/Agents/Card1277PtyHostFixtureTests.cs",
+        "tests/Antiphon.Tests.Tui/Agents/Card1277PtyHostFixtureTests.cs",
         "src/Antiphon.FakeClaude/**",
         "src/Antiphon.FakeGrok/**",
         "src/Antiphon.Agents.Pty/**",

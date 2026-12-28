@@ -7,3 +7,7 @@
 Antiphon.Tests.Agents.RawPtyAdapterTests
 # CARD-0487: historical allowance, Claude local-shell PTY cost.
 Antiphon.Tests.Agents.ClaudeAdapterLocalShellTests
+# CARD-0778: isolated migrated database and real Grok adapter startup/queue ordering.
+Antiphon.Tests.Application.GrokStartupReadyOrderingTests
+# CARD-1029: isolated PostgreSQL and local/remote provider readiness, queue and complete-receipt matrices.
+Antiphon.Tests.Application.Codex.CodexCliObservationGapTests

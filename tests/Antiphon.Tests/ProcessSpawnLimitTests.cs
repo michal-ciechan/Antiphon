@@ -27,7 +27,6 @@ public class ProcessSpawnLimitTests
         typeof(CardReviewServiceIntegrationTests),
         // CARD-1729 phase 7: WorktreeManagerGitIntegrationTests moved to Antiphon.Server.Git.Tests (ServerGitProcessSpawnLimitTests).
         // AgentTaskLandHalfResetWindowsTests moved to Antiphon.Server.LandCleanup.Tests, which checks its limiter in the assembly hook.
-        typeof(SessionRunnerRuntimeTests),
         // CARD-1729 phase 6: RawPtyAdapterTests, CodexAdapterLocalShellTests and ClaudeAdapterLocalShellTests moved to
         // Antiphon.Tests.Tui, whose TuiProcessSpawnLimitTests holds them on its floor.
         // Herdr/Codex extraction slice 18: CodexAdapterIntegrationTests became CodexRealServiceAdapterTests (real model) and
@@ -37,8 +36,6 @@ public class ProcessSpawnLimitTests
         typeof(AgentSessionServiceIntegrationTests),
         typeof(SessionMessageQueuePtyIntegrationTests),
         typeof(SessionMessageQueueGrokPtyIntegrationTests),
-        typeof(DelegationBriefCeilingPtyTests),
-        typeof(GrokDelegateEndToEndTests),
         typeof(SlashCommandMenuReconciliationTests),
         typeof(ClaudeRealCliStubProxyCanaryTests),
         typeof(GrokRealCliStubProxyCanaryTests),

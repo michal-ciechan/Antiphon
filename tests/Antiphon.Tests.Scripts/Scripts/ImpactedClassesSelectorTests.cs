@@ -91,12 +91,13 @@ public sealed partial class ImpactedClassesSelectorTests
         {
             "AgentTaskMidTurnRefineTests",
             "GrokRulesCompactionRecoveryTests",
-            "CodexCliObservationGapTests", "GrokRulesReadyOrderingTests",
+            "GrokRulesReadyOrderingTests",
         })
             filters.Any(row => row.Item1 == "tests/Antiphon.Tests"
                 && row.Filter.Contains("(" + name + "*)", StringComparison.Ordinal))
                 .ShouldBeTrue(path + " selects " + name);
         AssertProjectOf(filters, "AttentionServiceTests", "tests/Antiphon.Server.Attention.Tests");
+        AssertProjectOf(filters, "CodexCliObservationGapTests", "tests/Antiphon.Tests.Tui");
         AssertProjectOf(filters, "SessionQueueAbandonTests", "tests/Antiphon.Server.Hosting.Tests");
         AssertProjectOf(filters, "LandRefusalDeliveryWitnessTests", "tests/Antiphon.Server.LandDelivery.Tests");
         AssertProjectOf(filters, "PhoneHomeOutageMentionTests", "tests/Antiphon.Server.PhoneHome.Tests");

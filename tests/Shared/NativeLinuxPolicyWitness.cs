@@ -119,7 +119,9 @@ public static class NativeLinuxPolicyWitness
     // its class. Record count, order and every other field are unchanged.
     // Smaller builds group 3a moves the C0824RefOnlyNativeTests record (Linux) from suite antiphon to suite server-runner-settlement
     // with its class. Record count, order and every other field are unchanged.
-    public const string LegacyExclusionDigest = "b371af725af433ad647da6c6d5c5509c0f1947629b8167f40bd72191e5ed358c";
+    // Smaller builds group 3b moves the Linux records of PtyDeliveryCeilingsTests and SessionRunnerRuntimeTests from suite antiphon to suite
+    // tui with their classes. Record count, order and every other field are unchanged.
+    public const string LegacyExclusionDigest = "6d7976c9af63e776f4e5db3cd3ada8b0ee021db6a5e9cc4763488ac8f1c5e89a";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
     public const string BaselineResourceName = "Antiphon.TestSupport.NativeLinuxWindowsBaseline.json";
@@ -143,7 +145,7 @@ public static class NativeLinuxPolicyWitness
     public static readonly string[] WitnessedRowKeys =
     [
         "server-phonehome\nPhoneHomeMirrorJoinTests\n",
-        "antiphon\nUnixDelegateLaunchArgvTests\n",
+        "tui\nUnixDelegateLaunchArgvTests\n",
         "checkpoint-contracts\nCheckpointBoundedReaderTests\n",
         "checkpoint-contracts\nCheckpointSourceGitBoundsTests\n",
         "checkpoint-contracts\nCheckpointFixtureProcessTests\n",
@@ -638,6 +640,12 @@ public static class NativeLinuxPolicyWitness
         "PhoneHomeMirrorJoinTests",
     };
 
+    // Smaller builds group 3b: likewise for the tui suite (tests/Antiphon.Tests.Tui).
+    static readonly HashSet<string> BaselineTuiClasses = new(StringComparer.Ordinal)
+    {
+        "UnixDelegateLaunchArgvTests",
+    };
+
     static string IdentityOf(JsonElement item)
     {
         var suite = item.GetProperty("Suite").GetString() ?? "";
@@ -655,6 +663,8 @@ public static class NativeLinuxPolicyWitness
             suite = "test-harness";
         else if (suite == "antiphon" && BaselinePhoneHomeClasses.Contains(SimpleClass(concrete)))
             suite = "server-phonehome";
+        else if (suite == "antiphon" && BaselineTuiClasses.Contains(SimpleClass(concrete)))
+            suite = "tui";
         return suite + "|" + concrete
             + "|" + (item.GetProperty("Declaring").GetString() ?? "")
             + "|" + (item.GetProperty("Signature").GetString() ?? "");

@@ -25,6 +25,18 @@ public class TuiProcessSpawnLimitTests
             typeof(Antiphon.Tests.Agents.RawPtyAdapterTests),
             // Herdr/Codex extraction slice 2: CodexAdapterLocalShellTests moved to Antiphon.Agents.Codex.Tests.
             typeof(Antiphon.Tests.Agents.ClaudeAdapterLocalShellTests),
+            // Smaller builds group 3b: the pty, runner and fake agent classes that came from Antiphon.Tests.
+            typeof(Antiphon.Tests.Agents.Card1277PtyHostFixtureTests),
+            typeof(Antiphon.Tests.Agents.ClaudeAdapterEffortPromptTests),
+            typeof(Antiphon.Tests.Agents.DirectSessionRunnerClientDisposalTests),
+            typeof(Antiphon.Tests.Agents.SessionRunnerRuntimeTests),
+            typeof(Antiphon.Tests.Application.Codex.CodexCliObservationGapTests),
+            typeof(Antiphon.Tests.Application.Codex.CodexCliObservationTests),
+            typeof(Antiphon.Tests.Application.DelegationBriefCeilingPtyTests),
+            typeof(Antiphon.Tests.Application.GrokDelegateEndToEndTests),
+            typeof(Antiphon.Tests.Application.GrokSignInRuntimeTests),
+            typeof(Antiphon.Tests.Application.RunnerCodexCliEvidenceTests),
+            typeof(Antiphon.Tests.Application.UnixDelegateLaunchArgvTests),
         ];
         foreach (var type in expected)
         {

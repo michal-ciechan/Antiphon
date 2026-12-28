@@ -138,8 +138,7 @@ public class SessionRunnerAbsenceEvidenceDocumentationTests
         runtime.ShouldNotContain(OldFallbackSentence, Case.Sensitive, "runtime: the fallback is not exhaustive (F2)");
         Pinned(runtime, CertificateSentence,
             RunnerPin("RunnerAbsenceEvidenceContractTests", "C1153_Real_unknown_transcript_has_a_separate_certificate"),
-            Pin(nameof(SessionRunnerAbsenceEvidenceClientTests),
-                nameof(SessionRunnerAbsenceEvidenceClientTests.C1153_Rejects_noncertificate_wire_shapes)),
+            ClientPin("C1153_Rejects_noncertificate_wire_shapes"),
             Pin(nameof(DelegationDispatchRecoveryBoundaryTests),
                 nameof(DelegationDispatchRecoveryBoundaryTests.C1153_Real_client_certificate_holds_original_input)),
             Pin(nameof(DelegationDispatchRecoveryBoundaryTests),
@@ -218,10 +217,8 @@ public class SessionRunnerAbsenceEvidenceDocumentationTests
         Pinned(credentials, CredentialSentence,
             RunnerPin("RunnerAbsenceEvidenceContractTests", "C1153_Http_authentication_covers_request_and_response"),
             RunnerPin("RunnerAbsenceEvidencePhoneHomeTests", "C1153_Authenticated_operation_preserves_binding"),
-            Pin(nameof(SessionRunnerAbsenceEvidenceClientTests),
-                nameof(SessionRunnerAbsenceEvidenceClientTests.C1153_Rejects_noncertificate_wire_shapes)),
-            Pin(nameof(SessionRunnerAbsenceEvidenceClientTests),
-                nameof(SessionRunnerAbsenceEvidenceClientTests.C1153_Freshness_and_cancellation_are_bounded)));
+            ClientPin("C1153_Rejects_noncertificate_wire_shapes"),
+            ClientPin("C1153_Freshness_and_cancellation_are_bounded"));
         var custody = Section(credentials, "### Runner absence-evidence key (CARD-1153)", "\n### ");
         var serverKey = $"SessionRunner:{nameof(ServerSettings.AbsenceEvidence)}:{nameof(Antiphon.Server.Application.Settings.SessionRunnerAbsenceEvidenceSettings.KeyPath)}";
         var runnerKey = $"SessionRunner:{nameof(RunnerSettings.AbsenceEvidence)}:{nameof(RunnerAbsenceEvidenceSettings.KeyPath)}";
@@ -243,6 +240,15 @@ public class SessionRunnerAbsenceEvidenceDocumentationTests
         var source = Read($"{RunnerTests}/{type}.cs");
         Regex.IsMatch(source, $@"public (async )?Task {Regex.Escape(method)}\(")
             .ShouldBeTrue($"runner pin {type}.{method} names no test method");
+        return Pin(type, method);
+    }
+
+    /// <summary>A pin into the client test class, which compiles in Antiphon.Tests.Tui.</summary>
+    private static string ClientPin(string method)
+    {
+        const string type = "SessionRunnerAbsenceEvidenceClientTests";
+        Regex.IsMatch(Read($"tests/Antiphon.Tests.Tui/Agents/{type}.cs"), $@"public (async Task|void|Task) {Regex.Escape(method)}\(")
+            .ShouldBeTrue($"client pin {type}.{method} names no test method");
         return Pin(type, method);
     }
 

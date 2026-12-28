@@ -286,10 +286,11 @@ public class BootStallDocumentationTests
             "a_provider_that_never_answers_boot_is_killed_and_retried_once_legacy_card_0353";
         const string witness =
             "a_provider_that_never_answers_boot_is_detected_until_explicit_retry";
-        var names = typeof(GrokDelegateEndToEndTests).GetMethods().Select(m => m.Name).ToArray();
-        names.ShouldNotContain(retiredOriginal);
-        names.ShouldNotContain(retiredLegacy);
-        names.ShouldContain(witness);
+        // The class compiles in Antiphon.Tests.Tui.
+        var source = Read("tests/Antiphon.Tests.Tui/Application/GrokDelegateEndToEndTests.cs");
+        source.ShouldNotContain($" {retiredOriginal}(", Case.Sensitive);
+        source.ShouldNotContain($" {retiredLegacy}(", Case.Sensitive);
+        source.ShouldContain($" {witness}(", Case.Sensitive);
     }
 
     private static TimeSpan OperatorDueAfter(int bootWait, int modelWait)

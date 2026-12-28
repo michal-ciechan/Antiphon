@@ -62,6 +62,7 @@
   <ItemGroup>
     <!-- Build the fake providers and the script harness host (ClaudeEffortFixtureTraceTests); they run from their own output folders. -->
     <ProjectReference Include="..\Antiphon.ScriptHarnessHost\Antiphon.ScriptHarnessHost.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\Antiphon.CustodyTestChild\Antiphon.CustodyTestChild.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\..\src\Antiphon.FakeClaude\Antiphon.FakeClaude.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\..\src\Antiphon.FakeGrok\Antiphon.FakeGrok.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
@@ -97,9 +98,19 @@
     <Compile Include="..\Shared\ProgressAwareWait.cs" Link="TestSupport\ProgressAwareWait.cs" />
     <Compile Include="..\Shared\DispatchWaitDiagnostic.cs" Link="TestSupport\DispatchWaitDiagnostic.cs" />
     <Compile Include="..\Shared\NativeWindowsGate.cs" Link="TestSupport\NativeWindowsGate.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/C1011GrokQualification.cs" Link="TestHelpers/C1011GrokQualification.cs" />
+    <Compile Include="../Antiphon.Tests/Application/GrokDelegateWorld.cs" Link="Linked/GrokDelegateWorld.cs" />
+    <Compile Include="../Antiphon.Tests/Agents/GrokStartupFixture.cs" Link="Linked/GrokStartupFixture.cs" />
+    <Compile Include="../Antiphon.Tests/Agents/GrokCaptureLaunch.cs" Link="Linked/GrokCaptureLaunch.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/GrokScreens.cs" Link="Linked/GrokScreens.cs" />
+    <Compile Include="../Antiphon.Tests/Agents/GrokLinuxStartupFixture.cs" Link="Linked/GrokLinuxStartupFixture.cs" />
+    <Compile Include="../Antiphon.Tests/Agents/ClaudeEffortRunner.cs" Link="Linked/ClaudeEffortRunner.cs" />
+    <Compile Include="../Antiphon.Tests/Agents/OwnedPtyWitness.cs" Link="Linked/OwnedPtyWitness.cs" />
+    <Compile Include="../Antiphon.Tests/Application/ParallelWorlds.cs" Link="Linked/ParallelWorlds.cs" />
     <Compile Include="..\Antiphon.Tests\ReflectionMode.cs" Link="ReflectionMode.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\LibGit2ConfigIsolation.cs" Link="TestHelpers\LibGit2ConfigIsolation.cs" />
     <Compile Include="..\Antiphon.Tests\TestHelpers\LibGit2ConfigIsolationAssemblyHook.cs" Link="TestHelpers\LibGit2ConfigIsolationAssemblyHook.cs" />
+    <EmbeddedResource Include="../../docs/superpowers/plans/2026-09-08-card-0449-claude-effort-dialog-captures.json" LogicalName="Card0449.EffortCaptures.json" />
     <EmbeddedResource Include="..\Shared\NativeLinuxOnlyAttribute.cs" LogicalName="Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs" />
     <EmbeddedResource Include="..\Shared\PlatformTaxonomy.cs" LogicalName="Antiphon.TestSupport.PlatformTaxonomy.cs" />
     <EmbeddedResource Include="..\Shared\NativeLinuxWindowsBaseline.json" LogicalName="Antiphon.TestSupport.NativeLinuxWindowsBaseline.json" />
@@ -120,10 +131,7 @@
     <Compile Include="../Antiphon.Tests/Agents/RealCliStubProcess.cs" Link="Agents/RealCliStubProcess.cs" />
     <Compile Include="../Antiphon.Tests/Agents/ScriptedCodexRunnerClient.cs" Link="Agents/ScriptedCodexRunnerClient.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/DirectSessionRunnerClient.cs" Link="TestHelpers/DirectSessionRunnerClient.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/EffortFixtureCompletion.cs" Link="TestHelpers/EffortFixtureCompletion.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/EffortFixtureComposer.cs" Link="TestHelpers/EffortFixtureComposer.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/HerdrDisposalHttpFixture.cs" Link="TestHelpers/HerdrDisposalHttpFixture.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/OwnedPtyFixtureCleanup.cs" Link="TestHelpers/OwnedPtyFixtureCleanup.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/TestOwnedPtyHost.cs" Link="TestHelpers/TestOwnedPtyHost.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/WorktreeLockChild.cs" Link="TestHelpers/WorktreeLockChild.cs" />

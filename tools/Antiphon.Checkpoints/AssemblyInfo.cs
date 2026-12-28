@@ -8,3 +8,4 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Antiphon.ServerStack.Tests")]
 [assembly: InternalsVisibleTo("Antiphon.Tests.Scripts")]
 [assembly: InternalsVisibleTo("Antiphon.Tests.Release")]
+[assembly: InternalsVisibleTo("Antiphon.Tests.Tui")]

@@ -223,7 +223,9 @@ public class NativeLinuxPolicyWitnessMutationTests
             stubs,
             RewriteFrozenRow("UnixDelegateLaunchArgvTests", "\"platform\": \"windows\"", "\"platform\": \"linux\""),
             checkPin: false,
-            baseline: "");
+            baseline: "",
+            // Smaller builds group 3b: UnixDelegateLaunchArgvTests and its frozen row moved to the tui suite.
+            suite: "tui");
         Has(linuxPlatform, "witnessed-row-reshaped", "UnixDelegateLaunchArgvTests");
         Has(linuxPlatform, "missing-marker", "Argv()");
 
@@ -245,7 +247,8 @@ public class NativeLinuxPolicyWitnessMutationTests
             stubs,
             RewriteFrozenRow("UnixDelegateLaunchArgvTests", "\"platform\": \"windows\"", "\"platform\": \"linux\", \"platform\": \"windows\""),
             checkPin: false,
-            baseline: "");
+            baseline: "",
+            suite: "tui");
         Has(duplicatePlatform, "duplicate-key", "platform");
         Lacks(duplicatePlatform, "witnessed-row-reshaped", "UnixDelegateLaunchArgvTests");
         Lacks(duplicatePlatform, "policy-hash", "");

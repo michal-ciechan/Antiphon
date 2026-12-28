@@ -1693,7 +1693,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Tests/Agents/RunnerGrokAdapterReadyTests.cs"
+        "tests/Antiphon.Tests.Tui/Agents/RunnerGrokAdapterReadyTests.cs"
       ],
       "sets": [
         "provider.grok.server-runner"
@@ -2043,7 +2043,8 @@
         "tests/Antiphon.Server.RunnerSettlement.Tests/Application/C2549TerminalLeaseReleaseTests.cs",
         "tests/Antiphon.Server.RunnerSettlement.Tests/Application/Card1619ExitConsumerTests.cs",
         "tests/Antiphon.Tests.Tui/Agents/PtyHostReconnectTests.cs",
-        "tests/Antiphon.Tests.Tui/Agents/PtyHostSlowReaderTests.cs"
+        "tests/Antiphon.Tests.Tui/Agents/PtyHostSlowReaderTests.cs",
+        "tests/Antiphon.Tests.Tui/Application/UnixDelegateLaunchArgvTests.cs"
       ],
       "sets": [
         "release-gate.platform"
@@ -3241,7 +3242,7 @@
         "tests/Antiphon.SessionRunner.Tests/GrokAuthProbeTests.cs",
         "tests/Antiphon.SessionRunner.Tests/GrokRulesFileStoreTests.cs",
         "tests/Antiphon.SessionRunner.Tests/GrokTranscriptTailerTests.cs",
-        "tests/Antiphon.Tests/Agents/RunnerGrokAdapterReadyTests.cs"
+        "tests/Antiphon.Tests.Tui/Agents/RunnerGrokAdapterReadyTests.cs"
       ],
       "reason": "Reviewed source inventory; discovery must reconcile exact members and classify remainder resources before unattended execution.",
       "owner": "CARD-1313",
@@ -3263,8 +3264,8 @@
         },
         {
           "class": "Antiphon.Tests.Agents.RunnerGrokAdapterReadyTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Agents/RunnerGrokAdapterReadyTests.cs"
+          "project": "tests/Antiphon.Tests.Tui/Antiphon.Tests.Tui.csproj",
+          "source": "tests/Antiphon.Tests.Tui/Agents/RunnerGrokAdapterReadyTests.cs"
         }
       ],
       "prerequisites": [],

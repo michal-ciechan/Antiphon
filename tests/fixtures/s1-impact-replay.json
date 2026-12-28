@@ -22,7 +22,7 @@
     "ClassName": "Card1277PtyHostFixtureTests",
     "Changes": {
       "docs/superpowers/plans/2026-10-15-card-1277-ptyhost-standing-recovery-plan.md": "",
-      "tests/Antiphon.Tests/Agents/Card1277PtyHostFixtureTests.cs": "ParallelLimiter<"
+      "tests/Antiphon.Tests.Tui/Agents/Card1277PtyHostFixtureTests.cs": "ParallelLimiter<"
     }
   },
   {

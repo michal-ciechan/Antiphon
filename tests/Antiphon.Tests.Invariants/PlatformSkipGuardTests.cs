@@ -49,12 +49,12 @@ public sealed class PlatformSkipGuardTests
         ["Antiphon.ServerStack.Tests"] = 3,
         ["Antiphon.SessionRunner.Tests"] = 25,
         ["Antiphon.TestHarness.Tests"] = 2,
-        ["Antiphon.Tests"] = 62,
+        ["Antiphon.Tests"] = 51,
         ["Antiphon.Tests.Checkpoints.Contracts"] = 35,
         ["Antiphon.Tests.Release"] = 11,
         ["Antiphon.Tests.Scripts"] = 21,
         ["Antiphon.Tests.Support.Scripts"] = 2,
-        ["Antiphon.Tests.Tui"] = 2,
+        ["Antiphon.Tests.Tui"] = 13,
     };
 
     [Test]

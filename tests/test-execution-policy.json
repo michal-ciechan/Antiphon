@@ -1207,7 +1207,7 @@
           "until": "2027-02-13"
         },
         {
-          "suite": "antiphon",
+          "suite": "tui",
           "class": "UnixDelegateLaunchArgvTests",
           "platform": "windows",
           "reason": "Linux-only by construction: Unix PTY argv witness. The case remains required on Linux.",
@@ -2688,7 +2688,7 @@
           "owner": "CARD-0824"
         },
         {
-          "suite": "antiphon",
+          "suite": "tui",
           "class": "PtyDeliveryCeilingsTests",
           "methods": [
             "A_silent_runner_leaves_this_processes_own_decision_standing",
@@ -2701,7 +2701,7 @@
           "owner": "CARD-1938"
         },
         {
-          "suite": "antiphon",
+          "suite": "tui",
           "class": "SessionRunnerRuntimeTests",
           "methods": [
             "Session_id_can_be_relaunched_after_exit_but_not_while_running",

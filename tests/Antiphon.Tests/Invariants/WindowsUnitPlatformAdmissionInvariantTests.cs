@@ -207,28 +207,29 @@ public sealed class WindowsUnitPlatformAdmissionInvariantTests
     [Test]
     public void C2068_Windows_rc_selects_native_session_launchers()
     {
-        var type = typeof(SessionRunnerRuntimeTests);
-        var className = type.FullName!;
-        var methods = type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-            .Where(method => method.IsDefined(typeof(TestAttribute), inherit: false))
-            .Select(method => method.Name)
+        // The class compiles in Antiphon.Tests.Tui, so its source names the tests.
+        const string typeName = "SessionRunnerRuntimeTests";
+        const string className = "Antiphon.Tests.Agents." + typeName;
+        var methods = CheckoutSnapshot.Tree($"tests/Antiphon.Tests.Tui/Agents/{typeName}.cs").GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Where(method => method.AttributeLists.SelectMany(list => list.Attributes).Any(attribute => attribute.Name.ToString() == "Test"))
+            .Select(method => method.Identifier.ValueText)
             .Order(StringComparer.Ordinal)
             .ToArray();
-        var nodes = methods.Select(method => NightlyPlanCases.Node(className, type.Name, method, method, "Integration")).ToArray();
+        var nodes = methods.Select(method => NightlyPlanCases.Node(className, typeName, method, method, "Integration")).ToArray();
 
         var policy = NightlyPlanCases.Policy();
-        NightlyPolicy.ProfileRequiredSuites(policy.Object, "rc").ShouldContain("antiphon");
-        var windowsExclusions = NightlyPlanCases.Exclusions(policy, "rc", "antiphon", "windows");
-        var linuxExclusions = NightlyPlanCases.Exclusions(policy, "rc", "antiphon", "linux");
+        NightlyPolicy.ProfileRequiredSuites(policy.Object, "rc").ShouldContain("tui");
+        var windowsExclusions = NightlyPlanCases.Exclusions(policy, "rc", "tui", "windows");
+        var linuxExclusions = NightlyPlanCases.Exclusions(policy, "rc", "tui", "linux");
         var windows = NightlyCensus.RequiredUids(nodes, [className], windowsExclusions, profileAware: true).Select(PsValue.Str).ToArray();
         var linux = NightlyCensus.RequiredUids(nodes, [className], linuxExclusions, profileAware: true).Select(PsValue.Str).ToArray();
 
         windows.ShouldBe(methods);
         windows.Except(linux, StringComparer.Ordinal).ToArray().ShouldBe(new[]
         {
-            nameof(SessionRunnerRuntimeTests.Session_id_can_be_relaunched_after_exit_but_not_while_running),
-            nameof(SessionRunnerRuntimeTests.Session_runner_starts_shell_accepts_input_and_keeps_buffer),
-            nameof(SessionRunnerRuntimeTests.StartAsync_that_fails_after_the_host_exists_leaves_no_pty_host),
+            "Session_id_can_be_relaunched_after_exit_but_not_while_running",
+            "Session_runner_starts_shell_accepts_input_and_keeps_buffer",
+            "StartAsync_that_fails_after_the_host_exists_leaves_no_pty_host",
         });
     }
 }
