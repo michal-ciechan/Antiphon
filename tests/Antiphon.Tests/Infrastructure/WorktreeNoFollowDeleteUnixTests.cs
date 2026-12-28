@@ -204,7 +204,7 @@ public class WorktreeNoFollowDeleteUnixTests
     {
         using var tree = new Scratch();
         // The order of a listing is not defined: the mount goes on the folder that is still to come.
-        foreach (var name in new[] { "p", "q" }) tree.File($"tree/{name}/{name}.txt", "same");
+        foreach (var name in new[] { "p", "q" }) tree.File("tree/" + name + "/" + name + ".txt", "same");
         var root = Path.Combine(tree.Root, "tree");
         TestMount.AttachOrSkip(tree.Root, kind, tree.Folder("probe")).Detach();
         TestMount? late = null;

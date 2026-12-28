@@ -27,6 +27,44 @@ public sealed class C2682WarmRetentionTests
     }
 
     [Test]
+    public async Task C2843_Terminal_recovery_uses_one_snapshot_outside_the_gate(CancellationToken ct)
+    {
+        using var world = new World();
+        var request = world.A;
+        var lease = await world.Lease(ct, request: request);
+        var terminal = new TerminalSlotRelease(Peer.RunnerId, Peer.StoreId, lease.SlotId, lease.Generation,
+            TaskA, 1, Guid.NewGuid(), request.PreparationId, BranchA, lease.Path);
+        var pool = world.Pool;
+        pool.PhaseCut = phase =>
+        {
+            if (phase == "releasing") throw new OperationCanceledException();
+        };
+        await Should.ThrowAsync<OperationCanceledException>(() =>
+            pool.ReleaseTerminalAsync(terminal, _ => false, _ => Task.CompletedTask, ct));
+
+        pool.PhaseCut = null;
+        var mount = lease.Path + "/" + Bin;
+        var outside = false;
+        var reads = new List<bool>();
+        pool.ReadMounts = () =>
+        {
+            reads.Add(outside);
+            return [mount];
+        };
+        var answer = await pool.ReleaseTerminalAsync(terminal, _ => false, _ => Task.CompletedTask, ct, async work =>
+        {
+            outside = true;
+            try { await work(); }
+            finally { outside = false; }
+        });
+
+        answer.Outcome.ShouldBe("quarantined");
+        File.ReadAllText(mount).ShouldBe("x");
+        pool.Ledger().QuarantinedDirectories.Single().Reason.ShouldContain(mount);
+        reads.ShouldBe(new[] { true });
+    }
+
+    [Test]
     public async Task C2843_Idle_retirement_keeps_the_mounted_generation(CancellationToken ct)
     {
         using var world = new World(capacity: 1);
