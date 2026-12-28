@@ -449,9 +449,6 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         var generation = acceptedGeneration ?? session.StartedAt;
         generation = new DateTime(generation.Ticks - generation.Ticks % 10, generation.Kind);
         if (session.StartedAt.Ticks / 10 != generation.Ticks / 10) return;
-        // A completed cancel may already have retired the agent by the time this queue item runs.
-        if (string.IsNullOrWhiteSpace(session.RunnerId) && session.Status is SessionStatus.Stopping or SessionStatus.Stopped)
-            return;
 
         await using var failure = new LaunchFailure();
         try
@@ -603,7 +600,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         IAgentProtocolAdapter? adapter = null;
         try
         {
-            var owner = await RequireCurrentCheckLaunchAsync(session, agentId, acceptedGeneration, ct);
+            var owner = await RequireCurrentCheckLaunchAsync(session, agentId, acceptedGeneration, ct, queuedLaunch: true);
+            if (owner is null) return;
             failure.DesktopPool = owner.IsPoolDelegate && string.IsNullOrWhiteSpace(session.RunnerId);
             // Standing resume preserves native identity even when local storage cannot be inspected.
             if (session.CardId is not null || session.WorktreeId is not null)
@@ -1071,12 +1069,20 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         }
     }
 
-    private async Task<Agent> RequireCurrentCheckLaunchAsync(AgentSession expected, Guid agentId, DateTime acceptedGeneration, CancellationToken ct)
+    private async Task<Agent?> RequireCurrentCheckLaunchAsync(AgentSession expected, Guid agentId,
+        DateTime acceptedGeneration, CancellationToken ct, bool queuedLaunch = false)
     {
         var agent = await _store.FindAgentSingleUntrackedAsync(agentId, ct);
-        if (agent is null) throw new NotFoundException(nameof(Agent), agentId);
-        var check = StandingSpecialistSeatPolicy.IsCheck(agent);
-        if (agent.IsPoolDelegate && !check) return agent;
+        var check = agent is not null && StandingSpecialistSeatPolicy.IsCheck(agent);
+        if (agent is null || (agent.IsPoolDelegate && !check))
+        {
+            // Cancellation can retire the pool owner before its launch runs. A standing
+            // owner still needs the refusal below to settle both session and agent.
+            if (queuedLaunch && string.IsNullOrWhiteSpace(expected.RunnerId)
+                && expected.Status is SessionStatus.Stopping or SessionStatus.Stopped)
+                return null;
+            return agent ?? throw new NotFoundException(nameof(Agent), agentId);
+        }
         var current = await _store.FindSessionSingleUntrackedAsync(expected.Id, ct);
         if (agent.PersistentSessionId != expected.Id.ToString("D") || current?.StartedAt != acceptedGeneration
             || current.Status is not (SessionStatus.Starting or SessionStatus.Running)

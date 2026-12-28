@@ -5698,6 +5698,11 @@ public sealed partial class AgentTaskDispatcher
             || !closure.Includes(claimed))
             return false;
 
+        // Retries and released-seat answers reuse the task row. An empty prefix includes
+        // explicit reroutes and usage walls as well as capacity resumes.
+        var entry = await _store.LatestAdmissionQueueEventAsync(claimed.Id, resumedPrefix: string.Empty, ct);
+        if (entry?.At >= closure.At) return false;
+
         // Discard the private checkout coordinates before persisting cancellation. Only the
         // attempt that created this checkout has authority to remove it after the commit.
         if (rollbackCreation is not null) await _store.ReloadAsync(claimed, ct);
