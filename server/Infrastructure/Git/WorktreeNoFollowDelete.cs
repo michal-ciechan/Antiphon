@@ -29,7 +29,20 @@ internal static class WorktreeNoFollowDelete
     public static void MoveAside(string path, string aside, WorktreeRenames? renames = null)
     {
         var r = renames ?? WorktreeRenames.System;
+        RejectImmutable(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)));
         r.Retrying(r.MoveDirectory, Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)), aside);
+    }
+
+    /// <summary>
+    /// macOS lets an owner lock a file or folder (Finder's "Locked", <c>chflags uchg</c>). Its unlink is refused, but only
+    /// once the names before it are gone, so the whole tree is asked before it moves and before the first name goes.
+    /// </summary>
+    private static void RejectImmutable(string path)
+    {
+        if (!Mac || Statx(AtFdCwd, path, AtSymlinkNoFollow, StatxBasicStats, out var root) != 0 || KindOf(root) != "dir") return;
+        foreach (var entry in Walk(path).Select(e => e.Path).Prepend(Path.Combine(path, ".git")).Prepend(path))
+            if (Statx(AtFdCwd, entry, AtSymlinkNoFollow, StatxBasicStats, out var stat) == 0 && (stat.Attributes & MacLocked) != 0)
+                throw new IOException("no_follow_immutable: " + entry);
     }
 
     /// <summary>Puts a set-aside tree back; false when its path has been taken or the move fails.</summary>
@@ -51,9 +64,9 @@ internal static class WorktreeNoFollowDelete
         }
         // A name created after the receipt was sealed is still here. Refuse before any unlink.
         RemovalApproval.Current.Value?.RejectDrift(full);
+        RejectImmutable(full);
         if (OperatingSystem.IsWindows()) DeleteWindows(full, "", protectedRoot);
-        else if (OperatingSystem.IsLinux()) DeleteLinux(full, protectedRoot);
-        else DeletePortable(full, "", protectedRoot);
+        else DeleteLinux(full, protectedRoot);
     }
 
     /// <summary>
@@ -207,13 +220,13 @@ internal static class WorktreeNoFollowDelete
         /// <summary>One call that opens or stats a single path for its attributes.</summary>
         public int PathReads;
         /// <summary>One question whether a repository marker has appeared in a directory, asked before each entry of it is
-        /// deleted. Not counted on Linux, which asks a held descriptor.</summary>
+        /// deleted. Counted on Windows only; the others ask a held descriptor.</summary>
         public int MarkerReads;
         /// <summary>One listing of a directory that only looks for a repository marker.</summary>
         public int MarkerListings;
         /// <summary>One file read to its end for a digest.</summary>
         public int FileHashes;
-        /// <summary>Each path counted above, before it is read (on Linux a file about to be unlinked gives its name only).
+        /// <summary>Each path counted above, before it is read (off Windows a file about to be unlinked gives its name only).
         /// A test changes the tree here, as another process could.</summary>
         public Action<string> Reading { get; init; } = _ => { };
     }
@@ -241,7 +254,8 @@ internal static class WorktreeNoFollowDelete
 
     // CARD-1717 D-5: a path walk can lstat a directory and then enumerate the symlink that replaced it.
     // Linux holds a directory descriptor from a no-follow walk and unlinks names relative to that
-    // descriptor. A swapped symlink is unlinked as the link; a different directory inode is refused.
+    // descriptor. macOS runs the same walk (the names below say Linux): its calls are the same POSIX ones, and
+    // only their numbers, the stat structure and the listing differ. A swapped symlink is unlinked as the link; a different directory inode is refused.
     private static void DeleteLinux(string path, string? protectedRoot)
     {
         var parentPath = Path.GetDirectoryName(path) ?? throw Failure("open", path);
@@ -254,7 +268,6 @@ internal static class WorktreeNoFollowDelete
     {
         var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         if (OperatingSystem.IsWindows()) return WindowsDirectoryIdentity(full);
-        if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("directory identity");
         var parentPath = Path.GetDirectoryName(full) ?? throw Failure("open", full);
         using var parent = OpenLinuxDirectory(parentPath);
         if (!TryStat(Fd(parent), Path.GetFileName(full), AtSymlinkNoFollow, out var stat)) throw Failure("stat", full);
@@ -265,7 +278,7 @@ internal static class WorktreeNoFollowDelete
     internal static EntryStamp? TryStamp(string path)
     {
         CountPathRead(path);
-        if (OperatingSystem.IsLinux())
+        if (!OperatingSystem.IsWindows())
         {
             if (Statx(AtFdCwd, path, AtSymlinkNoFollow, StatxBasicStats, out var stat) != 0)
             {
@@ -274,14 +287,6 @@ internal static class WorktreeNoFollowDelete
                 throw Failure("stat", path, error);
             }
             return StampOf(stat);
-        }
-        if (!OperatingSystem.IsWindows())
-        {
-            var info = new FileInfo(path);
-            if (!info.Exists && info.LinkTarget is null) return null;
-            var kind = info.LinkTarget is not null || info.Attributes.HasFlag(FileAttributes.ReparsePoint) ? "link"
-                : info.Attributes.HasFlag(FileAttributes.Directory) ? "dir" : "file";
-            return new EntryStamp(kind, kind == "file" ? info.Length : 0, info.LastWriteTimeUtc.Ticks);
         }
         if (!GetFileAttributesExW(path, 0, out var data))
         {
@@ -303,7 +308,7 @@ internal static class WorktreeNoFollowDelete
     /// Every entry under <paramref name="root"/> except its own <c>.git</c>, each directory before what is in it. A link
     /// is listed and never entered. The kind comes from the directory's own listing, which on Windows already carries the
     /// attributes (reparse point included), so a tree of n files costs one listing per directory instead of n opens. On
-    /// Linux a listing cannot tell a FIFO or socket from a file, so each entry is stamped as before.
+    /// Linux and macOS a listing cannot tell a FIFO or socket from a file, so each entry is stamped as before.
     /// <see cref="ListedEntry.Length"/> is the listing's and can lag an open or hard-linked file: it is for reporting.
     /// A caller that compares content reads <see cref="TryStamp"/> or a hash itself.
     /// </summary>
@@ -328,7 +333,7 @@ internal static class WorktreeNoFollowDelete
     private static IEnumerable<ListedEntry> List(string directory, string relative)
     {
         string Child(ReadOnlySpan<char> name) => relative.Length == 0 ? name.ToString() : string.Concat(relative, "/", name);
-        if (KindsFromListing.Value ?? !OperatingSystem.IsLinux())
+        if (KindsFromListing.Value ?? OperatingSystem.IsWindows())
             return new FileSystemEnumerable<ListedEntry>(directory, (ref FileSystemEntry entry) =>
             {
                 var kind = KindOf(entry.Attributes);
@@ -408,10 +413,7 @@ internal static class WorktreeNoFollowDelete
     internal static string? RegularFileHash(string path)
     {
         CountHash(path);
-        if (OperatingSystem.IsLinux()) return LinuxRegularFileHash(path);
-        if (OperatingSystem.IsWindows()) return WindowsRegularFileHash(path);
-        if (!File.Exists(path)) return null;
-        return Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
+        return OperatingSystem.IsWindows() ? WindowsRegularFileHash(path) : LinuxRegularFileHash(path);
     }
 
     /// <summary>
@@ -435,11 +437,7 @@ internal static class WorktreeNoFollowDelete
     internal static string? GitBlobSha1(string path)
     {
         CountHash(path);
-        if (OperatingSystem.IsLinux()) return LinuxGitBlob(path);
-        if (OperatingSystem.IsWindows()) return WindowsGitBlob(path);
-        if (!File.Exists(path)) return null;
-        using var stream = File.OpenRead(path);
-        return GitBlobOf(stream);
+        return OperatingSystem.IsWindows() ? WindowsGitBlob(path) : LinuxGitBlob(path);
     }
 
     /// <summary>
@@ -449,11 +447,7 @@ internal static class WorktreeNoFollowDelete
     internal static ReceiptDigest? ReadReceipt(string path)
     {
         CountHash(path);
-        if (OperatingSystem.IsLinux()) return LinuxReadReceipt(path);
-        if (OperatingSystem.IsWindows()) return WindowsReadReceipt(path);
-        if (!File.Exists(path)) return null;
-        using var stream = File.OpenRead(path);
-        return DigestOf(stream);
+        return OperatingSystem.IsWindows() ? WindowsReadReceipt(path) : LinuxReadReceipt(path);
     }
 
     internal readonly record struct ReceiptDigest(string Sha256, string GitBlob);
@@ -559,6 +553,7 @@ internal static class WorktreeNoFollowDelete
 
     private static List<string> ListDir(SafeFileHandle dir)
     {
+        if (Mac) return MacListDir(dir);
         var names = new List<string>();
         foreach (var entry in Directory.EnumerateFileSystemEntries("/proc/self/fd/" + Fd(dir)))
         {
@@ -615,6 +610,9 @@ internal static class WorktreeNoFollowDelete
 
     private static SafeFileHandle OpenLinuxDirectory(string path)
     {
+        // These three are links on macOS's read-only system volume, so nobody can swap them. No other link is resolved.
+        if (Mac && path.Split('/', 3) is ["", "var" or "tmp" or "etc", ..])
+            path = "/private" + path;
         var current = OpenAt(AtFdCwd, "/", ODirectory | ONoFollow | OCloExec, path);
         try
         {
@@ -655,8 +653,8 @@ internal static class WorktreeNoFollowDelete
     // CARD-1717 B-2: an inode number is reused once its directory is gone. The birth time, where the file
     // system reports one, tells a directory created later at a reused inode from the recorded one.
     private static string LinuxIdentity(in LinuxStatx stat) => (stat.Mask & StatxBtime) == 0
-        ? $"linux:{stat.DevMajor}:{stat.DevMinor}:{stat.Inode}"
-        : $"linux:{stat.DevMajor}:{stat.DevMinor}:{stat.Inode}:{stat.BtimeSec}.{stat.BtimeNsec:D9}";
+        ? $"{(Mac ? "macos" : "linux")}:{stat.DevMajor}:{stat.DevMinor}:{stat.Inode}"
+        : $"{(Mac ? "macos" : "linux")}:{stat.DevMajor}:{stat.DevMinor}:{stat.Inode}:{stat.BtimeSec}.{stat.BtimeNsec:D9}";
 
     private static EntryStamp StampOf(in LinuxStatx stat)
     {
@@ -811,15 +809,17 @@ internal static class WorktreeNoFollowDelete
 
     private static int Fd(SafeFileHandle handle) => handle.DangerousGetHandle().ToInt32();
 
-    private const int AtFdCwd = -100;
-    private const int AtSymlinkNoFollow = 0x100;
-    private const int AtRemovedIr = 0x200;
+    // macOS numbers: <sys/fcntl.h>, <sys/errno.h> and <sys/stat.h>, the same on arm64 and x64.
+    private static readonly bool Mac = OperatingSystem.IsMacOS();
+    private static readonly int AtFdCwd = Mac ? -2 : -100;
+    private static readonly int AtSymlinkNoFollow = Mac ? 0x20 : 0x100;
+    private static readonly int AtRemovedIr = Mac ? 0x80 : 0x200;
     private const int AtEmptyPath = 0x1000;
     private const int ORdOnly = 0;
     // arm64 Linux gives these two flags other values than x64.
-    private static readonly int ODirectory = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? 0x4000 : 0x10000;
-    private static readonly int ONoFollow = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? 0x8000 : 0x20000;
-    private const int OCloExec = 0x80000;
+    private static readonly int ODirectory = Mac ? 0x100000 : RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? 0x4000 : 0x10000;
+    private static readonly int ONoFollow = Mac ? 0x100 : RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? 0x8000 : 0x20000;
+    private static readonly int OCloExec = Mac ? 0x1000000 : 0x80000;
     private const uint StatxBasicStats = 0x7ff;
     private const uint StatxBtime = 0x800;
     private const uint StatxType = 0x1;
@@ -830,30 +830,9 @@ internal static class WorktreeNoFollowDelete
     private const int SIfLnk = 0xA000;
     private const int ENoEnt = 2;
     private const int ENotDir = 20;
-    private const int ELoop = 40;
-
-    private static void DeletePortable(string path, string relative, string? protectedRoot)
-    {
-        // Unix has no handle-pinned walk here; lstat each entry and unlink a link without descending.
-        var info = new FileInfo(path);
-        var isLink = info.LinkTarget is not null || info.Attributes.HasFlag(FileAttributes.ReparsePoint);
-        var isDirectory = !isLink && info.Attributes.HasFlag(FileAttributes.Directory);
-        var approval = RemovalApproval.Current.Value;
-        if (approval is not null && relative.Length != 0)
-            approval.RejectChanged(relative, isLink ? "link" : isDirectory ? "dir" : "file", () => RegularFileHash(path));
-        if (!isDirectory) { File.Delete(path); return; }
-        WorktreeNestedRepositories.ThrowIfRepository(path, protectedRoot);
-        var children = Directory.EnumerateFileSystemEntries(path, "*", ListOnly).ToList();
-        approval?.RejectUnapproved(relative, children.Select(c => Path.GetFileName(c)));
-        foreach (var child in children)
-        {
-            WorktreeNestedRepositories.ThrowIfMarkerAppeared(path, protectedRoot);
-            var name = Path.GetFileName(child);
-            DeletePortable(child, relative.Length == 0 ? name : relative + "/" + name, protectedRoot);
-        }
-        WorktreeNestedRepositories.ThrowIfRepository(path, protectedRoot);
-        Directory.Delete(path, recursive: false);
-    }
+    private static readonly int ELoop = Mac ? 62 : 40;
+    // UF_IMMUTABLE, UF_APPEND, SF_IMMUTABLE, SF_APPEND, SF_RESTRICTED and SF_NOUNLINK of st_flags.
+    private const ulong MacLocked = 0x2 | 0x4 | 0x20000 | 0x40000 | 0x80000 | 0x100000;
 
     internal static readonly EnumerationOptions ListOnly = new()
     {
@@ -910,7 +889,105 @@ internal static class WorktreeNoFollowDelete
     private static extern bool SetThreadErrorMode(uint mode, out uint previousMode);
 
     [DllImport("libc", EntryPoint = "statx", SetLastError = true)]
-    private static extern int Statx(int dirfd, string path, int flags, uint mask, out LinuxStatx stat);
+    private static extern int NativeStatx(int dirfd, string path, int flags, uint mask, out LinuxStatx stat);
+
+    private static int Statx(int dirfd, string path, int flags, uint mask, out LinuxStatx stat)
+    {
+        if (!Mac) return NativeStatx(dirfd, path, flags, mask, out stat);
+        MacStat read;
+        var result = flags == AtEmptyPath
+            ? MacX64 ? fstat_x64(dirfd, out read) : fstat(dirfd, out read)
+            : MacX64 ? fstatat_x64(dirfd, path, out read, flags) : fstatat(dirfd, path, out read, flags);
+        stat = new LinuxStatx
+        {
+            // A volume without birth times reports zero or less.
+            Mask = StatxBasicStats | (read.BtimeSec > 0 ? StatxBtime : 0),
+            Attributes = read.Flags, Mode = read.Mode, Inode = read.Inode, Size = read.Size,
+            BtimeSec = read.BtimeSec, BtimeNsec = (uint)read.BtimeNsec,
+            CtimeSec = read.CtimeSec, CtimeNsec = (uint)read.CtimeNsec,
+            MtimeSec = read.MtimeSec, MtimeNsec = (uint)read.MtimeNsec,
+            DevMajor = read.Device >> 24, DevMinor = read.Device & 0xFFFFFF,
+        };
+        return result;
+    }
+
+    /// <summary>The names in the held directory itself. macOS has no /proc, whose paths lead to it on Linux.</summary>
+    private static List<string> MacListDir(SafeFileHandle dir)
+    {
+        // The stream takes over its descriptor and moves its offset, so it gets one of its own.
+        var own = openat(Fd(dir), ".", ODirectory | ONoFollow | OCloExec);
+        if (own < 0) throw Failure("list", ".");
+        var stream = MacX64 ? fdopendir_x64(own) : fdopendir(own);
+        if (stream == IntPtr.Zero)
+        {
+            var error = Marshal.GetLastPInvokeError();
+            close(own);
+            throw Failure("list", ".", error);
+        }
+        try
+        {
+            var names = new List<string>();
+            while (true)
+            {
+                var entry = MacX64 ? readdir_x64(stream) : readdir(stream);
+                // The runtime clears errno before the call, so zero means the end.
+                if (entry == IntPtr.Zero) return Marshal.GetLastPInvokeError() == 0 ? names : throw Failure("list", ".");
+                // struct dirent with 64-bit inodes: d_namlen at 18, d_name at 21.
+                var name = Marshal.PtrToStringUTF8(entry + 21, (ushort)Marshal.ReadInt16(entry, 18));
+                if (name is not ("." or "..")) names.Add(name);
+            }
+        }
+        finally { closedir(stream); }
+    }
+
+    // On x64 the plain names still mean the structures with 32-bit inodes.
+    private static readonly bool MacX64 = Mac && RuntimeInformation.ProcessArchitecture == Architecture.X64;
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int fstat(int fd, out MacStat stat);
+
+    [DllImport("libc", EntryPoint = "fstat$INODE64", SetLastError = true)]
+    private static extern int fstat_x64(int fd, out MacStat stat);
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int fstatat(int dirfd, string path, out MacStat stat, int flags);
+
+    [DllImport("libc", EntryPoint = "fstatat$INODE64", SetLastError = true)]
+    private static extern int fstatat_x64(int dirfd, string path, out MacStat stat, int flags);
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern IntPtr fdopendir(int fd);
+
+    [DllImport("libc", EntryPoint = "fdopendir$INODE64", SetLastError = true)]
+    private static extern IntPtr fdopendir_x64(int fd);
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern IntPtr readdir(IntPtr stream);
+
+    [DllImport("libc", EntryPoint = "readdir$INODE64", SetLastError = true)]
+    private static extern IntPtr readdir_x64(IntPtr stream);
+
+    [DllImport("libc")]
+    private static extern int closedir(IntPtr stream);
+
+    [DllImport("libc")]
+    private static extern int close(int fd);
+
+    [StructLayout(LayoutKind.Explicit, Size = 144)]
+    private struct MacStat
+    {
+        [FieldOffset(0)] public uint Device;
+        [FieldOffset(4)] public ushort Mode;
+        [FieldOffset(8)] public ulong Inode;
+        [FieldOffset(48)] public long MtimeSec;
+        [FieldOffset(56)] public long MtimeNsec;
+        [FieldOffset(64)] public long CtimeSec;
+        [FieldOffset(72)] public long CtimeNsec;
+        [FieldOffset(80)] public long BtimeSec;
+        [FieldOffset(88)] public long BtimeNsec;
+        [FieldOffset(96)] public ulong Size;
+        [FieldOffset(116)] public uint Flags;
+    }
 
     [DllImport("libc", SetLastError = true)]
     private static extern int openat(int dirfd, string path, int flags);
@@ -922,6 +999,8 @@ internal static class WorktreeNoFollowDelete
     private struct LinuxStatx
     {
         [FieldOffset(0)] public uint Mask;
+        /// <summary>On macOS st_flags. Not read on Linux.</summary>
+        [FieldOffset(8)] public ulong Attributes;
         [FieldOffset(28)] public ushort Mode;
         [FieldOffset(32)] public ulong Inode;
         [FieldOffset(40)] public ulong Size;

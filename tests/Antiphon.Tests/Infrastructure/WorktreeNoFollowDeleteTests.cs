@@ -64,7 +64,7 @@ public sealed class WorktreeNoFollowDeleteTests
 
     [Test]
     [Timeout(5_000)]
-    [NativeLinuxOnly("Linux-only by construction: real statx, no-follow directory descriptors and unlinkat are required; Windows has a separate native witness.")]
+    [NativeLinuxOnly("Linux-only by construction: real statx, no-follow directory descriptors and unlinkat are required; Windows has a separate native witness.", RunsOnMacOs = true)]
     public void C1737_PostHashWriteSurvivesFinalStat(CancellationToken cancellationToken)
     {
         using var timing = TestTiming.BeginPhase(TestPhaseKind.Filesystem, "run");
@@ -116,7 +116,7 @@ public sealed class WorktreeNoFollowDeleteTests
         public object Stat(SafeFileHandle parent, string name)
         {
             var fd = Bind("Fd", typeof(SafeFileHandle)).Invoke(null, [parent]);
-            object?[] args = [fd, name, 0x100, null];
+            object?[] args = [fd, name, OperatingSystem.IsMacOS() ? 0x20 : 0x100, null];
             ((bool)Bind("TryStat", typeof(int), typeof(string), typeof(int), stat.MakeByRefType()).Invoke(null, args)!)
                 .ShouldBeTrue("real statx must succeed");
             return args[3].ShouldNotBeNull();
@@ -144,8 +144,15 @@ public sealed class WorktreeNoFollowDeleteTests
     [DllImport("libc", SetLastError = true)]
     private static extern int renameat2(int olddirfd, string oldpath, int newdirfd, string newpath, uint flags);
 
+    [DllImport("libc", SetLastError = true)]
+    private static extern int renamex_np(string oldpath, string newpath, uint flags);
+
+    // RENAME_EXCHANGE and RENAME_SWAP are both 2.
+    private static int Exchange(string left, string right) =>
+        OperatingSystem.IsMacOS() ? renamex_np(left, right, 2) : renameat2(-100, left, -100, right, 2);
+
     [Test]
-    [NativeLinuxOnly("The ancestor exchange uses Linux renameat2.")]
+    [NativeLinuxOnly("The ancestor exchange uses Linux renameat2.", RunsOnMacOs = true)]
     public void C1717_D5_ExchangedSymlinkDoesNotDeleteOutsideFiles()
     {
         const int files = 80;
@@ -176,7 +183,7 @@ public sealed class WorktreeNoFollowDeleteTests
                 {
                     while (!cts.IsCancellationRequested)
                     {
-                        if (renameat2(-100, child, -100, exchange, 2) == 0) Interlocked.Increment(ref swaps);
+                        if (Exchange(child, exchange) == 0) Interlocked.Increment(ref swaps);
                         Thread.SpinWait(8);
                     }
                 });
@@ -204,7 +211,7 @@ public sealed class WorktreeNoFollowDeleteTests
     // CARD-1717 B-3: a repository marker that appears after the walk has listed a directory must
     // stop the walk. The Linux deleter used to check markers once, then unlink the rest.
     [Test]
-    [NativeLinuxOnly("The late-marker walk is the Linux no-follow deleter.")]
+    [NativeLinuxOnly("The late-marker walk is the Linux no-follow deleter.", RunsOnMacOs = true)]
     public void C1717_B3_LateRepositoryMarkerStopsTheWalk()
     {
         AssertLateMarkerStopsTheWalk("child", "child");
@@ -213,7 +220,7 @@ public sealed class WorktreeNoFollowDeleteTests
     // CARD-1717 B-3: the marker can appear in a directory above the one being walked. That directory's
     // working tree includes the subtree, so the walk below it must stop as well.
     [Test]
-    [NativeLinuxOnly("The late-marker walk is the Linux no-follow deleter.")]
+    [NativeLinuxOnly("The late-marker walk is the Linux no-follow deleter.", RunsOnMacOs = true)]
     public void C1717_B3_LateRepositoryMarkerAboveTheWalkStopsIt()
     {
         AssertLateMarkerStopsTheWalk("parent/child", "parent");
@@ -270,7 +277,7 @@ public sealed class WorktreeNoFollowDeleteTests
     // CARD-1717 B-3: under a receipt, a name created in a directory the walk has not listed yet is refused
     // when that directory is listed, before any of its approved entries is unlinked.
     [Test]
-    [NativeLinuxOnly("The mid-walk receipt checks are the Linux no-follow deleter; Windows needs a native witness.")]
+    [NativeLinuxOnly("The mid-walk receipt checks are the Linux no-follow deleter; Windows needs a native witness.", RunsOnMacOs = true)]
     public void C1717_B3_NameAddedToAnUnwalkedDirectoryHolds()
     {
         using var world = new WalkWorld();
@@ -290,7 +297,7 @@ public sealed class WorktreeNoFollowDeleteTests
     // CARD-1717 B-3: a name created in the directory being walked is never unlinked; the emptied directory
     // is listed again and the walk stops as a receipt refusal, not as a failed rmdir.
     [Test]
-    [NativeLinuxOnly("The mid-walk receipt checks are the Linux no-follow deleter; Windows needs a native witness.")]
+    [NativeLinuxOnly("The mid-walk receipt checks are the Linux no-follow deleter; Windows needs a native witness.", RunsOnMacOs = true)]
     public void C1717_B3_NameAddedToTheWalkedDirectoryHolds()
     {
         using var world = new WalkWorld();
@@ -308,7 +315,7 @@ public sealed class WorktreeNoFollowDeleteTests
     // CARD-1717 B-3: an approved file rewritten during the walk is hashed again just before its unlink
     // and kept with its new bytes.
     [Test]
-    [NativeLinuxOnly("The mid-walk receipt checks are the Linux no-follow deleter; Windows needs a native witness.")]
+    [NativeLinuxOnly("The mid-walk receipt checks are the Linux no-follow deleter; Windows needs a native witness.", RunsOnMacOs = true)]
     public void C1717_B3_BytesChangedDuringTheWalkAreKept()
     {
         using var world = new WalkWorld();

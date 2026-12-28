@@ -1369,7 +1369,7 @@ public sealed class LandingRemovalPolicyControlTests
 
         var (many, few) = (await TalliedRemovalAsync(large), await TalliedRemovalAsync(small));
         many.PathReads.ShouldBe(few.PathReads);
-        (many.MarkerReads - few.MarkerReads).ShouldBe(OperatingSystem.IsLinux() ? 0 : 2 * 4 * (50 - 1));
+        (many.MarkerReads - few.MarkerReads).ShouldBe(!OperatingSystem.IsWindows() ? 0 : 2 * 4 * (50 - 1));
     }
 
     // Each full reading of a tracked file, and what it guards: the receipt before the move, custody while the tree can

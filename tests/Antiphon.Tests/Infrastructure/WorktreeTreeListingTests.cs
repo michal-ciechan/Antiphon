@@ -106,8 +106,6 @@ public sealed class WorktreeTreeListingTests
             "file sub/deep/empty.txt 0", .. link is null ? Array.Empty<string>() : ["link sub/out 0"], "file sub/readonly.txt 6",
         ], ignoreOrder: true);
         Tallied(() => Walk(tree.Root, listing: true)).PathReads.ShouldBe(0);
-        // Guarded removal does not run on macOS, whose stamp knows only files.
-        if (OperatingSystem.IsMacOS()) return;
         foreach (var entry in walked)
         {
             var stamp = WorktreeNoFollowDelete.TryStamp(entry.Path).ShouldNotBeNull();
@@ -120,7 +118,7 @@ public sealed class WorktreeTreeListingTests
     [Test]
     public void The_delete_lists_a_folder_for_markers_twice_and_not_once_per_file()
     {
-        if (OperatingSystem.IsLinux()) Skip.Test("The Linux delete asks a held descriptor for the two names.");
+        if (!OperatingSystem.IsWindows()) Skip.Test("The delete asks a held descriptor for the two names.");
         using var tree = new Tree();
         for (var i = 0; i < 30; i++) tree.Write($"bin/f{i}.dll", "built");
 
