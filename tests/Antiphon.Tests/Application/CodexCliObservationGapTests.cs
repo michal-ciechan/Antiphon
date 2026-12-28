@@ -1,6 +1,7 @@
 using System.Text;
 using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -571,6 +572,46 @@ public sealed class CodexCliObservationGapTests
     }
 
     [Test]
+    public async Task C2853_Cancel_stops_a_launch_that_turns_running_while_the_stop_waits_for_the_row()
+    {
+        var ct = TestContext.Current!.Execution.CancellationToken;
+        await using var w = await World.CreateAsync(remote: false);
+        var id = await w.CreateTaskAsync(Body);
+        await w.DispatchAsync();
+        var session = (await TaskAsync(w, id)).AgentSessionId.ShouldNotBeNull();
+
+        // Hold this session after workspace admission. Queue the worker's Running update
+        // first, then the stop's row lock while its initial read still sees Starting.
+        var connection = w.Schema.ConnectionString;
+        await using var holder = await CapacityLockProbe.OpenAsync(connection, ct);
+        await using var tx = await holder.BeginTransactionAsync(ct);
+        w.Recipient.BeforeStart = sid => CapacityLockProbe.HoldRowAsync(holder, tx, "AgentSessions", sid, ct);
+        using var scope = w.Harness.Provider.CreateScope();
+        w.Launch();
+        var launch = w.JoinLaunchAsync();
+        Task cancel = Task.CompletedTask;
+        try
+        {
+            var limit = TimeSpan.FromSeconds(20);
+            var worker = await CapacityLockProbe.PollBlockedByAsync(connection, holder.ProcessID, launch, limit, ct);
+            cancel = scope.ServiceProvider.GetRequiredService<AgentTaskService>().CancelAsync(id, ct);
+            await CapacityLockProbe.PollBlockedByAsync(connection, worker, cancel, limit, ct);
+        }
+        finally
+        {
+            await tx.RollbackAsync(CancellationToken.None);
+            await Task.WhenAll(launch, cancel);
+        }
+
+        (await TaskAsync(w, id)).Status.ShouldBe(AgentTaskStatus.Canceled);
+        w.Recipient.Terminals[session].Killed.ShouldBeTrue("the canceled task's process must end");
+        await using var db = w.Context();
+        var stopped = await db.AgentSessions.SingleAsync(s => s.Id == session, ct);
+        stopped.Status.ShouldBe(SessionStatus.Stopped);
+        stopped.TerminationSource.ShouldBe(SessionTerminationSource.SystemRequest);
+    }
+
+    [Test]
     public async Task C2853_Retry_after_cancel_of_an_owned_launch_reuses_the_name_before_reconciliation()
     {
         await using var w = await World.CreateAsync(remote: false);
@@ -589,6 +630,13 @@ public sealed class CodexCliObservationGapTests
             w.Recipient.MissingStop.ShouldBe(session);
             (await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == session)).Status.ShouldBe(SessionStatus.Stopping);
             (await db.Agents.AnyAsync(a => a.Id == original.AgentId)).ShouldBeTrue();
+
+            using var early = w.Harness.Provider.CreateScope();
+            var conflict = await Should.ThrowAsync<ConflictException>(() =>
+                early.ServiceProvider.GetRequiredService<AgentTaskService>().RetryAsync(id, default));
+            conflict.Message.ShouldContain("still ending");
+            conflict.Message.ShouldContain("try again in a moment");
+            (await TaskAsync(w, id)).Attempt.ShouldBe(original.Attempt);
         }
         finally { launches.Unregister(session); }
         w.Launches.Discard();
