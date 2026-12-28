@@ -23,7 +23,7 @@ CP-3, CP-5 and CP-6 share one verified build. The remaining checkpoints use the 
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Environment |
 |---|---|---|---|---|---|---|---|---|---|
-| CP-1 | red | tests/Antiphon.Tests | recovery | `/*/*/SettlementSyncRecoveryTests/C2855_MasterPublicationEndsOnlyTheDebtWithoutLocalResidue` | V-1, V-2 | Three intended assertion failures | 10 | 5 | |
+| CP-1 | red | tests/Antiphon.Tests | recovery | `/*/*/SettlementSyncRecoveryTests/C2855_MasterPublicationEndsOnlyTheDebtWithoutLocalResidue` | V-1, V-2 | Pending, detached, switched and task stash fail on review tip | 14 | 5 | |
 | CP-2 | red, green | tests/Antiphon.Server.TeamHome.Tests | scale | `/*/*/AttentionScaleProbeTests/Time_card_linked_Reviews_over_HTTP` | V-3 | Full CARD-2833 seed | 1 | 5 | `ANTIPHON_ATTENTION_SCALE=1` |
 | CP-3 | green | tests/Antiphon.Tests | recovery | `/*/*/SettlementSyncRecoveryTests/*` | V-1, V-2, R-1 | Pass | 10 | 8 | |
 | CP-4 | green | tests/Antiphon.Server.Attention.Tests | attention | `/*/*/SettlementSyncDebtAttentionTests/*` | R-1 | Pass | 1 | 3 | |
@@ -31,3 +31,6 @@ CP-3, CP-5 and CP-6 share one verified build. The remaining checkpoints use the 
 | CP-6 | green | CP-3 | adjacent | `/*/*/(C2531HeldSyncDebtTests*)\|(SettlementSyncRecoveryUnitTests*)\|(SettlementSyncDebtLandingTests*)\|(DispatcherSweepLifetimeRegistrationTests*)\|(C2531CheckoutDebtEpisodeTests*)/*` | R-1 | Pass | 5 | 5 | |
 | CP-7 | green | tests/Antiphon.Server.Persistence.Tests | model | `/*/*/(AppDbContextModelTests*)\|(SessionTranscriptSummaryMigrationInvariantTests*)\|(Phase9SettlementAndMirrorStoreTests*)/*` | R-2, persistence-model-checks | Pass | 3 | 4 | |
 | CP-8 | green | tests/Antiphon.Tests.Invariants | fixture | `/*/*/TestFixtureCleanupGuardTests/*` | R-2, test-fixture-cleanup | Pass | 1 | 1 | |
+| CP-9 | red | CP-1 | recovery | `/*/*/SettlementSyncRecoveryTests/(C2855_SlowCheckoutCannotBlockItsNeighbour)\|(C2855_PacesTheWholeBatchButLimitsPublicationWork)` | D-1 | Three failures on review tip | 3 | 2 | |
+| CP-10 | green | CP-3 | recovery | `/*/*/(C0824RefOnlyDebtTests*)\|(C2682PendingSlotReleaseTests*)/*` | R-2 | Pass | 2 | 4 | |
+| CP-11 | green | tests/Antiphon.Server.TaskParking.Tests | recovery | `/*/*/BlockedTaskSyncRecoveryTests/*` | R-2 | Pass | 1 | 3 | |
