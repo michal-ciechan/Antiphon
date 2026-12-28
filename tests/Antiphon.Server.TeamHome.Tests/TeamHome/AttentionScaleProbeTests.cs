@@ -1,7 +1,4 @@
-using System.Data.Common;
-using Antiphon.Server.Application.Settings;
-using Antiphon.Tests.TestHelpers;
-using Microsoft.EntityFrameworkCore.Diagnostics;
+using Antiphon.Server.Application.Services;
 using System.Diagnostics;
 using System.Text.Json;
 using Antiphon.Server.Domain.Entities;
@@ -17,40 +14,9 @@ namespace Antiphon.Tests.TeamHome;
 // CARD-2833 one-off measurement, retired after the comparison. Real endpoints with the host's isolated database.
 [Category("Integration")]
 [NotInParallel]
-[ClassDataSource<AttentionScaleProbeTests.Factory>(Shared = SharedType.PerClass)]
-public sealed class AttentionScaleProbeTests(AttentionScaleProbeTests.Factory factory)
+[ClassDataSource<TeamHomeApiTests.Factory>(Shared = SharedType.PerClass)]
+public sealed class AttentionScaleProbeTests(TeamHomeApiTests.Factory factory)
 {
-    public sealed class Factory : AntiphonWebAppFactory
-    {
-        public readonly Timings Reader = new();
-        protected override void ApplyTestOverrides(IServiceCollection services)
-        {
-            services.PostConfigure<ReviewSettings>(s => { s.AllowViewerHeader = true; s.DefaultViewerLogin = null; });
-            services.AddDbContext<AppDbContext>(options => options.AddInterceptors(Reader));
-        }
-    }
-
-    public sealed class Timings : DbCommandInterceptor
-    {
-        public Stopwatch? Request;
-        public readonly System.Collections.Concurrent.ConcurrentQueue<string> Reads = new();
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData data, InterceptionResult<DbDataReader> result, CancellationToken ct = default)
-        {
-            if (Request is {} timer)
-                Reads.Enqueue($"SQL-2833 start={timer.ElapsedMilliseconds} from={string.Join(' ', System.Text.RegularExpressions.Regex.Matches(command.CommandText, @"(?:FROM|JOIN) ""(\w+)""").Select(m => m.Groups[1].Value).Distinct())}");
-            return ValueTask.FromResult(result);
-        }
-
-        public override InterceptionResult DataReaderDisposing(DbCommand command, DataReaderDisposingEventData data,
-            InterceptionResult result)
-        {
-            if (Request is {} timer)
-                Reads.Enqueue($"SQL-2833 end={timer.ElapsedMilliseconds} rows={data.ReadCount}");
-            return result;
-        }
-    }
-
     [Test]
     public async Task Time_seeded_attention_and_count()
     {
@@ -133,14 +99,10 @@ public sealed class AttentionScaleProbeTests(AttentionScaleProbeTests.Factory fa
             ANALYZE "AgentTasks"; ANALYZE "AgentTaskEvents"; ANALYZE "TranscriptEntries";
             ANALYZE "AgentTaskLandNotifications"; ANALYZE "SessionQueuedMessages"; ANALYZE "StageOutcomes";
             """);
-        foreach (var path in new[] { "/api/needs-me/count", "/api/attention", "/api/attention" })
+        foreach (var path in new[] { "/api/needs-me/count", "/api/attention" })
         {
             var timer = Stopwatch.StartNew();
-            factory.Reader.Request = timer;
             var data = await client.GetByteArrayAsync(path);
-            timer.Stop();
-            factory.Reader.Request = null;
-            while (factory.Reader.Reads.TryDequeue(out var line)) Console.WriteLine(line);
             Console.WriteLine($"CARD-2833 {path} ms={timer.Elapsed.TotalMilliseconds:F1} bytes={data.Length}");
             using var json = JsonDocument.Parse(data);
             if (path == "/api/attention")
@@ -156,5 +118,9 @@ public sealed class AttentionScaleProbeTests(AttentionScaleProbeTests.Factory fa
                 callerRows.Count.ShouldBe(874);
             }
         }
+        var attention = scope.ServiceProvider.GetRequiredService<AttentionService>();
+        var serviceTimer = Stopwatch.StartNew();
+        var feed = await attention.GetAsync(default);
+        Console.WriteLine($"CARD-2833 service ms={serviceTimer.Elapsed.TotalMilliseconds:F1} items={feed.Items.Count}");
     }
 }

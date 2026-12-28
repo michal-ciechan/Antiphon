@@ -278,8 +278,8 @@ public sealed partial class AttentionStore
          from m in messages.DefaultIfEmpty()
          select new AttentionLandNote(n.Id, n.TaskId, n.ParentSessionId, n.RequestId, n.QueueMessageId,
              n.Kind, n.State, n.CreatedAt, n.LastErrorCode,
-             // Leave one character for Excerpt to detect truncation after normalizing CRLF.
-             n.Body.Replace("\r\n", "\n").Trim().Substring(0, evidenceChars + 1),
+             // Bound the wire text before normalization. Allow a CRLF pair per character plus the truncation witness.
+             n.Body.Substring(0, 2 * (evidenceChars + 1)),
              t.AgentId, t.CardId, t.Title, (int?)m.DeliveryAttempts)).ToListAsync(ct);
 
     public async Task<List<AttentionHistoricalLandGroup>> ListHistoricalLandGroupsAsync(
