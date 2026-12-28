@@ -30,6 +30,9 @@ public sealed class DispatchPreparationTests
     public Task Cancel_during_checkout_wins_and_removes_only_the_new_checkout() => DuringCheckoutAsync("cancel");
 
     [Test]
+    public Task Close_during_checkout_is_seen_by_the_final_claim() => DuringCheckoutAsync("close");
+
+    [Test]
     public Task Refinement_during_checkout_reaches_the_dispatched_brief() => DuringCheckoutAsync("refine");
 
     [Test]
@@ -239,6 +242,11 @@ public sealed class DispatchPreparationTests
         await using var caller = provider.CreateAsyncScope();
         var db = caller.ServiceProvider.GetRequiredService<AppDbContext>();
         var task = await SeedAsync(db, repo.Path);
+        if (action == "close")
+        {
+            task.CardId = (await DispatchSiblingSeed.CardAsync(db)).Id;
+            await db.SaveChangesAsync();
+        }
         async Task<AgentTaskDispatcher.DispatchOneResult> DispatchAsync(AgentTask snapshot)
         {
             await using var scope = provider.CreateAsyncScope();
@@ -259,6 +267,12 @@ public sealed class DispatchPreparationTests
                 case "cancel":
                     await caller.ServiceProvider.GetRequiredService<AgentTaskService>().CancelAsync(task.Id, deadline.Token);
                     break;
+                case "close":
+                    // The close committed, but its task settlement did not run.
+                    await db.Cards.Where(c => c.Id == task.CardId).ExecuteUpdateAsync(u => u
+                        .SetProperty(c => c.Status, CardStatus.Done)
+                        .SetProperty(c => c.CompletedAt, DateTime.UtcNow), deadline.Token);
+                    break;
                 case "refine":
                     await provider.GetRequiredService<AgentTaskReplyService>().RefineAsync(task.Id, Message, deadline.Token);
                     break;
@@ -274,7 +288,7 @@ public sealed class DispatchPreparationTests
         }
 
         var stored = await db.AgentTasks.AsNoTracking().SingleAsync();
-        if (action == "cancel")
+        if (action is "cancel" or "close")
         {
             stored.Status.ShouldBe(AgentTaskStatus.Canceled);
             stored.WorktreePath.ShouldBeNull();
