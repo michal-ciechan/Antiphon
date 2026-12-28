@@ -186,6 +186,6 @@ public sealed class GrokRulesLiveMappedDispatchTests
                 catch { c.Response.StatusCode=500;c.Response.Close(); }
             }
         }
-        public void Dispose(){listener.Stop();listener.Close();pump.GetAwaiter().GetResult();}
+        public void Dispose(){listener.Close();pump.GetAwaiter().GetResult();}
     }
 }

@@ -174,10 +174,7 @@ public class DelegateScriptWorktreeBaseTests
 
         public void Dispose()
         {
-            _stop.Cancel();
-            try { _listener.Stop(); } catch (Exception) { }
-            try { _pump.Wait(TimeSpan.FromSeconds(5)); } catch (Exception) { }
-            _listener.Close();
+            EphemeralHttpListener.Shutdown(_listener, _stop, _pump);
             _stop.Dispose();
         }
     }

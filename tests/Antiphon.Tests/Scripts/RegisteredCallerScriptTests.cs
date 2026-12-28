@@ -155,10 +155,7 @@ public sealed class RegisteredCallerScriptTests
 
         public void Dispose()
         {
-            _stop.Cancel();
-            try { _listener.Stop(); } catch { }
-            try { _pump.Wait(TimeSpan.FromSeconds(5)); } catch { }
-            _listener.Close();
+            EphemeralHttpListener.Shutdown(_listener, _stop, _pump);
             _stop.Dispose();
         }
     }

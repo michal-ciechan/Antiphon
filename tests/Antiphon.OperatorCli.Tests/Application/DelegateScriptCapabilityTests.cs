@@ -241,10 +241,7 @@ public sealed class DelegateScriptCapabilityTests
 
         public void Dispose()
         {
-            _cts.Cancel();
-            try { _listener.Stop(); } catch (Exception) { }
-            try { _pump.Wait(TimeSpan.FromSeconds(5)); } catch (Exception) { }
-            _listener.Close();
+            EphemeralHttpListener.Shutdown(_listener, _cts, _pump);
             _cts.Dispose();
         }
     }

@@ -902,8 +902,7 @@ internal sealed class LoopbackBuildSlots : IDisposable
 
     public void Dispose()
     {
-        _listener.Stop();
-        _listener.Close();
+        _listener.Close(); // no Stop before it: see EphemeralHttpListener.Shutdown
         try { _loop.Wait(TimeSpan.FromSeconds(5)); }
         catch (AggregateException) { }
     }
