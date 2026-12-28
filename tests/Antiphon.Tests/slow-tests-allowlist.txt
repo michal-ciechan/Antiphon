@@ -39,8 +39,6 @@ Antiphon.Tests.Application.AgentSessionRuntimeTests
 Antiphon.Tests.Application.SlashCommandMenuReconciliationTests
 # CARD-0487: historical allowance, smoke factory/container cost.
 Antiphon.Tests.SmokeTests
-# CARD-0487: historical allowance, delivery watchdog waits.
-Antiphon.Tests.Application.AgentTaskDeliveryWatchdogTests
 # CARD-0487: historical allowance, review loop queue cost.
 Antiphon.Tests.Application.ReviewLoopTests
 # CARD-0501 review F2: isolated PostgreSQL clones, real check production and queue confirmation/recovery.
@@ -69,8 +67,6 @@ Antiphon.Tests.Application.AgentTaskWorktreeLockOutcomeTests
 Antiphon.Tests.Application.HerdrQueueReplyTests
 # CARD-0544: V-4 real settlement/queue/scanner delivery matrix (restart and cut rows, ~4 min).
 Antiphon.Tests.Application.VerificationRoundDeliveryTests
-# CARD-1205 T37..T46 compose real settlement, PostgreSQL, scratch Git and recipient ingestion/cuts.
-Antiphon.Tests.Application.TurnEndGapRestartDeliveryTests
 # CARD-0515: isolated-schema clone per case (same CreateIsolatedSchemaAsync cost as sibling list tests).
 Antiphon.Tests.Application.AgentTaskScopedListTests
 # CARD-0515: factory-cloned database per HTTP case; same isolated-store inheritance as sibling endpoint tests.
@@ -182,8 +178,6 @@ Antiphon.Tests.Application.DispatcherLockedQueueTests
 
 # CARD-1472: real Git, isolated PostgreSQL and reply settlement under repository lease contention.
 Antiphon.Tests.Application.BlockedReplyReportRetentionTests
-# CARD-1475: real PostgreSQL queue delivery, verification windows and transcript receipts.
-Antiphon.Tests.Application.DeliveryUnverifiedDiagnosticTests
 # CARD-1430: real Git, isolated PostgreSQL and dispatch/SourceLanding repository lease boundaries.
 Antiphon.Tests.Application.DispatcherLeaseSpanTests
 # CARD-1420: owned PostgreSQL containers, full migration, schema dumps and snapshot restore parity.

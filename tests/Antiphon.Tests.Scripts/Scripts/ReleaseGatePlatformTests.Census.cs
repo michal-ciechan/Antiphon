@@ -201,7 +201,7 @@ public sealed partial class ReleaseGatePlatformTests
             "Antiphon.Server.TaskCommits.Tests/Application/DelegationWorktreeMergeBranchLandTests.cs",
             "Antiphon.Tests/TestHelpers/BootStallWorld.cs",
             "Antiphon.Server.Supervision.Tests/TestHelpers/StandingBootWatchFixture.cs",
-            "Antiphon.Tests/TestHelpers/TurnEndGapDeliveryHarness.cs",
+            "Antiphon.Server.SessionQueue.Tests/TestHelpers/TurnEndGapDeliveryHarness.cs",
         ];
         var files = sources.Select((source, i) =>
         {

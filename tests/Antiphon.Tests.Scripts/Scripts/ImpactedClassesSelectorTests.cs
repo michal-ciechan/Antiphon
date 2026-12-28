@@ -474,11 +474,8 @@ public sealed partial class ImpactedClassesSelectorTests
         + "|(AgentTaskReplyIntegrationTests*)"
         // CARD-2422: the layering-guard row selects the guard for every server source path.
         + "|(C1729LayeringGuardTests*)"
-        + "|(CompletionNoteDurableSweepTests*)"
         + "|(DispatchBaseNotificationTests*)"
         + "|(LandEvidenceWarningDeliveryTests*)"
-        + "|(LegacyCheckNotePublicationTests*)"
-        + "|(LinkedUnattemptedQueueWakeTests*)"
         + "|(PreDispatchFailureDeliveryTests*)"
         + "|(SessionRuntimeActionRoutingTests*)"
         + "|(VerificationRoundDeliveryTests*)/*";
@@ -618,7 +615,8 @@ public sealed partial class ImpactedClassesSelectorTests
             ("tests/Antiphon.Server.ReceiptScan.Tests", "/*/*/(LandNotificationDestinationUnitTests*)|(LandReceiptScanCacheTests*)|(ReceiptScanDestinationIntegrationTests*)/*"),
             ("tests/Antiphon.Server.RunnerSettlement.Tests",
                 "/*/*/(C0824RefOnlyLandingTests*)|(C0824RefOnlyReceiptTests*)|(PendingSettlementDeliveryTests*)|(RunnerTaskSettlementTests*)/*"),
-            ("tests/Antiphon.Server.SessionQueue.Tests", "/*/*/(C2878PruneTests*)/*"),
+            ("tests/Antiphon.Server.SessionQueue.Tests",
+                "/*/*/(C2878PruneTests*)|(CompletionNoteDurableSweepTests*)|(LegacyCheckNotePublicationTests*)|(LinkedUnattemptedQueueWakeTests*)/*"),
             ("tests/Antiphon.Server.TaskParking.Tests", "/*/*/(BlockedTaskParkDeliveryTests*)/*"),
             ("tests/Antiphon.Server.WorktreeCleanup.Tests", "/*/*/(WorktreeLandingCleanupRetryTests*)/*"),
             ("tests/Antiphon.Tests", LandNotificationDerivedFilter),
