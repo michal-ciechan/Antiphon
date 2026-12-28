@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Diagnostics;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -37,6 +38,130 @@ public sealed class DispatchPreparationTests
 
     [Test]
     public Task Competing_dispatch_cannot_cut_or_launch_twice() => DuringCheckoutAsync("compete");
+
+    [Test]
+    [Arguments("refine", "ls-remote")]
+    [Arguments("cancel", "ls-remote")]
+    [Arguments("settle", "ls-remote")]
+    [Arguments("compete", "ls-remote")]
+    [Arguments("close", "update-ref")]
+    public async Task C2848_queued_actions_finish_during_baseline_capture(string action, string pause)
+    {
+        using var repo = await ScratchGitRepo.CreateSeededWithOriginAsync("c2848", "seed.txt", "seed\n");
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var sink = new RemoteWorkspacePreparerFixture.RecordingLaunchSink();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var provider = DispatchBaseGuardFixture.CreateProvider(schema.ConnectionString, repo.WorktreeRoot,
+            configure: services =>
+            {
+                services.AddSingleton<IAgentTaskLaunchSink>(sink);
+                services.AddScoped<ICardTaskSettlementStore, CardTaskSettlementStore>();
+                services.AddScoped<CardTaskSettlement>();
+                services.AddSingleton<ITaskProgressGit>(sp => new ControlledTaskProgressGit(
+                    sp.GetRequiredService<IRepositoryMutationLease>())
+                {
+                    BeforeCommand = async (_, args) =>
+                    {
+                        if (args[0] == pause && entered.TrySetResult()) await release.Task;
+                        return null;
+                    },
+                });
+            });
+        await using var caller = provider.CreateAsyncScope();
+        var db = caller.ServiceProvider.GetRequiredService<AppDbContext>();
+        var task = await SeedAsync(db, repo.Path);
+        var card = action is "settle" or "close" ? await DispatchSiblingSeed.CardAsync(db) : null;
+        task.Role = AgentTaskRole.Code;
+        task.CardId = card?.Id;
+        await db.SaveChangesAsync();
+
+        async Task<AgentTaskDispatcher.DispatchOneResult> DispatchAsync(AgentTask snapshot)
+        {
+            await using var scope = provider.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().DispatchOneAsync(snapshot, default);
+        }
+
+        var dispatch = DispatchAsync(task);
+        try
+        {
+            await Task.WhenAny(dispatch, entered.Task);
+            if (dispatch.IsCompleted) throw new InvalidOperationException($"Baseline bypassed {pause}: {await dispatch}");
+            var unlocked = await db.Database.SqlQuery<int>(
+                $"SELECT 1 AS \"Value\" FROM \"AgentTasks\" WHERE \"Id\" = {task.Id} FOR UPDATE SKIP LOCKED").ToListAsync();
+            var replies = provider.GetRequiredService<AgentTaskReplyService>();
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            var timer = Stopwatch.StartNew();
+            try
+            {
+                switch (action)
+                {
+                    case "refine":
+                        var refusal = await Should.ThrowAsync<ConflictException>(() =>
+                            replies.AnswerAsync(task.Id, Message, AnswerOrigin.Cli, null, deadline.Token));
+                        refusal.Message.ShouldContain("not waiting for an answer");
+                        Console.WriteLine($"C2848 reply {timer.Elapsed.TotalMilliseconds:F1}ms");
+                        timer.Restart();
+                        await replies.RefineAsync(task.Id, Message, deadline.Token);
+                        break;
+                    case "cancel":
+                        await caller.ServiceProvider.GetRequiredService<AgentTaskService>().CancelAsync(task.Id, deadline.Token);
+                        break;
+                    case "close":
+                    case "settle":
+                        card!.Status = CardStatus.Done;
+                        card.CompletedAt = DateTime.UtcNow;
+                        await db.SaveChangesAsync(deadline.Token);
+                        if (action == "settle")
+                        {
+                            var result = await caller.ServiceProvider.GetRequiredService<CardTaskSettlement>()
+                                .SettleClosedCardAsync(CardClosure.From(card)!, deadline.Token);
+                            result.Canceled.Single().Id.ShouldBe(task.Id);
+                        }
+                        break;
+                    case "compete":
+                        var current = await db.AgentTasks.AsNoTracking().SingleAsync();
+                        (await DispatchAsync(current)).ShouldBe(AgentTaskDispatcher.DispatchOneResult.Dispatched);
+                        break;
+                }
+            }
+            finally
+            {
+                Console.WriteLine($"C2848 {action} during {pause} {timer.Elapsed.TotalMilliseconds:F1}ms unlocked={unlocked.Count}");
+            }
+            unlocked.Count.ShouldBe(1, $"the queued row was locked during {pause}");
+        }
+        finally
+        {
+            release.TrySetResult();
+            await dispatch;
+        }
+
+        (await dispatch).ShouldBe(AgentTaskDispatcher.DispatchOneResult.NotClaimed);
+        var stored = await db.AgentTasks.AsNoTracking().SingleAsync();
+        if (action is "cancel" or "settle" or "close")
+        {
+            stored.Status.ShouldBe(AgentTaskStatus.Canceled);
+            (await db.AgentSessions.AnyAsync()).ShouldBeFalse();
+            sink.Specs.ShouldBeEmpty();
+            return;
+        }
+        if (action == "refine")
+        {
+            stored.Status.ShouldBe(AgentTaskStatus.Queued);
+            stored.Goal.ShouldContain(Message);
+            (await db.AgentTaskEvents.CountAsync(e => e.Type == AgentTaskEventType.Refined)).ShouldBe(1);
+            (await db.AgentTaskEvents.AnyAsync(e => e.Type == AgentTaskEventType.Replied)).ShouldBeFalse();
+            (await DispatchAsync(stored)).ShouldBe(AgentTaskDispatcher.DispatchOneResult.Dispatched);
+            await AssertRefinedBriefAsync(db, stored);
+        }
+        var launched = await db.AgentTasks.AsNoTracking().SingleAsync();
+        launched.Status.ShouldBe(AgentTaskStatus.Dispatched);
+        launched.ProgressBaselineJson.ShouldNotBeNullOrEmpty();
+        Directory.Exists(launched.WorktreePath).ShouldBeTrue();
+        (await db.AgentSessions.SingleAsync()).Id.ShouldBe(launched.AgentSessionId!.Value);
+        sink.Specs.Count.ShouldBe(1);
+    }
 
     [Test]
     public async Task Cancel_waiting_on_the_final_claim_stops_the_session_that_launched()
@@ -305,20 +430,25 @@ public sealed class DispatchPreparationTests
             stored.Goal.ShouldContain(Message);
             if (stored.Status == AgentTaskStatus.Queued)
                 (await DispatchAsync(stored)).ShouldBe(AgentTaskDispatcher.DispatchOneResult.Dispatched);
-            var body = (await db.SessionQueuedMessages.SingleAsync()).Body;
-            // FitBriefForTyping writes a local spill in the task's working directory.
-            var path = Path.Combine(stored.WorkingDirectory, ".antiphon", $"task-{DelegationReportFormatter.Short(task.Id)}-brief.md");
-            if (File.Exists(path))
-            {
-                body.ShouldContain(path);
-                body = await File.ReadAllTextAsync(path);
-            }
-            body.ShouldContain("Read the notes.");
-            body.ShouldContain(Message);
+            await AssertRefinedBriefAsync(db, stored);
         }
         else (await dispatch).ShouldBe(AgentTaskDispatcher.DispatchOneResult.Dispatched);
         (await db.AgentSessions.CountAsync()).ShouldBe(1);
         sink.Specs.Count.ShouldBe(1);
+    }
+
+    private static async Task AssertRefinedBriefAsync(AppDbContext db, AgentTask stored)
+    {
+        var body = (await db.SessionQueuedMessages.SingleAsync()).Body;
+        // FitBriefForTyping writes a local spill in the task's working directory.
+        var path = Path.Combine(stored.WorkingDirectory, ".antiphon", $"task-{DelegationReportFormatter.Short(stored.Id)}-brief.md");
+        if (File.Exists(path))
+        {
+            body.ShouldContain(path);
+            body = await File.ReadAllTextAsync(path);
+        }
+        body.ShouldContain("Read the notes.");
+        body.ShouldContain(Message);
     }
 
     private static async Task<AgentTask> SeedAsync(AppDbContext db, string repo)
