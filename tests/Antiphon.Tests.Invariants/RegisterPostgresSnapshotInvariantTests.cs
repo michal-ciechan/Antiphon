@@ -1,13 +1,7 @@
-using System.Security.Cryptography;
 using Antiphon.Nightly;
 using Antiphon.Tests.Infrastructure;
-using Antiphon.Tests.Scripts.Nightly;
-using Antiphon.Tests.TestHelpers;
-using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
-using Antiphon.Tests.Scripts;
-using static Antiphon.Tests.Scripts.RegisterPostgresSnapshotTests;
 
 namespace Antiphon.Tests.Invariants;
 
@@ -15,6 +9,8 @@ namespace Antiphon.Tests.Invariants;
 [Category("RepositoryInvariant")]
 public sealed class RegisterPostgresSnapshotInvariantTests
 {
+    private static readonly string Windmill = Path.Combine(DockerStackDocuments.RepoRoot, "scripts", "windmill");
+
     [Test]
     public void Snapshot_registration_uses_the_shipped_definitions()
     {

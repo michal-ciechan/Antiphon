@@ -28,8 +28,15 @@ public sealed class DesktopIsolationTests
         ("DesktopSlotProvisionGitTests", "OperatorToolOs", "git in fixture repositories under a temporary root"),
         ("DesktopWinAclOsTests", "DesktopWinAclOs", "the rules of one file in a temporary root"),
         ("HangfireDashboardCommandTests", "NightlyHost.Production", "supplies the output writers; the transport, the browser and the token file are fakes"),
+        ("PostgresSnapshotJobTests", "NightlyHostProbe", "the command gets this value; it reads the platform and environment of this test process"),
+        ("PostgresSnapshotJobTests", "NightlyProcessTable", "the command gets this value and the fake launcher answers every call; it lists no process"),
+        ("PostgresSnapshotTests", "PostgresSnapshotOs", "the owner, mode and ACL of directories in a temporary root"),
+        ("RegisterPostgresSnapshotTests", "NightlyHostProbe", "the command gets this value; it reads the platform and environment of this test process"),
+        ("RegisterPostgresSnapshotTests", "NightlyProcessTable", "the command gets this value and the fake launcher answers every call; it lists no process"),
         ("RunnerRestartOsTests", "RunnerProcesses", "reads the identity and the listener of this test process"),
         ("RunnerRestartOsTests", "RunnerRestartOs", "a temporary root and loopback stubs on free ports; the tree stop and the task start are recorded"),
+        ("SnapshotWorld", "NightlyHostProbe", "the command gets this value; it reads the platform and environment of this test process"),
+        ("SnapshotWorld", "NightlyProcessTable", "the command gets this value and the fake launcher answers every call; it lists no process"),
     ];
 
     [Test]
