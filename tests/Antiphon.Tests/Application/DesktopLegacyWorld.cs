@@ -73,27 +73,48 @@ internal sealed class DesktopLegacyWorld : IAsyncDisposable
     public async Task<Handle> AddTaskAsync(Action<AgentTask>? seed = null, string shape = "pushed", double ageHours = 49,
         Guid? id = null, string? path = null, string? branch = null)
     {
-        var taskId = id ?? Guid.NewGuid();
-        var id8 = taskId.ToString("N")[..8];
-        var handle = new Handle(taskId, id8, path ?? System.IO.Path.Combine(Root, "card-task-" + id8), branch ?? "feat/card-task-" + id8);
+        var handle = NewHandle(id, path, branch);
         if (shape != "none")
             await CreateTreeAsync(handle, shape);
 
         await using var db = Host.CreateContext();
-        var task = new AgentTask
-        {
-            Id = taskId, RootTaskId = taskId, Title = "C0824 S4a " + id8, Goal = "fixture",
-            Kind = AgentTaskKind.Worker, Role = AgentTaskRole.Plan, Workspace = WorkspaceMode.Worktree,
-            WorkingDirectory = Fixture.Repository, RepoPath = Fixture.Repository, WorktreePath = handle.Path,
-            WorktreeBranch = handle.Branch, MergeTargetRef = "master", Status = AgentTaskStatus.Succeeded,
-            ReplyTo = AgentTaskReplyTo.None, CreatedAt = Now.AddHours(-ageHours - 1), CompletedAt = Now.AddHours(-ageHours),
-            Result = "done",
-        };
+        var task = NewTask(handle, ageHours);
         seed?.Invoke(task);
         db.AgentTasks.Add(task);
         await db.SaveChangesAsync();
         return handle;
     }
+
+    public async Task<List<Handle>> AddAbsentTasksAsync(int count, int firstAgeHours)
+    {
+        await using var db = Db();
+        var handles = new List<Handle>(count);
+        for (var i = 0; i < count; i++)
+        {
+            var handle = NewHandle();
+            handles.Add(handle);
+            db.AgentTasks.Add(NewTask(handle, firstAgeHours + i));
+        }
+        await db.SaveChangesAsync();
+        return handles;
+    }
+
+    private Handle NewHandle(Guid? id = null, string? path = null, string? branch = null)
+    {
+        var taskId = id ?? Guid.NewGuid();
+        var id8 = taskId.ToString("N")[..8];
+        return new Handle(taskId, id8, path ?? Path.Combine(Root, "card-task-" + id8), branch ?? "feat/card-task-" + id8);
+    }
+
+    private AgentTask NewTask(Handle handle, double ageHours) => new()
+    {
+        Id = handle.Id, RootTaskId = handle.Id, Title = "C0824 S4a " + handle.Id8, Goal = "fixture",
+        Kind = AgentTaskKind.Worker, Role = AgentTaskRole.Plan, Workspace = WorkspaceMode.Worktree,
+        WorkingDirectory = Fixture.Repository, RepoPath = Fixture.Repository, WorktreePath = handle.Path,
+        WorktreeBranch = handle.Branch, MergeTargetRef = "master", Status = AgentTaskStatus.Succeeded,
+        ReplyTo = AgentTaskReplyTo.None, CreatedAt = Now.AddHours(-ageHours - 1), CompletedAt = Now.AddHours(-ageHours),
+        Result = "done",
+    };
 
     /// <summary>The worktree of an <see cref="AddTaskAsync"/> shape other than <c>none</c>; also used to make a tree appear later.</summary>
     public async Task CreateTreeAsync(Handle handle, string shape)
@@ -245,12 +266,18 @@ internal sealed class DesktopLegacyWorld : IAsyncDisposable
     }
 
     /// <summary>"No git": no command ran in, or named, the task's path or branch.</summary>
-    public void AssertNoGit(Handle handle)
+    public void AssertNoGit(Handle handle) => AssertNoGit([handle]);
+
+    public void AssertNoGit(IEnumerable<Handle> handles)
     {
-        Fixture.Git.Commands.ShouldNotContain(c => LandingGit.PathsEqual(c.Directory, handle.Path),
-            "no git command ran in the refused tree");
-        Fixture.Git.Trace.ShouldNotContain(a => a.Any(x => x.Contains(handle.Path, StringComparison.Ordinal)
-            || x.Contains(handle.Branch, StringComparison.Ordinal)), "no git command named the refused tree");
+        var directories = Fixture.Git.Commands.Select(c => c.Directory).Distinct(StringComparer.Ordinal).ToArray();
+        var arguments = Fixture.Git.Trace.SelectMany(a => a).Distinct(StringComparer.Ordinal).ToArray();
+        foreach (var handle in handles)
+        {
+            directories.Any(d => LandingGit.PathsEqual(d, handle.Path)).ShouldBeFalse($"git ran in {handle.Path}");
+            arguments.Any(x => x.Contains(handle.Path, StringComparison.Ordinal)
+                || x.Contains(handle.Branch, StringComparison.Ordinal)).ShouldBeFalse($"git named {handle.Path} or {handle.Branch}");
+        }
     }
 
     public void ClearTrace()
