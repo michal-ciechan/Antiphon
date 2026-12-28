@@ -64,6 +64,7 @@
     "server-workflows",
     "server-landdelivery",
     "server-landprotocol",
+    "server-landpublication",
     "server-landcleanup",
     "server-projects",
     "server-remotecontrol",
@@ -154,6 +155,7 @@
         "server-workflows",
         "server-landdelivery",
         "server-landprotocol",
+        "server-landpublication",
         "server-landcleanup",
         "server-projects",
         "server-remotecontrol",
@@ -249,6 +251,7 @@
         "server-workflows",
         "server-landdelivery",
         "server-landprotocol",
+        "server-landpublication",
         "server-landcleanup",
         "server-projects",
         "server-remotecontrol",
@@ -2878,6 +2881,7 @@
     "tests/Antiphon.Server.Workflows.Tests/Antiphon.Server.Workflows.Tests.csproj",
     "tests/Antiphon.Server.LandDelivery.Tests/Antiphon.Server.LandDelivery.Tests.csproj",
     "tests/Antiphon.Server.LandProtocol.Tests/Antiphon.Server.LandProtocol.Tests.csproj",
+    "tests/Antiphon.Server.LandPublication.Tests/Antiphon.Server.LandPublication.Tests.csproj",
     "tests/Antiphon.Server.LandCleanup.Tests/Antiphon.Server.LandCleanup.Tests.csproj",
     "tests/Antiphon.Server.Projects.Tests/Antiphon.Server.Projects.Tests.csproj",
     "tests/Antiphon.Server.RemoteControl.Tests/Antiphon.Server.RemoteControl.Tests.csproj",
@@ -3386,6 +3390,13 @@
       "name": "Antiphon.Server.LandProtocol.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.LandProtocol.Tests",
+      "mode": "unattended"
+    },
+    "server-landpublication": {
+      "project": "tests/Antiphon.Server.LandPublication.Tests/Antiphon.Server.LandPublication.Tests.csproj",
+      "name": "Antiphon.Server.LandPublication.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.LandPublication.Tests",
       "mode": "unattended"
     },
     "server-landcleanup": {
@@ -4083,6 +4094,12 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.LandProtocol.Tests/Antiphon.Server.LandProtocol.Tests.csproj",
       "reason": "Smaller builds step 5ak gives land admission, identity, race and recovery tests their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.LandPublication.Tests/Antiphon.Server.LandPublication.Tests.csproj",
+      "reason": "Smaller builds group 2 gives the tests of land publication, recovery, adoption and repair sources their own nightly and rc suite."
     },
     {
       "role": "primary",

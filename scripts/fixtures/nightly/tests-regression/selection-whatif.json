@@ -68,6 +68,7 @@
       "server-workflows",
       "server-landdelivery",
       "server-landprotocol",
+      "server-landpublication",
       "server-landcleanup",
       "server-projects",
       "server-remotecontrol",

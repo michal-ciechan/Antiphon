@@ -116,7 +116,7 @@ public sealed class RepositoryInvariantRosterTests
         var failures = RepositoryInvariantRosterAudit.Check(DockerStackDocuments.RepoRoot, CensusAssemblies.Main,
             CensusAssemblies.Cases(CensusAssemblies.Main, CensusAssemblies.Self, CensusAssemblies.Checkpoints, CensusAssemblies.CheckpointContracts,
                 CensusAssemblies.Invariants, CensusAssemblies.Persistence, CensusAssemblies.HostCleanup, CensusAssemblies.Core,
-                CensusAssemblies.ReceiptScan, CensusAssemblies.DataRetention, CensusAssemblies.ContextCompaction, CensusAssemblies.Settings, CensusAssemblies.InstructionBundles, CensusAssemblies.OperatorCli, CensusAssemblies.Desktop, CensusAssemblies.ServerStack, CensusAssemblies.Release, CensusAssemblies.Scripts,
+                CensusAssemblies.ReceiptScan, CensusAssemblies.DataRetention, CensusAssemblies.ContextCompaction, CensusAssemblies.Settings, CensusAssemblies.InstructionBundles, CensusAssemblies.OperatorCli, CensusAssemblies.Desktop, CensusAssemblies.ServerStack, CensusAssemblies.LandPublication, CensusAssemblies.Release, CensusAssemblies.Scripts,
                 CensusAssemblies.TestHarness));
         failures.ShouldBeEmpty(string.Join('\n', failures));
 

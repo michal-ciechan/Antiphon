@@ -88,7 +88,7 @@ public sealed class TestFixtureCleanupAnalyzer : DiagnosticAnalyzer
         new("tests/Antiphon.Server.LandProtocol.Tests/Application/LandWarmArtifactsTests.cs", "cold.Path", 2, "Cold/warm build artifact directories."),
         new("tests/Antiphon.Server.LandProtocol.Tests/Application/LandWarmArtifactsTests.cs", "path", 1, "Cold/warm build artifact directories."),
         new("tests/Antiphon.Server.Cards.Tests/Application/PlanCatalogServiceTests.cs", "_base", 1, "Synthetic document catalog with no initialized Git repository."),
-        new("tests/Antiphon.Tests/Application/RepairSourceSettlementTests.cs", "repair.WorktreePath!", 1, "Removes a linked checkout to simulate missing source."),
+        new("tests/Antiphon.Server.LandPublication.Tests/Application/RepairSourceSettlementTests.cs", "repair.WorktreePath!", 1, "Removes a linked checkout to simulate missing source."),
         new("tests/Antiphon.Tests/Application/TaskProgressGitTests.cs", "broken", 1, "Invalid repository path used to test failure reporting."),
         new("tests/Antiphon.Tests/Application/TaskProgressPolicyFileArmTests.cs", "broken", 1, "Invalid repository path used to test failure reporting."),
         new("tests/Antiphon.Tests/Application/WorktreeDefaultAdmissionTests.cs", "plain", 2, "Plain directories for the non-repository path."),

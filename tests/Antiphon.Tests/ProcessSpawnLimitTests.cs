@@ -21,26 +21,11 @@ public class ProcessSpawnLimitTests
         new ProcessSpawnLimit().Limit.ShouldBe(1);
     }
 
-    [Test]
-    public void C1514_Checkpoint_workers_are_separate_from_the_git_lane()
-    {
-        // The 41 git-only cases are in Antiphon.Server.LandCleanup.Tests. Its assembly hook checks their git lane and that
-        // the worker-death cases are not among them.
-        var worker = typeof(AgentTaskLandCheckpointWorkerTests);
-        Attribute.GetCustomAttribute(worker, typeof(ParallelLimiterAttribute<ProcessSpawnLimit>)).ShouldNotBeNull();
-        Attribute.GetCustomAttribute(worker, typeof(ParallelLimiterAttribute<GitProcessSpawnLimit>)).ShouldBeNull();
-        const string method = "C665_WorkerDeathKeepsRecordedTreeAcrossActualRegistrationDrop";
-        worker.GetMethod(method).ShouldNotBeNull()
-            .GetCustomAttributes(typeof(ArgumentsAttribute), inherit: true).Length.ShouldBe(2, "both worker cuts remain");
-    }
-
     // A floor, not a census: the strict lane (pty, pwsh, cmd, dotnet worker, fake agents, web host, session runtime).
     private static readonly Type[] StrictClasses =
     [
         typeof(CardReviewServiceIntegrationTests),
         // CARD-1729 phase 7: WorktreeManagerGitIntegrationTests moved to Antiphon.Server.Git.Tests (ServerGitProcessSpawnLimitTests).
-        typeof(AgentTaskLandRecoveryTests),
-        typeof(AgentTaskLandCheckpointWorkerTests),
         // AgentTaskLandHalfResetWindowsTests moved to Antiphon.Server.LandCleanup.Tests, which checks its limiter in the assembly hook.
         typeof(DelegationWorktreeTests),
         typeof(SessionRunnerRuntimeTests),
@@ -95,10 +80,6 @@ public class ProcessSpawnLimitTests
         // CARD-1729 phase 7: GitDiffSpikeTests moved to Antiphon.Server.Git.Tests; ServerGitProcessSpawnLimitTests holds its row.
         // Their only children are git, in repositories the case owns. Until 2026-12-28 they ran on the strict lane, some of them
         // because a junction needed a child process, which DirectoryLink now makes in process.
-        typeof(AgentTaskLandPublicationTests),
-        typeof(AgentTaskLandActiveSourceClaimTests),
-        typeof(AgentTaskLandStageOutcomeTests),
-        typeof(RepairSourceSettlementTests),
         typeof(LandConflictResolverSpawnTests),
         typeof(LandMergeBranchWitnessTests),
     ];

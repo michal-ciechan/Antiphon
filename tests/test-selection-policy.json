@@ -452,6 +452,16 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.LandPublication\\.Tests/.*$",
+      "sets": [
+        "server.landpublication",
+        "tests.assembly-census"
+      ],
+      "full": false,
+      "id": "P-SERVER-LANDPUBLICATION"
+    },
+    {
+      "partition": "",
       "pattern": "^tests/Antiphon\\.Server\\.LandCleanup\\.Tests/.*$",
       "sets": [
         "server.landcleanup"
@@ -4983,6 +4993,34 @@
       "members": [],
       "prerequisites": [],
       "id": "server.landprotocol",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Server.LandPublication.Tests/Antiphon.Server.LandPublication.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds group 2 selects the land publication, recovery, adoption and repair source tests on edits of their project. Server edits stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.landpublication",
       "platforms": [
         "any"
       ],

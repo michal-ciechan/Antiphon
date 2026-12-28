@@ -98,20 +98,12 @@ Antiphon.Tests.TestHelpers.CheckCompactionWorkerLifetimeTests
 Antiphon.Tests.Infrastructure.WorkspaceHookRunnerTests
 # CARD-0487: historical allowance, gitignore preview real Git.
 Antiphon.Tests.Application.GitIgnorePreviewTests
-# CARD-1514 S3: real child-process death, isolated PostgreSQL and Git worktree-registration recovery.
-Antiphon.Tests.Application.AgentTaskLandCheckpointWorkerTests
 # CARD-0484: ChannelBridge observed cost; rebaseline after the pending fix. No timeout tuning here.
 Antiphon.Tests.Application.ChannelBridgeTests
 # CARD-0476 fresh-process lazy DB probes, Docker cold start
 Antiphon.Tests.TestHelpers.TestDbFixtureLazyInitializationTests
 # CARD-2082 shared-store selection check retains the parent fixture's Slow category.
 Antiphon.Tests.Invariants.TestDbFixtureLazyInitializationInvariantTests
-# CARD-0499: real dispatcher tick + dual worktree + scratch remote.
-Antiphon.Tests.Application.RepairSourceDispatchTests
-# CARD-0499: real dispatch then settlement through AgentTaskReplyService.
-Antiphon.Tests.Application.RepairSourceSettlementTests
-# CARD-0603: real RepairSource settlement through reviewed owner recovery and remote publication.
-Antiphon.Tests.Application.RepairSourceRecoveryLandingTests
 # CARD-0514: recovery harness busy/idle health request.
 Antiphon.Tests.Application.RemoteControlRecoveryPtyIntegrationTests
 # CARD-0514: named V-2/V-7 launch-failure class includes boot RC and deferred-work cases.
@@ -151,9 +143,6 @@ Antiphon.Tests.Application.TranscriptHotPathQueryTests
 # CARD-0698: persisted-row oracle and actual concurrent migration/rollback in owned databases.
 Antiphon.Tests.Application.TranscriptWorkingStateQueryTests
 
-# CARD-0665: real landing, capture recovery and complete caller delivery (two lands per row).
-Antiphon.Tests.Application.AgentTaskLandPublicationTests
-
 # CARD-0584: real queue timeout/retry, Postgres and runtime/publication replay.
 Antiphon.Tests.Application.ChannelPromptCorrelationTests
 
@@ -166,9 +155,6 @@ Antiphon.Tests.Application.SessionStateProjectionTests
 Antiphon.Tests.Application.SessionStateCommitTests
 # CARD-0701: real PostgreSQL startup, retention and concurrent load contracts.
 Antiphon.Tests.Application.SessionStateWarmupTests
-
-# CARD-0452: real Git and PostgreSQL source-claim/admission races across landing modes.
-Antiphon.Tests.Application.AgentTaskLandActiveSourceClaimTests
 
 # CARD-0442: real Git ancestry and isolated PostgreSQL candidate selection.
 Antiphon.Tests.Application.AgentTaskWorktreeBaseResolverTests

@@ -460,18 +460,15 @@ public sealed partial class ImpactedClassesSelectorTests
         "AgentTaskLandReceiptWatermarkSafetyTests", "AgentTaskLandReceiptWatermarkTests",
     ];
 
-    private static readonly string[] LandNotificationClasses =
-    [
-        "AgentTaskLandNotificationRecoveryTests",
-        "PreDispatchFailureDeliveryTests",
-    ];
+    private static readonly string[] LandPublicationClasses = ["AgentTaskLandNotificationRecoveryTests"];
+
+    private static readonly string[] LandNotificationClasses = ["PreDispatchFailureDeliveryTests"];
 
     private static readonly string[] ExpectationClasses = ["ExpectationDebtTests"];
 
     // CARD-1820. Undeclared classes stay on this Linux row. The hand windows:only e2e class does not.
     private const string LandNotificationDerivedFilter =
         "/*/*/(AgentTaskDispatchBaseGuardTests*)"
-        + "|(AgentTaskLandNotificationRecoveryTests*)|(AgentTaskLandPublicationTests*)"
         + "|(AgentTaskReplyIntegrationTests*)"
         + "|(C0824RefOnlyLandingTests*)|(C0824RefOnlyReceiptTests*)"
         // CARD-2422: the layering-guard row selects the guard for every server source path.
@@ -614,6 +611,7 @@ public sealed partial class ImpactedClassesSelectorTests
             ("tests/Antiphon.Server.DataRetention.Tests", "/*/*/(C0747QueueRowExpiryTests*)|(DataRetentionServiceTests*)/*"),
             ("tests/Antiphon.Server.Expectations.Tests", "/*/*/(ExpectationDebtTests*)/*"),
             ("tests/Antiphon.Server.LandDelivery.Tests", LandDeliveryDerivedFilter),
+            ("tests/Antiphon.Server.LandPublication.Tests", "/*/*/(AgentTaskLandNotificationRecoveryTests*)|(AgentTaskLandPublicationTests*)/*"),
             ("tests/Antiphon.Server.PostLandMutation.Tests", "/*/*/(PostLandMutationDeliveryTests*)/*"),
             ("tests/Antiphon.Server.ReceiptScan.Tests", "/*/*/(LandNotificationDestinationUnitTests*)|(LandReceiptScanCacheTests*)|(ReceiptScanDestinationIntegrationTests*)/*"),
             ("tests/Antiphon.Server.TaskParking.Tests", "/*/*/(BlockedTaskParkDeliveryTests*)/*"),
@@ -684,7 +682,7 @@ public sealed partial class ImpactedClassesSelectorTests
             lane.ShouldBe(row.Windows ? "required" : null, row.Kind + " windows lane");
         }
 
-        Strings(kinds["land-notification"], "classes").ShouldBe(LandNotificationClasses.Concat(LandDeliveryClasses).Concat(ReceiptScanClasses).Concat(ExpectationClasses), ignoreOrder: true);
+        Strings(kinds["land-notification"], "classes").ShouldBe(LandNotificationClasses.Concat(LandDeliveryClasses).Concat(LandPublicationClasses).Concat(ReceiptScanClasses).Concat(ExpectationClasses), ignoreOrder: true);
         Strings(kinds["server-git-start-sites"], "globs").ShouldBe(ServerGitStartSites, ignoreOrder: true);
         var migrations = Strings(kinds["migrations"], "classes");
         foreach (var name in DowngradeCallerClasses)
@@ -722,6 +720,7 @@ public sealed partial class ImpactedClassesSelectorTests
         // The why-missed witnesses stay required as reverse edges change with the checkout.
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.Expectations.Tests", ExpectationClasses);
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.LandDelivery.Tests", LandDeliveryClasses);
+        AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.LandPublication.Tests", LandPublicationClasses);
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.ReceiptScan.Tests", ReceiptScanClasses);
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Tests",
             [.. LandNotificationClasses, "ServerGitProcessTests", "ProcessSpawnLimitTests"]);

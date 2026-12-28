@@ -5,8 +5,5 @@ internal static class TestWorkerModes
 {
     internal static WorkerModes Modes { get; } = new(
         new(CodexStartupDeliveryWorker.Marker, CodexStartupDeliveryWorker.RunAsync),
-        new(LandQueueRaceWorker.Marker, LandQueueRaceWorker.RunAsync),
-        new(CheckCompactionCrashWorker.Marker, CheckCompactionCrashWorker.RunAsync),
-        new(LandingRemovalCrashWorker.Marker, LandingRemovalCrashWorker.RunAsync),
-        new(LandProtocolCrashWorker.Marker, LandProtocolCrashWorker.RunAsync));
+        new(CheckCompactionCrashWorker.Marker, CheckCompactionCrashWorker.RunAsync));
 }

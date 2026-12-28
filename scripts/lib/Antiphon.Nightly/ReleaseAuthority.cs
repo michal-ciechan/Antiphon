@@ -335,6 +335,7 @@ namespace Antiphon.Nightly
             ("tests/Antiphon.Server.Workflows.Tests/Antiphon.Server.Workflows.Tests.csproj", "server-workflows"),
             ("tests/Antiphon.Server.LandDelivery.Tests/Antiphon.Server.LandDelivery.Tests.csproj", "server-landdelivery"),
             ("tests/Antiphon.Server.LandProtocol.Tests/Antiphon.Server.LandProtocol.Tests.csproj", "server-landprotocol"),
+            ("tests/Antiphon.Server.LandPublication.Tests/Antiphon.Server.LandPublication.Tests.csproj", "server-landpublication"),
             ("tests/Antiphon.Server.LandCleanup.Tests/Antiphon.Server.LandCleanup.Tests.csproj", "server-landcleanup"),
             ("tests/Antiphon.Server.Projects.Tests/Antiphon.Server.Projects.Tests.csproj", "server-projects"),
             ("tests/Antiphon.Server.RemoteControl.Tests/Antiphon.Server.RemoteControl.Tests.csproj", "server-remotecontrol"),
