@@ -241,7 +241,7 @@ public sealed class BaselineComparer
         if (baseline.FailureNames.Contains(name))
             return "INHERITED";
         if (baseline.ExecutedNames.Contains(name))
-            return "INTRODUCED";
+            return "UNPROVEN";
         return "NEW";
     }
 
