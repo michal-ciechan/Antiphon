@@ -314,8 +314,9 @@ namespace Antiphon.Nightly
             var nodes = doc != null && diagPath.Length > 0 ? Overlay(doc, diagPath, project) : new List<LiveLaneNode>();
             var accepted = true;
             var reason = "";
-            if (!string.IsNullOrWhiteSpace(errorText)) { accepted = false; reason = "missing-diag"; }
-            if (exitCode == null || exitCode.Value != 0) { accepted = false; if (reason.Length == 0) reason = "nonzero-exit"; }
+            if (exitCode != null && exitCode.Value != 0) { accepted = false; reason = "nonzero-exit"; }
+            else if (!string.IsNullOrWhiteSpace(errorText)) { accepted = false; reason = "missing-diag"; }
+            else if (exitCode == null) { accepted = false; reason = "nonzero-exit"; }
             if (string.IsNullOrWhiteSpace(diagPath)) { accepted = false; if (reason.Length == 0) reason = "missing-diag"; }
             if (nodes.Count == 0) { accepted = false; if (reason.Length == 0) reason = "empty-discovery"; }
             if (!string.IsNullOrWhiteSpace(docHash) && !string.Equals(docHash, hash, StringComparison.OrdinalIgnoreCase))
