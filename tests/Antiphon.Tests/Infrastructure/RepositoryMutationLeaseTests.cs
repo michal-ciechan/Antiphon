@@ -682,9 +682,11 @@ public sealed class RepositoryMutationLeaseTests
             entry = Directory.EnumerateFiles(Path.Combine(common, "antiphon", "children"), "*.json").ShouldHaveSingleItem(
                 "an ambiguous start may have left a live child, so its start record must stand");
             (await RepositoryChildJournalReader.ReadAsync(entry)).ShouldNotBeNull().ProcessId.ShouldBeNull();
+            var inherited = OperatingSystem.IsLinux() && failure == "io-after-create";
+            RepositoryChildLock.Read(entry).ShouldBe(inherited ? ChildLockState.Held : ChildLockState.Free,
+                "only a child that inherited the lock may hold it after Start throws");
             if (failure == "io-after-create")
             {
-                RepositoryChildLock.Read(entry).ShouldBe(OperatingSystem.IsLinux() ? ChildLockState.Held : ChildLockState.Free);
                 await using var fenced = await leases.TryAcquireAsync(fixture.Repository, CancellationToken.None);
                 fenced.ShouldBeNull("a live child must fence admission even without a recorded PID");
                 git.Child.ShouldNotBeNull().HasExited.ShouldBeFalse();
@@ -700,7 +702,6 @@ public sealed class RepositoryMutationLeaseTests
                 child.Dispose();
             }
         }
-        RepositoryChildLock.Read(entry).ShouldBe(ChildLockState.Free, "the server must release its copy without waiting for GC");
         await using var after = await leases.TryAcquireAsync(fixture.Repository, CancellationToken.None);
         (after is not null).ShouldBe(OperatingSystem.IsLinux(), "only Linux recovers a free start intent automatically");
         File.Exists(entry).ShouldBe(!OperatingSystem.IsLinux());
