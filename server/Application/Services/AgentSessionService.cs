@@ -2472,8 +2472,10 @@ public sealed class AgentSessionService : IDelegateSessionStopper
 
         await using (var transaction = await store.BeginAsync(ct))
         {
-            if (!await LockStopGenerationAsync(store, session, generation, ct) || !IsPendingDesktopLaunch(session)) return;
-            if (session.Status == SessionStatus.Starting)
+            // The worker may have published Running since KillOnAsync chose this path.
+            if (!await LockStopGenerationAsync(store, session, generation, ct)
+                || session.Status is SessionStatus.Stopped or SessionStatus.Failed) return;
+            if (session.Status != SessionStatus.Stopping)
             {
                 SessionTermination.Record(session, SessionTerminationSource.SystemRequest);
                 session.Status = SessionStatus.Stopping;

@@ -30,6 +30,7 @@ public sealed class AgentTaskService
     private readonly DelegationSettings _settings;
     private readonly IEventBus _eventBus;
     private readonly IDelegateSessionStopper _sessions;
+    private readonly ILaunchOwnership? _launchOwnership;
     private readonly AgentSessionRuntime? _runtime;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<AgentTaskService> _logger;
@@ -143,8 +144,10 @@ public sealed class AgentTaskService
         IAgentTaskReplyStore? replyStore = null,
         // CARD-2798. Optional for hand-built harnesses; absent, a requeue asks no runner.
         EarlierSessionGuard? earlierSessions = null,
-        AgentTaskReplyService? replies = null)
+        AgentTaskReplyService? replies = null,
+        ILaunchOwnership? launchOwnership = null)
     {
+        _launchOwnership = launchOwnership;
         _earlierSessions = earlierSessions;
         _replies = replies;
         _replyStore = replyStore;
@@ -3408,6 +3411,11 @@ public sealed class AgentTaskService
             throw new ConflictException(
                 $"Task {DelegationReportFormatter.Short(id)} has not run yet — it is already queued.");
         }
+
+        // The canceled worker still holds the pool delegate's name until it releases the launch.
+        if (task is { Status: AgentTaskStatus.Canceled, Ephemeral: true, RunnerId: null, AgentSessionId: Guid previous }
+            && _launchOwnership?.Owns(previous) == true)
+            throw new ConflictException("The previous session is still ending. Please try again in a moment.");
 
         if (task.ReleasedSeatAnswerId is not null && task.ReleasedSeatAnswerTargetAttempt == task.Attempt + 1
             && task.AgentSessionId is Guid answerSession && _messageQueue is not null)
