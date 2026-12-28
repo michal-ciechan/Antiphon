@@ -369,9 +369,9 @@
     },
     {
       "path": ".gitattributes",
-      "classes": 109,
+      "classes": 110,
       "reason": "cap",
-      "owed": 84,
+      "owed": 85,
       "first": [
         "LandNonCodeSkipTests",
         "LibGit2VsGitInspectionTests",
@@ -390,6 +390,7 @@
         "AgentTaskLandCheckpointWorkerTests",
         "AgentTaskLandRecoveryTests",
         "AgentTaskLandRegistrationSafetyTests",
+        "AgentTaskLandRemoteSourceRetentionDTests",
         "AgentTaskLandRemovalMatrixTests",
         "AgentTaskLandSweepTests",
         "AgentTaskLandTargetRaceTests",
@@ -22775,18 +22776,18 @@
     },
     {
       "path": "server/Infrastructure/Git/LandingGit.cs",
-      "classes": 92,
+      "classes": 93,
       "reason": "cap",
-      "owed": 67,
+      "owed": 68,
       "first": [
         "LandNonCodeSkipTests",
         "LibGit2VsGitInspectionTests",
         "PhoneHomeLaunchTransportTests",
         "RunnerSettlementSyncTests",
+        "AgentTaskLandRemoteSourceRetentionDTests",
         "AgentTaskLandVerifierTests",
         "AgentTaskReplyIntegrationTests",
-        "InProcessGitRepositoryContractTests",
-        "LandConflictResolverSpawnTests"
+        "InProcessGitRepositoryContractTests"
       ],
       "owedClasses": [
         "AgentControlServiceIntegrationTests",
@@ -22797,6 +22798,7 @@
         "AgentTaskLandCheckpointWorkerTests",
         "AgentTaskLandRecoveryTests",
         "AgentTaskLandRegistrationSafetyTests",
+        "AgentTaskLandRemoteSourceRetentionDTests",
         "AgentTaskLandRemovalMatrixTests",
         "AgentTaskLandSweepTests",
         "AgentTaskLandTargetRaceTests",
@@ -60089,6 +60091,7 @@
     {
       "path": "src/Antiphon.SessionRunner.Contracts/RepositoryChildLock.cs",
       "classes": [
+        "AgentTaskLandRemoteSourceRetentionDTests",
         "RepositoryChildLockTests",
         "RepositoryChildRecoveryCommandTests",
         "RepositoryChildRecoveryTests"
