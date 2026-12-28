@@ -124,7 +124,7 @@
       "measuredRunId": null
     },
     "Antiphon.E2E.Fixtures.ClientPageTests": {
-      "seconds": 390,
+      "seconds": 410,
       "basis": "conservative-bound",
       "hostId": null,
       "os": null,
