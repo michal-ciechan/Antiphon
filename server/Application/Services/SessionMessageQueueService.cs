@@ -673,13 +673,14 @@ public sealed partial class SessionMessageQueueService
                 await RequireImmediateAdmissionAsync(await RequireSessionAsync(sessionId, ct), ct);
                 await EnsureRulesAllowOrdinaryInputAsync(sessionId, ct);
                 await EnsureNoUnconfirmedExpectationBodyAsync(sessionId, ct);
+                var answersQuestion = false;
                 if (kind == AgentKind.Grok)
                 {
                     await using var turnScope = _scopeFactory.CreateAsyncScope();
                     var turnStore = turnScope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
                     // An open question holds the turn, and this message is its answer.
-                    if (await IsGrokInTurnAsync(turnStore, sessionId, ct)
-                        && !await AgentTaskReplyService.HasOpenQuestionToolAsync(turnStore.Replies, sessionId, ct))
+                    answersQuestion = await AgentTaskReplyService.HasOpenQuestionToolAsync(turnStore.Replies, sessionId, ct);
+                    if (!answersQuestion && await IsGrokInTurnAsync(turnStore, sessionId, ct))
                         throw new ConflictException(
                             $"Nothing was sent. {GrokInTurn}. Queue the message instead: it goes out at the end of the turn.");
                 }
@@ -779,10 +780,15 @@ public sealed partial class SessionMessageQueueService
 
                     if (unfinished is not null && !await ClaudeBoxHoldsAsync(sessionId, nowBody, ct))
                         throw new InputDeliveryUncertainException(sessionId);
-                    // CARD-2825: a turn began at that moment. Grok holds the message itself and writes no record of it before.
-                    if (kind == AgentKind.Grok && await ShowsBusyGrokAsync(sessionId, ct))
-                        throw new InputDeliveryUncertainException(sessionId, "Grok began a turn at the moment of the sending. "
-                            + "The message most likely waits in Grok and goes out at the end of the turn");
+                    // CARD-2825: Grok took the message during a turn and writes no record of it before the end. If the text never
+                    // appeared or still stands in the box, it is lost, and that is a failure like any other.
+                    if (kind == AgentKind.Grok && outcome.Verdict == DeliveryVerdict.NoTranscriptRecord
+                        && await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { RenderedScreen: var after }
+                        && GrokComposerScreen.IsBusy(after) && ComposerReadsEmpty(kind, after))
+                        throw new InputDeliveryUncertainException(sessionId, answersQuestion
+                            ? "The answer to the open question was sent, but the transcript does not show it yet"
+                            : "Grok began a turn at the moment of the sending. "
+                                + "The message most likely waits in Grok and goes out at the end of the turn");
                     unfinished = null;
                     await HandleDeliveryFailureAsync(sessionId, null, outcome.Verdict, ct, capturedGeneration, pointerConsumed: outcome.PointerConsumed);
                     throw new ConflictException(
@@ -1817,6 +1823,25 @@ public sealed partial class SessionMessageQueueService
     // CARD-2825. Text and one Enter wait in Grok for the end of the turn (measured in CARD-0355: a row, and no record).
     // Another Enter is Grok's "send now", and a submit in an older version ended the turn. See C2825GrokRunningTurnTests.
     private const string GrokInTurn = "Grok cannot safely take input while working without risking interruption";
+
+    /// <summary>
+    /// CARD-2825: how long a typed message may wait for the end of a turn in Grok. A Grok that hangs looks the same, so
+    /// somebody must hear of it then.
+    /// </summary>
+    internal static readonly TimeSpan WaitInGrokLimit = TimeSpan.FromMinutes(60);
+
+    // The message was typed and may have arrived. It is not typed again and the session is not restarted: a person decides.
+    // A record that comes later still confirms it.
+    private async Task<FlushResult> ParkTypedAsync(ISessionMessageQueueStore store, Guid sessionId,
+        IReadOnlyList<SessionQueuedMessage> run, DateTime? generation, CancellationToken ct)
+    {
+        foreach (var message in run)
+            message.DeliveryAttempts = MaxAttempts;
+        await store.SaveAsync(ct);
+        await HandleDeliveryFailureAsync(sessionId, run.Select(m => m.Id).ToList(), DeliveryVerdict.NoTranscriptRecord,
+            ct, generation, heldByDraft: true, mayHaveArrived: true);
+        return FlushResult.Failed;
+    }
 
     private async Task<bool> IsGrokInTurnAsync(ISessionMessageQueueStore store, Guid sessionId, CancellationToken ct) =>
         await ReadWorkingAsync(store, sessionId, ct) || await ShowsBusyGrokAsync(sessionId, ct);
@@ -3205,7 +3230,8 @@ public sealed partial class SessionMessageQueueService
             // CARD-2825: it is not in the box, so Grok may keep it for the end of the turn. It gets no Enter and no second copy.
             if (sessionKind == AgentKind.Grok && await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { RenderedScreen: var screen }
                 && GrokComposerScreen.IsBusy(screen) && !BoxHoldsText(sessionKind, screen))
-                return FlushResult.Nothing;
+                return UtcNow() - (head.LastDeliveryStartedAt ?? head.CreatedAt) < WaitInGrokLimit
+                    ? FlushResult.Nothing : await ParkTypedAsync(store, sessionId, run, sessionGeneration, ct);
             var retryReading = await ClassifyTypedComposerAsync(sessionId, sessionKind, [(head.Id, body)], ct);
             if (ComposerStillHoldsTypedBody(retryReading.Finding))
                 return await EnterOnlyConfirmLockedAsync(store, sessionId, run, body, ct, ceilings);
@@ -3220,12 +3246,7 @@ public sealed partial class SessionMessageQueueService
                     await PageHeldByDraftAsync(sessionId, head, ct);
                     return FlushResult.Nothing;
                 }
-                foreach (var message in run)
-                    message.DeliveryAttempts = MaxAttempts;
-                await store.SaveAsync(ct);
-                await HandleDeliveryFailureAsync(sessionId, run.Select(m => m.Id).ToList(), DeliveryVerdict.NoTranscriptRecord,
-                    ct, sessionGeneration, heldByDraft: true, mayHaveArrived: true);
-                return FlushResult.Failed;
+                return await ParkTypedAsync(store, sessionId, run, sessionGeneration, ct);
             }
             if (retryReading.Finding != TypedComposerFinding.Clear)
             {

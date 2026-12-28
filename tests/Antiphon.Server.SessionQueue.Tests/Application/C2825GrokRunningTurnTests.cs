@@ -135,6 +135,65 @@ public class C2825GrokRunningTurnTests
         h.Adapter.KillGenerationCalls.ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// A turn begins at that moment, but Grok does not have the message: the text never appeared, or Grok took no Enter and
+    /// the text stands in the box. The sender and the operator must hear that it is lost.
+    /// </summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C2825_Now_does_not_claim_that_a_lost_message_waits(bool shown)
+    {
+        await using var h = await CreateAsync();
+        _ = new Grok(h) { TurnBeginsWithNextInput = true };
+        h.Adapter.EchoTypedInputToScreen = shown;
+        h.Adapter.SwallowSubmits = int.MaxValue;
+
+        var answer = await SendAsync(h, Way.Now);
+
+        answer.ShouldContain("could not be verified");
+        answer.ShouldNotContain("waits in Grok");
+        h.Adapter.Inputs.Count(i => i == "\r").ShouldBe(shown ? 3 : 0);
+        h.Adapter.KillGenerationCalls.ShouldBeEmpty("the turn still runs");
+        await using var db = BridgeQueueHarness.CreateContext();
+        (await db.AgentIncidents.CountAsync(i => i.SessionId == h.SessionId)).ShouldBe(1);
+        (await db.Alerts.CountAsync(a => a.SessionId == h.SessionId)).ShouldBe(1);
+    }
+
+    /// <summary>
+    /// Grok hangs with the picture of a running turn. After an hour the message is parked and somebody hears of it. It is
+    /// not typed again, and the session is not restarted, not even if the picture changes at that moment.
+    /// </summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2825_A_turn_without_an_end_pages_after_an_hour(bool pictureChanges)
+    {
+        await using var h = await CreateAsync();
+        var grok = new Grok(h, running: true) { Hung = true };
+        var write = h.Now;
+        await SendAsync(h, Way.WhenIdle);
+        await SweepAtAsync(h, write.AddMinutes(55));
+        (await PagesAsync(h)).ShouldBeEmpty();
+        if (pictureChanges)
+            grok.LooksIdleFrom = write.AddMinutes(62).AddSeconds(5);
+
+        await SweepAtAsync(h, write.AddMinutes(62));
+        await SweepAtAsync(h, write.AddMinutes(90));
+
+        (await PagesAsync(h)).ShouldHaveSingleItem().ShouldContain("parked");
+        var row = (await RowsAsync(h)).ShouldHaveSingleItem();
+        (row.Status, row.DeliveryAttempts).ShouldBe((QueuedMessageStatus.Pending, 3));
+        h.Adapter.Inputs.ShouldBe([Body, "\r"]);
+        h.Adapter.KillGenerationCalls.ShouldBeEmpty();
+
+        await grok.EndTurnAsync();
+        await grok.EndTurnAsync();
+        await h.Queue.OnTurnEndAsync(h.SessionId, Ct);
+        (await RowsAsync(h)).Single().DeliveryVerdict.ShouldBe(DeliveryVerdict.LateConfirmed);
+        h.Adapter.Inputs.ShouldBe([Body, "\r"]);
+    }
+
     /// <summary>An open question holds the turn, and the answer is asked for. It is text and one Enter, and no more.</summary>
     [Test]
     [Arguments(true)]
@@ -147,11 +206,15 @@ public class C2825GrokRunningTurnTests
         var question = await h.InsertTranscriptEntryAsync(TranscriptKinds.ToolCall,
             toolName: GrokQuestionTool.AskUserQuestionName, toolUseId: "q-1");
 
-        await FailureAsync(() => fromTask
+        var answer = await FailureAsync(() => fromTask
             ? h.Queue.EnqueueDeliveringNowAsync(h.SessionId, Body, Ct, QueuedMessageOrigin.Delegation,
                 new ExpectedOpenQuestion(h.SessionId, question, "q-1"))
-            : h.Queue.EnqueueAsync(h.SessionId, Body, MessageSendMode.Now, Ct));
+            : ImmediateDeliveryAnswer.ForAsync(ImmediateDeliveryAnswer.NoRow,
+                () => h.Queue.EnqueueAsync(h.SessionId, Body, MessageSendMode.Now, Ct)));
 
+        if (!fromTask)
+            answer.ShouldBe("The answer to the open question was sent, but the transcript does not show it yet. "
+                + "Do not send it again.");
         h.Adapter.SubmittedBodies.ShouldBe([Body]);
         h.Adapter.Inputs.Count(i => i == "\r").ShouldBe(1);
         grok.Broken.ShouldBeFalse();
@@ -240,6 +303,12 @@ public class C2825GrokRunningTurnTests
         return await db.SessionQueuedMessages.AsNoTracking().Where(m => m.AgentSessionId == h.SessionId).ToListAsync();
     }
 
+    private static async Task<List<string>> PagesAsync(BridgeQueueHarness h)
+    {
+        await using var db = BridgeQueueHarness.CreateContext();
+        return await db.Alerts.AsNoTracking().Where(a => a.SessionId == h.SessionId).Select(a => a.Title).ToListAsync();
+    }
+
     /// <summary>The measured behaviour of Grok over the fake terminal, drawn with the recorded frames of 1.0.41.</summary>
     private sealed class Grok
     {
@@ -270,7 +339,7 @@ public class C2825GrokRunningTurnTests
                     (TurnBeginsWithNextInput, _running) = (false, true);
                 if (input == "\u001b" && _running)
                     Broken = true;
-                if (input != "\r" || h.Adapter.ComposerText.Length > 0 || Waiting is null)
+                if (Hung || input != "\r" || h.Adapter.ComposerText.Length > 0 || Waiting is null)
                     return;
                 Broken = _running;
                 await EndTurnAsync("cancelled");
@@ -288,6 +357,8 @@ public class C2825GrokRunningTurnTests
 
         public bool Broken { get; private set; }
         public bool QuestionOpen { get; set; }
+        public bool Hung { get; init; }
+        public DateTime LooksIdleFrom { get; set; } = DateTime.MaxValue;
         public bool TurnBeginsWithNextInput { get; set; }
         public string? Waiting { get; private set; }
         public int WidthOfWaitingRow { get; init; } = 100;
@@ -310,11 +381,12 @@ public class C2825GrokRunningTurnTests
 
         private string Draw()
         {
-            var rows = (_running ? Frames.Value.Running : Frames.Value.Idle).ToArray();
+            var idle = _h.Now >= LooksIdleFrom;
+            var rows = (_running && !idle ? Frames.Value.Running : Frames.Value.Idle).ToArray();
             var box = Array.FindLastIndex(rows, line => line.StartsWith("  \u2502 >"));
             var text = _h.Adapter.ComposerText;
             rows[box] = rows[box].Remove(6, text.Length).Insert(6, text);
-            if (Waiting is null)
+            if (Waiting is null || idle)
                 return string.Join('\n', rows);
             // The startup recording has the row there, with a blank line before the status row, and this last line.
             rows[box - 5] = $"    #1 {Waiting[..Math.Min(Waiting.Length, WidthOfWaitingRow)]}";
