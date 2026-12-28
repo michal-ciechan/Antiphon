@@ -1124,7 +1124,7 @@ public class ChannelBridgeTests
         services.AddSingleton(eventBus);
         services.AddSingleton<IEventBus>(eventBus);
         services.AddSingleton<IAntiphonMessagingProducer>(messaging);
-        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<TimeProvider>(QueueTestClock.Advancing(5));
         services.AddSingleton<IOptions<AgentSessionSettings>>(Options.Create(new AgentSessionSettings()));
         // CARD-0484: without this the queue falls back to production DeliveryVerificationSettings
         // (30s transcript confirm), and every bound-channel inbound here delivers inline through the

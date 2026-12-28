@@ -1,8 +1,11 @@
 #nullable disable
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -73,7 +76,7 @@ namespace Antiphon.Build
                             Abandon(path);
                             continue;
                         }
-                        var handle = new LeaseTempHandle(path, token, id);
+                        var handle = new LeaseTempHandle(path, token, id, StartTicks());
                         Live.TryAdd(handle, 0);
                         return handle;
                     }
@@ -147,6 +150,79 @@ namespace Antiphon.Build
 
         private static string OwnerSuffix(int pid) => " " + pid.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
+        // Linux stat field 22 counts clock ticks since boot. Use the same clock for the
+        // lease so even a surviving process from an earlier use of this path is excluded.
+        [DllImport("libc", EntryPoint = "sysconf")]
+        private static extern long Sysconf(int name);
+
+        private static long StartTicks()
+        {
+            try
+            {
+                var hz = Sysconf(2); // _SC_CLK_TCK
+                var uptime = File.ReadAllText("/proc/uptime").Split(' ')[0];
+                if (hz > 0)
+                    return (long)(decimal.Parse(uptime, CultureInfo.InvariantCulture) * hz);
+            }
+            catch (Exception) { }
+            return 0;
+        }
+
+        private static (int Parent, long Start) Identity(int pid)
+        {
+            var stat = File.ReadAllText("/proc/" + pid + "/stat");
+            // The command (field 2) may itself contain spaces and parentheses.
+            var fields = stat.Substring(stat.LastIndexOf(')') + 2).Split(' ');
+            return (int.Parse(fields[1], CultureInfo.InvariantCulture), long.Parse(fields[19], CultureInfo.InvariantCulture));
+        }
+
+        // CARD-0873. A killed test can leave a detached host. Snapshot parentage before
+        // signalling anything. Kill(true) would also reach children with a different TMPDIR.
+        private static void KillPtyHosts(string path, long leaseStart)
+        {
+            var users = new List<(int Pid, int Parent, long Start, bool Host)>();
+            var variable = "TMPDIR=" + path;
+            foreach (var entry in Directory.EnumerateDirectories("/proc"))
+            {
+                if (!int.TryParse(Path.GetFileName(entry), out var pid) || pid == Environment.ProcessId)
+                    continue;
+                try
+                {
+                    var (parent, start) = Identity(pid);
+                    if (start < leaseStart)
+                        continue;
+                    var args = File.ReadAllText(entry + "/cmdline").Split('\0');
+                    if (args.Any(arg => Path.GetFileName(arg) is "MSBuild.dll" or "VBCSCompiler.dll" or "MSBuild" or "VBCSCompiler"))
+                        continue;
+                    users.Add((pid, parent, start, Path.GetFileName(args[0]) == "Antiphon.PtyHost"));
+                }
+                catch (Exception) { } // Exited or unreadable.
+            }
+
+            var children = users.ToLookup(user => user.Parent);
+            foreach (var host in users.Where(user => user.Host))
+                Stop(host.Pid, host.Start);
+
+            void Stop(int pid, long start)
+            {
+                try
+                {
+                    if (Array.IndexOf(File.ReadAllText("/proc/" + pid + "/environ").Split('\0'), variable) < 0)
+                        return;
+                    foreach (var child in children[pid])
+                        if (!child.Host && child.Start >= start)
+                            Stop(child.Pid, child.Start);
+
+                    using var process = Process.GetProcessById(pid);
+                    if (Identity(pid).Start != start)
+                        return; // PID recycled since the snapshot.
+                    process.Kill();
+                    process.WaitForExit(2000);
+                }
+                catch (Exception) { }
+            }
+        }
+
         // Removes a directory this process just created and has not published.
         // A path statx cannot identify is left in place. A symlink is left in place,
         // including its target.
@@ -174,7 +250,7 @@ namespace Antiphon.Build
             }
         }
 
-        internal static void BestEffortRemove(string path, string token, LinuxStat created)
+        internal static void BestEffortRemove(string path, string token, LinuxStat created, long leaseStart = 0)
         {
             try
             {
@@ -191,6 +267,8 @@ namespace Antiphon.Build
                     return;
                 if (File.ReadAllText(markerPath) != token)
                     return;
+                if (leaseStart > 0)
+                    KillPtyHosts(path, leaseStart);
                 RemoveChildren(path);
                 Directory.Delete(path, false);
             }
@@ -268,13 +346,15 @@ namespace Antiphon.Build
     {
         private readonly string _token;
         private readonly LeaseTempDirectory.LinuxStat _created;
+        private readonly long _leaseStart;
         private int _disposed;
 
-        internal LeaseTempHandle(string path, string token, LeaseTempDirectory.LinuxStat created)
+        internal LeaseTempHandle(string path, string token, LeaseTempDirectory.LinuxStat created, long leaseStart)
         {
             DirectoryPath = path;
             _token = token;
             _created = created;
+            _leaseStart = leaseStart;
         }
 
         public string DirectoryPath { get; private set; }
@@ -284,7 +364,7 @@ namespace Antiphon.Build
             if (Interlocked.Exchange(ref _disposed, 1) != 0)
                 return;
             LeaseTempDirectory.Live.TryRemove(this, out _);
-            LeaseTempDirectory.BestEffortRemove(DirectoryPath, _token, _created);
+            LeaseTempDirectory.BestEffortRemove(DirectoryPath, _token, _created, _leaseStart);
         }
     }
 }
