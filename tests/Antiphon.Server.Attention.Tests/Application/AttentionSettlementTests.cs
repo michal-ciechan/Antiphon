@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -110,9 +111,9 @@ public sealed class AttentionSettlementTests
         var refused = Note(db, task, LandNotificationKind.Outcome, ended);
         await db.SaveChangesAsync();
 
-        var items = await Service(db).BuildLandItemsAsync(Now, default);
-        items.Where(i => i.LandNotificationId != null).Select(i => i.LandNotificationId!.Value)
-            .ShouldBe([open.Id, refused.Id], ignoreOrder: true);
+        // Inspect membership before the feed folds multiple receipts for one task.
+        var notes = await new AttentionStore(db).ListUnconfirmedLandNotesAsync(400, 400, default);
+        notes.Select(n => n.Id).ShouldBe([open.Id, refused.Id], ignoreOrder: true);
     }
 
     [Test]
