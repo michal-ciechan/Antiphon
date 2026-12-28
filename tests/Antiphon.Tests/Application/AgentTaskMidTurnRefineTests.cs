@@ -570,6 +570,8 @@ public sealed class AgentTaskMidTurnRefineTests
         {
             // Sequence 41 already carries a marked report. Only a cancelled boundary
             // leaves the task open for retry. A real end must retire the input instead.
+            // CARD-2825: the screen ends the turn too, because nothing is typed again while it shows a running one.
+            fx.Runner.RenderedScreen = GrokScreens.LinuxEmpty();
             await IngestAsync(fx, TurnEnd(fx.SessionId, 43, report
                 ? TranscriptKinds.StopReasons.EndTurn : TranscriptKinds.StopReasons.Cancelled));
         }
@@ -833,6 +835,8 @@ public sealed class AgentTaskMidTurnRefineTests
         var headOnScreen = arm == "no-prompt-enter-only";
         if (headOnScreen)
             fx.Runner.RenderedScreen = body;
+        else if (arm == "no-prompt-retype") // CARD-2825: nothing is typed again while the screen shows a running turn.
+            fx.Runner.RenderedScreen = GrokScreens.LinuxEmpty();
         ComposerDeliveryEvidence.HeadFragmentIsVisibleWhole(fx.Runner.RenderedScreen!, body)
             .ShouldBe(headOnScreen, arm);
 

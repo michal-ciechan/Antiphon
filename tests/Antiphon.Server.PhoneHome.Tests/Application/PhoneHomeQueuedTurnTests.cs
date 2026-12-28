@@ -251,6 +251,8 @@ public class PhoneHomeQueuedTurnTests
         await h.Runtime.ObserveTranscriptAsync(
             Map(Prompt(h.SessionId, body, "stale-identical-" + Guid.NewGuid().ToString("N"), sequence: 40)),
             CancellationToken.None);
+        // CARD-2825: "Now" is refused while the turn of that prompt runs.
+        await h.MarkIdleAsync(stopReason: "end_turn");
         var floor = await h.CurrentTranscriptMaxSequenceAsync();
         h.Adapter.OnSubmitted = _ => Task.CompletedTask;
 

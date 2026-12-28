@@ -2155,6 +2155,9 @@ public partial class SessionMessageQueueDeliveryVerificationTests
         await using var h = await ObservableHarnessAsync();
         await SetKindAsync(h, AgentKind.Grok);
         await h.MarkWorkingAsync();
+        // CARD-2825: only an answer to an open question is still typed into a working Grok.
+        await h.InsertTranscriptEntryAsync(TranscriptKinds.ToolCall,
+            toolName: GrokQuestionTool.AskUserQuestionName, toolUseId: "q-1");
         // Default OverlayScreen contains Grok's DetectFragments, so S6 matches AND S5 would
         // recover — both go through TryDismissOverlayAsync's working-gate.
         h.Adapter.OverlayOpen = true;

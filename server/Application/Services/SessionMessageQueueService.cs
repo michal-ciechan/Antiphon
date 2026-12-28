@@ -673,6 +673,16 @@ public sealed partial class SessionMessageQueueService
                 await RequireImmediateAdmissionAsync(await RequireSessionAsync(sessionId, ct), ct);
                 await EnsureRulesAllowOrdinaryInputAsync(sessionId, ct);
                 await EnsureNoUnconfirmedExpectationBodyAsync(sessionId, ct);
+                if (kind == AgentKind.Grok)
+                {
+                    await using var turnScope = _scopeFactory.CreateAsyncScope();
+                    var turnStore = turnScope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+                    // An open question holds the turn, and this message is its answer.
+                    if (await IsGrokInTurnAsync(turnStore, sessionId, ct)
+                        && !await AgentTaskReplyService.HasOpenQuestionToolAsync(turnStore.Replies, sessionId, ct))
+                        throw new ConflictException(
+                            $"Nothing was sent. {GrokInTurn}. Queue the message instead: it goes out at the end of the turn.");
+                }
                 var nowBody = await SpillQueueBodyAsync(
                     sessionId, trimmed, NowModeFileStem(),
                     origin == QueuedMessageOrigin.Channel
@@ -769,6 +779,10 @@ public sealed partial class SessionMessageQueueService
 
                     if (unfinished is not null && !await ClaudeBoxHoldsAsync(sessionId, nowBody, ct))
                         throw new InputDeliveryUncertainException(sessionId);
+                    // CARD-2825: a turn began at that moment. Grok holds the message itself and writes no record of it before.
+                    if (kind == AgentKind.Grok && await ShowsBusyGrokAsync(sessionId, ct))
+                        throw new InputDeliveryUncertainException(sessionId, "Grok began a turn at the moment of the sending. "
+                            + "The message most likely waits in Grok and goes out at the end of the turn");
                     unfinished = null;
                     await HandleDeliveryFailureAsync(sessionId, null, outcome.Verdict, ct, capturedGeneration, pointerConsumed: outcome.PointerConsumed);
                     throw new ConflictException(
@@ -1800,6 +1814,16 @@ public sealed partial class SessionMessageQueueService
     private string SendNowHold(string reason, DateTime createdAt) =>
         $"{reason}. Message waiting for {Math.Max(0, (int)(UtcNow() - createdAt).TotalMinutes)} minutes.";
 
+    // CARD-2825. Text and one Enter wait in Grok for the end of the turn (measured in CARD-0355: a row, and no record).
+    // Another Enter is Grok's "send now", and a submit in an older version ended the turn. See C2825GrokRunningTurnTests.
+    private const string GrokInTurn = "Grok cannot safely take input while working without risking interruption";
+
+    private async Task<bool> IsGrokInTurnAsync(ISessionMessageQueueStore store, Guid sessionId, CancellationToken ct) =>
+        await ReadWorkingAsync(store, sessionId, ct) || await ShowsBusyGrokAsync(sessionId, ct);
+
+    private async Task<bool> ShowsBusyGrokAsync(Guid sessionId, CancellationToken ct) =>
+        GrokComposerScreen.IsBusy((await _runtime.TryGetLiveSnapshotAsync(sessionId, ct))?.RenderedScreen);
+
     /// <summary>Promote one row. A withheld attempt returns the queue without a delivery receipt.</summary>
     public async Task<SessionQueueDto> SendNowAsync(Guid sessionId, Guid messageId, CancellationToken ct)
     {
@@ -1854,9 +1878,10 @@ public sealed partial class SessionMessageQueueService
                 return await GetQueueAsync(sessionId, ct);
 
             var correction = IsCorrection(message);
-            if (session.AgentKind == AgentKind.Grok && await ReadWorkingAsync(store, sessionId, ct))
-                throw new ConflictException(SendNowHold(
-                    "Grok cannot safely take input while working without risking interruption", message.CreatedAt));
+            if (session.AgentKind == AgentKind.Grok && await IsGrokInTurnAsync(store, sessionId, ct))
+                throw new ConflictException(SendNowHold(GrokInTurn + ". " + (message.DeliveryAttempts < MaxAttempts
+                    ? "The message stays in the queue and goes out at the end of the turn"
+                    : "The message stays in the queue. Send it again after the turn"), message.CreatedAt));
 
             var ceilings = await CeilingsForSessionAsync(store, sessionId, ct);
             if (await RecoverPointerAsync(store, sessionId, [message], ceilings, session.AgentKind, ct) is not null)
@@ -3176,6 +3201,10 @@ public sealed partial class SessionMessageQueueService
                 await ReportHeldByDraftAsync(sessionId, head.LastDeliveryStartedAt ?? head.CreatedAt);
                 return FlushResult.Nothing;
             }
+            // CARD-2825: it is not in the box, so Grok may keep it for the end of the turn. It gets no Enter and no second copy.
+            if (sessionKind == AgentKind.Grok && await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { RenderedScreen: var screen }
+                && GrokComposerScreen.IsBusy(screen) && !BoxHoldsText(sessionKind, screen))
+                return FlushResult.Nothing;
             var retryReading = await ClassifyTypedComposerAsync(sessionId, sessionKind, [(head.Id, body)], ct);
             if (ComposerStillHoldsTypedBody(retryReading.Finding))
                 return await EnterOnlyConfirmLockedAsync(store, sessionId, run, body, ct, ceilings);
@@ -5248,6 +5277,11 @@ public sealed partial class SessionMessageQueueService
             if (mayReEnter && onlyIntoText && !(await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } box
                 && BoxHoldsText(kind, box.RenderedScreen)))
                 mayReEnter = false;
+            // CARD-2825: on the empty box an Enter is Grok's "send now" for a prompt that waits there, and ends the turn.
+            if (mayReEnter && kind == AgentKind.Grok
+                && await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { RenderedScreen: var grokScreen }
+                && ComposerReadsEmpty(kind, grokScreen))
+                mayReEnter = false;
             if (mayReEnter)
             {
                 await using var receiptScope = _scopeFactory.CreateAsyncScope();
@@ -6109,7 +6143,8 @@ public sealed partial class SessionMessageQueueService
             // Asked before the kill decision AND before the incident text is written, so both tell
             // the same story. Never kill over a Supervision compact — the session may be the
             // operator's own live conversation (CARD-0056 re-adoption).
-            var working = await ReadWorkingAsync(store, sessionId, ct);
+            var working = await ReadWorkingAsync(store, sessionId, ct)
+                || failureSession?.AgentKind == AgentKind.Grok && await ShowsBusyGrokAsync(sessionId, ct);
             // CARD-0103 withholds the always-on kill for the refunded shape too: the fresh composer
             // a kill buys is worthless against a TUI that has not started reading, and killing and
             // relaunching straight back into the same race is CARD-0047's restart loop by another
@@ -6531,6 +6566,9 @@ public sealed partial class SessionMessageQueueService
                 sessionId);
             return false;
         }
+        // CARD-2825: an Esc cancelled a turn in Grok 1.0.5.
+        if (kind == AgentKind.Grok && GrokComposerScreen.IsBusy(snapshot?.RenderedScreen))
+            return false;
 
         await using (var scope = _scopeFactory.CreateAsyncScope())
         {

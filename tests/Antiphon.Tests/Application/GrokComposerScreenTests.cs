@@ -46,6 +46,16 @@ public sealed class GrokComposerScreenTests
             GrokComposerScreen.ShowsRunningTurn(screen).ShouldBe(screen.Contains("[stop]"), screen);
     }
 
+    /// <summary>A prompt that waits in Grok shows as "#1", also in the moment between the start or a turn and its own turn.</summary>
+    [Test]
+    public void C2825_AWaitingPromptOrARunningTurnMakesGrokBusy()
+    {
+        var screens = GrokScreens.Recorded();
+        screens.Count(screen => screen.Contains("    #1 ") && !screen.Contains("[stop]")).ShouldBeGreaterThan(0);
+        foreach (var screen in screens)
+            GrokComposerScreen.IsBusy(screen).ShouldBe(screen.Contains("[stop]") || screen.Contains("    #1 "), screen);
+    }
+
     /// <summary>The row counts only at its place, directly above the box or above the task list that stands on the box.</summary>
     [Test]
     [Arguments("", true)]

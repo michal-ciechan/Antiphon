@@ -74,6 +74,13 @@ public static class GrokComposerScreen
         return row > 1 && TaskListHead.IsMatch(lines[row]) && RunningTurn.IsMatch(lines[row - 2]);
     }
 
+    /// <summary>
+    /// CARD-2825: a turn runs, or a prompt waits in Grok for the end of one. Grok's last line then offers the key of its
+    /// own queue (recorded during the start, and written down from a turn in CARD-0355).
+    /// </summary>
+    public static bool IsBusy(string? rendered) => ShowsRunningTurn(rendered)
+        || (rendered ?? "").TrimEnd().ReplaceLineEndings("\n").Split('\n')[^1].Contains("Ctrl+;:queue", StringComparison.Ordinal);
+
     private static readonly Regex RunningTurn = new(
         @"^\s*[^\w\s]\s.*\d(ms|s|m|h)\b.*\[stop\]\s*$", RegexOptions.CultureInvariant);
 
