@@ -78,6 +78,7 @@ public class SessionMessageQueueSupervisionTests
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
         {
             AlwaysOn = true,
+            TimeProvider = QueueTestClock.SkippingDelays(),
             Supervision = new SupervisionSettings
             {
                 DeliveryVerification = new DeliveryVerificationSettings

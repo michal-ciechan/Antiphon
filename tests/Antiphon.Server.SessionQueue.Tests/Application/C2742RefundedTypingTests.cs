@@ -59,7 +59,7 @@ public class C2742RefundedTypingTests
 
     private static async Task<BridgeQueueHarness> ObservableAsync()
     {
-        var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = false });
+        var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = false, TimeProvider = QueueTestClock.SkippingDelays() });
         await h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
         return h;
     }
@@ -68,7 +68,7 @@ public class C2742RefundedTypingTests
     public async Task C2742_Refused_first_enter_on_a_fresh_session_is_finished_by_enter_only()
     {
         // Non-always-on and pre-first-turn: no transcript rows, so the post-body failure is refunded.
-        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = false });
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = false, TimeProvider = QueueTestClock.SkippingDelays() });
         var refusedEnters = 0;
         h.Adapter.BeforeConditionalAdmission = (request, _) =>
         {

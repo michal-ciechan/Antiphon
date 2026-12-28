@@ -32,7 +32,7 @@ public class SessionMessageQueueUnreadableDialogTests
     // The orchestrator's shape: always-on, one completed turn (an observable transcript), idle.
     private static async Task<BridgeQueueHarness> CreateAsync()
     {
-        var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = true });
+        var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = true, TimeProvider = QueueTestClock.SkippingDelays() });
         await h.InsertTurnAsync("an earlier prompt", "an earlier answer");
         return h;
     }

@@ -31,6 +31,7 @@ public class SessionMessageQueueSpillTests
         var h = await ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
         {
             AlwaysOn = true,
+            TimeProvider = QueueTestClock.SkippingDelays(),
             Bridge = bridge ?? new ChannelBridgeSettings { Enabled = true, DebounceWindowMs = 0 },
         });
         await h.InsertTurnAsync("an earlier prompt", "an earlier answer");

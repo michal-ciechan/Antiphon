@@ -26,11 +26,11 @@ public class DeliveryFailurePageTests
 {
     private static readonly Guid LostBriefTaskId = Guid.Parse("6233c92f-0000-0000-0000-000000000000");
 
-    private static Task<BridgeQueueHarness> OpenAsync(bool alwaysOn = false, double? clockSpeed = null) =>
+    private static Task<BridgeQueueHarness> OpenAsync(bool alwaysOn = false) =>
         ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
         {
             AlwaysOn = alwaysOn,
-            ClockSpeed = clockSpeed,
+            TimeProvider = QueueTestClock.SkippingDelays(),
             ConfigureDeliveryVerification = v => v.PostFailureConfirmGraceSeconds = 0,
         });
 
@@ -167,7 +167,7 @@ public class DeliveryFailurePageTests
     [Test]
     public async Task A_real_flush_that_spends_the_last_try_pages_once()
     {
-        await using var h = await OpenAsync(clockSpeed: 5);
+        await using var h = await OpenAsync();
         await h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
         var id = await h.SeedPendingMessageAsync(
             "a brief on its last try", deliveryAttempts: 2, origin: QueuedMessageOrigin.Delegation);
@@ -343,12 +343,14 @@ public class DeliveryFailurePageTests
         (await TitlesAsync(h)).ShouldBeEmpty();
     }
 
+    // twoSweepers: both of them wait on the clock, so nothing may be skipped.
     private static Task<BridgeQueueHarness> WithFaultAsync(IncidentFault fault, bool alwaysOn = false,
-        string? connectionString = null) =>
+        string? connectionString = null, bool twoSweepers = false) =>
         ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
         {
             AlwaysOn = alwaysOn,
             ConnectionString = connectionString,
+            TimeProvider = twoSweepers ? null : QueueTestClock.SkippingDelays(),
             ConfigureDbContext = options => options.AddInterceptors(fault),
         });
 
@@ -405,7 +407,7 @@ public class DeliveryFailurePageTests
     public async Task C2758_Crash_after_verdict_then_two_sweepers_record_one_incident_for_the_batch()
     {
         var fault = new IncidentFault { Refuse = false, CrashAfterVerdict = true };
-        await using var h = await WithFaultAsync(fault);
+        await using var h = await WithFaultAsync(fault, twoSweepers: true);
         var ids = new List<Guid>();
         foreach (var body in new[] { "first", "second" })
             ids.Add(await h.SeedPendingMessageAsync(body, deliveryAttempts: 1, status: QueuedMessageStatus.Sent,
@@ -637,6 +639,7 @@ public class DeliveryFailurePageTests
         {
             AlwaysOn = false,
             ConnectionString = schema.ConnectionString,
+            TimeProvider = QueueTestClock.SkippingDelays(),
             ConfigureDbContext = options => options.AddInterceptors(fault, flushFault),
         });
         var id = await SeedAsync(h, attempts: 3, origin: QueuedMessageOrigin.Ui);

@@ -28,6 +28,7 @@ public class SessionMessageQueueWedgedHeadTests
         ClaudeDialogFixture.CreateBridgeAsync(new()
         {
             AlwaysOn = alwaysOn,
+            TimeProvider = QueueTestClock.SkippingDelays(),
             // These cases judge the recovery verdict, not delayed transcript ingestion.
             ConfigureDeliveryVerification = v =>
             {

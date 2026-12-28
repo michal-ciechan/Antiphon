@@ -303,6 +303,7 @@ public class SessionMessageQueueBootWedgeTests
         await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
         {
             AlwaysOn = true,
+            TimeProvider = QueueTestClock.SkippingDelays(),
             ConfigureServices = RegisterDispatcher,
         });
         await SetKindAsync(h.SessionId, AgentKind.Codex);
@@ -329,6 +330,7 @@ public class SessionMessageQueueBootWedgeTests
         {
             AlwaysOn = false,
             ConnectionString = connectionString,
+            TimeProvider = QueueTestClock.SkippingDelays(),
             ConfigureDbContext = configure,
             ConfigureServices = RegisterDispatcher,
         });

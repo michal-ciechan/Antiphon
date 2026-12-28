@@ -783,7 +783,7 @@ public class SessionMessageQueueServiceTests
         var eventBus = new MockEventBus();
         services.AddSingleton(eventBus);
         services.AddSingleton<IEventBus>(eventBus);
-        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<TimeProvider>(QueueTestClock.SkippingDelays());
         services.AddSingleton<IOptions<AgentSessionSettings>>(Options.Create(new AgentSessionSettings()));
         services.AddSingleton<IOptions<SupervisionSettings>>(Options.Create(new SupervisionSettings
         {
