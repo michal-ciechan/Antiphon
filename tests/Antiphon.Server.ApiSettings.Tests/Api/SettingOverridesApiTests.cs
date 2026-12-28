@@ -235,6 +235,8 @@ public sealed class SettingOverridesApiTests(SettingOverridesApiTests.Factory fa
             [typeof(Antiphon.Server.Application.Services.WorkspaceSlotReleaseHostedService).FullName + "._direct"] =
                 "whether the container registers IDirectWorkspaceSlotClient (AntiphonComposition, unconditional), a fixed role of the "
                 + "instance; Delegation:WorkspaceSlotsEnabled is read per pass",
+            [typeof(Antiphon.Server.Application.Services.AgentTaskReplyService).FullName + ".<InterruptLimit>k__BackingField"] =
+                "a fixed ten seconds that only a test sets shorter (CARD-2824), not from the settings",
         };
         // The collection is captured when the host is built; a method-scoped run (a Mutation PC) reaches here first.
         factory.Services.ShouldNotBeNull();
