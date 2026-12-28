@@ -43,7 +43,9 @@ public sealed partial class AttentionStore(AppDbContext db) : IAttentionStore
          join source in db.AgentTaskEvents on n.SourceEventId equals source.Id into events
          from failure in events.DefaultIfEmpty()
          let failedAt = t.Attempt == n.Attempt ? t.CompletedAt : (DateTime?)failure.At
+         // A follow-up that only examined the failed work, such as a Review or an Investigate, replaces nothing.
          where t == null || t.CardId == null || !db.AgentTasks.Any(later => later.CardId == t.CardId
+             && (later.Role == t.Role || later.Role == AgentTaskRole.Code || later.Role == AgentTaskRole.Debug)
              && later.CreatedAt > failedAt && later.CompletedAt > failedAt && later.Status == AgentTaskStatus.Succeeded
              && (later.FollowUpOfTaskId == t.Id || later.RepairSourceTaskId == t.Id
                  || (!string.IsNullOrWhiteSpace(t.WorktreeBranch) && later.WorktreeBranch == t.WorktreeBranch)))

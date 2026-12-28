@@ -53,9 +53,19 @@ public sealed class AttentionSettlementTests
         var cardless = AddTask(db, AgentTaskStatus.Failed);
         foreach (var task in new[] { followUp, repair, branch, retry, open, cardless })
             Late(db, task, TaskSupervisionNoticeState.Superseded);
-        AddTask(db, AgentTaskStatus.Succeeded, followUp.CardId, 10).FollowUpOfTaskId = followUp.Id;
-        AddTask(db, AgentTaskStatus.Succeeded, repair.CardId, 10).RepairSourceTaskId = repair.Id;
-        branch.WorktreeBranch = AddTask(db, AgentTaskStatus.Succeeded, branch.CardId, 10).WorktreeBranch = "feat/fix";
+        // The same role replaces the failed work, and so does a Debug or Code task.
+        followUp.Role = AgentTaskRole.Merge;
+        repair.Role = AgentTaskRole.Code;
+        branch.Role = AgentTaskRole.Review;
+        var merged = AddTask(db, AgentTaskStatus.Succeeded, followUp.CardId, 10);
+        merged.Role = AgentTaskRole.Merge;
+        merged.FollowUpOfTaskId = followUp.Id;
+        var repaired = AddTask(db, AgentTaskStatus.Succeeded, repair.CardId, 10);
+        repaired.Role = AgentTaskRole.Debug;
+        repaired.RepairSourceTaskId = repair.Id;
+        var coded = AddTask(db, AgentTaskStatus.Succeeded, branch.CardId, 10);
+        coded.Role = AgentTaskRole.Code;
+        branch.WorktreeBranch = coded.WorktreeBranch = "feat/fix";
         retry.Attempt++;
         retry.Status = AgentTaskStatus.Succeeded;
         retry.DispatchedAt = At.AddMinutes(1);
@@ -74,6 +84,8 @@ public sealed class AttentionSettlementTests
     [Arguments("other-review")]
     [Arguments("already-running")]
     [Arguments("report-after-success")]
+    [Arguments("follow-up-review-found")]
+    [Arguments("follow-up-investigate")]
     public async Task Unrelated_or_overlapping_success_leaves_the_late_report_visible(string scenario)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -92,6 +104,19 @@ public sealed class AttentionSettlementTests
         }
         if (scenario == "report-after-success")
             notice.CreatedAt = At.AddMinutes(11);
+        if (scenario.StartsWith("follow-up"))
+        {
+            // It examined the failed work; nothing replaced it.
+            sibling.FollowUpOfTaskId = failed.Id;
+            sibling.Role = scenario == "follow-up-investigate" ? AgentTaskRole.Investigate : AgentTaskRole.Review;
+        }
+        if (scenario == "follow-up-review-found")
+            db.StageOutcomes.Add(new StageOutcome
+            {
+                Id = Guid.NewGuid(), StageTaskId = sibling.Id, CardId = sibling.CardId, Stage = OrchestrationStage.Review,
+                Source = StageOutcomeSource.Delegate, RecordedAt = sibling.CompletedAt!.Value,
+                Outcome = StageOutcomeKind.Found, ReviewedSourceSha = new string('a', 40),
+            });
         await db.SaveChangesAsync();
 
         var items = await Service(db).BuildSupervisionNoticeItemsAsync(default);

@@ -98,7 +98,7 @@ The note loop puts the **whole note body** into the evidence (`note.Body`, `Buil
 | Check note | its task has ended and the pending message has never been typed. An attempted message stays visible until delivery is settled |
 | Land aged | its land request is no longer pending |
 | Dispatch warning | its task has ended |
-| Late report | the notice is `Told`, a later attempt of that task succeeds, or a task created after the failure on the same card succeeds and names the failed task as its follow-up or repair source or uses the same nonblank branch. Supersession alone leaves it open |
+| Late report | the notice is `Told`, a later attempt of that task succeeds, or a task created after the failure on the same card succeeds and names the failed task as its follow-up or repair source or uses the same nonblank branch. That later task must have the same role as the failed task, or be Code or Debug; a follow-up Review or Investigate of other failed work does not count. Supersession alone leaves it open |
 | ReviewEvidenceUnbound | a later successful Review on the same card has an active Clean or Found verdict on a commit for a compatible subject. Use `ReviewSubjectTaskId`, then the finding's subject, then the follow-up target. Different known subjects keep the warning open. A missing subject allows a match |
 | SessionDisagreement | the settled commit is on `origin/master`, or a person abandons it |
 | OrchestratorInvestigation | 24 hours, as today, but one row per session with a count |

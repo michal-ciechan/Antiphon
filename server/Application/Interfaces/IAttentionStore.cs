@@ -40,7 +40,7 @@ public interface IAttentionStore
 
     // Supervision
 
-    /// <summary>Untold late reports without a later successful task on the same card, by creation then id.</summary>
+    /// <summary>Untold late reports whose failed work no later successful task on the same card replaced, by creation then id.</summary>
     Task<List<TaskSupervisionNotice>> ListLateFailedNoticesAsync(CancellationToken ct);
 
     // Leaks
