@@ -269,10 +269,18 @@ public sealed partial class AttentionStore
             .Where(i => i.MaterializedAt == null && i.ReplyTo != AgentTaskReplyTo.None)
             .ToListAsync(ct);
 
+    // A Blocked report can be read while its question and caller escalation are still open.
+    private IQueryable<AgentTask> ReceivedReports => db.AgentTasks.Where(t =>
+        (t.Status == AgentTaskStatus.Succeeded || t.Status == AgentTaskStatus.Failed || t.Status == AgentTaskStatus.Canceled)
+        && t.CompletedAt != null && t.ReceivedReportCompletedAt == t.CompletedAt
+        && t.ParentSessionId != null && t.ReceivedReportSessionId == t.ParentSessionId);
+
     public Task<List<AttentionLandNote>> ListUnconfirmedLandNotesAsync(int evidenceChars, int landHeaderChars, CancellationToken ct) =>
         (from n in db.AgentTaskLandNotifications.AsNoTracking()
          where !n.IsLegacy && n.ConfirmedAt == null && n.State != LandNotificationState.NotRequired
              && n.State != LandNotificationState.LegacyUnverified
+         where n.Kind != LandNotificationKind.TaskCompletion || !ReceivedReports.Any(r =>
+             r.Id == n.TaskId && r.ParentSessionId == n.ParentSessionId && r.CompletedAt <= n.CreatedAt)
          join t in db.AgentTasks on n.TaskId equals t.Id
          join message in db.SessionQueuedMessages on n.QueueMessageId equals message.Id into messages
          from m in messages.DefaultIfEmpty()
@@ -360,6 +368,11 @@ public sealed partial class AttentionStore
                 && m.SourceLandNotificationId == null
                 && (m.Origin == QueuedMessageOrigin.Delegation || m.Origin == QueuedMessageOrigin.Check)
                 && m.CreatedAt < cutoff)
+            // Same caller-completion key as CompletionNoteStamp. A waiting note is a different obligation.
+            .Where(m => m.Origin != QueuedMessageOrigin.Delegation || m.ConversationKey == null
+                || !m.ConversationKey.StartsWith(TaskCompletionNotification.KeyPrefix)
+                || !ReceivedReports.Any(r => r.Id == m.SourceTaskId && r.ParentSessionId == m.AgentSessionId
+                    && r.CompletedAt <= m.CreatedAt))
             .Select(m => new AttentionCallerNoteRow(
                 m.Id, m.AgentSessionId, m.Origin, m.SourceTaskId, m.ConversationKey, m.CreatedAt))
             .ToListAsync(ct);
