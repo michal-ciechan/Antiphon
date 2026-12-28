@@ -2466,15 +2466,17 @@
     },
     {
       "path": "server/Application/Core/DelegationNoteDigest.cs",
-      "classes": 28,
+      "classes": 29,
       "reason": "cap",
-      "owed": 3,
+      "owed": 4,
       "first": [
+        "OutputDistillationCanaryGuardTests",
         "ReadyGateFailureNoticeDeliveryTests",
         "RolePolicyToolBundleDispatchTests",
         "RoutingExhaustedPlacementTests"
       ],
       "owedClasses": [
+        "OutputDistillationCanaryGuardTests",
         "ReadyGateFailureNoticeDeliveryTests",
         "RolePolicyToolBundleDispatchTests",
         "RoutingExhaustedPlacementTests"
@@ -12459,18 +12461,18 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 598,
+      "classes": 599,
       "reason": "cap",
-      "owed": 573,
+      "owed": 574,
       "first": [
-        "CapacityAdmissionLifecycleTests",
         "TaskWorktreeRetirementPolicyTests",
         "AgentTaskDeliveryWatchdogTests",
         "BlockedTaskParkDeliveryTests",
         "DispatchSiblingInspectionTests",
         "LaunchEnvLayersIntegrationTests",
         "RoutingPinCandidateDispatchTests",
-        "WorktreeRetirementRaceTests"
+        "WorktreeRetirementRaceTests",
+        "AgentTaskCheckServiceUnitTests"
       ],
       "owedClasses": [
         "AbandonedLandingReconcilerTests",
@@ -12621,7 +12623,6 @@
         "C2719CallerNoteCollectTests",
         "C2797SendNowAnswerTests",
         "CallerWakeTests",
-        "CapacityAdmissionLifecycleTests",
         "CapacityLockOrderTests",
         "CapacityObsoleteQueueTests",
         "CapacityObsoleteStandingTests",
@@ -12674,6 +12675,8 @@
         "CheckCompactionFactLoadTests",
         "CheckCompactionReceiptTests",
         "CheckCompactionRecoveryFlowTests",
+        "CheckNoteDeliveryHandoffTests",
+        "CheckNoteDeliveryHandoffWorkerTests",
         "CheckpointSourceApprovalTests",
         "ClaudeA2AEndpointTests",
         "ClaudeCredentialProbeDispatcherTests",
@@ -13050,18 +13053,18 @@
     },
     {
       "path": "server/Domain/Entities/AgentTaskLandNotification.cs",
-      "classes": 58,
+      "classes": 59,
       "reason": "cap",
-      "owed": 33,
+      "owed": 34,
       "first": [
+        "Phase9ParkAndLandNotificationStoreTests",
         "Phase9PublicationAndDistillationStoreTests",
         "Phase9RemoteSpillCourierStoreTests",
         "SessionStatePinQueryTests",
         "SettlementSyncRecoveryTests",
         "AgentTaskLandReceiptWatermarkTests",
         "VerificationRoundDeliveryTests",
-        "AgentTaskLandQueuedReceiptTests",
-        "C0747LandReceiptReplayTests"
+        "AgentTaskLandQueuedReceiptTests"
       ],
       "owedClasses": [
         "AgentTaskLandHeldNotificationTests",
@@ -13083,6 +13086,7 @@
         "MergeHelperOutcomeUnitTests",
         "PendingSettlementDeliveryTests",
         "Phase9LandCompletionFactsStoreTests",
+        "Phase9ParkAndLandNotificationStoreTests",
         "Phase9PublicationAndDistillationStoreTests",
         "Phase9RemoteSpillCourierStoreTests",
         "PipelineHandoffObservationTests",
@@ -14951,9 +14955,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AppDbContext.cs",
-      "classes": 990,
+      "classes": 991,
       "reason": "cap",
-      "owed": 965,
+      "owed": 966,
       "first": [
         "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
@@ -15248,6 +15252,7 @@
         "CheckCompactionRecoveryFlowTests",
         "CheckCompactionRecoveryPersistenceTests",
         "CheckNoteDeliveryHandoffTests",
+        "CheckNoteDeliveryHandoffWorkerTests",
         "CheckpointSourceApprovalTests",
         "ClaudeCredentialProbeDispatcherTests",
         "ClaudeEffortByRoleDispatchTests",
@@ -16036,9 +16041,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ByoaModel.cs",
-      "classes": 988,
+      "classes": 989,
       "reason": "cap",
-      "owed": 963,
+      "owed": 964,
       "first": [
         "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
@@ -16332,6 +16337,7 @@
         "CheckCompactionRecoveryFlowTests",
         "CheckCompactionRecoveryPersistenceTests",
         "CheckNoteDeliveryHandoffTests",
+        "CheckNoteDeliveryHandoffWorkerTests",
         "CheckpointSourceApprovalTests",
         "ClaudeCredentialProbeDispatcherTests",
         "ClaudeEffortByRoleDispatchTests",
@@ -17029,9 +17035,9 @@
     },
     {
       "path": "server/Infrastructure/Data/DatabaseReleaseModel.cs",
-      "classes": 988,
+      "classes": 989,
       "reason": "cap",
-      "owed": 963,
+      "owed": 964,
       "first": [
         "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
@@ -17325,6 +17331,7 @@
         "CheckCompactionRecoveryFlowTests",
         "CheckCompactionRecoveryPersistenceTests",
         "CheckNoteDeliveryHandoffTests",
+        "CheckNoteDeliveryHandoffWorkerTests",
         "CheckpointSourceApprovalTests",
         "ClaudeCredentialProbeDispatcherTests",
         "ClaudeEffortByRoleDispatchTests",
@@ -18469,9 +18476,9 @@
     },
     {
       "path": "server/Infrastructure/Data/HostLoadModel.cs",
-      "classes": 990,
+      "classes": 991,
       "reason": "cap",
-      "owed": 965,
+      "owed": 966,
       "first": [
         "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
@@ -18766,6 +18773,7 @@
         "CheckCompactionRecoveryFlowTests",
         "CheckCompactionRecoveryPersistenceTests",
         "CheckNoteDeliveryHandoffTests",
+        "CheckNoteDeliveryHandoffWorkerTests",
         "CheckpointSourceApprovalTests",
         "ClaudeCredentialProbeDispatcherTests",
         "ClaudeEffortByRoleDispatchTests",
@@ -19496,9 +19504,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewEngineModel.cs",
-      "classes": 989,
+      "classes": 990,
       "reason": "cap",
-      "owed": 964,
+      "owed": 965,
       "first": [
         "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
@@ -19792,6 +19800,7 @@
         "CheckCompactionRecoveryFlowTests",
         "CheckCompactionRecoveryPersistenceTests",
         "CheckNoteDeliveryHandoffTests",
+        "CheckNoteDeliveryHandoffWorkerTests",
         "CheckpointSourceApprovalTests",
         "ClaudeCredentialProbeDispatcherTests",
         "ClaudeEffortByRoleDispatchTests",
@@ -20478,9 +20487,9 @@
     },
     {
       "path": "server/Infrastructure/Data/ReviewTriggerModel.cs",
-      "classes": 988,
+      "classes": 989,
       "reason": "cap",
-      "owed": 963,
+      "owed": 964,
       "first": [
         "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
@@ -20774,6 +20783,7 @@
         "CheckCompactionRecoveryFlowTests",
         "CheckCompactionRecoveryPersistenceTests",
         "CheckNoteDeliveryHandoffTests",
+        "CheckNoteDeliveryHandoffWorkerTests",
         "CheckpointSourceApprovalTests",
         "ClaudeCredentialProbeDispatcherTests",
         "ClaudeEffortByRoleDispatchTests",
@@ -21496,7 +21506,7 @@
         "ChannelOutboundDeadlineTests",
         "ChannelOutboundRecoveryTests",
         "ChannelOutboundUnifiedTransportTests",
-        "CheckNoteDeliveryHandoffTests",
+        "CheckNoteDeliveryHandoffWorkerTests",
         "ClaudeCredentialProbeDispatcherTests",
         "ClaudeEffortByRoleDispatchTests",
         "CodexBootPointerCanaryTests",
@@ -21603,7 +21613,7 @@
         "ChannelOutboundDeadlineTests",
         "ChannelOutboundRecoveryTests",
         "ChannelOutboundUnifiedTransportTests",
-        "CheckNoteDeliveryHandoffTests",
+        "CheckNoteDeliveryHandoffWorkerTests",
         "ClaudeCredentialProbeDispatcherTests",
         "ClaudeEffortByRoleDispatchTests",
         "CodexBootPointerCanaryTests",
@@ -21712,7 +21722,7 @@
         "ChannelOutboundDeadlineTests",
         "ChannelOutboundRecoveryTests",
         "ChannelOutboundUnifiedTransportTests",
-        "CheckNoteDeliveryHandoffTests",
+        "CheckNoteDeliveryHandoffWorkerTests",
         "ClaudeCredentialProbeDispatcherTests",
         "ClaudeEffortByRoleDispatchTests",
         "CodexBootPointerCanaryTests",
@@ -21782,9 +21792,9 @@
     },
     {
       "path": "server/Infrastructure/Data/SettingsModel.cs",
-      "classes": 988,
+      "classes": 989,
       "reason": "cap",
-      "owed": 963,
+      "owed": 964,
       "first": [
         "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
@@ -22078,6 +22088,7 @@
         "CheckCompactionRecoveryFlowTests",
         "CheckCompactionRecoveryPersistenceTests",
         "CheckNoteDeliveryHandoffTests",
+        "CheckNoteDeliveryHandoffWorkerTests",
         "CheckpointSourceApprovalTests",
         "ClaudeCredentialProbeDispatcherTests",
         "ClaudeEffortByRoleDispatchTests",
@@ -23697,7 +23708,7 @@
         "CheckCompactionCrashTests",
         "CheckCompactionFactEquivalenceTests",
         "CheckCompactionFactLoadTests",
-        "CheckNoteDeliveryHandoffTests",
+        "CheckNoteDeliveryHandoffWorkerTests",
         "CodexBootPointerCanaryTests",
         "CodexBootWedgeProbeTests",
         "CodexComposerContractTests",
@@ -23749,18 +23760,18 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionGeneration.cs",
-      "classes": 131,
+      "classes": 132,
       "reason": "cap",
-      "owed": 106,
+      "owed": 107,
       "first": [
         "RemoteControlModalPersistenceTests",
         "PhoneHomeLaunchConnectionLossTests",
         "RemoteControlConditionalInputTests",
         "CodexStartupDeliveryTests",
         "DataRetentionServiceTests",
-        "CheckNoteDeliveryHandoffTests",
         "CompactionContinuationWireTests",
-        "SessionGenerationExitTests"
+        "SessionGenerationExitTests",
+        "C2546WorkspaceSlotRecoveryTests"
       ],
       "owedClasses": [
         "AgentControlServiceIntegrationTests",
@@ -23800,6 +23811,7 @@
         "CheckCompactionReceiptTests",
         "CheckCompactionRecoveryFlowTests",
         "CheckNoteDeliveryHandoffTests",
+        "CheckNoteDeliveryHandoffWorkerTests",
         "ClaudeDialogDeliveryTests",
         "ClaudeDialogInputGuardTests",
         "CodexBootPointerCanaryTests",
@@ -23873,9 +23885,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 573,
+      "classes": 574,
       "reason": "cap",
-      "owed": 548,
+      "owed": 549,
       "first": [
         "RunnerTaskConversationTests",
         "C2126HeartbeatHostStatsTests",
@@ -24043,6 +24055,7 @@
         "CheckCompactionFactLoadTests",
         "CheckCompactionReceiptTests",
         "CheckNoteDeliveryHandoffTests",
+        "CheckNoteDeliveryHandoffWorkerTests",
         "ClaudeDialogDeliveryTests",
         "ClaudeDialogInputGuardTests",
         "ClaudeDialogWatchdogCanaryTests",
@@ -26202,9 +26215,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/BridgeQueueHarness.cs",
-      "classes": 179,
+      "classes": 180,
       "reason": "cap",
-      "owed": 154,
+      "owed": 155,
       "first": [
         "BootLivenessProbeScopeTests",
         "C2719CallerNoteCollectTests",
@@ -26284,6 +26297,7 @@
         "CheckCompactionReceiptTests",
         "CheckCompactionWorkerLifetimeTests",
         "CheckNoteDeliveryHandoffTests",
+        "CheckNoteDeliveryHandoffWorkerTests",
         "CodexCliObservationTests",
         "DataRetentionServiceTests",
         "DefaultRunnerRerouteTests",
@@ -26374,12 +26388,12 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/ClaudeDialogFixture.cs",
-      "classes": 113,
+      "classes": 114,
       "reason": "cap",
-      "owed": 88,
+      "owed": 89,
       "first": [
-        "C2742RefundedTypingTests",
         "ChannelPromptCorrelationTests",
+        "CheckNoteDeliveryHandoffWorkerTests",
         "CompactionRecoveryTests",
         "DeliveryFailurePageTests",
         "DispatcherSiblingInspectionSchedulingTests",
@@ -26407,7 +26421,6 @@
         "C0747QueueRowExpiryTests",
         "C0824RefOnlyLandingTests",
         "C2719CallerNoteCollectTests",
-        "C2742RefundedTypingTests",
         "C2742SwallowedEnterTests",
         "C2742UnconfirmedTypingAlarmTests",
         "C2785RefusedReEnterTests",
@@ -26428,6 +26441,8 @@
         "ChannelPromptCorrelationTests",
         "CheckCompactionCrashTests",
         "CheckCompactionReceiptTests",
+        "CheckNoteDeliveryHandoffTests",
+        "CheckNoteDeliveryHandoffWorkerTests",
         "CodexCliObservationTests",
         "CodexStartupDeliveryTests",
         "CompactionRecoveryTests",
@@ -28865,9 +28880,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 857,
+      "classes": 858,
       "reason": "cap",
-      "owed": 832,
+      "owed": 833,
       "first": [
         "AgentTaskCardBindingTests",
         "AgentTaskLandApprovalRequestTests",
@@ -29096,6 +29111,7 @@
         "CheckCompactionRecoveryPersistenceTests",
         "CheckCompactionWorkerLifetimeTests",
         "CheckNoteDeliveryHandoffTests",
+        "CheckNoteDeliveryHandoffWorkerTests",
         "CheckpointSourceApprovalTests",
         "ClaudeCredentialProbeDispatcherTests",
         "ClaudeEffortByRoleDispatchTests",
@@ -32829,6 +32845,7 @@
         "CheckCompactionCrashTests",
         "CheckCompactionReceiptTests",
         "CheckNoteDeliveryHandoffTests",
+        "CheckNoteDeliveryHandoffWorkerTests",
         "DataRetentionServiceTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "DelegationReportFormatterTests",
@@ -32836,7 +32853,6 @@
         "LegacyCheckNotePublicationTests",
         "MatrixChildReceiptTests",
         "MatrixDefaultComplexityCreateTests",
-        "OutputDistillationCanaryGuardTests",
         "PolledCompletionNoteShrinkTests",
         "PostLandMutationDeliveryTests",
         "VerificationRoundDeliveryTests",
@@ -49130,7 +49146,7 @@
         "C2526ReviewSubjectTests",
         "C2531HeldSyncDebtTests",
         "C2682PendingSlotReleaseTests",
-        "CheckNoteDeliveryHandoffTests",
+        "CapacityAdmissionLifecycleTests",
         "DataRetentionServiceTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "DelegationWorktreeTests",
@@ -49187,6 +49203,7 @@
         "C2531HeldSyncDebtTests",
         "CheckCompactionCrashTests",
         "CheckNoteDeliveryHandoffTests",
+        "CheckNoteDeliveryHandoffWorkerTests",
         "DataRetentionServiceTests",
         "DispatchBaseNotificationTests",
         "GhostSeatReleaseTests",
@@ -49197,7 +49214,6 @@
         "Phase9ExpectationSnapshotStoreTests",
         "Phase9LandNoteExpirySweepStoreTests",
         "Phase9MergeHelperOutcomeStoreTests",
-        "Phase9ParkAndLandNotificationStoreTests",
         "ReceiptScanDestinationTests",
         "RemoteCompletionSpillTests"
       ]
@@ -49951,6 +49967,7 @@
         "CheckCompactionRecoveryFlowTests",
         "CheckCompactionRecoveryPersistenceTests",
         "CheckNoteDeliveryHandoffTests",
+        "CheckNoteDeliveryHandoffWorkerTests",
         "DataRetentionServiceTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "LegacyCheckNotePublicationTests",
@@ -50223,6 +50240,7 @@
         "CheckCompactionContinuationUnitTests",
         "CheckCompactionReceiptTests",
         "CheckNoteDeliveryHandoffTests",
+        "CheckNoteDeliveryHandoffWorkerTests",
         "DataRetentionServiceTests",
         "LegacyCheckNotePublicationTests",
         "LegacyCheckNotePublicationUnitTests",
@@ -67209,10 +67227,10 @@
         "ApiErrorRecoveryServiceTests",
         "C0682CorrectionTests",
         "C2742OverflowRecoveryTests",
+        "C2742RefundedTypingTests",
         "CapacityRecoveryQueueTests",
         "ChannelReplyDurabilityTests",
         "ChannelReplyLateConfirmDispatchTests",
-        "CheckNoteDeliveryHandoffTests",
         "DefaultRunnerRerouteTests",
         "DispatchBaseNotificationTests",
         "DurableRunnerSpillReceiptTests",
@@ -69129,25 +69147,7 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests/Application/CheckNoteDeliveryHandoffTests.Confirmation.cs",
-      "classes": [
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/CheckNoteDeliveryHandoffTests.H5.cs",
-      "classes": [
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/CheckNoteDeliveryHandoffTests.Restart.cs",
-      "classes": [
-        "ProcessSpawnLimitTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Application/CheckNoteDeliveryHandoffTests.cs",
+      "path": "tests/Antiphon.Tests/Application/CheckNoteDeliveryHandoffWorkerTests.cs",
       "classes": [
         "ProcessSpawnLimitTests"
       ]
@@ -71871,7 +71871,7 @@
       "classes": [
         "CheckCompactionCrashTests",
         "CheckCompactionWorkerLifetimeTests",
-        "CheckNoteDeliveryHandoffTests",
+        "CheckNoteDeliveryHandoffWorkerTests",
         "TestDbFixtureLifecycleTests"
       ]
     },
@@ -71881,7 +71881,7 @@
         "CheckCompactionCrashTests",
         "CheckCompactionFixtureTests",
         "CheckCompactionWorkerLifetimeTests",
-        "CheckNoteDeliveryHandoffTests"
+        "CheckNoteDeliveryHandoffWorkerTests"
       ]
     },
     {
