@@ -7746,11 +7746,12 @@
     },
     {
       "path": "server/Application/Services/ComplexityRoutingService.cs",
-      "classes": 30,
+      "classes": 31,
       "reason": "cap",
-      "owed": 5,
+      "owed": 6,
       "first": [
         "DispatchHoldVisibilityTests",
+        "GhostSeatReleaseTests",
         "MutationRoleContractTests",
         "RepositoryMutationLeaseOwnerTests",
         "WallRerouteDispatchTests",
@@ -7758,6 +7759,7 @@
       ],
       "owedClasses": [
         "DispatchHoldVisibilityTests",
+        "GhostSeatReleaseTests",
         "MutationRoleContractTests",
         "RepositoryMutationLeaseOwnerTests",
         "WallRerouteDispatchTests",
@@ -52704,6 +52706,7 @@
         "DefaultRunnerPinTests",
         "DefaultRunnerRerouteTests",
         "DispatchHoldVisibilityTests",
+        "GhostSeatReleaseTests",
         "HeldStandingAgentChainTests",
         "MatrixDefaultComplexityCreateTests",
         "MatrixDefaultComplexityRoutingTests",
