@@ -33,6 +33,7 @@ public sealed class AttentionLandReadTests
         Note(db, idle, 6, minutes: 1); // Below warning age and still deliverable.
         Note(db, busy, 7).ConfirmedAt = Now;
         await db.SaveChangesAsync();
+        var original = await OriginalEntriesAsync(db);
         counter.Reset();
 
         var items = await BuildService(new FakeRunnerClient(), db: db).BuildLandItemsAsync(Now, default);
@@ -40,6 +41,7 @@ public sealed class AttentionLandReadTests
         // Characterized on the per-note implementation. Check membership and each caller's
         // own verdict before checking the SQL budget, including two rows for the same caller.
         items.Count.ShouldBe(5);
+        items.Select(i => i.LandNotificationId).Order().ShouldBe(original.Keys.Cast<Guid?>().Order());
         Check(busyNote, AttentionKind.LandOutcomeUnconfirmed, "Task completion", "queued; caller busy");
         Check(idleNote, AttentionKind.DispatchWarningUnconfirmed, "Dispatch warning", "queued; caller idle");
         Check(restartedNote, AttentionKind.CallerNoteUndelivered, "Provider input decision", "queued; caller idle");
@@ -50,8 +52,10 @@ public sealed class AttentionLandReadTests
         void Check(AgentTaskLandNotification note, AttentionKind kind, string label, string state, bool isParked = false)
         {
             var item = items.Single(i => i.LandNotificationId == note.Id);
+            var old = original[note.Id];
             (item.Kind, item.TaskId, item.SessionId, item.MessageId, item.Title, item.SinceUtc)
-                .ShouldBe((kind, note.TaskId, note.ParentSessionId, note.QueueMessageId, note.Body, note.CreatedAt));
+                .ShouldBe((kind, (Guid?)old.TaskId, old.SessionId, (Guid?)old.MessageId, old.Title, (DateTime?)note.CreatedAt));
+            old.State.ShouldBe(state);
             item.Headline.ShouldBe($"{label} notification: AwaitingReceipt; {state}");
             item.Severity.ShouldBe(isParked ? AlertSeverity.Error : AlertSeverity.Warning);
             item.Evidence.ShouldEndWith($"parked={isParked}; {note.Body}");
@@ -71,6 +75,28 @@ public sealed class AttentionLandReadTests
         }
     }
 
+    // The original three lookups per eligible note, limited to this fixture's queued notes.
+    // Keep these outside the measured window. In particular a restart ends the caller's turn.
+    private sealed record OriginalEntry(Guid TaskId, string Title, Guid MessageId, Guid? SessionId, string State);
+
+    private static async Task<Dictionary<Guid, OriginalEntry>> OriginalEntriesAsync(AppDbContext db)
+    {
+        var store = new AttentionStore(db);
+        var entries = new Dictionary<Guid, OriginalEntry>();
+        foreach (var note in await db.AgentTaskLandNotifications.AsNoTracking()
+            .Where(n => n.ConfirmedAt == null).ToListAsync())
+        {
+            var row = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.Id == note.QueueMessageId);
+            if (Now - note.CreatedAt < TimeSpan.FromMinutes(5) && row.DeliveryAttempts < 3) continue;
+            var task = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == note.TaskId);
+            var busy = (await store.IsWorkingBatchAsync([row.AgentSessionId], nameof(OriginalEntriesAsync), default))[row.AgentSessionId];
+            var state = row.DeliveryAttempts == 0 ? (busy ? "queued; caller busy" : "queued; caller idle")
+                : "attempted; receipt unconfirmed";
+            entries.Add(note.Id, new OriginalEntry(task.Id, task.Title, row.Id, note.ParentSessionId, state));
+        }
+        return entries;
+    }
+
     [Test]
     public async Task Evidence_limits_the_body_but_keeps_the_routing_and_the_original_note()
     {
@@ -81,7 +107,8 @@ public sealed class AttentionLandReadTests
         var head = new string('x', 400);
         var completion = Note(db, id, 1);
         var warning = Note(db, id, 2, kind: LandNotificationKind.DispatchBase);
-        completion.Body = warning.Body = head + "tail";
+        var fullBody = head + new string('y', 600);
+        completion.Body = warning.Body = fullBody;
         await db.SaveChangesAsync();
 
         var items = await BuildService(new FakeRunnerClient(), db: db).BuildLandItemsAsync(Now, default);
@@ -91,7 +118,7 @@ public sealed class AttentionLandReadTests
             var item = items.Single(i => i.LandNotificationId == note.Id);
             item.Evidence.ShouldContain($"notification={note.Id:N}");
             item.Evidence.ShouldEndWith($"parked=False; {head}…");
-            (await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == note.Id)).Body.ShouldBe(head + "tail");
+            (await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == note.Id)).Body.ShouldBe(fullBody);
         }
     }
 
@@ -125,7 +152,7 @@ public sealed class AttentionLandReadTests
     private static AgentTaskLandNotification Note(AppDbContext db, Guid caller, int sequence, int attempts = 0,
         bool sent = false, int minutes = 10, LandNotificationKind kind = LandNotificationKind.TaskCompletion)
     {
-        var task = AddTask(db, $"note-{sequence}");
+        var task = AddTask(db, $"task-note-{sequence}");
         var at = Now.AddMinutes(-minutes);
         var source = Event(db, task.Id, AgentTaskEventType.Completed, at);
         var messageId = Guid.NewGuid();
@@ -133,7 +160,7 @@ public sealed class AttentionLandReadTests
         {
             Id = Guid.NewGuid(), TaskId = task.Id, SourceEventId = source.Id, Kind = kind,
             ParentSessionId = caller, ReplyTo = AgentTaskReplyTo.Session, CreatedAt = at, NextAttemptAt = at,
-            Body = task.Title, QueueMessageId = messageId, State = LandNotificationState.AwaitingReceipt,
+            Body = $"note-{sequence}", QueueMessageId = messageId, State = LandNotificationState.AwaitingReceipt,
         }).Entity;
         db.SessionQueuedMessages.Add(new SessionQueuedMessage
         {
