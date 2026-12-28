@@ -521,11 +521,14 @@ public static class Program
                 return ExitCodes.Invalid;
             }
             var hash = models[0].ManifestHash;
+            var matched = models.Where(model => model.ManifestHash == hash).ToList();
             ReportModel merged;
-            try { merged = ReportMerger.Merge(models.Where(model => model.ManifestHash == hash).ToList()); }
+            try { merged = ReportMerger.Merge(matched); }
             catch (InvalidOperationException ex)
             {
-                output.WriteLine("refused: receipt-merge-ineligible: " + ex.Message);
+                var named = string.Join("; ", ReportMerger.RefusedRuns(matched));
+                output.WriteLine("refused: receipt-merge-ineligible: " + ex.Message
+                    + (named.Length == 0 ? "" : " " + named));
                 return ExitCodes.Invalid;
             }
             output.Write(options.Has("json") ? ReportWriter.JsonText(merged) : ReportWriter.Markdown(context, merged));
