@@ -42,6 +42,12 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     private readonly IWorkspaceSlotFence _fence;
     // The ledger lock bounds every read-modify-write; git work runs outside it, fenced by slot state.
     private readonly SemaphoreSlim _lock = new(1, 1);
+    // Under the dispatcher's mutation lock. Releasing survives a restart, this writer does not.
+    private sealed record Cleaner(string? Branch, RunSlotCleanup Outside)
+    {
+        public TaskCompletionSource Finished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+    private readonly Dictionary<string, Cleaner> _cleaning = [];
     // Repository-level git (fetch, worktree add/remove/lock) is serialized; per-slot git is not.
     private readonly SemaphoreSlim _repository = new(1, 1);
     private readonly RunnerRepositoryActivity? _activity;
@@ -180,6 +186,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         var normalized = Normalize(path);
         return _ledger.Read().Slots.FirstOrDefault(slot => Normalize(slot.Path) == normalized);
     }
+
+    // HEAD is detached before the Linux clean, but settlement still owns the branch until ref cleanup.
+    internal bool IsCleaningBranch(string branch) => _cleaning.Values.Any(writer => writer.Branch == branch);
 
     /// <summary>GitHub #395: the active slot whose directory is <paramref name="path"/> or holds it; null for none (or a path that does not parse).</summary>
     internal WorkspaceSlotRecord? SlotContaining(string path) =>
@@ -352,7 +361,9 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 if (picked is null)
                 {
                     var active = state.Slots.Where(slot => WorkspaceSlotStates.IsActive(slot.State)).ToList();
-                    if (!waited && active.Any(slot => slot.State is WorkspaceSlotStates.Releasing or WorkspaceSlotStates.ColdResetting))
+                    // A dispatcher mirror cannot wait here for a writer that needs its gate to finish.
+                    if (!waited && active.Any(slot => slot.State == WorkspaceSlotStates.ColdResetting
+                            || slot.State == WorkspaceSlotStates.Releasing && !_cleaning.ContainsKey(slot.Id)))
                         freed = _freed.Task;
                     else if (active.Count < Target)
                         (picked, created) = (NewSlot(state, "base", request.TaskId), true);
@@ -653,8 +664,11 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             throw Refuse(WorkspaceSlotCodes.TaskMismatch);
     }
 
-    public async Task<PhoneHomeWorkspaceSlotReleaseResponse> ReleaseAsync(
-        PhoneHomeWorkspaceSlotReleaseRequest request, CancellationToken ct)
+    public Task<PhoneHomeWorkspaceSlotReleaseResponse> ReleaseAsync(
+        PhoneHomeWorkspaceSlotReleaseRequest request, CancellationToken ct) => ReleaseAsync(request, null, ct);
+
+    internal async Task<PhoneHomeWorkspaceSlotReleaseResponse> ReleaseAsync(
+        PhoneHomeWorkspaceSlotReleaseRequest request, RunSlotCleanup? outside, CancellationToken ct)
     {
         await _lock.WaitAsync(ct);
         try
@@ -689,7 +703,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             _lock.Release();
         }
 
-        return await SettleAsync(request.SlotId, allowDefer: true, ct);
+        return await SettleAsync(request.SlotId, allowDefer: true, ct, outside);
     }
 
     // Called only inside the phone-home dispatcher's mutation lock. A historical
@@ -816,7 +830,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     /// The release and crash-recovery check (§3.5). Only a clean, published slot with no holder
     /// is reset. Defer transient failures or quarantine in place and re-home.
     /// </summary>
-    private async Task<PhoneHomeWorkspaceSlotReleaseResponse> SettleAsync(string slotId, bool allowDefer, CancellationToken ct)
+    private async Task<PhoneHomeWorkspaceSlotReleaseResponse> SettleAsync(string slotId, bool allowDefer,
+        CancellationToken ct, RunSlotCleanup? outside = null)
     {
         var (slot, alreadyQuarantined) = await MutateAsync(state =>
         {
@@ -829,6 +844,21 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             return (BeginSettlement(record), resumingQuarantine);
         });
         PhaseCut?.Invoke("releasing");
+        if (outside is null)
+            return await SettleReservedAsync(slot, alreadyQuarantined, allowDefer, ct);
+        var writer = new Cleaner(slot.Branch, outside);
+        _cleaning.Add(slot.Id, writer);
+        try { return await SettleReservedAsync(slot, alreadyQuarantined, allowDefer, ct); }
+        finally
+        {
+            _cleaning.Remove(slot.Id);
+            writer.Finished.SetResult();
+        }
+    }
+
+    private async Task<PhoneHomeWorkspaceSlotReleaseResponse> SettleReservedAsync(
+        WorkspaceSlotRecord slot, bool alreadyQuarantined, bool allowDefer, CancellationToken ct)
+    {
         var quarantined = new PhoneHomeWorkspaceSlotReleaseResponse("quarantined", slot.Id, slot.LeaseGeneration);
 
         // Older ledgers could record the quarantine before recording the re-home transition.
@@ -908,24 +938,38 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         return Clone(record);
     }
 
+    private Task RunCleanupAsync(WorkspaceSlotRecord slot, Func<Task> work) =>
+        _cleaning.TryGetValue(slot.Id, out var writer) ? writer.Outside(work) : work();
+
     private async Task<PhoneHomeWorkspaceSlotReleaseResponse> FinishSettlementAsync(
         WorkspaceSlotRecord slot, string published, CancellationToken ct)
     {
         var quarantined = new PhoneHomeWorkspaceSlotReleaseResponse("quarantined", slot.Id, slot.LeaseGeneration);
-        try
+        ResetMode mode = new(false);
+        string? evidenceError = null;
+        await RunCleanupAsync(slot, () =>
         {
-            if (slot.TaskId is { } task)
-                RetainEvidence(slot, task);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            try
+            {
+                if (slot.TaskId is { } task)
+                    RetainEvidence(slot, task);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                evidenceError = ex.GetType().Name + ": " + ex.Message;
+                return Task.CompletedTask;
+            }
+            PhaseCut?.Invoke("before-clean");
+            // D-10: warm release continues while the qualification lock is held. The pending cold wipe waits.
+            mode = SettlementMode(slot, ct);
+            return Task.CompletedTask;
+        });
+        if (evidenceError is not null)
         {
-            await QuarantineAndRehomeAsync(slot, "filesystem", "evidence", ex.GetType().Name + ": " + ex.Message, ct);
+            await QuarantineAndRehomeAsync(slot, "filesystem", "evidence", evidenceError, ct);
             return quarantined;
         }
 
-        PhaseCut?.Invoke("before-clean");
-        // D-10: warm release continues while the qualification lock is held. The pending cold wipe waits.
-        var mode = SettlementMode(slot, ct);
         var resetScans = new System.Runtime.CompilerServices.StrongBox<int>(ResetIncompleteScanRetries);
         var error = await ResetForFreeAsync(slot, published, mode, ct, resetScans);
         if (error is null && await CheckFreeAsync(slot, ct, resetScans) is not null)
@@ -1022,9 +1066,6 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         var branch = slot.Branch;
         if (await ResetSlotCheckoutAsync(slot, owned, mode, ct, resetScans, "--detach", published) is { } refusal)
             return refusal;
-        // Warm only. A nested obj/, bin/ or node_modules/ makes git clean -e keep the ignored parent.
-        if (!OperatingSystem.IsLinux() && !mode.Cold && await ClearRejectedIgnoredAsync(path, ct) is { } scoped)
-            return scoped;
         await ClearWorktreeStateAsync(owned, ct);
         if (branch is not null && branch != _service.PublishedBranch)
         {
@@ -1041,11 +1082,23 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         CancellationToken ct, System.Runtime.CompilerServices.StrongBox<int>? resetScans, params string[] target)
     {
         var path = owned.Path;
+        async Task<string?> CleanAsync()
+        {
+            string? error = null;
+            await RunCleanupAsync(slot, async () =>
+            {
+                error = await CleanSlotAsync(path, mode, ct, resetScans);
+                // A nested obj/, bin/ or node_modules/ makes git clean -e keep the ignored parent.
+                if (error is null && !OperatingSystem.IsLinux() && !mode.Cold && target is ["--detach", _])
+                    error = await ClearRejectedIgnoredAsync(path, ct);
+            });
+            return error;
+        }
         if (!OperatingSystem.IsLinux())
         {
             await AbortSequencersAsync(owned, ct);
             var forced = await SlotGitAsync(path, ct, ["checkout", "--force", .. target]);
-            return forced.ExitCode == 0 ? await CleanSlotAsync(path, mode, ct, resetScans) : "checkout: " + Bound(forced.Stderr);
+            return forced.ExitCode == 0 ? await CleanAsync() : "checkout: " + Bound(forced.Stderr);
         }
 
         if (await DirtAsync(path, ct, verifyTrackedIndex: true) is { } dirt)
@@ -1054,7 +1107,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         UnlinkUnwritableHeadReflog(owned.AdminDir);
         if (target is ["--detach", _] && await DetachReleaseHeadAsync(slot, owned, ct) is { } detach)
             return detach;
-        if (await CleanSlotAsync(path, mode, ct, resetScans) is { } blocked)
+        if (await CleanAsync() is { } blocked)
             return blocked;
 
         // Quit sequencers without replaying their saved index or applying an autostash.
@@ -1485,8 +1538,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
             }
 
             // A scan reads every process on the host, so a phone-home slot pays for two and not for one per candidate:
-            // before the first deletion and after the last. Between them the pool state keeps leases out and the
-            // dispatcher's MutationLock keeps phone-home launches out. A direct runner starts sessions over
+            // before the first deletion and after the last. Between them the pool state keeps leases and
+            // phone-home launches out. A direct runner starts sessions over
             // POST /sessions, which takes no slot lock, so it keeps the scan before every candidate.
             var scanEachCandidate = _ledger.IsDirect;
             var scanAround = !scanEachCandidate && inventory.Count > 0;
@@ -1897,8 +1950,13 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         var locked = linked
             ? (ExitCode: 1, Stdout: "", Stderr: "slot path is a link or unreadable; not locked")
             : await RepositoryGitAsync(ct, "worktree", "lock", "--reason", lockReason, slot.Path);
-        var bytes = !linked && CanonicalRoot(slot.Path, slot.Id, slot.DirectoryGeneration)
-            ? _disk.Measure(slot.Path, new(_clock, TimeSpan.FromSeconds(60), ct)).Bytes ?? 0 : 0;
+        long bytes = 0;
+        if (!linked && CanonicalRoot(slot.Path, slot.Id, slot.DirectoryGeneration))
+            await RunCleanupAsync(slot, () =>
+            {
+                bytes = _disk.Measure(slot.Path, new(_clock, TimeSpan.FromSeconds(60), ct)).Bytes ?? 0;
+                return Task.CompletedTask;
+            });
         var storedError = error.Length > ErrorLimit ? error[..ErrorLimit] : error;
         return new QuarantinedDirectoryRecord
         {
@@ -3052,14 +3110,21 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         }
     }
 
-    // Only the phone-home dispatcher holding MutationLock can infer that a previous writer exited.
+    // A live release may have lent the gate to this request. Only its writer can finish the transition.
     // A release can resume its own settlement, never an interrupted lease.
     internal async Task<PhoneHomeWorkspaceSlotReleaseResponse?> RecoverReleaseAsync(
-        PhoneHomeWorkspaceSlotReleaseRequest request, CancellationToken ct)
+        PhoneHomeWorkspaceSlotReleaseRequest request, CancellationToken ct, RunSlotCleanup? outside = null)
     {
         var slot = ReadReleaseOwner(_ledger.Read(), request);
+        while (_cleaning.TryGetValue(slot.Id, out var writer))
+        {
+            if (outside is null) return Deferred(slot, "release in progress");
+            await outside(() => writer.Finished.Task.WaitAsync(ct));
+            // A mirror can acquire the next generation before the duplicate returns to the gate.
+            slot = ReadReleaseOwner(_ledger.Read(), request);
+        }
         return slot.State is WorkspaceSlotStates.Releasing or WorkspaceSlotStates.Rehoming
-            ? await RecoverTransitionAsync(slot, isolateFailure: false, ct) : null;
+            ? await RecoverTransitionAsync(slot, isolateFailure: false, ct, outside) : null;
     }
 
     internal async Task RecoverForMirrorAsync(Guid taskId, CancellationToken ct)
@@ -3077,9 +3142,10 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     }
 
     private async Task<PhoneHomeWorkspaceSlotReleaseResponse?> RecoverTransitionAsync(
-        WorkspaceSlotRecord slot, bool isolateFailure, CancellationToken ct)
+        WorkspaceSlotRecord slot, bool isolateFailure, CancellationToken ct, RunSlotCleanup? outside = null)
     {
         ct.ThrowIfCancellationRequested();
+        if (_cleaning.ContainsKey(slot.Id)) return null;
         try
         {
             // Only an unissued first lease has creation intent for its own directory.
@@ -3089,7 +3155,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
                 && await AddDirectoryAsync(slot.Id, slot.Path, initial, ct) is { } error)
                 throw new IOException("Interrupted slot creation failed: " + error);
             if (slot.State != WorkspaceSlotStates.Rehoming)
-                return await SettleAsync(slot.Id, allowDefer: false, ct);
+                return await SettleAsync(slot.Id, allowDefer: false, ct, outside);
 
             await RehomeAsync(slot.Id, ct);
             return new("quarantined", slot.Id, slot.LeaseGeneration);

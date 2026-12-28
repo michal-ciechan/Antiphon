@@ -116,8 +116,9 @@ same transaction and keeps its verdict, and the new conversation gets its own no
 leaves the row to the ordinary queue recovery.
 An input that a stop refuses before its first byte is not recorded, so the runner's own
 knowledge of the session's input stays valid when the stop does not happen.
-Input and ConditionalInput use the runtime's per-session gate, independently of
-the workspace mutation gate. Resize and ClearBuffer take neither (CARD-2780). A newer
+Input and ConditionalInput use the runtime's per-session gate. A file spill to a workspace
+slot takes the workspace mutation gate only for the lease check and file write, before
+the input. Resize and ClearBuffer take neither (CARD-2780). A newer
 Resize of a session replaces the one that still waits for its host.
 An operation that holds the workspace mutation gate waits at most two seconds for a session's
 gate, which such an input can hold much longer. Then a compaction stop answers `busy`, a park
@@ -653,8 +654,18 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   A drain redirect can retain the old release time and slot identity beside a new per-task path.
   A live path must match the debt exactly. Only a cleared path requires stamped release evidence.
   A stamped slot is never owed again unless a new lease clears its stamp.
-- CARD-2546. The phone-home dispatcher holds its mutation lock across checkout and
-  settlement. After an interruption a matching release can resume Releasing or Rehoming
+- CARD-2831. An ordinary phone-home release records Releasing before cleaning. The dispatcher
+  keeps launch admission, custody and publication checks, checkout, ref changes and ledger
+  transitions ordered. It drops the mutation lock for evidence copying, sizing, the clean
+  (including nested repository custody and holder scans) and quarantine sizing. A live writer
+  reserves the slot and its branch even while HEAD is detached. A duplicate release waits
+  outside the lock. A mirror skips that writer during recovery and can use another Free slot
+  or grow within the existing bounds. Only a Leased slot admits a launch or a spill.
+  Session stops can still finish. A late cold request stays pending for the next checkout.
+  Idle retirement requires Free. A failed clean returns to the lock for quarantine and re-home.
+  The live writer disappears on interruption, leaving the durable transition for recovery.
+  Direct slots and the separate terminal inventory release keep their existing gates.
+- CARD-2546. After an interruption a matching release can resume Releasing or Rehoming
   for that exact slot, generation and task. A slot mirror first checks all three interrupted
   states, including Leasing, since a lost reply may leave the server without coordinates.
   Recovery uses the startup custody checks and the saved settlement authority. An unresolved
@@ -775,8 +786,8 @@ reusable directory `<allowed>/worktrees/ws-NN` from its pool (`RunnerWorkspaceSl
   retries twice over all its scans, every other reset not at all. A clean with nothing to delete runs neither scan;
   the callers' own scans remain (the preflight or the release's first checks, the one before the checkout and the
   free check), as before.
-  Between the two scans the slot is Releasing, Leasing or ColdResetting, which no lease takes, and the dispatcher's
-  mutation lock holds back every phone-home launch and slot operation. Ownership, identity, write-stamp and
+  Between the two scans the slot is Releasing, Leasing or ColdResetting, which no lease takes and no
+  phone-home launch may enter. Ownership, identity, write-stamp and
   nested-repository checks still run for every candidate and entry.
   What the two scans do not see, which a scan before every folder could:
   - A process that enters after the first scan and exits before the last one. An agent in another slot can do this
