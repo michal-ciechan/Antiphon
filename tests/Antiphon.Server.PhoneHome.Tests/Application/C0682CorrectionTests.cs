@@ -14,6 +14,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Application;
 
 [Category("Integration")]
+[ParallelLimiter<PhoneHomeQueueLimit>]
 public class C0682CorrectionTests
 {
     private const string Correction = "Stop after the first row.\nKeep its receipt.";
