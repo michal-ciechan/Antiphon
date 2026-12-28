@@ -1,3 +1,4 @@
+using System.Globalization;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
 
@@ -28,13 +29,14 @@ public sealed record MidTurnInterruptFacts
     public required bool RulesReadRunning { get; init; }
     public required bool QuestionOpen { get; init; }
     public required bool ModalBlocked { get; init; }
-    /// <summary>A Ctrl+C was sent for this task, and the transcript shows no end of a turn since then.</summary>
+    /// <summary>A Ctrl+C was sent for this task, and the transcript has no end of a turn after it.</summary>
     public required bool InterruptUnanswered { get; init; }
     public required GrokComposerState Composer { get; init; }
-    /// <summary>Grok's own last line offers Ctrl+c to cancel the turn, and no composer is drawn.</summary>
-    public required bool CancelOffered { get; init; }
-    /// <summary>The server's record of the typed keys leaves a person's text possible.</summary>
-    public required bool TextPossible { get; init; }
+    /// <summary>
+    /// The same screen shows the running turn. <see cref="Working"/> alone can be old: the end of a turn is missing when
+    /// the transcript was not read.
+    /// </summary>
+    public required bool TurnShown { get; init; }
     public required bool ConditionalCapability { get; init; }
 }
 
@@ -56,6 +58,7 @@ public static class MidTurnInterruptPolicy
 {
     public const string ConversationKeyPrefix = "refine:";
     public const string ComposerUnreadable = "composer-unreadable";
+    public const string TurnNotShown = "turn-not-shown";
 
     public static string ConversationKey(Guid taskId, Guid requestId) =>
         $"{ConversationKeyPrefix}{taskId:N}:{requestId:N}";
@@ -117,8 +120,10 @@ public static class MidTurnInterruptPolicy
             return MidTurnInterruptDecision.Refuse("interrupt-unanswered");
         if (facts.Composer == GrokComposerState.Draft)
             return MidTurnInterruptDecision.Refuse("composer-not-empty");
-        if (facts.Composer != GrokComposerState.Empty && (!facts.CancelOffered || facts.TextPossible))
+        if (facts.Composer != GrokComposerState.Empty)
             return MidTurnInterruptDecision.Refuse(ComposerUnreadable);
+        if (!facts.TurnShown)
+            return MidTurnInterruptDecision.Refuse(TurnNotShown);
         if (!facts.ConditionalCapability)
             return MidTurnInterruptDecision.Refuse("conditional-input-unsupported");
         return MidTurnInterruptDecision.Admit;
@@ -128,24 +133,41 @@ public static class MidTurnInterruptPolicy
 /// <summary>Leading record on a Refined event. Truncation keeps this prefix.</summary>
 internal static class MidTurnInterruptStamp
 {
-    private const string Prefix = "[card-0491 ";
+    public const string Prefix = "[card-0491 ";
 
-    /// <summary>The key left, or may have left. After every other outcome it certainly did not.</summary>
-    public const string KeyWritten = Prefix + "interruptWritten=" + ConditionalInputOutcomes.Written + " ";
-    public const string KeyUnknown = Prefix + "interruptWritten=not-confirmed:" + ConditionalInputOutcomes.Unknown + " ";
+    /// <summary>Stored before the key is written, and left there when its result stays unknown.</summary>
+    public const string KeyUnknown = $"not-confirmed:{ConditionalInputOutcomes.Unknown}";
 
-    public static string Format(string interruptWritten, string? refinementDelivered, Guid requestId)
+    /// <param name="afterSequence">
+    /// CARD-2824: the last transcript record before the key. Only a turn end after it can be the answer to the key.
+    /// </param>
+    public static string Format(
+        string interruptWritten, string? refinementDelivered, Guid requestId, long? afterSequence = null)
     {
         var delivered = string.IsNullOrEmpty(refinementDelivered) ? "-" : refinementDelivered;
-        return $"{Prefix}interruptWritten={interruptWritten} refinementDelivered={delivered} requestId={requestId:N}]";
+        var after = afterSequence is null ? "" : $" after={afterSequence}";
+        return $"{Prefix}interruptWritten={interruptWritten} refinementDelivered={delivered} requestId={requestId:N}{after}]";
     }
 
+    /// <summary>
+    /// The record that the key of this stamp follows, when the key left or may have left. After every other outcome it
+    /// certainly did not. A stamp of an older server has no such record.
+    /// </summary>
+    public static long? KeyAfter(string detail) =>
+        TryRead(detail, out _, out var written, out _, out var after)
+        && written is ConditionalInputOutcomes.Written or KeyUnknown ? after : null;
+
     public static bool TryRead(
-        string? detail, out Guid requestId, out string interruptWritten, out string? refinementDelivered)
+        string? detail, out Guid requestId, out string interruptWritten, out string? refinementDelivered) =>
+        TryRead(detail, out requestId, out interruptWritten, out refinementDelivered, out _);
+
+    private static bool TryRead(
+        string? detail, out Guid requestId, out string interruptWritten, out string? refinementDelivered, out long? after)
     {
         requestId = default;
         interruptWritten = "";
         refinementDelivered = null;
+        after = null;
         if (string.IsNullOrEmpty(detail) || !detail.StartsWith(Prefix, StringComparison.Ordinal))
             return false;
         var end = detail.IndexOf(']');
@@ -171,6 +193,9 @@ internal static class MidTurnInterruptStamp
                     break;
                 case "requestId":
                     id = value;
+                    break;
+                case "after" when long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var sequence):
+                    after = sequence;
                     break;
             }
         }

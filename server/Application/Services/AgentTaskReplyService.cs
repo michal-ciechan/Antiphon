@@ -846,9 +846,7 @@ public sealed partial class AgentTaskReplyService
                     if (interruptRequestId is Guid activeId)
                     {
                         (interruptWritten, refinementDelivered) = await EvaluateInterruptAsync(
-                            scope.ServiceProvider, db, queue, taskId, sessionId, activeId, ct);
-                        StampInterrupt(inputEvent, interruptWritten, refinementDelivered, activeId);
-                        await db.SaveAsync(ct);
+                            scope.ServiceProvider, db, queue, inputEvent, sessionId, activeId, ct);
                     }
                     break;
 
@@ -920,18 +918,23 @@ public sealed partial class AgentTaskReplyService
     private const int InterruptLooks = 3;
     private const int InterruptWrites = 10;
     private static readonly TimeSpan InterruptLookPause = TimeSpan.FromMilliseconds(400);
+    // The tries hold the session's queue lock and its settle gate.
+    internal TimeSpan InterruptLimit { get; init; } = TimeSpan.FromSeconds(10);
 
     private async Task<(string InterruptWritten, string? RefinementDelivered)> EvaluateInterruptAsync(
         IServiceProvider services, IAgentTaskReplyStore db, SessionMessageQueueService queue,
-        Guid taskId, Guid sessionId, Guid requestId, CancellationToken ct)
+        AgentTaskEvent refined, Guid sessionId, Guid requestId, CancellationToken ct)
     {
         var runtime = services.GetRequiredService<AgentSessionRuntime>();
-        var key = MidTurnInterruptPolicy.ConversationKey(taskId, requestId);
+        var key = MidTurnInterruptPolicy.ConversationKey(refined.AgentTaskId, requestId);
         var gate = queue.GetLock(sessionId);
         await gate.WaitAsync(ct);
+        // It starts with the first key.
+        using var limit = new CancellationTokenSource();
         try
         {
             string interruptWritten;
+            long? stampedAfter = null;
             for (int looks = 1, writes = 1; ; )
             {
                 // Catch-up persists only. OnTurnEndAsync would take this same lock and deadlock,
@@ -943,23 +946,36 @@ public sealed partial class AgentTaskReplyService
                     await queue.FlushPendingUnderHeldLockAsync(sessionId, ct);
 
                 var (facts, lastSequence) = await ReadInterruptFactsAsync(
-                    services, db, queue, taskId, sessionId, key, working, ct);
+                    services, db, queue, refined.AgentTaskId, sessionId, key, requestId, working, ct);
                 var decision = MidTurnInterruptPolicy.Decide(facts);
-                // The screen may have been read in the middle of a repaint.
-                if (facts.Composer == GrokComposerState.Unreadable && looks < InterruptLooks
-                    && (decision.Admitted || decision.Reason == MidTurnInterruptPolicy.ComposerUnreadable))
-                {
-                    looks++;
-                    await Task.Delay(InterruptLookPause, ct);
-                    continue;
-                }
-
                 if (!decision.Admitted)
                 {
+                    // The screen may have been read in the middle of a repaint.
+                    if (decision.Reason is MidTurnInterruptPolicy.ComposerUnreadable or MidTurnInterruptPolicy.TurnNotShown
+                        && looks < InterruptLooks)
+                    {
+                        looks++;
+                        await Task.Delay(InterruptLookPause, ct);
+                        continue;
+                    }
+
                     interruptWritten = decision.Reason == "already-sent"
                         ? "already-sent"
                         : $"refused:{decision.Reason}";
                     break;
+                }
+
+                // The mark comes first: when the server stops here, the next request takes the key as sent. From here on
+                // the caller cannot break off, so that the real outcome replaces the mark.
+                var after = await db.MaxTranscriptSequenceAsync(sessionId, ct) ?? 0;
+                if (after != stampedAfter)
+                {
+                    StampInterrupt(refined, MidTurnInterruptStamp.KeyUnknown, null, requestId, after);
+                    await db.SaveAsync(ct);
+                    if (stampedAfter is null)
+                        limit.CancelAfter(InterruptLimit);
+                    stampedAfter = after;
+                    ct = CancellationToken.None;
                 }
 
                 try
@@ -967,10 +983,11 @@ public sealed partial class AgentTaskReplyService
                     var result = await runtime.SendConditionalInputAsync(
                         sessionId,
                         new RunnerConditionalInputRequest(facts.SessionStartedAt!.Value, lastSequence, "\x03"),
-                        ct);
+                        limit.Token);
                     // A working Grok repaints every 50 ms. A stale reading is the one refusal that says both: nothing was
                     // written, and a new reading can succeed. Judge everything again; any other outcome is final.
-                    if (result.Outcome == ConditionalInputOutcomes.StaleObservation && writes < InterruptWrites)
+                    if (result.Outcome == ConditionalInputOutcomes.StaleObservation
+                        && writes < InterruptWrites && !limit.IsCancellationRequested)
                     {
                         writes++;
                         continue;
@@ -980,11 +997,11 @@ public sealed partial class AgentTaskReplyService
                         ? ConditionalInputOutcomes.Written
                         : $"not-confirmed:{result.Outcome}";
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex)
                 {
                     _logger.LogWarning(ex,
                         "Mid-turn interrupt write was not confirmed for session {SessionId}", sessionId);
-                    interruptWritten = $"not-confirmed:{ConditionalInputOutcomes.Unknown}";
+                    interruptWritten = MidTurnInterruptStamp.KeyUnknown;
                 }
 
                 break;
@@ -992,6 +1009,8 @@ public sealed partial class AgentTaskReplyService
 
             var row = await db.FindQueuedByConversationKeyAsync(key, ct);
             var delivered = MidTurnInterruptPolicy.ReadRefinementDelivered(row?.DeliveryVerdict);
+            StampInterrupt(refined, interruptWritten, delivered, requestId, stampedAfter);
+            await db.SaveAsync(ct);
             return (interruptWritten, delivered);
         }
         finally
@@ -1000,9 +1019,23 @@ public sealed partial class AgentTaskReplyService
         }
     }
 
+    /// <summary>
+    /// CARD-2824: another request sent a key in this start of the session, or may have, and no turn has ended after it.
+    /// </summary>
+    private static async Task<bool> IsInterruptUnansweredAsync(
+        IAgentTaskReplyStore db, Guid taskId, AgentSession session, Guid requestId, CancellationToken ct)
+    {
+        var details = await db.ListRefinedDetailsAsync(
+            taskId, session.Id, session.StartedAt, MidTurnInterruptStamp.Prefix, ct);
+        var last = details
+            .Where(detail => MidTurnInterruptStamp.TryRead(detail, out var id, out _, out _) && id != requestId)
+            .Max(MidTurnInterruptStamp.KeyAfter);
+        return last is { } after && !await db.HasTurnEndAfterAsync(session.Id, after, ct);
+    }
+
     private async Task<(MidTurnInterruptFacts Facts, long LastSequence)> ReadInterruptFactsAsync(
         IServiceProvider services, IAgentTaskReplyStore db, SessionMessageQueueService queue,
-        Guid taskId, Guid sessionId, string conversationKey, bool working, CancellationToken ct)
+        Guid taskId, Guid sessionId, string conversationKey, Guid requestId, bool working, CancellationToken ct)
     {
         var fresh = await db.FindTaskUntrackedSingleAsync(taskId, ct);
         var session = await db.FindSessionUntrackedSingleOrDefaultAsync(sessionId, ct);
@@ -1044,12 +1077,11 @@ public sealed partial class AgentTaskReplyService
         var rulesReadRunning = session?.GrokRulesState == GrokRulesState.Pending && await GrokRulesRefreshService.IsReadRunningAsync(
             services.GetRequiredService<IGrokRulesStore>(), session, UtcNow(), ct);
         var modalBlocked = await queue.IsModalBlockedAsync(sessionId, ct);
-        var unanswered = session is not null && await db.HasUnansweredInterruptAsync(
-            taskId, sessionId, session.StartedAt, MidTurnInterruptStamp.KeyWritten, MidTurnInterruptStamp.KeyUnknown, ct);
+        var unanswered = session is not null && await IsInterruptUnansweredAsync(db, taskId, session, requestId, ct);
 
         // Last, and with its own sequence: the key is refused when the screen has changed since this reading.
         var composer = GrokComposerState.Unreadable;
-        var cancelOffered = false;
+        var turnShown = false;
         try
         {
             var snap = await client.GetSnapshotAsync(sessionId, ct);
@@ -1058,7 +1090,7 @@ public sealed partial class AgentTaskReplyService
                 && SessionGeneration.Equal(session.StartedAt, snap.AcceptedStartedAt))
             {
                 composer = GrokComposerScreen.Classify(snap.RenderedScreen);
-                cancelOffered = GrokComposerScreen.OffersCancelWithoutComposer(snap.RenderedScreen);
+                turnShown = GrokComposerScreen.ShowsRunningTurn(snap.RenderedScreen);
                 lastSequence = snap.LastSequence;
             }
         }
@@ -1088,22 +1120,20 @@ public sealed partial class AgentTaskReplyService
             ModalBlocked = modalBlocked,
             InterruptUnanswered = unanswered,
             Composer = composer,
-            CancelOffered = cancelOffered,
-            // The keys typed in a herdr pane do not pass through this server.
-            TextPossible = session?.SessionBackend == SessionBackend.Herdr
-                || services.GetRequiredService<AgentSessionRuntime>().HasPendingTerminalInput(sessionId),
+            TurnShown = turnShown,
             ConditionalCapability = conditional,
         };
         return (facts, lastSequence);
     }
 
     internal static void StampInterrupt(
-        AgentTaskEvent refined, string interruptWritten, string? refinementDelivered, Guid requestId)
+        AgentTaskEvent refined, string interruptWritten, string? refinementDelivered, Guid requestId,
+        long? afterSequence = null)
     {
-        var stamp = MidTurnInterruptStamp.Format(interruptWritten, refinementDelivered, requestId);
+        var stamp = MidTurnInterruptStamp.Format(interruptWritten, refinementDelivered, requestId, afterSequence);
         var human = refined.Detail ?? "";
-        if (human.StartsWith("[card-0491 ", StringComparison.Ordinal))
-            return;
+        if (human.StartsWith(MidTurnInterruptStamp.Prefix, StringComparison.Ordinal))
+            human = human[(human.IndexOf('\n') + 1)..];
         var combined = stamp + "\n" + human;
         refined.Detail = ColumnText.Cut(combined, 4000);
     }

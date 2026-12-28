@@ -228,18 +228,15 @@ public sealed class AgentTaskMidTurnRefineTests
             fx.Runner.RawInputs.ShouldBeEmpty("a missing capability has no raw fallback");
     }
 
-    /// <summary>server2 runs Grok on Linux, where every composer read as unreadable.</summary>
-    [Test]
-    public Task C2824_TheLinuxComposerIsReadable() => InterruptAsync("written", 1, fx => fx.Runner.RenderedScreen = GrokScreens.LinuxEmpty());
-
     /// <summary>
-    /// During a shell command the last line looks like that of an idle Grok. The transcript says that the turn runs, and
-    /// the drawn box says whether there is a draft; the last line is not needed.
+    /// server2 runs Grok on Linux, where every composer read as unreadable. The end of a turn can be missing in the
+    /// transcript, so the screen has to show the running turn too: an idle Grok gets no key.
     /// </summary>
     [Test]
     [Arguments("", "written", 1)]
     [Arguments("without-tasks", "written", 1)]
     [Arguments("draft", "refused:composer-not-empty", 0)]
+    [Arguments("ended", "refused:turn-not-shown", 0)]
     public Task C2824_AShellCommandIsInterrupted(string variant, string expected, int writes) =>
         InterruptAsync(expected, writes, fx => fx.Runner.RenderedScreen = GrokScreens.LinuxShellCommand(variant));
 
@@ -256,40 +253,12 @@ public sealed class AgentTaskMidTurnRefineTests
     [Test]
     public Task C2824_AnUnreadableScreenGetsASecondLook() => InterruptAsync("written", 1, fx => fx.Runner.FailSnapshots = 1);
 
-    /// <summary>
-    /// Without a readable composer the key goes out only when Grok itself says that Ctrl+c cancels, and when nothing
-    /// speaks for a person's text.
-    /// </summary>
-    [Test]
-    [Arguments("cancel-hint", "written")]
-    [Arguments("other-hint", "refused:composer-unreadable")]
-    [Arguments("persons-text", "refused:composer-unreadable")]
-    [Arguments("herdr", "refused:composer-unreadable")]
-    [Arguments("draft-of-two-lines", "refused:composer-unreadable")]
-    public Task C2824_AnUnreadableComposerIsJudgedByTheOtherEvidence(string arm, string expected) =>
-        InterruptAsync(expected, expected == "written" ? 1 : 0, async fx =>
-        {
-            fx.Runner.RenderedScreen = arm switch
-            {
-                "other-hint" => GrokScreens.WithoutComposer("Esc:close"),
-                "draft-of-two-lines" => GrokScreens.LinuxDraftOfTwoLines(),
-                _ => GrokScreens.WithoutComposer(GrokScreens.QueueHint),
-            };
-            if (arm == "persons-text")
-                await fx.Scope.Runtime.SendInteractiveInputAsync(fx.SessionId, "wait", CancellationToken.None);
-            if (arm == "herdr")
-            {
-                await using var db = CreateContext();
-                await db.AgentSessions.Where(s => s.Id == fx.SessionId)
-                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.SessionBackend, SessionBackend.Herdr));
-            }
-        });
-
     /// <summary>Two Ctrl+C can end Grok. Another request sends no second one until the transcript shows the end of the turn.</summary>
     [Test]
-    [Arguments("written")]
-    [Arguments("unknown")]
-    public async Task C2824_ASecondRequestSendsNoSecondKeyIntoTheSameTurn(string firstOutcome)
+    [Arguments("written", TranscriptKinds.TurnEnd)]
+    [Arguments("unknown", TranscriptKinds.TurnEnd)]
+    [Arguments("written", TranscriptKinds.SessionRestartBoundary)]
+    public async Task C2824_ASecondRequestSendsNoSecondKeyIntoTheSameTurn(string firstOutcome, string end)
     {
         using var workspace = new TempWorkspace();
         var fx = await PrepareAsync(workspace.Path, AgentTaskStatus.Working, AgentKind.Grok, SessionStatus.Running, false);
@@ -301,16 +270,89 @@ public sealed class AgentTaskMidTurnRefineTests
 
         await fx.Scope.Runtime.PersistTranscriptAsync(fx.SessionId,
         [
-            TurnEnd(fx.SessionId, 42, TranscriptKinds.StopReasons.Cancelled),
+            TurnEnd(fx.SessionId, 42, TranscriptKinds.StopReasons.Cancelled) with { Kind = end },
             UserPrompt(fx.SessionId, 43, "the next turn", DateTimeOffset.UtcNow),
         ]);
         fx.Runner.ConditionalOutcomeOverride = null;
         (await AskAsync()).ShouldBe("written", "the turn of the first key has ended");
         fx.Runner.ConditionalCalls.Count.ShouldBe(2);
 
-        async Task<string?> AskAsync() => (await CreateService(fx).RefineAsync(
-            fx.Task.Id, Message, CancellationToken.None, interruptCurrentTurn: true, requestId: Guid.NewGuid())).InterruptWritten;
+        Task<string?> AskAsync() => InterruptAgainAsync(fx);
     }
+
+    /// <summary>A turn that ended between the request and the key is not the answer to the key.</summary>
+    [Test]
+    public async Task C2824_ATurnThatEndedBeforeTheKeyDoesNotAnswerIt()
+    {
+        using var workspace = new TempWorkspace();
+        var fx = await PrepareAsync(workspace.Path, AgentTaskStatus.Working, AgentKind.Grok, SessionStatus.Running, false);
+        fx.Runner.NextEntries[fx.SessionId] =
+        [
+            TurnEnd(fx.SessionId, 42, TranscriptKinds.StopReasons.EndTurn),
+            UserPrompt(fx.SessionId, 43, "the next turn", DateTimeOffset.UtcNow),
+        ];
+
+        (await InterruptAgainAsync(fx)).ShouldBe("written");
+        (await InterruptAgainAsync(fx)).ShouldBe("refused:interrupt-unanswered");
+        fx.Runner.ConditionalCalls.Count.ShouldBe(1);
+    }
+
+    /// <summary>
+    /// The caller can go away, or the server can stop, while the key is on its way. The mark is stored before, so the
+    /// next request knows of the key.
+    /// </summary>
+    [Test]
+    [Arguments("caller-goes-away", "written")]
+    [Arguments("write-is-canceled", "not-confirmed:unknown")]
+    public async Task C2824_AKeyWhoseRequestBrokeOffIsRemembered(string arm, string stored)
+    {
+        using var workspace = new TempWorkspace();
+        var fx = await PrepareAsync(workspace.Path, AgentTaskStatus.Working, AgentKind.Grok, SessionStatus.Running, false);
+        using var caller = new CancellationTokenSource();
+        var atTheKey = "";
+        fx.Runner.OnConditional = async _ =>
+        {
+            atTheKey = await DetailAsync();
+            await caller.CancelAsync();
+            if (arm == "write-is-canceled")
+                throw new OperationCanceledException();
+        };
+
+        try { await CreateService(fx).RefineAsync(fx.Task.Id, Message, caller.Token, interruptCurrentTurn: true, requestId: Guid.NewGuid()); }
+        catch (OperationCanceledException) { }
+
+        atTheKey.ShouldStartWith("[card-0491 interruptWritten=not-confirmed:unknown ");
+        (await DetailAsync()).ShouldStartWith($"[card-0491 interruptWritten={stored} ");
+        fx.Runner.OnConditional = null;
+        (await InterruptAgainAsync(fx)).ShouldBe("refused:interrupt-unanswered");
+        fx.Runner.ConditionalCalls.Count.ShouldBe(1);
+
+        async Task<string> DetailAsync()
+        {
+            await using var db = CreateContext();
+            return await db.AgentTaskEvents.Where(e => e.AgentTaskId == fx.Task.Id && e.Type == AgentTaskEventType.Refined)
+                .Select(e => e.Detail).SingleAsync();
+        }
+    }
+
+    /// <summary>The tries hold the session's queue lock, so they end together after a short time.</summary>
+    [Test]
+    [Arguments("the-write-hangs", "not-confirmed:unknown")]
+    [Arguments("every-reading-is-stale", "not-confirmed:stale-observation")]
+    public async Task C2824_TheTriesEndAfterTheirTimeLimit(string arm, string expected)
+    {
+        using var workspace = new TempWorkspace();
+        var fx = await PrepareAsync(workspace.Path, AgentTaskStatus.Working, AgentKind.Grok, SessionStatus.Running, false);
+        fx.Runner.StaleWrites = arm == "the-write-hangs" ? 0 : 1000;
+        fx.Runner.OnConditional = ct => arm == "the-write-hangs"
+            ? Task.Delay(Timeout.Infinite, ct) : Task.Delay(300, CancellationToken.None);
+
+        (await InterruptAgainAsync(fx, TimeSpan.FromMilliseconds(200))).ShouldBe(expected);
+        fx.Runner.ConditionalCalls.Count.ShouldBe(1);
+    }
+
+    private static async Task<string?> InterruptAgainAsync(Prepared fx, TimeSpan? limit = null) => (await CreateService(fx, limit).RefineAsync(
+        fx.Task.Id, Message, CancellationToken.None, interruptCurrentTurn: true, requestId: Guid.NewGuid())).InterruptWritten;
 
     private static Task InterruptAsync(string expected, int writes, Action<Prepared> arrange) =>
         InterruptAsync(expected, writes, fx => { arrange(fx); return Task.CompletedTask; });
@@ -992,18 +1034,18 @@ public sealed class AgentTaskMidTurnRefineTests
         runner.AcceptedStartedAt = started;
         runner.SnapshotAcceptedStartedAt = started;
         runner.LastSequence = 41;
-        runner.RenderedScreen = File.ReadAllText(Path.Combine(
-            DockerStackDocuments.RepoRoot, "tests", "Antiphon.Tests", "Fixtures", "grok-empty-composer.txt"));
+        runner.RenderedScreen = GrokScreens.Working();
         return new Prepared(scope, runner, settings, task, sessionId, started, clock);
     }
 
-    private static AgentTaskReplyService CreateService(Prepared fx) =>
+    private static AgentTaskReplyService CreateService(Prepared fx, TimeSpan? interruptLimit = null) =>
         new AgentTaskReplyService(
             fx.Scope,
             Options.Create(fx.Settings),
             new MockEventBus(),
             TimeProvider.System,
-            NullLogger<AgentTaskReplyService>.Instance);
+            NullLogger<AgentTaskReplyService>.Instance)
+        { InterruptLimit = interruptLimit ?? TimeSpan.FromSeconds(10) };
 
     private static async Task<(AgentTask Task, Guid SessionId, DateTime Started)> SeedTaskAsync(
         string workingDirectory, AgentTaskStatus status, AgentKind kind, SessionStatus sessionStatus)

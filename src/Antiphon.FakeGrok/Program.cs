@@ -640,7 +640,7 @@ internal static class Program
     /// The measured 120x30 empty composer. Startup and the Ctrl+C arm share this so the
     /// bytes stay the same. CARD-1004 keeps the Linux marker opt-in.
     /// </summary>
-    private static void PaintEmptyComposer(Action<string> write, bool clearInterveningRows = false)
+    private static void PaintEmptyComposer(Action<string> write, bool clearInterveningRows = false, bool turnRuns = false)
     {
         var topBorder = "  ╭" + new string('─', 114) + "╮";
         var composerMarker = Environment.GetEnvironmentVariable("ANTIPHON_FAKE_GROK_LINUX_COMPOSER") == "1"
@@ -651,7 +651,12 @@ internal static class Program
         // Rows 28 and 30 sit after the prompt line and are not part of the measured startup
         // paint. A scrolled turn leaves text there, and the composer read treats that as unreadable.
         var gaps = clearInterveningRows ? "\x1b[28;1H\x1b[2K\x1b[30;1H\x1b[2K" : "";
-        write(gaps + "\x1b[23;1H\x1b[2K\x1b[25;1H" + topBorder
+        // CARD-2824: rows 22 and 24 are blank around the status row of a running turn (recorded with 1.0.41). The server
+        // sends Ctrl+C only while that row is there.
+        const string runs = "    | Responding… 0.4s";
+        const string stop = "0.5s ↓15 [stop]";
+        var status = turnRuns ? "\x1b[22;1H\x1b[2K\x1b[24;1H\x1b[2K\x1b[23;1H" + runs + stop.PadLeft(118 - runs.Length) : "";
+        write(gaps + "\x1b[23;1H\x1b[2K" + status + "\x1b[25;1H" + topBorder
             + "\x1b[26;1H" + composerRow + "\x1b[27;1H" + bottomBorder
             + "\x1b[29;1H  Shift+Tab:mode  │  Ctrl+x:shortcuts\x1b[30;1H");
     }
@@ -805,7 +810,7 @@ internal static class Program
             _reportHoldUser = text;
             write("REPORT-HOLD\r\n");
             if (CtrlCCancels)
-                PaintEmptyComposer(write, clearInterveningRows: true);
+                PaintEmptyComposer(write, clearInterveningRows: true, turnRuns: true);
             File.WriteAllText(reportHoldPath + ".held", sessionId);
             return;
         }

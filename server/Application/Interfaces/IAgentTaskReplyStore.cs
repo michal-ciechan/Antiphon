@@ -185,12 +185,12 @@ public interface IAgentTaskReplyStore
 
     Task<List<string>> ListRefinedDetailsAsync(Guid taskId, CancellationToken ct);
 
-    /// <summary>
-    /// CARD-2824: a Refined event of this session start says by one of the two stamps that an interrupt key left or may
-    /// have left, and no turn has ended since.
-    /// </summary>
-    Task<bool> HasUnansweredInterruptAsync(
-        Guid taskId, Guid sessionId, DateTime generation, string written, string unknown, CancellationToken ct);
+    /// <summary>The details of this task's Refined events for one start of the session, by their first text.</summary>
+    Task<List<string>> ListRefinedDetailsAsync(
+        Guid taskId, Guid sessionId, DateTime generation, string prefix, CancellationToken ct);
+
+    /// <summary>A turn ended, or the session was started again, after this transcript record.</summary>
+    Task<bool> HasTurnEndAfterAsync(Guid sessionId, long sequence, CancellationToken ct);
 
     Task<bool> HasWarningContainingAsync(Guid taskId, string needle, CancellationToken ct);
 

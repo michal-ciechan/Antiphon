@@ -369,7 +369,8 @@ automatically — see "What the delegate is told" below; don't type them into `-
   tool output or files. `refused:rules-read-running` means Grok is reading its rules: wait, the
   message is queued and goes out after that read. `refused:composer-unreadable` means the input box could
   not be read, so no key was sent: look at the session's terminal, and press Ctrl+C there once if the turn just
-  runs. `refused:interrupt-unanswered` means an earlier Ctrl+C has not ended the turn yet: wait. `interruptWritten` and `refinementDelivered` are separate: the key can be
+  runs. `refused:turn-not-shown` means the screen shows no running turn, and an idle Grok gets no key: the
+  message goes out when the end of the turn is known. `refused:interrupt-unanswered` means an earlier Ctrl+C has not ended the turn yet: wait. `interruptWritten` and `refinementDelivered` are separate: the key can be
   written while delivery stays pending until a complete UserPrompt confirms the row. `refine`
   without `--interrupt` stays the non-interruptive path.
 - **Trust the full report.** A `[task … done]` note may be a distillation (CARD-0330) with a

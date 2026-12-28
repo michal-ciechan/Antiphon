@@ -791,7 +791,8 @@ public class GrokDelegateEndToEndTests
                 if (!File.Exists(holdPath + ".held"))
                     return false;
                 var snapshot = await harness.Runner.GetSnapshotAsync(sessionId, CancellationToken.None);
-                return GrokComposerScreen.Classify(snapshot.RenderedScreen) == GrokComposerState.Empty;
+                return GrokComposerScreen.Classify(snapshot.RenderedScreen) == GrokComposerState.Empty
+                    && GrokComposerScreen.ShowsRunningTurn(snapshot.RenderedScreen);
             }, TimeSpan.FromSeconds(90), async () =>
             {
                 string rendered;

@@ -32,11 +32,50 @@ public sealed class GrokComposerScreenTests
     [Arguments("linux-shell-command-without-tasks", GrokComposerState.Empty)]
     [Arguments("linux-shell-command-draft", GrokComposerState.Draft)]
     [Arguments("working-1.0.41", GrokComposerState.Empty)]
-    [Arguments("working-queue-hint", GrokComposerState.Empty)]
-    [Arguments("working-queue-hint-draft", GrokComposerState.Draft)]
     public void C0491_ClassifiesTheComposer(string arm, GrokComposerState expected)
     {
         GrokComposerScreen.Classify(Screen(arm)).ShouldBe(expected, arm);
+    }
+
+    [Test]
+    public void C2824_OnlyTheRecordedWorkingScreensShowARunningTurn()
+    {
+        var screens = GrokScreens.Recorded();
+        screens.Count(screen => screen.Contains("[stop]")).ShouldBe(16);
+        foreach (var screen in screens)
+            GrokComposerScreen.ShowsRunningTurn(screen).ShouldBe(screen.Contains("[stop]"), screen);
+    }
+
+    /// <summary>The row counts only at its place, directly above the box or above the task list that stands on the box.</summary>
+    [Test]
+    [Arguments("", true)]
+    [Arguments("without-tasks", true)]
+    [Arguments("folded-task-list", true)]
+    [Arguments("ended", false)]
+    [Arguments("row-in-the-output", false)]
+    [Arguments("row-as-last-output-line", false)]
+    [Arguments("row-in-the-task-list", false)]
+    [Arguments("text-ends-like-the-row", false)]
+    [Arguments("no-time", false)]
+    [Arguments("mark-on-the-blank-row", true)]
+    public void C2824_ARunningTurnIsReadAtItsPlace(string arm, bool expected)
+    {
+        var frame = arm is "without-tasks" or "ended" ? arm : "";
+        var rows = GrokScreens.LinuxShellCommand(frame).Split('\n');
+        var status = rows[18];
+        switch (arm)
+        {
+            case "folded-task-list": (rows[19], rows[20], rows[21], rows[18]) = (status, "", "   \u25b8 Tasks 1", ""); break;
+            case "row-in-the-output": (rows[10], rows[18]) = (status, ""); break;
+            // The text area carries the scroll bar at its right edge, the status row does not.
+            case "row-as-last-output-line": (rows[20], rows[21]) = ("", ""); rows[18] = status.PadRight(119) + '\u2588'; break;
+            case "row-in-the-task-list": (rows[18], rows[21]) = ("", status); break;
+            case "text-ends-like-the-row": rows[18] = "   press after 5s [stop]"; break;
+            case "no-time": rows[18] = "   \u2826 Run it [stop]"; break;
+            case "mark-on-the-blank-row": rows[19] = new string(' ', 119) + '\u2588'; break;
+        }
+
+        GrokComposerScreen.ShowsRunningTurn(string.Join('\n', rows)).ShouldBe(expected);
     }
 
     private static string? Screen(string arm) => arm switch
@@ -59,8 +98,6 @@ public sealed class GrokComposerScreenTests
         "linux-shell-command-without-tasks" => GrokScreens.LinuxShellCommand("without-tasks"),
         "linux-shell-command-draft" => GrokScreens.LinuxShellCommand("draft"),
         "working-1.0.41" => GrokScreens.Working(),
-        "working-queue-hint" => Fixture().Replace(GrokScreens.IdleHint, GrokScreens.QueueHint),
-        "working-queue-hint-draft" => WithPrompt(Fixture(), "GK-DRAFT").Replace(GrokScreens.IdleHint, GrokScreens.QueueHint),
         _ => throw new ArgumentOutOfRangeException(nameof(arm), arm, "unmapped composer row"),
     };
 

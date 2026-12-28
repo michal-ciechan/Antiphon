@@ -73,6 +73,7 @@ public sealed class DelegateScriptInterruptSwitchTests
     [Test]
     [Arguments("refused:rules-read-running", "Wait: the message is queued and goes out after it.")]
     [Arguments("refused:composer-unreadable", "press Ctrl+C there once")]
+    [Arguments("refused:turn-not-shown", "the screen shows no running turn")]
     [Arguments("refused:interrupt-unanswered", "two of them can end Grok")]
     [Arguments("not-confirmed:stale-observation", "Run the command again.")]
     public void An_interrupt_that_sent_no_key_says_what_to_do(string outcome, string advice)

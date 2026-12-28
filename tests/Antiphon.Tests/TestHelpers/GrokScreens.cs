@@ -6,10 +6,6 @@ namespace Antiphon.Tests.TestHelpers;
 /// <summary>Grok 1.0.41 screens. Linux draws U+276F in the composer, Windows an ASCII '&gt;'.</summary>
 internal static class GrokScreens
 {
-    public const string IdleHint = "Shift+Tab:mode  \u2502  Ctrl+x:shortcuts";
-    public const string CancelHint = "Ctrl+c:cancel";
-    public const string QueueHint = "Ctrl+c:cancel  \u2502  Ctrl+;:queue";
-
     /// <summary>Recorded on server2 (idle).</summary>
     public static string LinuxEmpty()
     {
@@ -19,7 +15,7 @@ internal static class GrokScreens
 
     public static string LinuxDraftOfTwoLines()
     {
-        var lines = LinuxEmpty().Replace(IdleHint, QueueHint).Split('\n').ToList();
+        var lines = LinuxShellCommand().Split('\n').ToList();
         var row = lines.FindIndex(l => l.Contains('\u276f'));
         lines.Insert(row + 1, lines[row].Replace('\u276f', ' ').Replace("\u2502          ", "\u2502   second "));
         return string.Join('\n', lines);
@@ -34,33 +30,36 @@ internal static class GrokScreens
     {
         var screen = File.ReadAllText(Path.Combine(DockerStackDocuments.RepoRoot, "tests", "Antiphon.Tests", "Fixtures",
             "grok-1.0.41-linux-shell-command.transcribed.txt")).ReplaceLineEndings("\n");
+        var rows = screen.Split('\n');
         return variant switch
         {
             "" => screen,
-            "without-tasks" => string.Join('\n', screen.Split('\n').Select((line, row) => row is 20 or 21 ? "" : line)),
+            "ended" => string.Join('\n', rows.Select((line, row) => row is 18 or 20 or 21 ? "" : line)),
+            // Then the row stands directly above the box, as in every recorded frame.
+            "without-tasks" => string.Join('\n', rows.Select((line, row) => row switch { 21 => rows[18], 18 or 20 => "", _ => line })),
             "draft" => screen.Replace("\u276f         ", "\u276f GK-DRAFT"),
             _ => throw new ArgumentOutOfRangeException(nameof(variant), variant, "unmapped variant"),
         };
     }
 
     /// <summary>Recorded on Windows while the model answers.</summary>
-    public static string Working()
-    {
-        using var json = JsonDocument.Parse(File.ReadAllText(Fixture("card0778", "startup-frames.json")));
-        return Find(json.RootElement) ?? throw new InvalidOperationException("no recorded frame of a working Grok");
+    public static string Working() => Recorded().First(screen => screen.Contains("[stop]"));
 
-        static string? Find(JsonElement e) => e.ValueKind switch
+    /// <summary>Every recorded screen of a started or starting Grok, on both systems.</summary>
+    public static IReadOnlyList<string> Recorded()
+    {
+        return [.. new[] { Fixture("card0778", "startup-frames.json"), Fixture("card0861", "startup-sizes.json"),
+                Fixture("card1004", "linux-startup-frames.json"), Fixture("card1006", "synthetic-blocking-frames.json") }
+            .SelectMany(file => Screens(JsonDocument.Parse(File.ReadAllText(file)).RootElement))];
+
+        static IEnumerable<string> Screens(JsonElement e) => e.ValueKind switch
         {
-            JsonValueKind.Object => e.EnumerateObject().Select(p => Find(p.Value)).FirstOrDefault(s => s is not null),
-            JsonValueKind.Array => e.EnumerateArray().Select(Find).FirstOrDefault(s => s is not null),
-            JsonValueKind.String when e.GetString() is { } s && s.Contains(CancelHint) && s.Contains('\n') => s,
-            _ => null,
+            JsonValueKind.Object => e.EnumerateObject().SelectMany(p => Screens(p.Value)),
+            JsonValueKind.Array => e.EnumerateArray().SelectMany(Screens),
+            JsonValueKind.String when e.GetString() is { } s && s.Count(c => c == '\n') > 8 => [s],
+            _ => [],
         };
     }
-
-    /// <summary>The composer is not drawn, or is drawn in a way that nobody knows.</summary>
-    public static string WithoutComposer(string hint) =>
-        "  output of a long command\n  more output\n\n  " + hint + "\n";
 
     private static string Fixture(string folder, string file) => Path.Combine(
         DockerStackDocuments.RepoRoot, "tests", "Antiphon.Tests", "Agents", "Fixtures", folder, file);
