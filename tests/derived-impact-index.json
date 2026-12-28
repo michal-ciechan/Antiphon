@@ -13040,18 +13040,18 @@
     },
     {
       "path": "server/Domain/Entities/AgentTaskLandNotification.cs",
-      "classes": 56,
+      "classes": 57,
       "reason": "cap",
-      "owed": 31,
+      "owed": 32,
       "first": [
+        "Phase9RemoteSpillCourierStoreTests",
         "SessionStatePinQueryTests",
         "SettlementSyncRecoveryTests",
         "AgentTaskLandReceiptWatermarkTests",
         "VerificationRoundDeliveryTests",
         "AgentTaskLandQueuedReceiptTests",
         "C0747LandReceiptReplayTests",
-        "C0824RefOnlyLandingTests",
-        "AgentTaskLandHeldNotificationTests"
+        "C0824RefOnlyLandingTests"
       ],
       "owedClasses": [
         "AgentTaskLandHeldNotificationTests",
@@ -13073,6 +13073,7 @@
         "MergeHelperOutcomeUnitTests",
         "PendingSettlementDeliveryTests",
         "Phase9LandCompletionFactsStoreTests",
+        "Phase9RemoteSpillCourierStoreTests",
         "PipelineHandoffObservationTests",
         "PostLandMutationDeliveryTests",
         "PreDispatchFailureDeliveryTests",
@@ -14059,13 +14060,13 @@
       "owed": 196,
       "first": [
         "ChannelOutboundRecoveryTests",
+        "GhostSeatReleaseTests",
         "Phase9AgentTaskCheckStoreTests",
         "RemoteCompletionSpillTests",
         "RemoteControlRecoveryPtyIntegrationTests",
         "StandingRestartEscalationTests",
         "AgentSessionLaunchQueueOwnershipTests",
-        "AgentTaskDispatchFailureTests",
-        "AttentionServiceTests"
+        "AgentTaskDispatchFailureTests"
       ],
       "owedClasses": [
         "AgentChannelServiceIntegrationTests",
@@ -48941,6 +48942,7 @@
         "CheckNoteDeliveryHandoffTests",
         "DataRetentionServiceTests",
         "DispatchBaseNotificationTests",
+        "GhostSeatReleaseTests",
         "LandCompletionFactsUnitTests",
         "LandReceiptScanCacheTests",
         "Phase9AgedQueueRowExpiryStoreTests",
@@ -48950,7 +48952,6 @@
         "Phase9MergeHelperOutcomeStoreTests",
         "Phase9ParkAndLandNotificationStoreTests",
         "Phase9PublicationAndDistillationStoreTests",
-        "Phase9RemoteSpillCourierStoreTests",
         "ReceiptScanDestinationTests",
         "RemoteCompletionSpillTests"
       ]
