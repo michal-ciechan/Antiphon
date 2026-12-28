@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -30,7 +31,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     private const int QuarantineChecksPerPass = 4;
     private const int ResetIncompleteScanRetries = 2;
     private const string AutomaticQuarantineReason = "automatic settled-task recheck";
-    private static readonly Regex SlotLeaf = new(@"^ws-(?<n>[0-9]{2,})(-d(?<k>[0-9]+))?$", RegexOptions.Compiled);
+    private static readonly Regex SlotLeaf = new(@"^(?<id>ws-(?<n>[0-9]{2,}))(-d(?<k>[0-9]+))?$", RegexOptions.Compiled);
     private static readonly JsonSerializerOptions StampJson = new(JsonSerializerDefaults.Web);
 
     private readonly RunnerWorkspaceService _service;
@@ -42,6 +43,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     private readonly IWorkspaceSlotFence _fence;
     // The ledger lock bounds every read-modify-write; git work runs outside it, fenced by slot state.
     private readonly SemaphoreSlim _lock = new(1, 1);
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _spillGates = new();
     // Under the dispatcher's mutation lock. Releasing survives a restart, this writer does not.
     private sealed record Cleaner(string? Branch, RunSlotCleanup Outside)
     {
@@ -180,6 +182,8 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
     /// <summary>True when a path names a slot directory (<c>ws-NN</c> or <c>ws-NN-dK</c>).</summary>
     public static bool IsSlotLeaf(string? leaf) => leaf is not null && SlotLeaf.IsMatch(leaf);
+    internal static string? SlotIdForLeaf(string leaf) =>
+        SlotLeaf.Match(leaf) is { Success: true } match ? match.Groups["id"].Value : null;
 
     internal WorkspaceSlotRecord? SlotByPath(string path)
     {
@@ -749,7 +753,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
 
             var published = await VerifyTerminalTreeAsync(slot, owned, ct);
             await requireAuthority(ct);
-            var releasing = await MutateAsync(current =>
+            var releasing = await BeginSettlementAsync(slot.Id, current =>
             {
                 ct.ThrowIfCancellationRequested();
                 var selected = ReadReleaseOwner(current, request);
@@ -833,7 +837,7 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
     private async Task<PhoneHomeWorkspaceSlotReleaseResponse> SettleAsync(string slotId, bool allowDefer,
         CancellationToken ct, RunSlotCleanup? outside = null)
     {
-        var (slot, alreadyQuarantined) = await MutateAsync(state =>
+        var (slot, alreadyQuarantined) = await BeginSettlementAsync(slotId, state =>
         {
             var record = state.Slot(slotId)!;
             var resumingQuarantine = record.State == WorkspaceSlotStates.Releasing
@@ -929,6 +933,33 @@ public sealed class RunnerWorkspaceSlotPool : IDisposable
         }
 
         return await FinishSettlementAsync(slot, published.Value!, ct);
+    }
+
+    // A spill holds only its slot's gate. Settlement drains the last write before committing
+    // Releasing, then later spills can refuse immediately, even while cleanup is running.
+    private SemaphoreSlim SpillGate(string slotId) => _spillGates.GetOrAdd(slotId, _ => new SemaphoreSlim(1, 1));
+
+    internal async Task WriteSpillAsync(string slotId, string path, PhoneHomeInputSpill spill, CancellationToken ct)
+    {
+        var gate = SpillGate(slotId);
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (_ledger.Read().Slot(slotId) is not { State: WorkspaceSlotStates.Leased, ReleaseRequested: false } slot
+                || !Within(slot.Path, path))
+                throw Refuse(DirectWorkspaceSlotLaunchGate.NotLeased);
+            await _service.WriteSpillAsync(path, spill, ct);
+        }
+        finally { gate.Release(); }
+    }
+
+    private async Task<T> BeginSettlementAsync<T>(string slotId, Func<WorkspaceSlotLedgerState, T> change,
+        CancellationToken ct = default)
+    {
+        var gate = SpillGate(slotId);
+        await gate.WaitAsync(ct);
+        try { return await MutateAsync(change, ct); }
+        finally { gate.Release(); }
     }
 
     private WorkspaceSlotRecord BeginSettlement(WorkspaceSlotRecord record)

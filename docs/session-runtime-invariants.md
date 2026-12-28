@@ -117,8 +117,9 @@ leaves the row to the ordinary queue recovery.
 An input that a stop refuses before its first byte is not recorded, so the runner's own
 knowledge of the session's input stays valid when the stop does not happen.
 Input and ConditionalInput use the runtime's per-session gate. A file spill to a workspace
-slot takes the workspace mutation gate only for the lease check and file write, before
-the input. Resize and ClearBuffer take neither (CARD-2780). A newer
+slot takes only that slot's gate for the lease check and file write. Settlement takes
+the same gate to record Releasing. A release request also closes spill admission
+during deferral. Resize and ClearBuffer take neither gate (CARD-2780). A newer
 Resize of a session replaces the one that still waits for its host.
 An operation that holds the workspace mutation gate waits at most two seconds for a session's
 gate, which such an input can hold much longer. Then a compaction stop answers `busy`, a park
