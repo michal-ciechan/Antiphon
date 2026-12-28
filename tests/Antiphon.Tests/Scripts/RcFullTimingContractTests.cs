@@ -263,8 +263,8 @@ public sealed class RcFullTimingContractTests
         using var world = new NightlyTestsWorld("rcspeed");
         var work = world.Root;
         var client = Path.Combine(world.Clone, "client");
-        ClientInstallReuseTests.WriteClient(client);
-        ClientInstallReuseTests.WriteInstalled(client);
+        ClientInstallTree.WriteClient(client);
+        ClientInstallTree.WriteInstalled(client);
         var bin = Path.Combine(work, "bin");
         Directory.CreateDirectory(bin);
         File.WriteAllText(Path.Combine(bin, "npm"), "#!/bin/sh\nexit 0\n");

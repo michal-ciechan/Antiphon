@@ -38,7 +38,7 @@ public sealed class NightlyClientInstallTests
         world.Behaviour = launch =>
         {
             if (!IsInstall(launch)) return pass(launch);
-            if (installExit == 0) ClientInstallReuseTests.WriteInstalled(clientDir, installedVersion());
+            if (installExit == 0) ClientInstallTree.WriteInstalled(clientDir, installedVersion());
             return NightlyTestsWorld.Result(installExit);
         };
         return world;
@@ -49,7 +49,7 @@ public sealed class NightlyClientInstallTests
     {
         var installed = "1.0.0";
         using var world = World(out var client, () => installed);
-        ClientInstallReuseTests.WriteClient(client);
+        ClientInstallTree.WriteClient(client);
         var cache = Path.Combine(client, "node_modules", ".tmp", "eslintcache");
         Directory.CreateDirectory(Path.GetDirectoryName(cache)!);
         File.WriteAllText(cache, "stale");
@@ -70,7 +70,7 @@ public sealed class NightlyClientInstallTests
         InstallRow(second).GetProperty("reused").GetBoolean().ShouldBeTrue();
         world.Launcher.Launches.Count(l => l.Arguments.Count > 3 && l.Arguments[3] == "build").ShouldBe(2, "a reused install still builds the client");
 
-        ClientInstallReuseTests.WriteClient(client, "1.0.1");
+        ClientInstallTree.WriteClient(client, "1.0.1");
         installed = "1.0.1";
         var third = RunClient(world, "third");
         world.Launcher.Launches.Count(IsInstall).ShouldBe(2, "a changed lock installs again");
@@ -82,7 +82,7 @@ public sealed class NightlyClientInstallTests
     public void An_install_that_differs_from_the_lock_stops_the_prerequisites()
     {
         using var world = World(out var client, () => "9.9.9");
-        ClientInstallReuseTests.WriteClient(client);
+        ClientInstallTree.WriteClient(client);
 
         var result = RunClient(world, "differs");
         result.Reasons.ShouldContain("prerequisite-failed:npm install");
@@ -96,8 +96,8 @@ public sealed class NightlyClientInstallTests
     public void A_failed_install_removes_the_old_stamp()
     {
         using var world = World(out var client, () => "1.0.0", installExit: 1);
-        ClientInstallReuseTests.WriteClient(client);
-        ClientInstallReuseTests.WriteInstalled(client);
+        ClientInstallTree.WriteClient(client);
+        ClientInstallTree.WriteInstalled(client);
         ClientInstallReuse.WriteStamp(client, "an older install");
 
         var result = RunClient(world, "failed");

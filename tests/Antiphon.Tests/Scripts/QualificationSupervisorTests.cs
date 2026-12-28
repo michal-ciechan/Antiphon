@@ -723,8 +723,8 @@ public sealed class QualificationSupervisorTests
         var timing = world.Directory("idle-timing");
         const string suite = "antiphon", chunk = "all-group-47", attempt = "1";
         var plan = Path.Combine(timing, "groups-planned-" + suite + ".json");
-        File.WriteAllText(plan, QualificationHeartbeatTests.PlanJson(suite, Run, attempt, (chunk, 1800)));
-        File.WriteAllText(Path.Combine(timing, "groups-planned-index.json"), QualificationHeartbeatTests.IndexJson(Run, attempt, suite));
+        File.WriteAllText(plan, HeartbeatPlan.PlanJson(suite, Run, attempt, (chunk, 1800)));
+        File.WriteAllText(Path.Combine(timing, "groups-planned-index.json"), HeartbeatPlan.IndexJson(Run, attempt, suite));
         QualificationHeartbeat.WriteActiveChunkIdentity(timing, suite, chunk, Run, attempt).Written.ShouldBeTrue();
         var planned = QualificationHeartbeat.PlannedCost(plan, chunk, suite, Run, attempt).Seconds;
         planned.ShouldBe(1800);

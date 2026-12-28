@@ -22,8 +22,8 @@ internal static class NightlyClientCheckout
         foreach (var file in new[] { "global.json", Path.Combine("docker", "git-minimum-version.sh") })
             File.Copy(Path.Combine(NightlyPlanCases.Repo, file), Path.Combine(checkout, file));
         var client = Path.Combine(checkout, "client");
-        ClientInstallReuseTests.WriteClient(client);
-        ClientInstallReuseTests.WriteInstalled(client);
+        ClientInstallTree.WriteClient(client);
+        ClientInstallTree.WriteInstalled(client);
         return checkout;
     }
 }
