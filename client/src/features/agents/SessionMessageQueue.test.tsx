@@ -2,6 +2,8 @@ import { HttpResponse, http } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 import { renderWithProviders, screen, waitFor } from '../../test/utils'
 import { server } from '../../test/mocks/server'
+import { SuggestionContext } from '../../shared/suggestions'
+import { NO_INPUT_BOX } from './parkedSeed'
 import { SessionMessageQueue } from './SessionMessageQueue'
 import userEvent from '@testing-library/user-event'
 
@@ -132,6 +134,20 @@ describe('SessionMessageQueue', () => {
 
     expect(await screen.findByText('Parked')).toBeInTheDocument()
     expect(screen.getByText('the guest list, as asked')).toBeInTheDocument()
+  })
+
+  it.each([
+    [false, /^Typed 3 time\(s\) and never confirmed/],
+    [true, /^Held back: no input box in the terminal/],
+  ])('says why a message is parked only with the suggestion on (%s)', async (on, text) => {
+    serve([NO_INPUT_BOX.message])
+    renderWithProviders(
+      <SuggestionContext.Provider value={new Set(on ? ['parked-message'] : [])}><SessionMessageQueue sessionId="s1" /></SuggestionContext.Provider>,
+    )
+
+    await userEvent.hover(await screen.findByText('Parked'))
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(text)
   })
 
   it('shows the scheduled badge from the note header', async () => {

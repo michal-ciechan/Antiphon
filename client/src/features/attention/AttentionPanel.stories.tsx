@@ -2,9 +2,11 @@ import { Box, MantineProvider } from '@mantine/core'
 import type { Meta, StoryObj } from '@storybook/react'
 import type { ReactNode } from 'react'
 import { screen, userEvent, within } from 'storybook/test'
+import { parseSuggestions } from '../../shared/suggestions'
 import { NEVER, status } from '../../stories/support/stubApi'
 import { theme } from '../../theme'
 import { inApp, storyApi } from '../agents/agentsSeed'
+import { GROK_BUSY, NOT_CONFIRMED, NO_INPUT_BOX, parkedRow } from '../agents/parkedSeed'
 import { AttentionPanel } from './AttentionPanel'
 import { BLOCKED_ROW, LEAKED_ROW, MASTER_CI_ROW, attentionOf, attentionRoutes } from './attentionSeed'
 
@@ -92,4 +94,13 @@ export const RedTestsOnPhoneLight: Story = {
 export const RedTestsDesktopLight: Story = {
   beforeEach: redTests,
   render: () => <Light><AttentionPanel /></Light>,
+}
+
+/** Three parked messages. The server writes these rows, so here the suggestion `parked-message` changes the data, not the list. */
+export const ParkedMessages: Story = {
+  beforeEach: ({ globals }) => {
+    const set = parseSuggestions(globals.suggest)
+    const suggested = set === 'all' || set.has('parked-message')
+    return storyApi(attentionRoutes(attentionOf([NOT_CONFIRMED, NO_INPUT_BOX, GROK_BUSY].map((one) => parkedRow(one, suggested)))))
+  },
 }

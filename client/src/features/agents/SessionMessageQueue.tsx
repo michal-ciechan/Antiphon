@@ -10,6 +10,7 @@ import {
   type SessionQueueDto,
 } from '../../api/sessions'
 import { getApiErrorMessage } from '../../api/client'
+import { useSuggestion } from '../../shared/suggestions'
 import { SmartComposer } from './SmartComposer'
 import { AbandonMessageDialog } from './AbandonMessageDialog'
 
@@ -28,6 +29,7 @@ export function SessionMessageQueue({ sessionId }: SessionMessageQueueProps) {
   const [queue, setQueue] = useState<SessionQueueDto>({ sessionId, messages: [], working: false })
   const [busy, setBusy] = useState(false)
   const [abandonId, setAbandonId] = useState<string | null>(null)
+  const saysWhy = useSuggestion('parked-message')
   const queueRef = useRef(queue)
   queueRef.current = queue
 
@@ -161,7 +163,8 @@ export function SessionMessageQueue({ sessionId }: SessionMessageQueueProps) {
                       <Tooltip
                         multiline
                         w={280}
-                        label={`Typed ${m.deliveryAttempts} time(s) and never confirmed in the transcript. No automatic path will retry it — use send now, or remove it.`}
+                        label={(saysWhy && m.parkedText)
+                          || `Typed ${m.deliveryAttempts} time(s) and never confirmed in the transcript. No automatic path will retry it — use send now, or remove it.`}
                       >
                         <Badge size="xs" variant="light" color="red">
                           Parked

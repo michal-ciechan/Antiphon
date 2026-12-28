@@ -1,5 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react'
 import { SessionMessageQueue } from './SessionMessageQueue'
+import { screen, userEvent, within } from 'storybook/test'
+import { GROK_BUSY, NOT_CONFIRMED, NO_INPUT_BOX } from './parkedSeed'
 import { QUEUED, TROUBLED, inApp, queueOf, session, sessionRoutes, storyApi } from './agentsSeed'
 
 /** The terminal dialog's Messages tab: write to a live agent now, or leave it a message for when it finishes its turn. */
@@ -34,3 +36,21 @@ export const BlockedByAMenu: Story = {
       ),
     ),
 }
+
+/** One parked message with the text of its badge open. Suggestions / Delivery shows each before and after. */
+const parkedStory = (parked: typeof NOT_CONFIRMED, working = false): Story => ({
+  beforeEach: () => storyApi(sessionRoutes(queueOf({ messages: [parked.message], working }))),
+  play: async ({ canvasElement }) => {
+    await userEvent.hover(await within(canvasElement).findByText('Parked'))
+    await screen.findByRole('tooltip')
+  },
+})
+
+/** Typed three times, and the agent never showed it. */
+export const ParkedNotConfirmed: Story = parkedStory(NOT_CONFIRMED)
+
+/** The terminal shows no input box, so "Send now" is refused. */
+export const ParkedNoInputBox: Story = parkedStory(NO_INPUT_BOX)
+
+/** Grok is in a turn, so "Send now" is refused. */
+export const ParkedGrokBusy: Story = parkedStory(GROK_BUSY, true)

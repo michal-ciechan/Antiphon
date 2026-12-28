@@ -84,6 +84,11 @@ export interface QueuedMessageDto {
    * attention projection reads, so the queue and that view cannot disagree.
    */
   parked: boolean
+  /**
+   * Why it is parked and what a person can do now, as one or two sentences for the reader. The server does not send it yet:
+   * only the suggestion `parked-message` shows it.
+   */
+  parkedText?: string | null
   /** Present on scheduled rows — the queue badge text (CARD-0057). */
   noteHeader?: string | null
   /** CARD-0514: this row is held because a remote-control menu is open. */
