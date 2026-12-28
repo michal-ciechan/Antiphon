@@ -28,7 +28,8 @@ public sealed record SettledTask(
     Guid TaskId,
     string ShortId,
     AgentTaskStatus StatusBefore,
-    string Note);
+    string Note,
+    bool CancelFailed = false);
 
 public sealed record CardTaskSettlementResult(
     IReadOnlyList<SettledTask> Canceled,
@@ -85,11 +86,11 @@ public sealed class CardTaskSettlement
                 }
                 else
                 {
-                    await _tasks.CancelAsync(task.Id, ct, reason);
+                    await _tasks.CancelAsync(task.Id, ct, reason, interactive: false);
                     canceled.Add(new SettledTask(task.Id, Short(task.Id), task.Status, reason));
                 }
             }
-            catch (ConflictException)
+            catch (AgentTaskService.AlreadyFinishedException)
             {
                 // A concurrent writer settled it between the read and the cancel.
             }
@@ -100,13 +101,13 @@ public sealed class CardTaskSettlement
                     "Card {Identifier} could not settle task {ShortId}",
                     closure.Identifier,
                     Short(task.Id));
-                leftOpen.Add(new SettledTask(task.Id, Short(task.Id), task.Status, ex.Message));
+                leftOpen.Add(new SettledTask(task.Id, Short(task.Id), task.Status, ex.Message, CancelFailed: true));
             }
         }
 
         var verb = closure.Kind == CardClosureKind.Archived ? "archived" : "closed";
         _logger.LogInformation(
-            "Card {Identifier} {Verb}: cancelled {CanceledCount} bound task(s) [{CanceledIds}]; left {LeftCount} started [{LeftIds}]",
+            "Card {Identifier} {Verb}: cancelled {CanceledCount} bound task(s) [{CanceledIds}]; left {LeftCount} open [{LeftIds}]",
             closure.Identifier,
             verb,
             canceled.Count,
@@ -167,11 +168,12 @@ public sealed class CardTaskSettlement
                 {
                     try
                     {
-                        await _tasks.CancelAsync(task.Id, ct, Clamp("Closed-card sweep: " + ComposeReason(closure), ReasonLimit));
+                        await _tasks.CancelAsync(task.Id, ct, Clamp("Closed-card sweep: " + ComposeReason(closure), ReasonLimit),
+                            interactive: false);
                         action = ClosedCardSweepAction.Canceled;
                         canceled++;
                     }
-                    catch (ConflictException)
+                    catch (AgentTaskService.AlreadyFinishedException)
                     {
                         // Settled between the read and the cancel. Nothing left to do.
                     }

@@ -1378,7 +1378,12 @@ namespace Antiphon.Nightly
                 foreach (var id in BoardCli.Items(BoardCli.Get(settlement, "canceled")).Select(BoardCli.Text).Where(id => !string.IsNullOrWhiteSpace(id)))
                     _host.Out.WriteLine(string.Format(CultureInfo.InvariantCulture, "{0,-11} canceled {1}", "tasks", id));
                 foreach (var id in BoardCli.Items(BoardCli.Get(settlement, "leftOpen")).Select(BoardCli.Text).Where(id => !string.IsNullOrWhiteSpace(id)))
-                    _host.Out.WriteLine(string.Format(CultureInfo.InvariantCulture, "{0,-11} still working {1} (attention row; cancel or reopen)", "tasks", id));
+                {
+                    var failure = T(settlement, "cancelFailures", id);
+                    _host.Out.WriteLine(string.IsNullOrWhiteSpace(failure)
+                        ? string.Format(CultureInfo.InvariantCulture, "{0,-11} still working {1} (attention row; cancel or reopen)", "tasks", id)
+                        : string.Format(CultureInfo.InvariantCulture, "{0,-11} left open {1} ({2})", "tasks", id, failure));
+                }
             }
 
             public void DeploymentPrompt()

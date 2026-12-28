@@ -315,7 +315,9 @@ public sealed record MoveCardRequest(
 /// </summary>
 public sealed record CardTaskSettlementDto(
     IReadOnlyList<string> Canceled,
-    IReadOnlyList<string> LeftOpen);
+    IReadOnlyList<string> LeftOpen,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyDictionary<string, string>? CancelFailures = null);
 
 public sealed record MoveCardResult(
     CardDto Card,

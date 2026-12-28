@@ -84,11 +84,13 @@ public sealed class AgentTaskReviewGateway(IServiceScopeFactory scopes, StartRef
         try
         {
             await using var scope = scopes.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<AgentTaskService>().CancelAsync(taskId, ct, reason);
+            await scope.ServiceProvider.GetRequiredService<AgentTaskService>().CancelAsync(taskId, ct, reason, interactive: false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Review delegate task {TaskId} could not be cancelled ({Reason})", taskId, reason);
+            throw new ReviewAgentRunnerException(
+                $"{reason} Review delegate task {DelegationReportFormatter.Short(taskId)} was not cancelled. {ex.Message}");
         }
     }
 

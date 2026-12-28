@@ -1791,9 +1791,12 @@ public sealed class CardService : IScheduledCardActions
     {
         if (settlement is null || (settlement.Canceled.Count == 0 && settlement.LeftOpen.Count == 0))
             return null;
+        var failures = settlement.LeftOpen.Where(t => t.CancelFailed).DistinctBy(t => t.ShortId)
+            .ToDictionary(t => t.ShortId, t => t.Note);
         return new CardTaskSettlementDto(
             settlement.Canceled.Select(t => t.ShortId).ToArray(),
-            settlement.LeftOpen.Select(t => t.ShortId).ToArray());
+            settlement.LeftOpen.Select(t => t.ShortId).ToArray(),
+            failures.Count == 0 ? null : failures);
     }
 
     private Task SaveCardWriteAsync(Card card, CancellationToken ct) =>

@@ -78,7 +78,7 @@ public interface IReviewTaskGateway
     Task<Guid> CreateModelCallAsync(CreateAgentTaskRequest request, string callerDirectory,
         ReviewArtifactLocation location, int attempt, CancellationToken ct) => CreateAsync(request, null, callerDirectory, ct);
 
-    /// <summary>Cancels the task; a task already finished or gone is left alone.</summary>
+    /// <summary>Returns only after cancellation. A refusal throws <see cref="ReviewAgentRunnerException"/>.</summary>
     Task CancelAsync(Guid taskId, string reason, CancellationToken ct);
 
     Task ReconcileSupersededAsync(Guid? runId, CancellationToken ct) => Task.CompletedTask;
