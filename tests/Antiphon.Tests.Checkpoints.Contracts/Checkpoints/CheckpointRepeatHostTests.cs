@@ -87,6 +87,9 @@ public sealed class CheckpointRepeatHostTests : CheckpointTestBase
         foreach (var argument in new[] { staged, "--treenode-filter", "/*/*/RepeatHostTests*/*", "--report-trx",
                      "--report-trx-filename", "run.trx", "--results-directory", root })
             psi.ArgumentList.Add(argument);
+        // The nested root makes MTP's Linux socket 104 bytes (limit 103).
+        // Keep the socket in the enclosing row lease and reports in the case root.
+        if (OperatingSystem.IsLinux()) psi.Environment["TESTINGPLATFORM_PIPE_DIRECTORY"] = Path.GetTempPath();
         psi.Environment["TMPDIR"] = root;
         psi.Environment["TEMP"] = root;
         psi.Environment["TMP"] = root;
