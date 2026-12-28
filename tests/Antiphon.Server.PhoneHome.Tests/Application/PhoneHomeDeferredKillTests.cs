@@ -39,6 +39,89 @@ public class PhoneHomeDeferredKillTests
         StartedAt = generation, LastSeenAt = generation, CreatedAt = generation,
     };
 
+    private static async Task SaveWithClaimAsync(AppDbContext db, AgentSession session)
+    {
+        var board = new Board { Project = new Project { Name = "hold" }, Name = "hold" };
+        var card = new Card { Id = Guid.NewGuid(), Board = board, Identifier = "CARD-2144",
+            BoardColumn = new BoardColumn { Board = board, StateKey = "live", Name = "Live" } };
+        db.Add(card);
+        session.CardId = card.Id;
+        db.Add(session);
+        await db.SaveChangesAsync();
+        card.OwnerSessionId = session.Id;
+        await db.SaveChangesAsync();
+    }
+
+    [Test]
+    [Arguments(5, false)]
+    [Arguments(11, false)]
+    [Arguments(11, true)]
+    public async Task C2144_Mismatch_fences_only_the_canceled_launch(int minutes, bool replaced)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        await using var db = new AppDbContext(options);
+        await using var host = await PhoneHomeTestHost.StartAsync(connectionString: schema.ConnectionString);
+        await using var peer = await host.ConnectPeerAsync(capabilities: new RunnerCapabilitiesDto(
+            "InboxConhost", "inbox", "test", false, Features: Antiphon.SessionRunner.PhoneHomeRuntimeAdapter.StaticFeatures));
+        host.Directory.MarkRecovered(await host.WaitLiveAsync());
+        var clock = new FakeTimeProvider();
+        var generation = clock.GetUtcNow().UtcDateTime.AddHours(-1);
+        var session = Stopping(host.AllowedRunnerId, generation);
+        session.RunnerStoreId = host.StoreId;
+        session.FailureReason = PendingLaunch;
+        session.LastSeenAt = clock.GetUtcNow().UtcDateTime.AddMinutes(-minutes);
+        await SaveWithClaimAsync(db, session);
+        db.ChangeTracker.Clear();
+
+        var other = generation.AddTicks(replaced ? 10 : -10);
+        peer.Sessions.Add(new RunnerSessionDto(session.Id, null, other, replaced ? "Running" : "Exited",
+            replaced ? null : 0, "", 0, AcceptedStartedAt: other));
+        peer.ReplyAsync = async frame =>
+        {
+            if (frame.Operation != PhoneHomeOperation.KillGeneration) return null;
+            if (replaced)
+            {
+                // The replacement owns this same row by the time the old generation's reply arrives.
+                await using var next = new AppDbContext(options);
+                await next.AgentSessions.Where(s => s.Id == session.Id).ExecuteUpdateAsync(u => u
+                    .SetProperty(s => s.StartedAt, other).SetProperty(s => s.Status, SessionStatus.Running)
+                    .SetProperty(s => s.FailureReason, (string?)null));
+            }
+            var fenced = frame.Payload!.Value.TryGetProperty("preventLaunch", out var flag) && flag.GetBoolean();
+            return Reply(frame, new RunnerKillGenerationResult(session.Id, false, KillGenerationOutcomes.Mismatch,
+                other, LaunchFenced: fenced));
+        };
+        await PhoneHomeReconciliationTests.Build(db, host.Directory, clock).ScanAsync(default);
+        await RunnerSlotService.ReconcilePendingReleasesAsync(host.Directory, new RunnerSlotStore(db),
+            new EfUnitOfWork(db), default, clock);
+
+        var kill = peer.Incoming.Single(f => f.Operation == PhoneHomeOperation.KillGeneration);
+        kill.Payload!.Value.GetProperty("expectedAcceptedStartedAt").GetDateTime().ShouldBe(generation);
+        peer.RequestCount(PhoneHomeOperation.ReleaseSlot).ShouldBe(0);
+        var row = await db.AgentSessions.AsNoTracking().SingleAsync();
+        row.Status.ShouldBe(replaced ? SessionStatus.Running : SessionStatus.Stopped);
+        row.StartedAt.ShouldBe(replaced ? other : generation);
+        row.EndedAt.ShouldBe(replaced ? null : clock.GetUtcNow().UtcDateTime);
+        row.FailureReason.ShouldBe(replaced ? null : "The session runner confirmed that this process is gone.");
+        (await db.Cards.AsNoTracking().SingleAsync()).OwnerSessionId.ShouldBe(replaced ? session.Id : null);
+        var seats = await new SeatOccupancyStore(db).ListLiveSessionsAsync(host.AllowedRunnerId, default);
+        var paths = await new WorkspaceUseAdmissionStore(db).ListLiveOwnerPathsAsync(default);
+        if (replaced)
+        {
+            seats.ShouldContain(new SeatDesktopSession(session.Id, other));
+            paths.ShouldContain(session.Cwd);
+        }
+        else
+        {
+            seats.ShouldBeEmpty();
+            paths.ShouldBeEmpty();
+        }
+        var intents = await db.AgentIncidents.AsNoTracking().Where(i => i.Kind == AgentIncidentKind.RunnerSlotReleaseIntent).ToListAsync();
+        if (minutes == 5) intents.ShouldBeEmpty();
+        else intents.ShouldHaveSingleItem().FailureReason.ShouldBe("reconciled");
+    }
+
     [Test]
     [Arguments(false)]
     [Arguments(true)]
@@ -67,6 +150,7 @@ public class PhoneHomeDeferredKillTests
     [Arguments("unfenced")]
     [Arguments("fenced")]
     [Arguments("upgraded")]
+    [Arguments("changed-store-mismatch")]
     public async Task C2144_An_unowned_launch_stop_gets_one_intent_and_keeps_all_holds_until_proved(string outcome)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -80,20 +164,13 @@ public class PhoneHomeDeferredKillTests
         if (outcome is "fenced" or "unfenced") session.RunnerStoreId = host.StoreId;
         session.FailureReason = PendingLaunch;
         session.LastSeenAt = clock.GetUtcNow().UtcDateTime.AddMinutes(-10).AddTicks(10);
-        if (outcome != "upgraded")
+        if (outcome == "upgraded")
         {
-            var board = new Board { Project = new Project { Name = "hold" }, Name = "hold" };
-            var card = new Card { Id = Guid.NewGuid(), Board = board, Identifier = "CARD-2144",
-                BoardColumn = new BoardColumn { Board = board, StateKey = "live", Name = "Live" } };
-            db.Add(card);
-            session.CardId = card.Id;
             db.Add(session);
             await db.SaveChangesAsync();
-            card.OwnerSessionId = session.Id;
         }
         else
-            db.Add(session);
-        await db.SaveChangesAsync();
+            await SaveWithClaimAsync(db, session);
         db.ChangeTracker.Clear();
         await scan.ScanAsync(default);
         clock.Advance(TimeSpan.FromSeconds(1));
@@ -106,13 +183,14 @@ public class PhoneHomeDeferredKillTests
         var store = new RunnerSlotStore(db);
         var work = new EfUnitOfWork(db);
         await using var peer = outcome == "offline" ? null : await host.ConnectPeerAsync(capabilities:
-            new RunnerCapabilitiesDto("InboxConhost", "inbox", "test", false, Features: outcome == "upgraded"
+            new RunnerCapabilitiesDto("InboxConhost", "inbox", "test", false, Features: outcome is "upgraded" or "changed-store-mismatch"
                 ? Antiphon.SessionRunner.PhoneHomeRuntimeAdapter.StaticFeatures : [RunnerCapabilityFeatures.SessionGenerationV1]));
         if (peer is not null)
         {
             host.Directory.MarkRecovered(await host.WaitLiveAsync());
             peer.Reply = frame => frame.Operation == PhoneHomeOperation.KillGeneration
-                ? Reply(frame, new RunnerKillGenerationResult(session.Id, false, KillGenerationOutcomes.Missing,
+                ? Reply(frame, new RunnerKillGenerationResult(session.Id, false,
+                    outcome == "changed-store-mismatch" ? KillGenerationOutcomes.Mismatch : KillGenerationOutcomes.Missing,
                     LaunchFenced: outcome == "fenced")) : null;
         }
         await scan.ScanAsync(default);
@@ -124,9 +202,10 @@ public class PhoneHomeDeferredKillTests
         if (outcome is "unfenced" or "fenced")
             peer!.Incoming.Single(f => f.Operation == PhoneHomeOperation.KillGeneration)
                 .Payload!.Value.GetProperty("preventLaunch").GetBoolean().ShouldBeTrue();
-        if (outcome is "legacy" or "unfenced")
+        if (outcome is "legacy" or "unfenced" or "changed-store-mismatch")
         {
             if (outcome == "legacy") peer!.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(0);
+            if (outcome == "changed-store-mismatch") peer!.RequestCount(PhoneHomeOperation.KillGeneration).ShouldBe(1);
             await HeldAsync();
             (await intents.SingleAsync()).FailureReason.ShouldBe(marker);
             return;
