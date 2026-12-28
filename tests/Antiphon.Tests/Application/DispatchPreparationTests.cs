@@ -174,6 +174,17 @@ public sealed class DispatchPreparationTests
             .AgentSessionId.ShouldBe(launched.AgentSessionId);
         (await db.AgentTaskEvents.CountAsync(e => e.Type == AgentTaskEventType.Warning
             && e.Detail.Contains(MissingDefault))).ShouldBe(1);
+
+        if (action == "refine")
+        {
+            await using var retry = provider.CreateAsyncScope();
+            await retry.ServiceProvider.GetRequiredService<AgentTaskService>().RetryAsync(task.Id, default);
+            var next = await db.AgentTasks.AsNoTracking().SingleAsync();
+            (await DispatchAsync(next)).ShouldBe(AgentTaskDispatcher.DispatchOneResult.Dispatched);
+            sink.Specs.Count.ShouldBe(2);
+            (await db.AgentTaskDispatchWarningIntents.CountAsync()).ShouldBe(1,
+                "a later launch reusing the same checkout must not repeat its warning");
+        }
     }
 
     private static async Task AssertNoBaseWarningsAsync(AppDbContext db)

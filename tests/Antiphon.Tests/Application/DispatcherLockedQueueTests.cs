@@ -22,6 +22,18 @@ namespace Antiphon.Tests.Application;
 [Category("Slow")]
 public sealed partial class DispatcherLockedQueueTests
 {
+    // Compile the admission queries and launch path once before the concurrent cases start
+    // their 12-second watchdogs. No case shares this runner, schema or clock.
+    [Before(Class)]
+    public static async Task WarmAdmissionAsync()
+    {
+        await using var fixture = await DispatcherAdmissionFixture.CreateAsync();
+        await fixture.FreeSeatAsync();
+        await using var scope = fixture.Provider.CreateAsyncScope();
+        var dispatcher = scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>();
+        (await dispatcher.DispatchQueuedAsync(default)).Dispatched.ShouldBe(1);
+    }
+
     [Test]
     public async Task Locked_oldest_row_is_skipped_and_retried_while_the_next_task_launches_in_the_same_pass()
     {
@@ -514,8 +526,9 @@ public sealed partial class DispatcherLockedQueueTests
     private static async Task<AgentTaskDispatcher.TickResult> RunPassAsync(DispatcherAdmissionFixture fixture)
     {
         await using var scope = fixture.Provider.CreateAsyncScope();
+        var dispatcher = scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>();
         using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(12));
-        return await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().DispatchQueuedAsync(watchdog.Token);
+        return await dispatcher.DispatchQueuedAsync(watchdog.Token);
     }
 
     private static async Task<Guid> SeedOldestAsync(

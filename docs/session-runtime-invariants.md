@@ -2583,6 +2583,13 @@ result. A correction or cancellation during capture wins. The checkout remains
 owned by the task for reuse or cleanup. A correction that loses the short claim
 gets HTTP 409 `task_being_prepared` with no saved message.
 
+Checkout warnings survive a correction or remote preparation (CARD-2852).
+The sessionless Dispatched event stores pending warning drafts in InputBody
+when the checkout commits. The first successful launch clears that payload
+and captures the warning intents against its own session event in one transaction.
+Cancellation before launch leaves no warning or caller notification. Only
+Refined and Replied events can supply caller input.
+
 The full and lease-ready passes share `Delegation:AdmissionPassBudgetSeconds`
 and log examined, dispatched, failed and skipped counts. The deadline stops
 preflight and new claims. An in-flight claim finishes its launch and brief

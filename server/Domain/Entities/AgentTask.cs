@@ -764,7 +764,10 @@ public class AgentTaskEvent
     public AgentTaskEventType Type { get; set; }
     public AgentModelLevel? ModelLevel { get; set; }
     public string Detail { get; set; } = string.Empty;
-    /// <summary>Exact marked caller input; populated only for newly queued task inputs.</summary>
+    /// <summary>
+    /// Exact marked caller input on Refined/Replied. On a sessionless Dispatched checkout event,
+    /// pending warning drafts until the first agent dispatch consumes them.
+    /// </summary>
     public string? InputBody { get; set; }
     public DateTime At { get; set; }
     public Guid? LandingOperationId { get; set; }
