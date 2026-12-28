@@ -65,7 +65,7 @@ public sealed partial class ImpactedClassesSelectorTests
     private static void AssertGracefulStopWitnesses(JsonElement root, string path)
     {
         var filters = FilterRows(root, "filters");
-        filters.Single(row => row.Project == "tests/Antiphon.Tests").Filter
+        filters.Single(row => row.Project == "tests/Antiphon.Server.Hosting.Tests").Filter
             .ShouldContain("(OperatorShutdownEndpointTests*)", Case.Sensitive, path);
         filters.Single(row => row.Project == "tests/Antiphon.Server.PhoneHome.Tests").Filter
             .ShouldContain("(PhoneHomeRestartResumeTests*)", Case.Sensitive, path);
