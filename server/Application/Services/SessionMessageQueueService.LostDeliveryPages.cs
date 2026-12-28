@@ -43,7 +43,8 @@ public sealed partial class SessionMessageQueueService
                 bool? channelBound = null;
                 foreach (var row in rows)
                 {
-                    if (DeliveryFailurePage.Owed(row, session, agent, MaxAttempts) is not { } reason
+                    if ((DeliveryFailurePage.Owed(row, session, agent, MaxAttempts)
+                            ?? await OwedToPointerAsync(store, session, row, now, ct)) is not { } reason
                         || await alertStore.ExistsAsync(row.Id, ct))
                         continue;
 
@@ -63,6 +64,16 @@ public sealed partial class SessionMessageQueueService
 
         return paged;
     }
+
+    // CARD-2844: this process gets no second copy of a brief that names a file (CARD-1521), so no retry of it is owed. Its
+    // record has as long to come as a person's text may stand.
+    private async Task<DeliveryFailurePage.Reason?> OwedToPointerAsync(
+        ISessionMessageQueueStore store, AgentSession? session, SessionQueuedMessage row, DateTime now, CancellationToken ct) =>
+        session is not null && IsCodexPointer(session.AgentKind, row)
+            && now - row.LastDeliveryStartedAt >= PersonsTextLimit
+            && !DeliveryGenerationChanged(row, SessionGeneration.Normalize(session.StartedAt))
+            && !await ReadWorkingAsync(store, session.Id, ct)
+            ? DeliveryFailurePage.Reason.NoSecondCopy : null;
 
     /// <summary>
     /// CARD-2837: what <see cref="SendNowAsync"/> would refuse this row for at the moment, in its order. Null if it types.

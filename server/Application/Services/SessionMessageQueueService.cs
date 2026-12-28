@@ -3950,6 +3950,11 @@ public sealed partial class SessionMessageQueueService
                     continue;
                 await LateConfirmAttemptedMessagesAsync(store, sessionId, rows, ct);
                 rows.RemoveAll(m => m.Status != QueuedMessageStatus.Sent || m.DeliveryVerdict != null);
+                // CARD-2844: a brief that names a file keeps its tries for a new process.
+                var kind = await TryGetSessionKindAsync(sessionId, ct);
+                if (rows.Where(m => IsCodexPointer(kind, m)).ToList() is { Count: > 0 } pointers)
+                    await DeferPointersAsync(store, sessionId, pointers, ct);
+                rows.RemoveAll(m => IsCodexPointer(kind, m));
                 foreach (var row in rows)
                     row.DeliveryAttempts = MaxAttempts;
                 StampAttemptVerdict(rows, DeliveryVerdict.NoTranscriptRecord, UtcNow());

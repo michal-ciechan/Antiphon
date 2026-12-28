@@ -25,6 +25,9 @@ internal static class DeliveryFailurePage
 
         /// <summary>A human row on a session that is not always-on: the watchdog never re-types it (CARD-0003).</summary>
         NoRetry,
+
+        /// <summary>A brief that names a file: only a new process of the session gets it again (CARD-1521, CARD-2844).</summary>
+        NoSecondCopy,
     }
 
     /// <summary>
@@ -79,7 +82,7 @@ internal static class DeliveryFailurePage
         // CARD-2837. Several ways to park a row fill up its tries, so for these verdicts the count is none.
         var counted = row.DeliveryAttempts < maxAttempts || row.DeliveryVerdict is not (null or DeliveryVerdict.NoTranscriptRecord
             or DeliveryVerdict.NoSubmitOutput or DeliveryVerdict.Truncated or DeliveryVerdict.ForbiddenBody);
-        var canSend = reason != Reason.SessionEnded && !isCompact
+        var canSend = reason is not (Reason.SessionEnded or Reason.NoSecondCopy) && !isCompact
             && row.DeliveryVerdict is not (DeliveryVerdict.Truncated or DeliveryVerdict.ForbiddenBody);
         const string look = "Look at the session first: delete the message in the session queue if it is there, otherwise send it ";
         var advice = row.DeliveryVerdict switch
@@ -101,6 +104,11 @@ internal static class DeliveryFailurePage
                 _ when !counted => "was typed, but nothing confirms that it arrived. It is parked. ",
                 _ => $"parked after {row.DeliveryAttempts} tries. ",
             } + advice,
+            Reason.NoSecondCopy =>
+                $"{who}: {message} on session {session} was sent, but nothing confirms that it arrived, and a running session "
+                + "gets no second copy. Look at the session first. If the message is not there, " + (agent is { AlwaysOn: true }
+                    ? "restart the session: the queue sends it again."
+                    : "stop the session and start the task again."),
             Reason.NoRetry =>
                 $"{who}: {message} on session {session} was not delivered and nothing retries it before "
                 + "the next turn end. " + advice,

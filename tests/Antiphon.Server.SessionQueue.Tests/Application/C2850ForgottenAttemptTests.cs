@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -12,7 +13,7 @@ namespace Antiphon.Tests.Application;
 
 /// <summary>
 /// The server ended after it had stored an attempt. Whether the message was typed is unknown. When nobody looks at the
-/// attempt within the hour, a person must hear of it, once (CARD-2850).
+/// attempt within the hour (CARD-2850), or no copy may follow it (CARD-2844), a person must hear of it, once.
 /// </summary>
 [Category("Integration")]
 [NotInParallel("MessageQueue")]
@@ -190,11 +191,79 @@ public class C2850ForgottenAttemptTests
         (await PagesAsync(h)).ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// CARD-2844. A running Codex gets no second copy of a brief that names a file, because an empty box does not prove that
+    /// nothing is on its way (CARD-1521). So the brief waits for a new process, and a person must hear of it.
+    /// </summary>
+    [Test]
+    [Arguments(2, true)]
+    [Arguments(2, false)]
+    [Arguments(65, true)]
+    public async Task C2844_A_file_brief_that_gets_no_second_copy_pages_once(int serverBack, bool alwaysOn)
+    {
+        await using var h = await CreateAsync(AgentKind.Codex, alwaysOn);
+        var body = Pointer();
+        var attempt = h.Now.AddMinutes(-serverBack);
+        await SeedAsync(h, attempt, body: body);
+        for (var minute = serverBack; minute <= 9; minute++)
+            await SweepAtAsync(h, attempt.AddMinutes(minute));
+        if (serverBack < 9) (await PagesAsync(h)).Count(a => a.Severity >= AlertSeverity.Error).ShouldBe(0);
+
+        await SweepAtAsync(h, attempt.AddMinutes(serverBack + 11));
+        await SweepAtAsync(h, attempt.AddMinutes(serverBack + 12));
+
+        h.Adapter.Inputs.ShouldBeEmpty();
+        var page = (await PagesAsync(h)).Where(a => a.Severity >= AlertSeverity.Error).ShouldHaveSingleItem();
+        page.Title.ShouldContain("nothing confirms that it arrived");
+        page.Title.ShouldContain(alwaysOn ? "restart the session" : "start the task again");
+        page.Detail.ShouldNotBeNull().ShouldNotContain("send-now");
+        if (!alwaysOn) return;
+
+        // What the page proposes works.
+        await using (var db = BridgeQueueHarness.CreateContext())
+            await db.AgentSessions.Where(s => s.Id == h.SessionId)
+                .ExecuteUpdateAsync(u => u.SetProperty(s => s.StartedAt, h.Now));
+        await SweepAtAsync(h, h.Now);
+        h.Adapter.SubmittedBodies.ShouldBe([body]);
+    }
+
+    /// <summary>Control. The turn may be that of the brief, and a new process gets the brief again.</summary>
+    [Test]
+    [Arguments("turn")]
+    [Arguments("new-process")]
+    public async Task C2844_A_file_brief_that_may_still_arrive_does_not_page(string because)
+    {
+        await using var h = await CreateAsync(AgentKind.Codex);
+        await SeedAsync(h, h.Now.AddMinutes(-11), body: Pointer(), status: QueuedMessageStatus.Pending);
+        if (because == "turn")
+            await h.MarkWorkingAsync();
+        else
+            await using (var db = BridgeQueueHarness.CreateContext())
+                await db.AgentSessions.Where(s => s.Id == h.SessionId)
+                    .ExecuteUpdateAsync(u => u.SetProperty(s => s.StartedAt, h.Now));
+
+        await h.Queue.PageLostDeliveriesAsync(null, Ct);
+
+        (await PagesAsync(h)).ShouldBeEmpty();
+    }
+
+    private static string Pointer()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var path = Path.Combine(dir.FullName, ".antiphon/fixtures/card-1521/partial-boot-pointers.approved.json");
+            if (!File.Exists(path)) continue;
+            using var fixture = JsonDocument.Parse(File.ReadAllText(path));
+            return fixture.RootElement.GetProperty("pointer").GetString()!;
+        }
+        throw new FileNotFoundException("CARD-1521 approved capture fixture");
+    }
+
     private static string Box(string text) => $"\n\u203a {text}\n\n  GPT-6.1-Sol medium \u00b7 /test/cwd";
 
-    private static Task<Guid> SeedAsync(BridgeQueueHarness h, DateTime attempt, long? baseline = 2,
+    private static Task<Guid> SeedAsync(BridgeQueueHarness h, DateTime attempt, string body = Body, long? baseline = 2,
         QueuedMessageStatus status = QueuedMessageStatus.Sent, QueuedMessageOrigin origin = QueuedMessageOrigin.Delegation) =>
-        h.SeedPendingMessageAsync(Body, deliveryAttempts: 1, baselineSequence: baseline, status: status, origin: origin,
+        h.SeedPendingMessageAsync(body, deliveryAttempts: 1, baselineSequence: baseline, status: status, origin: origin,
             createdAtUtc: attempt, lastDeliveryStartedAt: attempt);
 
     private static async Task<BridgeQueueHarness> CreateAsync(AgentKind kind, bool alwaysOn = true)
