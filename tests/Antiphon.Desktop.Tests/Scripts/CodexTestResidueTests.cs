@@ -117,7 +117,7 @@ public sealed class CodexTestResidueTests
         {
             process.Start().ShouldBeTrue("python did not start");
         }
-        catch (System.ComponentModel.Win32Exception ex) when (OperatingSystem.IsLinux() && ex.NativeErrorCode == 2)
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 2)
         {
             throw new TUnit.Core.Exceptions.SkipTestException("The production WAL reader launches python, which is missing from PATH.");
         }
