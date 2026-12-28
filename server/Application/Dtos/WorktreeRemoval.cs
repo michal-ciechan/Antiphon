@@ -25,6 +25,9 @@ public sealed record WorktreeRemoval(
     /// </summary>
     public string? Detail { get; init; }
 
+    /// <summary>The residue and its detail in one line.</summary>
+    public string? Reason => Detail is null ? Residue : $"{Residue} ({Detail})";
+
     public static WorktreeRemoval Clean { get; } = new(true, true, true, null);
 }
 

@@ -389,7 +389,8 @@ public sealed class DesktopLegacyReleasePolicyService
                     var reason = taken.Count > 0 ? taken[0].Reason : kept.Count > 0 ? kept[0].Reason : "nothing_to_prune";
                     _logger.LogInformation(
                         "Desktop build-output prune {PruneRunId} task={TaskId} reason={Reason} prunedFolders={PrunedFolders} prunedBytes={PrunedBytes} kept={Kept}",
-                        run.Id, task.Id, reason, taken.Count, takenBytes, string.Join(", ", kept.Select(f => f.Path + "=" + f.Reason)));
+                        run.Id, task.Id, reason, taken.Count, takenBytes, string.Join(", ",
+                            kept.Select(f => f.Path + "=" + f.Reason + (f.Detail is null ? "" : $" ({f.Detail})"))));
                     if (stopped is null)
                     {
                         var retry = kept.FirstOrDefault(f => !f.Permanent);

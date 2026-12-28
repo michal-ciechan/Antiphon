@@ -16,7 +16,8 @@ public sealed class WorktreeBuildOutputPrune(WorktreeIgnoredContentClassifier cl
     private const string AsidePrefix = "bin-antiphon-prune-";
 
     /// <summary>One folder's answer: <see cref="Pruned"/>, <see cref="WouldPrune"/> or the reason it was kept.</summary>
-    public sealed record Folder(string Path, string Reason, long Bytes = 0)
+    /// <param name="Detail">The walk's refusal with its path, such as a mount below the folder.</param>
+    public sealed record Folder(string Path, string Reason, long Bytes = 0, string? Detail = null)
     {
         public bool Taken => Reason is Pruned or WouldPrune;
 
@@ -112,9 +113,11 @@ public sealed class WorktreeBuildOutputPrune(WorktreeIgnoredContentClassifier cl
             leaf = leaf[(AsidePrefix.Length + 9)..];
         var aside = Path.Combine(Path.GetDirectoryName(full)!, AsidePrefix + runId.ToString("N")[..8] + "-" + leaf);
         try { WorktreeNoFollowDelete.MoveAside(full, aside); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new(folder.Path, "folder_held"); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { return new(folder.Path, "folder_held", Detail: WorktreeNoFollowDelete.RefusalOf(ex)); }
         try { WorktreeNoFollowDelete.DeleteSettled(aside, preserveNestedRepositories: false); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new(folder.Path, "delete_incomplete"); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { return new(folder.Path, "delete_incomplete", Detail: WorktreeNoFollowDelete.RefusalOf(ex)); }
         return Directory.Exists(aside) ? new(folder.Path, "delete_incomplete") : folder with { Reason = Pruned };
     }
 

@@ -8,6 +8,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Git;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -723,6 +724,55 @@ public partial class DelegationWorktreeTests
         landed.ShouldBe("the work\n");
     }
 
+    /// <summary>The target has moved before the clean-up starts, so its failure cannot undo the merge.</summary>
+    [Test]
+    [Arguments(true, DelegationWorktreeService.MergeResult.Merged, "feat/parent; cleanup incomplete: cleanup_failed: NotSupportedException")]
+    [Arguments(false, DelegationWorktreeService.MergeResult.NothingToMerge, "No changes beyond target; cleanup retained: cleanup_failed: NotSupportedException")]
+    public async Task a_cleanup_that_throws_is_not_a_failed_merge(
+        bool work, DelegationWorktreeService.MergeResult expected, string detail)
+    {
+        using var repo = new ScratchGitRepo();
+        await repo.CommitFileAsync("README.md", "base\n");
+        await repo.GitAsync("branch", "feat/parent");
+        var (service, recording, _) = CreateRecordingWorktreeService(repo);
+        var task = NewTask(repo.Path, mergeTarget: "feat/parent");
+        await service.CreateForTaskAsync(task, CancellationToken.None);
+        if (work) await File.WriteAllTextAsync(Path.Combine(task.WorktreePath!, "feature.md"), "the work\n");
+
+        recording.OnRemove = () => throw new OperationCanceledException();
+        if (!work)
+            await Should.ThrowAsync<OperationCanceledException>(() => service.TryMergeBackAsync(task, CancellationToken.None));
+        recording.OnRemove = () => throw new NotSupportedException("injected clean-up failure");
+        var outcome = await service.TryMergeBackAsync(task, CancellationToken.None);
+
+        outcome.Result.ShouldBe(expected);
+        outcome.Detail.ShouldNotBeNull().ShouldEndWith(detail);
+        Directory.Exists(task.WorktreePath).ShouldBeTrue();
+        if (work) (await repo.GitReadAsync("show", "feat/parent:feature.md")).ShouldBe("the work\n");
+    }
+
+    /// <summary>The operator has to unmount it, and a code alone does not say what. The mount holds what git expects there.</summary>
+    [Test]
+    [Arguments(true, "cleanup incomplete")]
+    [Arguments(false, "cleanup retained")]
+    public async Task a_worktree_kept_for_a_mount_names_the_mount(bool work, string says)
+    {
+        using var repo = new ScratchGitRepo();
+        Directory.CreateDirectory(Path.Combine(repo.Path, "docs"));
+        await repo.CommitFileAsync("docs/a.md", "same");
+        await repo.GitAsync("branch", "feat/parent");
+        var (service, _, _) = CreateRecordingWorktreeService(repo);
+        var task = NewTask(repo.Path, mergeTarget: "feat/parent");
+        await service.CreateForTaskAsync(task, CancellationToken.None);
+        if (work) await File.WriteAllTextAsync(Path.Combine(task.WorktreePath!, "feature.md"), "the work\n");
+        using var mount = TestMount.AttachOrSkip(Path.Combine(repo.Path, ".git"), "volume", Path.Combine(task.WorktreePath!, "docs"), "a.md");
+
+        var outcome = await service.TryMergeBackAsync(task, CancellationToken.None);
+
+        outcome.Detail.ShouldNotBeNull().ShouldEndWith($"{says}: worktree_remove_failed (no_follow_mount: {mount.Target})");
+        File.ReadAllText(mount.Kept).ShouldBe("same");
+    }
+
     [Test]
     public async Task a_worktree_with_a_force_added_ignored_file_is_left_for_review_naming_it()
     {
@@ -1317,6 +1367,13 @@ public partial class DelegationWorktreeTests
     {
         public int CreateCalls { get; private set; }
         public Func<string, Task>? OnCreate { get; set; }
+        public Action? OnRemove { get; set; }
+
+        public Task<WorktreeRemoval> TryRemoveAsync(WorktreeRemovalRequest request, CancellationToken ct)
+        {
+            OnRemove?.Invoke();
+            return inner.TryRemoveAsync(request, ct);
+        }
 
         public Task<Antiphon.Server.Application.Dtos.WorktreeInfo> CreateAsync(
             string repoPath, string cardId, string baseRef, CancellationToken ct)

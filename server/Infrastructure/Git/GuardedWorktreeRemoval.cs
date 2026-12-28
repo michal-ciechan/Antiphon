@@ -241,7 +241,7 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
                     outcome = new("worktree move-aside", code, $"move_error_{code}", ex.GetType().Name,
                         clock.GetUtcNow().UtcDateTime, true);
                     failedAt = clock.GetTimestamp();
-                    return Finish("worktree_remove_failed");
+                    return Finish("worktree_remove_failed", WorktreeNoFollowDelete.RefusalOf(ex));
                 }
                 // The recorded tree survives a busy reacquisition. A later pass restores
                 // it while still registered, or finishes its deletion after unregister.
@@ -1066,9 +1066,10 @@ public sealed class GuardedWorktreeRemoval(ILandingGit git, IRepositoryMutationL
         return false;
     }
 
-    // C448 V36: the refusal names its Win32 code; the residue is otherwise unchanged.
+    // C448 V36: the refusal names its Win32 code; the residue is otherwise unchanged. CARD-2839: and the path it is about.
     private static string DeleteFailedDetail(string aside, Exception ex) =>
-        "set-aside: " + aside + "; delete_error_" + WorktreeRenames.Win32Code(ex);
+        "set-aside: " + aside + "; delete_error_" + WorktreeRenames.Win32Code(ex)
+        + (WorktreeNoFollowDelete.RefusalOf(ex) is { } refusal ? "; " + refusal : "");
 
     private static bool IsAbsent(string path)
     {

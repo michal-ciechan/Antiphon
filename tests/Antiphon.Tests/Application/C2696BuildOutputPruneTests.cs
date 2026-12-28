@@ -3,9 +3,11 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Shouldly;
 using TUnit.Core;
 
@@ -202,6 +204,26 @@ public sealed class C2696BuildOutputPruneTests
         repo.Index.Write();
         var signature = new LibGit2Sharp.Signature("C2696 Fixture", "fixture@example.invalid", DateTimeOffset.Now);
         repo.Commit("c2696 " + file, signature, signature, new LibGit2Sharp.CommitOptions());
+    }
+
+    [Test]
+    public async Task C2839_a_folder_kept_for_a_mount_names_the_mount()
+    {
+        await using var w = await BuildOutputPruneWorld.CreateAsync();
+        var a = await w.AddTaskAsync(ageHours: 30);
+        w.Seed(a, "obj/a.dll");
+        using var mount = TestMount.AttachOrSkip(w.Fixture.Root, "volume", Path.Combine(a.Path, "obj", "m"));
+        File.SetLastWriteTimeUtc(mount.Kept, w.Now.AddHours(-30));
+        foreach (var entry in Directory.GetDirectories(mount.Target)) Directory.SetLastWriteTimeUtc(entry, w.Now.AddHours(-30));
+        w.Age(a, "obj/m");
+
+        await w.TickAsync();
+
+        (await w.PruneCursorAsync(a)).ShouldBe("held|folder_held");
+        var log = (RecordingLogger<DesktopLegacyReleasePolicyService>)w.Host.Services
+            .GetRequiredService<ILogger<DesktopLegacyReleasePolicyService>>();
+        log.Entries.ShouldContain(e => e.Message.EndsWith($"kept=obj=folder_held (no_follow_mount: {mount.Target})"));
+        File.ReadAllText(mount.Kept).ShouldBe("same");
     }
 
     /// <summary>V-4.</summary>

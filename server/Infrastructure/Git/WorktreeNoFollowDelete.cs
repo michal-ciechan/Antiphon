@@ -57,6 +57,11 @@ internal static class WorktreeNoFollowDelete
             }
     }
 
+    /// <summary>The walk's own refusal with its path, <c>no_follow_mount: /path</c>, for the operator; null for a failed call,
+    /// which its error code names.</summary>
+    internal static string? RefusalOf(Exception ex) => ex.Message.StartsWith("no_follow_", StringComparison.Ordinal)
+        && !ex.Message.Contains("_failed: ", StringComparison.Ordinal) ? ex.Message : null;
+
     /// <summary>Puts a set-aside tree back; false when its path has been taken or the move fails.</summary>
     public static bool Restore(string aside, string path)
     {

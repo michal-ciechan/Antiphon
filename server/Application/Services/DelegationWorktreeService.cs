@@ -979,7 +979,7 @@ public sealed class DelegationWorktreeService
         {
             var cleanup = await RemoveLocalAsync(task, target, targetBefore!, targetCheckoutBefore, lease, ct);
             return new MergeOutcome(MergeResult.NothingToMerge, [], WithReceipt(cleanup.IsClean
-                ? "No changes beyond target; cleanup complete." : $"No changes beyond target; cleanup retained: {cleanup.Residue}"));
+                ? "No changes beyond target; cleanup complete." : $"No changes beyond target; cleanup retained: {cleanup.Reason}"));
         }
 
         if (cleanupOnly)
@@ -1019,7 +1019,7 @@ public sealed class DelegationWorktreeService
         var removal = await RemoveLocalAsync(task, target, prepared.Snapshot.HeadSha, targetCheckoutBefore, lease, ct);
         var detail = $"{branch} → {target}";
         if (!removal.IsClean && removal.Residue is not null)
-            detail += $"; cleanup incomplete: {removal.Residue}";
+            detail += $"; cleanup incomplete: {removal.Reason}";
         return new MergeOutcome(MergeResult.Merged, [], WithReceipt(detail));
     }
 
@@ -1119,12 +1119,22 @@ public sealed class DelegationWorktreeService
     {
         var coordinates = new LandSourceCoordinates(task.Id, task.RepoPath!, task.WorktreePath!,
             "refs/heads/" + task.WorktreeBranch, target.StartsWith("refs/heads/", StringComparison.Ordinal) ? target : "refs/heads/" + target);
-        var inspected = await _landingGit!.InspectAsync(coordinates, ct);
-        if (!inspected.Accepted) return new(false, false, false, inspected.Reason ?? "source_unknown");
-        var source = inspected.Snapshot!;
-        return await _worktrees.TryRemoveAsync(new(WorktreeRemovalPurpose.LocalMerge, coordinates,
-            source.CommonDirectory, source.GitDirectory, source.HeadSha, expectedTarget, null, lease,
-            TargetCheckoutRecorded: true, TargetCheckoutPath: expectedCheckout), ct);
+        try
+        {
+            var inspected = await _landingGit!.InspectAsync(coordinates, ct);
+            if (!inspected.Accepted) return new(false, false, false, inspected.Reason ?? "source_unknown");
+            var source = inspected.Snapshot!;
+            return await _worktrees.TryRemoveAsync(new(WorktreeRemovalPurpose.LocalMerge, coordinates,
+                source.CommonDirectory, source.GitDirectory, source.HeadSha, expectedTarget, null, lease,
+                TargetCheckoutRecorded: true, TargetCheckoutPath: expectedCheckout), ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The merge is done by now. Whatever stops the clean-up is residue and never a failed merge.
+            _logger.LogWarning(ex, "Clean-up of task {ShortId}'s worktree {Worktree} failed",
+                DelegationReportFormatter.Short(task.Id), task.WorktreePath);
+            return new(false, false, false, "cleanup_failed: " + ex.GetType().Name);
+        }
     }
 
     private sealed record GitResult(bool Ok, string StdOut, string StdErr, string? RebaseHeadSha = null, int ExitCode = -1);
