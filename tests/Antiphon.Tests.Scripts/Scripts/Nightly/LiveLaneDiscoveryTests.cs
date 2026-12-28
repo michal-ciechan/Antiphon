@@ -20,6 +20,33 @@ public sealed class LiveLaneDiscoveryTests
     private static string Repo => LiveLaneInventoryTests.LiveLaneProcess.FindRepo();
 
     [Test]
+    [Arguments(3)]
+    [Arguments(7)]
+    [Arguments(10)]
+    [Arguments(15)]
+    public void The_roster_command_fails_when_its_listing_fails(int exit)
+    {
+        using var fixture = NightlyFixture.Create("failed-roster");
+        var assembly = fixture.PathOf("test.dll");
+        File.WriteAllText(assembly, "assembly");
+
+        var result = LiveLaneRoster.RunCase(Repo, LiveLaneRoster.LiveClaudeProject, assembly, fixture.Root,
+            new LiveLaneContext(), inner: new RecordingLauncher(_ => new NightlyLaunchResult
+            {
+                ExitCode = exit, ChildrenExited = true, LogText = "last roster line"
+            }));
+
+        result.DiscoveryOk.ShouldBeFalse();
+        result.Error.ShouldContain("exit " + exit);
+        if (exit == 7)
+        {
+            result.Error.ShouldContain("the test host ended abnormally");
+            result.Error.ShouldContain("last roster line");
+        }
+        result.ExitCode.ShouldNotBe(0);
+    }
+
+    [Test]
     public void ExtraArgumentDecoyFirst()
     {
         var failures = LiveLaneRoster.ExtraArgumentDecoyFirstWitness(Repo);

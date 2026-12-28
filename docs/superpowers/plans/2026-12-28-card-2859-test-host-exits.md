@@ -21,6 +21,11 @@ with the existing drivers, including the parallel CARD-0774 repairs.
   heartbeat for a job whose controller has exited. The existing native harness
   holds the child for one 5 s sample. CP-13 through CP-15 are the second
   pre-repair group for readers found during the audit.
+- V-6 follows the result through the live roster command and Herdr state
+  publication. CP-16 is the focused red and repair group for these two
+  additional callers. CP-14 also verifies the native witness source after making
+  its literals readable by the OS witness checker. Its Windows cases remain
+  caller-owned.
 - Manual audit covers credit, held pipes, progress and process ownership.
   No source mutations are assigned.
 
@@ -53,3 +58,4 @@ are unsupported.
 | CP-13 | S2 | tests/Antiphon.Tests.Release | credit | `/*/*/(QualificationRestartTests*)\|(RcExpectedSkipHistoryTests*)\|(ReleaseGateAuthorityContractTests*)/*` | V-5 | pass after repair | 3 | 2 |
 | CP-14 | S2 | tests/Antiphon.Tests.Scripts | exact | `/*/*/(TestSelectionExecutionTests*)\|(NightlyNativeOwnershipTests*)\|(NightlyExecutionDiagnosticTests*)/*` | V-5 | pass after repair | 3 | 2 |
 | CP-15 | S2 | tests/Antiphon.Tests | live | `/*/*/ReviewEngineScriptsTests/*` | V-5 | pass after repair | 1 | 1 |
+| CP-16 | S3 | tests/Antiphon.Tests.Scripts | commands | `/*/*/(LiveLaneDiscoveryTests*)\|(HerdrUpstreamCheckTests*)/*` | V-6 | pass after repairs | 2 | 1 |

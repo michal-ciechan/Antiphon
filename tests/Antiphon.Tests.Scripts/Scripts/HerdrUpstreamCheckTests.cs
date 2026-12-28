@@ -19,6 +19,26 @@ public sealed class HerdrUpstreamCheckTests
     private static readonly DateTimeOffset Now = new(2026, 12, 14, 6, 0, 0, TimeSpan.Zero);
 
     [Test]
+    public async Task A_crashed_contract_host_fails_the_check_without_advancing_the_release()
+    {
+        using var world = new World();
+        world.Source.Release("v0.9.5", Now.AddDays(-60), Schema(22, ["ping"], []));
+        world.Source.Main("aaaa1111", Schema(22, ["ping"], []));
+        await world.RunAsync();
+        var baseline = File.ReadAllText(world.StatePath);
+        world.Source.Release("v0.10.0", Now.AddDays(-1), Schema(23, ["ping"], []));
+        world.Contract.Result = ProcessHerdrContractRunner.ParseRun("succeeded: 5\nlast contract line", 7);
+
+        var (result, _) = await world.RunAsync();
+
+        result.ExitCode.ShouldBe(1);
+        result.Status.ShouldBe(HerdrUpstreamCheck.Failed);
+        result.Summary.ShouldContain("the test host ended abnormally");
+        result.Summary.ShouldContain("last contract line");
+        File.ReadAllText(world.StatePath).ShouldBe(baseline);
+    }
+
+    [Test]
     [Arguments(3)]
     [Arguments(7)]
     [Arguments(10)]
