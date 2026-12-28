@@ -168,6 +168,9 @@ namespace Antiphon.Nightly
     /// <summary>The watched test run (run-tests-watched.ps1's body).</summary>
     public static class WatchedTestRun
     {
+        /// <summary>The diagnostic for commands that have already streamed or will print the host output.</summary>
+        public static string AbnormalExitNote(int exit) => exit == TestHostExit.Abnormal ? TestHostExit.Name(exit) : null;
+
         /// <summary>The exit code of a stall or a hard timeout.</summary>
         public const int StalledExitCode = 124;
 
@@ -268,7 +271,7 @@ namespace Antiphon.Nightly
             {
                 exit = child.ExitCode;
                 Note("[" + tag + "] EXITED code=" + Num(exit) + " after " + Num(elapsed) + "s");
-                if (exit == TestHostExit.Abnormal) Note(TestHostExit.Name(exit));
+                if (AbnormalExitNote(exit) is { } note) Note(note);
             }
             else Diagnose(options, host, files, seams, child.Id, elapsed, lastGrow, Note);
 

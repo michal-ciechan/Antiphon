@@ -16,7 +16,6 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../TestHostExit.cs" Link="TestHostExit.cs" />
     <Compile Include="../CheckpointProcessRunner.cs" Link="CheckpointProcessRunner.cs" />
     <!-- The nightly-tests and build-slot commands prepare their children as Set-AntiphonBuildDriverEnvironment did (CARD-1506). -->
     <Compile Include="../BuildDriverEnvironment.cs" Link="BuildDriverEnvironment.cs" />
