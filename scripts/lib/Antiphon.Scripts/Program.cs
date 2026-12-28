@@ -266,6 +266,7 @@ namespace Antiphon.Scripts
             [ServerTestsCommand.Name] = BuildSlotCommands.RunServerTests,
             // test-linux (CARD-2810): 0 green, 1 red, 2 refused or usage, 3 it did not run completely, 5 green only after second tries.
             [LinuxTestsCommand.Name] = LinuxTestsCommand.Run,
+            [ReleaseTestPlacementCommand.Name] = ReleaseTestPlacementCommand.Run,
             // The checkpoint tool built from this checkout (unit 20): the tool's own code (row: 0 green, 1 failed tests, 2
             // invalid, 3 roster or minimum, 4 no slot, 5 row timeout, 130 cancelled; validate: 0 valid, 2 invalid), 9 when it
             // could not be built or started, 2 usage.
@@ -469,7 +470,7 @@ namespace Antiphon.Scripts
                 + " | " + OperatorCommands.Usage + " | " + CleanupCommands.Usage + " | " + SessionReaperCommands.Usage
                 + " | " + RecoverRepositoryChildrenCommand.Usage + " | " + BoardCommands.Usage + " | " + AgentHelperCommands.Usage + " | " + RoutingWorkspaceCommands.Usage
                 + " | " + RunnerDaemonCommands.Usage + " | " + ClientCommands.Usage + " | " + VerificationToolCommands.Usage + " | " + BuildSlotCommands.Usage
-                + " | " + ServerTestsCommand.Usage + " | " + LinuxTestsCommand.Usage + " | " + CheckpointsCommand.Usage
+                + " | " + ServerTestsCommand.Usage + " | " + LinuxTestsCommand.Usage + " | " + ReleaseTestPlacementCommand.Usage + " | " + CheckpointsCommand.Usage
                 + " | " + AppHostCommands.Usage + " | " + PhoneHomeCommands.Usage + " | " + DevStackCommands.Usage + " | " + ReviewEngineCommands.Usage
                 + " | " + InfrastructureToolCommands.Usage + " | " + DockerVerifierCommands.Usage + " | " + RetirementCommands.Usage + " | " + DeployCommands.Usage
                 + " | " + Server2RepositoryMirrorsCommand.Usage + " | " + PostgresSnapshotCommands.Usage

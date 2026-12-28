@@ -3,6 +3,7 @@ using Shouldly;
 
 namespace Antiphon.Tests.Scripts;
 
+[Category("Unit")]
 public sealed class ReleaseTestPlacementTests
 {
     [Test]

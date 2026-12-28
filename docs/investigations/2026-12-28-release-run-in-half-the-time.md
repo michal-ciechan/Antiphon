@@ -187,3 +187,45 @@ the impact edge lookup.
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S2 | tests/Antiphon.Tests.Scripts | release-test-placement | `/*/*/ReleaseTestPlacementTests/*` | V-1, V-2 | all listed, 0 failed | 14 | 6 |
 | CP-2 | S2 | tests/Antiphon.Tests | placement-adjacent-guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(LiveLaneRunnerTests*)\|(NightlyCoreGoldenTests*)/*` | R-1, R-2 | all listed, 0 failed | 78 | 14 |
+
+### Read the placement report
+
+`scripts/antiphon release-test-placement` prints one row per managed test class
+and totals per policy suite. Add `--json` for the same rows and totals as JSON.
+Source counts include inline argument rows and are a lower bound where a data
+provider or project condition changes discovery. Command suites have no managed
+class counts.
+
+For expanded counts, point `--discovery` at a current release discovery folder
+containing the `<suite>-profile.discovery.json` files. Point `--linux-run`
+at the latest full green Linux nightly folder to compare its class discovery
+and passing TRX with current discovery. That folder needs its original
+`summary.json`, profile discovery and chunk TRX files. A same-HEAD Linux folder
+can supply both inputs. Classes without this evidence retain their Windows
+placement unless the source or policy declares them Linux-only. A mixed class
+retains Windows placement and names its need for a split.
+
+Known minutes come from matching class-count rows with measured or TRX timings
+or an observed complete class wall time. The JSON also exposes packer prices
+including provisional bounds. Neither sum is the wall time of a release.
+A Windows signal describes the scanner's match in the class, a test dependency
+or a product source linked by the impact index. Staged runtime asset selection
+and checkout line endings are outside those lexical signals. The historical
+reproductions exercise those gaps so an absent signal stays visible.
+
+### R11 cost for slice 2
+
+The new class uses small source strings and opens no files, child processes,
+databases, browsers, or test hosts. It has no fixture hooks, polling, timers,
+limiter or shared state. Test data is supplied directly. Parsing is in process
+and shared within each scan. Each reported source is read once, and a reverse
+index propagates helper signals without walking the graph once per class.
+
+The manual report reads tracked paths and HEAD in two Git calls. It neither
+builds test projects nor launches tests. CP-1 selects the new scripts class.
+The eleven named policy and nightly guards share CP-2's server test build.
+There is no full-assembly selection. The invariant is that a class only becomes
+portable when its evidence warrants it. Classes with incomplete source or
+Linux evidence stay on Windows. The CP-1 red showed 0.32 seconds of test work
+after a 3.37-second startup on Linux. There is no per-case Windows process
+startup cost.
