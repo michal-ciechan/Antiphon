@@ -319,9 +319,13 @@ internal static partial class CodexCliRemoteDeliveryFixture
         private RunnerSessionDto Session(Guid id) => new(id, 1234, Terminals[id].StartedAcceptedGeneration!.Value,
             Terminals[id].Killed ? "Exited" : "Running", Terminals[id].Killed ? 0 : null, "Unknown", OutputSequence(id),
             GrokRulesReceipt: _rules.GetValueOrDefault(id), AcceptedStartedAt: Terminals[id].StartedAcceptedGeneration);
-        public Task<RunnerSessionDto> GetAsync(Guid id, CancellationToken ct) => Task.FromResult(Terminals.ContainsKey(id) ? Session(id) : new RunnerSessionDto(id, null, DateTime.UtcNow, "Exited", 0, "Unknown", 0));
+        public Guid? RefuseLaunch { get; set; }
+        public Guid? MissingStop { get; private set; }
+        public Task<RunnerSessionDto> GetAsync(Guid id, CancellationToken ct) => Task.FromResult(Session(id));
         public async Task<RunnerSessionDto> StartAsync(RunnerLaunchRequest request, CancellationToken ct)
         {
+            if (request.SessionId == RefuseLaunch)
+                throw new InvalidOperationException("C2847 launch refused before start");
             var terminal = new FakeAgentProtocolAdapter();
             if (Kind == AgentKind.Codex) terminal.CodexComposerChrome = true;
             if (Kind == AgentKind.ClaudeCode)
@@ -411,9 +415,14 @@ internal static partial class CodexCliRemoteDeliveryFixture
         public Task ResizeAsync(Guid id, int cols, int rows, CancellationToken ct) => Terminals[id].ResizeAsync(cols, rows, ct);
         public async Task<RunnerKillGenerationResult> KillGenerationAsync(Guid id, DateTime expected, CancellationToken ct)
         {
-            if (!Terminals.ContainsKey(id)) return new(id, true, KillGenerationOutcomes.Killed, DateTime.UtcNow);
-            var killed = (await Terminals[id].KillGenerationAsync(expected, TimeSpan.FromSeconds(1), ct)).Killed;
-            return new(id, killed, killed ? KillGenerationOutcomes.Killed : KillGenerationOutcomes.Mismatch, DateTime.UtcNow);
+            if (!Terminals.TryGetValue(id, out var terminal))
+            {
+                MissingStop = id;
+                return new(id, false, KillGenerationOutcomes.Missing);
+            }
+            var killed = (await terminal.KillGenerationAsync(expected, TimeSpan.FromSeconds(1), ct)).Killed;
+            return new(id, killed, killed ? KillGenerationOutcomes.Killed : KillGenerationOutcomes.Mismatch,
+                terminal.StartedAcceptedGeneration);
         }
         public async Task<RunnerSessionDto> ReleaseSlotAsync(Guid id, string reason, CancellationToken ct)
         {

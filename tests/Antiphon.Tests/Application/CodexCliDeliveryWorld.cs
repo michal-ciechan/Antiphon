@@ -176,6 +176,8 @@ internal static partial class CodexCliRemoteDeliveryFixture
                     services.AddDelegationWorktreeGraph(new GitSettings { WorktreeBasePath = Git.WorktreeRoot });
                     services.AddSingleton<DelegationWorkspaceResolver>();
                     services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
+                    services.AddScoped<EarlierSessionGuard>();
+                    services.AddSingleton<DeadSessionFirstSeenState>();
                     services.AddScoped<AgentTaskService>();
                     services.AddScoped<IDelegateSessionStopper>(sp => sp.GetRequiredService<AgentSessionService>());
                     services.AddPhase9DispatcherStore();
@@ -315,7 +317,12 @@ internal static partial class CodexCliRemoteDeliveryFixture
         }
         public async ValueTask DisposeAsync()
         {
-            foreach (var adapter in _created) { await adapter.DisposeAsync(); await adapter.Exited.WaitAsync(TimeSpan.FromSeconds(5)); }
+            foreach (var adapter in _created)
+            {
+                await adapter.DisposeAsync();
+                // Every accepted launch in this fixture has a PID. A refusal starts no exit watcher.
+                if (adapter.Pid is not null) await adapter.Exited.WaitAsync(TimeSpan.FromSeconds(5));
+            }
         }
     }
     private sealed class SignedInProbe : IProviderAuthProbe
@@ -355,7 +362,14 @@ internal static partial class CodexCliRemoteDeliveryFixture
         public Task<RunnerConditionalInputResult> SendConditionalInputAsync(Guid id,RunnerConditionalInputRequest request,CancellationToken ct) => recipient.SendConditionalInputAsync(id,request,ct);
         public Task ClearLiveBufferAsync(Guid id,CancellationToken ct) => recipient.ClearLiveBufferAsync(id,ct);
         public Task ResizeAsync(Guid id,int cols,int rows,CancellationToken ct) => recipient.ResizeAsync(id,cols,rows,ct);
-        public async Task<SessionRunnerSessionDto> KillAsync(Guid id,CancellationToken ct) { if(recipient.Terminals.TryGetValue(id,out var t)) await t.KillAsync(TimeSpan.FromSeconds(1),ct); return await GetAsync(id,ct); }
+        public async Task<SessionRunnerSessionDto> KillAsync(Guid id, CancellationToken ct)
+        {
+            // The desktop /kill endpoint returns HTTP 404 for an unknown session.
+            if (!recipient.Terminals.TryGetValue(id, out var terminal))
+                throw new HttpRequestException("Session not found", null, System.Net.HttpStatusCode.NotFound);
+            await terminal.KillAsync(TimeSpan.FromSeconds(1), ct);
+            return await GetAsync(id, ct);
+        }
         public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid id,DateTime expected,CancellationToken ct) => recipient.KillGenerationAsync(id,expected,ct);
         public async IAsyncEnumerable<SessionRunnerEvent> StreamEventsAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct) { await Task.CompletedTask; yield break; }
     }

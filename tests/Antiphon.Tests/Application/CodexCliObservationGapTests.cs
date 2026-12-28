@@ -545,16 +545,13 @@ public sealed class CodexCliObservationGapTests
                 using (var scope = w.Harness.Provider.CreateScope())
                 {
                     (await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().FailNeverStartedAsync(CancellationToken.None)).ShouldBe(1);
-                    (await TaskAsync(w, id)).Status.ShouldBe(AgentTaskStatus.Failed);
-                    await scope.ServiceProvider.GetRequiredService<AgentTaskService>().RetryAsync(id, CancellationToken.None);
                 }
-                await w.DispatchAsync();
-                var retried = await TaskAsync(w, id);
+                var retried = await RetryUnlaunchedAsync(w, original);
+                w.Recipient.MissingStop.ShouldBe(oldSession);
                 retried.Id.ShouldBe(original.Id);
                 retried.Workspace.ShouldBe(WorkspaceMode.Worktree);
                 retried.RunnerId.ShouldBe(original.RunnerId);
                 retried.Attempt.ShouldBe(original.Attempt + 1);
-                retried.Status.ShouldBe(AgentTaskStatus.Dispatched, "C959-pc-192 retry actually claimed; see C1029 EVENT diagnostics");
                 retried.AgentSessionId.ShouldNotBeNull();
                 retried.AgentSessionId.ShouldNotBe(oldSession, "C959-pc-192 retry targets a new session");
                 var observed = ObserveFile(w, retried);
@@ -566,6 +563,60 @@ public sealed class CodexCliObservationGapTests
                 (await finalDb.TranscriptEntries.CountAsync(e => e.AgentSessionId == oldSession && e.Kind == TranscriptKinds.UserPrompt)).ShouldBe(0);
             }
         });
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2847_Refused_launch_releases_the_session_reservation_and_slug(bool remote)
+    {
+        await using var w = await World.CreateAsync(remote: remote);
+        var id = await w.CreateTaskAsync(Body);
+        await w.DispatchAsync();
+        var original = await TaskAsync(w, id);
+        var session = original.AgentSessionId.ShouldNotBeNull();
+        w.Recipient.RefuseLaunch = session;
+        w.Launch();
+        await w.JoinLaunchAsync();
+        await using var db = w.Context();
+        var refused = await db.AgentSessions.SingleAsync(s => s.Id == session);
+        refused.Status.ShouldBe(SessionStatus.Failed);
+        refused.FailureReason.ShouldContain("C2847 launch refused before start");
+        (await db.WorkspaceUseReservations.SingleAsync(r => r.SessionId == session)).Active.ShouldBeFalse();
+
+        using var scope = w.Harness.Provider.CreateScope();
+        var dispatcher = scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>();
+        (await dispatcher.FailDeadSessionTasksAsync(CancellationToken.None)).ShouldBe(0);
+        w.Clock.Advance(TimeSpan.FromMinutes(w.Harness.Delegation.DeadSessionFailGraceMinutes + 1));
+        (await dispatcher.FailDeadSessionTasksAsync(CancellationToken.None)).ShouldBe(1);
+        await RetryUnlaunchedAsync(w, original);
+    }
+
+    private static async Task<AgentTask> RetryUnlaunchedAsync(World w, AgentTask original)
+    {
+        var id = original.Id;
+        var session = original.AgentSessionId.ShouldNotBeNull();
+        var slug = $"task-{DelegationReportFormatter.Short(id)}";
+        (await TaskAsync(w, id)).Status.ShouldBe(AgentTaskStatus.Failed);
+        w.Recipient.Terminals.ContainsKey(session).ShouldBeFalse();
+        await using var db = w.Context();
+        var settled = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == session);
+        var retained = await db.Agents.AnyAsync(a => a.Id == original.AgentId || a.Slug == slug);
+        (await db.WorkspaceUseReservations.AnyAsync(r => r.Active && (r.TaskId == id || r.SessionId == session))).ShouldBeFalse();
+
+        using (var retry = w.Harness.Provider.CreateScope())
+            await retry.ServiceProvider.GetRequiredService<AgentTaskService>().RetryAsync(id, CancellationToken.None);
+        await w.DispatchAsync();
+        var retried = await TaskAsync(w, id);
+        retried.Status.ShouldBe(AgentTaskStatus.Dispatched,
+            $"C959-pc-192 retry after session={settled.Status} retained={retained}: {retried.FailureReason}");
+        (settled.Status is SessionStatus.Stopped or SessionStatus.Failed).ShouldBeTrue();
+        settled.EndedAt.ShouldNotBeNull();
+        retained.ShouldBeFalse();
+        (await db.Agents.SingleAsync(a => a.Slug == slug)).Id.ShouldBe(retried.AgentId!.Value);
+        retried.AgentId.ShouldNotBe(original.AgentId);
+        (await db.WorkspaceUseReservations.AnyAsync(r => r.Active && r.TaskId == id)).ShouldBeTrue();
+        return retried;
     }
 
     [Test]
