@@ -52,7 +52,7 @@ public static class InstructionFragments
         + "Use build-slot for one warm build and affected tests. On success `git fetch origin master`. "
         + "If master moved, rebase only detached HEAD onto origin/master. "
         + "`git push origin HEAD:refs/heads/master` fast-forward only, report the SHA. "
-        + "Never force, skip a hook, push tags, release refs or any other branch, or rewrite pushed history.";
+        + "Never force, skip a hook, push tags, release refs or any third branch, or rewrite pushed history.";
 
     // Replace only the three branch rules. Keep the shipped fragment and stamp intact for ordinary launches.
     internal static InstructionFragment WithMasterLanding(InstructionFragment fragment)

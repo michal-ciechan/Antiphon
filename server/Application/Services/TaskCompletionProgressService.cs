@@ -113,6 +113,28 @@ public sealed class TaskCompletionProgressService
         return Aggregate(task, claim, sources);
     }
 
+    internal async Task<CompletionProgressSource?> VerifyPublishedMasterAsync(
+        AgentTask task, string claim, CancellationToken ct)
+    {
+        const string master = "refs/heads/master";
+        var baseline = TaskProgressJson.TryReadBaseline(task.ProgressBaselineJson)?.Primary;
+        var repository = baseline?.CanonicalRepository ?? task.RepoPath;
+        if (string.IsNullOrWhiteSpace(repository))
+            return null;
+
+        var remote = await _git.ObserveExactRefAsync(repository, master, baseline?.Remote.EndpointFingerprint, task.Id, ct);
+        if (remote is not { State: ProgressRemoteState.Present, Sha: { } tip }
+            || await _git.IsAncestorAsync(repository, claim, tip, ct) != true)
+            return null;
+
+        var baseSha = baseline?.LocalSha ?? task.WorktreeBaseSha;
+        if (GitObjectId.IsFull(baseSha) && await _git.IsAncestorAsync(repository, claim, baseSha!, ct) != false)
+            return null;
+
+        return new(ProgressOrigin.PublishedMaster, CompletionProgressAssessment.ProgressObserved,
+            task.Id, claim, claim, RemoteObserved: tip, ObservedRef: master);
+    }
+
     /// <summary>
     /// CARD-0657 D-1/D-6. One bounded sync attempt for an eligible runner-bound task. Missing
     /// wiring is Unavailable, never NotApplicable or success; an unexpected fault or the attempt's

@@ -36,6 +36,9 @@ public enum ProgressOrigin
     /// evidence keeps its meaning.
     /// </summary>
     PrimaryAlternate = 4,
+
+    /// <summary>The reported commit is reachable from the observed origin master tip.</summary>
+    PublishedMaster = 5,
 }
 
 public sealed record ProgressBaselineSnapshot(
