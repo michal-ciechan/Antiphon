@@ -393,7 +393,19 @@ public sealed class PhoneHomeCommandDispatcher
                 || cwd.ValueKind != System.Text.Json.JsonValueKind.String)
                 throw new PhoneHomeAdmissionException(
                     PhoneHomeProblemTypes.UnsupportedTarget, "A spill requires the session's runner cwd.", 409);
-            await Workspace().WriteSpillAsync(cwd.GetString()!, spill, ct);
+            var path = cwd.GetString()!;
+            if (IsSlotPath(path))
+            {
+                // Order only the workspace write. Sending the input still takes the session gate alone.
+                await MutateAsync(request, async () =>
+                {
+                    RequireLeasedSlot(path);
+                    await Workspace().WriteSpillAsync(path, spill, ct);
+                    return true;
+                }, ct);
+            }
+            else
+                await Workspace().WriteSpillAsync(path, spill, ct);
         }
         catch (Exception ex) when (ex is PhoneHomeAdmissionException or IOException
             or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
@@ -560,6 +572,9 @@ public sealed class PhoneHomeCommandDispatcher
                         // No later slice in the CARD-1032 plan removes this compatibility path.
                         workspace.BindRecipient(_settings.RunnerId, RecipientStoreId());
                     }
+                    if (workspace.SlotPool?.IsCleaningBranch(body.Branch) == true)
+                        throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedTarget,
+                            WorkspaceSlotCodes.BranchCheckedOut + ": branch is being released.", 409);
                     if (body.Slot == true && workspace.SlotPool is not null && body.Binding is { } binding)
                         await _slots.PrepareMirrorAsync(binding.TaskId, ct);
                     // CARD-1677 D-2: stamped before the mirror runs, so a retain that follows it keeps the tree.
@@ -568,11 +583,11 @@ public sealed class PhoneHomeCommandDispatcher
                     return Result(request, await workspace.MirrorAsync(body, ct));
                 }, ct),
                 PhoneHomeOperation.WorkspaceSlotReleaseTerminal => await ReleaseTerminalAsync(request, ct),
-                PhoneHomeOperation.WorkspaceSlotRelease => await MutateAsync(request, async () =>
+                PhoneHomeOperation.WorkspaceSlotRelease => await MutateAsync(request, async outside =>
                 {
                     var body = request.Payload?.Deserialize<PhoneHomeWorkspaceSlotReleaseRequest>(PhoneHomeFraming.Json)
                         ?? throw new ArgumentException("Workspace slot release body is required.");
-                    try { return Result(request, await _slots.ReleaseAsync(body, ct)); }
+                    try { return Result(request, await _slots.ReleaseAsync(body, ct, outside: outside)); }
                     catch (PhoneHomeAdmissionException ex) when (ex.Message == WorkspaceSlotCodes.GenerationMismatch)
                     {
                         // The mutation is still refused. A newer server can reconcile the original
@@ -914,6 +929,9 @@ public sealed class PhoneHomeCommandDispatcher
             // probes. Re-check here, still before the generation is consumed and before the
             // process starts, so a symlink that replaced the leaf in between is refused.
             RejectLinkedStandingCheckout(launch.Cwd);
+            // A release can be cleaning this directory, or interrupted until the first slot command.
+            // Refuse before consuming the generation, including for a retired or replaced directory.
+            if (IsSlotPath(launch.Cwd)) RequireLeasedSlot(launch.Cwd);
             _runtime.RequireSupportedCodexModel(launch);
             var placement = launch.VerificationBinding?.Backend == VerificationCustodyBackends.LinuxCgroup;
             if (placement)
@@ -1469,6 +1487,17 @@ public sealed class PhoneHomeCommandDispatcher
     internal bool IsAdmittedCwd(string? cwd) =>
         RunnerWorkspaceCwd.IsAdmitted(cwd, _settings.AllowedCwd, OperatingSystem.IsWindows());
 
+    private bool IsSlotPath(string path) => _settings.WorkspaceSlots.Enabled
+        && RunnerWorkspaceSlotPool.IsSlotLeaf(Path.GetFileName(Path.TrimEndingDirectorySeparator(path)).ToLowerInvariant())
+        && RunnerWorkspaceSlotPool.Within(RunnerWorkspaceService.WorkspaceRoots(_settings.AllowedCwd).Worktrees, path);
+
+    private void RequireLeasedSlot(string path)
+    {
+        if (Workspace().SlotPool!.SlotContaining(path) is not { State: WorkspaceSlotStates.Leased })
+            throw new PhoneHomeAdmissionException(DirectWorkspaceSlotLaunchGate.NotLeased,
+                "A workspace slot must be leased before use.", 409);
+    }
+
     /// <summary>
     /// CARD-1825. A standing launch lstats <c>&lt;AllowedCwd&gt;/agents</c> and the leaf.
     /// A symlink or junction at either path is refused, as is a leaf that is not a real directory.
@@ -1544,33 +1573,50 @@ public sealed class PhoneHomeCommandDispatcher
     /// for the lock (CARD-0683: a launch may hold it for its whole time limit, and the end of a
     /// connection joins its requests). Nothing here stops an action that has started.
     /// </summary>
-    private async Task<T> MutateAsync<T>(PhoneHomeFrame request, Func<Task<T>> action, CancellationToken ct,
-        Guid? releaseSessionId = null)
-    {
-        var waiting = _time.GetTimestamp();
-        while (true)
-        {
-            await MutationLock.WaitAsync(ct);
-            if (_pendingPlacement is not { Finished.IsCompleted: false } pending)
-            {
-                _pendingPlacement = null;
-                break;
-            }
-            // ReleaseSlot only touches its session's runtime gate and durable records. In
-            // particular, a release for the launching session must not overtake registration.
-            if (releaseSessionId is { } id && id != pending.SessionId)
-                break;
+    private Task<T> MutateAsync<T>(PhoneHomeFrame request, Func<Task<T>> action, CancellationToken ct,
+        Guid? releaseSessionId = null) => MutateAsync(request, _ => action(), ct, releaseSessionId);
 
-            MutationLock.Release();
-            await pending.Finished.WaitAsync(ct);
-        }
-        var acquired = _time.GetTimestamp();
+    private async Task<T> MutateAsync<T>(PhoneHomeFrame request, Func<RunSlotCleanup, Task<T>> action,
+        CancellationToken ct, Guid? releaseSessionId = null)
+    {
+        long waiting = 0, acquired = 0;
+        await EnterAsync(ct);
         try
         {
             ct.ThrowIfCancellationRequested();
-            return await action();
+            return await action(OutsideAsync);
         }
-        finally
+        finally { Exit(); }
+
+        async Task OutsideAsync(Func<Task> cleanup)
+        {
+            Exit();
+            try { await cleanup(); }
+            // Even on disconnect the caller still owns a reservation to unwind under this gate.
+            finally { await EnterAsync(CancellationToken.None); }
+        }
+
+        async Task EnterAsync(CancellationToken token)
+        {
+            waiting = _time.GetTimestamp();
+            while (true)
+            {
+                await MutationLock.WaitAsync(token);
+                if (_pendingPlacement is not { Finished.IsCompleted: false } pending)
+                {
+                    _pendingPlacement = null;
+                    break;
+                }
+                // ReleaseSlot may bypass placement of a different session only.
+                if (releaseSessionId is { } id && id != pending.SessionId)
+                    break;
+                MutationLock.Release();
+                await pending.Finished.WaitAsync(token);
+            }
+            acquired = _time.GetTimestamp();
+        }
+
+        void Exit()
         {
             var waitMs = (long)_time.GetElapsedTime(waiting, acquired).TotalMilliseconds;
             var holdMs = (long)_time.GetElapsedTime(acquired).TotalMilliseconds;

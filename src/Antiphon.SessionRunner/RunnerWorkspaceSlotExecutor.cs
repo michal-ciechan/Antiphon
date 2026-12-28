@@ -2,6 +2,9 @@ using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.SessionRunner;
 
+// The dispatcher gives up the mutation lock for this work and takes it back before returning.
+internal delegate Task RunSlotCleanup(Func<Task> cleanup);
+
 /// <summary>One mutation gate and recovery cadence for the runner's workspace operations.</summary>
 internal sealed class RunnerWorkspaceSlotExecutor(
     Func<RunnerWorkspaceService> workspace, string runnerId, Func<Guid>? readStore, TimeProvider time)
@@ -50,14 +53,14 @@ internal sealed class RunnerWorkspaceSlotExecutor(
     }
 
     internal async Task<PhoneHomeWorkspaceSlotReleaseResponse> ReleaseAsync(
-        PhoneHomeWorkspaceSlotReleaseRequest request, CancellationToken ct, Guid? store = null)
+        PhoneHomeWorkspaceSlotReleaseRequest request, CancellationToken ct, Guid? store = null, RunSlotCleanup? outside = null)
     {
         if (store is not { } expected)
         {
-            var recovered = _maintainedAt is null ? null : await Pool().RecoverReleaseAsync(request, ct);
+            var recovered = _maintainedAt is null ? null : await Pool().RecoverReleaseAsync(request, ct, outside);
             var pool = await MaintainAsync(ct);
             // Settlement already woke any capacity waiter, which can immediately reuse the slot.
-            return recovered ?? await pool.ReleaseAsync(request, ct);
+            return recovered ?? await pool.ReleaseAsync(request, outside, ct);
         }
         RequireStore(expected);
         Pool().RequireReleaseOwner(request);

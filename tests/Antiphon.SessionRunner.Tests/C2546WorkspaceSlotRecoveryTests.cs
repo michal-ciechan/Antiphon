@@ -41,6 +41,14 @@ public sealed class C2546WorkspaceSlotRecoveryTests
             new PhoneHomeWorkspaceSlotReleaseRequest(a.SlotId!, a.Generation!.Value, TaskA, true));
         var cleaning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var resume = new ManualResetEventSlim();
+        Task<PhoneHomeFrame>? beforeCount = null;
+        runner.Pool.PhaseCut = phase =>
+        {
+            if (phase != "before-clean") return;
+            beforeCount = runner.Send(Frame(PhoneHomeOperation.KillGeneration,
+                new { sessionId = old, expectedAcceptedStartedAt = T0.UtcDateTime }), ct);
+            beforeCount.IsCompletedSuccessfully.ShouldBeTrue("the gate must be free before counting output");
+        };
         void Pause()
         {
             if (cleaning.TrySetResult()) resume.Wait(ct);
@@ -50,10 +58,12 @@ public sealed class C2546WorkspaceSlotRecoveryTests
         else
             runner.Service.GitCallForTest = args => { if (args.Contains("clean")) Pause(); };
         var writer = Task.Run(() => runner.Send(release, ct), ct);
-        Task<PhoneHomeFrame>? stop = null;
+        Task<PhoneHomeFrame>? stop = null, duplicate = null;
         try
         {
             (await Task.WhenAny(cleaning.Task, writer).WaitAsync(ct)).ShouldBe(cleaning.Task);
+            (await beforeCount!).Payload!.Value.Deserialize<RunnerKillGenerationResult>(PhoneHomeFraming.Json)!
+                .Outcome.ShouldBe(KillGenerationOutcomes.AlreadyExited);
             runner.OnlySlot.State.ShouldBe(WorkspaceSlotStates.Releasing);
             // This runtime completes the exited session's release synchronously unless the dispatcher queues it.
             stop = runner.Send(Frame(PhoneHomeOperation.ReleaseSlot, new { sessionId = old, reason = "done" }), ct);
@@ -61,8 +71,22 @@ public sealed class C2546WorkspaceSlotRecoveryTests
             (await stop).Kind.ShouldBe(PhoneHomeFrameKind.Result);
             runtime.List().ShouldBeEmpty();
             (await runner.Send(Launch(a.Path, Guid.NewGuid()), ct)).ErrorCode.ShouldBe("workspace_slot_not_leased");
-            Outcome(await runner.Send(release, ct)).ShouldBe("deferred");
+            duplicate = runner.Send(release, ct);
+            duplicate.IsCompleted.ShouldBeFalse("a duplicate waits for the original receipt without taking custody");
             (await runner.Send(MirrorFrame(request), ct)).Kind.ShouldBe(PhoneHomeFrameKind.Error);
+            Refused(await runner.Send(Frame(PhoneHomeOperation.WorkspaceRemove,
+                new PhoneHomeWorkspaceRemoveRequest(a.Path, true)), ct), WorkspaceSlotCodes.SlotManaged);
+            var cold = await runner.Send(Frame(PhoneHomeOperation.WorkspaceSlotColdReset,
+                new PhoneHomeWorkspaceSlotColdResetRequest(Guid.NewGuid(), [a.SlotId!], false, "test", "late")), ct);
+            cold.Payload!.Value.Deserialize<PhoneHomeWorkspaceSlotColdResetResponse>(PhoneHomeFraming.Json)!
+                .Slots.Single().Outcome.ShouldBe("pending");
+            var spill = Frame(PhoneHomeOperation.Input, new
+            {
+                sessionId = old, input = "late", runnerCwd = a.Path,
+                spill = new { relativePath = ".antiphon/inbox/late.md", body = "late" }
+            });
+            (await runner.Send(spill, ct)).ErrorCode.ShouldBe(PhoneHomeProblemTypes.SpillWriteFailedBeforeInput);
+            File.Exists(Path.Combine(a.Path, ".antiphon/inbox/late.md")).ShouldBeFalse();
 
             // No Free slot yet. The mirror must not wait for this writer while holding the gate it needs to finish.
             runner.Pool.WaitingForRelease = () => throw new ShouldAssertException("mirror queued behind cleanup");
@@ -88,10 +112,13 @@ public sealed class C2546WorkspaceSlotRecoveryTests
             resume.Set();
             await writer;
             if (stop is not null) await stop;
+            if (duplicate is not null) await duplicate;
         }
         Outcome(await writer).ShouldBe("released");
+        Outcome(await duplicate!).ShouldBe("already_free");
         var ledger = runner.Pool.Ledger();
         ledger.Slot(a.SlotId!)!.State.ShouldBe(WorkspaceSlotStates.Free);
+        ledger.Slot(a.SlotId!)!.ColdResetPending.ShouldNotBeNull();
         ledger.Slots.Single(s => s.TaskId == TaskB).State.ShouldBe(WorkspaceSlotStates.Leased);
         File.Exists(Path.Combine(a.Path, output)).ShouldBeFalse();
         ReportGitStarts(scratch);
