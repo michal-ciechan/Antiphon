@@ -88,7 +88,7 @@ internal static class DeliveryFailurePage
             DeliveryVerdict.ForbiddenBody => "Delete it in the session queue.",
             _ when isCompact => "Look at the session, then delete it in the session queue.",
             _ when sendNowRefusal is not null =>
-                $"Send now is refused at the moment ({sendNowRefusal}). {look}once that is over.",
+                $"Send now was refused when this page was sent ({sendNowRefusal}). {look}once that is over.",
             _ when !counted => look + "now.",
             _ => "Send it now or delete it in the session queue.",
         };

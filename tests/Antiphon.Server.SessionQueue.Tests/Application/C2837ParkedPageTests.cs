@@ -23,7 +23,7 @@ public class C2837ParkedPageTests
     private const string LookFirst = "Look at the session first: delete the message in the session queue if it is there, otherwise send it now.";
     private static readonly CancellationToken Ct = CancellationToken.None;
 
-    private static string Refused(string why) => $"Send now is refused at the moment ({why}). Look at the session first: "
+    private static string Refused(string why) => $"Send now was refused when this page was sent ({why}). Look at the session first: "
         + "delete the message in the session queue if it is there, otherwise send it once that is over.";
 
     /// <summary>One try, and the queue would refuse "Send now" while this screen stands.</summary>
@@ -137,6 +137,20 @@ public class C2837ParkedPageTests
         await h.Queue.PageLostDeliveriesAsync(null, Ct);
 
         (await PageAsync(h)).Title.ShouldEndWith(Unconfirmed + Refused(why));
+    }
+
+    /// <summary>The box holds the message, whose empty row hides it from the ordinary reader. "Send now" submits it.</summary>
+    [Test]
+    public async Task C2837_A_message_with_paragraphs_in_the_box()
+    {
+        const string body = "the first paragraph\n\nthe second one";
+        await using var h = await CreateAsync(AgentKind.Codex);
+        Show(h, "\n\u203a the first paragraph\n\n  the second one\n\n  GPT-6.1-Sol medium \u00b7 /test/cwd");
+        await SeedAsync(h, attempts: 3, DeliveryVerdict.NoSubmitOutput, TimeSpan.FromMinutes(1), body);
+
+        await h.Queue.PageLostDeliveriesAsync(null, Ct);
+
+        (await PageAsync(h)).Title.ShouldEndWith(LookFirst);
     }
 
     /// <summary>A person's message on an agent that is not always on has one try, and the dialog can be open then too.</summary>
