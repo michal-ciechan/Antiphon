@@ -91,6 +91,8 @@ if ($IsWindows) {
         start.ArgumentList.Add("--treenode-filter");
         start.ArgumentList.Add("/*/*/FakeHerdrServerListenerTests/C801_CrashedOwnerLeaseReclaimed");
         start.Environment[OwnedFixtureMode] = mode;
+        if (FakeHerdrEndpoint.LeaseRootOverride.Value is { } leaseRoot)
+            start.Environment[FakeHerdrEndpoint.LeaseRootVariable] = leaseRoot;
         using var span = Antiphon.Tests.TestHelpers.TestTrace.ChunkSpan("Herdr peer process launch");
         return Process.Start(start) ?? throw new IOException("Herdr owned peer did not start.");
     }

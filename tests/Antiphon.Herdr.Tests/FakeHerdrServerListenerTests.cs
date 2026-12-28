@@ -234,6 +234,7 @@ public class FakeHerdrServerListenerTests
     [Test, Category("Integration")]
     public async Task C801_CrashedOwnerLeaseReclaimed()
     {
+        using var leases = new OwnLeaseRoot();
         var assembly = typeof(FakeHerdrServer).Assembly.Location;
         string endpointPath;
         await using (var child = await HerdrTestProcess.StartOwnedFixtureAsync(assembly))
@@ -244,6 +245,7 @@ public class FakeHerdrServerListenerTests
         }
         if (!OperatingSystem.IsWindows())
         {
+            OwnLeaseRoot.ReclaimAsAnotherTest();
             NativeFileIdentity.TryRead(endpointPath, out _).ShouldBeTrue();
             FakeHerdrEndpoint.ReclaimDeadLeases();
             NativeFileIdentity.TryRead(endpointPath, out _).ShouldBeFalse("C801_CRASH_RESIDUE_REMOVED");
@@ -252,6 +254,42 @@ public class FakeHerdrServerListenerTests
         await using var fake = new FakeHerdrServer();
         fake.Start(); await fake.WaitUntilListeningAsync();
         (await Client(fake).ConnectAndValidateAsync(CancellationToken.None)).Protocol.ShouldBe(20);
+    }
+
+    /// <summary>
+    /// A lease folder of one test. A dead lease in /tmp belongs to nobody: the next endpoint of any
+    /// parallel test reclaims it, before this test has looked at it.
+    /// </summary>
+    private sealed class OwnLeaseRoot : IDisposable
+    {
+        private readonly string? _root;
+
+        public OwnLeaseRoot()
+        {
+            if (OperatingSystem.IsWindows()) return;
+            // Short: a Unix socket path has at most 104 bytes on macOS.
+            _root = $"/tmp/ahr-{Guid.NewGuid().ToString("N")[..8]}";
+            Directory.CreateDirectory(_root);
+            FakeHerdrEndpoint.LeaseRootOverride.Value = _root;
+        }
+
+        /// <summary>What a new endpoint of a parallel test does, which does not know this folder.</summary>
+        public static void ReclaimAsAnotherTest()
+        {
+            Thread other;
+            using (ExecutionContext.SuppressFlow())
+            {
+                other = new Thread(FakeHerdrEndpoint.ReclaimDeadLeases);
+                other.Start();
+            }
+            other.Join();
+        }
+
+        public void Dispose()
+        {
+            FakeHerdrEndpoint.LeaseRootOverride.Value = null;
+            if (_root is not null) Directory.Delete(_root);
+        }
     }
 
     [Test]
@@ -376,11 +414,13 @@ public class FakeHerdrServerListenerTests
     public async Task C801_ChangedAndSymlinkSocketsAreNotReclaimed()
     {
         if (OperatingSystem.IsWindows()) return;
+        using var leases = new OwnLeaseRoot();
         var assembly = typeof(FakeHerdrServer).Assembly.Location;
         var first = await HerdrTestProcess.StartOwnedFixtureAsync(assembly);
         var path = first.EndpointPath!;
         var directory = Path.GetDirectoryName(path)!;
         await first.DisposeAsync();
+        OwnLeaseRoot.ReclaimAsAnotherTest();
         var sentinel = Path.Combine(directory, "sentinel");
         try
         {

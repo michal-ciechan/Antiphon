@@ -18,6 +18,17 @@ internal sealed class FakeHerdrEndpoint : IAsyncDisposable
     internal static AsyncLocal<Func<string, NativeFileIdentity.Identity?>?> ReclaimIdentityOverride { get; } = new();
     internal static AsyncLocal<Func<string, bool>?> ReclaimLinkOverride { get; } = new();
     private static readonly object ReclaimGate = new();
+
+    /// <summary>
+    /// The folder of the endpoint leases. Every new endpoint reclaims the dead leases in its folder, so a
+    /// test that inspects a dead lease uses a folder of its own: in /tmp a parallel test takes the lease
+    /// away first. A peer process gets the folder through the variable.
+    /// </summary>
+    internal const string LeaseRootVariable = "ANTIPHON_TEST_HERDR_LEASE_ROOT";
+    internal static AsyncLocal<string?> LeaseRootOverride { get; } = new();
+    private static string LeaseRoot =>
+        LeaseRootOverride.Value ?? Environment.GetEnvironmentVariable(LeaseRootVariable) ?? "/tmp";
+
     public string Path { get; }
     public string Session { get; }
     public bool OwnsDirectory => _directory is not null;
@@ -35,7 +46,7 @@ internal sealed class FakeHerdrEndpoint : IAsyncDisposable
 
         ReclaimDeadLeases();
         _leaseId = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
-        var directory = $"/tmp/ah-{_leaseId}";
+        var directory = $"{LeaseRoot}/ah-{_leaseId}";
         var path = System.IO.Path.Combine(directory, "s");
         if (Encoding.UTF8.GetByteCount(path) + 1 >= SocketPathLimit)
             throw new IOException($"Herdr test endpoint exceeds portable sun_path limit: {path}");
@@ -185,7 +196,7 @@ internal sealed class FakeHerdrEndpoint : IAsyncDisposable
 
     private static void ReclaimDeadLeasesCore()
     {
-        var candidates = Directory.EnumerateDirectories("/tmp", "ah-*").Take(64);
+        var candidates = Directory.EnumerateDirectories(LeaseRoot, "ah-*").Take(64);
         var inspected = 0;
         foreach (var directory in candidates)
         {
