@@ -4,3 +4,5 @@ Antiphon.Tests.Application.RemoteControlModalPersistenceTests
 Antiphon.Tests.Application.RemoteControlMaintenanceQueueTests
 # CARD-0514: named V-2 gate class; create/PATCH HTTP factory cost.
 Antiphon.Tests.Application.AgentRemoteControlGateTests
+# CARD-0514: recovery harness busy/idle health request.
+Antiphon.Tests.Application.RemoteControlRecoveryPtyIntegrationTests

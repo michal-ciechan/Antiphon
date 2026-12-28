@@ -62,8 +62,6 @@ Antiphon.Tests.Application.ChannelBridgeTests
 Antiphon.Tests.TestHelpers.TestDbFixtureLazyInitializationTests
 # CARD-2082 shared-store selection check retains the parent fixture's Slow category.
 Antiphon.Tests.Invariants.TestDbFixtureLazyInitializationInvariantTests
-# CARD-0514: recovery harness busy/idle health request.
-Antiphon.Tests.Application.RemoteControlRecoveryPtyIntegrationTests
 # CARD-0514: named V-2/V-7 launch-failure class includes boot RC and deferred-work cases.
 Antiphon.Tests.Application.AgentSessionLaunchFailureTests
 # CARD-0443: real producer plus standing notification/completion workers and recipient receipt; measured 62-85s.

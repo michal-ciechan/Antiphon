@@ -30,6 +30,7 @@
     <InternalsVisibleTo Include="Antiphon.Server.Herdr.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.PostLandMutation.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.StandingSessions.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.RemoteControl.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
     <InternalsVisibleTo Include="Antiphon.Agents.Codex.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Support" />
