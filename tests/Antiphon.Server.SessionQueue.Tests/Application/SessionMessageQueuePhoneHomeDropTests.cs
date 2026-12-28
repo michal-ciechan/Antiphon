@@ -17,7 +17,7 @@ namespace Antiphon.Tests.Application;
 // attempt and its transcript floor must survive, so the next flush asks the transcript before it
 // types anything again. Both are driven through the real transport: every terminal write the fake
 // adapter sees is first carried over a real phone-home connection to a scripted runner.
-// The queue alone runs on the scaled clock (ClockSpeed, as in SessionMessageQueueDeliveryVerificationTests), so its settle
+// The queue alone runs on the scaled clock (ClockSpeed), so its settle
 // times pass at a multiple of real time; the socket, PostgreSQL and the scripted runner stay real.
 [Category("Integration")]
 [NotInParallel("MessageQueue")]

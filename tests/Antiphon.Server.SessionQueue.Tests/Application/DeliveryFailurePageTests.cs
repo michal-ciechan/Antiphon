@@ -791,7 +791,8 @@ public class DeliveryFailurePageTests
     [Test]
     public async Task C2758_Reporting_screen_warning_follows_the_expectation_outcome()
     {
-        await using var f = await ExpectationDeliveryFixture.CreateAsync(observable: false);
+        await using var f = await ExpectationDeliveryFixture.CreateAsync(
+            observable: false, clock: QueueTestClock.SkippingDelays());
         f.Harness.Adapter.OnSubmitted = _ => Task.CompletedTask;
         var nudge = await f.NudgeAsync();
         int? atOutcome = null;

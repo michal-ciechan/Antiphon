@@ -91,7 +91,7 @@ public class C2821SendNowUnreadableScreenTests
         await SweepAtAsync(h, write.AddSeconds(140));
 
         h.Adapter.KillGenerationCalls.Count.ShouldBe(1);
-        // 30 s and 20 s of waiting for the record; the test clock runs 20 times as fast as the test.
+        // 30 s and 20 s of waiting for the record.
         h.Now.ShouldBeLessThan(write.AddSeconds(230));
         (await RowAsync(h)).Status.ShouldBe(QueuedMessageStatus.Pending, "the new session gets the message");
     }

@@ -33,7 +33,8 @@ internal sealed class ExpectationDeliveryFixture : IAsyncDisposable
     public RecordingCatchUp CatchUp { get; } = new();
 
     /// <param name="observable">One completed turn first, so the send has a transcript floor.</param>
-    public static async Task<ExpectationDeliveryFixture> CreateAsync(bool observable = true, ISessionRunnerClient? runner = null)
+    public static async Task<ExpectationDeliveryFixture> CreateAsync(bool observable = true, ISessionRunnerClient? runner = null,
+        TimeProvider? clock = null)
     {
         var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var world = await ExpectationTestWorld.CreateAsync(schema.ConnectionString);
@@ -49,6 +50,7 @@ internal sealed class ExpectationDeliveryFixture : IAsyncDisposable
             ConnectionString = schema.ConnectionString,
             AttachSessionId = world.OwnedSessionId,
             AttachAgentId = world.AgentId,
+            TimeProvider = clock,
             ConfigureServices = services =>
             {
                 services.AddSingleton<IExpectationPromptSender, SessionQueueExpectationPromptSender>();

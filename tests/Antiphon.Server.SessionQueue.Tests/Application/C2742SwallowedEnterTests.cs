@@ -26,7 +26,7 @@ public class C2742SwallowedEnterTests
 
     private static AppDbContext CreateContext() => BridgeQueueHarness.CreateContext();
 
-    // Pre-first-turn (no transcript rows), not always-on, the shared fast clock with the
+    // Pre-first-turn (no transcript rows), not always-on, with the
     // re-press margin SessionMessageQueueDeliveryVerificationTests uses (1 s re-Enter, 15 s deadline).
     private static Task<BridgeQueueHarness> CreateAsync() =>
         ClaudeDialogFixture.CreateBridgeAsync(new()

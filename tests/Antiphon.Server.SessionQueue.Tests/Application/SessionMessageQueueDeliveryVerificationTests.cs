@@ -2897,7 +2897,7 @@ public partial class SessionMessageQueueDeliveryVerificationTests
     [Test]
     public async Task C514_Multiline_release_keeps_LF_paste_and_separate_Enter()
     {
-        await using var h = await RemoteControlRecoveryHarness.CreateAsync();
+        await using var h = await RemoteControlRecoveryHarness.CreateAsync(clock: QueueTestClock.SkippingDelays());
         await h.Adapter.EnableClaudeDialogObservationAsync(h.Inner.ConnectionString, h.SessionId);
         const string body = "line one of the work\nline two of the work";
         await h.Queue.EnqueueAsync(h.SessionId, body, MessageSendMode.Now, CancellationToken.None);

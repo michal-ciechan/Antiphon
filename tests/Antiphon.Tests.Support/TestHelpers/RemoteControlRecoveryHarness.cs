@@ -43,7 +43,8 @@ internal sealed class RemoteControlRecoveryHarness : IAsyncDisposable
         bool transcriptBound = true,
         bool advertiseConditional = true,
         Action<SupervisionSettings>? configureSupervision = null,
-        Action<IServiceCollection>? extraServices = null)
+        Action<IServiceCollection>? extraServices = null,
+        TimeProvider? clock = null)
     {
         IsolatedTestSchema? isolatedSchema = null;
         string? cs = null;
@@ -62,6 +63,7 @@ internal sealed class RemoteControlRecoveryHarness : IAsyncDisposable
         {
             AlwaysOn = true,
             ConnectionString = cs,
+            TimeProvider = clock,
             Supervision = supervision,
             ConfigureServices = services =>
             {
