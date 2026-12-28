@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "4c4b911b73a590980ef4d0c0057544ca8bdd352cff95b302e0f7e8edb943710c",
+  "policyHash": "bb37439f655426f52f554be38924655a93074175d7533d927db4e1a5ffe01d77",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -742,12 +742,14 @@
         {
           "suite": "session-runner",
           "class": "LinuxPhoneHomeRunnerTests",
+          "platform": "windows",
           "reason": "Linux-only qualification; this profile is the automated Windows lane",
           "owner": "CARD-0590"
         },
         {
           "suite": "pty-host",
           "class": "LinuxPtyHostLauncherTests",
+          "platform": "windows",
           "reason": "Linux-only qualification; this profile is the automated Windows lane",
           "owner": "CARD-0590"
         },
@@ -757,6 +759,7 @@
           "methods": [
             "Linux_copy_preserves_execute_mode"
           ],
+          "platform": "windows",
           "reason": "Linux-only qualification; this profile is the automated Windows lane",
           "owner": "CARD-0590"
         },
@@ -827,6 +830,7 @@
           "methods": [
             "Symlinked_staged_document_is_refused_before_browser_launch"
           ],
+          "platform": "windows",
           "owner": "CARD-1313"
         },
         {
@@ -837,6 +841,7 @@
             "Real_browser_exit_zero_requires_a_fresh_nonempty_pdf",
             "Browser_nonzero_exit_cannot_reuse_a_stale_pdf"
           ],
+          "platform": "windows",
           "owner": "CARD-1313"
         },
         {
