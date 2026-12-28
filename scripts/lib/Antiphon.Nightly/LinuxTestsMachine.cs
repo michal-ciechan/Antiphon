@@ -18,9 +18,6 @@ namespace Antiphon.Nightly
 {
     public sealed class LinuxTestsMachine : ILinuxTestsMachine
     {
-        /// <summary>A group is stopped after this long.</summary>
-        public static readonly TimeSpan GroupLimit = TimeSpan.FromMinutes(30);
-
         private static readonly TimeSpan BuildLimit = TimeSpan.FromMinutes(60);
         private static readonly TimeSpan ListLimit = TimeSpan.FromMinutes(5);
         private const double SlotWaitMinutes = 240;
@@ -131,13 +128,15 @@ namespace Antiphon.Nightly
             return PsValue.AsArray(PsValue.Prop(NightlyDiagnosticLog.Read(found, "discovery"), "Nodes"));
         }
 
+        public LinuxTestsMarkers Markers(PolicySuite suite) => LinuxTestsMarkers.Read(AssemblyFile(suite.Assembly));
+
         public LinuxGroupRun Run(LinuxTestGroup group, string folder, bool noSlot)
         {
             var command = Host(group.Assembly).Concat(NightlyTestsPlan.NativeExecutionArguments(Path.Combine(folder, LinuxTestsFolder.TrxName),
                 Path.Combine(folder, LinuxTestsFolder.DiagnosticsName), group.Classes, group.ExactFilter, group.GroupFilter, group.MethodFilter));
             Directory.CreateDirectory(Path.Combine(folder, LinuxTestsFolder.DiagnosticsName));
             Stopwatch clock = null;
-            var exit = Phase(group.Id + " " + group.Assembly, command, Path.Combine(folder, LinuxTestsFolder.OutputName), GroupLimit, noSlot, HostEnvironment(group.Suite),
+            var exit = Phase(group.Id + " " + group.Assembly, command, Path.Combine(folder, LinuxTestsFolder.OutputName), TimeSpan.FromSeconds(group.LimitSeconds), noSlot, HostEnvironment(group.Suite),
                 () => clock = Stopwatch.StartNew());
             var seconds = clock?.Elapsed.TotalSeconds ?? 0;
             if (exit == BuildSlot.Interrupted) return new LinuxGroupRun(LinuxGroupEnd.Interrupted, null, seconds);
@@ -147,7 +146,9 @@ namespace Antiphon.Nightly
 
         // "dotnet" by name gives the phase a temporary directory of its own (BuildSlotPlatform.LeaseTemp).
         private IEnumerable<string> Host(string assembly) =>
-            new[] { "dotnet", "exec", Path.Combine(_checkout, "tests", assembly, "bin", "Debug", "net9.0", assembly + ".dll") };
+            new[] { "dotnet", "exec", AssemblyFile(assembly) };
+
+        private string AssemblyFile(string assembly) => Path.Combine(_checkout, "tests", assembly, "bin", "Debug", "net9.0", assembly + ".dll");
 
         // The rc's safe environment, without headed tests. Ryuk removes the test databases of a host that is killed.
         private Dictionary<string, string> HostEnvironment(string suite)

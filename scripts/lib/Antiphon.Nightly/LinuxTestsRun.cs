@@ -83,6 +83,9 @@ namespace Antiphon.Nightly
         /// <summary>The compiled tests of an assembly (discovery nodes); a refusal when they cannot be listed.</summary>
         object[] List(PolicySuite suite, string folder);
 
+        /// <summary>The platform markers of a suite's built assembly.</summary>
+        LinuxTestsMarkers Markers(PolicySuite suite);
+
         /// <summary>Runs one group; its files go to folder (LinuxTestsFolder's names).</summary>
         LinuxGroupRun Run(LinuxTestGroup group, string folder, bool noSlot);
     }
@@ -225,10 +228,12 @@ namespace Antiphon.Nightly
             _out.WriteLine(LinuxTestsOptions.Name + ": listing the tests of " + suites.Length + " assemblies");
             var compiled = new LinuxTestsSuite[suites.Length];
             Lanes(suites.Length, i => compiled[i] = new LinuxTestsSuite(suites[i].Id, suites[i].Assembly,
-                _machine.List(suites[i], Path.Combine(folder, "list", suites[i].Assembly))));
+                _machine.List(suites[i], Path.Combine(folder, "list", suites[i].Assembly)), _machine.Markers(suites[i])));
             if (Stopped() || !_notComplete.IsEmpty) return Finish();
 
-            _list = LinuxTestsList.Build(_inputs.Policy, compiled, _run.Only, _run.Suites.Length == 0);
+            var outside = _run.Suites.Length > 0 ? null : LinuxTestsList.Outside(_inputs.Policy)
+                .Select(suite => new LinuxTestsSuite(suite.Id, suite.Assembly, Array.Empty<object>(), _machine.Markers(suite))).ToArray();
+            _list = LinuxTestsList.Build(_inputs.Policy, compiled, outside, _inputs.SkipRoster, _run.Only);
             var refusal = KeepList();
             if (refusal != null)
             {
@@ -247,7 +252,7 @@ namespace Antiphon.Nightly
                 foreach (var group in groups)
                     _out.WriteLine(group.Id + "  " + Minutes(group.EstimatedSeconds) + " min  " + group.Tests.Length + " tests  " + group.Assembly + "  "
                         + string.Join(", ", group.Classes.Select(NightlyClassNames.Simple))
-                        + (group.EstimatedSeconds > LinuxTestsList.Prices.LoneClassBudgetSeconds ? "  (one method; planned over the 30 minutes it gets)" : ""));
+                        + (LinuxTestsSummary.Over(group.EstimatedSeconds) ? "  (one method over 30 minutes; it gets " + Minutes(group.LimitSeconds) + ")" : ""));
                 _notComplete.Enqueue("--plan: nothing was run");
                 return Finish();
             }

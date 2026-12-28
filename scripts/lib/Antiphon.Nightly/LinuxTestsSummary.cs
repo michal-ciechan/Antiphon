@@ -46,10 +46,14 @@ namespace Antiphon.Nightly
         public string Group { get; set; } = "";
         public string Assembly { get; set; } = "";
         public double EstimatedSeconds { get; set; }
+        public double LimitSeconds { get; set; }
         public double Seconds { get; set; }
         public string Ended { get; set; } = "";
         public int? Exit { get; set; }
         public int Results { get; set; }
+
+        /// <summary>Its classes, or its only method.</summary>
+        public string What { get; set; } = "";
     }
 
     public sealed class LinuxTestsClassTime
@@ -121,6 +125,9 @@ namespace Antiphon.Nightly
 
         public int Listed { get; set; }
         public int ListedLinuxOnly { get; set; }
+
+        /// <summary>What says that they are Linux-only, with the number of tests.</summary>
+        public SortedDictionary<string, int> LinuxOnlyBy { get; set; } = new SortedDictionary<string, int>(StringComparer.Ordinal);
         public int ListedIntegration { get; set; }
         public int ListedCases { get; set; }
         public int Passed { get; set; }
@@ -132,10 +139,20 @@ namespace Antiphon.Nightly
         public LinuxTestsSkip[] ExplainedSkips { get; set; } = Array.Empty<LinuxTestsSkip>();
         public LinuxTestsLeftOut[] LeftOut { get; set; } = Array.Empty<LinuxTestsLeftOut>();
         public LinuxTestsGroupTime[] Groups { get; set; } = Array.Empty<LinuxTestsGroupTime>();
+
+        /// <summary>The groups that were planned over the budget or took longer: tests to split or to speed up.</summary>
+        public LinuxTestsGroupTime[] Over30Minutes { get; set; } = Array.Empty<LinuxTestsGroupTime>();
         public LinuxTestsClassTime[] SlowestClasses { get; set; } = Array.Empty<LinuxTestsClassTime>();
 
         /// <summary>The measured classes without an entry, as rows that fit nightly-class-costs.json.</summary>
         public SortedDictionary<string, LinuxTestsCostRow> NewClassCosts { get; set; } = new SortedDictionary<string, LinuxTestsCostRow>(StringComparer.Ordinal);
+
+        /// <summary>Longer than a group should take (30 minutes).</summary>
+        internal static bool Over(double seconds) => seconds > LinuxTestsList.Prices.LoneClassBudgetSeconds;
+
+        // NativeWindowsGate appends this to its reason, and PlatformSkipGuardTests refuses any other place that writes it.
+        private const string WindowsGate = " [requires:windows]";
+        private static bool ByWindowsGate(LinuxTestResult row) => (row.Skip ?? "").TrimEnd().EndsWith(WindowsGate, StringComparison.Ordinal);
 
         private static bool Skipped(LinuxTestResult row) => row.Outcome == "NotExecuted" || row.Outcome == "Skipped";
 
@@ -194,7 +211,7 @@ namespace Antiphon.Nightly
                 var skips = launchOf.Rows.Where(Skipped).ToArray();
                 if (skips.Length == 0) { passed++; continue; }
                 var name = test.Class + "." + test.Method;
-                var unknown = skips.Where(row => NightlyChunkVerdict.FindSkipEntry(PsValue.Record(("Outcome", row.Outcome),
+                var unknown = skips.Where(row => !ByWindowsGate(row) && NightlyChunkVerdict.FindSkipEntry(PsValue.Record(("Outcome", row.Outcome),
                     ("Identity", row.Class + "." + row.Method), ("DebugTrace", row.Skip)), "linux", evidence.SkipRoster) == null).ToArray();
                 if (unknown.Length > 0) unexplained.AddRange(unknown.Select(row => Reason(row)).Distinct().Select(reason => (reason, name)));
                 else explained.AddRange(skips.Select(row => Reason(row)).Distinct().Select(reason => (reason, name)));
@@ -223,12 +240,15 @@ namespace Antiphon.Nightly
                 Problems = problems.ToArray(), Failed = failed.ToArray(), NoResult = noResult.ToArray(),
                 UnexplainedSkips = Grouped(unexplained), ExplainedSkips = Grouped(explained),
                 LeftOut = evidence.List?.LeftOut ?? Array.Empty<LinuxTestsLeftOut>(),
+                LinuxOnlyBy = new SortedDictionary<string, int>(listed.Where(test => test.LinuxOnly).GroupBy(test => test.LinuxOnlyBy)
+                    .ToDictionary(tests => tests.Key, tests => tests.Count()), StringComparer.Ordinal),
                 Groups = evidence.Results.Select(group => new LinuxTestsGroupTime
                 {
-                    Part = group.Part, Group = group.Group, Assembly = group.Assembly, EstimatedSeconds = group.EstimatedSeconds,
-                    Seconds = group.Seconds, Ended = group.Ended, Exit = group.Exit, Results = group.Results.Length,
+                    Part = group.Part, Group = group.Group, Assembly = group.Assembly, EstimatedSeconds = group.EstimatedSeconds, LimitSeconds = group.LimitSeconds,
+                    Seconds = group.Seconds, Ended = group.Ended, Exit = group.Exit, Results = group.Results.Length, What = group.What,
                 }).ToArray(),
             };
+            summary.Over30Minutes = summary.Groups.Where(group => Over(group.EstimatedSeconds) || Over(group.Seconds)).ToArray();
             summary.Times(evidence);
             var reds = problems.Count + failed.Count + noResult.Count + unexplained.Count;
             summary.ExitCode = evidence.List == null || evidence.NotComplete.Length > 0 ? NotCompleteExit : reds > 0 ? RedExit : GreenExit;
@@ -280,6 +300,7 @@ namespace Antiphon.Nightly
             const string prefix = "Skipped: ";
             var text = (row.Skip ?? "").Trim();
             if (text.StartsWith(prefix, StringComparison.Ordinal)) text = text.Substring(prefix.Length);
+            if (ByWindowsGate(row)) text = "Windows-only marker: " + text.Substring(0, text.Length - WindowsGate.Length);
             return text.Length == 0 ? "no reason given" : text.Replace("\r", "").Replace('\n', ' ');
         }
 
@@ -306,7 +327,8 @@ namespace Antiphon.Nightly
             Out();
             Out("- SHA: " + Sha);
             Out("- Scope: " + (Only.Length == 0 ? "Linux-only and Integration" : Only) + (Suites.Length == 0 ? "" : ", only the suites " + string.Join(", ", Suites)));
-            Out("- Listed: " + Listed + " tests (" + ListedLinuxOnly + " Linux-only, " + ListedIntegration + " Integration; a test can be both), " + ListedCases + " cases");
+            Out("- Listed: " + Listed + " tests (" + ListedLinuxOnly + " Linux-only"
+                + (LinuxOnlyBy.Count == 0 ? "" : ": " + string.Join(", ", LinuxOnlyBy.Select(pair => pair.Value + " by " + pair.Key))) + "; " + ListedIntegration + " Integration; a test can be both), " + ListedCases + " cases");
             Out("- Run folder: " + RunFolder);
             if (Resumed > 0) Out("- Resumed " + Resumed + (Resumed == 1 ? " time" : " times") + ": a group's name starts with its part, p1 is the first run");
             foreach (var part in Parts)
@@ -327,7 +349,17 @@ namespace Antiphon.Nightly
             if (LeftOut.Length > 0)
             {
                 Section("Left out");
-                foreach (var row in LeftOut) Out("- " + row.Suite + ": " + (row.Tests.HasValue ? row.Tests + " tests: " : "not counted: ") + row.Reason);
+                foreach (var row in LeftOut) Out("- " + row.Suite + ": " + (row.Tests.HasValue ? row.Tests + " tests: " : "not counted: ") + row.Reason
+                    + (row.LinuxOnly.Length == 0 ? "" : ". Linux-only among them: " + string.Join(", ", row.LinuxOnly)));
+            }
+            if (Over30Minutes.Length > 0)
+            {
+                Section("Over 30 minutes (" + Over30Minutes.Length + ")");
+                Out("Split these or make them faster. One method planned over 30 minutes is stopped only after twice its plan.");
+                Out();
+                foreach (var group in Over30Minutes)
+                    Out("- " + group.Group + " " + group.What + " [" + group.Assembly + "]: planned " + Minutes(group.EstimatedSeconds) + " min, took " + Minutes(group.Seconds)
+                        + ", limit " + Minutes(group.LimitSeconds));
             }
             if (Groups.Length > 0)
             {

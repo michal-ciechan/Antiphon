@@ -1,8 +1,9 @@
 // CARD-2810: what scripts/antiphon test-linux must run, and in which groups. The list is derived, never written by hand:
 // the compiled test assemblies of the policy's rc profile say which tests exist, and tests/test-execution-policy.json says
-// which of them only Linux can run (its "platform": "windows" exclusion rows; LinuxOnlyCensus keeps those rows in step
-// with the markers in the source). The Integration category comes from the compiled tests. The groups are the nightly
-// planner's (LaunchPlanner), with its class costs. Plain C#: no PowerShell types. ASCII only.
+// which of them only Linux can run (its "platform": "windows" exclusion rows). Two more sources close the gaps of those
+// rows: the markers in the compiled assemblies (LinuxTestsMarkers), and the tests that tests/expected-platform-skips.json
+// lets Windows skip. The Integration category comes from the compiled tests. The groups are the nightly planner's
+// (LaunchPlanner), with its class costs. Plain C#: no PowerShell types. ASCII only.
 #nullable disable
 using System;
 using System.Collections;
@@ -25,8 +26,11 @@ namespace Antiphon.Nightly
         /// <summary>How many compiled cases (data rows) the method has.</summary>
         public int Cases { get; set; }
 
-        /// <summary>Only Linux can run it: a "platform": "windows" row of the policy excludes it from the Windows rc.</summary>
-        public bool LinuxOnly { get; set; }
+        /// <summary>The Windows rc gives it no result.</summary>
+        public bool LinuxOnly => LinuxOnlyBy.Length > 0;
+
+        /// <summary>What says so: LinuxTestsList.ByPolicy, ByMarker or ByRoster; empty when it is not Linux-only.</summary>
+        public string LinuxOnlyBy { get; set; } = "";
         public bool Integration { get; set; }
 
         /// <summary>Its identity in the run: assembly, class and method.</summary>
@@ -41,10 +45,13 @@ namespace Antiphon.Nightly
         public string Suite { get; set; } = "";
         public string Reason { get; set; } = "";
         public int? Tests { get; set; }
+
+        /// <summary>The Linux-only ones among them, by name: no other run has them.</summary>
+        public string[] LinuxOnly { get; set; } = Array.Empty<string>();
     }
 
-    /// <summary>A suite's compiled tests: the discovery nodes of NightlyDiagnosticLog.</summary>
-    public sealed record LinuxTestsSuite(string Id, string Assembly, object[] Nodes);
+    /// <summary>A suite's compiled tests: the discovery nodes of NightlyDiagnosticLog, and the platform markers.</summary>
+    public sealed record LinuxTestsSuite(string Id, string Assembly, object[] Nodes, LinuxTestsMarkers Markers);
 
     /// <summary>One test host launch: one filter over one assembly.</summary>
     public sealed class LinuxTestGroup
@@ -59,6 +66,9 @@ namespace Antiphon.Nightly
 
         /// <summary>The planner's estimate.</summary>
         public double EstimatedSeconds { get; set; }
+
+        /// <summary>The launch is stopped after this long.</summary>
+        public double LimitSeconds { get; set; }
 
         /// <summary>The methods this launch must give a result for.</summary>
         public LinuxTest[] Tests { get; set; } = Array.Empty<LinuxTest>();
@@ -76,14 +86,31 @@ namespace Antiphon.Nightly
         public const string LinuxOnly = "linux-only";
         public const string Integration = "integration";
 
+        /// <summary>The reason under which a test with a Windows-only marker is left out.</summary>
+        public const string WindowsMarker = "explained: Windows-only marker";
+
+        public const string ByPolicy = "a policy row";
+        public const string ByMarker = "a marker without a row";
+        public const string ByRoster = "the roster of Windows skips";
+
         /// <summary>The groups' price: 15 minutes is the target, 30 the most a class may take before it is split by method.</summary>
         public static NightlyLaunchPrices Prices { get; } = new NightlyLaunchPrices(900, 1800);
 
         public LinuxTest[] Tests { get; init; } = Array.Empty<LinuxTest>();
         public LinuxTestsLeftOut[] LeftOut { get; init; } = Array.Empty<LinuxTestsLeftOut>();
 
-        /// <summary>Policy rows that name no compiled test: the policy or a build is wrong, so the run is red.</summary>
+        /// <summary>
+        /// Policy rows, roster entries and markers without a compiled test, and Linux-only markers without a policy row: the
+        /// source, the policy and the roster do not agree, so a test could be missing, and the run is red.
+        /// </summary>
         public string[] Problems { get; init; } = Array.Empty<string>();
+
+        /// <summary>The suites with a test assembly that the profile does not have.</summary>
+        public static PolicySuite[] Outside(ExecutionPolicy policy)
+        {
+            var inside = Suites(policy, null).Select(suite => suite.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return policy.Suites.Values.Where(suite => !string.IsNullOrWhiteSpace(suite.Assembly) && !inside.Contains(suite.Id)).ToArray();
+        }
 
         /// <summary>The suites with a test assembly in the profile, in policy order; the named ones when any are named.</summary>
         public static PolicySuite[] Suites(ExecutionPolicy policy, IReadOnlyCollection<string> named)
@@ -99,11 +126,15 @@ namespace Antiphon.Nightly
 
         /// <summary>
         /// The owed tests of the compiled suites. only: linux-only, integration, or empty for both. A test that another row
-        /// of the profile excludes (no platform, or linux) is left out and counted under that row's reason.
+        /// of the profile excludes (no platform, or linux) or that is marked Windows-only is left out and counted under that
+        /// reason. outside: the policy's suites that its profile does not have, with their markers; null when the run is of
+        /// named suites, and then only these suites are checked.
         /// </summary>
-        public static LinuxTestsList Build(ExecutionPolicy policy, IReadOnlyList<LinuxTestsSuite> suites, string only, bool allSuites)
+        public static LinuxTestsList Build(ExecutionPolicy policy, IReadOnlyList<LinuxTestsSuite> suites, IReadOnlyList<LinuxTestsSuite> outside, object[] skipRoster, string only)
         {
             var profile = NightlyPolicy.Profile(policy, Profile);
+            var roster = new HashSet<string>(skipRoster.Where(entry => Text(entry, "platform") == "windows" && NightlyChunkVerdict.ReasonClass(entry) == "platform")
+                .Select(entry => Text(entry, "test")), StringComparer.Ordinal);
             var tests = new List<LinuxTest>();
             var leftOut = new List<LinuxTestsLeftOut>();
             var problems = new List<string>();
@@ -115,45 +146,63 @@ namespace Antiphon.Nightly
                 var excluded = new ProfileExclusionIndex(NightlyPolicy.ProfileExclusions(policy, Profile, suite.Id, "linux"));
                 problems.AddRange(Unmatched(suite, linuxRows));
 
+                var listed = new HashSet<string>(StringComparer.Ordinal);
+                var unlisted = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
                 var owed = new Dictionary<string, LinuxTest>(StringComparer.Ordinal);
-                var reasons = new SortedDictionary<string, HashSet<string>>(StringComparer.Ordinal);
+                var reasons = new SortedDictionary<string, Dictionary<string, LinuxTest>>(StringComparer.Ordinal);
                 foreach (var node in suite.Nodes)
                 {
                     var test = new LinuxTest
                     {
                         Suite = suite.Id, Assembly = suite.Assembly, Class = NightlyClassNames.Bare(Text(node, "ClassName")), Method = Text(node, "Method"),
-                        LinuxOnly = linuxOnly.Excluded(node),
                         Integration = PsValue.AsArray(PsValue.Prop(node, "Categories")).Any(category => PsValue.Str(category) == "Integration"),
                     };
+                    var name = test.Class + "." + test.Method;
+                    listed.Add(name);
+                    test.LinuxOnlyBy = linuxOnly.Excluded(node) ? ByPolicy : suite.Markers.LinuxOnly.Contains(name) ? ByMarker : roster.Contains(name) ? ByRoster : "";
                     var browser = Same(suite.Id, EndToEndSuite); // Left out whole, so counted whole.
+                    if (test.LinuxOnlyBy == ByMarker && !browser)
+                    {
+                        if (!unlisted.TryGetValue(test.Class, out var methods)) unlisted[test.Class] = methods = new SortedSet<string>(StringComparer.Ordinal);
+                        methods.Add(test.Method);
+                    }
                     if (!browser && !(test.LinuxOnly && only != Integration || test.Integration && only != LinuxOnly)) continue;
                     var reason = browser ? "browser tests are not part of this command"
-                        : excluded.Excluded(node) ? PsValue.Str(PsValue.Prop(excluded.EntryOf(node).Rows[0], "Reason")) : null;
+                        : excluded.Excluded(node) ? PsValue.Str(PsValue.Prop(excluded.EntryOf(node).Rows[0], "Reason"))
+                        : suite.Markers.WindowsOnly.Contains(name) ? WindowsMarker : null;
                     if (reason != null)
                     {
-                        if (!reasons.TryGetValue(reason, out var methods)) reasons[reason] = methods = new HashSet<string>(StringComparer.Ordinal);
-                        methods.Add(test.Key());
+                        if (!reasons.TryGetValue(reason, out var methods)) reasons[reason] = methods = new Dictionary<string, LinuxTest>(StringComparer.Ordinal);
+                        methods[name] = test;
                         continue;
                     }
                     if (!owed.TryGetValue(test.Key(), out var known)) owed[test.Key()] = known = test;
                     known.Cases++;
                 }
+                roster.ExceptWith(listed);
                 tests.AddRange(owed.Values);
-                leftOut.AddRange(reasons.Select(pair => new LinuxTestsLeftOut { Suite = suite.Id, Reason = pair.Key, Tests = pair.Value.Count }));
+                leftOut.AddRange(reasons.Select(pair => new LinuxTestsLeftOut
+                {
+                    Suite = suite.Id, Reason = pair.Key, Tests = pair.Value.Count, LinuxOnly = pair.Value.Where(test => test.Value.LinuxOnly).Select(test => test.Key).ToArray(),
+                }));
+                problems.AddRange(suite.Markers.LinuxOnly.Where(name => !listed.Contains(name)).OrderBy(name => name, StringComparer.Ordinal)
+                    .Select(name => "marker without a test: " + suite.Id + "/" + name + " is marked Linux-only and the test host does not list it"));
+                problems.AddRange(unlisted.Select(pair => "marker without a policy row: " + suite.Id + "/" + pair.Key + ": " + string.Join(", ", pair.Value)));
             }
-            if (allSuites)
+            if (outside != null)
             {
-                var known = new HashSet<string>(suites.Select(suite => suite.Id), StringComparer.OrdinalIgnoreCase);
-                var rows = profile.Exclusions.Where(row => row.Platform == "windows" && !known.Contains(row.Suite)).ToLookup(row => row.Suite, StringComparer.OrdinalIgnoreCase);
-                foreach (var suite in policy.Suites.Values.Where(suite => !string.IsNullOrWhiteSpace(suite.Assembly) && !known.Contains(suite.Id)))
-                    leftOut.Add(new LinuxTestsLeftOut
-                    {
-                        Suite = suite.Id,
-                        Reason = "not in the policy's " + Profile + " profile" + (rows.Contains(suite.Id) ? "; the policy names Linux-only tests there: "
-                            + string.Join(", ", rows[suite.Id].SelectMany(row => row.Methods.Length == 0 ? new[] { row.Class } : row.Methods.Select(method => row.Class + "." + method))) : ""),
-                    });
-                foreach (var id in rows.Select(suite => suite.Key).Where(id => !policy.Suites.TryGetValue(id, out var suite) || string.IsNullOrWhiteSpace(suite.Assembly)))
-                    problems.Add("policy rows of suite " + id + ": it has no test assembly");
+                foreach (var suite in outside)
+                {
+                    var names = profile.Exclusions.Where(row => row.Platform == "windows" && Same(row.Suite, suite.Id))
+                        .SelectMany(row => row.Methods.Length == 0 ? new[] { row.Class } : row.Methods.Select(method => row.Class + "." + method)).ToList();
+                    bool Named(string name) => names.Any(known => name.EndsWith("." + known, StringComparison.Ordinal) || name.Contains("." + known + ".", StringComparison.Ordinal));
+                    names.AddRange(suite.Markers.LinuxOnly.Where(name => !Named(name)).OrderBy(name => name, StringComparer.Ordinal).ToArray());
+                    roster.RemoveWhere(name => Named(name));
+                    leftOut.Add(new LinuxTestsLeftOut { Suite = suite.Id, Reason = "not in the policy's " + Profile + " profile", LinuxOnly = names.ToArray() });
+                }
+                problems.AddRange(profile.Exclusions.Where(row => row.Platform == "windows").Select(row => row.Suite).Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Where(id => !suites.Concat(outside).Any(suite => Same(suite.Id, id))).Select(id => "policy rows of suite " + id + ": it has no test assembly"));
+                problems.AddRange(roster.OrderBy(name => name, StringComparer.Ordinal).Select(name => "skip roster: windows skips " + name + ", which no listed assembly has"));
             }
             return new LinuxTestsList
             {
@@ -205,7 +254,12 @@ namespace Antiphon.Nightly
                 if (lost != null) throw new NightlyRefusal("the planner put " + lost + " in no group");
             }
             var ordered = groups.OrderByDescending(group => group.EstimatedSeconds).ThenBy(group => group.Assembly, StringComparer.Ordinal).ToArray();
-            for (var i = 0; i < ordered.Length; i++) ordered[i].Id = idPrefix + (i + 1).ToString("000", CultureInfo.InvariantCulture);
+            for (var i = 0; i < ordered.Length; i++)
+            {
+                ordered[i].Id = idPrefix + (i + 1).ToString("000", CultureInfo.InvariantCulture);
+                // The planner splits a class over the budget by method, so only one method can be planned over it.
+                ordered[i].LimitSeconds = ordered[i].EstimatedSeconds > Prices.LoneClassBudgetSeconds ? 2 * ordered[i].EstimatedSeconds : Prices.LoneClassBudgetSeconds;
+            }
             return ordered;
         }
 

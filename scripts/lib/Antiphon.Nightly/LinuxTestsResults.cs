@@ -52,7 +52,11 @@ namespace Antiphon.Nightly
         public string Suite { get; set; } = "";
         public string Assembly { get; set; } = "";
         public string[] Classes { get; set; } = Array.Empty<string>();
+
+        /// <summary>Its classes, or its only method.</summary>
+        public string What { get; set; } = "";
         public double EstimatedSeconds { get; set; }
+        public double LimitSeconds { get; set; }
 
         /// <summary>From the host's start to its end, without the wait for a slot.</summary>
         public double Seconds { get; set; }
@@ -155,7 +159,8 @@ namespace Antiphon.Nightly
             var result = new LinuxGroupResult
             {
                 Part = part, Group = group.Id, Suite = group.Suite, Assembly = group.Assembly, Classes = group.Classes,
-                EstimatedSeconds = group.EstimatedSeconds, Seconds = Math.Round(seconds, 1), Ended = ended, Exit = exit,
+                What = group.Tests.Length == 1 ? group.Tests[0].Class + "." + group.Tests[0].Method : string.Join(", ", group.Classes.Select(NightlyClassNames.Simple)),
+                EstimatedSeconds = group.EstimatedSeconds, LimitSeconds = group.LimitSeconds, Seconds = Math.Round(seconds, 1), Ended = ended, Exit = exit,
             };
             var whole = FromTrx(Path.Combine(folder, TrxName));
             result.WholeFile = whole != null;

@@ -19,6 +19,7 @@ public sealed class LinuxTestsRunTests
 {
     private const string Alpha = "Antiphon.Alpha.Tests";
     private const string Beta = "Antiphon.Beta.Tests";
+    private const string ManualTests = "Antiphon.Manual.Tests";
 
     // ---- the list -------------------------------------------------------------------------------------------------
 
@@ -66,17 +67,74 @@ public sealed class LinuxTestsRunTests
     }
 
     [Test]
-    public void Linux_only_tests_outside_the_profile_are_named_and_no_problem()
+    public void Linux_only_tests_that_this_run_leaves_out_are_named()
     {
         using var world = World.WithTwoSuites();
         world.Manual.Add("manual-lane");
         world.Exclusions.Add(LinuxRow("manual-lane", "Mutex", "Reads_on_unix"));
         world.Exclusions.Add(LinuxRow("no-such-suite", "Mutex"));
+        world.MarkedLinux[ManualTests] = ["Ns.Locks.Holds", "Ns.Mutex.Reads_on_unix"];
+        world.Compiled[Alpha].AddRange(Tests("Ns.Mixed", "By_hand", 1));
+        world.Exclusions.Add(LinuxRow("alpha", "Mixed", "By_hand"));
+        world.Exclusions.Add("""{ "suite": "alpha", "class": "Mixed", "methods": ["By_hand"], "reason": "run by hand", "owner": "CARD-1" }""");
+        world.AddSuite("e2e", "Antiphon.E2E", [.. Tests("Ns.Page", "Opens", 2, "Integration"), .. Tests("Ns.Page", "On_linux", 1, "E2E")]);
+        world.MarkedLinux["Antiphon.E2E"] = ["Ns.Page.On_linux"];
 
-        var list = world.List();
+        world.Run().ShouldBe(LinuxTestsSummary.RedExit);
 
-        list.LeftOut.ShouldHaveSingleItem().Reason.ShouldBe("not in the policy's rc profile; the policy names Linux-only tests there: Mutex.Reads_on_unix");
-        list.Problems.ShouldBe(["policy rows of suite no-such-suite: it has no test assembly"]);
+        world.Summary().LeftOut.Select(row => (row.Suite, row.Reason, row.Tests, string.Join(",", row.LinuxOnly))).ShouldBe([
+            ("alpha", "run by hand", (int?)1, "Ns.Mixed.By_hand"),
+            ("e2e", "browser tests are not part of this command", 2, "Ns.Page.On_linux"),
+            ("manual-lane", "not in the policy's rc profile", null, "Mutex.Reads_on_unix,Ns.Locks.Holds")], ignoreOrder: true);
+        world.Summary().Problems.ShouldBe(["policy rows of suite no-such-suite: it has no test assembly"]);
+        world.Markdown().ShouldContain("Linux-only among them: Ns.Mixed.By_hand");
+    }
+
+    [Test]
+    public void A_linux_only_marker_without_a_policy_row_runs_and_is_a_red_with_its_name()
+    {
+        using var world = World.WithTwoSuites();
+        world.MarkedLinux[Alpha] = ["Ns.Mixed.Only_linux", "Ns.Plain.Adds", "Ns.Signals.First", "Ns.Hidden.Never_listed"];
+
+        world.Run("--only", "linux-only").ShouldBe(LinuxTestsSummary.RedExit);
+
+        world.Machine.LaunchedTests.ShouldContain("Ns.Plain.Adds");
+        world.List(LinuxTestsList.LinuxOnly).Tests.Single(test => test.Method == "Adds").LinuxOnlyBy.ShouldBe(LinuxTestsList.ByMarker);
+        world.Summary().Problems.ShouldBe([
+            "marker without a test: alpha/Ns.Hidden.Never_listed is marked Linux-only and the test host does not list it",
+            "marker without a policy row: alpha/Ns.Plain: Adds"]);
+    }
+
+    [Test]
+    public void A_test_that_the_roster_lets_windows_skip_is_linux_only()
+    {
+        using var world = World.WithTwoSuites();
+        world.Roster("Ns.Plain.Adds", "needs mkfifo", "windows");
+        world.Roster("Ns.Mixed.Everywhere", "only here", "linux");
+        world.Roster("Ns.Gone.Away", "needs mkfifo", "windows");
+
+        var list = world.List(LinuxTestsList.LinuxOnly);
+
+        list.Tests.Select(test => (test.Method, test.LinuxOnlyBy)).ShouldBe([
+            ("Only_linux", LinuxTestsList.ByPolicy), ("Adds", LinuxTestsList.ByRoster), ("First", LinuxTestsList.ByPolicy), ("Second", LinuxTestsList.ByPolicy),
+            ("Integration_and_linux", LinuxTestsList.ByPolicy)]);
+        list.Problems.ShouldBe(["skip roster: windows skips Ns.Gone.Away, which no listed assembly has"]);
+        world.Run("--only", "linux-only");
+        world.Markdown().ShouldContain("(5 Linux-only: 4 by a policy row, 1 by the roster of Windows skips; 1 Integration");
+    }
+
+    [Test]
+    public void A_windows_only_marker_is_explained_and_not_owed()
+    {
+        using var world = World.WithTwoSuites();
+        world.Compiled[Alpha].AddRange(Tests("Ns.Console", "Allocates", 2, "Integration"));
+        world.MarkedWindows[Alpha] = ["Ns.Console.Allocates"];
+
+        world.Run().ShouldBe(LinuxTestsSummary.GreenExit, world.Output);
+
+        world.Machine.LaunchedTests.ShouldNotContain("Ns.Console.Allocates");
+        var row = world.Summary().LeftOut.ShouldHaveSingleItem();
+        (row.Reason, row.Tests).ShouldBe(("explained: Windows-only marker", 1));
     }
 
     [Test]
@@ -124,6 +182,35 @@ public sealed class LinuxTestsRunTests
         groups.Length.ShouldBeGreaterThan(1);
         groups.ShouldAllBe(group => group.EstimatedSeconds <= 900 && (group.MethodFilter + group.ExactFilter).Length > 0);
         groups.Sum(group => group.Tests.Length).ShouldBe(8);
+    }
+
+    [Test]
+    public void One_method_over_thirty_minutes_gets_twice_its_plan_and_is_named()
+    {
+        using var world = new World();
+        world.AddSuite("alpha", Alpha, [.. Tests("Ns.Huge", "Never_split", 40, "Integration"), .. Tests("Ns.Small", "Adds", 1, "Integration")]);
+        world.Costs["Ns.Huge"] = 60.0; // 40 cases: 40 minutes, and no method to split off.
+
+        world.Run().ShouldBe(LinuxTestsSummary.GreenExit, world.Output);
+
+        world.Machine.Launched.Select(group => (group.Tests[0].Method, group.LimitSeconds)).ShouldBe([("Never_split", 4800.0), ("Adds", 1800.0)], ignoreOrder: true);
+        var slow = world.Summary().Over30Minutes.ShouldHaveSingleItem();
+        (slow.Group, slow.EstimatedSeconds, slow.LimitSeconds).ShouldBe(("p1-001", 2400.0, 4800.0));
+        var text = world.Markdown();
+        text.ShouldContain("## Over 30 minutes (1)");
+        text.ShouldContain("Ns.Huge.Never_split");
+        text.IndexOf("## Over 30 minutes", StringComparison.Ordinal).ShouldBeLessThan(text.IndexOf("## Groups", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public void A_group_that_took_over_thirty_minutes_is_named_too()
+    {
+        using var world = World.WithTwoSuites();
+        world.Machine.Seconds = group => group.Assembly == Beta ? 1900 : 12;
+
+        world.Run().ShouldBe(LinuxTestsSummary.GreenExit, world.Output);
+
+        world.Summary().Over30Minutes.ShouldHaveSingleItem().Assembly.ShouldBe(Beta);
     }
 
     [Test]
@@ -207,6 +294,26 @@ public sealed class LinuxTestsRunTests
         var skip = world.Summary().UnexplainedSkips.ShouldHaveSingleItem();
         skip.Reason.ShouldBe("needs a printer");
         skip.Tests.ShouldBe(["Ns.Mixed.Only_linux", "Ns.Signals.First"]);
+    }
+
+    [Test]
+    [Arguments("", true)]
+    [Arguments(" and more", false)]
+    [Arguments(null, false)]
+    public void Only_the_windows_gates_own_marker_explains_a_skip(string? after, bool explained)
+    {
+        const string text = "Requires Windows";
+        var gate = Should.Throw<TUnit.Core.Exceptions.SkipTestException>(() => Antiphon.TestSupport.NativeWindowsGate.Require(text, isWindows: false)).Message;
+        gate.ShouldNotBe(text);
+        var reason = after == null ? text : gate + after;
+        using var world = World.WithTwoSuites();
+        world.Machine.Outcomes["Ns.Database.Reads"] = Outcome.Skipped(reason);
+
+        world.Run().ShouldBe(explained ? LinuxTestsSummary.GreenExit : LinuxTestsSummary.RedExit, world.Output);
+
+        var skip = (explained ? world.Summary().ExplainedSkips : world.Summary().UnexplainedSkips).ShouldHaveSingleItem();
+        skip.Reason.ShouldBe(explained ? "Windows-only marker: " + text : reason);
+        skip.Tests.ShouldBe(["Ns.Database.Reads"]);
     }
 
     [Test]
@@ -473,6 +580,18 @@ public sealed class LinuxTestsRunTests
     }
 
     [Test]
+    public void The_markers_are_read_from_a_compiled_assembly()
+    {
+        var markers = LinuxTestsMarkers.Read(typeof(LinuxTestsRunTests).Assembly.Location);
+
+        // One marks its methods, one its class.
+        markers.LinuxOnly.ShouldContain(typeof(LinuxBuildSlotPhaseTests).FullName + "." + nameof(LinuxBuildSlotPhaseTests.Phases_side_by_side_keep_their_output_and_exit_codes));
+        markers.WindowsOnly.ShouldContain(typeof(DesktopAppHostProcessLifetimeTests).FullName + "." + nameof(DesktopAppHostProcessLifetimeTests.Windows_AppHost_starts_and_stops_the_native_client_tree_with_long_path));
+        markers.LinuxOnly.ShouldAllBe(name => !name.StartsWith(typeof(LinuxTestsRunTests).FullName!));
+        Should.Throw<NightlyRefusal>(() => LinuxTestsMarkers.Read(Path.Combine(Path.GetTempPath(), "no-such-assembly.dll"))).Message.ShouldContain("no-such-assembly.dll");
+    }
+
+    [Test]
     public void A_shell_that_ignores_the_hangup_signal_is_seen()
     {
         LinuxTestsMachine.HangupIgnored("Name:\tdotnet\nSigIgn:\t0000000000001001\nSigCgt:\t0000000000000000\n").ShouldBeTrue();
@@ -561,6 +680,8 @@ public sealed class LinuxTestsRunTests
         /// <summary>Suites of the policy that its rc profile does not have.</summary>
         internal List<string> Manual { get; } = [];
         internal Dictionary<string, List<object>> Compiled { get; } = [];
+        internal Dictionary<string, string[]> MarkedLinux { get; } = [];
+        internal Dictionary<string, string[]> MarkedWindows { get; } = [];
         internal Hashtable Costs { get; } = new(StringComparer.OrdinalIgnoreCase);
         internal NightlyClassCosts CostTable => NightlyClassCosts.Of(Costs);
         internal string Output => _output.ToString() + _errors;
@@ -572,19 +693,29 @@ public sealed class LinuxTestsRunTests
             Compiled[assembly] = [.. tests];
         }
 
-        internal void Roster(string test, string reason) =>
-            _roster.Add(PsValue.Record(("platform", "linux"), ("test", test), ("reasonPrefix", reason)));
+        internal void Roster(string test, string reason, string platform = "linux") =>
+            _roster.Add(PsValue.Record(("platform", platform), ("test", test), ("reasonPrefix", reason)));
 
         internal ExecutionPolicy Policy() => ExecutionPolicy.Parse($$"""
             {
               "schemaVersion": 4,
-              "suites": { {{string.Join(",", _suites.Concat(Manual.Select(id => (Id: id, Assembly: "Manual.Tests"))).Select(suite => $$"""  "{{suite.Id}}": { "name": "{{suite.Assembly}}", "assembly": "{{suite.Assembly}}", "mode": "unattended" } """))}} },
+              "suites": { {{string.Join(",", _suites.Concat(Manual.Select(id => (Id: id, Assembly: ManualTests))).Select(suite => $$"""  "{{suite.Id}}": { "name": "{{suite.Assembly}}", "assembly": "{{suite.Assembly}}", "mode": "unattended" } """))}} },
               "profiles": { "rc": { "requiredSuites": [{{string.Join(",", _suites.Select(suite => $"\"{suite.Id}\""))}}], "exclusions": [{{string.Join(",", Exclusions)}}] } }
             }
             """);
 
-        internal LinuxTestsSuite[] Suites() => _suites.Select(suite => new LinuxTestsSuite(suite.Id, suite.Assembly, Compiled[suite.Assembly].ToArray())).ToArray();
-        internal LinuxTestsList List(string only = "") => LinuxTestsList.Build(Policy(), Suites(), only, allSuites: true);
+        internal LinuxTestsSuite[] Suites() => _suites.Select(suite => new LinuxTestsSuite(suite.Id, suite.Assembly, Compiled[suite.Assembly].ToArray(), MarkersOf(suite.Assembly))).ToArray();
+        internal LinuxTestsList List(string only = "") => LinuxTestsList.Build(Policy(), Suites(),
+            Manual.Select(id => new LinuxTestsSuite(id, ManualTests, [], MarkersOf(ManualTests))).ToArray(), _roster.ToArray(), only);
+
+        /// <summary>The markers of an assembly's tests, "Ns.Class.Method" by name.</summary>
+        internal LinuxTestsMarkers MarkersOf(string assembly)
+        {
+            var markers = new LinuxTestsMarkers();
+            markers.LinuxOnly.UnionWith(MarkedLinux.GetValueOrDefault(assembly, []));
+            markers.WindowsOnly.UnionWith(MarkedWindows.GetValueOrDefault(assembly, []));
+            return markers;
+        }
 
         internal int Run(params string[] arguments)
         {
@@ -654,6 +785,7 @@ public sealed class LinuxTestsRunTests
         internal Action<LinuxTestGroup>? Launching { get; set; }
         internal bool HangsAtTheEnd { get; set; }
         internal Func<LinuxTestGroup, int> Exit { get; set; } = _ => 0;
+        internal Func<LinuxTestGroup, double> Seconds { get; set; } = _ => 12;
 
         /// <summary>Asked before each method with the number finished: how the group is stopped there, or null.</summary>
         internal Func<LinuxTestGroup, int, string?>? Stop { get; set; }
@@ -680,6 +812,8 @@ public sealed class LinuxTestsRunTests
 
         public object[] List(PolicySuite suite, string folder) => world.Compiled.TryGetValue(suite.Assembly, out var tests) ? tests.ToArray()
             : throw new NightlyRefusal("the tests of " + suite.Assembly + " could not be listed");
+
+        public LinuxTestsMarkers Markers(PolicySuite suite) => world.MarkersOf(suite.Assembly);
 
         public LinuxGroupRun Run(LinuxTestGroup group, string folder, bool noSlot)
         {
@@ -717,7 +851,7 @@ public sealed class LinuxTestsRunTests
                 File.WriteAllText(Path.Combine(folder, LinuxTestsFolder.TrxName),
                     Trx(group.Tests.Select(test => (test.Class, test.Method, test.Cases, Of(test)))));
                 var failed = group.Tests.Any(test => Outcomes.TryGetValue(test.Class + "." + test.Method, out var outcome) && outcome.Word == "Failed");
-                return new LinuxGroupRun(LinuxGroupEnd.Ended, failed ? 2 : Exit(group), 12);
+                return new LinuxGroupRun(LinuxGroupEnd.Ended, failed ? 2 : Exit(group), Seconds(group));
             }
         }
     }
