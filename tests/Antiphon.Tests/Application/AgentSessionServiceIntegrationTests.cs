@@ -1607,7 +1607,7 @@ public class AgentSessionServiceIntegrationTests
         var warning = alerts.Items.ShouldHaveSingleItem();
         warning.SessionId.ShouldBe(session.Id);
         warning.Severity.ShouldBe(AlertSeverity.Warning);
-        warning.Detail.ShouldContain(RunnerCapabilityFeatures.SessionGenerationV1);
+        warning.Detail.ShouldContain("sessionGenerationV1");
     }
 
     private sealed class StopAlerts : IAlertService
