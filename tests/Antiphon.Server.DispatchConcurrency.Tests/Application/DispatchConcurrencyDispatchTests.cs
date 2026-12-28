@@ -471,6 +471,9 @@ public class DispatchConcurrencyDispatchTests
         await using var db = world.Shop.Db(busy);
         var outcome = await world.DispatcherWith(db).DispatchOneAsync(candidate, CancellationToken.None);
         outcome.ShouldBe(AgentTaskDispatcher.DispatchOneResult.Dispatched, "complete-recipient-prompt");
+        var refocus = await db.SessionQueuedMessages.SingleAsync(m =>
+            m.AgentSessionId == sessionId && m.ExecutionTaskId == candidate.Id && m.Body.StartsWith("/compact "));
+        refocus.Body.ShouldEndWith("path-busy", Case.Sensitive, "refocus belongs to the busy recipient");
         (await PromptCountAsync(world, sessionId)).ShouldBe(before, "complete-recipient-prompt");
         world.BindPrompt(sessionId);
         await world.Queue.FlushIfIdleAsync(sessionId, CancellationToken.None);
@@ -514,6 +517,7 @@ public class DispatchConcurrencyDispatchTests
 
         var row = await world.ReloadAsync(candidate.Id);
         row.Status.ShouldBe(AgentTaskStatus.Dispatched, "complete-recipient-prompt");
+        row.AgentSessionId.ShouldBe(sessionId, "complete-recipient-prompt");
         (await PromptCountAsync(world, sessionId)).ShouldBe(before, "complete-recipient-prompt");
         await using (var db = world.Shop.Db())
         {
@@ -534,6 +538,7 @@ public class DispatchConcurrencyDispatchTests
         }
 
         await world.Queue.FlushIfIdleAsync(sessionId, CancellationToken.None);
+        (await PromptCountAsync(world, sessionId)).ShouldBe(before + 1, "complete-recipient-prompt");
         var prompt = await world.LatestPromptAsync(sessionId);
         prompt.ShouldNotBeNull("complete-recipient-prompt");
         prompt.Text.ShouldContain("path-fault", Case.Sensitive, "complete-recipient-prompt");
