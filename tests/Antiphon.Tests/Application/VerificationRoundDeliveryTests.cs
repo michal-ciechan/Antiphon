@@ -202,8 +202,13 @@ public sealed class VerificationRoundDeliveryTests
                 await InsertAsync(session, TranscriptKinds.AssistantText, "delegate is mid-turn", connectionString: connection);
             adapter.OnSubmitted = async submitted =>
             {
-                await InsertAsync(session, TranscriptKinds.UserPrompt, submitted, timestamp: DateTime.UtcNow,
+                var promptAt = DateTime.UtcNow;
+                await InsertAsync(session, TranscriptKinds.UserPrompt, submitted, timestamp: promptAt,
                     connectionString: connection);
+                // The real CLI writes a manual boundary immediately after a /compact prompt.
+                if (submitted.StartsWith("/compact", StringComparison.Ordinal))
+                    await InsertAsync(session, TranscriptKinds.CompactBoundary, "(manual)",
+                        timestamp: promptAt.AddMilliseconds(1), connectionString: connection);
                 await InsertAsync(session, TranscriptKinds.TurnEnd, stopReason: TranscriptKinds.StopReasons.EndTurn,
                     connectionString: connection);
             };
