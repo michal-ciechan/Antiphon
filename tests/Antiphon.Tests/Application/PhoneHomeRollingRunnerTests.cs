@@ -74,6 +74,8 @@ public sealed partial class PhoneHomeRollingRunnerTests
         var missing = new List<string>();
         if (scenario != "pushed")
         {
+            // The stopped commit must be recoverable from the rebase, even if no branch names it.
+            if (scenario == "rebase") ScratchGit.Detach(mirror);
             var local = Commit(mirror, "second slice");
             if (scenario == "other-ref")
                 ScratchGit.Push(git.Runner, git.FullRef + ":refs/heads/rescue");
@@ -109,6 +111,7 @@ public sealed partial class PhoneHomeRollingRunnerTests
         ScratchGit.RefSha(git.Origin, git.FullRef).ShouldBe(published, "settlement must not push unfinished work");
         ScratchGit.Head(mirror).ShouldBe(head);
         var sync = world.Evidence()!.RemoteSync!;
+        (sync.UnpublishedCommits ?? []).Order().ShouldBe(missing.Order());
         var note = (await world.NoteAsync())!.Body;
         var events = await world.EventsAsync();
         if (missing.Count == 0)

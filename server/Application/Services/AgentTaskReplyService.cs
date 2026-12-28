@@ -1384,7 +1384,11 @@ public sealed partial class AgentTaskReplyService
             {
                 // Nobody dispatches Review against an unknown SHA.
                 task.NextStage = PipelineHandoffKind.Decide;
-                task.NextHandoff = remoteBlock == WorkspaceAdmissionBusyException.ProblemCode
+                task.NextHandoff = remoteBlock is RemoteSettlementSyncReasons.MirrorUnpublished
+                    or RemoteSettlementSyncReasons.MirrorNotOnBranch or RemoteSettlementSyncReasons.MirrorSequencer
+                    ? $"Runner sync blocked ({remoteBlock}). Recover the retained runner mirror, "
+                      + "then reply to this task for a fresh completion report."
+                    : remoteBlock == WorkspaceAdmissionBusyException.ProblemCode
                     ? $"Runner sync blocked ({remoteBlock}): wait for workspace admission to clear, then reply "
                       + "to this task for a fresh completion report."
                     : $"Runner sync blocked ({remoteBlock}): repair the desktop checkout or the task branch "
@@ -1443,21 +1447,31 @@ public sealed partial class AgentTaskReplyService
         if (remoteBlock is not null)
         {
             var sync = remote.Result!;
-            remoteBlockWarning = $"Runner sync {(sync.State == RemoteSettlementSyncState.Pending ? "unavailable" : sync.State.ToString().ToLowerInvariant())}: {remoteBlock}. "
-                + (sync.Reason == RemoteSettlementSyncReasons.MirrorDiverged
-                    ? $"Runner '{task.RunnerId}' mirror {task.RemoteWorktreePath} is at {sync.MirrorSha}, "
-                      + $"baseline {sync.BaselineSha}. This branch is fast-forward-only. Dispatch a fresh Code task "
-                      + $"on the same runner with --runner {task.RunnerId} --start-ref <wanted-base>; cherry-pick "
-                      + $"the retained commits from local branch {task.WorktreeBranch} and push."
-                    : sync.Reason == RemoteSettlementSyncReasons.Diverged
-                        ? $"Review the pushed tip {sync.RemoteSha} (Worktree Review with --start-ref {sync.RemoteSha}), "
-                          + $"then scripts/antiphon delegate land <owner> --expected-source-sha {sync.RemoteSha} "
-                          + "--review-evidence-id <guid> --recover-reviewed-source."
-                        : sync.Reason == WorkspaceAdmissionBusyException.ProblemCode
-                            ? "The report is retained. Once workspace admission is available, reply to this task "
-                              + "for a fresh completion report."
-                            : "The report is retained and the desktop checkout was left as found; repair it, then reply "
-                              + "to this task for a fresh completion report.");
+            var recovery = sync.Reason switch
+            {
+                RemoteSettlementSyncReasons.MirrorUnpublished or RemoteSettlementSyncReasons.MirrorNotOnBranch
+                    or RemoteSettlementSyncReasons.MirrorSequencer or RemoteSettlementSyncReasons.MirrorUnavailable =>
+                    $"Inspect the retained mirror {task.RemoteWorktreePath} on '{task.RunnerId}' at {sync.MirrorSha ?? "unknown"} "
+                    + "and recover the work before replying with a fresh completion report.",
+                RemoteSettlementSyncReasons.MirrorDiverged =>
+                    $"Runner '{task.RunnerId}' mirror {task.RemoteWorktreePath} is at {sync.MirrorSha}, "
+                    + $"baseline {sync.BaselineSha}. This branch is fast-forward-only. Dispatch a fresh Code task "
+                    + $"on the same runner with --runner {task.RunnerId} --start-ref <wanted-base>; cherry-pick "
+                    + $"the retained commits from local branch {task.WorktreeBranch} and push.",
+                RemoteSettlementSyncReasons.Diverged =>
+                    $"Review the pushed tip {sync.RemoteSha} (Worktree Review with --start-ref {sync.RemoteSha}), "
+                    + $"then scripts/antiphon delegate land <owner> --expected-source-sha {sync.RemoteSha} "
+                    + "--review-evidence-id <guid> --recover-reviewed-source.",
+                WorkspaceAdmissionBusyException.ProblemCode =>
+                    "The report is retained. Once workspace admission is available, reply to this task "
+                    + "for a fresh completion report.",
+                _ => "The report is retained and the desktop checkout was left as found; repair it, then reply "
+                    + "to this task for a fresh completion report.",
+            };
+            var state = sync.State == RemoteSettlementSyncState.Pending ? "unavailable" : sync.State.ToString().ToLowerInvariant();
+            remoteBlockWarning = $"Runner sync {state}: {remoteBlock}. {recovery}";
+            if (sync.UnpublishedCommits is { Length: > 0 } commits)
+                remoteBlockWarning += $"\n{commits.Length} commits not pushed: {string.Join("\n", commits)}";
             db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, remoteBlockWarning, now));
         }
 
@@ -1495,10 +1509,20 @@ public sealed partial class AgentTaskReplyService
 
         if (turn.FinalMessageMissing)
         {
-            callerWarning = FinalMessageMissingWarning(settledBody.Length, _settings.FinalMessageGraceSeconds);
+            var missing = FinalMessageMissingWarning(settledBody.Length, _settings.FinalMessageGraceSeconds);
+            callerWarning = callerWarning is null ? missing : $"{missing}\n\n{callerWarning}";
             db.AddEvent(NewEvent(
                 task.Id, AgentTaskEventType.Warning,
                 FinalMessageMissingDetail(settledBody.Length, _settings.FinalMessageGraceSeconds), now));
+        }
+
+        if (remote.Result is { State: RemoteSettlementSyncState.Synchronized or RemoteSettlementSyncState.Pending,
+            MirrorSha: null } uninspected && uninspected.RemoteSha != uninspected.BaselineSha)
+        {
+            var warning = $"Runner mirror {task.RemoteWorktreePath} could not be inspected for unpublished commits. "
+                + $"Only {uninspected.RemoteSha} was observed on the task branch.";
+            callerWarning = callerWarning is null ? warning : $"{callerWarning}\n\n{warning}";
+            db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, warning, now));
         }
 
         if (turn.Boundary is { AnswerUnconfirmed: true })

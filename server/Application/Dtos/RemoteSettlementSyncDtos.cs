@@ -63,6 +63,7 @@ public sealed record RemoteSettlementSyncResult(
     /// <summary>For RefOnly the compatible Desktop* SHA fields describe ref tips, never a checkout.</summary>
     public DesktopWorkspaceKind DesktopWorkspaceKind { get; init; }
     public Guid? TaskRefWorkspaceBindingId { get; init; }
+    public string[]? UnpublishedCommits { get; init; }
 
     /// <summary>Admission expired even if observing the owned ref gave a more specific refusal.</summary>
     internal bool AdmissionExpired { get; init; }
@@ -85,6 +86,9 @@ public static class RemoteSettlementSyncReasons
     public const string BranchNotPushed = "runner_branch_not_pushed";
     public const string ReportedCommitNotPushed = "runner_reported_commit_not_pushed";
     public const string MirrorDiverged = "runner_mirror_diverged";
+    public const string MirrorUnpublished = "runner_mirror_unpublished";
+    public const string MirrorNotOnBranch = "runner_mirror_not_on_branch";
+    public const string MirrorSequencer = "runner_mirror_sequencer_active";
     public const string MirrorPublishFailed = "runner_mirror_publish_failed";
     public const string MirrorUnavailable = "runner_mirror_unavailable";
     public const string Dirty = "runner_sync_dirty";

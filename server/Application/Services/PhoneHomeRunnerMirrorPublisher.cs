@@ -25,7 +25,8 @@ public sealed class PhoneHomeRunnerMirrorPublisher(ISessionRunnerDirectory runne
         if (DelegateBranchName.TryParse(branch, out var owned) && owned.CardNumber is not null
             && (await runner.GetCapabilitiesAsync(ct))?.Features?.Contains(RunnerCapabilityFeatures.WorkspaceCardBranchV1, StringComparer.Ordinal) != true)
             return null;
+        // Once the task has pushed, inspect only. Even an older runner must not complete a partial push.
         return await runner.PublishWorkspaceAsync(new PhoneHomeWorkspacePublishRequest(
-            task.RemoteWorktreePath, branch, baselineSha, remoteSha, true), ct);
+            task.RemoteWorktreePath, branch, baselineSha, remoteSha, Publish: remoteSha is null || remoteSha == baselineSha), ct);
     }
 }

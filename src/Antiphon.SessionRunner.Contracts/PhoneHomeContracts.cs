@@ -646,7 +646,8 @@ public sealed record PhoneHomeWorkspacePublishRequest(
     string Path, string Branch, string BaselineSha, string? RemoteSha, bool Publish);
 
 public sealed record PhoneHomeWorkspacePublishResponse(
-    string? Tip, string Relation, bool? DescendsFromBaseline, bool Dirty, bool Pushed, string? Refusal);
+    string? Tip, string Relation, bool? DescendsFromBaseline, bool Dirty, bool Pushed, string? Refusal,
+    string[]? UnpublishedCommits = null);
 
 public sealed record PhoneHomeWorkspaceRemoveResponse(bool Removed, string? Residue);
 

@@ -122,6 +122,8 @@ public sealed record RemoteSyncEvidence(
     public string? ObservationRef { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? SourceDescends { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? UnpublishedCommits { get; init; }
 
     public static RemoteSyncEvidence From(int attempt, RemoteSettlementSyncResult result) =>
         new(attempt, result.State, result.FullRef, result.RemoteSha,
@@ -132,6 +134,7 @@ public sealed record RemoteSyncEvidence(
             TaskRefWorkspaceBindingId = result.TaskRefWorkspaceBindingId,
             ObservationRef = result.ObservationRef,
             SourceDescends = result.SourceDescends,
+            UnpublishedCommits = result.UnpublishedCommits,
         };
 }
 
