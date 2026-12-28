@@ -73,6 +73,9 @@ namespace Antiphon.Scripts
             // The impacted-classes selector answers every input itself: exit 0 selected, 1 the table, catalog or index refused
             // or the audit failed, 2 usage, git failed or a release-evidence refusal.
             [ImpactedClassesCommand.Name] = ImpactedClassesCommand.Run,
+            // The merge-subset plan prices the selector's rows from nightly-class-costs.json: exit 0 printed,
+            // 1 the selector or the catalog refused, 2 usage.
+            [MergeSubsetPlanCommand.Name] = MergeSubsetPlanCommand.Run,
             // The derived impact index regeneration answers every input itself (unit 41): exit 0 the index was written (changed
             // or unchanged), 1 the driver project is missing or the build or the driver failed, 2 usage.
             [DerivedImpactIndexCommand.Name] = DerivedImpactIndexCommand.Run,
@@ -450,7 +453,7 @@ namespace Antiphon.Scripts
         {
             Console.Error.WriteLine("usage: antiphon-scripts live-lane-evidence <case> [<context.json>] | " + LiveLaneScanGatesUsage + " | " + LiveLaneRosterUsage + " | " + LiveLaneBindManifestUsage
                 + " | " + LiveLaneWriteFixtureUsage + " | " + LiveLaneCensusUsage + " | " + LiveLaneEmitPolicyHashUsage + " | " + LiveLaneGroupUsage + " | " + RcLedgerStampUsage + " | " + PostLandCommand.Usage + " | " + EvidenceCommand.Usage + " | " + NightlyProbeCommand.Usage + " | " + NightlyHealthCommand.Usage + " | " + NightlyReportCommand.Usage + " | " + NightlyTestsCommand.Usage + " | " + NightlyRunCommand.Usage + " | " + SummarizeTestPhasesCommand.Usage + " | " + NightlySeedCommand.Usage + " | " + ToolchainFloorCommand.Usage
-                + " | " + TestTimingReportCommand.Usage + " | " + TestTimingEventCommand.Usage + " | " + TestSelectionCommand.Usage + " | " + ImpactedClassesCommand.Usage
+                + " | " + TestTimingReportCommand.Usage + " | " + TestTimingEventCommand.Usage + " | " + TestSelectionCommand.Usage + " | " + ImpactedClassesCommand.Usage + " | " + MergeSubsetPlanCommand.Usage
                 + " | " + DerivedImpactIndexCommand.Usage + " | " + SlimMigrationDesignersCommand.Usage + " | " + RebaseOntoCommand.Usage + " | " + QualificationEtaCommand.Usage + " | " + WatchQualCommand.Usage
                 + " | " + ExportExpectedDurationRosterCommand.Usage + " | " + SummarizeTestTraceCommand.Usage + " | " + TestTraceBreakdownCommand.Usage
                 + " | " + RefreshNightlyClassCostsCommand.Usage + " | " + DigestCommand.Usage + " | " + HerdrUpstreamCheckCommand.Usage + " | " + GithubIssueQueueCommand.Usage + " | " + UxVotesCommand.Usage
