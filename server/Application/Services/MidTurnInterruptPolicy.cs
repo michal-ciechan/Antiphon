@@ -59,6 +59,7 @@ public static class MidTurnInterruptPolicy
     public const string ConversationKeyPrefix = "refine:";
     public const string ComposerUnreadable = "composer-unreadable";
     public const string TurnNotShown = "turn-not-shown";
+    public const string TranscriptUnread = "transcript-unread";
 
     public static string ConversationKey(Guid taskId, Guid requestId) =>
         $"{ConversationKeyPrefix}{taskId:N}:{requestId:N}";

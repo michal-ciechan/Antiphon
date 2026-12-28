@@ -351,6 +351,45 @@ public sealed class AgentTaskMidTurnRefineTests
         fx.Runner.ConditionalCalls.Count.ShouldBe(1);
     }
 
+    /// <summary>The time ends while the screen is read again: no key left, so the next request may send one.</summary>
+    [Test]
+    public async Task C2824_ATimeLimitThatEndsBetweenTwoTriesLeavesNoKeyBehind()
+    {
+        using var workspace = new TempWorkspace();
+        var fx = await PrepareAsync(workspace.Path, AgentTaskStatus.Working, AgentKind.Grok, SessionStatus.Running, false);
+        fx.Runner.StaleWrites = 1;
+        fx.Runner.OnTranscript = () => fx.Runner.ConditionalCalls.Count == 1 ? Task.Delay(600) : Task.CompletedTask;
+
+        (await InterruptAgainAsync(fx, TimeSpan.FromMilliseconds(200))).ShouldBe("not-confirmed:stale-observation");
+        fx.Runner.ConditionalCalls.Count.ShouldBe(1);
+        fx.Runner.OnTranscript = null;
+        (await InterruptAgainAsync(fx)).ShouldBe("written");
+    }
+
+    /// <summary>
+    /// Without the runner's records the end of the running turn may be unknown here. It would be stored after the key
+    /// and count as the answer to it.
+    /// </summary>
+    [Test]
+    [Arguments("pull-fails")]
+    [Arguments("runner-lost-its-records")]
+    public async Task C2824_NoKeyWithoutTheRunnersTranscript(string arm)
+    {
+        using var workspace = new TempWorkspace();
+        var fx = await PrepareAsync(workspace.Path, AgentTaskStatus.Working, AgentKind.Grok, SessionStatus.Running, false);
+        var records = fx.Runner.NextEntries[fx.SessionId];
+        if (arm == "pull-fails")
+            fx.Runner.OnTranscript = () => throw new HttpRequestException("runner unreachable");
+        else
+            fx.Runner.NextEntries.Remove(fx.SessionId);
+
+        (await InterruptAgainAsync(fx)).ShouldBe("refused:transcript-unread");
+        fx.Runner.ConditionalCalls.ShouldBeEmpty();
+        fx.Runner.OnTranscript = null;
+        fx.Runner.NextEntries[fx.SessionId] = records;
+        (await InterruptAgainAsync(fx)).ShouldBe("written");
+    }
+
     private static async Task<string?> InterruptAgainAsync(Prepared fx, TimeSpan? limit = null) => (await CreateService(fx, limit).RefineAsync(
         fx.Task.Id, Message, CancellationToken.None, interruptCurrentTurn: true, requestId: Guid.NewGuid())).InterruptWritten;
 
@@ -1029,7 +1068,7 @@ public sealed class AgentTaskMidTurnRefineTests
         var scope = new ScopeFactory(runner, clock, supervision);
         var (task, sessionId, started) = await SeedTaskAsync(workingDirectory, status, kind, sessionStatus);
         if (status != AgentTaskStatus.Queued)
-            await SeedWorkingAsync(scope.Runtime, sessionId, task.Id, openQuestion);
+            await SeedWorkingAsync(scope.Runtime, runner, sessionId, task.Id, openQuestion);
         runner.SessionId = sessionId;
         runner.AcceptedStartedAt = started;
         runner.SnapshotAcceptedStartedAt = started;
@@ -1092,12 +1131,12 @@ public sealed class AgentTaskMidTurnRefineTests
     }
 
     private static async Task SeedWorkingAsync(
-        AgentSessionRuntime runtime, Guid sessionId, Guid taskId, bool openQuestion)
+        AgentSessionRuntime runtime, RecordingInterruptRunner runner, Guid sessionId, Guid taskId, bool openQuestion)
     {
         var now = DateTimeOffset.UtcNow;
         if (openQuestion)
         {
-            await runtime.PersistTranscriptAsync(sessionId,
+            await StoreAsync(
             [
                 new SessionRunnerTranscriptEvent(
                     sessionId, 40, TranscriptKinds.UserPrompt, Guid.NewGuid().ToString("D"),
@@ -1111,7 +1150,7 @@ public sealed class AgentTaskMidTurnRefineTests
 
         // Marked prompt plus a settleable assistant line, still sequence 41, so a cancelled
         // boundary that was wrongly treated as a report would finish the task.
-        await runtime.PersistTranscriptAsync(sessionId,
+        await StoreAsync(
         [
             new SessionRunnerTranscriptEvent(
                 sessionId, 40, TranscriptKinds.UserPrompt, Guid.NewGuid().ToString("D"),
@@ -1122,6 +1161,12 @@ public sealed class AgentTaskMidTurnRefineTests
                 null, now, "assistant", "Working.\n" + DelegationReportFormatter.ReportToken(taskId, "done"),
                 null, null, null, null, null),
         ]);
+
+        async Task StoreAsync(IReadOnlyList<SessionRunnerTranscriptEvent> entries)
+        {
+            await runtime.PersistTranscriptAsync(sessionId, entries);
+            runner.NextEntries[sessionId] = entries;
+        }
     }
 
     private static AppDbContext CreateContext() => new(TestDbFixture.CreateDbContextOptions());

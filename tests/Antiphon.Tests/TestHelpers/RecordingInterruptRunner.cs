@@ -26,6 +26,7 @@ internal sealed class RecordingInterruptRunner : ISessionRunnerClient
     public Exception? ThrowOnConditional { get; set; }
     public Exception? ThrowOnInputOnce { get; set; }
     public Func<CancellationToken, Task>? OnConditional { get; set; }
+    public Func<Task>? OnTranscript { get; set; }
     public Dictionary<Guid, IReadOnlyList<SessionRunnerTranscriptEvent>> NextEntries { get; } = new();
     public List<(Guid SessionId, RunnerConditionalInputRequest Request)> ConditionalCalls { get; } = [];
     public List<(Guid SessionId, string Input)> RawInputs { get; } = [];
@@ -69,13 +70,15 @@ internal sealed class RecordingInterruptRunner : ISessionRunnerClient
             SnapshotAcceptedStartedAt ?? AcceptedStartedAt));
     }
 
-    public Task<SessionRunnerTranscriptDto> GetTranscriptAsync(Guid sessionId, CancellationToken ct)
+    public async Task<SessionRunnerTranscriptDto> GetTranscriptAsync(Guid sessionId, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        if (OnTranscript is not null)
+            await OnTranscript();
         var entries = NextEntries.TryGetValue(sessionId, out var list)
             ? list
             : Array.Empty<SessionRunnerTranscriptEvent>();
-        return Task.FromResult(new SessionRunnerTranscriptDto(sessionId, entries, LastSequence));
+        return new SessionRunnerTranscriptDto(sessionId, entries, LastSequence);
     }
 
     public Task SendInputAsync(Guid sessionId, string input, CancellationToken ct)

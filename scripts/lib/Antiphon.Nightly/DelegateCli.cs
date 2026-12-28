@@ -1016,6 +1016,8 @@ namespace Antiphon.Nightly
                         Out.WriteLine("No key was sent: Grok's input box could not be read, and a dialog or somebody's text may be there. The message is queued. Look at the session's terminal: if the turn just runs, press Ctrl+C there once, and the message goes out when the turn ends.");
                     else if (Same(T(summary, "interruptWritten"), "refused:turn-not-shown"))
                         Out.WriteLine("No key was sent: the screen shows no running turn, and the key must not hit an idle Grok. The message is queued and goes out as soon as the end of the turn is known. If the session's terminal does show a running turn, press Ctrl+C there once.");
+                    else if (Same(T(summary, "interruptWritten"), "refused:transcript-unread"))
+                        Out.WriteLine("No key was sent: the session's transcript could not be read, so the turn may already have ended. The message is queued. Run the command again.");
                     else if (Same(T(summary, "interruptWritten"), "refused:interrupt-unanswered"))
                         Out.WriteLine("No second key was sent: an earlier Ctrl+C has not ended the turn yet, and two of them can end Grok. The message is queued and goes out when the turn ends. If the turn goes on for minutes, look at the session's terminal.");
                     else if (Same(T(summary, "interruptWritten"), "not-confirmed:stale-observation"))

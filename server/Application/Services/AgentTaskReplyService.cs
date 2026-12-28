@@ -940,9 +940,10 @@ public sealed partial class AgentTaskReplyService
                 // Catch-up persists only. OnTurnEndAsync would take this same lock and deadlock,
                 // and it can settle the task. Flush the pending row here when the new entries
                 // show the turn has ended.
-                var stored = await runtime.CatchUpTranscriptAsync(sessionId, ct);
+                var known = await db.MaxTranscriptSequenceAsync(sessionId, ct);
+                var records = await runtime.CatchUpLastRecordsAsync(sessionId, ct);
                 var working = await db.IsWorkingAsync(sessionId, ct);
-                if (stored && !working)
+                if (!working && await db.MaxTranscriptSequenceAsync(sessionId, ct) != known)
                     await queue.FlushPendingUnderHeldLockAsync(sessionId, ct);
 
                 var (facts, lastSequence) = await ReadInterruptFactsAsync(
@@ -965,6 +966,14 @@ public sealed partial class AgentTaskReplyService
                     break;
                 }
 
+                // Without the runner's records the end of this turn may be unknown here. It would be stored after the key
+                // and count as the answer to it.
+                if (records != AgentSessionRuntime.LastRecords.Read)
+                {
+                    interruptWritten = $"refused:{MidTurnInterruptPolicy.TranscriptUnread}";
+                    break;
+                }
+
                 // The mark comes first: when the server stops here, the next request takes the key as sent. From here on
                 // the caller cannot break off, so that the real outcome replaces the mark.
                 var after = await db.MaxTranscriptSequenceAsync(sessionId, ct) ?? 0;
@@ -976,6 +985,13 @@ public sealed partial class AgentTaskReplyService
                         limit.CancelAfter(InterruptLimit);
                     stampedAfter = after;
                     ct = CancellationToken.None;
+                }
+
+                // The time ended after a stale try: this key does not leave, and the stamp must not say that it may have.
+                if (limit.IsCancellationRequested)
+                {
+                    interruptWritten = $"not-confirmed:{ConditionalInputOutcomes.StaleObservation}";
+                    break;
                 }
 
                 try
