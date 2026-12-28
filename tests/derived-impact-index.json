@@ -5141,16 +5141,17 @@
       "reason": "cap",
       "owed": 42,
       "first": [
+        "AgentStartRecoveryTests",
         "AgentTaskPoolTests",
         "BoardE2ETests",
         "BoardServiceIntegrationTests",
         "BootLivenessProbeScopeTests",
         "BootStallDetectionTests",
         "CapacityAdmissionLifecycleTests",
-        "CardCorrectionIntegrationTests",
-        "CardReviewServiceIntegrationTests"
+        "CardCorrectionIntegrationTests"
       ],
       "owedClasses": [
+        "AgentStartRecoveryTests",
         "AgentTaskPoolTests",
         "BoardE2ETests",
         "BoardServiceIntegrationTests",
@@ -5190,7 +5191,6 @@
         "SessionHealthTests",
         "SessionMessageQueueBootWedgeTests",
         "SpecialistQualificationTests",
-        "SpecialistStartIntentTests",
         "StandingSpecialistSeatTests",
         "UnixDelegateLaunchArgvTests"
       ]
@@ -23107,6 +23107,18 @@
       ]
     },
     {
+      "path": "src/Antiphon.HostCleanup/Checkpoints/SafeWrite.cs",
+      "classes": 26,
+      "reason": "cap",
+      "owed": 1,
+      "first": [
+        "CheckpointShadowCustodyTests"
+      ],
+      "owedClasses": [
+        "CheckpointShadowCustodyTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.Messaging.Client.Testing/FakeAntiphonMessagingClient.cs",
       "classes": 39,
       "reason": "cap",
@@ -40565,7 +40577,6 @@
         "AgentSessionInterruptedLaunchResumeTests",
         "AgentSessionLaunchFailureTests",
         "AgentSessionServiceIntegrationTests",
-        "AgentStartRecoveryTests",
         "AgentTaskReplyIntegrationTests",
         "C0824WorkspaceSlotServerTests",
         "Card1619ExitConsumerTests",
@@ -40583,6 +40594,7 @@
         "RunnerClaudeFinalLaunchArgvTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionTerminationSourcePersistenceTests",
+        "SpecialistStartIntentTests",
         "WorktreeRetirementRaceTests"
       ]
     },
@@ -42692,6 +42704,7 @@
         "RepositoryAnalyzerTableGuardTests",
         "SpecialistExecutionIdentityTests",
         "SpecialistRoleAnalyzerTests",
+        "SpecialistStartIntentTests",
         "SpecialistToolPolicyTests",
         "StandingRestartEscalationTests",
         "StandingSpecialistRoutingHttpTests",
@@ -58002,7 +58015,7 @@
         "CheckpointProcessIdentityTests",
         "CheckpointReceiptSafetyTests",
         "CheckpointRecoveryWindowsTests",
-        "CheckpointShadowCustodyTests",
+        "CheckpointTaskOwnershipTests",
         "CheckpointToolCopyCleanupTests",
         "CheckpointTrackedQuestionTests",
         "CheckpointWindowsAnchoredDeleteTests",
