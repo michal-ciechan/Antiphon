@@ -81,10 +81,10 @@ public sealed class SettlementSyncRecoveryTests
             var author = new LibGit2Sharp.Signature("Desktop", "desktop@example.invalid", DateTimeOffset.UnixEpoch);
             var local = checkout.Commit("desktop only", author, author, new() { AllowEmptyCommit = true });
             if (scenario == "detached")
-                LibGit2Sharp.Commands.Checkout(checkout, checkout.Lookup<LibGit2Sharp.Commit>(published!));
+                LibGit2Sharp.Commands.Checkout(checkout, published!);
             else
-                LibGit2Sharp.Commands.Checkout(checkout, checkout.CreateBranch("other", published!));
-            checkout.Head.IsDetached.ShouldBe(scenario == "detached");
+                LibGit2Sharp.Commands.Checkout(checkout, checkout.Branches.Add("other", published!));
+            checkout.Info.IsHeadDetached.ShouldBe(scenario == "detached");
             checkout.Head.Tip.Sha.ShouldBe(published);
             checkout.Branches[world.Git.Branch].Tip.Sha.ShouldBe(local.Sha);
         }
