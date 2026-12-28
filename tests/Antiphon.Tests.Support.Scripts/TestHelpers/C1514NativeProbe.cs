@@ -86,7 +86,7 @@ internal static class C1514NativeProbe
     // CARD-2622 (as CARD-2491): without --results-directory the listing creates TestResults beside the staged probe, inside
     // the test build output, and a later --no-build row refuses that unsealed entry. Keep it in the discovery folder.
     internal static string[] DiscoveryArguments(string probe, string diag) =>
-        [probe, "--list-tests", "--no-progress", "--no-ansi", "--diagnostic", "--diagnostic-output-directory", diag, "--results-directory", diag];
+        [probe, "--list-tests", "--progress", "off", "--no-ansi", "--diagnostic", "--diagnostic-output-directory", diag, "--results-directory", diag];
 
     private static Dictionary<string, string> Map(System.Collections.IDictionary environment)
     {

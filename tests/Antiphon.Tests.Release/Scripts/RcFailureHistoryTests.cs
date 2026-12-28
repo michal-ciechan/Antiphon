@@ -275,7 +275,7 @@ public sealed class RcFailureHistoryTests
             "FF RefusesIncompleteEvidence.invalidSelector");
         H.WriteJson(Path.Combine(fx.Run, "execution.json"), new OrderedDictionary
         {
-            { "format", "antiphon-tunit-execution-v1" }, { "tunitVersion", "1.44.0" }, { "mtpVersion", "2.2.2" },
+            { "format", "antiphon-tunit-execution-v1" }, { "tunitVersion", "1.95.10" }, { "mtpVersion", "2.5.3" },
             { "nodes", new object[] { new OrderedDictionary { { "uid", "diag-7" }, { "state", "InProgress" } } } },
         });
         lastRow["execution"] = "execution.json"; fx.WriteSummary();

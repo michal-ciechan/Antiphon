@@ -34,7 +34,7 @@ public sealed class WatchedTestRunTests
         var start = machine.Started.ShouldNotBeNull();
         start.FileName.ShouldBe(Exe);
         start.WorkingDirectory.ShouldBe(Bin);
-        start.Arguments.ShouldBe(["--treenode-filter", "/*/Antiphon.Tests.Application/*/*", "--no-progress", "--no-ansi", "--output", "Detailed"]);
+        start.Arguments.ShouldBe(["--treenode-filter", "/*/Antiphon.Tests.Application/*/*", "--progress", "off", "--no-ansi", "--output", "Detailed"]);
         start.Environment.Select(variable => variable.Key + "=" + variable.Value).ShouldBe(["ANTIPHON_A=1", "ANTIPHON_B=x=y"]);
         (start.StandardOutputPath, start.StandardErrorPath).ShouldBe((Path.Combine(Out, "app.log"), Path.Combine(Out, "app.err")));
 

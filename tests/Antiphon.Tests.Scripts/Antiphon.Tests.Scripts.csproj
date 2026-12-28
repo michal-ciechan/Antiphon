@@ -22,7 +22,7 @@
     <PackageReference Include="Aspire.Hosting.Orchestration.win-x64" Version="9.3.0" Condition="'$(OS)' == 'Windows_NT'" />
     <!-- Aspire validates the dashboard asset path even when the fixture disables the dashboard. -->
     <PackageReference Include="Aspire.Dashboard.Sdk.win-x64" Version="9.3.0" Condition="'$(OS)' == 'Windows_NT'" />
-    <PackageReference Include="TUnit" Version="1.44.0" />
+    <PackageReference Include="TUnit" Version="1.95.10" />
     <PackageReference Include="Shouldly" Version="4.3.0" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.5.0" />
     <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="9.0.20" />

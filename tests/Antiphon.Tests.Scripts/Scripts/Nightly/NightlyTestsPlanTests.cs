@@ -489,7 +489,7 @@ public sealed class NightlyTestsPlanTests
     {
         var trx = Path.Combine(Path.GetTempPath(), "s11", "x.trx");
         var argv = NightlyTestsPlan.NativeExecutionArguments(trx, "diag", ["Antiphon.Tests.Agents.AgentTuiApiTests(AgentTuiApiWebAppFactory)"], "", "", "");
-        argv.ShouldBe(new[] { "--no-progress", "--no-ansi", "--report-trx", "--report-trx-filename", "x.trx", "--results-directory", Path.GetDirectoryName(trx)!,
+        argv.ShouldBe(new[] { "--progress", "off", "--no-ansi", "--report-trx", "--report-trx-filename", "x.trx", "--results-directory", Path.GetDirectoryName(trx)!,
             "--diagnostic", "--diagnostic-output-directory", "diag", "--treenode-filter", "/*/Antiphon.Tests.Agents/AgentTuiApiTests/*" });
         Refusal(() => NightlyTestsPlan.NativeExecutionArguments(trx, "diag", ["A.B"], "/*/A/B/M", "/*/A/(B*)|(C*)/*", "")).ShouldBe("ambiguous-chunk-filter");
         Refusal(() => NightlyTestsPlan.NativeExecutionArguments(trx, "diag", ["A.B"], " ", "", "")).ShouldBe("invalid-exact-filter");

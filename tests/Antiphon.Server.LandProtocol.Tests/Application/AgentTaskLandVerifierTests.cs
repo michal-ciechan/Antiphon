@@ -181,7 +181,7 @@ public sealed class AgentTaskLandVerifierTests
                 <OutputType>Exe</OutputType><IsTestProject>true</IsTestProject>
                 <EnableMicrosoftTestingPlatformRunner>true</EnableMicrosoftTestingPlatformRunner>
                 <ImplicitUsings>enable</ImplicitUsings></PropertyGroup><ItemGroup>
-                <PackageReference Include="TUnit" Version="1.44.0" /></ItemGroup></Project>
+                <PackageReference Include="TUnit" Version="1.95.10" /></ItemGroup></Project>
                 """);
             // A test outside the requested filter must never execute. A real selected method
             // writes a marker independently of the verifier's exit-code/TRX interpretation.

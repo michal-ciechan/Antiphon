@@ -312,7 +312,7 @@ public sealed class NightlyTestsRunTests
         var garbage = NightlyDiagnosticCases.Refusal(() => NightlyDiagnosticLog.Read(bogus, "discovery"));
         rows.Check(Regex.IsMatch(garbage, "unknown diagnostic format|version-drift", RegexOptions.IgnoreCase), "G040 garbage diagnostic fail-closed", "no throw");
         var headerOnly = scratch.PathOf("g040-header.diag");
-        File.WriteAllText(headerOnly, "Version: 2.2.2+test\r\nTest framework UID: 'TUnitExtension' Version: '1.44.0.0' DisplayName: 'TUnit'\r\nno test nodes\r\n" + Environment.NewLine);
+        File.WriteAllText(headerOnly, "Version: 2.5.3+test\r\nTest framework UID: 'TUnitExtension' Version: '1.95.10.0' DisplayName: 'TUnit'\r\nno test nodes\r\n" + Environment.NewLine);
         var unknown = NightlyDiagnosticCases.Refusal(() => NightlyDiagnosticLog.Read(headerOnly, "discovery"));
         rows.Check(Regex.IsMatch(unknown, "unknown diagnostic format", RegexOptions.IgnoreCase), "G040 unknown diagnostic format");
 

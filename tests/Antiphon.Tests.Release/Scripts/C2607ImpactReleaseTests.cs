@@ -1375,7 +1375,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                     if (parameter) Terminal("K-B", "Run", "Passed");
                     if (skip) Terminal(name + "L", "Linux", "Skipped");
                     var diag = Path.Combine(stem + "-execution", "run.diag");
-                    Write(diag, new { format = "antiphon-tunit-execution-v1", tunitVersion = "1.44.0", mtpVersion = "2.2.2", nodes = terminal });
+                    Write(diag, new { format = "antiphon-tunit-execution-v1", tunitVersion = "1.95.10", mtpVersion = "2.5.3", nodes = terminal });
                     if (parameter && !old && !invariant)
                     {
                         string Record(string uid, string argument) => NightlyDiagnosticCases.D13StateRecord(uid, type, "Run", "Passed", "")
@@ -1416,7 +1416,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                     nodes.Add(new { uid = "excluded", @namespace = cls.Contains('.') ? cls[..cls.LastIndexOf('.')] : "Cases",
                         type = cls.Split('.').Last(), method = exclusion.Methods.FirstOrDefault() ?? "Excluded", assembly = suite, categories = Array.Empty<string>() });
                 }
-                Write(Path.Combine(log, suite + "-profile.discovery.json"), new { format = "antiphon-tunit-discovery-v1", tunitVersion = "1.44.0", mtpVersion = "2.2.2", assemblyHash = TestSelectionJson.Sha256Text(sha + suite), nodes });
+                Write(Path.Combine(log, suite + "-profile.discovery.json"), new { format = "antiphon-tunit-discovery-v1", tunitVersion = "1.95.10", mtpVersion = "2.5.3", assemblyHash = TestSelectionJson.Sha256Text(sha + suite), nodes });
                 Write(Path.Combine(timing, "groups-planned-" + suite + ".json"), new { version = 1, runId = run, attempt = "1", suite,
                     sourceDigest = sha, assemblyDigest = TestSelectionJson.Sha256Text(sha + suite), policyDigest = policy.PolicyHash, groups, requiredPartitionExact = true });
             }

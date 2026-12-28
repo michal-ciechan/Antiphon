@@ -67,7 +67,7 @@ public sealed class CheckpointTrackedBaselineBuildContractTests : CheckpointTrac
                 <Nullable>disable</Nullable>
               </PropertyGroup>
               <ItemGroup>
-                <PackageReference Include="TUnit" Version="1.44.0" />
+                <PackageReference Include="TUnit" Version="1.95.10" />
               </ItemGroup>
             </Project>
             """);

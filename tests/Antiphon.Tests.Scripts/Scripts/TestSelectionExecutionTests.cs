@@ -105,7 +105,7 @@ public sealed class TestSelectionExecutionTests
             StandardOutputEncoding = new UTF8Encoding(false),
         };
         start.Environment["C1313_SENTINEL"] = fixture.PathOf("forbidden.txt");
-        foreach (var argument in new[] { FilterHost, "--list-tests", "--no-progress", "--no-ansi", "--diagnostic", "--diagnostic-output-directory", directory,
+        foreach (var argument in new[] { FilterHost, "--list-tests", "--progress", "off", "--no-ansi", "--diagnostic", "--diagnostic-output-directory", directory,
                      "--results-directory", directory }) start.ArgumentList.Add(argument);
         using var process = Process.Start(start) ?? throw new InvalidOperationException("filter host did not start");
         var stdout = process.StandardOutput.ReadToEndAsync();

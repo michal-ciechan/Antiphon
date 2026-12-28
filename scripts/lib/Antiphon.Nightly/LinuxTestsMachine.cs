@@ -129,7 +129,7 @@ namespace Antiphon.Nightly
             var log = Path.Combine(folder, LinuxTestsFolder.OutputName);
             var diagnostics = Path.Combine(folder, LinuxTestsFolder.DiagnosticsName);
             Directory.CreateDirectory(diagnostics);
-            var command = Host(suite.Assembly).Concat(new[] { "--list-tests", "--no-progress", "--no-ansi", "--diagnostic", "--diagnostic-output-directory", diagnostics });
+            var command = Host(suite.Assembly).Concat(new[] { "--list-tests", "--progress", "off", "--no-ansi", "--diagnostic", "--diagnostic-output-directory", diagnostics });
             var exit = Phase("list " + suite.Assembly, command, log, ListLimit, noSlot: true, HostEnvironment(suite.Id), null);
             if (Stopped(exit)) return Array.Empty<object>();
             var found = exit == 0 ? NightlyDiagnosticLog.Latest(diagnostics) : null;

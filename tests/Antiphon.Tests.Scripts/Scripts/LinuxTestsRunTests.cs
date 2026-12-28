@@ -1319,7 +1319,7 @@ public sealed class LinuxTestsRunTests
                 Launching?.Invoke(group);
                 var log = Path.Combine(folder, LinuxTestsFolder.DiagnosticsName, "log_1.diag");
                 Directory.CreateDirectory(Path.GetDirectoryName(log)!);
-                File.WriteAllText(log, "2026-12-28T06:00:00.0000000+00:00 Microsoft.Testing.Platform.Builder.TestApplication INFORMATION Version: 2.2.2\n");
+                File.WriteAllText(log, "2026-12-28T06:00:00.0000000+00:00 Microsoft.Testing.Platform.Builder.TestApplication INFORMATION Version: 2.5.3\n");
                 for (var done = 0; done < group.Tests.Length; done++)
                 {
                     var test = group.Tests[done];

@@ -1,5 +1,5 @@
 // The TUnit/MTP diagnostic and discovery documents (moved from nightly-coverage.ps1): the strict reader for pinned
-// TUnit 1.44 / MTP 2.2 diagnostic ToString() records and for the golden JSON forms, the discovery and execution
+// TUnit 1.95.10 / MTP 2.5.3 diagnostic ToString() records and for the golden JSON forms, the discovery and execution
 // documents, and the discovery producer's document. Nodes are the PowerShell objects the record scanner (DiagScan)
 // builds (PlainObjects for a plain caller); its callers are the nightly executor and the release evidence checks.
 using System;
@@ -13,14 +13,36 @@ namespace Antiphon.Nightly
     {
         public const string DiscoveryFormat = "antiphon-tunit-discovery-v1";
         public const string ExecutionFormat = "antiphon-tunit-execution-v1";
-        public const string SupportedTunit = "1.44.0";
-        public const string SupportedMtp = "2.2.2";
+        // The only TUnit / MTP pair this checkout reads. Evidence written by another pair (rc/2026-12-28 and older were
+        // TUnit 1.44.0 / MTP 2.2.2) is refused, naming both pairs: read it with the release tools of its own checkout.
+        public const string SupportedTunit = "1.95.10";
+        public const string SupportedMtp = "2.5.3";
 
-        private static readonly Regex TunitHeader = new Regex(@"Version:\s+'1\.44\.0", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        private static readonly Regex TunitBanner = new Regex(@"TUnit v1\.44\.0", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        private static readonly Regex MtpHeader = new Regex(@"Version:\s+2\.2\.2", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex TunitHeader = new Regex(@"Version:\s+'1\.95\.10(?:\.0)?'", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex TunitBanner = new Regex(@"TUnit v1\.95\.10(?:\.0)?(?![.0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex MtpHeader = new Regex(@"Version:\s+2\.5\.3(?![.0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex FoundTunit = new Regex(@"Test framework UID: 'TUnitExtension' Version: '(?<v>[^']*)'|TUnit v(?<v>[0-9][0-9.]*)", RegexOptions.CultureInvariant);
+        private static readonly Regex FoundMtp = new Regex(@"(?m)(?:TestApplication INFORMATION |^\s*)Version:\s+(?<v>[0-9][^\s']*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        /// <summary>The refusal for a log or document of another TUnit / MTP pair: what was found and what is read.</summary>
+        public static string VersionDrift(string foundTunit, string foundMtp) =>
+            "version-drift: found TUnit " + (string.IsNullOrWhiteSpace(foundTunit) ? "(none)" : foundTunit) + " / MTP "
+            + (string.IsNullOrWhiteSpace(foundMtp) ? "(none)" : foundMtp) + ", expected TUnit " + SupportedTunit + " / MTP " + SupportedMtp
+            + " (older evidence is read with the release tools of its own checkout)";
+
+        /// <summary>Null when the diagnostic log's headers name the supported pair, else the refusal text.</summary>
+        public static string HeaderVersionDrift(string text)
+        {
+            text = text ?? "";
+            if ((TunitHeader.IsMatch(text) || TunitBanner.IsMatch(text)) && MtpHeader.IsMatch(text)) return null;
+            var tunit = FoundTunit.Match(text);
+            var mtp = FoundMtp.Match(text);
+            return VersionDrift(tunit.Success ? tunit.Groups["v"].Value : null, mtp.Success ? mtp.Groups["v"].Value : null);
+        }
         private static readonly Regex StackTail = new Regex(@"^\r?\n   at ", RegexOptions.CultureInvariant);
-        private static readonly Regex ReflectedException = new Regex(@"\A[A-Za-z_][A-Za-z0-9_.+`]*Exception: [^\r\n]*(?:\r?\n   at [\s\S]*)?\z", RegexOptions.CultureInvariant);
+        // After the first line: a stack frame, an inner exception (" ---> "), or TUnit 1.95's timeout diagnostics, which
+        // follow a blank line as "--- Task Status: ... ---" sections.
+        private static readonly Regex ReflectedException = new Regex(@"\A[A-Za-z_][A-Za-z0-9_.+`]*Exception: [^\r\n]*(?:\r?\n(?:   at | ---> |\r?\n--- )[\s\S]*)?\z", RegexOptions.CultureInvariant);
         private static readonly Regex PropertySuffix = new Regex(@" \} \] \} \}\s*\z", RegexOptions.CultureInvariant);
         private static readonly Regex TimeoutSuffix = new Regex(@", Timeout = (?:(?:\d+\.)?\d{2}:\d{2}:\d{2}(?:\.\d+)?)? \} \] \} \}\s*\z", RegexOptions.CultureInvariant);
 
@@ -33,12 +55,11 @@ namespace Antiphon.Nightly
             return PsValue.Record(properties);
         }
 
-        /// <summary>The header of a pinned diagnostic log names TUnit 1.44.0 and MTP 2.2.2.</summary>
+        /// <summary>The header of a pinned diagnostic log names TUnit 1.95.10 and MTP 2.5.3.</summary>
         public static void AssertPinnedVersions(string text)
         {
-            text = text ?? "";
-            if (!(TunitHeader.IsMatch(text) || TunitBanner.IsMatch(text)) || !MtpHeader.IsMatch(text))
-                throw Refuse("version-drift tunit/mtp header missing or unsupported");
+            var drift = HeaderVersionDrift(text);
+            if (drift != null) throw Refuse(drift);
         }
 
         /// <summary>
@@ -97,7 +118,7 @@ namespace Antiphon.Nightly
             if (start < 0 || name == "Passed" || name == "Skipped" || name == "Discovered" || name == "InProgress") return null;
             var tail = record.Substring(start);
             // The pinned property is the last item in TestNode.Properties: remove only its structural suffix, never
-            // whitespace belonging to the explanation. Native MTP 2.2.2 prints a null Timeout as empty text.
+            // whitespace belonging to the explanation. MTP 2.5.3 prints a null Timeout as empty text.
             var close = (name == "Timeout" ? TimeoutSuffix : PropertySuffix).Match(tail);
             if (!close.Success) return null;
             var body = tail.Substring(0, close.Index);
@@ -130,7 +151,7 @@ namespace Antiphon.Nightly
                 return stack.Length == 0 || StackTail.IsMatch(stack);
             }
             // Reflected Error/Timeout/Cancelled shapes may carry a regular exception: its first line is a type and
-            // message, and any remaining text starts with a stack frame.
+            // message, and any remaining text starts with a stack frame, an inner exception or timeout diagnostics.
             return ReflectedException.IsMatch(exceptionText);
         }
 
@@ -159,7 +180,7 @@ namespace Antiphon.Nightly
             if (!Same(format, expectedFormat)) throw Refuse("unknown discovery format " + format);
             var tunit = PsValue.Str(PsValue.Prop(document, "tunitVersion"));
             var mtp = PsValue.Str(PsValue.Prop(document, "mtpVersion"));
-            if (!Same(tunit, SupportedTunit) || !Same(mtp, SupportedMtp)) throw Refuse("version-drift tunit=" + tunit + " mtp=" + mtp);
+            if (!Same(tunit, SupportedTunit) || !Same(mtp, SupportedMtp)) throw Refuse(VersionDrift(tunit, mtp));
             var assemblyHash = PsValue.Str(PsValue.Prop(document, "assemblyHash"));
             if (string.IsNullOrWhiteSpace(assemblyHash)) throw Refuse("missing assemblyHash");
             var compiled = NightlyDocuments.DiscoveryNodes(PsValue.Prop(document, "nodes"));
@@ -200,7 +221,7 @@ namespace Antiphon.Nightly
             if (!Same(format, ExecutionFormat)) throw Refuse("unknown execution format " + format);
             var tunit = PsValue.Str(PsValue.Prop(document, "tunitVersion"));
             var mtp = PsValue.Str(PsValue.Prop(document, "mtpVersion"));
-            if (!Same(tunit, SupportedTunit) || !Same(mtp, SupportedMtp)) throw Refuse("version-drift tunit=" + tunit + " mtp=" + mtp);
+            if (!Same(tunit, SupportedTunit) || !Same(mtp, SupportedMtp)) throw Refuse(VersionDrift(tunit, mtp));
             var nodes = new System.Collections.Generic.List<object>();
             var uids = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var n in PsValue.AsArray(PsValue.Prop(document, "nodes")))

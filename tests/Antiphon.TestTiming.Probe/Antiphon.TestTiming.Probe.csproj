@@ -9,7 +9,7 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="TUnit" Version="1.44.0" />
+    <PackageReference Include="TUnit" Version="1.95.10" />
     <Compile Include="../Shared/TestTiming.cs" Link="TestTiming.cs" />
     <Compile Include="../Shared/TestTrace.cs" Link="TestTrace.cs" />
     <Compile Include="../Shared/TestTimingAttribute.cs" Link="TestTimingAttribute.cs" />

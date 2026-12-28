@@ -14,7 +14,7 @@
     <ProjectReference Include="../../src/Antiphon.SessionRunner/Antiphon.SessionRunner.csproj" />
     <ProjectReference Include="../../scripts/lib/Antiphon.LiveLane/Antiphon.LiveLane.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="9.0.20" />
-    <PackageReference Include="TUnit" Version="1.44.0" />
+    <PackageReference Include="TUnit" Version="1.95.10" />
     <PackageReference Include="Shouldly" Version="4.3.0" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.5.0" />
     <PackageReference Include="System.IO.Abstractions.TestingHelpers" Version="22.1.0" />

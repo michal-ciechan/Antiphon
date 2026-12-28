@@ -130,7 +130,7 @@ public sealed class NightlyDiscoveryParserTests
             DiscoveryRecord("agent-uid", agent, "Shows"), DiscoveryRecord("plain-uid", "Ordinary", "Plain"),
         };
         var path = fixture.PathOf("fixture-chunks.diag");
-        File.WriteAllText(path, "Version: '1.44.0.0'\nVersion: 2.2.2\n" + string.Join("\n", records));
+        File.WriteAllText(path, "Version: '1.95.10.0'\nVersion: 2.5.3\n" + string.Join("\n", records));
         var nodes = PsValue.AsArray(PsValue.Prop(NightlyDiagnosticLog.Read(path, "discovery"), "Nodes"));
         object[] hold = [new PlainObject(("Class", "CardFilePolicyApiTests"), ("Methods", new object[] { "Other" }), ("Reason", "held method"), ("Owner", "C1044"))];
         var chunks = LaunchPlanner.ProfileExecutionChunks(nodes, AllChunk(), hold);
@@ -228,8 +228,8 @@ public sealed class NightlyDiscoveryParserTests
         object[] exclusions = [new PlainObject(("Class", "Manual"), ("Methods", new object[] { "ManualOne" }), ("Reason", "manual fixture"), ("Owner", "C1044"))];
         var disposition = NightlyCensus.Disposition(manual, exclusions, true);
         rows.Check(Str(disposition, "Disposition") == "excluded" && Str(disposition, "Reason") == "manual fixture" && Str(disposition, "Owner") == "C1044", "C1044 explicit profile exclusion");
-        Rejects(fixture, rows, "unsupported TUnit refuses", golden.Replace("Version: '1.44.0.0'", "Version: '9.0.0.0'"), "version-drift");
-        Rejects(fixture, rows, "unsupported MTP refuses", golden.Replace("2.2.2", "9.0.0"), "version-drift");
+        Rejects(fixture, rows, "unsupported TUnit refuses", golden.Replace("Version: '1.95.10.0'", "Version: '9.0.0.0'"), "version-drift");
+        Rejects(fixture, rows, "unsupported MTP refuses", golden.Replace("2.5.3", "9.0.0"), "version-drift");
         var record = Regex.Split(golden, "\r?\n").First(l => l.Contains("DisplayName = Plain,", StringComparison.Ordinal));
         Rejects(fixture, rows, "compatibility duplicate refuses", golden + "\n" + record, "duplicate discovery uid");
         Rejects(fixture, rows, "missing type refuses", golden.Replace("TypeName = Ordinary", "TypeName = "), "truncated diagnostic record");

@@ -165,7 +165,7 @@ internal static class FailedFirstDispatchCases
     public static void Diagnostic(string directory, IEnumerable<object> nodes, string state)
     {
         Directory.CreateDirectory(directory);
-        var text = new StringBuilder("Version: '1.44.0.0'\nVersion: 2.2.2\n");
+        var text = new StringBuilder("Version: '1.95.10.0'\nVersion: 2.5.3\n");
         foreach (var n in nodes)
         {
             var outcome = PsValue.Prop(n, "Outcome") != null ? PsValue.Str(PsValue.Prop(n, "Outcome")) : state;
@@ -332,7 +332,7 @@ internal static class FailedFirstDispatchCases
         Directory.CreateDirectory(request.DiagnosticDirectory);
         var args = new List<string>(request.ArgumentPrefix.Where(a => !string.IsNullOrWhiteSpace(a)))
         {
-            "--list-tests", "--no-progress", "--no-ansi", "--diagnostic", "--diagnostic-output-directory", request.DiagnosticDirectory,
+            "--list-tests", "--progress", "off", "--no-ansi", "--diagnostic", "--diagnostic-output-directory", request.DiagnosticDirectory,
         };
         var run = host.Launch(NightlyChunkRunner.OwnedLaunch(request.ExePath, args, request.WorkingDirectory, 600000, request.Environment, request.LogPath));
         if (run.TimedOut) throw new InvalidOperationException("discovery list-tests timed out");

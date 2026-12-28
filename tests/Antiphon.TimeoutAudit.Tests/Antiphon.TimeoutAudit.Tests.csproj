@@ -5,7 +5,7 @@
     <IsTestProject>true</IsTestProject><EnableMicrosoftTestingPlatformRunner>true</EnableMicrosoftTestingPlatformRunner>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="TUnit" Version="1.44.0" />
+    <PackageReference Include="TUnit" Version="1.95.10" />
     <PackageReference Include="Shouldly" Version="4.3.0" />
     <ProjectReference Include="../../tools/Antiphon.TimeoutAudit/Antiphon.TimeoutAudit.csproj" />
   </ItemGroup>

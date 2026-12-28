@@ -106,7 +106,7 @@ public sealed class MergeHighRadiusSubsetTests
         const string className = "Fixture.Invariants.TwoArguments";
         const string firstUid = className + ".1.1.Case(System.Int32).1.1.0";
         const string secondUid = className + ".1.1.Case(System.Int32).2.1.0";
-        // Golden MTP 2.2.2 TRX GUIDs for the two TUnit UIDs, from the adapter's GuidFromString.
+        // Golden MTP TRX GUIDs (the same on 2.2.2 and 2.5.3) for the two TUnit UIDs, from the adapter's GuidFromString.
         const string firstId = "69e49713-3c05-967d-85f7-19bf5384ebb3";
         const string secondId = "7e6e5ade-880f-511c-5a77-6930d2625edf";
 

@@ -262,7 +262,7 @@ public sealed class TestPhaseSupervisorTests
         Add("leaf-skip", "Leaf", "Skip");
         var doc = new System.Collections.Specialized.OrderedDictionary
         {
-            { "format", "antiphon-tunit-discovery-v1" }, { "tunitVersion", "1.44.0" }, { "mtpVersion", "2.2.2" }, { "assemblyHash", "c1514-v7" },
+            { "format", "antiphon-tunit-discovery-v1" }, { "tunitVersion", "1.95.10" }, { "mtpVersion", "2.5.3" }, { "assemblyHash", "c1514-v7" },
             { "nodes", rows.ToArray() },
         };
         var path = Path.Combine(work, "discovery.json");

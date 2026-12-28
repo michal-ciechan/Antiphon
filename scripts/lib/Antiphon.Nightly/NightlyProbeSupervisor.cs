@@ -128,7 +128,7 @@ namespace Antiphon.Nightly
         public const string LinuxOnly = "Nightly probe supervision requires Linux /proc.";
 
         /// <summary>The probe build's pinned packages, as project.assets.json names them.</summary>
-        public static readonly string[] PinnedPackages = { "TUnit/1.44.0", "Microsoft.Testing.Platform/2.2.2" };
+        public static readonly string[] PinnedPackages = { "TUnit/" + NightlyDiagnosticLog.SupportedTunit, "Microsoft.Testing.Platform/" + NightlyDiagnosticLog.SupportedMtp };
 
         public static readonly string[] ProbeMethods = { "TimeoutProbe", "CancelledProbe" };
 
@@ -426,8 +426,7 @@ namespace Antiphon.Nightly
         /// <summary>Exactly one native &lt;state&gt;TestNodeStateProperty record and both pinned version headers.</summary>
         public static bool NativeStateMatches(string diagnostics, string state) =>
             Regex.Matches(diagnostics, state + @"TestNodeStateProperty \{", RegexOptions.CultureInvariant).Count == 1
-            && Regex.IsMatch(diagnostics, @"Version: '1\.44\.0\.0'", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
-            && Regex.IsMatch(diagnostics, @"Version: 2\.2\.2", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            && NightlyDiagnosticLog.HeaderVersionDrift(diagnostics) == null;
 
         static void RequirePinnedPackages(string assetsPath)
         {

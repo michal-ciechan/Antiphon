@@ -344,7 +344,7 @@ public sealed class CheckpointTrackedBaselineTests : CheckpointTrackedBaselineFi
         Write(root, "App/App.csproj", """
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup><TargetFramework>net9.0</TargetFramework></PropertyGroup>
-              <ItemGroup><PackageReference Include="TUnit" Version="1.44.0" /></ItemGroup>
+              <ItemGroup><PackageReference Include="TUnit" Version="1.95.10" /></ItemGroup>
               <Target Name="ReceiptCollision" BeforeTargets="Build">
                 <MakeDir Directories="$(MSBuildProjectDirectory)/../.antiphon/tool-results/receipt-row-fixed/report.json" />
               </Target>

@@ -73,7 +73,7 @@ internal static class CheckpointRepeatFixture
         var project = Path.Combine(root, "repo", Project);
         Directory.CreateDirectory(project);
         File.WriteAllText(Path.Combine(project, "Antiphon.Checkpoints.RepeatHost.csproj"),
-            "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><PackageReference Include=\"TUnit\" Version=\"1.44.0\" /></ItemGroup></Project>");
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><PackageReference Include=\"TUnit\" Version=\"1.95.10\" /></ItemGroup></Project>");
         return Path.Combine(root, "repo");
     }
 

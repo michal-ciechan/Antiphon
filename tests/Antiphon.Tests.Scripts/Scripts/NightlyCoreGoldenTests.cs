@@ -1698,7 +1698,7 @@ public sealed class NightlyCoreGoldenTests
     // ---- The discovery cache against a timestamp-preserving replace (Test-NCDiscoveryCacheAgrees). ----
 
     private static string DiscoveryInventoryText(string uid) =>
-        "{\"format\":\"antiphon-tunit-discovery-v1\",\"tunitVersion\":\"1.44.0\",\"mtpVersion\":\"2.2.2\",\"assemblyHash\":\"hash\",\"nodes\":[{\"uid\":\"" + uid
+        "{\"format\":\"antiphon-tunit-discovery-v1\",\"tunitVersion\":\"1.95.10\",\"mtpVersion\":\"2.5.3\",\"assemblyHash\":\"hash\",\"nodes\":[{\"uid\":\"" + uid
         + "\",\"type\":\"C\",\"namespace\":\"N\",\"method\":\"M\",\"categories\":[],\"state\":\"Discovered\"}]}";
 
     [Test]

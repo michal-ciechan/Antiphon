@@ -16,6 +16,6 @@
     <Compile Include="../../tools/Antiphon.LandGraphAudit/ReleaseCompilerInputs.cs" Link="ReleaseCompilerInputs.cs" />
     <Compile Include="../../tests/Shared/PlatformTaxonomy.cs" Link="PlatformTaxonomy.cs" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
-    <PackageReference Include="TUnit.Core" Version="1.44.0" />
+    <PackageReference Include="TUnit.Core" Version="1.95.10" />
   </ItemGroup>
 </Project>

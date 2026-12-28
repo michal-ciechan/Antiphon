@@ -354,7 +354,8 @@ public static class NativeLinuxWindowsReasonAudit
             .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
         foreach (var path in trusted)
             AddReference(references, seen, path);
-        var tunit = "/home/app/.nuget/packages/tunit.core/1.44.0/lib/net9.0/TUnit.Core.dll";
+        // TUnit 1.95.10 ships no net9.0 build; a net9.0 test project compiles against its net8.0 one.
+        var tunit = "/home/app/.nuget/packages/tunit.core/1.95.10/lib/net8.0/TUnit.Core.dll";
         AddReference(references, seen, tunit);
         return references;
     }

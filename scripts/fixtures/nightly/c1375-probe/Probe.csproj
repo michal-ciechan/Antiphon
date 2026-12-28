@@ -8,7 +8,7 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);bin-*/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="TUnit" Version="1.44.0" />
-    <PackageReference Include="Microsoft.Testing.Platform" Version="2.2.2" />
+    <PackageReference Include="TUnit" Version="1.95.10" />
+    <PackageReference Include="Microsoft.Testing.Platform" Version="2.5.3" />
   </ItemGroup>
 </Project>

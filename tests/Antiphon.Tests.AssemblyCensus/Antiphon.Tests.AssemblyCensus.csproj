@@ -19,7 +19,7 @@
   <ItemGroup>
     <!-- Reflection over a listed server test assembly may resolve ASP.NET Core types from this host's framework. -->
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <PackageReference Include="TUnit" Version="1.44.0" />
+    <PackageReference Include="TUnit" Version="1.95.10" />
     <PackageReference Include="Shouldly" Version="4.3.0" />
     <!-- Reflection loads the Checkpoints assemblies into this host, so it must carry the package versions they resolve.
          They get them from this project; the ones in the shared framework are older. -->

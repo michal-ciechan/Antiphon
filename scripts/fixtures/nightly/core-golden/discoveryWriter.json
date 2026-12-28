@@ -1,6 +1,6 @@
 {
-  "note": "SHA-256 and length of the UTF-8 bytes of PowerShell 7 ConvertTo-Json -Depth 12 of each discovery document of scripts/test-nightly-core.ps1 Test-NCDiscoveryWriterMatchesConvertToJson, CRLF written as LF.",
-  "weird": "sha256:cf853204b5ca87cad4a74ffd6298a899934c1b56333b15bea956ccd9f4c7516b bytes:4471",
-  "fixture": "sha256:4c13d8a664ffe29d4ef02b8bb568f5ebd302bd19e696ac94d1a0a0d620da6280 bytes:101175",
-  "empty": "sha256:2a83b02cba52be0f9d2b61d144fa26c8ae07233b4fcc9a46a6d69b6587c9ffc6 bytes:136"
+  "note": "SHA-256 and length of the UTF-8 bytes of PowerShell 7 ConvertTo-Json -Depth 12 of each discovery document of scripts/test-nightly-core.ps1 Test-NCDiscoveryWriterMatchesConvertToJson, CRLF written as LF. Updated 2026-12-28 for TUnit 1.95.10 / MTP 2.5.3: the documents name the new supported versions; with 1.44.0 / 2.2.2 put back they hash to the earlier values.",
+  "weird": "sha256:3829d1bcdf23183fd2df377fcd2955ac5acfa950b3df5e4a164313dfeddee70d bytes:4472",
+  "fixture": "sha256:2bd588b0af5242ae618b65687d3f5a6b62f8574eaf81848f6e52611cb5e249a3 bytes:101176",
+  "empty": "sha256:98b1d8b0469ded9cae5edafe093a88a1e4699779c2963191fa64b588ba6df3e6 bytes:137"
 }

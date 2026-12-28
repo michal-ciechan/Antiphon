@@ -982,7 +982,7 @@ public sealed class TestClassificationPolicyTests
                 <EnableMicrosoftTestingPlatformRunner>true</EnableMicrosoftTestingPlatformRunner>
               </PropertyGroup>
               <ItemGroup>
-                <PackageReference Include="TUnit" Version="1.44.0" />
+                <PackageReference Include="TUnit" Version="1.95.10" />
               </ItemGroup>
             </Project>
             """);

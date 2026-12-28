@@ -19,7 +19,7 @@ namespace Antiphon.Nightly
 
         /// <summary>
         /// Invoke-NightlyProduceDiscovery: the test host (request.ExePath, after the non-blank argument prefix) runs
-        /// --list-tests --no-progress --no-ansi --diagnostic --diagnostic-output-directory &lt;request.DiagnosticDirectory&gt; under
+        /// --list-tests --progress off --no-ansi --diagnostic --diagnostic-output-directory &lt;request.DiagnosticDirectory&gt; under
         /// Owned custody on the host; its newest diagnostic log is parsed as a discovery, hashed by the assembly (else the
         /// exe), and written to request.OutputPath. Returns the document. Refuses (NightlyRefusal, the PowerShell's texts) a
         /// blank exe, output or diagnostic directory, a timed-out listing, a missing diagnostic log and an empty discovery; a
@@ -35,7 +35,7 @@ namespace Antiphon.Nightly
             Directory.CreateDirectory(request.DiagnosticDirectory);
             var arguments = new List<string>((request.ArgumentPrefix ?? new string[0]).Where(a => !string.IsNullOrWhiteSpace(a)))
             {
-                "--list-tests", "--no-progress", "--no-ansi", "--diagnostic", "--diagnostic-output-directory", request.DiagnosticDirectory,
+                "--list-tests", "--progress", "off", "--no-ansi", "--diagnostic", "--diagnostic-output-directory", request.DiagnosticDirectory,
             };
             var run = host.Launch(NightlyChunkRunner.OwnedLaunch(request.ExePath, arguments, request.WorkingDirectory, timeoutMilliseconds, request.Environment, request.LogPath));
             if (run.TimedOut) throw new NightlyRefusal("discovery list-tests timed out");

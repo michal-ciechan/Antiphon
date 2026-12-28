@@ -84,7 +84,7 @@ namespace Antiphon.Nightly
     public static class NightlyCensus
     {
         /// <summary>
-        /// Get-NightlyBareClassIdentity: TUnit 1.44 appends constructor arguments to a class name
+        /// Get-NightlyBareClassIdentity: TUnit (1.44 and 1.95.10) appends constructor arguments to a class name
         /// (AgentTuiApiTests(AgentTuiApiWebAppFactory)); filters, rosters, policy rows and TRX keys use the bare name.
         /// </summary>
         public static string BareClassIdentity(string name)

@@ -38,7 +38,10 @@ public sealed class RerunFilterHostTests
             Count(good.Text, "total:").ShouldBe(2);
             Count(good.Text, "succeeded:").ShouldBe(2);
 
-            var bad = await RunAsync(staged, "/*/*/FilterHostTests/alpha|/*/*/FilterHostTests/beta",
+            // A top-level '|' is not an OR of two paths. TUnit 1.44 ran nothing for
+            // /*/*/FilterHostTests/alpha|/*/*/FilterHostTests/beta; TUnit 1.95 runs both methods for it, yet runs nothing
+            // when the first path names an unknown class, so the second path never selects on its own (probed 2026-12-28).
+            var bad = await RunAsync(staged, "/*/*/NoSuchClass/alpha|/*/*/FilterHostTests/beta",
                 badSandbox, scope.Register);
             Count(bad.Text, "total:").ShouldBe(0);
 

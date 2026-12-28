@@ -559,7 +559,7 @@ namespace Antiphon.Nightly
     }
 
     /// <summary>
-    /// The pinned TUnit 1.44 / MTP 2.2 diagnostic record parser from nightly-coverage.ps1. PowerShell's -match is
+    /// The pinned TUnit 1.95.10 / MTP 2.5.3 diagnostic record parser from nightly-coverage.ps1. PowerShell's -match is
     /// case-insensitive and [regex]:: calls are not; each pattern keeps the option of the operator it replaces.
     /// Refusals are returned as the same message text the PowerShell function threw, for it to throw.
     /// </summary>

@@ -110,7 +110,7 @@ namespace Antiphon.Nightly
             }
             output.WriteLine($"    {"Idle/unaccounted",-22} {Math.Max(0, wall - accounted):F3}");
             output.WriteLine("    Per-test setup includes time inside the test case before its first body span.");
-            output.WriteLine("    - = no observed timing (TUnit 1.44 does not expose ParallelLimiter wait)");
+            output.WriteLine("    - = no observed timing (TUnit does not expose ParallelLimiter wait)");
             output.WriteLine("  Top 20 spans by inclusive time (ms)");
             foreach (var span in timed.Where(s => s != lifetime).OrderByDescending(s => s.DurationMs).Take(20))
                 output.WriteLine($"    {span.DurationMs,12:F3}  {span.Name}{TestLabel(span)}");
@@ -162,7 +162,7 @@ namespace Antiphon.Nightly
             if (!span.Name.StartsWith("hook: ", StringComparison.Ordinal) || parent is null)
                 return null;
 
-            // TUnit 1.44 names its hooks "hook: <method>" without the Before/After kind.
+            // TUnit (1.44 and 1.95.10) names its hooks "hook: <method>" without the Before/After kind.
             // A hook runs before the work enclosed by its parent, or after that work finishes.
             var firstWork = children[(parent.TraceId, parent.SpanId)]
                 .Where(s => Framework(s) && (perTest ? s.Name == "test body" :

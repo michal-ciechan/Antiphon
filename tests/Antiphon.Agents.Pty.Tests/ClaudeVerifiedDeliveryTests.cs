@@ -62,7 +62,7 @@ public class ClaudeVerifiedDeliveryTests
             },
         };
         foreach (var argument in new[] { typeof(ClaudeVerifiedDeliveryTests).Assembly.Location,
-            "--list-tests", "--no-progress", "--no-ansi", "--diagnostic", "--diagnostic-output-directory", root,
+            "--list-tests", "--progress", "off", "--no-ansi", "--diagnostic", "--diagnostic-output-directory", root,
             "--results-directory", root, "--treenode-filter", "/*/*/ClaudeVerifiedDeliveryTests/*" })
             process.StartInfo.ArgumentList.Add(argument);
         var started = false;

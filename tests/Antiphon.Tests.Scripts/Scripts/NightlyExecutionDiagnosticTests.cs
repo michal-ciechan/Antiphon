@@ -3,13 +3,14 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Antiphon.Nightly;
 using Antiphon.Tests.Scripts.Nightly;
+using Shouldly;
 using TUnit.Core;
 using static Antiphon.Tests.Scripts.Nightly.NightlyDiagnosticCases;
 
 namespace Antiphon.Tests.Scripts;
 
 /// <summary>
-/// The D13 native execution diagnostic cases (TUnit 1.44 / MTP 2.2.2 Error, Timeout and Cancelled terminals, the
+/// The D13 native execution diagnostic cases (Error, Timeout and Cancelled terminals; Timeout and Cancelled captured on TUnit 1.95.10, the
 /// CARD-1325 explanation and state-property boundaries), in-process since W2-nightly S12: the scripts/test-nightly-tests.ps1
 /// cases of the same names, their rows unchanged, against the compiled diagnostic reader and native verdict.
 /// </summary>
@@ -71,6 +72,48 @@ public sealed class NightlyExecutionDiagnosticTests
             $"D13 real {state} pinned bytes", $"D13 real {state} native identity", $"D13 real {state} parsed identity",
             $"D13 real {state} exact message", $"D13 real {state} complete failed verdict",
         }).ToArray());
+    }
+
+    // MTP 2.4+ runs --report-trx under a test-host controller: the controller and its child both write a .diag file with
+    // the same prefix. Only the child's (its logged command line carries --internal-testhostcontroller-pid) has the
+    // records, and the controller's usually finishes last.
+    [Test]
+    public void Test_host_diag_is_chosen_over_the_controller_diag()
+    {
+        using var fixture = NightlyFixture.Create("controller-diag");
+        static string Head(string args) =>
+            "2026-12-28T06:05:13.3482209+00:00 Microsoft.Testing.Platform.Builder.TestApplication INFORMATION Version: 2.5.3+0b1d8b5f\n"
+            + "2026-12-28T06:05:13.3556272+00:00 Microsoft.Testing.Platform.Builder.TestApplication INFORMATION Command line arguments: '" + args + "'\n";
+        var baseTime = DateTime.UtcNow.AddMinutes(-5);
+        string Write(string directory, string name, string text, int seconds)
+        {
+            Directory.CreateDirectory(directory);
+            var path = Path.Combine(directory, name);
+            File.WriteAllText(path, text);
+            File.SetLastWriteTimeUtc(path, baseTime.AddSeconds(seconds));
+            return path;
+        }
+        var pair = fixture.PathOf("pair");
+        Write(pair, "Probe_net9.0_x64_261228060513333.diag", Head("--report-trx --diagnostic") + "controller\n", 30);
+        var child = Write(pair, "Probe_net9.0_x64_261228060513931.diag",
+            Head("--report-trx --diagnostic --internal-testhostcontroller-pid 70520") + "Test framework UID: 'TUnitExtension'\n", 10);
+        NightlyCoverageParts.TestHostDiagnosticLog(pair).ShouldBe(child);
+        NightlyDiagnosticLog.Latest(pair).ShouldBe(child);
+        NightlyCoverageParts.TestHostDiagnosticLogs(pair).ShouldBe([child]);
+
+        // One process (discovery, no TRX): its only file, and the newest of several.
+        var single = fixture.PathOf("single");
+        Write(single, "a.diag", Head("--list-tests --diagnostic"), 0);
+        var newest = Write(single, "b.diag", Head("--list-tests --diagnostic"), 20);
+        NightlyCoverageParts.TestHostDiagnosticLog(single).ShouldBe(newest);
+        NightlyCoverageParts.TestHostDiagnosticLogs(single).Length.ShouldBe(2);
+
+        // The argument counts only on the command-line line, not in later text.
+        var later = fixture.PathOf("later");
+        var older = Write(later, "a.diag", Head("--report-trx"), 0);
+        Write(later, "b.diag", Head("--report-trx") + "a test printed --internal-testhostcontroller-pid\n", 20);
+        NightlyCoverageParts.TestHostDiagnosticLog(later).ShouldBe(Path.Combine(later, "b.diag"));
+        older.ShouldNotBe(Path.Combine(later, "b.diag"));
     }
 
     [Test]
@@ -137,7 +180,7 @@ public sealed class NightlyExecutionDiagnosticTests
         var text = D13FailureText();
         foreach (var variant in new[] { "duplicate", "version" })
         {
-            var changed = variant == "duplicate" ? text + "\n" + text : text.Replace("2.2.2", "9.0.0");
+            var changed = variant == "duplicate" ? text + "\n" + text : text.Replace("2.5.3", "9.0.0");
             var path = WriteDiagnostic(fixture.Root, "d13-" + variant, changed);
             var error = Refusal(() => NightlyDiagnosticLog.Read(path, "execution"));
             if (variant == "duplicate") rows.Check(Regex.IsMatch(error, "duplicate execution uid", RegexOptions.IgnoreCase), "D13 duplicate Error refuses", error);

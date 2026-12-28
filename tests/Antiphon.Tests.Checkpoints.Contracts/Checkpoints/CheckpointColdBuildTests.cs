@@ -106,7 +106,7 @@ public sealed class CheckpointColdBuildTests : CheckpointTestBase
                 <TargetFramework>net9.0</TargetFramework><OutputType>Exe</OutputType>
                 <IsTestProject>true</IsTestProject><EnableMicrosoftTestingPlatformRunner>true</EnableMicrosoftTestingPlatformRunner>
               </PropertyGroup>
-              <ItemGroup><PackageReference Include="TUnit" Version="1.44.0" /></ItemGroup>
+              <ItemGroup><PackageReference Include="TUnit" Version="1.95.10" /></ItemGroup>
             </Project>
             """);
         // Execute the shipped target verbatim, including its OS selection and child command.

@@ -583,7 +583,7 @@ public sealed class RcManifestIntegrationTests
         private static void WriteDiag(string directory, string[] records)
         {
             Directory.CreateDirectory(directory);
-            File.WriteAllText(Path.Combine(directory, "fixture.diag"), "Version: '1.44.0.0'\nVersion: 2.2.2\n" + string.Join("\n", records) + "\n", Utf8);
+            File.WriteAllText(Path.Combine(directory, "fixture.diag"), "Version: '1.95.10.0'\nVersion: 2.5.3\n" + string.Join("\n", records) + "\n", Utf8);
         }
     }
 }

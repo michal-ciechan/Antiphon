@@ -60,8 +60,8 @@ public static class WindowsSuiteFilter
     /// <summary>
     /// One filter. A whole class is an exact <c>(!Class)</c> term. A method is <c>(!Method*)</c>,
     /// which also matches <c>Method(arg)</c>, and it applies to every class. Partial classes stay
-    /// out of the class list. Each used segment is <c>(*&amp;...)</c>: TUnit 1.44 treats a segment
-    /// with no <c>*</c> as one literal name and discovers no tests.
+    /// out of the class list. Each used segment is <c>(*&amp;...)</c>: TUnit 1.44 treated a segment
+    /// with no <c>*</c> as one literal name and discovered no tests; 1.95.10 selects the same tests either way.
     /// </summary>
     public static string TreeNode(string json, string suite, string platform, string profile = "rc")
     {

@@ -510,7 +510,7 @@ from CARD-0681's Unit-lane portability work. See the
 
 The [2026-11-30 standing rule](orchestration-loop.md#standing-operating-rules) defines current Code and Review scope: build, then run only the new or changed test classes that directly cover the change, with no guard batches. The previous Final recipe and guard counts below document historical briefs and receipts.
 
-`Antiphon.Tests` uses TUnit 1.44 reflection discovery. Its assembly scan rejects any
+`Antiphon.Tests` uses TUnit reflection discovery. On 1.44 (not re-measured on 1.95.10) its assembly scan rejected any
 assembly whose full location contains the case-sensitive substring `ref` or
 `runtimes`. Keep checkpoint output names and their parent paths free of those
 substrings (for example, `bin-c0824-s2-a/`). CARD-0824 run
@@ -519,7 +519,7 @@ assemblies and crashed discovery with `SemaphoreSlim maxCount=0`, before writing
 TRX. This is a startup failure, never a passing zero-test row. Change the ignored
 manifest's output name while retaining its filters, budgets and source binding.
 
-Build once in the worktree's native default output (no custom output; CARD-1629). Per-task Final runs the plan's closed checkpoint rows, the touched and named classes, the batched guards (policy sweep, mechanical contract, TaskPlatformGuidanceTests, layering rows), evidence-diff, merge-tree, and the red/green plus mutant evidence. The whole Unit lane is owned by the nightly backstop and the rc qualification run, not by per-task Final; a failure there gets a Debug task under the rc run-group repair loop. Execute named affected integration classes together where the pinned TUnit 1.44 OR syntax allows. Inspect a **fresh TRX** for each intended class/method and nonzero counts. `--list-tests` is not execution evidence on this runner. Do not combine UID and tree selectors. Unit and named integrations may be separate invocations of the same built output; do not invent unverified mixed category/class filter syntax. Combined class-filter syntax lives in [Combined class filters (CARD-0403)](#combined-class-filters-card-0403).
+Build once in the worktree's native default output (no custom output; CARD-1629). Per-task Final runs the plan's closed checkpoint rows, the touched and named classes, the batched guards (policy sweep, mechanical contract, TaskPlatformGuidanceTests, layering rows), evidence-diff, merge-tree, and the red/green plus mutant evidence. The whole Unit lane is owned by the nightly backstop and the rc qualification run, not by per-task Final; a failure there gets a Debug task under the rc run-group repair loop. Execute named affected integration classes together where the pinned TUnit OR syntax allows. Inspect a **fresh TRX** for each intended class/method and nonzero counts. `--list-tests` is not execution evidence on this runner. Do not combine UID and tree selectors. Unit and named integrations may be separate invocations of the same built output; do not invent unverified mixed category/class filter syntax. Combined class-filter syntax lives in [Combined class filters (CARD-0403)](#combined-class-filters-card-0403).
 
 Resolve repository invariant checkpoint rows with `scripts/antiphon impacted-classes --repository-invariants --json` at the expected commit. It emits the same invariant rows the Merge selector uses, one namespace filter `/*/*.Invariants/*/*` per owning project when the entire category is admitted (the selector refuses an invariant class outside that namespace). A project with policy exclusions uses the resolver’s narrower rows. Run the admitted project rows through the checkpoint tool and record native obligations from `windowsFilters` on the named platform. The category includes source and metadata guards such as the Unit-xor-Integration census, Git fixture cleanup and historical checkpoint selection. Preserve other named policy, mechanical contract and platform behavior rows that the brief requires. Keep the broad Unit lane on the nightly and rc runs.
 
@@ -612,7 +612,7 @@ through the build-slot wrapper. For example:
 
 ```powershell
 $env:ANTIPHON_REQUIRE_JQ = '1'
-pwsh -NoProfile -File scripts/build-slot.ps1 -Label rolling-required-jq -- tests\Antiphon.Tests\bin\Debug\net9.0\Antiphon.Tests.exe --treenode-filter "/*/*/Server2RollingDriverTests/*" --no-progress --no-ansi
+pwsh -NoProfile -File scripts/build-slot.ps1 -Label rolling-required-jq -- tests\Antiphon.Tests\bin\Debug\net9.0\Antiphon.Tests.exe --treenode-filter "/*/*/Server2RollingDriverTests/*" --progress off --no-ansi
 ```
 
 The marker-reader shell needs jq: native bash on Linux, the default WSL bash on
@@ -1156,7 +1156,7 @@ receipts valid. Failure texts stay in the run's own report. At an rc cut, follow
 Use the build log and row state to diagnose the failure. After a refusal, collect a new receipt
 from the exact missing row.
 
-Pinned TUnit 1.44 reflection discovery rejects an assembly when its full path contains
+TUnit 1.44 reflection discovery (not re-measured on 1.95.10) rejects an assembly when its full path contains
 the substring `ref` (not just a reference-assembly directory). Keep checkpoint output
 names free of that substring: use `bin-c0824-s5b2-a/`, for example. A rejected entry
 assembly can leave discovery with zero assemblies and throw `SemaphoreSlim`'s
@@ -2092,15 +2092,15 @@ the S0 readback. Live qualification is pending activation.
 
 ## Combined class filters (CARD-0403)
 
-For one invocation covering several named classes on the pinned TUnit 1.44 runner, use
+For one invocation covering several named classes on the pinned TUnit runner (1.95.10; the rule was measured on 1.44), use
 `/*/Antiphon.Tests.Application/(ClassA*)|(ClassB*)/*` and verify each intended class in the
 fresh TRX. Each OR operand needs its own parentheses ([TUnit filter syntax](https://tunit.dev/docs/execution/test-filters/)).
-The trailing wildcards also prevent this version's source-generated discovery from treating
+On 1.44 the trailing wildcards also kept its source-generated discovery from treating
 the entire OR expression as one literal class name ([pinned hint extractor](https://github.com/thomhurst/TUnit/blob/42e3be6d99bb637d21e1dac711d76991a99e49c3/TUnit.Engine/Services/MetadataFilterMatcher.cs#L164)).
 Check that the suffix patterns selected only the intended classes; do not infer coverage from
 exit zero. A failed filter can produce a fresh TRX with zero tests (native exit 8).
 When a land test injects a Git fault, scope it to the target-branch observation, because CARD-0488's resolver observes the source branch first (CARD-0567 groups 1 and 4).
-The method-segment OR form `/*/*/Class/(MethodA*)|(MethodB*)` works on the pinned TUnit 1.44, while a bare `|` between two full paths does not: it silently ran the whole `AgentTaskLandRefusedRetryTests` class in one case and zero tests in another.
+The method-segment OR form `/*/*/Class/(MethodA*)|(MethodB*)` works on TUnit 1.44 and 1.95, while a bare `|` between two full paths does not: on 1.44 it silently ran the whole `AgentTaskLandRefusedRetryTests` class in one case and zero tests in another; on 1.95 it runs nothing when the first path names no class, and more than the first path names when it does (`/*/*/FilterHostTests/alpha|/*/*/Nothing/zzz` runs `alpha` and `beta`; `RerunFilterHostTests`).
 
 Import and manifest validation enforce the canonical suffix on **every** class
 or method operand (CARD-0931). All-bare OR has demonstrated zero discovery;
@@ -2109,8 +2109,8 @@ wildcard can suppress this pin's literal discovery hint. Single exact methods
 need no suffix. OR inside square-bracket property expressions is preserved.
 Use separate exact-method rows sharing one build if suffix matches are too broad.
 
-`--list-tests --treenode-filter ...` is not scoped-execution evidence on this runner: CARD-0403
-observed all 5389 discovery entries even with a single-class filter. Require actual executed
+`--list-tests --treenode-filter ...` is not scoped-execution evidence: on 1.44 CARD-0403
+observed all 5389 discovery entries even with a single-class filter, and on 1.95 the narrowed list is still a listing, not a run. Require actual executed
 method names, outcomes and nonzero counters in the execution TRX. A positive-control red run
 must contain the expected assertion failures; a build failure, fixture error or zero-test run
 does not satisfy it.
@@ -2269,7 +2269,10 @@ The shared `native-run.lock` serializes native work across lanes and is never
 automatically reclaimed; the state root's `run.lock` has separate reclaim rules.
 A dead recorded owner alone does not prove its children have stopped.
 
-The pinned TUnit 1.44.0/MTP 2.2.2 diagnostic adapter reads unescaped human-readable
+Since MTP 2.4 a `--report-trx` run is a test-host controller that runs the tests in a child process; each writes a
+`.diag` with the same prefix and the controller's (no records) usually finishes last, so the readers take the child's
+(`NightlyCoverageParts.TestHostDiagnosticLog`, by its logged `--internal-testhostcontroller-pid`). `--list-tests` stays
+one process. The pinned TUnit 1.95.10/MTP 2.5.3 diagnostic adapter (a header naming any other pair is refused) reads unescaped human-readable
 records, not a general serialization. It selects the unique identifier/location-to-state
 transition and validates exception boundaries against the explanation echo. Ordinary
 quoted headers, braces and delimiters are preserved. A complete competing transition

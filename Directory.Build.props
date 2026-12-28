@@ -51,4 +51,15 @@
   <PropertyGroup Condition="'$(OS)' != 'Windows_NT'">
     <RefAssembliesFolderName>compilation-references</RefAssembliesFolderName>
   </PropertyGroup>
+  <!--
+    TUnit.Assertions 1.95 sets LangVersion=latest in its .props for every project that has not set one (its Assert.That
+    overloads need C# 13's OverloadResolutionPriority). On net9.0 that silently moved the test projects to C# 14, whose
+    first-class spans bind array.Reverse() to the in-place Span overload (2026-12-28, TUnit 1.44.0 -> 1.95.10). Every
+    project here is net9.0, whose language is C# 13, so this file names it before any package .props is imported; a
+    project's own LangVersion still wins (Antiphon.Analyzers, Antiphon.LandGraphAudit on net10.0). It is a literal: the
+    land-graph pre-check refuses a condition that reads TargetFramework or LangVersion as an environment-property read.
+  -->
+  <PropertyGroup>
+    <LangVersion>13.0</LangVersion>
+  </PropertyGroup>
 </Project>

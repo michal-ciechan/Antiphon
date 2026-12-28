@@ -220,7 +220,7 @@ internal static class FailedFirstHistoryCases
         }
         string[] extra = ["CheckpointOrFilterTests", "CheckpointLaunchCleanupTests", "CheckpointLaunchCleanupTests", "CheckpointLaunchCleanupTests", "CheckpointAppTests",
             "CheckpointAdmissionContractTests", "CheckpointSlotExecutorTests", "CheckpointExecutorLogTests"];
-        var diag = "    version: 2.2.2\nTest framework UID: 'TUnitExtension' Version: '1.44.0.0'\n";
+        var diag = "    version: 2.5.3\nTest framework UID: 'TUnitExtension' Version: '1.95.10.0'\n";
         var recoveredDiag = diag;
         for (var i = 0; i < 10; i++)
         {

@@ -10,7 +10,7 @@
     <EnableTUnitSourceGeneration>false</EnableTUnitSourceGeneration>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="TUnit" Version="1.44.0" />
+    <PackageReference Include="TUnit" Version="1.95.10" />
     <PackageReference Include="Shouldly" Version="4.3.0" />
     <PackageReference Include="Hangfire.InMemory" Version="1.0.0" />
     <ProjectReference Include="../../src/Antiphon.Messaging.Client.Testing/Antiphon.Messaging.Client.Testing.csproj" />

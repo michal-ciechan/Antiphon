@@ -668,7 +668,7 @@ namespace Antiphon.Nightly
             if (string.IsNullOrWhiteSpace(resultsDir)) throw new NightlyRefusal("missing trx results directory");
             var args = new List<string>
             {
-                "--no-progress", "--no-ansi", "--report-trx", "--report-trx-filename", trxName, "--results-directory", resultsDir,
+                "--progress", "off", "--no-ansi", "--report-trx", "--report-trx-filename", trxName, "--results-directory", resultsDir,
                 "--diagnostic", "--diagnostic-output-directory", diagnosticDirectory,
             };
             var filters = 0;

@@ -294,7 +294,7 @@ public sealed class RcFullTimingContractTests
                 var diagnostics = SeamedNightlyRun.Argument(argv, "--diagnostic-output-directory");
                 if (diagnostics.Length == 0) throw new InvalidOperationException("seam-missing-diagnostic-directory");
                 Directory.CreateDirectory(diagnostics);
-                File.WriteAllText(Path.Combine(diagnostics, "log.diag"), "{\"format\":\"antiphon-tunit-discovery-v1\",\"tunitVersion\":\"1.44.0\",\"mtpVersion\":\"2.2.2\",\"assemblyHash\":\"seam-timing-hash\",\"nodes\":[{\"uid\":\"uid-seam\",\"assembly\":\"Antiphon.Tests\",\"namespace\":\"Antiphon.Tests.Scripts\",\"type\":\"SeamTimingProbeTests\",\"method\":\"Probe\",\"signature\":\"\",\"state\":\"Discovered\",\"excluded\":false,\"categories\":[]}]}");
+                File.WriteAllText(Path.Combine(diagnostics, "log.diag"), "{\"format\":\"antiphon-tunit-discovery-v1\",\"tunitVersion\":\"1.95.10\",\"mtpVersion\":\"2.5.3\",\"assemblyHash\":\"seam-timing-hash\",\"nodes\":[{\"uid\":\"uid-seam\",\"assembly\":\"Antiphon.Tests\",\"namespace\":\"Antiphon.Tests.Scripts\",\"type\":\"SeamTimingProbeTests\",\"method\":\"Probe\",\"signature\":\"\",\"state\":\"Discovered\",\"excluded\":false,\"categories\":[]}]}");
             }
             else if (argv.Contains("--report-trx", StringComparer.OrdinalIgnoreCase))
             {

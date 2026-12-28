@@ -1123,6 +1123,25 @@ host-mutating classes and those that reach real services.
 **Principle (the agent's reading):** A category tag is not a reason to skip a test; skip only what cannot run here
 safely, and run the rest when the selector picks it.
 
+### 2026-12-28 - TUnit 1.95 now, and the readers accept only 1.95
+
+The agent traced the slow Antiphon.Tests compile to TUnit 1.44's TUnit0023 analyzer (fixed upstream in 1.67/1.71).
+It proposed upgrading to TUnit 1.95.10 after HP's test-project split, because the upgrade touches every test csproj.
+The orchestrator then asked for diagnostic, discovery and history readers that accept both 1.44.0/2.2.2 and the new pair,
+so master's tools could still read rc/2026-12-28 evidence.
+
+**What the owner preferred:** "go ahead with tunit upgrade now, and push to master as soon as confident, we'll deal with
+merge conflicts as they arise". Through the orchestrator: moving to the latest matters more than reading old evidence;
+the readers accept only TUnit 1.95.10 / MTP 2.5.3 and refuse anything else, naming the version found and the one expected.
+Older evidence is read with the release tools of its own checkout, or by hand.
+
+**What changed:** The upgrade started at once; the push waits only for HP's announced push pause. There is no dual-version
+support: `NightlyDiagnosticLog.VersionDrift` names both pairs in every refusal. The c487 and c1375 golden captures were
+captured again on 1.95, not edited.
+
+**Principle (the agent's reading):** Stay on the latest toolchain, and refuse old formats with a clear message instead of
+carrying two formats.
+
 ---
 ## Where the agent's recommendation matched (for contrast)
 

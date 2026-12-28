@@ -635,7 +635,7 @@ public sealed class RowVerbTests : CheckpointTestBase
     {
         var fixture = New();
         File.WriteAllText(Path.Combine(fixture.Repo, "tests", "Antiphon.Tests", "Antiphon.Tests.csproj"),
-            "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><PackageReference Include=\"TUnit\" Version=\"1.44.0\" /></ItemGroup></Project>");
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><PackageReference Include=\"TUnit\" Version=\"1.95.10\" /></ItemGroup></Project>");
         var driver = new FakeDriver();
         driver.When(CheckpointFixtures.IsBuild, (_, _) => Task.FromResult(new DriverResult(0, "", "")));
         driver.When(CheckpointFixtures.IsRun, (request, _) =>

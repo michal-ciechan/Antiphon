@@ -900,20 +900,14 @@ namespace Antiphon.Nightly
             catch (Exception) { return ""; }
         }
 
+        // The test host's own log: with --report-trx the root is MTP's test-host controller and the tests run in its
+        // child, whose .diag carries the records and the completion markers (NightlyCoverageParts.TestHostDiagnosticLog).
         private static string LatestDiagnosticFile(string directory)
         {
             try
             {
                 if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory)) return "";
-                string best = "";
-                DateTime bestTime = DateTime.MinValue;
-                foreach (string file in Directory.GetFiles(directory))
-                {
-                    if (!file.EndsWith(".diag", StringComparison.OrdinalIgnoreCase)) continue;
-                    DateTime stamp = File.GetLastWriteTimeUtc(file);
-                    if (best.Length == 0 || stamp >= bestTime) { best = file; bestTime = stamp; }
-                }
-                return best;
+                return NightlyCoverageParts.TestHostDiagnosticLog(directory);
             }
             catch (Exception) { return ""; }
         }

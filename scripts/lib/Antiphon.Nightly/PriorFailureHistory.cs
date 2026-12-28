@@ -23,8 +23,8 @@ namespace Antiphon.Nightly
         private const string HistoryFormat = "antiphon-nightly-prior-failures-v1";
         private const string DiscoveryFormat = "antiphon-tunit-discovery-v1";
         private const string ExecutionFormat = "antiphon-tunit-execution-v1";
-        private const string SupportedTunit = "1.44.0";
-        private const string SupportedMtp = "2.2.2";
+        private const string SupportedTunit = NightlyDiagnosticLog.SupportedTunit;
+        private const string SupportedMtp = NightlyDiagnosticLog.SupportedMtp;
         private const string SeedKind = "operator-seed-from-stopped-run";
 
         private static readonly string[] Suites =
@@ -40,8 +40,6 @@ namespace Antiphon.Nightly
         private static readonly Regex Control = new Regex(@"[\x00-\x1f]");
         private static readonly Regex DriveAbsolute = new Regex("^[A-Za-z]:/");
         private static readonly Regex TrxIdentityError = new Regex("^duplicate identity|^missing definition|^unresolved identity|^history-identity-conflict", RegexOptions.IgnoreCase);
-        private static readonly Regex TunitHeader = new Regex(@"Version:\s+'1\.44\.0|TUnit v1\.44\.0", RegexOptions.IgnoreCase);
-        private static readonly Regex MtpHeader = new Regex(@"Version:\s+2\.2\.2", RegexOptions.IgnoreCase);
         private static readonly Regex UpdateMarker = new Regex(@"TestNodeUpdateMessage \{");
 
         private static StringComparison PathComparison =>
@@ -238,8 +236,9 @@ namespace Antiphon.Nightly
                 {
                     var doc = NightlyJson.ParseText(text, 1024, false) ?? throw new InvalidDataException("execution-json");
                     Fields(doc, "format", "tunitVersion", "mtpVersion", "nodes");
-                    if (!PsOps.StrEqValue(PsValue.Prop(doc, "format"), ExecutionFormat) || !PsOps.StrEqValue(PsValue.Prop(doc, "tunitVersion"), SupportedTunit)
-                        || !PsOps.StrEqValue(PsValue.Prop(doc, "mtpVersion"), SupportedMtp)) throw Refuse("unsupported-execution-format");
+                    if (!PsOps.StrEqValue(PsValue.Prop(doc, "format"), ExecutionFormat)) throw Refuse("unsupported-execution-format");
+                    if (!PsOps.StrEqValue(PsValue.Prop(doc, "tunitVersion"), SupportedTunit) || !PsOps.StrEqValue(PsValue.Prop(doc, "mtpVersion"), SupportedMtp))
+                        throw Refuse("unsupported-execution-format " + NightlyDiagnosticLog.VersionDrift(Str(doc, "tunitVersion"), Str(doc, "mtpVersion")));
                     foreach (var r in PsValue.AsArray(PsValue.Prop(doc, "nodes")))
                     {
                         Fields(r, "uid", "state");
@@ -252,7 +251,8 @@ namespace Antiphon.Nightly
                 }
                 else
                 {
-                    if (!TunitHeader.IsMatch(text) || !MtpHeader.IsMatch(text)) throw new InvalidDataException("version-drift tunit/mtp header missing or unsupported");
+                    var drift = NightlyDiagnosticLog.HeaderVersionDrift(text);
+                    if (drift != null) throw new InvalidDataException(drift);
                     foreach (var record in NightlyDiagnostics.Records(text))
                     {
                         var property = NightlyDiagnostics.StateProperty(record);
@@ -304,7 +304,7 @@ namespace Antiphon.Nightly
             var tunit = Str(doc, "tunitVersion");
             var mtp = Str(doc, "mtpVersion");
             if (!string.Equals(tunit, SupportedTunit, StringComparison.OrdinalIgnoreCase) || !string.Equals(mtp, SupportedMtp, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("version-drift tunit=" + tunit + " mtp=" + mtp);
+                throw new InvalidDataException(NightlyDiagnosticLog.VersionDrift(tunit, mtp));
             if (string.IsNullOrWhiteSpace(Str(doc, "assemblyHash"))) throw new InvalidDataException("missing assemblyHash");
             var compiled = NightlyDocuments.DiscoveryNodes(PsValue.Prop(doc, "nodes"));
             var error = Str(compiled, "Error");
@@ -410,12 +410,13 @@ namespace Antiphon.Nightly
                             {
                                 var doc = ReadJson(Str(disc, "FullPath"), null) ?? throw new InvalidDataException("discovery-json");
                                 Fields(doc, "format", "tunitVersion", "mtpVersion", "assemblyHash", "nodes");
-                                if (!PsOps.StrEqValue(PsValue.Prop(doc, "format"), DiscoveryFormat) || !PsOps.StrEqValue(PsValue.Prop(doc, "tunitVersion"), SupportedTunit)
-                                    || !PsOps.StrEqValue(PsValue.Prop(doc, "mtpVersion"), SupportedMtp)) throw new InvalidDataException("discovery-version");
+                                if (!PsOps.StrEqValue(PsValue.Prop(doc, "format"), DiscoveryFormat)) throw new InvalidDataException("discovery-version");
+                                if (!PsOps.StrEqValue(PsValue.Prop(doc, "tunitVersion"), SupportedTunit) || !PsOps.StrEqValue(PsValue.Prop(doc, "mtpVersion"), SupportedMtp))
+                                    throw Refuse("history-identity-conflict: discovery " + NightlyDiagnosticLog.VersionDrift(Str(doc, "tunitVersion"), Str(doc, "mtpVersion")));
                                 foreach (var n in PsValue.AsArray(PsValue.Prop(doc, "nodes"))) Fields(n, "uid", "namespace", "type", "method");
                                 parsed = DiscoveryDocument(doc);
                             }
-                            catch (Exception) { throw Refuse("history-identity-conflict: discovery"); }
+                            catch (Exception e) when (!(e is NightlyRefusal)) { throw Refuse("history-identity-conflict: discovery"); }
                         }
                         discoveries.Add(suite, parsed);
                     }
@@ -523,7 +524,7 @@ namespace Antiphon.Nightly
                     var directory = ResolveArtifact(_root, suite + "-" + chunkId + "-execution", summary);
                     if ((bool)PsValue.Prop(directory, "Exists"))
                     {
-                        var files = Directory.GetFiles(Str(directory, "FullPath"), "*.diag");
+                        var files = NightlyCoverageParts.TestHostDiagnosticLogs(Str(directory, "FullPath"));
                         if (files.Length > 1) throw Refuse("ambiguous-invocation");
                         if (files.Length == 1) executionName = Str(directory, "RelativePath") + "/" + Path.GetFileName(files[0]);
                     }

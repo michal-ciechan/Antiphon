@@ -284,7 +284,7 @@ public sealed class NightlyChunkRunnerTests
         launch.LogPath.ShouldBe(world.LogPath("antiphon-all-tests.log"));
         launch.Arguments.ShouldBe(new[]
         {
-            "--no-progress", "--no-ansi", "--report-trx", "--report-trx-filename", "antiphon-all.trx", "--results-directory", world.LogRoot,
+            "--progress", "off", "--no-ansi", "--report-trx", "--report-trx-filename", "antiphon-all.trx", "--results-directory", world.LogRoot,
             "--diagnostic", "--diagnostic-output-directory", world.LogPath("antiphon-all-execution"),
         });
         var admission = Watchdog.ResolveLaunch("antiphon", null, "default", "", null, null, NightlyChunkWorld.Policy.Object);

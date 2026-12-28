@@ -100,8 +100,8 @@ public sealed class NightlyTestHelpersTests
 
         using var execution = JsonDocument.Parse(File.ReadAllText(fixture.PathOf("exec.json")));
         execution.RootElement.GetProperty("format").GetString().ShouldBe("antiphon-tunit-execution-v1");
-        execution.RootElement.GetProperty("tunitVersion").GetString().ShouldBe("1.44.0");
-        execution.RootElement.GetProperty("mtpVersion").GetString().ShouldBe("2.2.2");
+        execution.RootElement.GetProperty("tunitVersion").GetString().ShouldBe("1.95.10");
+        execution.RootElement.GetProperty("mtpVersion").GetString().ShouldBe("2.5.3");
         var node = execution.RootElement.GetProperty("nodes")[0];
         node.GetProperty("state").GetString().ShouldBe("Passed");
         node.GetProperty("className").GetString().ShouldBe("AlphaTests");

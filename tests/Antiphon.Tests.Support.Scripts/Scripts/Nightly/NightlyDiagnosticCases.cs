@@ -43,7 +43,7 @@ public static class NightlyDiagnosticCases
     public static string C1325Uid => Data.Value.GetProperty("c1325Uid").GetString()!;
 
     /// <summary>The TUnit/MTP version header every built diagnostic starts with.</summary>
-    public const string Header = "Version: '1.44.0.0'\nVersion: 2.2.2\n";
+    public const string Header = "Version: '1.95.10.0'\nVersion: 2.5.3\n";
 
     /// <summary>Get-D13FailureText.</summary>
     public static string D13FailureText() => Header + D13FailureRecord;
@@ -127,12 +127,15 @@ public static class NightlyDiagnosticCases
 
     // ---- C1044 expected inventory --------------------------------------------------------------------------------
 
-    /// <summary>Get-C1044ExpectedNodes: the probe's independent identities (Uid, Type, Method, Category).</summary>
+    /// <summary>
+    /// Get-C1044ExpectedNodes: the probe's independent identities (Uid, Type, Method, Category). Since TUnit 1.95 an inherited
+    /// test's UID ends in "_inherited1" (source generation names the copy in the derived class).
+    /// </summary>
     public static IReadOnlyList<(string Uid, string Type, string Method, string Category)> C1044ExpectedNodes { get; } = new[]
     {
         ("SlowCases", "SlowOne", "SlowOne.1.1.0", "Slow"), ("SlowCases", "SlowTwo", "SlowTwo.1.1.0", "Slow"), ("Ordinary", "Plain", "Plain.1.1.0", ""),
         ("Ordinary", "Rows", "Rows(System.Int32).1.1.0", ""), ("Ordinary", "Rows", "Rows(System.Int32).2.1.0", ""), ("Ordinary", "Data", "Data(System.Int32).1.1.0", ""),
-        ("Ordinary", "Data", "Data(System.Int32).1.2.0", ""), ("Ordinary", "Inherited", "Inherited.1.1.0", ""), ("Manual", "ManualOne", "ManualOne.1.1.0", "OptIn"),
+        ("Ordinary", "Data", "Data(System.Int32).1.2.0", ""), ("Ordinary", "Inherited", "Inherited.1.1.0_inherited1", ""), ("Manual", "ManualOne", "ManualOne.1.1.0", "OptIn"),
     }.Select(r => ("C487.Probe." + r.Item1 + ".1.1." + r.Item3, r.Item1, r.Item2, r.Item4)).ToArray();
 
     /// <summary>Test-C1044Inventory: the nodes' UIDs are exactly the expected ones (without Manual for an execution).</summary>

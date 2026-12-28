@@ -8,7 +8,7 @@
 //
 // A test process that is "still Responding but doing nothing" is only a stall if (a) its stdout has stopped growing AND (b) it is
 // burning almost no CPU for a sustained window, and even then only `dotnet-dump analyze <dmp> -c dumpasync` names the cause (the
-// thread stacks of an async wedge show nothing). The command starts the exe (--treenode-filter <filter> --no-progress --no-ansi,
+// thread stacks of an async wedge show nothing). The command starts the exe (--treenode-filter <filter> --progress off --no-ansi,
 // plus --output Detailed with --detailed) in its own directory, its stdout and stderr into <out-dir>/<tag>.log and <tag>.err, and
 // every five seconds reads the log's size; every --sample-sec seconds it notes the elapsed time, log size, quiet seconds, CPU
 // seconds and their delta, working set, threads and the Testcontainers Postgres connection count into <tag>.progress (and on
@@ -206,7 +206,7 @@ namespace Antiphon.Nightly
 
             foreach (var variable in options.EnvVars) Note("[env] " + variable.Key + "=" + variable.Value);
 
-            var arguments = new List<string> { "--treenode-filter", options.Filter, "--no-progress", "--no-ansi" };
+            var arguments = new List<string> { "--treenode-filter", options.Filter, "--progress", "off", "--no-ansi" };
             if (options.Detailed) arguments.AddRange(new[] { "--output", "Detailed" });
             var start = host.UtcNow;
             IWatchedChild started;

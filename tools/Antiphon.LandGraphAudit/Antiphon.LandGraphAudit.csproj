@@ -10,6 +10,8 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
+    <!-- net10.0's own language; Directory.Build.props names C# 13 for the net9.0 projects. -->
+    <LangVersion>14.0</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Antiphon.LandGraphAudit</RootNamespace>

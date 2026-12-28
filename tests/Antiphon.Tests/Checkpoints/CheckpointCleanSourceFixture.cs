@@ -38,7 +38,7 @@ public abstract class CheckpointCleanSourceFixture : CheckpointTestBase
                 <TargetFramework>net9.0</TargetFramework>
                 <OutputType>Exe</OutputType>
               </PropertyGroup>
-              <ItemGroup><PackageReference Include="TUnit" Version="1.44.0" /></ItemGroup>
+              <ItemGroup><PackageReference Include="TUnit" Version="1.95.10" /></ItemGroup>
               {body}
             </Project>
             """.ReplaceLineEndings("\n"));

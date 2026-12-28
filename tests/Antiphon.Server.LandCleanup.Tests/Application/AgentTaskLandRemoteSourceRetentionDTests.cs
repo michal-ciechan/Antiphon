@@ -217,7 +217,7 @@ public sealed class AgentTaskLandRemoteSourceRetentionDTests
             <OutputType>Exe</OutputType><IsTestProject>true</IsTestProject>
             <EnableMicrosoftTestingPlatformRunner>true</EnableMicrosoftTestingPlatformRunner>
             <ImplicitUsings>enable</ImplicitUsings></PropertyGroup><ItemGroup>
-            <PackageReference Include="TUnit" Version="1.44.0" /></ItemGroup></Project>
+            <PackageReference Include="TUnit" Version="1.95.10" /></ItemGroup></Project>
             """);
         await File.WriteAllTextAsync(Path.Combine(project, "Tests.cs"), """
             using TUnit.Core;
