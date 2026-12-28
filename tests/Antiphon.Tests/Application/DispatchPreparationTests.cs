@@ -116,7 +116,7 @@ public sealed class DispatchPreparationTests
                         {
                             var result = await caller.ServiceProvider.GetRequiredService<CardTaskSettlement>()
                                 .SettleClosedCardAsync(CardClosure.From(card)!, deadline.Token);
-                            result.Canceled.Single().Id.ShouldBe(task.Id);
+                            result.Canceled.Single().TaskId.ShouldBe(task.Id);
                         }
                         break;
                     case "compete":
