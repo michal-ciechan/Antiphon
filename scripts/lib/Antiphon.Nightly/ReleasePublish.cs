@@ -495,8 +495,11 @@ namespace Antiphon.Nightly
         /// and exclusions, evidence identities and the previous release; the first release says there is no earlier
         /// release. Raw logs, credentials, hostnames and transcripts never appear here.
         /// </summary>
-        public static string NotesBody(IDictionary manifest, string previousTag, IEnumerable<string> commits) =>
-            RenderNotes(manifest, previousTag, (commits ?? Array.Empty<string>()).Where(c => !Blank(c)).ToArray()).Body;
+        public static string NotesBody(IDictionary manifest, string previousTag, IEnumerable<string> commits, string unrunWarning = null)
+        {
+            _ = unrunWarning;
+            return RenderNotes(manifest, previousTag, (commits ?? Array.Empty<string>()).Where(c => !Blank(c)).ToArray()).Body;
+        }
 
         // GitHub limits the release body to 125,000 characters. Count Unicode code points,
         // including line endings, and keep 5,000 characters in reserve.

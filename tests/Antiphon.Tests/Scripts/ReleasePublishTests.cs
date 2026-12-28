@@ -1,8 +1,10 @@
 using System.Collections;
 using System.Collections.Specialized;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Antiphon.Nightly;
 using Antiphon.Tests.Scripts.Nightly;
 using Antiphon.Tests.TestHelpers;
@@ -553,5 +555,34 @@ public sealed class ReleasePublishTests
             (r.ExitCode == 3 && !r.Published && r.Refusal == reason && string.IsNullOrEmpty(r.Tag) && !File.Exists(fx.PublicationsPath))
                 .ShouldBeTrue((body ?? "<none>") + " -> " + r.ExitCode + ":" + r.Refusal + ":" + r.Tag);
         }
+    }
+
+    [Test]
+    public void WhatIf_names_unrun_classes_and_still_succeeds()
+    {
+        using var fx = ReleaseGateFixture.Create();
+        using var policy = JsonDocument.Parse(File.ReadAllText(fx.CheckoutPolicyPath));
+        string absent = "", present = "";
+        foreach (var row in policy.RootElement.GetProperty("profiles").GetProperty("rc").GetProperty("exclusions").EnumerateArray())
+        {
+            var name = row.GetProperty("class").GetString() ?? "";
+            if (name.Length == 0) continue;
+            if (absent.Length == 0) absent = name;
+            else if (name != absent) { present = name; break; }
+        }
+        present.ShouldNotBeNullOrEmpty();
+        var trx = Path.Combine(fx.CandidateRoot, "window.trx");
+        File.WriteAllText(trx, new XDocument(new XElement("TestRun",
+            new XElement("TestDefinitions", new XElement("UnitTest", new XAttribute("id", "1"),
+                new XElement("TestMethod", new XAttribute("className", "Ns." + present), new XAttribute("name", "Ran")))),
+            new XElement("Results", new XElement("UnitTestResult", new XAttribute("testId", "1"), new XAttribute("outcome", "Passed"))))).ToString());
+        File.SetLastWriteTimeUtc(trx, ReleaseGateFixture.Now);
+        var preview = fx.Publish(o => o.WhatIf = true);
+        preview.Result.ExitCode.ShouldBe(0, preview.Result.Refusal);
+        preview.Result.Published.ShouldBeFalse();
+        var lines = string.Join('\n', preview.Lines);
+        lines.ShouldContain(UnrunClassWarning.Heading);
+        lines.ShouldContain("- " + absent + " (");
+        lines.ShouldNotContain("- " + present + " (");
     }
 }
