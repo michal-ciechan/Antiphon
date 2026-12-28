@@ -341,13 +341,20 @@ namespace Antiphon.Nightly
         private static readonly Regex C994Instant = new Regex(@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$");
 
         /// <summary>
+        /// The UTC round-trip text of a date read from the server's JSON. One without a zone is UTC, as all the server's
+        /// times are; ToUniversalTime alone would take it for the time of this host's zone.
+        /// </summary>
+        public static string UtcText(DateTime date) =>
+            (date.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(date, DateTimeKind.Utc) : date.ToUniversalTime()).ToString("o", CultureInfo.InvariantCulture);
+
+        /// <summary>
         /// ConvertTo-C994RetiredInstant: a DateTime (its UTC round-trip text) or a string with an explicit zone, as the UTC
         /// DateTimeOffset round-trip text ("...+00:00"). Anything else throws TempContainerContextInvalid.
         /// </summary>
         public static string ConvertToC994RetiredInstant(object value)
         {
             string text;
-            if (value is DateTime date) text = date.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
+            if (value is DateTime date) text = UtcText(date);
             else if (value is DateTimeOffset offset) text = offset.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
             else if (value is string s) text = s;
             else throw new Server2RollingRefusal("TempContainerContextInvalid");

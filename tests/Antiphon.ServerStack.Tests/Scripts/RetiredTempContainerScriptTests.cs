@@ -122,6 +122,9 @@ public sealed class RetiredTempContainerScriptTests
         try{Antiphon.Nightly.Server2RollingDeploy.AssertRetiredTempCounters(s,()=>throw new Antiphon.Nightly.Server2RollingRefusal("present"));}catch(Antiphon.Nightly.Server2RollingRefusal){accepted=false;}
         accepted.ShouldBeFalse("c994-wrapper-strict-null");
         Antiphon.Nightly.Server2RollingDeploy.AssertRetiredTempCounters(s,()=>{});
+        // No zone is UTC; can only fail where the host's zone is another.
+        s["retiredAt"]=Antiphon.Nightly.RollingPs.Parse("\"2026-10-03T09:30:00\"");
+        Antiphon.Nightly.Server2RollingDeploy.AssertRetiredTempCounters(s,()=>{}).ShouldBe("2026-10-03T09:30:00.0000000+00:00");
         s["runnerSessions"].ShouldBeNull("c994-shared-null: input altered");
         accepted=true;
         try{Antiphon.Nightly.Server2RollingDeploy.AssertZeroCounters(s,"server2-temp");}catch(Antiphon.Nightly.Server2RollingRefusal){accepted=false;}

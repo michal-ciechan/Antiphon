@@ -17,6 +17,7 @@ public sealed class RetireTempRunnerTimestampTests
     [Arguments("2026-09-27T18:47:03.0367129Z", "2026-09-27T18:47:03.0367129Z")]
     [Arguments("2026-09-27T18:47:03.0367129+00:00", "2026-09-27T18:47:03.0367129Z")]
     [Arguments("2026-09-27T19:47:03.0367129+01:00", "2026-09-27T18:47:03.0367129Z")]
+    [Arguments("2026-09-27T18:47:03.0367129", "2026-09-27T18:47:03.0367129Z")] // no zone is UTC; can only fail where the host's zone is another
     public void Bridge_exports_a_parsed_manifest_timestamp_as_iso_8601_utc(string input, string expected)
     {
         using var world = new C590BridgeWorld();

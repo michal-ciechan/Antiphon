@@ -521,7 +521,7 @@ namespace Antiphon.Nightly
                     {
                         // CARD-0780. ConvertFrom-Json returns ISO-8601 text as a date; restore the runner's ISO-8601 UTC form.
                         var raw = M("tempRetiredAt");
-                        tempRetiredAt = raw is DateTime date ? date.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture) : RollingPs.Str(raw);
+                        tempRetiredAt = raw is DateTime date ? RollingPs.UtcText(date) : RollingPs.Str(raw);
                     }
                     if (tempRetiredAt.Length > 0 && !Regex.IsMatch(tempRetiredAt, "^[0-9TZ:+.-]{10,40}$", RegexOptions.IgnoreCase)) throw new C590Failure("tempRetiredAt rejected");
                 }
