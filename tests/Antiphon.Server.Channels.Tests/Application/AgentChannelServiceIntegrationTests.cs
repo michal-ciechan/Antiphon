@@ -82,21 +82,28 @@ public class AgentChannelServiceIntegrationTests
             var targetAdapter = new FakeAgentProtocolAdapter();
             await using var harness = BuildHarness(tempRoot, [sourceAdapter, targetAdapter]);
             harness.Runtime.Register(sourceSession.Id, sourceAdapter);
+            var transcriptCommitted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             targetAdapter.OnSubmitted = async body =>
             {
                 await BridgeQueueHarness.InsertEntryAsync(targetSession.Id, TranscriptKinds.UserPrompt, body, timestamp: DateTime.UtcNow);
                 await BridgeQueueHarness.InsertEntryAsync(targetSession.Id, TranscriptKinds.TurnEnd, stopReason: "end_turn");
+                transcriptCommitted.TrySetResult();
             };
             harness.Runtime.Register(targetSession.Id, targetAdapter);
 
             sourceAdapter.Emit("@helper please inspect failing test");
 
-            // Route returns when the mention is accepted. The submitting Enter records
-            // the body before OnSubmitted commits the UserPrompt, so wait for both.
-            await WaitUntilAsync(
-                () => targetAdapter.SubmittedBodies.Count == 1
-                    && CountUserPrompts(targetSession.Id, "[channel from lead] please inspect failing test") == 1,
-                () => DescribeChannelPipeline(harness, sourceSession.Id, targetAdapter));
+            // Enter records the body before the transcript commits. Allow twice the
+            // 5 s that expired under load on Linux (c99afd0f) for the callback to finish.
+            try
+            {
+                await transcriptCommitted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            }
+            catch (TimeoutException ex)
+            {
+                throw new TimeoutException("Timed out waiting for the mention transcript after 10 s."
+                    + DescribeChannelPipeline(harness, sourceSession.Id, targetAdapter), ex);
+            }
             targetAdapter.SubmittedBodies.ShouldBe(["[channel from lead] please inspect failing test"]);
             (await db.TranscriptEntries.CountAsync(t => t.AgentSessionId == targetSession.Id && t.Kind == TranscriptKinds.UserPrompt
                 && t.Text == "[channel from lead] please inspect failing test")).ShouldBe(1);
@@ -485,13 +492,6 @@ public class AgentChannelServiceIntegrationTests
             await CleanupProjectsByTempRootAsync(tempRoot);
             DeleteDirectoryBestEffort(tempRoot);
         }
-    }
-
-    private static int CountUserPrompts(Guid sessionId, string text)
-    {
-        using var db = CreateContext();
-        return db.TranscriptEntries.Count(t => t.AgentSessionId == sessionId
-            && t.Kind == TranscriptKinds.UserPrompt && t.Text == text);
     }
 
     private static int MentionRows(AppDbContext db, Guid sessionId, string text) =>

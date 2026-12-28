@@ -31,7 +31,7 @@ namespace Antiphon.Tests.Application;
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed class DelegateBranchDeliveryTests
 {
-    // The gate waits cover the ClearLiveBuffer round trip and the request reaching the pump (service graph, database,
+    // The gate waits cover the KillGeneration round trip and the request reaching the pump (service graph, database,
     // git setup), and the reconnect wait the websocket handshake, while up to Worlds.Degree other worlds clone and
     // push beside them; they allow 30s rather than the serial 10s (unmeasured under load: three times the serial
     // bound). The release and the push itself run after the waits, in GatedAsync's unbounded `await pending`.
@@ -304,7 +304,9 @@ public sealed class DelegateBranchDeliveryTests
         if (!busy) { await action(); return; }
         wire.Surface.Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         wire.Surface.Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        var occupying = wire.Client.ClearLiveBufferAsync(Guid.NewGuid(), ct);
+        // KillGeneration calls the fake runtime under the workspace mutation lock.
+        // ClearBuffer no longer takes that lock (CARD-2780).
+        var occupying = wire.Client.KillGenerationAsync(Guid.NewGuid(), DateTime.UnixEpoch, ct);
         await wire.Surface.Entered.Task.WaitAsync(GateWait, ct);
         wire.QueuedOperation = operation; wire.Queued = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var before = Volatile.Read(ref wire.GitCalls); var parkEntries = wire.Surface.ParkEntries;
@@ -505,7 +507,7 @@ public sealed class DelegateBranchDeliveryTests
             public Guid RunnerStoreId => owner._store;
             public string Health() => "healthy"; public IReadOnlyList<RunnerSessionDto> List() => [];
             public int OwnedSessionCount => 0;
-            public async Task ClearLiveBufferAsync(Guid sessionId, CancellationToken ct) { Entered.TrySetResult(); await Release.Task.WaitAsync(ct); }
+            public Task ClearLiveBufferAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
             public Task<WorkspaceParkResult> ParkWorkspaceAsync(WorkspaceParkCommand request, CancellationToken ct)
             {
                 Interlocked.Increment(ref ParkEntries); var park = new RunnerWorkspaceParkService(owner.Workspace);
@@ -518,7 +520,12 @@ public sealed class DelegateBranchDeliveryTests
             public Task SendInputAsync(Guid sessionId, string input, CancellationToken ct) => throw new NotSupportedException();
             public Task<RunnerConditionalInputResult> SendConditionalInputAsync(Guid sessionId, RunnerConditionalInputRequest request, CancellationToken ct) => throw new NotSupportedException();
             public Task ResizeAsync(Guid sessionId, int cols, int rows, CancellationToken ct) => throw new NotSupportedException();
-            public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct) => throw new NotSupportedException();
+            public async Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct)
+            {
+                Entered.TrySetResult();
+                await Release.Task.WaitAsync(ct);
+                return new(sessionId, false, KillGenerationOutcomes.Missing);
+            }
         }
         private sealed class ReadySignal : IRunnerEligibilityObserver, ILoggerProvider, ILogger
         {
