@@ -5,6 +5,7 @@ import { HttpResponse, http } from 'msw'
 import { server } from '../test/mocks/server'
 import { useCardFileStatus, usePrivateNotes } from '../api/cardFiles'
 import { agentTaskKeys, usePipeline, type AgentTaskPipelineDto } from '../api/agentTasks'
+import { useAttention } from '../api/attention'
 import { dispatchConcurrencyKeys } from '../api/dispatchConcurrency'
 import { boardKeys, useCard, type CardDto } from '../api/boards'
 import { expect, it, vi } from 'vitest'
@@ -188,4 +189,40 @@ it('lets each attention result arrive and queues one refresh per burst while fet
   await waitFor(() => expect(view.result.current.data).toBe(3))
   expect(responses).toHaveLength(3)
   view.unmount()
+})
+
+it('aborts a stalled attention request after 30 seconds and runs the queued refresh', async () => {
+  const callbacks = new Map<string, (p: object) => void>()
+  const ref = { current: { on: (name: string, fn: (p: object) => void) => callbacks.set(name, fn), off: vi.fn() } as unknown as HubConnection }
+  const fresh = { items: [], generatedAt: '2026-12-28T12:00:00Z' }
+  vi.useFakeTimers()
+  let aborted = false
+  const fetch = vi.spyOn(globalThis, 'fetch')
+    .mockImplementationOnce((_url, options) => new Promise((_resolve, reject) => {
+      const signal = options?.signal
+      signal?.addEventListener('abort', () => {
+        aborted = true
+        reject(signal.reason)
+      }, { once: true })
+    }))
+    .mockImplementation(async () => Response.json(fresh))
+  const view = renderHookWithProviders(() => {
+    useSignalRInvalidation(ref)
+    return useAttention()
+  })
+  try {
+    act(() => callbacks.get('AgentTaskChanged')!({}))
+    await act(async () => vi.advanceTimersByTimeAsync(29_999))
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(aborted).toBe(false)
+
+    await act(async () => vi.advanceTimersByTimeAsync(1))
+    expect(aborted).toBe(true)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(view.queryClient.getQueryData(['attention'])).toEqual(fresh)
+  } finally {
+    view.unmount()
+    fetch.mockRestore()
+    vi.useRealTimers()
+  }
 })

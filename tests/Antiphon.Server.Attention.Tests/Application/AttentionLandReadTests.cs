@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
@@ -120,6 +121,35 @@ public sealed class AttentionLandReadTests
             item.Evidence.ShouldEndWith($"parked=False; {head}…");
             (await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == note.Id)).Body.ShouldBe(fullBody);
         }
+    }
+
+    [Test]
+    public async Task Refused_land_keeps_a_full_detail_excerpt_after_all_four_shas()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var task = AddTask(db, "refused land");
+        var at = Now.AddMinutes(-10);
+        var request = db.AgentTaskLandRequests.Add(new AgentTaskLandRequest
+        {
+            Id = Guid.NewGuid(), TaskId = task.Id, ReplyTo = AgentTaskReplyTo.Session,
+            ParentSessionId = Guid.NewGuid(), RequestedAt = at, LastEvaluatedAt = at, LastProgressAt = at,
+            State = LandRequestState.Completed, IsPending = false,
+            ExpectedSourceSha = new string('a', 64), LocalBeforeSha = new string('b', 64),
+            RemoteSourceSha = new string('c', 64), CandidateSourceSha = new string('d', 64),
+        }).Entity;
+        var refusal = Event(db, task.Id, AgentTaskEventType.LandRefused, at);
+        refusal.LandRequestId = request.Id;
+        refusal.Detail = "Refused: the reviewed SHA differs from the pushed branch tip. Review the current tip before retrying."
+            + string.Concat(Enumerable.Repeat("\r\n", 400)) + "Additional diagnostic.";
+        var note = LandNotificationPayload.Create(request, refusal, LandNotificationKind.Outcome);
+        db.AgentTaskLandNotifications.Add(note);
+        await db.SaveChangesAsync();
+
+        var items = await BuildService(new FakeRunnerClient(), db: db).BuildLandItemsAsync(Now, default);
+
+        var item = items.Single(i => i.LandNotificationId == note.Id);
+        item.Evidence.ShouldEndWith(refusal.Detail.ReplaceLineEndings("\n")[..400] + "…");
     }
 
     [Test]
