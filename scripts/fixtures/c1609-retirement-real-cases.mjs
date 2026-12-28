@@ -135,7 +135,7 @@ function writeDockerShim() {
     'fi',
     'args=("$@")',
     'if [ "${args[0]:-}" = kill ] || [ "${args[0]:-}" = rm ]; then',
-    '  "$JQ" -nc \'{args:$ARGS.positional}\' --args "$@" >> "$ROOT/docker-calls.jsonl" || exit 2',
+    '  "$JQ" -nc \'{args:$ARGS.positional}\' --args -- "$@" >> "$ROOT/docker-calls.jsonl" || exit 2',
     'fi',
     'if [ "${args[0]:-}" = ps ]; then args+=(--filter "label=$MARK"); fi',
     'if [ "${args[0]:-}" = run ]; then args=(run --label "$MARK" "${args[@]:1}"); fi',
