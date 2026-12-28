@@ -939,7 +939,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 452,
+      "classes": 453,
       "reason": "allowlist"
     },
     {
@@ -28055,9 +28055,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Infrastructure/DockerStackDocuments.cs",
-      "classes": 146,
+      "classes": 147,
       "reason": "cap",
-      "owed": 121,
+      "owed": 122,
       "first": [
         "RunnerLinuxCompilerPolicyTests",
         "ScheduleCardActionTests",
@@ -28101,6 +28101,7 @@
         "E2ECopyOwnedPtyHostAppHostContractTests",
         "EntityScalarSnapshotConsumerGuardTests",
         "EvidencePolicyWorkflowTests",
+        "ExclusionDeadlineTests",
         "GitMinimumVersionGuardTests",
         "GithubCredentialHelperTests",
         "GithubSyncScriptTests",
@@ -29617,6 +29618,18 @@
         "TestSelectionExecutionTests",
         "TimingJournalTests",
         "WorktreeDefaultCallerTests"
+      ]
+    },
+    {
+      "path": "tests/Shared/TestShell.cs",
+      "classes": 26,
+      "reason": "cap",
+      "owed": 1,
+      "first": [
+        "RepositoryAnalyzerTableGuardTests"
+      ],
+      "owedClasses": [
+        "RepositoryAnalyzerTableGuardTests"
       ]
     },
     {
@@ -73764,13 +73777,13 @@
         "PtyBackendSeamTests",
         "PtyHostAdoptionTests",
         "RemoteControlConditionalInputTests",
-        "RepositoryAnalyzerTableGuardTests",
         "RunnerMultilinePromptDeliveryTests",
         "RunnerSessionGenerationTests",
         "RunnerStartupReadinessTests",
         "SessionBufferBoundsTests",
         "SessionCpuWatchdogTests",
         "SessionLivenessTests",
+        "SpecialistToolPolicyLaunchTests",
         "TranscriptAdoptionSafetyTests",
         "WindowsShellGuardAnalyzerTests"
       ]
