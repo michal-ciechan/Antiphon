@@ -21,6 +21,86 @@ public sealed class C2546WorkspaceSlotRecoveryTests
         Frame(PhoneHomeOperation.Launch, new RunnerLaunchRequest(session, "grok", [], new Dictionary<string, string>(),
             path, 80, 24, AcceptedStartedAt: T0.UtcDateTime));
 
+    private static PhoneHomeFrame Spill(string path, Guid session) =>
+        Frame(PhoneHomeOperation.Input, new
+        {
+            sessionId = session, input = "read the file", runnerCwd = path,
+            spill = new { relativePath = ".antiphon/inbox/prompt.md", body = "task brief" }
+        });
+
+    [Test]
+    public async Task C2831_SpillFinishesDuringSiblingMirror(CancellationToken ct)
+    {
+        using var scratch = Create();
+        var runtime = new PhoneHomeCommandDispatcherTests.RecordingRuntime();
+        await using var runner = new Runner(scratch, runtime: runtime);
+        var a = await runner.Mirror(scratch.RequestA(), ct);
+        var session = Guid.NewGuid();
+        (await runner.Send(Launch(a.Path, session), ct)).Kind.ShouldBe(PhoneHomeFrameKind.Result);
+
+        var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var resume = new ManualResetEventSlim();
+        runner.Pool.PhaseCut = phase =>
+        {
+            if (phase == "leasing" && paused.TrySetResult()) resume.Wait(ct);
+        };
+        var mirror = Task.Run(() => runner.Mirror(scratch.RequestB(), ct), ct);
+        Task<PhoneHomeFrame>? input = null;
+        try
+        {
+            (await Task.WhenAny(paused.Task, mirror).WaitAsync(ct)).ShouldBe(paused.Task);
+            input = runner.Send(Spill(a.Path, session), ct);
+            (await input.WaitAsync(TimeSpan.FromSeconds(5), ct)).Kind.ShouldBe(PhoneHomeFrameKind.Result);
+            File.ReadAllText(Path.Combine(a.Path, ".antiphon/inbox/prompt.md")).ShouldBe("task brief");
+            runtime.Mutations.ShouldBe(["start", "input"]);
+            mirror.IsCompleted.ShouldBeFalse();
+        }
+        finally
+        {
+            resume.Set();
+            await mirror;
+            if (input is not null) await input;
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2831_BackgroundSettlementAdmitsSiblingLaunch(bool restart, CancellationToken ct)
+    {
+        using var scratch = Create();
+        var runtime = new PhoneHomeCommandDispatcherTests.RecordingRuntime();
+        await using var first = new Runner(scratch, runtime: runtime);
+        var a = await first.Mirror(scratch.RequestA(), ct);
+        var b = await first.Mirror(scratch.RequestB(), ct);
+        var release = ReleaseFrame(a, TaskA);
+        if (restart)
+            await first.Interrupt(release, "before-clean", ct);
+        else
+        {
+            scratch.Processes.Holders = _ => [new(42, "busy", "cwd")];
+            Outcome(await first.Send(release, ct)).ShouldBe("deferred");
+            scratch.Processes.Holders = _ => [];
+            scratch.Clock.Advance(TimeSpan.FromMinutes(15));
+        }
+
+        await using var restarted = restart ? new Runner(scratch, runtime: runtime) : null;
+        var runner = restarted ?? first;
+        Task<PhoneHomeFrame>? launch = null;
+        var admitted = false;
+        runner.Pool.PhaseCut = phase =>
+        {
+            if (phase != "before-clean") return;
+            launch = runner.Send(Launch(b.Path, Guid.NewGuid()), ct);
+            admitted = launch.IsCompleted;
+        };
+        var c = await runner.Mirror(scratch.RequestC(), ct);
+        (await launch.ShouldNotBeNull()).Kind.ShouldBe(PhoneHomeFrameKind.Result);
+        admitted.ShouldBeTrue("the sibling launch queued behind cleanup");
+        c.SlotId.ShouldBe(a.SlotId);
+        c.Generation.ShouldBe(a.Generation + 1);
+    }
+
     [Test]
     public async Task C2831_CleaningKeepsOnlyItsOwnSlotBusy(CancellationToken ct)
     {
@@ -41,9 +121,15 @@ public sealed class C2546WorkspaceSlotRecoveryTests
             new PhoneHomeWorkspaceSlotReleaseRequest(a.SlotId!, a.Generation!.Value, TaskA, true));
         var cleaning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var resume = new ManualResetEventSlim();
-        Task<PhoneHomeFrame>? beforeCount = null;
+        Task<PhoneHomeFrame>? beforeCount = null, late = null;
+        var refusedAtRelease = false;
         runner.Pool.PhaseCut = phase =>
         {
+            if (phase == "releasing")
+            {
+                late = runner.Send(Spill(a.Path, old), ct);
+                refusedAtRelease = late.IsCompleted;
+            }
             if (phase != "before-clean") return;
             beforeCount = runner.Send(Frame(PhoneHomeOperation.KillGeneration,
                 new { sessionId = old, expectedAcceptedStartedAt = T0.UtcDateTime }), ct);
@@ -80,13 +166,11 @@ public sealed class C2546WorkspaceSlotRecoveryTests
                 new PhoneHomeWorkspaceSlotColdResetRequest(Guid.NewGuid(), [a.SlotId!], false, "test", "late")), ct);
             cold.Payload!.Value.Deserialize<PhoneHomeWorkspaceSlotColdResetResponse>(PhoneHomeFraming.Json)!
                 .Slots.Single().Outcome.ShouldBe("pending");
-            var spill = Frame(PhoneHomeOperation.Input, new
-            {
-                sessionId = old, input = "late", runnerCwd = a.Path,
-                spill = new { relativePath = ".antiphon/inbox/late.md", body = "late" }
-            });
-            (await runner.Send(spill, ct)).ErrorCode.ShouldBe(PhoneHomeProblemTypes.SpillWriteFailedBeforeInput);
-            File.Exists(Path.Combine(a.Path, ".antiphon/inbox/late.md")).ShouldBeFalse();
+            refusedAtRelease.ShouldBeTrue("a late spill must be refused at the start of settlement");
+            (await late!).ErrorCode.ShouldBe(PhoneHomeProblemTypes.SpillWriteFailedBeforeInput);
+            (await runner.Send(Spill(a.Path, old), ct)).ErrorCode.ShouldBe(PhoneHomeProblemTypes.SpillWriteFailedBeforeInput);
+            runtime.Mutations.ShouldNotContain("input");
+            File.Exists(Path.Combine(a.Path, ".antiphon/inbox/prompt.md")).ShouldBeFalse();
 
             // No Free slot yet. The mirror must not wait for this writer while holding the gate it needs to finish.
             runner.Pool.WaitingForRelease = () => throw new ShouldAssertException("mirror queued behind cleanup");
@@ -111,6 +195,7 @@ public sealed class C2546WorkspaceSlotRecoveryTests
         {
             resume.Set();
             await writer;
+            if (late is not null) await late;
             if (stop is not null) await stop;
             if (duplicate is not null) await duplicate;
         }
