@@ -81,13 +81,19 @@ public class DelegateBundleLaunchTests
         task.RemoteWorkspaceSlotId = "slot-1";
         var desktop = DelegationReportFormatter.BuildBrief(task, settings);
         desktop.ShouldContain("--- desktop slot branch contract ---");
+        const string recovery = "If the push is refused, repeat fetch, rebase and push, at most three times, then report blocked. "
+            + "Remove the landing checkout afterwards.";
+        runner.ShouldContain(recovery);
+        desktop.ShouldContain(recovery);
+        permitted.ShouldNotContain(recovery);
+        brief.ShouldNotContain(recovery);
         foreach (var text in new[] { permitted, runner, desktop })
         {
             text.ShouldNotContain("Commit on this branch only");
             foreach (var step in new[] { "detached", "origin/master", "cherry-pick", "content commits",
                 "regenerate-derived-impact-index", "once", "land-graph-audit --check", "one warm build",
                 "affected tests", "git fetch", "rebase", "git push origin HEAD:refs/heads/master",
-                "fast-forward only", "never force", "skip a hook", "tags", "release refs", "other branch",
+                "fast-forward only", "never force", "skip a hook", "tags", "release refs", "any third branch",
                 "rewrite", "report the SHA" })
                 text.ShouldContain(step, Case.Insensitive);
         }
