@@ -158,10 +158,11 @@ internal sealed class PtyHostStrangerWorld : IAsyncDisposable
 
     public void Answer(Guid session, Guid? host) => _answer.TrySetResult((session, host));
 
-    public async Task<int> AdoptAsync(IProcessLivenessProbe? probe = null)
+    public async Task<int> AdoptAsync(IProcessLivenessProbe? probe = null, CancellationToken ct = default)
     {
         using var phase = TestTiming.BeginPhase(TestPhaseKind.ProcessWait, "pty-host-stranger-adoption-sweep");
-        return await Runtime.AdoptOrphanedHostsAsync(probe ?? new SystemProcessLivenessProbe(), _stop.Token);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct, _stop.Token);
+        return await Runtime.AdoptOrphanedHostsAsync(probe ?? new SystemProcessLivenessProbe(), deadline.Token);
     }
 
     /// <summary>The stand-in as the kernel would report the manifest's real host: its pid and the runner's uid.</summary>

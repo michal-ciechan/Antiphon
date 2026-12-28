@@ -264,11 +264,14 @@ message, host code or manifest schema. Witnesses: `Card1653SocketDirTests` (Linu
 ### Forced stops after adoption (CARD-0829)
 
 The liveness window only selects candidates for reconnect. Before a forced stop the runner
-pins the process, matches the host executable path and name and checks the exact session
-argument. Linux uses the recorded boot ID, PID namespace and kernel start ticks with a
-pidfd. Windows uses the boot identifier, exact UTC creation time and a process handle.
-Both require a recorded start time. Only the proven host receives the signal. Closing the
-pty may end its child, but a host stop does not establish the child's exit.
+matches the host executable path and name and checks the exact session argument.
+Windows pins the process handle and matches the boot identifier and exact UTC creation
+time. Linux checks the boot ID, PID namespace and kernel start ticks. On Linux an unbound
+host listens for one same-user stop request on a second socket named by its instance ID
+in the session socket directory. The runner checks the connected peer PID and the host
+checks the session ID before stopping its terminal and exiting. This works on Linux 4.15
+without sending a signal by PID. Both platforms require a recorded start time. A host
+stop does not establish the child's exit.
 
 A missing socket, status error or later shutdown timeout cannot turn a PID observed on
 restart into proof. A failed unbound adoption without a confirmed stop registers the

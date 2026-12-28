@@ -11,20 +11,20 @@ namespace Antiphon.SessionRunner.Tests;
 public sealed class PtyHostAdoptionStopTests
 {
     [Test]
-    public async Task Missing_socket_never_stops_the_foreign_process_inside_the_liveness_window()
+    public async Task Missing_socket_never_stops_the_foreign_process_inside_the_liveness_window(CancellationToken ct)
     {
         await using var world = await PtyHostStrangerWorld.StartAsync(recordHostInstance: true, listen: false);
         var manifest = PtyHostManifest.TryLoad(world.ManifestPath)!;
         (manifest with { HostStartTimeUtc = manifest.HostStartTimeUtc.AddSeconds(-1) }).SaveAtomic(world.ManifestPath);
         new SystemProcessLivenessProbe().IsAlive(world.StandIn.Id, manifest.HostStartTimeUtc.AddSeconds(-1)).ShouldBeTrue();
 
-        (await world.AdoptAsync()).ShouldBe(0);
+        (await world.AdoptAsync(ct: ct)).ShouldBe(0);
 
         AssertSpared(world, world.SessionId, world.ManifestPath);
     }
 
     [Test]
-    public async Task Failed_adoption_stops_the_matching_host()
+    public async Task Failed_adoption_stops_the_matching_host(CancellationToken ct)
     {
         await using var world = await PtyHostStrangerWorld.StartWithHostAsync();
         var manifest = PtyHostManifest.TryLoad(world.ManifestPath)!;
@@ -46,10 +46,10 @@ public sealed class PtyHostAdoptionStopTests
         }
         world.StandIn.HasExited.ShouldBeFalse();
 
-        (await world.AdoptAsync()).ShouldBe(0);
+        (await world.AdoptAsync(ct: ct)).ShouldBe(0);
 
         world.Requests.ShouldContain(nameof(StatusRequestMessage));
-        world.StandIn.WaitForExit(5_000).ShouldBeTrue();
+        world.StandIn.WaitForExit(5_000).ShouldBeTrue(world.Logger.Text);
         world.Runtime.Get(world.SessionId).Status.ShouldBe("Exited");
         File.Exists(world.ManifestPath).ShouldBeFalse();
         File.Exists(world.ManifestPath + ".unproven").ShouldBeFalse();
@@ -63,7 +63,7 @@ public sealed class PtyHostAdoptionStopTests
     [Arguments("image")]
     [Arguments("session")]
     [Arguments("namespace")]
-    public async Task A_real_host_without_matching_manifest_proof_survives(string variant)
+    public async Task A_real_host_without_matching_manifest_proof_survives(string variant, CancellationToken ct)
     {
         await using var world = await PtyHostStrangerWorld.StartWithHostAsync();
         var row = JsonNode.Parse(File.ReadAllText(world.ManifestPath))!.AsObject();
@@ -95,22 +95,22 @@ public sealed class PtyHostAdoptionStopTests
         var path = PtyHostManifest.PathFor(world.Settings.PtyHostManifestDir, id);
         File.WriteAllText(path, row.ToJsonString());
 
-        (await world.AdoptAsync()).ShouldBe(0);
+        (await world.AdoptAsync(ct: ct)).ShouldBe(0);
 
         AssertSpared(world, id, path);
     }
 
     [Test]
-    public async Task An_adopted_legacy_host_gains_no_pid_kill_authority_on_timeout()
+    public async Task An_adopted_legacy_host_gains_no_pid_kill_authority_on_timeout(CancellationToken ct)
     {
         await using var world = await PtyHostStrangerWorld.StartWithHostAsync(
             status: PtyHostStrangerWorld.StatusReplyMode.Running);
         var row = JsonNode.Parse(File.ReadAllText(world.ManifestPath))!.AsObject();
         row.Remove("hostIdentity");
         File.WriteAllText(world.ManifestPath, row.ToJsonString());
-        (await world.AdoptAsync()).ShouldBe(1);
+        (await world.AdoptAsync(ct: ct)).ShouldBe(1);
 
-        await world.Runtime.KillAsync(world.SessionId, TimeSpan.Zero, CancellationToken.None);
+        await world.Runtime.KillAsync(world.SessionId, TimeSpan.Zero, ct);
 
         world.StandIn.HasExited.ShouldBeFalse();
         world.Logger.Text.ShouldContain("pty_host_stop_unproven");

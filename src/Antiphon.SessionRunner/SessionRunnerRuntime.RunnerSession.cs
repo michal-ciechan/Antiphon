@@ -2458,9 +2458,8 @@ public sealed partial class SessionRunnerRuntime
             {
                 // Pending and adopted-dead records have no connected host to escalate against.
                 if (_adoptedHost is not { } manifest || VerificationBinding is not null) return;
-                if (!AdoptedHostStop.TryStop(manifest, StopIntents, ProcessStopPath.OwnerShutdown, out var stop))
+                if (!AdoptedHostStop.TryStop(manifest))
                     AdoptedHostStop.SetAside(PtyHostManifest.PathFor(_settings.PtyHostManifestDir, _sessionId), _sessionId, _logger);
-                lock (_gate) _exitStopIntent ??= stop;
                 return;
             }
             try

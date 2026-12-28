@@ -2181,7 +2181,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
                         continue;
                     }
                     if (manifest.VerificationBinding is null)
-                        retainManifest = !AdoptedHostStop.TryStop(manifest, StopIntents, ProcessStopPath.ProcessTree, out _);
+                        retainManifest = !AdoptedHostStop.TryStop(manifest);
                 }
             }
 

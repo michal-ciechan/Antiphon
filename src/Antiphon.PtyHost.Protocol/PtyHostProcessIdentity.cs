@@ -6,6 +6,10 @@ namespace Antiphon.PtyHost.Protocol;
 /// <summary>The host executable and kernel generation. Exe on the manifest names the child.</summary>
 public sealed record PtyHostProcessIdentity(string Image, string BootId, long? LinuxStartTicks, string? PidNamespace)
 {
+    // Stay in the launch socket directory and within the same pathname budget as an Owned socket.
+    public static string StopPipe(string pipeName, Guid instance) =>
+        Path.Combine(Path.GetDirectoryName(pipeName)!, instance.ToString("N"));
+
     public static PtyHostProcessIdentity? TryRead(int pid, string? image)
     {
         if (image is null || !Path.IsPathFullyQualified(image)) return null;

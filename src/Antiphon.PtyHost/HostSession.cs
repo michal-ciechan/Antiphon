@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Pipes;
 using System.Threading.Channels;
 using Antiphon.Agents.Pty;
 using Antiphon.PtyHost.Protocol;
@@ -35,6 +36,7 @@ public sealed class HostSession : IAsyncDisposable
     private int _rows;
     private string? _ansiLogPath;
     private PtyHostManifest? _manifest;
+    private Task? _adoptionStop;
     private ChannelWriter<PtyHostMessage>? _sink;
     private CancellationTokenSource? _launchTimeoutCts;
     private readonly SemaphoreSlim _admission = new(1, 1);
@@ -195,6 +197,8 @@ public sealed class HostSession : IAsyncDisposable
 
         var hostStart = TryGetProcessStartUtc(Environment.ProcessId) ?? default;
         var hostIdentity = PtyHostProcessIdentity.TryRead(Environment.ProcessId, Environment.ProcessPath);
+        if (OperatingSystem.IsLinux() && launch.VerificationBinding is null && hostIdentity is not null)
+            _adoptionStop = ListenForAdoptionStopAsync(_custodyLifetime.Token);
         LinuxPlacementAttempt? placement = null;
         try
         {
@@ -623,6 +627,27 @@ public sealed class HostSession : IAsyncDisposable
 
     private void RequestExit(string reason) => _exitRequested.TrySetResult(reason);
 
+    // A separate, instance-specific, same-user endpoint stays reachable when the session
+    // socket is gone. Only the host can stop its own terminal. No signal by numeric PID.
+    private async Task ListenForAdoptionStopAsync(CancellationToken ct)
+    {
+        try
+        {
+            await using var pipe = new NamedPipeServerStream(
+                PtyHostProcessIdentity.StopPipe(_options.PipeName, _hostInstanceId),
+                PipeDirection.In, 1, PipeTransmissionMode.Byte,
+                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            await pipe.WaitForConnectionAsync(ct);
+            var request = new byte[16];
+            await pipe.ReadExactlyAsync(request, ct);
+            if (new Guid(request) != _options.SessionId) return;
+            await KillAsync(TimeSpan.Zero);
+            RequestExit("verified adoption stop");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex) { _log.Error("Adoption stop unavailable", ex); }
+    }
+
     private void StartLingerExpiry()
     {
         // Possibly-started Linux stays until an accepted receipt, Shutdown, or a released-zero
@@ -671,6 +696,7 @@ public sealed class HostSession : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _custodyLifetime.Cancel();
+        if (_adoptionStop is not null) await _adoptionStop;
         if (_custodyObserver is not null)
             await _custodyObserver;
         _launchTimeoutCts?.Cancel();
