@@ -219,6 +219,7 @@ namespace Antiphon.LiveLane
         /// Dropping the session-runner LinuxStatLayoutTests class exclusion, while keeping its five marked methods, reseals the policy hash and this pin.
         /// CARD-0873 adds two Linux lease disposal witnesses to the Windows exclusions.
         /// TUnit 1.95.10 / MTP 2.5.3: DiagnosticLog accepts only that pair and reads its timeout records; reseals this pin.
+        /// CARD-0769 adds one Windows command-row witness to the Linux exclusions.
         /// </summary>
         public const string Pinned = "e8e36f4f5cecc7af27ff28c0624c0fec09092d28c65b61ed491a1197d0ba080f";
 

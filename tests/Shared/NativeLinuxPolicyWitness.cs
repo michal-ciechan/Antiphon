@@ -112,7 +112,8 @@ public static class NativeLinuxPolicyWitness
     // CARD-2810 review repair: until dates are in February and March 2027, at most fifteen a day, and the three Linux-only rows name platform windows.
     // Smaller builds group 1 moves the RcManifestScaleTests record from suite antiphon to suite antiphon-release with its class.
     // Record count, order and every other field are unchanged. The other records that moved with it are frozen or prefixed.
-    public const string LegacyExclusionDigest = "9155a0a6551458ac56be16c9bc7541dcd16982534e787c79bd15d6d7716c7034";
+    // CARD-0769 adds the Linux exclusion for the native cmd.exe quotation witness.
+    public const string LegacyExclusionDigest = "9a02ca1b45a080861fa76a27a81beb682b41786aa0644000b523784d4bd9551c";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
     public const string BaselineResourceName = "Antiphon.TestSupport.NativeLinuxWindowsBaseline.json";
