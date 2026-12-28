@@ -98,20 +98,31 @@ public sealed class LiveStartupIntegrationTests
 
         protected override IHost CreateHost(IHostBuilder builder)
         {
-            var host = base.CreateHost(builder);
+            var host = ProductionRunnerGuard.WithHostDataPaths(HostPaths(), () => base.CreateHost(builder));
             _loggerFlushed = host.Services.GetRequiredService<HostLoggerLifetime>().Flushed;
             return host;
         }
 
+        private ProductionRunnerGuard.HostDataPaths HostPaths() => new(
+            Path.Combine(root, "keys"),
+            Path.Combine(root, "store"),
+            Path.Combine(root, "web-push-vapid.json"),
+            Path.Combine(root, "operator-token"),
+            Path.Combine(root, "orchestrator", AntiphonDataPaths.OrchestratorInstructionsFileName));
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             Directory.CreateDirectory(root);
+            var paths = HostPaths();
+            ProductionRunnerGuard.Bind(paths, builder.UseSetting);
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ConnectionStrings:DefaultConnection"] = connection,
                 ["Git:WorkspacePath"] = root,
                 ["Git:WorktreeBasePath"] = Path.Combine(root, "worktrees"),
-                ["DataProtection:KeyRingPath"] = Path.Combine(root, "keys"),
+                ["DataProtection:KeyRingPath"] = paths.KeyRing,
+                ["Store:Root"] = paths.Store,
+                ["TeamHome:Push:KeyPath"] = paths.PushKey,
                 ["AgentTui:ImportProfilesOnStartup"] = "false",
                 ["GitHub:Enabled"] = "false",
                 ["ChannelBridge:Enabled"] = "false",
@@ -126,11 +137,10 @@ public sealed class LiveStartupIntegrationTests
                 ["Hangfire:ServerEnabled"] = "false",
                 ["ZombieCensus:Enabled"] = "false",
                 ["RepositoryGitMaintenance:Enabled"] = "false", // CARD-2711: defaults to the operator's checkout on Windows
-                ["Delegation:OrchestratorInstructions:Path"] = Path.Combine(
-                    root, "orchestrator", AntiphonDataPaths.OrchestratorInstructionsFileName),
+                ["Delegation:OrchestratorInstructions:Path"] = paths.Instructions,
                 ["Serilog:LogPath"] = Path.Combine(root, "logs"),
                 ["Serilog:ConsoleMinimumLevel"] = "Warning",
-                [OperatorTokenFile.PathKey] = Path.Combine(root, "operator-token")
+                [OperatorTokenFile.PathKey] = paths.OperatorToken
             }));
             builder.ConfigureServices(services =>
             {

@@ -94,6 +94,11 @@ public class AntiphonWebAppFactory : WebApplicationFactory<ServerProgram>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         Directory.CreateDirectory(_workspacePath);
+        var paths = ProductionRunnerGuard.For(_workspacePath);
+        // CARD-2818: composition reads the key ring before this callback's in-memory collection exists.
+        // UseSetting becomes the command-line args CreateBuilder loads. CreateHost also sets the
+        // same paths in the process environment for that read, then puts the assembly belt back.
+        ProductionRunnerGuard.Bind(paths, builder.UseSetting);
 
         builder.ConfigureAppConfiguration((_, config) =>
         {
@@ -107,9 +112,11 @@ public class AntiphonWebAppFactory : WebApplicationFactory<ServerProgram>
                 ["ConnectionStrings:DefaultConnection"] = ConnectionString,
                 ["Git:WorkspacePath"] = _workspacePath,
                 ["Git:WorktreeBasePath"] = Path.Combine(_workspacePath, "worktrees"),
-                ["DataProtection:KeyRingPath"] = Path.Combine(_workspacePath, "data-protection-keys"),
+                ["DataProtection:KeyRingPath"] = paths.KeyRing,
                 // GitHub #323: the on-disk store keeps what it caches across restarts; a host's own, so no run reads another's.
-                ["Store:Root"] = Path.Combine(_workspacePath, "store"),
+                ["Store:Root"] = paths.Store,
+                // CARD-2818: an empty path is %LOCALAPPDATA%/Antiphon/web-push-vapid.json, and a new key ring overwrites it.
+                ["TeamHome:Push:KeyPath"] = paths.PushKey,
                 // This host shares the assembly's schema with every service-level test. The
                 // startup import's BackfillAgentsAsync stamps TuiProfileId onto EVERY agent row
                 // with none, including rows a test that builds its own harness (no launch
@@ -141,8 +148,7 @@ public class AntiphonWebAppFactory : WebApplicationFactory<ServerProgram>
                 // CARD-2711: its repository list defaults in code to C:\src\Antiphon on Windows; never maintain the operator's checkout.
                 ["RepositoryGitMaintenance:Enabled"] = "false",
                 // CARD-2816: this host's own file. The assembly guard's temp path is one file per process.
-                ["Delegation:OrchestratorInstructions:Path"] = Path.Combine(
-                    _workspacePath, "orchestrator", AntiphonDataPaths.OrchestratorInstructionsFileName),
+                ["Delegation:OrchestratorInstructions:Path"] = paths.Instructions,
                 // GitHub #183: hosts share one database, so no host sweeps asks (opening asks for other tests' gates, handing their
                 // prompts to its own agents) unless its factory turns asks on.
                 ["Asks:Enabled"] = "false",
@@ -150,7 +156,7 @@ public class AntiphonWebAppFactory : WebApplicationFactory<ServerProgram>
                 // every review; a test that wants the ownership findings turns them on for its repository.
                 ["Review:Policy:Ownership:UnresolvedTeam:Severity"] = "off",
                 ["Review:Policy:Ownership:UnresolvedAuthor:Severity"] = "off",
-                [OperatorTokenFile.PathKey] = OperatorTokenPath,
+                [OperatorTokenFile.PathKey] = paths.OperatorToken,
             });
         });
 
@@ -217,7 +223,8 @@ public class AntiphonWebAppFactory : WebApplicationFactory<ServerProgram>
     }
 
     protected override IHost CreateHost(IHostBuilder builder) =>
-        MeasureStartup(() => base.CreateHost(builder));
+        MeasureStartup(() => ProductionRunnerGuard.WithHostDataPaths(
+            ProductionRunnerGuard.For(_workspacePath), () => base.CreateHost(builder)));
 
     protected override TestServer CreateServer(IWebHostBuilder builder) =>
         MeasureStartup(() => base.CreateServer(builder));
