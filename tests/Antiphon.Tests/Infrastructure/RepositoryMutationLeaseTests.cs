@@ -1,10 +1,15 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Git;
 using Antiphon.SessionRunner;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -723,6 +728,80 @@ public sealed class RepositoryMutationLeaseTests
             }
             // A Win32 error that is not a known pre-creation CreateProcess/exec failure code.
             throw new System.ComponentModel.Win32Exception(4660);
+        }
+    }
+
+    [Test]
+    [NotInParallel] // An unrelated concurrent spawn could inherit this test's Linux lock.
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2856_WorktreeGitStartFailureReleasesJournal(bool ambiguous, CancellationToken ct)
+    {
+        using var repo = new ScratchGitRepo("c2856-worktree");
+        await repo.CommitFileAsync("seed.txt", "seed");
+        var failure = new JournalStartFailure(repo.Path, ambiguous);
+        var manager = new WorktreeManager(Options.Create(new GitSettings { WorktreeBasePath = repo.WorktreeRoot }),
+            TimeProvider.System, NullLogger<WorktreeManager>.Instance)
+        {
+            StartGitProcess = start => start.ArgumentList is ["worktree", "add", ..]
+                ? failure.Start(start)
+                : Process.Start(start)
+        };
+
+        var error = await Should.ThrowAsync<Win32Exception>(() => manager.CreateAsync(repo.Path, "2856", "HEAD", ct));
+
+        await failure.AssertJournalAsync(error, ct);
+    }
+
+    [Test]
+    [NotInParallel] // An unrelated concurrent spawn could inherit this test's Linux lock.
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2856_LandVerifierStartFailureReleasesJournal(bool ambiguous, CancellationToken ct)
+    {
+        using var repo = new ScratchGitRepo("c2856-verifier");
+        var failure = new JournalStartFailure(repo.Path, ambiguous);
+        var verifier = new LandingVerifier
+        {
+            RunProcess = (cwd, observer, token, file, args) =>
+                AgentTaskLandService.RunProcessAsync(cwd, observer, token, failure.Start, file, args)
+        };
+
+        var error = await Should.ThrowAsync<Win32Exception>(() => verifier.VerifyAsync(repo.Path, null,
+            new LandingVerificationCorrelation(Guid.NewGuid(), Guid.NewGuid(), null, ArtifactsPath: repo.WorktreeRoot), ct));
+
+        await failure.AssertJournalAsync(error, ct);
+    }
+
+    private sealed class JournalStartFailure(string repository, bool ambiguous)
+    {
+        private string? _entry;
+
+        public Process? Start(ProcessStartInfo start)
+        {
+            _entry = Directory.EnumerateFiles(Path.Combine(repository, ".git", "antiphon", "children"), "*.json")
+                .ShouldHaveSingleItem("the start intent must already be on disk");
+            RepositoryChildLock.Read(_entry).ShouldBe(ChildLockState.Held);
+            if (ambiguous) throw new Win32Exception(4660);
+            start.FileName = Path.Combine(repository, "missing-child-executable");
+            File.Exists(start.FileName).ShouldBeFalse();
+            return Process.Start(start);
+        }
+
+        public async Task AssertJournalAsync(Win32Exception error, CancellationToken ct)
+        {
+            error.NativeErrorCode.ShouldBe(ambiguous ? 4660 : 2);
+            var entry = _entry.ShouldNotBeNull();
+            if (ambiguous)
+            {
+                (await RepositoryChildJournalReader.ReadAsync(entry, ct)).ShouldNotBeNull().ProcessId.ShouldBeNull();
+                RepositoryChildLock.Read(entry).ShouldBe(ChildLockState.Free, "the parent must release its handle on an ambiguous start");
+            }
+            else
+            {
+                File.Exists(entry).ShouldBeFalse("a proven no-child start must remove the intent");
+                RepositoryChildLock.Read(entry).ShouldBe(ChildLockState.Missing);
+            }
         }
     }
 

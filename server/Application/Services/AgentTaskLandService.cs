@@ -2266,7 +2266,12 @@ public sealed class AgentTaskLandService
             && counters?.Attribute("passed")?.Value == executed.ToString()
             && counters?.Attribute("failed")?.Value == "0";
 
-    internal static async Task<ProcessResult> RunProcessAsync(string cwd, ILandingChildObserver? observer, CancellationToken ct, string file, params string[] args)
+    internal static Task<ProcessResult> RunProcessAsync(string cwd, ILandingChildObserver? observer,
+        CancellationToken ct, string file, params string[] args)
+        => RunProcessAsync(cwd, observer, ct, Process.Start, file, args);
+
+    internal static async Task<ProcessResult> RunProcessAsync(string cwd, ILandingChildObserver? observer,
+        CancellationToken ct, Func<ProcessStartInfo, Process?> startProcess, string file, params string[] args)
     {
         var start = new ProcessStartInfo { FileName = file, WorkingDirectory = cwd, UseShellExecute = false,
             CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
@@ -2279,7 +2284,7 @@ public sealed class AgentTaskLandService
                 start.Environment["TMPDIR"] = leaseDir;
         }
         if (observer is not null) await observer.BeforeStartAsync(ct);
-        using var process = Process.Start(start) ?? throw new InvalidOperationException($"Could not start {file}.");
+        using var process = startProcess(start) ?? throw new InvalidOperationException($"Could not start {file}.");
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();
         try
