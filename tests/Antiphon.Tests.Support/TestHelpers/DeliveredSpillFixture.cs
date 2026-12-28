@@ -33,7 +33,7 @@ internal sealed class DeliveredSpillFixture(BridgeQueueHarness harness, ScaledTi
     public static async Task<DeliveredSpillFixture> CreateAsync(string connection, int tolerance = 30,
         SaveChangesInterceptor? interceptor = null, Action<IServiceCollection>? configureServices = null)
     {
-        var clock = new ScaledTimeProvider(1);
+        var clock = QueueTestClock.SkippingDelays();
         var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
             ConnectionString = connection,
