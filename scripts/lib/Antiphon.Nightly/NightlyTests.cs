@@ -971,6 +971,8 @@ namespace Antiphon.Nightly
                     });
                 }
                 if (run.TimedOut) throw new NightlyRefusal("exact-execution-timeout");
+                if (run.ExitCode == TestHostExit.Abnormal)
+                    throw new NightlyRefusal("exact-execution-incomplete: " + TestHostExit.FromLog(run.ExitCode, Path.Combine(directory, "console.log"), run.LogText));
                 var nodes = PsValue.AsArray(PsValue.Prop(NightlyDiagnosticLog.Read(NightlyDiagnosticLog.Latest(directory), "execution"), "Nodes"));
                 var trxRows = NightlyTrx.ReadIdentities(trx);
                 var cross = NightlyVerdicts.CrossCheck(trxRows, nodes, new string[0]);
