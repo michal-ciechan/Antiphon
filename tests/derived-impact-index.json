@@ -3079,11 +3079,11 @@
       "reason": "cap",
       "owed": 131,
       "first": [
-        "RunnerClaudeAdapterVerifiedPromptTests",
         "RunnerGrokAdapterReadyTests",
         "RunnerLaunchReadRefusalTests",
         "RunnerStartupStaleObservationTests",
         "AgentTaskOverdueDeadlineTests",
+        "AgentTaskReplyIntegrationTests",
         "ClaudeDialogDeliveryTests",
         "AgentTaskCheckSweepTests",
         "ChannelInboundRecoveryTests"
@@ -3102,6 +3102,7 @@
         "AgentTaskMidTurnRefineTests",
         "AgentTaskOverdueDeadlineTests",
         "AgentTaskPoolTests",
+        "AgentTaskReplyIntegrationTests",
         "AgentTaskStandingAgentDispatchTests",
         "AttentionServiceTests",
         "BootStallDetectionTests",
@@ -3173,7 +3174,6 @@
         "RemoteControlRecoveryTests",
         "RoutingExhaustedPlacementTests",
         "RunnerClaudeAdapterEffortPromptTests",
-        "RunnerClaudeAdapterVerifiedPromptTests",
         "RunnerCodexAdapterSubmitConfirmTests",
         "RunnerCodexAdapterTurnCompleteTests",
         "RunnerCodexCliEvidenceTests",
@@ -18004,9 +18004,9 @@
     },
     {
       "path": "server/Infrastructure/Data/EfTransactionPorts.cs",
-      "classes": 450,
+      "classes": 451,
       "reason": "cap",
-      "owed": 425,
+      "owed": 426,
       "first": [
         "AgentTaskPipelineStatusTests",
         "AgentTaskReviewEvidenceTests",
@@ -18031,6 +18031,7 @@
         "AgentSessionCancelledTurnTests",
         "AgentSessionLaunchFailureTests",
         "AgentSessionRuntimeTests",
+        "AgentSessionServiceIntegrationTests",
         "AgentStartRecoveryTests",
         "AgentTaskAutoTitleTests",
         "AgentTaskCatchUpSettlementTests",
@@ -23743,18 +23744,18 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionGeneration.cs",
-      "classes": 130,
+      "classes": 131,
       "reason": "cap",
-      "owed": 105,
+      "owed": 106,
       "first": [
         "RemoteControlModalPersistenceTests",
+        "AgentSessionServiceIntegrationTests",
         "PhoneHomeLaunchConnectionLossTests",
         "RemoteControlConditionalInputTests",
+        "AgentTaskReplyIntegrationTests",
         "CodexStartupDeliveryTests",
         "DataRetentionServiceTests",
-        "CheckNoteDeliveryHandoffTests",
-        "CompactionContinuationWireTests",
-        "SessionGenerationExitTests"
+        "CheckNoteDeliveryHandoffTests"
       ],
       "owedClasses": [
         "AgentControlServiceIntegrationTests",
@@ -23766,6 +23767,7 @@
         "AgentTaskLandNotificationRecoveryTests",
         "AgentTaskOverdueDeadlineTests",
         "AgentTaskPoolTests",
+        "AgentTaskReplyIntegrationTests",
         "AgentTaskRetryLivingSessionTests",
         "BlockedParkWireTests",
         "BusySessionGateTests",
@@ -24515,18 +24517,18 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Herdr/HerdrPaneSidecar.cs",
-      "classes": 34,
+      "classes": 35,
       "reason": "cap",
-      "owed": 9,
+      "owed": 10,
       "first": [
+        "RunnerAbsenceEvidenceRuntimeTests",
         "ClaudeHerdrRealCliStubProxyCanaryTests",
         "CodexLaunchRefusalTests",
         "GrokRulesAdoptionTests",
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesRunnerRefusalTests",
         "GrokRulesStoreFailureTests",
-        "HerdrAttachWorkspaceGuardTests",
-        "HerdrPaneDisposalIdentityTests"
+        "HerdrAttachWorkspaceGuardTests"
       ],
       "owedClasses": [
         "ClaudeHerdrRealCliStubProxyCanaryTests",
@@ -24537,7 +24539,8 @@
         "GrokRulesStoreFailureTests",
         "HerdrAttachWorkspaceGuardTests",
         "HerdrPaneDisposalIdentityTests",
-        "HerdrPlacementCheckRouteTests"
+        "HerdrPlacementCheckRouteTests",
+        "RunnerAbsenceEvidenceRuntimeTests"
       ]
     },
     {
@@ -27726,9 +27729,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/Ports/InMemoryTransactions.cs",
-      "classes": 82,
+      "classes": 83,
       "reason": "cap",
-      "owed": 57,
+      "owed": 58,
       "first": [
         "RunnerSlotReconcileJobUnitTests",
         "RunnerSlotServiceUnitTests",
@@ -27780,6 +27783,7 @@
         "ReviewEvidenceRecoveryUnitTests",
         "ReviewLayerReviewerCountTests",
         "ReviewReplyDispatcherTests",
+        "RunAttemptStallDetectorUnitTests",
         "RunnerSlotReconcileJobUnitTests",
         "RunnerSlotServiceUnitTests",
         "SchedulePolicyTests",
@@ -28557,10 +28561,11 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/FakeSessionRunnerClient.cs",
-      "classes": 30,
+      "classes": 31,
       "reason": "cap",
-      "owed": 5,
+      "owed": 6,
       "first": [
+        "VerificationCleanupPostgresTests",
         "AgentTaskDispatchBaseGuardTests",
         "C0824WindowsSlotAdmissionTests",
         "C0824WindowsSlotCheckoutTests",
@@ -28572,7 +28577,8 @@
         "C0824WindowsSlotAdmissionTests",
         "C0824WindowsSlotCheckoutTests",
         "OutputDistillationDeliveryTests",
-        "RoutingBindingCacheTests"
+        "RoutingBindingCacheTests",
+        "VerificationCleanupPostgresTests"
       ]
     },
     {
@@ -34382,7 +34388,6 @@
         "AgentSessionRuntimeTests",
         "AgentTaskCatchUpSettlementTests",
         "AgentTaskDeliveryWatchdogTests",
-        "AgentTaskReplyIntegrationTests",
         "AgentTaskReplyOverlayTests",
         "Card1761RunnerReadPollTests",
         "CodexCliObservationTests",
@@ -34394,6 +34399,7 @@
         "PhoneHomeSessionRoutingTests",
         "ResumeAfterRunnerMoveTests",
         "RunnerClaudeAdapterTrustPromptTests",
+        "RunnerClaudeAdapterVerifiedPromptTests",
         "RunnerGrokAdapterSignInPromptTests",
         "RunnerGrokAdapterTrustPromptTests",
         "RunnerGrokAdapterTurnCompleteTests",
@@ -34937,6 +34943,7 @@
     {
       "path": "server/Application/Exceptions/RunnerLaunchDeferredException.cs",
       "classes": [
+        "AgentSessionServiceIntegrationTests",
         "AgentStartRecoveryTests",
         "HerdrLaunchReadRefusalTests",
         "RunnerLaunchReadRefusalTests",
@@ -35260,6 +35267,7 @@
     {
       "path": "server/Application/Interfaces/IAlertService.cs",
       "classes": [
+        "AgentSessionServiceIntegrationTests",
         "AlertPersistencePostgresTests",
         "AlertPersistenceTests",
         "AlertRoutingTests",
@@ -45349,6 +45357,7 @@
       "classes": [
         "AgentSessionCancelledTurnTests",
         "AgentSessionLaunchFailureTests",
+        "AgentSessionServiceIntegrationTests",
         "RunAttemptStallDetectorTests",
         "RunAttemptStallDetectorUnitTests"
       ]
@@ -54489,6 +54498,7 @@
       "classes": [
         "AgentSessionCancelledTurnTests",
         "AgentSessionLaunchFailureTests",
+        "AgentSessionServiceIntegrationTests",
         "Phase9RunAttemptStallStoreTests",
         "RunAttemptStallDetectorTests"
       ]
@@ -60839,6 +60849,7 @@
     {
       "path": "src/Antiphon.SessionRunner.Herdr/HerdrPaneSidecar.cs",
       "classes": [
+        "AgentAttachHerdrTests",
         "BlockedParkWireTests",
         "Card1619LinuxStopIntentTests",
         "CodexHerdrRealCliStubProxyCanaryTests",
@@ -60859,7 +60870,6 @@
         "HerdrPaneDisposalServiceTests",
         "HerdrPaneDisposalStopRegressionTests",
         "HerdrPaneSidecarTests",
-        "RunnerAbsenceEvidenceRuntimeTests",
         "RunnerSessionGenerationTests",
         "RunnerStartupReadinessTests",
         "RunnerTaskConversationTests",
@@ -72195,6 +72205,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/FakeSessionRunnerClient.cs",
       "classes": [
+        "AgentSessionServiceIntegrationTests",
         "BootWedgeRelaunchParityTests",
         "C1081BlockedCeilingTests",
         "C2683StandingRecoveryTests",
@@ -72217,7 +72228,6 @@
         "TaskCeilingHoldTests",
         "TaskParkRunnerIdentityTests",
         "TaskSupervisionVisibilityTests",
-        "VerificationCleanupPostgresTests",
         "VerificationCleanupServiceTests",
         "WindowsDeliveryFixtureWitnessTests"
       ]
