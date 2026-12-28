@@ -37,4 +37,11 @@ public static class PhoneHomeTransportLoss
         IsRequestRefusedBeforeSend(ex)
         || ex is PhoneHomeTransportException { Code: PhoneHomeProblemTypes.ConnectionClosedBeforeSend }
         || ex is InvalidOperationException { Message: NotDispatchEligibleMessage };
+
+    /// <summary>
+    /// CARD-2815: the frame is above the limit of the connection. Nothing of it was written, and no later try can
+    /// succeed. A request never fails with this for its answer: one that is too large closes the connection.
+    /// </summary>
+    public static bool IsTooLargeToSend(Exception ex) =>
+        ex is PhoneHomeTransportException { Code: PhoneHomeProblemTypes.MessageTooLarge };
 }

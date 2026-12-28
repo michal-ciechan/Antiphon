@@ -39,7 +39,7 @@ public sealed class InputWriteTrace
         {
             return await write();
         }
-        catch (Exception ex) when (PhoneHomeTransportLoss.IsBeforeSend(ex)
+        catch (Exception ex) when (PhoneHomeTransportLoss.IsBeforeSend(ex) || PhoneHomeTransportLoss.IsTooLargeToSend(ex)
             || ex is HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError })
         {
             marked.ForEach(trace => trace._mayHaveLeft = false);

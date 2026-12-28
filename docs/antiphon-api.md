@@ -264,7 +264,7 @@ GET    /api/cards/{id}/relationships         CARD-0100 → { blockedBy, blocks }
 POST   /api/cards/{id}/relationships         { concurrencyToken, relatedCard, kind: "BlockedBy", relatedBoardId?, reason?, createdBy? } → 201 row + cardConcurrencyToken; 409 conflict (token, archived either side), card_relationship_exists, card_relationship_cycle; 422 validation_failed (self, kind, lengths); 404 unknown card  (?boardId=&cwd=)
 POST   /api/cards/{id}/relationships/{relationshipId}/remove  { concurrencyToken, reason?, removedBy? } → 200 card; 404 when the row is not this card's  (?boardId=&cwd=)
 GET    /api/cards/{id}/diff                  the card's branch diff  (?boardId=&cwd=)
-POST   /api/cards/{id}/comments              type a review comment into the card's running session, or start one; it is not saved on the card. 409 input_delivery_unknown: do not send it again. 503 input_not_sent: nothing was sent (CARD-2807)  (?boardId=&cwd=)
+POST   /api/cards/{id}/comments              type a review comment into the card's running session, or start one; it is not saved on the card. 409 input_delivery_unknown: do not send it again. 503 input_not_sent: nothing was sent (CARD-2807). 413 input_too_long: nothing was sent, and a second try does not help (CARD-2815)  (?boardId=&cwd=)
 GET    /api/cards/{id}/discussion  POST /api/cards/{id}/discussion  (?boardId=&cwd=)
 POST   /api/cards/{id}/pr                    open a pull request for the card  (?boardId=&cwd=). GitHub #236: records the PR's change link (the card, its latest agent task and owner) so its review run shows who built it
 POST   /api/cards/{id}/diagnose              queue a forced card-label diagnosis (202 `{ queued: true }`; 409 `diagnose_disabled` when `Delegation:DiagnoseEnabled` is false)  (?boardId=&cwd=)
@@ -499,13 +499,16 @@ GET    /api/sessions/{id}/transcript         normalized transcript entries; keys
 GET    /api/sessions/{id}/transcript/trace?format=otlp|jsonl&content=true  the same stored entries as one OTLP/JSON (default) or JSONL trace (GitHub #147): trace id = session id, root invoke_agent {definition}, chat / execute_tool spans and compaction, prompt, thinking and turn-end events; text only with content=true (redacted, capped); no-store; 404 unknown session, 422 other format. Span model: features/012-review-engine/api.md "Transcript traces"
 POST   /api/sessions/{id}/input              type into the session. 409 input_delivery_unknown: the keys may
                                              already have reached it, do not send them again. 503
-                                             input_not_sent: nothing was sent (CARD-2807).
+                                             input_not_sent: nothing was sent (CARD-2807). 413
+                                             input_too_long: nothing was sent, and a second try does
+                                             not help (CARD-2815).
 GET    /api/sessions/{id}/commands           the slash-command catalogue for this session
 GET    /api/sessions/{id}/messages           the delivery queue
 GET    /api/sessions/{id}/pending-notes?since={sequence}&limit={n}  pending notes after since, read only (CARD-1591)
 POST   /api/sessions/{id}/messages           enqueue (Now / WhenIdle). Now: 409 input_delivery_unknown as below;
                                              it leaves no row, so read the session's transcript.
                                              503 input_not_sent: nothing was sent or queued.
+                                             413 input_too_long: the same, and a second try does not help.
 DELETE /api/sessions/{id}/messages/{messageId}
 POST   /api/sessions/{id}/messages/{messageId}/abandon  { "reason": "..." }; X-Antiphon-Operator-Token required
 POST   /api/sessions/{id}/messages/{messageId}/send-now
@@ -515,6 +518,8 @@ POST   /api/sessions/{id}/messages/{messageId}/send-now
                                              409 input_delivery_unknown: the message may already have
                                              reached the session. Do not send it again (CARD-2797).
                                              503 input_not_sent: nothing was sent, the row stays.
+                                             413 input_too_long: nothing was sent and no try can send
+                                             it. The row stays, so delete it (CARD-2815).
 POST   /api/sessions/{id}/expectation-hold/release  { "reason": "..." } (required); audited release of an expectation-watchdog composer hold (CARD-0650). Needs X-Antiphon-Operator-Token (403 operator_token_required otherwise); the audit names the authenticated operator. Types nothing; 422 without a reason, 404 unknown session, 200 with the released nudge ids (empty when nothing held).
 GET    /api/expectation-watchdog?boardId=<guid>&skip=0&take=20  read-only CARD-0650 status: directive/config faults, scan freshness, lane counts, paged episodes and nudge receipt/answer/operator evidence. boardId is required; task and capability tokens are constrained to their board/project. No channel address, transcript body or send/ACK route is returned.
 POST   /api/sessions/{id}/resize  |  /resume  |  /kill
@@ -684,7 +689,8 @@ POST   /api/agent-tasks/{id}/reply           answer a Blocked delegate's questio
                                              `scripts/antiphon delegate` sends `Cli`).
                                              An open question of a working agent is answered at
                                              once: 409 `input_delivery_unknown` and 503
-                                             `input_not_sent` as for send-now (CARD-2797).
+                                             `input_not_sent` as for send-now (CARD-2797),
+                                             and 413 `input_too_long` (CARD-2815).
 POST   /api/agent-tasks/{id}/continue        replay the standing authority given at
                                              dispatch as the answer (CARD-0294 S1).
                                              Body `{ origin?: "Web"|"Cli" }`

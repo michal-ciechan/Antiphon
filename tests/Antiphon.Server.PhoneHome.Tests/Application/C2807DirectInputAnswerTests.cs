@@ -73,6 +73,27 @@ public class C2807DirectInputAnswerTests
         await NothingIsSavedAsync(h, route, detail);
     }
 
+    [Test]
+    [Arguments("input")]
+    [Arguments("comment")]
+    public async Task C2815_A_text_that_is_too_long_says_that_a_second_try_does_not_help(string route)
+    {
+        await using var h = await CreateAsync();
+        using var http = h.Http;
+        h.Bridge.Adapter.BeforeInput = (_, _) => Task.FromException(new PhoneHomeTransportException(
+            PhoneHomeProblemTypes.MessageTooLarge, "UTF-8 message exceeded 16777216 bytes."));
+
+        var (status, code, detail) = await PostAsync(h, http, route, Text);
+
+        status.ShouldBe(HttpStatusCode.RequestEntityTooLarge, detail);
+        code.ShouldBe("input_too_long");
+        detail.ShouldContain("Nothing was sent, and sending it again does not help.");
+        detail.ShouldNotContain("later");
+        h.Bridge.Adapter.Inputs.ShouldBeEmpty();
+        h.Runtime.HasPendingTerminalInput(h.SessionId).ShouldBeFalse();
+        await NothingIsSavedAsync(h, route, detail);
+    }
+
     /// <summary>Control. A refusal before the text keeps its own answer: sending it again is right.</summary>
     [Test]
     [Arguments("input")]

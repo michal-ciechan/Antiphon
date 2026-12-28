@@ -824,6 +824,8 @@ Do not send a second correction. For a parked Pending row, POST
 `/api/sessions/{id}/messages/{messageId}/send-now` to reconcile and retry that row.
 HTTP 503 with code `input_not_sent` says that the runner could not be reached and nothing was sent:
 if the session queue shows the row, leave it there, otherwise send the correction again.
+HTTP 413 with code `input_too_long` says that the text is above the limit of the connection to the runner
+(16 MiB for the whole frame). Nothing was sent, and no later try can send it: remove the row and shorten the text.
 
 For a phone-home session, Mode `Now` and
 `POST /api/sessions/{id}/messages/{messageId}/send-now` return retryable HTTP 503 with code
