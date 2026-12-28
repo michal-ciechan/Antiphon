@@ -217,8 +217,9 @@ namespace Antiphon.LiveLane
         /// CARD-2810 names where a Linux-only exclusion runs, and an until date on every other exclusion, and reseals this pin.
         /// CARD-2810 review repair: until dates are in February and March 2027 with at most fifteen rows a day, and the three Linux-only rows name platform windows. This reseals the pin.
         /// Dropping the session-runner LinuxStatLayoutTests class exclusion, while keeping its five marked methods, reseals the policy hash and this pin.
+        /// CARD-0873 adds two Linux lease disposal witnesses to the Windows exclusions.
         /// </summary>
-        public const string Pinned = "04cfabb57c0f8ab7dffc1604ef2b8f81b843d2fe00fe33a727b1b66b4daca225";
+        public const string Pinned = "543bccb3d9b22946f6b332986a1e44d691fbe1d19847325130c1740acc27c4d0";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";
