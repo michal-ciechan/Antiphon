@@ -270,7 +270,9 @@ namespace Antiphon.Nightly
             ["protocol"] = protocol,
         };
 
-        private static JsonObject Contract(string tag, HerdrContractResult run) => new JsonObject
+        private static JsonObject Contract(string tag, HerdrContractResult run) => run.HostFailed
+            ? throw new HerdrUpstreamException(run.Note)
+            : new JsonObject
         {
             ["tag"] = tag,
             ["ran"] = run.Ran,
