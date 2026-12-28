@@ -17,7 +17,6 @@ namespace Antiphon.Tests.Application;
 /// hear that, and not to send the message again, instead of the generic answer 500 "An unexpected error occurred."
 /// </summary>
 [Category("Integration")]
-[NotInParallel("MessageQueue")]
 public class C2797SendNowAnswerTests
 {
     private const string Body = "the prompt that was typed once";
