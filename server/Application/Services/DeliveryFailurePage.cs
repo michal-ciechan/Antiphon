@@ -72,11 +72,7 @@ internal static class DeliveryFailurePage
     internal static AlertRaise Alert(
         SessionQueuedMessage row, Guid sessionId, Agent? agent, Reason reason, int maxAttempts, bool channelBound)
     {
-        var who = agent is { Name: { } name } && !string.IsNullOrWhiteSpace(name)
-            ? name.Trim()
-            : (row.SourceTaskId ?? row.ExecutionTaskId) is Guid taskId
-                ? "task " + DelegationReportFormatter.Short(taskId)
-                : "unclaimed";
+        var who = Who(row, agent);
         var message = $"{Kind(row.Origin)} {DelegationReportFormatter.Short(row.Id)}";
         var session = DelegationReportFormatter.Short(sessionId);
         var title = reason switch
@@ -105,6 +101,30 @@ internal static class DeliveryFailurePage
             AgentId: agent?.Id,
             SessionId: sessionId);
     }
+
+    internal static string HeldByDraftKey(Guid sessionId) => $"supervisor:HeldByDraft:{sessionId:D}";
+
+    /// <summary>CARD-2832. Names the session and the age, never the message or the text in the terminal.</summary>
+    internal static AlertRaise HeldByDraft(
+        SessionQueuedMessage row, Guid sessionId, Agent? agent, DateTime now, bool channelBound) => new(
+            channelBound ? AlertSeverity.Critical : AlertSeverity.Error,
+            Source: "supervisor",
+            Title: $"{Who(row, agent)}: a message on session {DelegationReportFormatter.Short(sessionId)} has waited for "
+                + $"{(int)(now - row.CreatedAt).TotalMinutes} minutes. Somebody's typing in its terminal holds it back, for "
+                + $"the first time more than {SessionMessageQueueService.HeldByDraftPageAfter.TotalMinutes:0} minutes ago. "
+                + "Submit or clear the text there.",
+            Detail: $"{Kind(row.Origin)} {DelegationReportFormatter.Short(row.Id)}. The queue does not press Enter on a "
+                + "person's unfinished text, and every key makes it wait longer. Messages behind this one wait too.",
+            DedupKey: HeldByDraftKey(sessionId),
+            AgentId: agent?.Id,
+            SessionId: sessionId);
+
+    private static string Who(SessionQueuedMessage row, Agent? agent) =>
+        agent is { Name: { } name } && !string.IsNullOrWhiteSpace(name)
+            ? name.Trim()
+            : (row.SourceTaskId ?? row.ExecutionTaskId) is Guid taskId
+                ? "task " + DelegationReportFormatter.Short(taskId)
+                : "unclaimed";
 
     private static string Kind(QueuedMessageOrigin origin) => origin switch
     {

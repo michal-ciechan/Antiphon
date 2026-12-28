@@ -3199,6 +3199,7 @@ public sealed partial class SessionMessageQueueService
             if (await ReadPersonsTextAsync(sessionId, sessionKind, body, ct) == PersonsText.Stands)
             {
                 await ReportHeldByDraftAsync(sessionId, head.LastDeliveryStartedAt ?? head.CreatedAt);
+                await PageHeldByDraftAsync(sessionId, head, ct);
                 return FlushResult.Nothing;
             }
             // CARD-2825: it is not in the box, so Grok may keep it for the end of the turn. It gets no Enter and no second copy.
@@ -3215,7 +3216,10 @@ public sealed partial class SessionMessageQueueService
                     return await EnterOnlyConfirmLockedAsync(store, sessionId, run, body, ct, ceilings, boxNotEmpty: true);
                 if (UtcNow() - (head.LastDeliveryStartedAt ?? head.CreatedAt) < PersonsTextLimit
                     || UtcNow() - _runtime.LastPersonsKeyAt(sessionId) < PersonsTextLimit)
+                {
+                    await PageHeldByDraftAsync(sessionId, head, ct);
                     return FlushResult.Nothing;
+                }
                 foreach (var message in run)
                     message.DeliveryAttempts = MaxAttempts;
                 await store.SaveAsync(ct);

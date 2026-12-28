@@ -351,9 +351,13 @@ public sealed partial class SessionMessageQueueStore
             action.LateConfirmedChannelMessageIds = action.LateConfirmedChannelMessageIds.Union(ids).ToArray();
     }
 
-    public Task<bool> HasIncidentSinceAsync(Guid sessionId, string failureReason, DateTime since, CancellationToken ct) =>
+    public Task<bool> HasIncidentSinceAsync(
+        Guid sessionId, string failureReason, DateTime since, CancellationToken ct, DateTime? until = null) =>
         db.AgentIncidents.AnyAsync(i => i.SessionId == sessionId
-            && i.FailureReason == failureReason && i.CreatedAt >= since, ct);
+            && i.FailureReason == failureReason && i.CreatedAt >= since && (until == null || i.CreatedAt <= until), ct);
+
+    public Task<bool> HasAlertSinceAsync(string dedupKey, DateTime since, CancellationToken ct) =>
+        db.Alerts.AnyAsync(a => a.DedupKey == dedupKey && a.CreatedAt >= since, ct);
 
     public Task<AgentSession?> FindSessionTrackedAsync(Guid sessionId, CancellationToken ct) =>
         db.AgentSessions.FirstOrDefaultAsync(s => s.Id == sessionId, ct);

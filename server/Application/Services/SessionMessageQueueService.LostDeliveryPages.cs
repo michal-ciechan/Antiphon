@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Domain.Entities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -57,5 +58,32 @@ public sealed partial class SessionMessageQueueService
         }
 
         return paged;
+    }
+
+    /// <summary>CARD-2832: for this long somebody may type in the terminal in front of a message before the operator hears of it.</summary>
+    internal static readonly TimeSpan HeldByDraftPageAfter = TimeSpan.FromMinutes(60);
+
+    // A key every few minutes holds a message back all day (CARD-2822). The hour runs from the first incident since the
+    // message exists, so another attempt does not start it again. One page covers every message that waited at that time.
+    private async Task PageHeldByDraftAsync(Guid sessionId, SessionQueuedMessage head, CancellationToken ct)
+    {
+        try
+        {
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            if (scope.ServiceProvider.GetService<IAlertStore>() is not { } alertStore
+                || scope.ServiceProvider.GetService<IAlertService>() is not { } alerts
+                || !await store.HasIncidentSinceAsync(sessionId, HeldByDraftReason, head.CreatedAt, ct, UtcNow() - HeldByDraftPageAfter)
+                || await store.HasAlertSinceAsync(DeliveryFailurePage.HeldByDraftKey(sessionId), head.CreatedAt, ct)
+                || await alertStore.ExistsAsync(head.Id, ct)) // The page of a lost delivery named it already.
+                return;
+            var agent = await store.FindAgentByPersistentSessionAsync(sessionId.ToString("D"), ct);
+            await alerts.TryRaiseAsync(Guid.NewGuid(), DeliveryFailurePage.HeldByDraft(head, sessionId, agent, UtcNow(),
+                agent is not null && await store.AgentHasChatChannelAsync(agent.Id, ct)), ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Page for a message held by a person's text failed (session {SessionId})", sessionId);
+        }
     }
 }

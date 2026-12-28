@@ -196,7 +196,9 @@ public partial interface ISessionMessageQueueStore
 
     void UnionLateConfirmedChannelIds(Guid sessionId, IEnumerable<Guid> ids);
 
-    Task<bool> HasIncidentSinceAsync(Guid sessionId, string failureReason, DateTime since, CancellationToken ct);
+    Task<bool> HasIncidentSinceAsync(
+        Guid sessionId, string failureReason, DateTime since, CancellationToken ct, DateTime? until = null);
+    Task<bool> HasAlertSinceAsync(string dedupKey, DateTime since, CancellationToken ct);
 
     Task<AgentSession?> FindSessionTrackedAsync(Guid sessionId, CancellationToken ct);
 
