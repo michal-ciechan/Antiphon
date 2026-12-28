@@ -774,6 +774,72 @@ public sealed class GhostSeatReleaseTests
     }
 
     [Test]
+    [Arguments(AgentTaskStatus.Failed, 60)]
+    [Arguments(AgentTaskStatus.Canceled, 60)]
+    [Arguments(AgentTaskStatus.Failed, 1500)]
+    [Arguments(AgentTaskStatus.Canceled, 1500)]
+    [Arguments(AgentTaskStatus.Working, 60)]
+    public async Task C2808_retry_or_wall_leaves_an_unclaimed_seat_for_ttl_after_one_failed_kill(
+        AgentTaskStatus status, int minutes, CancellationToken ct)
+    {
+        await using var world = await World.StartAsync();
+        await world.SeedDesktopAsync("relinquished", status);
+        world.Stopper.Throws = new HttpRequestException("runner restarting");
+        await using (var scope = world.CreateScope())
+        {
+            var tasks = scope.ServiceProvider.GetRequiredService<AgentTaskService>();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var task = await db.AgentTasks.SingleAsync(ct);
+            if (status == AgentTaskStatus.Working)
+            {
+                task.CompletedAt = null;
+                task.Complexity = TaskComplexity.Hard; // Empty chain blocks without a scheduled resume.
+                var result = await tasks.RerouteOnWallAsync(task, "claude", "usage wall", false, ct);
+                result.Kind.ShouldBe(AgentTaskService.WallRerouteKind.Blocked);
+            }
+            else
+            {
+                var retried = await tasks.RetryAsync(task.Id, ct);
+                retried.Status.ShouldBe(AgentTaskStatus.Queued);
+            }
+            task.AgentId.ShouldBeNull();
+            task.AgentSessionId.ShouldBeNull();
+        }
+        world.Stopper.Throws = null;
+        world.Advance(TimeSpan.FromMinutes(59));
+        await world.RetireAsync();
+        world.Stopper.Killed.ShouldBe([world.SessionId]);
+        (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Running);
+
+        world.Advance(TimeSpan.FromMinutes(minutes - 59));
+        await world.RetireAsync();
+        (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Stopped);
+        world.Stopper.Killed.ShouldBe([world.SessionId, world.SessionId]);
+        world.Desktop.Stops.ShouldBe(0);
+    }
+
+    [Test]
+    public async Task C2808_five_failing_remotes_cannot_starve_a_due_desktop_stop()
+    {
+        await using var world = await World.StartAsync();
+        await world.SeedDesktopAsync("ready", AgentTaskStatus.Failed);
+        await world.RetireAsync();
+        world.Advance(TimeSpan.FromMinutes(30));
+        await world.RetireAsync(); // The next matching observation qualifies.
+        for (var i = 0; i < 5; i++)
+            await world.SeedFailedAsync(30, Mirror("equal", false), failure: null);
+        world.Client.ReleaseSlotOverride = () => throw new HttpRequestException("runner response lost");
+
+        world.Advance(TimeSpan.FromMinutes(30));
+        await world.RetireAsync();
+        world.Client.SlotReleases.Count.ShouldBe(5);
+        world.Advance(TimeSpan.FromSeconds(5));
+        await world.RetireAsync();
+        world.Desktop.Stops.ShouldBe(1);
+        world.Client.SlotReleases.Count.ShouldBe(9);
+    }
+
+    [Test]
     [Arguments("detached")]
     [Arguments("unknown agent")]
     [Arguments("exit reported")]
@@ -1031,7 +1097,7 @@ public sealed class GhostSeatReleaseTests
                     TranscriptBound: true, AcceptedStartedAt: session.StartedAt,
                     TaskConversations: [new(task.Id, task.Attempt, session.StartedAt, "native")]),
             };
-            Advance(scenario == "unknown agent" ? TimeSpan.FromHours(2) : TimeSpan.FromDays(5));
+            Advance(scenario is "unknown agent" or "relinquished" ? TimeSpan.FromHours(2) : TimeSpan.FromDays(5));
         }
 
         private World(IsolatedTestSchema schema, ServiceProvider provider, string connectionString,
@@ -1100,6 +1166,8 @@ public sealed class GhostSeatReleaseTests
             });
             services.AddSingleton(new SeatOccupancyState());
             services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
+            services.AddScoped<IComplexityChainStore, ComplexityChainStore>();
+            services.AddScoped<ComplexityRoutingService>();
             services.AddScoped<AgentTaskService>();
             services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
             services.AddSingleton<AgentTaskReplyService>();
@@ -1109,6 +1177,8 @@ public sealed class GhostSeatReleaseTests
             var provider = services.BuildServiceProvider();
             return new World(schema, provider, schema.ConnectionString, clock, client, directory, stopper) { _services = services };
         }
+
+        public AsyncServiceScope CreateScope() => _provider.CreateAsyncScope();
 
         public async Task RetireAsync()
         {
@@ -1500,7 +1570,7 @@ public sealed class GhostSeatReleaseTests
         public ISessionRunnerClient Resolve(string? runnerId)
         {
             if (!Offline)
-                return Local;
+                return runnerId is null ? Local : client;
             OfflineResolves++;
             throw new ServiceUnavailableException("Runner is offline.", PhoneHomeProblemTypes.Unavailable);
         }
