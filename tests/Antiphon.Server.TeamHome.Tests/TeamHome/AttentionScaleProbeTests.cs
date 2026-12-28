@@ -13,8 +13,8 @@ using TUnit.Core;
 
 namespace Antiphon.Tests.TeamHome;
 
-// CARD-2833. Opt in to measure both card sets on one isolated host with a shared history.
-[Explicit]
+// CARD-2833. The normal run exercises the same card and caller decisions on a small history.
+// Set ANTIPHON_ATTENTION_SCALE=1 for both measurements against one shared, isolated seed.
 [Category("Integration")]
 [NotInParallel]
 [ClassDataSource<TeamHomeApiTests.Factory>(Shared = SharedType.PerClass)]
@@ -28,10 +28,23 @@ public sealed class AttentionScaleProbeTests(TeamHomeApiTests.Factory factory)
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await client.GetByteArrayAsync("/api/attention");
 
+        var scale = Environment.GetEnvironmentVariable("ANTIPHON_ATTENTION_SCALE") == "1";
+        var taskCount = scale ? 35400 : 128;
         var now = DateTime.UtcNow.AddHours(-2);
         var callers = new[] { Guid.NewGuid(), Guid.NewGuid() };
         foreach (var caller in callers)
             db.AgentSessions.Add(new AgentSession { Id = caller, CreatedAt = now, Status = SessionStatus.Running });
+        if (!scale)
+        {
+            var stopped = Guid.NewGuid();
+            db.AgentSessions.Add(new AgentSession { Id = stopped, CreatedAt = now, Status = SessionStatus.Stopped });
+            var id = Guid.NewGuid();
+            db.AgentTasks.Add(new AgentTask
+            {
+                Id = id, RootTaskId = id, CreatedAt = now, CompletedAt = now, Status = AgentTaskStatus.Succeeded,
+                ReplyTo = AgentTaskReplyTo.Session, ParentSessionId = stopped, Result = "not a running caller",
+            });
+        }
         var project = new Project { Id = Guid.NewGuid(), Name = "attention" };
         var board = new Board { Id = Guid.NewGuid(), ProjectId = project.Id, Name = "attention" };
         var column = new BoardColumn { Id = Guid.NewGuid(), BoardId = board.Id, StateKey = "review",
@@ -49,7 +62,7 @@ public sealed class AttentionScaleProbeTests(TeamHomeApiTests.Factory factory)
         }
         AddCards(60);
         var tasks = new List<Guid>();
-        for (int i = 0; i < 35400; i++)
+        for (int i = 0; i < taskCount; i++)
         {
             var id = Guid.NewGuid();
             tasks.Add(id);
@@ -72,7 +85,7 @@ public sealed class AttentionScaleProbeTests(TeamHomeApiTests.Factory factory)
                     Outcome = i < 60 ? StageOutcomeKind.Clean : StageOutcomeKind.Found,
                     ReviewedSourceSha = i < 60 ? null : new string('a', 40),
                 });
-            if (i < 1000)
+            if (scale && i < 1000)
                 db.AgentTaskEvents.Add(new AgentTaskEvent
                 {
                     Id = Guid.NewGuid(), AgentTaskId = id, Type = AgentTaskEventType.Landed, At = now,
@@ -85,6 +98,12 @@ public sealed class AttentionScaleProbeTests(TeamHomeApiTests.Factory factory)
         }
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
+        if (!scale)
+        {
+            await db.Database.ExecuteSqlRawAsync("ANALYZE \"AgentTasks\"; ANALYZE \"StageOutcomes\"; ANALYZE \"Cards\"");
+            await MeasureAsync(60);
+            return;
+        }
         for (int i = 0; i < 2180; i++)
         {
             var at = now.AddSeconds(i);
@@ -143,7 +162,7 @@ public sealed class AttentionScaleProbeTests(TeamHomeApiTests.Factory factory)
         {
             using var timing = new Timing(db);
             using var subscription = DiagnosticListener.AllListeners.Subscribe(timing);
-            for (int sample = 0; sample < 3; sample++)
+            for (int sample = 0; sample < (scale ? 3 : 1); sample++)
             {
                 var timer = Stopwatch.StartNew();
                 var data = await client.GetByteArrayAsync("/api/attention");
@@ -154,20 +173,20 @@ public sealed class AttentionScaleProbeTests(TeamHomeApiTests.Factory factory)
                     var kinds = json.RootElement.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("kind").GetString()).ToList();
                     Console.WriteLine($"CARD-2833 items={kinds.Count} " + string.Join(", ", kinds.GroupBy(k => k).Select(g => $"{g.Key}={g.Count()}")));
                     kinds.Count(k => k == "ReviewEvidenceUnbound").ShouldBe(30);
-                    kinds.Count(k => k == "LandOutcomeUnconfirmed").ShouldBe(746);
-                    kinds.Count(k => k == "LandLegacyUnverified").ShouldBe(1000);
+                    kinds.Count(k => k == "LandOutcomeUnconfirmed").ShouldBe(scale ? 746 : 0);
+                    kinds.Count(k => k == "LandLegacyUnverified").ShouldBe(scale ? 1000 : 0);
                     var callerRows = json.RootElement.GetProperty("items").EnumerateArray()
                         .Where(i => i.GetProperty("kind").GetString() == "CallerNoteUndelivered").ToList();
-                    callerRows.Count(i => i.GetProperty("messageId").ValueKind == JsonValueKind.String).ShouldBe(872);
+                    callerRows.Count(i => i.GetProperty("messageId").ValueKind == JsonValueKind.String).ShouldBe(scale ? 872 : 0);
                     callerRows.Count(i => i.GetProperty("title").GetString() == "Unread delegate reports").ShouldBe(2);
-                    callerRows.Count.ShouldBe(874);
+                    callerRows.Count.ShouldBe(scale ? 874 : 2);
                 }
             }
             var attention = scope.ServiceProvider.GetRequiredService<AttentionService>();
             var serviceTimer = Stopwatch.StartNew();
             var feed = await attention.GetAsync(default);
             Console.WriteLine($"CARD-2833 service ms={serviceTimer.Elapsed.TotalMilliseconds:F1} items={feed.Items.Count}");
-            await timing.SummarizeAsync();
+            await timing.SummarizeAsync(taskCount);
         }
     }
 
@@ -188,26 +207,36 @@ public sealed class AttentionScaleProbeTests(TeamHomeApiTests.Factory factory)
             _rows.Add((command.Duration.TotalMilliseconds, sql));
             if (sql.Contains("ReceivedReportCompletedAt") && sql.Contains("GROUP BY"))
             {
-                _unread = new NpgsqlCommand("EXPLAIN (ANALYZE, BUFFERS, TIMING OFF) " + sql,
+                _unread = new NpgsqlCommand("EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) " + sql,
                     (NpgsqlConnection)measured.Database.GetDbConnection());
                 _unread.Parameters.AddRange(command.Command.Parameters.Cast<NpgsqlParameter>().Select(p => p.Clone()).ToArray());
             }
         }
-        public async Task SummarizeAsync()
+        public async Task SummarizeAsync(int taskCount)
         {
             Console.WriteLine($"CARD-2833 SQL n={_rows.Count} ms={_rows.Sum(r => r.Duration):F1}");
             foreach (var (ms, sql) in _rows.OrderByDescending(r => r.Duration).Where((r, i) =>
                 i < 5 || r.Sql.Contains("StageOutcomes")))
                 Console.WriteLine($"CARD-2833 {ms:F1} ms {sql[..Math.Min(140, sql.Length)].ReplaceLineEndings(" ")}");
-            if (_unread is null) return;
+            _unread.ShouldNotBeNull();
             await measured.Database.OpenConnectionAsync();
             try
             {
-                await using var reader = await _unread.ExecuteReaderAsync();
-                while (await reader.ReadAsync()) Console.WriteLine(reader.GetString(0));
+                using var plan = JsonDocument.Parse((string)(await _unread.ExecuteScalarAsync())!);
+                var visits = TaskRows(plan.RootElement[0].GetProperty("Plan"));
+                Console.WriteLine($"CARD-2833 unread task rows={visits}");
+                visits.ShouldBeInRange(1L, taskCount + 1L, "scan ended tasks at most once across both callers");
             }
             finally { await measured.Database.CloseConnectionAsync(); }
         }
+        private static long TaskRows(JsonElement node)
+        {
+            long Value(string name) => node.TryGetProperty(name, out var value) ? (long)value.GetDouble() : 0;
+            var own = node.TryGetProperty("Relation Name", out var table) && table.GetString() == "AgentTasks"
+                ? (Value("Actual Rows") + Value("Rows Removed by Filter")) * Value("Actual Loops") : 0;
+            return own + (node.TryGetProperty("Plans", out var children) ? children.EnumerateArray().Sum(TaskRows) : 0);
+        }
+
         public void Dispose()
         {
             _events?.Dispose();
