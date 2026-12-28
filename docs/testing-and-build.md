@@ -286,10 +286,10 @@ test hosts inherit the ignored SIGHUP and a stop test then fails.
   for a host without a runner.
 - **Second tries:** when every group has run, each test that is red or has no result runs once
   more, alone and one after the other. Green then: it is under "Red once, then green" with its
-  first message, and the run is `UNSTABLE`, never `GREEN`. Red again: red. All second tries
-  together get 60 minutes of test time, without their waits for a slot. With more than 25 such
-  tests there are none: then something is broken. A skip, a host that ends badly or a changed
-  checkout gets no second try.
+  first message, and the run is `UNSTABLE`, never `GREEN`. A real race in the product looks the
+  same; file a card. Red again: red. All second tries together get 60 minutes of test time,
+  without their waits for a slot. With more than 25 such tests there are none: then something
+  is broken. A skip, a host that ends badly or a changed checkout gets no second try.
 - **Red:** a failed test, a listed test or case without a result, a skip that
   `tests/expected-platform-skips.json` does not explain, a policy row that names no compiled
   test, an assembly without a test, a checkout that changed or moved during the run, and a host
@@ -303,9 +303,10 @@ test hosts inherit the ignored SIGHUP and a stop test then fails.
   price are marked.
 - **Class costs:** `class-costs.json` in the run folder has the measured times of each class
   whose tests all passed, at the latest alone. A run never changes the checkout. `--take-costs`
-  merges them into `scripts/lib/linux-class-costs.json`; commit that file. Only this command
-  plans with it, and it uses the Windows price for a class without a Linux one. The Windows
-  nightly and rc read only `nightly-class-costs.json`, so Linux times cannot change their plan.
+  merges them into `scripts/lib/linux-class-costs.json`; commit that file. It refuses to
+  replace newer times by older ones. Only this command plans with it, and it uses the Windows
+  price for a class without a Linux one. The Windows nightly and rc read only
+  `nightly-class-costs.json`, so Linux times cannot change their plan.
 - **Exit codes:** 0 green, 1 red, 2 refused or usage, 3 it did not run completely, 5 nothing
   stayed red but a test was green only in its second try. 5 is not 0, so `test-linux && ...`
   stops; it is not 1, so a script can allow it by its number; 4 stays the build slot wrapper's

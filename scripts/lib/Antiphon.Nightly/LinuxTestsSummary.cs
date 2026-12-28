@@ -254,7 +254,9 @@ namespace Antiphon.Nightly
             {
                 var red = group.Results.Any(row => row.Outcome == "Failed");
                 // 8: the host ran no test, as when every one is skipped. Skips and missing tests are judged above.
-                if (group.Exit != 0 && group.Exit != 8 && !red) problems.Add(Name(group) + " ended with exit code " + group.Exit + " and no failed test: see its " + LinuxTestsFolder.OutputName);
+                // 2: a test failed. Another code beside a failure is the host's own, and no second try of the test excuses it.
+                if (group.Exit != 0 && group.Exit != 8 && !(red && group.Exit == 2))
+                    problems.Add(Name(group) + " ended with exit code " + group.Exit + (red ? "" : " and no failed test") + ": see its " + LinuxTestsFolder.OutputName);
                 else if (!group.WholeFile) problems.Add(Name(group) + " ended with exit code " + group.Exit + " and without a whole result file");
             }
             // The tests that a stopped launch left without a result are named above. A host that hangs after its last test has none.
@@ -398,7 +400,7 @@ namespace Antiphon.Nightly
             if (Problems.Length > 0) { Section("Problems (" + Problems.Length + ")"); foreach (var problem in Problems) Out("- " + problem); }
             Rows("Failed", Failed);
             Rows("No result", NoResult);
-            Rows("Red once, then green", RedOnce);
+            Rows("Red once, then green", RedOnce, "A real race in the product looks the same; file a card.");
             Skips("Unexplained skips", UnexplainedSkips);
             Skips("Explained skips", ExplainedSkips);
             if (LeftOut.Length > 0)
@@ -443,10 +445,11 @@ namespace Antiphon.Nightly
             return text.ToString();
 
             void Section(string title) { Out(); Out("## " + title); Out(); }
-            void Rows(string title, LinuxTestsRow[] rows)
+            void Rows(string title, LinuxTestsRow[] rows, string note = null)
             {
                 if (rows.Length == 0) return;
                 Section(title + " (" + rows.Length + ")");
+                if (note != null) { Out(note); Out(); }
                 foreach (var row in rows)
                     Out("- " + row.Test + " [" + row.Assembly + (row.Group == null ? "" : ", " + row.Group) + "]" + (row.Detail.Length == 0 ? "" : ": " + row.Detail));
             }

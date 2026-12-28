@@ -94,6 +94,11 @@ namespace Antiphon.Nightly
             if (measured.Classes.Count == 0) throw new NightlyRefusal(from + " has no measured class");
             var path = PathIn(checkout);
             var prices = Checked(path) ?? New("");
+            // A run's name starts with its time.
+            var newer = measured.Classes.Where(row => prices.Classes.TryGetValue(row.Key, out var known) && string.CompareOrdinal(known.MeasuredRunId, row.Value.MeasuredRunId) > 0)
+                .Select(row => row.Key).ToArray();
+            if (newer.Length > 0)
+                throw new NightlyRefusal(path + " has newer times for " + newer.Length + " of these classes, " + newer[0] + " among them. To use both runs, delete the file and take the older run over first");
             var added = measured.Classes.Keys.Count(name => !prices.Classes.ContainsKey(name));
             foreach (var row in measured.Classes) prices.Classes[row.Key] = row.Value;
             prices.Source = measured.Source;

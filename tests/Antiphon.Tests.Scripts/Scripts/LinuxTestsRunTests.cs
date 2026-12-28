@@ -420,7 +420,7 @@ public sealed class LinuxTestsRunTests
         row.Detail.ShouldBe("3 of 3 cases: the port was taken; green alone (p1-again-01)");
         var text = world.Markdown();
         text.ShouldStartWith("# test-linux: UNSTABLE");
-        text.ShouldContain("## Red once, then green (1)");
+        text.ShouldContain("## Red once, then green (1)\n\nA real race in the product looks the same; file a card.\n\n- Ns.Database.Reads");
         text.ShouldContain("the port was taken");
         world.Output.ShouldContain("UNSTABLE (exit 5)");
         world.Output.ShouldContain("1 red once and then green");
@@ -455,9 +455,25 @@ public sealed class LinuxTestsRunTests
         world.Summary().Failed.ShouldHaveSingleItem().Detail.ShouldBe("3 of 3 cases: boom; skipped alone (p1-again-01)");
 
         world.Machine.Alone["Ns.Database.Reads"] = Outcome.Passed;
-        world.Machine.Exit = group => group.SecondTry ? 134 : 0;
+        world.Machine.Exit = group => group.SecondTry ? 134 : null;
         world.Run().ShouldBe(LinuxTestsSummary.RedExit);
         world.Summary().Problems.ShouldHaveSingleItem().ShouldContain("p1-again-01");
+    }
+
+    [Test]
+    [Arguments(134)]
+    [Arguments(7)]
+    public void A_host_that_ends_badly_beside_a_failed_test_stays_a_red_after_a_green_second_try(int exit)
+    {
+        using var world = World.WithTwoSuites();
+        world.Machine.Outcomes["Ns.Database.Reads"] = Outcome.Failed("boom");
+        world.Machine.Alone["Ns.Database.Reads"] = Outcome.Passed;
+        world.Machine.Exit = group => !group.SecondTry && group.Tests.Any(test => test.Method == "Reads") ? exit : null;
+
+        world.Run().ShouldBe(LinuxTestsSummary.RedExit);
+
+        world.Summary().RedOnce.ShouldHaveSingleItem().Test.ShouldBe("Ns.Database.Reads");
+        world.Summary().Problems.ShouldHaveSingleItem().ShouldEndWith($"({Alpha}) ended with exit code {exit}: see its output.log");
     }
 
     [Test]
@@ -593,6 +609,12 @@ public sealed class LinuxTestsRunTests
         Price(LinuxTestsCosts.Prices(checkout), "Ns.Database").ShouldBe(1.5);
         Should.Throw<NightlyRefusal>(() => LinuxTestsCosts.Take(windows, checkout, output)).Message.ShouldContain("linux");
         Should.Throw<NightlyRefusal>(() => LinuxTestsCosts.Take(world.Root, checkout, output)).Message.ShouldContain("no run folder");
+
+        // Older times do not replace newer ones.
+        var newer = File.ReadAllText(LinuxTestsCosts.PathIn(checkout)).Replace("\"measuredRunId\": \"2026", "\"measuredRunId\": \"2027");
+        File.WriteAllText(LinuxTestsCosts.PathIn(checkout), newer);
+        Should.Throw<NightlyRefusal>(() => LinuxTestsCosts.Take(world.Folder, checkout, output)).Message.ShouldContain("newer");
+        File.ReadAllText(LinuxTestsCosts.PathIn(checkout)).ShouldBe(newer);
 
         static double Price(NightlyClassCosts costs, string name) => Convert.ToDouble(costs.Table[name], CultureInfo.InvariantCulture);
     }
@@ -1240,7 +1262,9 @@ public sealed class LinuxTestsRunTests
         internal bool AskedForDocker { get; private set; }
         internal Action<LinuxTestGroup>? Launching { get; set; }
         internal bool HangsAtTheEnd { get; set; }
-        internal Func<LinuxTestGroup, int> Exit { get; set; } = _ => 0;
+
+        /// <summary>The host's exit code; null for its own, 2 with a failed test and 0 without.</summary>
+        internal Func<LinuxTestGroup, int?> Exit { get; set; } = _ => null;
         internal Func<LinuxTestGroup, double> Seconds { get; set; } = _ => 12;
 
         /// <summary>Asked before each method with the number finished: how the group is stopped there, or null.</summary>
@@ -1323,7 +1347,7 @@ public sealed class LinuxTestsRunTests
                 File.WriteAllText(Path.Combine(folder, LinuxTestsFolder.TrxName),
                     Trx(group.Tests.Select(test => (test.Class, test.Method, test.Cases, Of(group, test)))));
                 var failed = group.Tests.Any(test => Of(group, test).Word == "Failed");
-                return new LinuxGroupRun(LinuxGroupEnd.Ended, failed ? 2 : Exit(group), Seconds(group));
+                return new LinuxGroupRun(LinuxGroupEnd.Ended, Exit(group) ?? (failed ? 2 : 0), Seconds(group));
             }
         }
     }
