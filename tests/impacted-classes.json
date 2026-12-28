@@ -819,6 +819,25 @@
       ]
     },
     {
+      "id": "pooled-dispatch-receipt",
+      "globs": [
+        "server/Application/Services/SessionMessageQueueService.cs"
+      ],
+      "classes": [
+        "DispatchConcurrencyDispatchTests"
+      ]
+    },
+    {
+      "id": "delegate-land-version-probe",
+      "globs": [
+        "scripts/lib/Antiphon.Nightly/DelegateCli.cs"
+      ],
+      "classes": [
+        "DelegateScriptAdoptTests",
+        "DelegateScriptLandCompatibilityTests"
+      ]
+    },
+    {
       "id": "e2e-unknown-input-hold",
       "globs": [
         "server/Application/Exceptions/InputDeliveryUncertainException.cs",
