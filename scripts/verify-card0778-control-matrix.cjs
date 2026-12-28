@@ -195,6 +195,9 @@ async function runs(label, loaded, count) {
         result.code===0 ? 'green' : 'invalid';
       rows.push([selected,label,i,status,result.code,control.assertion,named,`${scratch}/${label}-${i}.log`]);
       console.log(`${selected} ${label} ${i}/${count} ${status} exit=${result.code} named=${named}`);
+      if (result.code === 7)
+        throw Error('the test host ended abnormally (exit 7)\n' + result.text.trimEnd().split(/\r?\n/).slice(-6).join('\n').slice(-1500));
+      if (status === 'invalid') throw Error('Invalid mutation run, see ' + rows.at(-1).at(-1));
     }
   } finally {
     for (const burner of localBurners) {
