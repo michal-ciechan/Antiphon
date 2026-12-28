@@ -1329,6 +1329,25 @@ public sealed partial class AgentTaskReplyService
         // CARD-1503: the question-shaped unmarked turn is the other such arm, beside the ack after the ask.
         var retainedQuestion = retainedUnmarked && LooksLikeAQuestion(body);
 
+        // A permitted landing is advisory evidence. It never requires progress on the task branch.
+        CompletionProgressEvidence? master = null;
+        if (status == AgentTaskStatus.Succeeded && task.MayPushMaster == true)
+        {
+            try
+            {
+                master = await services.GetRequiredService<TaskCompletionProgressService>()
+                    .VerifyPublishedMasterAsync(task, settledBody, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "Could not check master for task {ShortId}", DelegationReportFormatter.Short(task.Id));
+                master = new(1, CompletionProgressAssessment.Indeterminate, TaskCompletionProgressService.MasterUnavailable);
+            }
+            if (remote.Result is { } syncResult)
+                master = master with { RemoteSync = RemoteSyncEvidence.From(task.Attempt, syncResult) };
+            RecordProgress(task, master);
+        }
+
         // CARD-0657 D-5. Never publish Succeeded for an unconfirmed canonical checkout: Blocked
         // keeps the report, the session and the workspace, and is not a no-progress accusation.
         var remoteBlock = status == AgentTaskStatus.Succeeded ? RemoteSyncBlockReason(task, remote.Result) : null;
@@ -1424,6 +1443,10 @@ public sealed partial class AgentTaskReplyService
                 : retainedQuestion
                 ? BlockedQuestion.BlockedEventDetail(body)
                 : reported;
+        var publishedMasterSha = master is { Assessment: CompletionProgressAssessment.ProgressObserved }
+            ? master.ClaimedSha : null;
+        if (publishedMasterSha is not null)
+            eventDetail = $"Landed on origin/master at {publishedMasterSha}. {eventDetail}";
         // CARD-0544 D-9: retain this exact event object; a later merge-back may append another
         // Completed event, and the completion obligation is keyed to this settlement's event only.
         var settlementEvent = NewEvent(task.Id, eventType, eventDetail, now);
@@ -1479,7 +1502,7 @@ public sealed partial class AgentTaskReplyService
             db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, pendingWarning, now));
         }
 
-        if (task.CompletionProgressEvidenceJson is not null
+        if (master is null && task.CompletionProgressEvidenceJson is not null
             && TaskProgressJson.TryReadEvidence(task.CompletionProgressEvidenceJson) is { } progressEvidence
             && (TaskCompletionProgressService.ProgressWarning(progressEvidence)
                 ?? (task.Workspace == WorkspaceMode.Worktree
@@ -1519,11 +1542,9 @@ public sealed partial class AgentTaskReplyService
             db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, detail, now));
         }
 
-        // A verified master publication already integrated the work. Other finished Worktree tasks
-        // use the ordinary branch path, and a question-Blocked task keeps its workspace to continue.
-        var publishedMasterSha = remote.PublishedMasterSha;
+        // Direct landing tasks leave the branch for the caller. Only ordinary tasks merge back.
         string? workspaceNote = publishedMasterSha is null ? null : $"origin/master contains {publishedMasterSha}";
-        if (publishedMasterSha is null && task.Status == AgentTaskStatus.Succeeded && task.Workspace == WorkspaceMode.Worktree)
+        if (master is null && task.Status == AgentTaskStatus.Succeeded && task.Workspace == WorkspaceMode.Worktree)
         {
             var progressEvidenceForMerge = TaskProgressJson.TryReadEvidence(task.CompletionProgressEvidenceJson);
             var cleanupOnly = task.Role != AgentTaskRole.Code && remote.Result is null
@@ -1561,7 +1582,13 @@ public sealed partial class AgentTaskReplyService
         string? gitHeader;
         string? gitWarning;
         var commitNote = await TryCommitOnSettleAsync(services, db, task, settledBody, now, ct);
-        if (publishedMasterSha is not null)
+        if (master?.Reason is { } reason)
+        {
+            gitHeader = "unverified";
+            gitWarning = $"Warning: {reason}. Check the landing on origin/master.";
+            db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, gitWarning, now));
+        }
+        else if (publishedMasterSha is not null)
         {
             (gitHeader, gitWarning) = ("landed", null);
         }
@@ -1573,8 +1600,6 @@ public sealed partial class AgentTaskReplyService
         else
         {
             (gitHeader, gitWarning) = await TryDescribeGitAsync(services, db, task, settledBody, now, ct, remote.Result);
-            if (gitWarning is null && remote.WarnNoCommits && task.Status == AgentTaskStatus.Succeeded)
-                gitWarning = WarnNoCommits(db, task, now);
         }
 
         if (task.Role == AgentTaskRole.Commit)
@@ -2581,8 +2606,6 @@ public sealed partial class AgentTaskReplyService
     private sealed class RemotePreparation
     {
         public RemoteSettlementSyncResult? Result { get; set; }
-        public string? PublishedMasterSha { get; set; }
-        public bool WarnNoCommits { get; set; }
 
         /// <summary>CARD-2619 D-4: set only where the server itself fails an unpublished land child.</summary>
         public bool UnpublishedLandChild { get; set; }
@@ -2702,7 +2725,7 @@ public sealed partial class AgentTaskReplyService
             return prepared?.Reason ?? RemoteSettlementSyncReasons.InspectionUnavailable;
         }
 
-        if (await TryClassifyCompletedWithoutProgressAsync(services, task, body, prepared, null, ct) is { } noProgress)
+        if (await TryClassifyCompletedWithoutProgressAsync(services, task, body, prepared, ct) is { } noProgress)
         {
             task.FailureCode = null;
             return TaskProgressJson.TryReadEvidence(task.CompletionProgressEvidenceJson)?.Reason
@@ -4421,15 +4444,14 @@ public sealed partial class AgentTaskReplyService
     }
 
     /// <summary>
-    /// CARD-0286 / CARD-0499: require attributed post-dispatch progress for Code Worktree reports.
-    /// CARD-2851 allows verified master publication or a warning for an unclaimed no-progress result.
-    /// Fail open when evidence is indeterminate.
+    /// CARD-0286 / CARD-0499: an ordinary Code Worktree report succeeds only
+    /// when attributed post-dispatch progress exists. Fail open when evidence is indeterminate.
     /// Shared workspaces and non-Code roles are out of scope.
     /// </summary>
     private async Task<(AgentTaskStatus Status, AgentTaskReportEvidence Evidence, string Body, string? FailureReason)?>
         TryClassifyCompletedWithoutProgressAsync(
             IServiceProvider services, AgentTask task, string body, RemoteSettlementSyncResult? prepared,
-            RemotePreparation? settlement, CancellationToken ct)
+            CancellationToken ct)
     {
         if (task.Role != AgentTaskRole.Code
             || task.Workspace != WorkspaceMode.Worktree
@@ -4502,38 +4524,8 @@ public sealed partial class AgentTaskReplyService
             return null;
         }
 
-        var evidence = evaluated.Evidence;
-        if (settlement is not null && task.MayPushMaster == true && !evaluated.IsProgress)
-        {
-            if (evaluated.Claim is { } claim)
-            {
-                try
-                {
-                    if (await completion.VerifyPublishedMasterAsync(task, claim, ct) is { } published)
-                    {
-                        settlement.PublishedMasterSha = claim;
-                        evidence = evidence with
-                        {
-                            Assessment = CompletionProgressAssessment.ProgressObserved,
-                            Reason = null,
-                            Sources = [.. evidence.Sources ?? [], published],
-                        };
-                    }
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    _logger.LogWarning(ex, "Could not verify master publication for task {ShortId}",
-                        DelegationReportFormatter.Short(task.Id));
-                }
-            }
-            else if (evaluated.IsNegative && evaluated.ClaimWarning is null)
-            {
-                settlement.WarnNoCommits = true;
-            }
-        }
-
-        RecordProgress(task, evidence);
-        if (evidence.Assessment != CompletionProgressAssessment.NoAttributedProgress || settlement?.WarnNoCommits == true)
+        RecordProgress(task, evaluated.Evidence);
+        if (evaluated.IsProgress || evaluated.IsIndeterminate)
             return null;
 
         var named = string.Join(" and ", new[]
@@ -4626,7 +4618,8 @@ public sealed partial class AgentTaskReplyService
                 repair is { Source: StageOutcomeSource.Delegate, ReviewedSourceSha: null });
             if (StillWaitingForSync(task, remote.Result))
                 return null;
-            if (await TryClassifyCompletedWithoutProgressAsync(services, task, body, remote.Result, remote, ct) is { } noProgress)
+            if (task.MayPushMaster != true
+                && await TryClassifyCompletedWithoutProgressAsync(services, task, body, remote.Result, ct) is { } noProgress)
                 return noProgress;
             if (await UnpublishedLandChildReasonAsync(services, db, task, ct) is { } unpublished)
             {
@@ -4684,8 +4677,8 @@ public sealed partial class AgentTaskReplyService
         remote.Result = await PrepareRemoteAsync(services, task, ct);
         if (StillWaitingForSync(task, remote.Result))
             return null;
-        if (remote.Result is { State: not RemoteSettlementSyncState.NotApplicable }
-            && await TryClassifyCompletedWithoutProgressAsync(services, task, body, remote.Result, remote, ct) is { } unmarkedNoProgress)
+        if (task.MayPushMaster != true && remote.Result is { State: not RemoteSettlementSyncState.NotApplicable }
+            && await TryClassifyCompletedWithoutProgressAsync(services, task, body, remote.Result, ct) is { } unmarkedNoProgress)
             return (unmarkedNoProgress.Status, evidence, unmarkedNoProgress.Body, unmarkedNoProgress.FailureReason);
         return (AgentTaskStatus.Succeeded, evidence, body, null);
     }
@@ -5721,7 +5714,10 @@ public sealed partial class AgentTaskReplyService
                 && commits.Value == 0
                 && !DelegationGitFacts.MentionsNoChanges(report))
             {
-                warning = WarnNoCommits(db, task, now);
+                var branch = task.WorktreeBranch ?? "the task branch";
+                warning =
+                    $"This Worktree task in a code role produced no commits on `{branch}`. Verify before merging.";
+                db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, warning, now));
             }
 
             return (header, warning);
@@ -5733,14 +5729,6 @@ public sealed partial class AgentTaskReplyService
                 DelegationReportFormatter.Short(task.Id));
             return (null, null);
         }
-    }
-
-    private static string WarnNoCommits(IAgentTaskReplyStore db, AgentTask task, DateTime now)
-    {
-        var branch = task.WorktreeBranch ?? "the task branch";
-        var warning = $"This Worktree task in a code role produced no commits on `{branch}`. Verify before merging.";
-        db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, warning, now));
-        return warning;
     }
 
     private static readonly Regex ReportedBacktickPathPattern = new(

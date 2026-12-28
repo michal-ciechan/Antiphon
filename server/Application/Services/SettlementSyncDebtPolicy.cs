@@ -27,7 +27,7 @@ public static class SettlementSyncDebtPolicy
     /// Returns <paramref name="result"/> with state <see cref="RemoteSettlementSyncState.Pending"/>
     /// when the only failure is a spent desktop lease, or workspace admission still busy when the
     /// sync budget ran out (CARD-2397), and the server observed a full tip on the task's own owned ref. Otherwise the same instance. Role does not decide eligibility.
-    /// A Code report with no progress evidence, and an indeterminate Code read, still block
+    /// An ordinary Code report with no progress evidence, and an indeterminate Code read, still block
     /// through <see cref="BlockReason"/>.
     /// </summary>
     public static RemoteSettlementSyncResult Classify(
@@ -42,7 +42,7 @@ public static class SettlementSyncDebtPolicy
     }
 
     /// <summary>
-    /// Today's runner-sync block, plus the Pending arm. Pending blocks only a Code task:
+    /// Pending blocks only a Code task without direct landing permission:
     /// no progress evidence blocks as <see cref="RemoteSettlementSyncReasons.ProgressUnverified"/>,
     /// and an indeterminate read blocks with that evidence's reason, or ProgressUnverified when
     /// the reason is absent or is the lease reason. CARD-1802 D-2: an unfetched owned tip
@@ -56,9 +56,11 @@ public static class SettlementSyncDebtPolicy
         ArgumentNullException.ThrowIfNull(task);
         if (prepared is null || prepared.State == RemoteSettlementSyncState.NotApplicable)
             return null;
+        // The advisory master check says nothing about whether the runner workspace synced.
+        var requiresProgress = task.Role == AgentTaskRole.Code && task.MayPushMaster != true;
         if (prepared.State == RemoteSettlementSyncState.Pending)
         {
-            if (task.Role != AgentTaskRole.Code)
+            if (!requiresProgress)
                 return null;
             if (evidence is null)
                 return RemoteSettlementSyncReasons.ProgressUnverified;
@@ -74,7 +76,7 @@ public static class SettlementSyncDebtPolicy
 
         if (!prepared.Confirmed)
             return prepared.Reason ?? RemoteSettlementSyncReasons.InspectionUnavailable;
-        if (task.Role == AgentTaskRole.Code
+        if (requiresProgress
             && evidence is { Assessment: CompletionProgressAssessment.Indeterminate } uncertain)
             return uncertain.Reason ?? RemoteSettlementSyncReasons.InspectionUnavailable;
         return null;

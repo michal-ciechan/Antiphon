@@ -595,7 +595,8 @@ namespace Antiphon.Nightly
                     Out.WriteLine("platform: " + T(s, "requiredPlatform") + " on " + placed + "; observed " + observed);
                 }
                 Out.WriteLine("Delegate: " + T(s, "status"));
-                Out.WriteLine("May push master: " + (IsTrue(BoardCli.Get(task, "mayPushMaster")) ? "yes" : "no"));
+                var mayPushMaster = IsTrue(BoardCli.Get(task, "mayPushMaster"));
+                Out.WriteLine("May push master: " + (mayPushMaster ? "yes" : "no"));
                 var missed = Int(BoardCli.Get(s, "undeliveredRefinements"));
                 if (missed > 0) Out.WriteLine($"refines={missed} undelivered (stale-brief). Check the corrections before dispatching next=.");
                 if (Truthy(task, "correctionWaiting")) Out.WriteLine(T(task, "correctionWaiting"));
@@ -691,7 +692,11 @@ namespace Antiphon.Nightly
                     }
                     JsonNode origin = null;
                     if (Truthy(progress, "sources")) origin = BoardCli.Items(BoardCli.Get(progress, "sources")).FirstOrDefault();
-                    if (Same(T(progress, "assessment"), "Indeterminate") || Truthy(progress, "reason"))
+                    if (mayPushMaster && Truthy(progress, "reason"))
+                        Out.WriteLine("Warning: " + T(progress, "reason"));
+                    else if (mayPushMaster && BoardCli.Truthy(origin) && Same(T(origin, "origin"), "PublishedMaster"))
+                        Out.WriteLine("Master: landed " + T(origin, "commit"));
+                    else if (Same(T(progress, "assessment"), "Indeterminate") || Truthy(progress, "reason"))
                         Out.WriteLine("Progress: unavailable; reason " + T(progress, "reason"));
                     else if (BoardCli.Truthy(origin) && (Same(T(origin, "origin"), "RepairSource") || Same(T(origin, "origin"), "RepairSourceRemote")))
                         Out.WriteLine("Progress: repair-source; owner " + T(origin, "ownerTaskId") + "; commit " + T(origin, "commit"));

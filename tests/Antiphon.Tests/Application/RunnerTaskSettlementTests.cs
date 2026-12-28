@@ -77,10 +77,12 @@ public sealed class RunnerTaskSettlementTests
             var tip = origin.ObjectDatabase.CreateCommit(later, later, "next", parent.Tree, [landed], false);
             origin.Refs.UpdateTarget((LibGit2Sharp.DirectReference)origin.Refs[master], tip.Id);
         }
-        if (scenario == "off-master")
-            claim = await world.Git.RunnerPushAsync("work.txt", "only on the task branch");
+        var ownTip = scenario is "off-master" or "fresh"
+            ? await world.Git.RunnerPushAsync("work.txt", "only on the task branch")
+            : world.Git.Baseline;
+        if (scenario == "off-master") claim = ownTip;
 
-        var ownLine = world.Claim(world.Git.Baseline);
+        var ownLine = world.Claim(ownTip);
         var lines = scenario switch
         {
             "own-tip" => ownLine,
@@ -117,14 +119,14 @@ public sealed class RunnerTaskSettlementTests
         (await world.NoProgressIncidentsAsync()).ShouldBe(0);
         var note = (await world.NoteAsync()).ShouldNotBeNull().Body;
         var progress = TaskProgressJson.ToDto(world.Evidence()).ShouldNotBeNull();
-        progress.RemoteSync.ShouldNotBeNull().ConfirmedSha.ShouldBe(
-            scenario == "off-master" ? claim : world.Git.Baseline);
+        progress.RemoteSync.ShouldNotBeNull().ConfirmedSha.ShouldBe(ownTip);
         var events = await world.EventsAsync();
         if (warning is null)
         {
             note.ShouldContain("git=landed");
             note.ShouldContain($"origin/master contains {claim}");
             note.ShouldNotContain("produced no commits");
+            progress.Assessment.ShouldBe(CompletionProgressAssessment.ProgressObserved);
             var source = progress.Sources.ShouldNotBeNull().First();
             source.Origin.ShouldBe(ProgressOrigin.PublishedMaster);
             source.Commit.ShouldBe(claim);
@@ -135,6 +137,8 @@ public sealed class RunnerTaskSettlementTests
         {
             note.ShouldNotContain("git=landed");
             note.ShouldContain(warning);
+            progress.Assessment.ShouldBe(scenario is "busy" or "read-failed"
+                ? CompletionProgressAssessment.Indeterminate : CompletionProgressAssessment.NoAttributedProgress);
             progress.Reason.ShouldBe(warning);
             events.ShouldContain(e => e.Type == AgentTaskEventType.Warning && e.Detail.Contains(warning));
         }

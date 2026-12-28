@@ -113,26 +113,53 @@ public sealed class TaskCompletionProgressService
         return Aggregate(task, claim, sources);
     }
 
-    internal async Task<CompletionProgressSource?> VerifyPublishedMasterAsync(
-        AgentTask task, string claim, CancellationToken ct)
+    internal const string MasterUnavailable = "master could not be checked";
+
+    // The old runner brief asked for the task tip even after a landing. Check distinct claims
+    // against one observation of master so that either line order can prove publication.
+    internal async Task<CompletionProgressEvidence> VerifyPublishedMasterAsync(
+        AgentTask task, string body, CancellationToken ct)
     {
         const string master = "refs/heads/master";
-        var baseline = TaskProgressJson.TryReadBaseline(task.ProgressBaselineJson)?.Primary;
-        var repository = baseline?.CanonicalRepository ?? task.RepoPath;
-        if (string.IsNullOrWhiteSpace(repository))
-            return null;
+        var claims = ReadClaims(task.Id, body, out _);
+        if (claims.Count == 0)
+            return new(1, CompletionProgressAssessment.NoAttributedProgress, "no commit claimed");
 
-        var remote = await _git.ObserveExactRefAsync(repository, master, baseline?.Remote.EndpointFingerprint, task.Id, ct);
-        if (remote is not { State: ProgressRemoteState.Present, Sha: { } tip }
-            || await _git.IsAncestorAsync(repository, claim, tip, ct) != true)
-            return null;
+        var unknown = new CompletionProgressEvidence(1, CompletionProgressAssessment.Indeterminate,
+            MasterUnavailable, claims[0]);
+        var baseline = TaskProgressJson.TryReadBaseline(task.ProgressBaselineJson);
+        if (baseline is null || baseline.CapturedAt == default)
+            return unknown;
 
-        var baseSha = baseline?.LocalSha ?? task.WorktreeBaseSha;
-        if (GitObjectId.IsFull(baseSha) && await _git.IsAncestorAsync(repository, claim, baseSha!, ct) != false)
-            return null;
+        var repository = baseline.Primary.CanonicalRepository;
+        var remote = await _git.ObserveExactRefAsync(repository, master, baseline.Primary.Remote.EndpointFingerprint, task.Id, ct);
+        if (remote is not { State: ProgressRemoteState.Present, Sha: { } tip })
+            return unknown;
 
-        return new(ProgressOrigin.PublishedMaster, CompletionProgressAssessment.ProgressObserved,
-            task.Id, claim, claim, RemoteObserved: tip, ObservedRef: master);
+        string? old = null;
+        var uncertain = false;
+        foreach (var claim in claims)
+        {
+            var reachable = await _git.IsAncestorAsync(repository, claim, tip, ct);
+            if (reachable == false) continue;
+            if (reachable is null || await _git.CommitTimeAsync(repository, claim, ct)
+                is not { Available: true, CommitterUtc: { } committed })
+            {
+                uncertain = true;
+                continue;
+            }
+            if (committed <= baseline.CapturedAt)
+            {
+                old = claim;
+                continue;
+            }
+            return new(1, CompletionProgressAssessment.ProgressObserved, ClaimedSha: claim,
+                Sources: [new(ProgressOrigin.PublishedMaster, CompletionProgressAssessment.ProgressObserved,
+                    task.Id, claim, claim, RemoteObserved: tip, ObservedRef: master)]);
+        }
+        if (uncertain) return unknown;
+        return new(1, CompletionProgressAssessment.NoAttributedProgress,
+            old is null ? "commit not on master" : "claimed commit was on master before the task", old ?? claims[0]);
     }
 
     /// <summary>
@@ -359,8 +386,19 @@ public sealed class TaskCompletionProgressService
 
     public static ProgressClaimParse ParseClaim(Guid taskId, string? text)
     {
-        if (string.IsNullOrEmpty(text))
-            return new(null, null);
+        var claims = ReadClaims(taskId, text, out var warning);
+        return claims.Count switch
+        {
+            0 => new(null, warning),
+            1 => new(claims[0], null),
+            _ => new(null, "claim_conflicting"),
+        };
+    }
+
+    private static List<string> ReadClaims(Guid taskId, string? text, out string? warning)
+    {
+        warning = null;
+        if (string.IsNullOrEmpty(text)) return [];
 
         var seen = new List<string>();
         var foreign = false;
@@ -399,16 +437,8 @@ public sealed class TaskCompletionProgressService
         }
 
         if (seen.Count == 0)
-        {
-            if (foreign) return new(null, "claim_not_for_this_task");
-            if (malformed) return new(null, "claim_malformed_or_quoted");
-            return new(null, null);
-        }
-
-        var distinct = seen.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        if (distinct.Count > 1)
-            return new(null, "claim_conflicting");
-        return new(distinct[0].ToLowerInvariant(), null);
+            warning = foreign ? "claim_not_for_this_task" : malformed ? "claim_malformed_or_quoted" : null;
+        return seen.Distinct(StringComparer.Ordinal).ToList();
     }
 
     public static string FailureSentence(AgentTask task, string? namedSources = null)
