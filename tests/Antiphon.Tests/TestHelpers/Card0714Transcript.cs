@@ -53,9 +53,9 @@ public static class Card0714Transcript
         return $"{marker} YOUR BRIEF IS NOT IN THIS MESSAGE. It is in .antiphon/task-{DelegationReportFormatter.Short(taskId)}.md {marker} {marker}";
     }
 
-    public static async Task MarkProviderAsync(Guid sessionId, Guid taskId, AgentKind kind)
+    public static async Task MarkProviderAsync(Guid sessionId, Guid taskId, AgentKind kind, string? connectionString = null)
     {
-        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connectionString));
         var session = await db.AgentSessions.SingleAsync(s => s.Id == sessionId);
         session.AgentKind = kind;
         var task = await db.AgentTasks.SingleAsync(t => t.Id == taskId);
@@ -81,7 +81,8 @@ public static class Card0714Transcript
         bool quoteTokensInRules = false,
         DateTime? reportBoundaryCreatedAt = null,
         int extraReminders = 0,
-        bool includeBrief = true)
+        bool includeBrief = true,
+        string? connectionString = null)
     {
         var anchor = dispatchedAt.AddMinutes(30);
         var rulesAt = anchor.AddMinutes(-20);
@@ -92,7 +93,7 @@ public static class Card0714Transcript
         var ackAt = anchor.AddSeconds(13.324);
         var ackEndAt = anchor.AddSeconds(13.624);
 
-        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions());
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connectionString));
         var rulesId = Guid.NewGuid();
         var rulesBody = GrokRulesRefreshService.Header(rulesId);
         if (quoteTokensInRules)
