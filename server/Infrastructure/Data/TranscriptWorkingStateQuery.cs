@@ -31,19 +31,23 @@ internal static class TranscriptWorkingStateQuery
                       AND strpos(a."Text", 'This session is being continued from a previous conversation') BETWEEN 2 AND 513)))
         """;
 
+    // With almost all history in one session, an unordered EXISTS can scan the entire
+    // transcript for an idle caller. Seek the newest qualifying row in the sequence index.
     private const string Sql = $"""
         SELECT s."SessionId",
-            CASE WHEN end_seq."Sequence" IS NULL THEN EXISTS (
+            CASE WHEN end_seq."Sequence" IS NULL THEN (
                 SELECT 1 FROM "TranscriptEntries" AS a
                 WHERE a."AgentSessionId" = s."SessionId" AND {ActivityPredicate}
-            ) ELSE EXISTS (
+                ORDER BY a."Sequence" DESC LIMIT 1
+            ) ELSE (
                 SELECT 1 FROM "TranscriptEntries" AS a
                 WHERE a."AgentSessionId" = s."SessionId"
                   AND a."Sequence" > end_seq."Sequence"
                   AND (a."Timestamp" IS NULL OR end_ts."Timestamp" IS NULL
                        OR a."Timestamp" >= end_ts."Timestamp")
                   AND {ActivityPredicate}
-            ) END AS "Working"
+                ORDER BY a."Sequence" DESC LIMIT 1
+            ) END IS NOT NULL AS "Working"
         FROM unnest(@sessionIds) AS s("SessionId")
         LEFT JOIN LATERAL (
             SELECT t."Sequence" FROM "TranscriptEntries" AS t
@@ -67,7 +71,7 @@ internal static class TranscriptWorkingStateQuery
     {
         if (sessionIds.Count == 0) return new Dictionary<Guid, bool>();
 
-        // Sequence and timestamp are independent end maxima. The activity EXISTS must apply
+        // Sequence and timestamp are independent end maxima. The activity probe must apply
         // BOTH tests to one row: stale catch-up can arrive above an end in stored sequence.
         // Null timestamps cannot prove stale. Empty transcripts stay idle, regardless of status.
         var ids = new NpgsqlParameter("sessionIds", NpgsqlDbType.Array | NpgsqlDbType.Uuid)
