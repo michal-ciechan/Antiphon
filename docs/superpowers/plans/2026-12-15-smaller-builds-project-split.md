@@ -1588,3 +1588,91 @@ Counted on this branch: 847 classes with 7,680 methods, in 404,000 lines. The ta
 The order is the order of the groups. Workspace slots, ref-only cleanup and the legacy release are in group 2, because the sixteen fixtures of the ref-only cleanup belong to the workspace slots and all three work on worktrees and branches. Channels are in group 4, because three of their classes settle tasks with the private service harness of AgentTaskReplyIntegrationTests. The sessions and the runners share their fixtures, so group 3 needs its helper commits first.
 
 These stay for good: the classes that check this assembly itself, and the six classes of the CARD-1210 audit until that audit can start another assembly.
+
+### Group 2 — Landing, worktree cleanup and task commits (proposal, nothing moved)
+
+Counted on this branch, before the rebase onto the TUnit upgrade. 139 classes with 2,869 cases can leave, into nine existing projects and two new ones. 29 classes with 172 cases stay until a later group, and so do the 16 classes (193 cases) of the workspace slots. Antiphon.Tests goes from 847 classes and 12,105 cases to about 708 and 9,236. No class here is built or run; the reading of the code decides, and the move has to confirm it.
+
+| Project | Classes | Cases | What it takes |
+|---|---:|---:|---|
+| Antiphon.Server.LandPublication.Tests (new) | 15 | 326 | the publication itself, claims on an active source, adoption, stage outcomes, crash recovery of a land, repair sources and start refs |
+| Antiphon.Server.TaskCommits.Tests (new) | 19 | 490 | gated commits, commit on settle, recovery obligations, stored reports, delegate worktrees, the merge branch and the generated artifacts of a land |
+| Antiphon.Server.LandProtocol.Tests | 28 | 782 | the controlled protocol cases, approvals and requests, source freshness, and the server part of land verification: non-code skip, warm artifacts, windows, build slot |
+| Antiphon.Server.LandCleanup.Tests | 7 | 104 | nested and bare repositories, retry after a refusal, ref retention, abandoned landings |
+| Antiphon.Server.LandDelivery.Tests | 5 | 61 | refusals and failure notes, receipt replay |
+| Antiphon.Server.WorktreeCleanup.Tests | 41 | 655 | guarded removal, retirement, card worktrees and mirrors, residue, repository maintenance, leases and children, branch deletion |
+| Antiphon.Server.Git.Tests | 17 | 327 | landing git, source identity, ignored nested repositories, recovery checkout, owned git processes; none of them names a type of Antiphon.Server |
+| Antiphon.Server.DesktopLegacyRelease.Tests | 2 | 65 | the settings class that stayed, reflog salvage |
+| Antiphon.Server.PostLandMutation.Tests | 3 | 33 | admission, verification cleanup |
+| Antiphon.Server.ReceiptScan.Tests | 1 | 23 | the scan destination |
+| Antiphon.Tests.Scripts | 1 | 3 | the residue command |
+
+The first new project is needed: no existing land project can take the publication classes and stay below an hour in the master nightly. The second one is a choice. Without it the 19 classes go to Antiphon.Server.WorktreeCleanup.Tests, which then has 1,145 moved cases and rebuilds for both areas.
+
+**Shared fixtures first.** These helper commits come before the moves. Every line names the users outside this group.
+
+| Fixture | Goes to | Used outside the group by |
+|---|---|---|
+| LandingHarnessSnapshot, SettledRemovalHarness, DesktopLegacyWorld, and the copying half of PostLandWorldSnapshot as a type of its own | Antiphon.Tests.Support | RetirementLeaseTests, ReviewEvidenceResettlementTests, TranscriptHotPathFixture, RefOnlyDispatchFixture. Two projects drop their links |
+| PostLandMutationWorld and the other half of PostLandWorldSnapshot | stay where they are, compiled by two projects as today | DispatcherLeaseSpanTests |
+| RepairSourceWorld, ControlledGitWorkspaceService, ControlledTaskProgressGit, TurnSeeding | Antiphon.Tests.Support | WorktreeDefaultAdmissionTests, WorktreeDefaultCallerTests, WorktreeDefaultContinuationTests, WorktreeStartRefDispatchTests, ContinuationSettlementTests, TaskProgressGitTests, RetirementLeaseTests, AgentTaskReplyIntegrationTests, RunnerTaskSettlementTests, C544World, RunnerSettlementWorld, Antiphon.Server.TaskParking.Tests |
+| WorkspaceAdmissionWaitProbe | Antiphon.Tests.Support | seven classes of the session runtime, runner settlement, replies and channels; two projects drop their links |
+| RemovalHarness, nested in WorktreeGuardedCleanupTests | its own file in Antiphon.Tests.Support | AgentTaskWorktreeLockOutcomeTests. Inside the group two targets need it |
+| TemporaryDirectory, nested in DelegationWorktreeTests | its own file in Antiphon.Tests.Support | AgentTaskReplyIntegrationTests, ChannelOutboundRecoveryTests |
+| the world nested in C0824PublishedBranchDeletionTests | its own file in Antiphon.Tests.Support | C0824BranchRefsDeliveryTests |
+| the seeds of AgentTaskLandApprovalRequestTests and the review seed of AgentTaskLandAdoptionTests | Antiphon.Tests.Support | nobody; two targets need them |
+| CompletedCardCleanupFixture | Antiphon.Tests.Support | C0824RefOnlySyncTests, C0824RefOnlyCleanupTests. CompletedCardMirrorFixture needs the session runner assembly, so both projects compile it until those two leave |
+| CrashWorkerProcess and the worker mode record | Antiphon.Tests.Support, with the assembly and its modes as arguments | LiveFixtureTextTests, TestDbFixtureLazyInitializationTests, TestDbFixtureLifecycleTests, and the two workers for Codex startup and check compaction that stay |
+| ReportWorkspace, ReportTempWorkspace, ReportBudgetWorkspace | Antiphon.Tests.Support, the second one to Antiphon.Tests.Support.Core | OutputDistillationDeliveryTests, C544DeliveryRig, ReportBudgetWorkspacePortabilityTests |
+| LandRefusalDeliveryHarness, QueuedReceiptAssertions | Antiphon.Tests.Support | LiveLaneIsolationTests; six classes of the dispatcher, runners and session queue |
+| FakeSessionRunnerClient | Antiphon.Tests.Support, once its single use of SessionRunnerRuntime (the list of transcript formats) is gone | 14 projects drop their links. Only LandVerificationBuildSlotTests needs it here, so it can also wait for group 3 |
+| WorktreeLockChild | linked into Antiphon.Server.Git.Tests, as LandingGitFixture is | DirectSessionRunnerClientDisposalTests |
+| RepositoryRecoveryCommand, RepositoryChildJournalReader | linked into Antiphon.Server.WorktreeCleanup.Tests, because the first one needs Antiphon.Nightly; the cases of LandingGitTests that use them go to RepositoryChildRecoveryTests | RunnerAlarmCoordinatorTests |
+
+Each crash worker moves with the class that starts it, as PostLandMutationDeliveryWorker did: the land queue race, the landing removal and the land protocol worker to the publication project, the retirement and the journal worker to the worktree cleanup project. The assembly hook runs the worker before the shared store opens.
+
+**What decides the run time.** Seconds are recorded costs, most of them from October. LandCleanup is the one large project measured since: its eleven repriced classes took half of what was recorded, and one run took 23 minutes. The chain is the work under the one-wide process limiter after the lane change below. The last column divides by the parallel cap or takes the chain, whichever is longer.
+
+| Project | Moved seconds | With today's classes | Chain | Cap | At most, minutes |
+|---|---:|---:|---:|---:|---:|
+| Antiphon.Server.LandPublication.Tests (new) | 10,643 | 10,643 | 2,345 | 4 | 44 |
+| Antiphon.Server.TaskCommits.Tests (new) | 1,158 | 1,158 | 733 | 4 | 12 |
+| Antiphon.Server.LandProtocol.Tests | 4,920 | 10,858 | 2,720 | 4 | 45 |
+| Antiphon.Server.LandCleanup.Tests | 1,843 | 8,474 | 163 | 4 | 35 |
+| Antiphon.Server.LandDelivery.Tests | 122 | 2,066 | 504 | 1 | 34 |
+| Antiphon.Server.WorktreeCleanup.Tests | 5,440 | 5,440 | 774 | 4, new | 23 |
+| Antiphon.Server.Git.Tests | 983 | 1,103 | 3 | none | 5 |
+| Antiphon.Server.PostLandMutation.Tests | 631 | 5,742 | 3,391 | 1 | 96 |
+
+- PostLandMutation is above an hour only on paper. One whole run took 11 minutes on the laptop, and its old rows still say 85.
+- The lane change is a commit of its own before the moves. Seventeen classes hold the one-wide limiter although they start only git in their own repositories, or made a junction with a child process that DirectoryLink now makes in process: the publication, active source claim, stage outcome, repair settlement, conflict resolver, ref retention, merge branch witness, guarded cleanup, settled removal, landing cleanup retry, removal authority, residue lane, maintenance, lease window, lease owner, lease description and start ref cleanup classes. Without it the publication chain alone is 9,016 recorded seconds, 150 minutes, and the worktree chain 3,512. ActiveSourceClaimTests, SettledWorktreeRemovalTests and StartRefGitDirectoryCleanupTests still call mklink and need the in-process link first.
+- The rest of the chains are real child processes. In the publication project they are the crash recovery classes, where AgentTaskLandCheckpointWorkerTests has 1,560 seconds for two cases, the undivided price of an older class. In LandProtocol it is LandNonCodeSkipTests with 2,088, an October bound for 42 cases that has 130 now. Measure both first.
+- Real git decides nearly everything else: about 1,890 of the moved cases are in classes with a git or process limiter. LandProtocol gets 540 cases without one, most of them on controlled git or without any, and they cost little; the 1,218 seconds of AgentTaskLandBoundaryControlledTests are from before they left real git.
+- LandDelivery stays at one test at a time, so it takes only what is about delivery. The first timed run gives every project its own prices.
+
+**What stays, and why.**
+
+- Ref-only cleanup, 17 classes with 85 cases. Its fixtures do not come along. RunnerSyncKit, RemoteWorkspacePreparerFixture and RunnerSettlementWorld belong to the runner settlement and the workspace slots, and 6, 6 and 5 files outside use them. The area goes with the 16 classes of the workspace slots, after the helper commits of group 3. C0824PublishedBranchDeletionTests is the exception: it needs none of them and moves now, with 60 cases.
+- The desktop legacy leftovers do come along: C0824DesktopLegacyReleaseSettingsTests and C1708ReflogSalvageTests need only DesktopLegacyWorld.
+- PostLandMutationAdmissionTests stayed because the CARD-2082 roster splits it. The audit can read such an entry since group 1, so it moves.
+- Five InterimVerification classes (48 cases) and LandEvidenceWarningDeliveryTests (7) use C544World and its delivery rig, the world of the review evidence. 17 files outside use C544World. They go with group 5.
+- DelegateBranchDeliveryTests (7) uses nested helpers of AgentTaskDispatchBaseGuardTests and the parking kit, SourceLandingCapabilityDeferTests (3) the fixture of the dispatch base guard. They go with the dispatcher in group 4. TerminalTaskResidueTests (3) uses the harness of AgentTaskReplyC527InspectionTests and goes with the replies.
+- AgentTaskLandContractEndpointTests and the two C0747 endpoint classes (19) boot the whole host. No land project has a web host, and 19 cases do not justify one. They go with the platform tests in group 5.
+
+**What the moves touch.** 61 entries of the CARD-2082 roster, 11 rc exclusions (seven for Antiphon.Server.Git.Tests), 20 entries of the slow list, 12 classes in the rosters of ProcessSpawnLimitTests, and 11 names in ImpactedClassesSelectorTests. The Merge subset and the impact table name AgentTaskLandNotificationRecoveryTests and ReceiptScanDestinationIntegrationTests, and the impact table five more. The Linux witness needs rows for WorktreeNoFollowDeleteTests, WorktreeGuardedCleanupTests and CardWorktreeMirrorCleanupTests in their new projects. LandNonCodeSkipTests has an invariant half, which goes with it, so LandProtocol gets an invariant folder and the Merge run one more owner.
+
+Order: the lane change, the helper commits, then Git, DesktopLegacyRelease with PostLandMutation, WorktreeCleanup, LandCleanup, LandProtocol, LandDelivery with ReceiptScan and Scripts, LandPublication, TaskCommits. The projects do not depend on each other, so a landing can stop after any of them.
+
+The classes per project:
+
+- Antiphon.Server.LandPublication.Tests (new): AgentTaskLandActiveSourceClaimTests, AgentTaskLandAdoptionTests, AgentTaskLandCheckpointWorkerTests, AgentTaskLandNotificationRecoveryTests, AgentTaskLandPublicationTests, AgentTaskLandRecoveryTests, AgentTaskLandStageOutcomeTests, AgentTaskLandTargetRaceFakeTests, LandDispatchHandoffTests, LandRestartReplayTests, RepairSourceDispatchTests, RepairSourceLandRefusalTests, RepairSourceRecoveryLandingTests, RepairSourceSettlementTests, StartRefRepairAdoptionTests.
+- Antiphon.Server.TaskCommits.Tests (new): AgentReportStoreBudgetTests, AgentReportStoreLoadTests, AgentReportStoreTests, AgentTaskCommitEndpointTests, AgentTaskLocalMergeSafetyTests, CommitOnSettleModelTests, CommitOnSettlePolicyResolverTests, CommitOnSettlePolicyTests, CommitRecoveryObligationsLoaderTests, CommitRecoveryObligationsTests, CommitRecoveryObligationsUnitTests, DelegationWorkspaceBoundaryTests, DelegationWorktreeServiceUnitTests, DelegationWorktreeTests, GatedCommitServiceTests, LandConflictResolverSpawnTests, LandGeneratedArtifactTests, LandMergeBranchWitnessTests, LandMergeWriterTests.
+- Antiphon.Server.LandProtocol.Tests: AgentTaskLandApprovalRequestTests, AgentTaskLandBoundaryControlledTests, AgentTaskLandRequestTests, AgentTaskLandingStateTests, ControlledLandingGitTests, ControlledLandingRemovalReadTests, LandApprovalUnitTests, LandConflictFileSummaryTests, LandNonCodeSkipTests, LandReplacementApprovalTests, LandRequestWriteDiagnosticTests, LandVerificationBuildSlotTests, LandVerificationFailureTests, LandVerificationLeaseWindowTests, LandVerificationWindowNativeTests, LandVerificationWindowTests, LandVerifyFolderReleaseTests, LandWarmArtifactsTests, LandingGitBatchingTests, LandingProtocolGuardTests, LandingProtocolGuardUnitTests, LandingProtocolHarnessTests, LandingRemovalPolicyControlTests, LandingSourceFreshnessTests, MergeHelperOutcomeUnitTests, SettlementSyncDebtLandingTests, SourceLandingAdmissionTests, StartRefAvailabilityTests.
+- Antiphon.Server.LandCleanup.Tests: AbandonedLandingReconcilerTests, AgentTaskLandBareRepositoryCleanupTests, AgentTaskLandNestedRepositoryCleanupTests, AgentTaskLandRefusedRetryTests, LandRecoveryWitnessUnitTests, LandRefRetentionTests, LandingTransactionTests.
+- Antiphon.Server.LandDelivery.Tests: C0747LandReceiptReplayTests, LandCompletionFactsUnitTests, LandFailureDiagnosticTests, LandFailureDiagnosticUnitTests, LandRefusalDeliveryWitnessTests.
+- Antiphon.Server.WorktreeCleanup.Tests: C0824PublishedBranchDeletionTests, C1818RepositoryMaintenanceStatusTests, C2696BuildOutputPruneNativeTests, C2696BuildOutputPruneTests, CardDoneWorktreeCleanupTests, CardWorktreeCleanupExecutorUnitTests, CardWorktreeCleanupRecoveryTests, CardWorktreeCleanupServiceUnitTests, CardWorktreeMirrorBindingTests, CardWorktreeMirrorCleanupTests, CardWorktreeMirrorReceiptUnitTests, CompletedCardWorktreeRemovalTests, PublishedBranchDeletionDependentsUnitTests, PublishedBranchDeletionServiceUnitTests, RepositoryChildAdmissionTests, RepositoryChildJournalInspectorTests, RepositoryChildRecoveryTests, RepositoryGitMaintenanceTests, RepositoryLeaseWaitersWiringTests, RepositoryMaintenanceTests, RepositoryMutationLeaseOwnerTests, RepositoryMutationLeaseTests, SettledWorktreeRemovalTests, TaskWorktreeRetirementPolicyTests, TaskWorktreeRetirementTests, WorktreeCleanupJournalTests, WorktreeGuardedCleanupTests, WorktreeHealthServiceTests, WorktreeHealthServiceUnitTests, WorktreeLandingCleanupRetryTests, WorktreeListParsingTests, WorktreeRemovalAuthorityTests, WorktreeResidueCandidateRowTests, WorktreeResidueEndpointTests, WorktreeResiduePublicationLaneTests, WorktreeResidueRecoveryTests, WorktreeResidueRegistrationTests, WorktreeResidueSweepTests, WorktreeResidueSweepUnitTests, WorktreeRetirementCrashWorkerModelTests, WorktreeRetirementRaceTests.
+- Antiphon.Server.Git.Tests: LandRecoveryCheckoutTests, LandRecoveryIgnoredNestedRepositoryTests, LandRecoveryIgnoredObstructionTests, LandSourceIdentityTests, LandingGitProfileTests, LandingGitTests, LandingRegistrationFreshnessTests, LinuxOwnedGitProcessTests, OwnedProcessTreeTests, RepositoryFenceObserverTests, RepositoryLeaseWindowsBoundaryTests, RepositoryMutationLeaseDescribeTests, ServerGitProcessTests, StartRefGitDirectoryCleanupTests, WorktreeLockDiagnosticsWindowsTests, WorktreeManagerStartRefLocalOnlyTests, WorktreeNoFollowDeleteTests.
+- Antiphon.Server.DesktopLegacyRelease.Tests: C0824DesktopLegacyReleaseSettingsTests, C1708ReflogSalvageTests.
+- Antiphon.Server.PostLandMutation.Tests: PostLandMutationAdmissionTests, VerificationCleanupPostgresTests, VerificationCleanupServiceTests.
+- Antiphon.Server.ReceiptScan.Tests: ReceiptScanDestinationIntegrationTests.
+- Antiphon.Tests.Scripts: WorktreeResidueScriptTests.
