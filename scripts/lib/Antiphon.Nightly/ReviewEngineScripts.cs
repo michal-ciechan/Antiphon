@@ -1020,13 +1020,15 @@ namespace Antiphon.Nightly
                 [RepoVariable] = options.Repo,
                 [PrVariable] = pr,
             };
-            return seams.BuildSlot(new BuildSlotOptions
+            var exit = seams.BuildSlot(new BuildSlotOptions
             {
                 Label = Label,
                 Command = Command(options.NoBuild),
                 WorkingDirectory = options.RepoRoot,
                 Environment = environment,
             });
+            if (exit == TestHostExit.Abnormal) host.Error.WriteLine(TestHostExit.Describe(exit));
+            return exit;
         }
     }
 }
