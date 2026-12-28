@@ -143,7 +143,7 @@
       "server/Migrations/20260923225802_AddRemotePrepBackoff.cs": "",
       "server/Migrations/AppDbContextModelSnapshot.cs": "",
       "server/Program.cs": "",
-      "tests/Antiphon.Tests/Application/RemoteWorkspacePreparerTests.cs": ""
+      "tests/Antiphon.Server.RunnerSettlement.Tests/Application/RemoteWorkspacePreparerTests.cs": ""
     }
   },
   {

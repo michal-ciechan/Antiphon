@@ -21,9 +21,7 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/ProductionRunnerGuardAssemblyHook.cs" Link="TestHelpers/ProductionRunnerGuardAssemblyHook.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolation.cs" Link="TestHelpers/LibGit2ConfigIsolation.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" Link="TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" />
-    <Compile Include="../Antiphon.Tests/Application/BlockedTaskParkReleaseFixture.cs" Link="Application/BlockedTaskParkReleaseFixture.cs" />
     <Compile Include="../Antiphon.Tests/Application/ParallelWorlds.cs" Link="Application/ParallelWorlds.cs" />
-    <Compile Include="../Antiphon.Tests/Application/RunnerSeatReleaseFixture.cs" Link="Application/RunnerSeatReleaseFixture.cs" />
     <Compile Include="../Antiphon.Tests/Application/TaskParkProofWire.cs" Link="Application/TaskParkProofWire.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/BootStallWorld.cs" Link="TestHelpers/BootStallWorld.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ConfirmedTranscript.cs" Link="TestHelpers/ConfirmedTranscript.cs" />

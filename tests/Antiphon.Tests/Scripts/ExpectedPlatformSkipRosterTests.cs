@@ -166,10 +166,11 @@ public sealed class ExpectedPlatformSkipRosterTests
         // The nightly run derives stale-roster warnings from qualified declarations in the repository.
         using var fixture = NightlyFixture.Create("eps-stale-source");
         var tests = Directory.CreateDirectory(Path.Combine(fixture.Root, "tests")).FullName;
-        var fixtureType = typeof(Antiphon.Tests.Application.C0824RefOnlyCleanupTests);
-        var declaration = $"public class {fixtureType.Name}";
+        // The class of Cleanup, which compiles in Antiphon.Server.RunnerSettlement.Tests.
+        var identity = Cleanup.Split('.');
+        var declaration = $"public class {identity[^2]}";
         File.WriteAllText(Path.Combine(tests, "CleanupTests.cs"), $$"""
-            namespace {{fixtureType.Namespace}};
+            namespace {{string.Join('.', identity[..^2])}};
 
             {{declaration}}
             {

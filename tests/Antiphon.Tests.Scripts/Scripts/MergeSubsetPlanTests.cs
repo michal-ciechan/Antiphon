@@ -50,7 +50,7 @@ public sealed class MergeSubsetPlanTests
             main.ShouldContain(r => ParseFilter(r.Filter).MatchesFilter(limiterCase, properties),
                 $"{platform} plan must select {limiterCase}");
 #pragma warning restore TPEXP
-            main.ShouldContain(r => r.Filter.Contains("Forced_retire_requires_the_operator_token")
+            plan.Rows.Where(r => r.Project == "tests/Antiphon.Server.RunnerSettlement.Tests").ShouldContain(r => r.Filter.Contains("Forced_retire_requires_the_operator_token")
                 || r.Filter.Contains("(PhoneHomeRollingRunnerTests*)"));
             main.ShouldContain(r => r.Filter.Contains("DedicatedConfigOwnsTrustAndEvidence")
                 || r.Filter.Contains("(LiveLaneIsolationTests*)"));

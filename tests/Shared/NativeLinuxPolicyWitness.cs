@@ -117,7 +117,9 @@ public static class NativeLinuxPolicyWitness
     // with its class. Record count, order and every other field are unchanged.
     // Smaller builds group 2 moves the manual AgentReportStoreLoadTests record from suite antiphon to suite server-task-commits with
     // its class. Record count, order and every other field are unchanged.
-    public const string LegacyExclusionDigest = "934ff6ee246ba350e95862f84e8316c3faeae6edddb33853e7f436ea9449095c";
+    // Smaller builds group 3a moves the C0824RefOnlyNativeTests record (Linux) from suite antiphon to suite server-runner-settlement
+    // with its class. Record count, order and every other field are unchanged.
+    public const string LegacyExclusionDigest = "b371af725af433ad647da6c6d5c5509c0f1947629b8167f40bd72191e5ed358c";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
     public const string BaselineResourceName = "Antiphon.TestSupport.NativeLinuxWindowsBaseline.json";
@@ -200,6 +202,7 @@ public static class NativeLinuxPolicyWitness
         "server-git",
         "server-task-commits",
         "server-phonehome",
+        "server-runner-settlement",
     ];
 
     public static string? KnownSuite(Assembly assembly) => assembly.GetName().Name switch
@@ -219,6 +222,7 @@ public static class NativeLinuxPolicyWitness
         "Antiphon.Server.Git.Tests" => "server-git",
         "Antiphon.Server.TaskCommits.Tests" => "server-task-commits",
         "Antiphon.Server.PhoneHome.Tests" => "server-phonehome",
+        "Antiphon.Server.RunnerSettlement.Tests" => "server-runner-settlement",
         _ => null,
     };
 

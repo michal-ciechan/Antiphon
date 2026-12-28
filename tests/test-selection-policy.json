@@ -589,6 +589,16 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.RunnerSettlement\\.Tests/.*$",
+      "sets": [
+        "server.runner-settlement",
+        "tests.assembly-census"
+      ],
+      "full": false,
+      "id": "P-SERVER-RUNNER-SETTLEMENT"
+    },
+    {
+      "partition": "",
       "pattern": "^tests/Antiphon\\.Server\\.TaskCommits\\.Tests/.*$",
       "sets": [
         "server.task-commits",
@@ -2027,6 +2037,10 @@
         "tests/Antiphon.Server.PhoneHome.Tests/Application/Card1619StopAttributionTests.cs",
         "tests/Antiphon.Server.PhoneHome.Tests/Application/PhoneHomeCompletedCardTransportTests.cs",
         "tests/Antiphon.Server.PhoneHome.Tests/Application/PhoneHomeMirrorJoinTests.cs",
+        "tests/Antiphon.Server.RunnerSettlement.Tests/Application/C0824TransportGitTests.cs",
+        "tests/Antiphon.Server.RunnerSettlement.Tests/Application/C0824WorkspaceSlotServerTests.cs",
+        "tests/Antiphon.Server.RunnerSettlement.Tests/Application/C2549TerminalLeaseReleaseTests.cs",
+        "tests/Antiphon.Server.RunnerSettlement.Tests/Application/Card1619ExitConsumerTests.cs",
         "tests/Antiphon.Tests.Tui/Agents/PtyHostReconnectTests.cs",
         "tests/Antiphon.Tests.Tui/Agents/PtyHostSlowReaderTests.cs"
       ],
@@ -5429,6 +5443,34 @@
       "members": [],
       "prerequisites": [],
       "id": "server.task-parking",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Server.RunnerSettlement.Tests/Antiphon.Server.RunnerSettlement.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds group 3a selects the runner settlement, ref-only cleanup and workspace slot tests on edits of their project. Server edits stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.runner-settlement",
       "platforms": [
         "any"
       ],

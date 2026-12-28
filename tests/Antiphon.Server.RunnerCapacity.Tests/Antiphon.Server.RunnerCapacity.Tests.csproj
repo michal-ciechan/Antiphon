@@ -22,10 +22,10 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/ProductionRunnerGuardAssemblyHook.cs" Link="TestHelpers/ProductionRunnerGuardAssemblyHook.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolation.cs" Link="TestHelpers/LibGit2ConfigIsolation.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" Link="TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" />
-    <!-- The parked and synced task tests that stay in Antiphon.Tests share these three. The fixture runs the real session
-         runner in process, which Antiphon.Tests.Support does not reference. -->
-    <Compile Include="../Antiphon.Tests/Application/RunnerSeatReleaseFixture.cs" Link="Application/RunnerSeatReleaseFixture.cs" />
-    <Compile Include="../Antiphon.Tests/Application/BlockedTaskParkReleaseFixture.cs" Link="Application/BlockedTaskParkReleaseFixture.cs" />
+    <!-- The parked task and runner settlement tests share these three. The fixture runs the real session runner in process,
+         which Antiphon.Tests.Support does not reference. -->
+    <Compile Include="../Antiphon.Server.TaskParking.Tests/Application/RunnerSeatReleaseFixture.cs" Link="Application/RunnerSeatReleaseFixture.cs" />
+    <Compile Include="../Antiphon.Server.TaskParking.Tests/Application/BlockedTaskParkReleaseFixture.cs" Link="Application/BlockedTaskParkReleaseFixture.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ParkGit.cs" Link="TestHelpers/ParkGit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs" Link="TestHelpers/GitProcessSpawnLimit.cs" />

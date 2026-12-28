@@ -472,16 +472,16 @@ public sealed partial class ImpactedClassesSelectorTests
     private const string LandNotificationDerivedFilter =
         "/*/*/(AgentTaskDispatchBaseGuardTests*)"
         + "|(AgentTaskReplyIntegrationTests*)"
-        + "|(C0824RefOnlyLandingTests*)|(C0824RefOnlyReceiptTests*)"
         // CARD-2422: the layering-guard row selects the guard for every server source path.
         + "|(C1729LayeringGuardTests*)"
         + "|(CompletionNoteDurableSweepTests*)"
         + "|(DispatchBaseNotificationTests*)"
         + "|(LandEvidenceWarningDeliveryTests*)"
-        + "|(LegacyCheckNotePublicationTests*)|(LinkedUnattemptedQueueWakeTests*)|(PendingSettlementDeliveryTests*)"
+        + "|(LegacyCheckNotePublicationTests*)"
+        + "|(LinkedUnattemptedQueueWakeTests*)"
         + "|(PreDispatchFailureDeliveryTests*)"
-        + "|(RunnerTaskSettlementTests*)"
-        + "|(SessionRuntimeActionRoutingTests*)|(VerificationRoundDeliveryTests*)/*";
+        + "|(SessionRuntimeActionRoutingTests*)"
+        + "|(VerificationRoundDeliveryTests*)/*";
 
     private const string LandDeliveryDerivedFilter =
         "/*/*/(AgentTaskLandHeldNotificationTests*)|(AgentTaskLandMonitoringTests*)"
@@ -616,6 +616,8 @@ public sealed partial class ImpactedClassesSelectorTests
             ("tests/Antiphon.Server.LandPublication.Tests", "/*/*/(AgentTaskLandNotificationRecoveryTests*)|(AgentTaskLandPublicationTests*)/*"),
             ("tests/Antiphon.Server.PostLandMutation.Tests", "/*/*/(PostLandMutationDeliveryTests*)/*"),
             ("tests/Antiphon.Server.ReceiptScan.Tests", "/*/*/(LandNotificationDestinationUnitTests*)|(LandReceiptScanCacheTests*)|(ReceiptScanDestinationIntegrationTests*)/*"),
+            ("tests/Antiphon.Server.RunnerSettlement.Tests",
+                "/*/*/(C0824RefOnlyLandingTests*)|(C0824RefOnlyReceiptTests*)|(PendingSettlementDeliveryTests*)|(RunnerTaskSettlementTests*)/*"),
             ("tests/Antiphon.Server.SessionQueue.Tests", "/*/*/(C2878PruneTests*)/*"),
             ("tests/Antiphon.Server.TaskParking.Tests", "/*/*/(BlockedTaskParkDeliveryTests*)/*"),
             ("tests/Antiphon.Server.WorktreeCleanup.Tests", "/*/*/(WorktreeLandingCleanupRetryTests*)/*"),
@@ -738,7 +740,8 @@ public sealed partial class ImpactedClassesSelectorTests
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Agents.Pty.Tests", "ProcessSpawnLimitTests");
         AssertWhyMissedClassFilter(windows, "tests/Antiphon.E2E", "AgentTaskLandDeliveryE2ETests");
         AssertWhyMissedClassFilter(windows, "tests/Antiphon.Tests",
-            "AgentSessionServiceIntegrationTests", "C0824WorkspaceSlotRoleGateTests", "ServerImagePushCredentialTests");
+            "AgentSessionServiceIntegrationTests", "ServerImagePushCredentialTests");
+        AssertWhyMissedClassFilter(windows, "tests/Antiphon.Server.RunnerSettlement.Tests", "C0824WorkspaceSlotRoleGateTests");
         AssertWhyMissedClassFilter(windows, "tests/Antiphon.Server.PhoneHome.Tests", "Card1761RunnerReadPollTests");
         AssertWhyMissedClassFilter(windows, "tests/Antiphon.ServerStack.Tests", "ServerRepositoryMirrorsTests");
         AssertWhyMissedClassFilter(windows, "tests/Antiphon.Tests.Release", "LandGraphLandRefreshTests");
@@ -1767,7 +1770,7 @@ public sealed partial class ImpactedClassesSelectorTests
         AssertProjectsOf(rows, "NativeLinuxPolicyWitnessTests",
             "tests/Antiphon.Agents.Pty.Tests", "tests/Antiphon.PtyHost.Tests",
             "tests/Antiphon.Server.DesktopLegacyRelease.Tests", "tests/Antiphon.Server.Git.Tests", "tests/Antiphon.Server.PhoneHome.Tests",
-            "tests/Antiphon.Server.TaskCommits.Tests", "tests/Antiphon.ServerStack.Tests",
+            "tests/Antiphon.Server.RunnerSettlement.Tests", "tests/Antiphon.Server.TaskCommits.Tests", "tests/Antiphon.ServerStack.Tests",
             "tests/Antiphon.SessionRunner.Tests", "tests/Antiphon.TestHarness.Tests",
             "tests/Antiphon.Tests", "tests/Antiphon.Tests.Release", "tests/Antiphon.Tests.Scripts", "tests/Antiphon.Tests.Tui");
     }

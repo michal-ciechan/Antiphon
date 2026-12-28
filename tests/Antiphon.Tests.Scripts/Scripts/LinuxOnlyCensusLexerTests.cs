@@ -48,8 +48,8 @@ public sealed class LinuxOnlyCensusLexerTests
                 [NLO("CARD-2061: observes a real /proc working-directory holder")]
                 public async Task C2061_SettledQuarantineRoundTripWithLinuxHolder(CancellationToken ct) { }
             }
-            """, ["antiphon|C0824WorkspaceSlotServerTests|C2061_SettledQuarantineRoundTripWithLinuxHolder"],
-            path: "tests/Antiphon.Tests/Application/C0824WorkspaceSlotServerTests.cs", policy: Shipped("C0824WorkspaceSlotServerTests"));
+            """, ["server-runner-settlement|C0824WorkspaceSlotServerTests|C2061_SettledQuarantineRoundTripWithLinuxHolder"],
+            path: "tests/Antiphon.Server.RunnerSettlement.Tests/Application/C0824WorkspaceSlotServerTests.cs", policy: ShippedIn("server-runner-settlement", "C0824WorkspaceSlotServerTests"));
 
         foreach (var (name, expression) in new[] { ("flat", "$\"{x:D2}\""), ("nested", Nested) })
             cases.Check(name, $$"""
@@ -382,11 +382,13 @@ internal sealed class CensusCases : IDisposable
     private readonly NightlyFixture _fixture = NightlyFixture.Create("c2300");
     internal NightlyCaseRows Rows { get; } = new();
 
-    internal static ExecutionPolicy Shipped(params string[] classes)
+    internal static ExecutionPolicy Shipped(params string[] classes) => ShippedIn("antiphon", classes);
+
+    internal static ExecutionPolicy ShippedIn(string suite, params string[] classes)
     {
         var policy = Real.Value;
-        var rows = policy.Profiles["rc"].Exclusions.Where(r => r.Suite == "antiphon" && classes.Contains(r.Class)).ToArray();
-        return WithRows(policy.Suites["antiphon"], rows);
+        var rows = policy.Profiles["rc"].Exclusions.Where(r => r.Suite == suite && classes.Contains(r.Class)).ToArray();
+        return WithRows(policy.Suites[suite], rows);
     }
 
     private static ExecutionPolicy Fixture(string[] keys) =>

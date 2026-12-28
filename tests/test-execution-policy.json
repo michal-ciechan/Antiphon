@@ -79,6 +79,7 @@
     "server-post-land-mutation",
     "server-standing-sessions",
     "server-task-parking",
+    "server-runner-settlement",
     "server-task-commits",
     "server-instruction-bundles",
     "server-capacity-admission",
@@ -171,6 +172,7 @@
         "server-post-land-mutation",
         "server-standing-sessions",
         "server-task-parking",
+        "server-runner-settlement",
         "server-task-commits",
         "server-instruction-bundles",
         "server-capacity-admission",
@@ -268,6 +270,7 @@
         "server-post-land-mutation",
         "server-standing-sessions",
         "server-task-parking",
+        "server-runner-settlement",
         "server-task-commits",
         "server-instruction-bundles",
         "server-capacity-admission",
@@ -1489,7 +1492,7 @@
           "until": "2027-03-05"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-runner-settlement",
           "class": "Card1619ExitConsumerTests",
           "platform": "windows",
           "reason": "Linux-only by construction: real Linux PTY signal exits and child identity drive the server consumers. The case remains required on Linux.",
@@ -1564,7 +1567,7 @@
           "until": "2027-02-13"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-runner-settlement",
           "class": "C0824TransportGitTests",
           "methods": [
             "Scratch_git_deadline_includes_inherited_output_drains"
@@ -1635,7 +1638,7 @@
           "until": "2027-03-27"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-runner-settlement",
           "class": "C2549TerminalLeaseReleaseTests",
           "methods": [
             "PinsLegacyPreparation",
@@ -2509,7 +2512,7 @@
           "until": "2027-02-13"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-runner-settlement",
           "class": "C0824WorkspaceSlotServerTests",
           "methods": [
             "C2061_SettledQuarantineRoundTripWithLinuxHolder"
@@ -2678,7 +2681,7 @@
           "owner": "CARD-2077"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-runner-settlement",
           "class": "C0824RefOnlyNativeTests",
           "platform": "linux",
           "reason": "CARD-0824 actual Windows path, registration and restart witnesses; all three remain required on Windows.",
@@ -2899,6 +2902,7 @@
     "tests/Antiphon.Server.PostLandMutation.Tests/Antiphon.Server.PostLandMutation.Tests.csproj",
     "tests/Antiphon.Server.StandingSessions.Tests/Antiphon.Server.StandingSessions.Tests.csproj",
     "tests/Antiphon.Server.TaskParking.Tests/Antiphon.Server.TaskParking.Tests.csproj",
+    "tests/Antiphon.Server.RunnerSettlement.Tests/Antiphon.Server.RunnerSettlement.Tests.csproj",
     "tests/Antiphon.Server.TaskCommits.Tests/Antiphon.Server.TaskCommits.Tests.csproj",
     "tests/Antiphon.Server.InstructionBundles.Tests/Antiphon.Server.InstructionBundles.Tests.csproj",
     "tests/Antiphon.Server.CapacityAdmission.Tests/Antiphon.Server.CapacityAdmission.Tests.csproj",
@@ -3499,6 +3503,13 @@
       "name": "Antiphon.Server.TaskParking.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.TaskParking.Tests",
+      "mode": "unattended"
+    },
+    "server-runner-settlement": {
+      "project": "tests/Antiphon.Server.RunnerSettlement.Tests/Antiphon.Server.RunnerSettlement.Tests.csproj",
+      "name": "Antiphon.Server.RunnerSettlement.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.RunnerSettlement.Tests",
       "mode": "unattended"
     },
     "server-task-commits": {
@@ -4195,6 +4206,12 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.TaskParking.Tests/Antiphon.Server.TaskParking.Tests.csproj",
       "reason": "Smaller builds step 5bb gives the tests of blocked task parking and task ceilings their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.RunnerSettlement.Tests/Antiphon.Server.RunnerSettlement.Tests.csproj",
+      "reason": "Smaller builds group 3a gives the tests of the runner settlement, the ref-only cleanup and the workspace slots their own nightly and rc suite."
     },
     {
       "role": "primary",

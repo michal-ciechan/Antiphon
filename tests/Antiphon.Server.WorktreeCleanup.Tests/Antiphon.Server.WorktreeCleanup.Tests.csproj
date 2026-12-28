@@ -23,7 +23,7 @@
   </ItemGroup>
   <Import Project="../Shared/TestHelpers.targets" />
   <ItemGroup>
-    <Compile Include="../Antiphon.Tests/TestHelpers/CompletedCardMirrorFixture.cs" Link="TestHelpers/CompletedCardMirrorFixture.cs" />
+    <Compile Include="../Antiphon.Server.RunnerSettlement.Tests/TestHelpers/CompletedCardMirrorFixture.cs" Link="TestHelpers/CompletedCardMirrorFixture.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs" Link="TestHelpers/GitProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/InterruptedWorktreeCreation.cs" Link="TestHelpers/InterruptedWorktreeCreation.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolation.cs" Link="TestHelpers/LibGit2ConfigIsolation.cs" />

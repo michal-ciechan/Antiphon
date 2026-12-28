@@ -104,8 +104,16 @@ internal static class RepositoryInvariantRosterAudit
                         errors.Add($"{name}: no compiled ordinary cases at {target}");
                     if (checkCases && disposition == "MOVE" && original.Any())
                         errors.Add(name + ": moved case still compiles in its original owner");
-                    if (checkCases && disposition == "SPLIT" && (!original.Any() || original.Any(Classified)))
-                        errors.Add(name + ": compiled SPLIT needs the retained case");
+                    if (checkCases && disposition == "SPLIT")
+                    {
+                        // The retained half may have moved: it is read in the project that the entry names, and only there.
+                        var kept = byOwner[ordinaryProject + "/" + ordinaryOwner];
+                        if (!kept.Any() || kept.Any(Classified))
+                            errors.Add(name + ": compiled SPLIT needs the retained case");
+                        foreach (var half in new[] { destinationOwner, ordinaryOwner })
+                            if (holders.GetValueOrDefault(half) is { Length: > 1 } copies)
+                                errors.Add($"{name}: compiled SPLIT half {half} compiles in {string.Join(" and ", copies)}");
+                    }
                     break;
                 default:
                     errors.Add(name + ": unknown application status");

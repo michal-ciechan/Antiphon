@@ -70,7 +70,6 @@ public class ProcessSpawnLimitTests
     // CARD-1421 Appendix B: strict-roster classes whose only children are git, in fixture-owned repositories.
     private static readonly Type[] GitOnlyClasses =
     [
-        typeof(C0824WorkspaceSlotRoleGateTests),
         typeof(AgentTaskDispatchBaseGuardTests),
         // Ten land classes moved to Antiphon.Server.LandProtocol.Tests and Antiphon.Server.LandCleanup.Tests, which check their
         // limiters in their assembly hooks.
@@ -78,14 +77,6 @@ public class ProcessSpawnLimitTests
         // CARD-1729 phase 7: GitDiffSpikeTests moved to Antiphon.Server.Git.Tests; ServerGitProcessSpawnLimitTests holds its row.
         // Their only children are git, in repositories the case owns. Until 2026-12-28 they ran on the strict lane, some of them
         // because a junction needed a child process, which DirectoryLink now makes in process.
-        typeof(C0824RefOnlyBoundaryTests),
-        typeof(C0824RefOnlyDebtTests),
-        typeof(C0824RefOnlyDeliverableTests),
-        typeof(C0824RefOnlyIdentityTests),
-        typeof(C0824RefOnlyReadTests),
-        typeof(C0824RefOnlyReceiptTests),
-        typeof(PendingSettlementDeliveryTests),
-        typeof(RunnerCompletionProgressTests),
     ];
 
     // CARD-1984: a floor, not a census. The limiter is method-level. S1 is HostJq; S2 adds the Rolling trio.

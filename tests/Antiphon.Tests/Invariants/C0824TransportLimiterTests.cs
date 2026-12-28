@@ -13,7 +13,7 @@ public sealed class C0824TransportLimiterTests
     [Test]
     public void Scripted_rig_classes_share_bounded_admission()
     {
-        foreach (var type in new[] { typeof(C0824WorkspaceSlotServerTests), typeof(C1677RetentionServerTests) })
+        foreach (var type in new[] { typeof(C1677RetentionServerTests) })
         {
             type.GetCustomAttributes().Where(attribute => attribute.GetType().IsGenericType
                 && attribute.GetType().GetGenericTypeDefinition() == typeof(ParallelLimiterAttribute<>))
@@ -28,11 +28,6 @@ public sealed class C0824TransportLimiterTests
     }
 
     [Test]
-    [Arguments(typeof(C0824WorkspaceSlotServerTests), nameof(C0824WorkspaceSlotServerTests.C0824_LeaseRoundTripRealRunner))]
-    [Arguments(typeof(C0824WorkspaceSlotServerTests), nameof(C0824WorkspaceSlotServerTests.C0824_LeasedTreeReadSpawnsNoScratchGit))]
-    [Arguments(typeof(C0824WorkspaceSlotServerTests), nameof(C0824WorkspaceSlotServerTests.C0824_BusyRunnerLeaseSerialisedNotDuplicated))]
-    [Arguments(typeof(C0824WorkspaceSlotServerTests), nameof(C0824WorkspaceSlotServerTests.C0824_LeaseRecoveryAtEachHandoff))]
-    [Arguments(typeof(C0824WorkspaceSlotServerTests), nameof(C0824WorkspaceSlotServerTests.C0824_ReleaseRoundTripRealRunner))]
     [Arguments(typeof(C1677RetentionServerTests), nameof(C1677RetentionServerTests.Retain_round_trip_real_runner))]
     [Arguments(typeof(C1677RetentionServerTests), nameof(C1677RetentionServerTests.Busy_runner_retain_is_serialised))]
     [Arguments(typeof(C1677RetentionServerTests), nameof(C1677RetentionServerTests.Retain_recovery_at_each_handoff))]

@@ -105,6 +105,53 @@ public sealed class RepositoryInvariantRosterTests
         finally { OwnedTempRoot.Release(root); }
     }
 
+    [Test]
+    [Arguments("both", "")]
+    [Arguments("retained-missing", "Antiphon.Tests/Fixture.Product.Tests/Check: compiled SPLIT needs the retained case")]
+    [Arguments("retained-twice", "Antiphon.Tests/Fixture.Product.Tests/Check: compiled SPLIT half Fixture.Product.Tests/Check compiles in Antiphon.Tests and Antiphon.Tests.Scripts")]
+    [Arguments("retained-elsewhere", "Antiphon.Tests/Fixture.Product.Tests/Check: compiled SPLIT needs the retained case")]
+    [Arguments("unlisted-project", "Antiphon.Tests/Fixture.Product.Tests/Check: compiled SPLIT needs the retained case")]
+    [Arguments("destination-twice", "Antiphon.Tests/Fixture.Product.Tests/Check: compiled SPLIT half Fixture.Migrations.ModelTests/Check compiles in Antiphon.Server.Persistence.Tests and Antiphon.Tests")]
+    public void Reclassified_split_halves_compile_once_in_the_projects_the_row_names(string shape, string expected)
+    {
+        const string moved = "Antiphon.Tests.Scripts";
+        var root = OwnedTempRoot.CreateOwned();
+        try
+        {
+            Write(root, "docs/superpowers/plans/2026-11-26-card-2082-candidate-roster.json", JsonSerializer.Serialize(new
+            {
+                fixtures = new[] { new { assembly = CensusAssemblies.Main, type = "Fixture.Product.Tests", methods = new object[][] { ["Check", 0, 0, 0, "SPLIT"] } } },
+                implementation = new Dictionary<string, object>
+                {
+                    [CensusAssemblies.Main + "/Fixture.Product.Tests/Check"] = new
+                    {
+                        status = "reclassified", project = CensusAssemblies.Persistence, owner = "Fixture.Migrations.ModelTests/Check", reason = "fixture",
+                        ordinaryProject = shape == "unlisted-project" ? "Antiphon.Unlisted.Tests" : moved,
+                    },
+                },
+                earlierMixed = new { fixtures = Array.Empty<object>() },
+            }));
+            LiveLaneNode Destination(string project) => new()
+            {
+                Project = project, Namespace = "Fixture.Migrations", Type = "ModelTests", Method = "Check", Uid = "destination", Categories = ["Unit"],
+            };
+            LiveLaneNode Retained(string project) => new()
+            {
+                Project = project, Namespace = "Fixture.Product", Type = "Tests", Method = "Check", Uid = "retained", Categories = ["Unit"],
+            };
+            LiveLaneNode[] nodes = shape switch
+            {
+                "retained-missing" => [Destination(CensusAssemblies.Persistence)],
+                "retained-twice" => [Destination(CensusAssemblies.Persistence), Retained(moved), Retained(CensusAssemblies.Main)],
+                "retained-elsewhere" => [Destination(CensusAssemblies.Persistence), Retained(CensusAssemblies.Main)],
+                "destination-twice" => [Destination(CensusAssemblies.Persistence), Destination(CensusAssemblies.Main), Retained(moved)],
+                _ => [Destination(CensusAssemblies.Persistence), Retained(moved)],
+            };
+            string.Join('|', RepositoryInvariantRosterAudit.Check(root, CensusAssemblies.Main, nodes)).ShouldBe(expected);
+        }
+        finally { OwnedTempRoot.Release(root); }
+    }
+
     // Its children are the CensusAssemblies test listings (owned temp roots), shared with
     // HistoricalCheckpointCaseSelectionTests.
     [Test]
@@ -117,7 +164,7 @@ public sealed class RepositoryInvariantRosterTests
             CensusAssemblies.Cases(CensusAssemblies.Main, CensusAssemblies.Self, CensusAssemblies.Checkpoints, CensusAssemblies.CheckpointContracts,
                 CensusAssemblies.Invariants, CensusAssemblies.Persistence, CensusAssemblies.HostCleanup, CensusAssemblies.Core,
                 CensusAssemblies.ReceiptScan, CensusAssemblies.DataRetention, CensusAssemblies.ContextCompaction, CensusAssemblies.Settings, CensusAssemblies.InstructionBundles, CensusAssemblies.OperatorCli, CensusAssemblies.Desktop, CensusAssemblies.ServerStack, CensusAssemblies.LandPublication, CensusAssemblies.Release, CensusAssemblies.Scripts,
-                CensusAssemblies.TestHarness, CensusAssemblies.PhoneHome));
+                CensusAssemblies.TestHarness, CensusAssemblies.PhoneHome, CensusAssemblies.RunnerSettlement));
         failures.ShouldBeEmpty(string.Join('\n', failures));
 
         var migrationChecks = CensusAssemblies.Cases(CensusAssemblies.Persistence).Where(test => test.Namespace == "Antiphon.Tests.Migrations").ToArray();
