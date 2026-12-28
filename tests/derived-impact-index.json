@@ -13142,9 +13142,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTaskLanding.cs",
-      "classes": 75,
+      "classes": 76,
       "reason": "cap",
-      "owed": 50,
+      "owed": 51,
       "first": [
         "AgentTaskPoolTests",
         "AgentTaskReplyIntegrationTests",
@@ -13200,6 +13200,7 @@
         "RepositoryMutationLeaseTests",
         "TaskSupervisionVisibilityTests",
         "TaskWorktreeRetirementTests",
+        "UnclaimedWorktreeCreationTests",
         "WorktreeBaseSelectionTests",
         "WorktreeGuardedCleanupTests",
         "WorktreeResiduePublicationLaneTests",
@@ -35791,6 +35792,13 @@
         "OrchestratorWorkspaceWarningUnitTests",
         "Phase9AgentBundleAttachmentStoreTests",
         "PolicyRefreshServiceUnitTests"
+      ]
+    },
+    {
+      "path": "server/Application/Interfaces/IPublishedBranchDeletionDependentsStore.cs",
+      "classes": [
+        "PublishedBranchDeletionDependentsUnitTests",
+        "PublishedBranchDeletionServiceUnitTests"
       ]
     },
     {
@@ -70601,6 +70609,7 @@
       "path": "tests/Antiphon.Tests/Infrastructure/TestMount.cs",
       "classes": [
         "DelegationWorktreeTests",
+        "UnclaimedWorktreeCreationTests",
         "WorktreeNoFollowDeleteUnixTests"
       ]
     },
