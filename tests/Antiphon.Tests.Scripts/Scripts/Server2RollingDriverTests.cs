@@ -506,7 +506,8 @@ public sealed class Server2RollingDriverTests
         var start = new ProcessStartInfo(shell, args) { RedirectStandardOutput = true, RedirectStandardError = true };
         using var p = Process.Start(start)!;
         p.StandardOutput.ReadToEnd();
-        p.StandardError.ReadToEnd();
+        // The fixture loads the production functions by name; one it does not load would only be a line here.
+        p.StandardError.ReadToEnd().ShouldNotContain("command not found");
         p.WaitForExit();
         return p.ExitCode;
     };
