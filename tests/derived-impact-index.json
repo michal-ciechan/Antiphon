@@ -28370,20 +28370,21 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs",
-      "classes": 167,
+      "classes": 170,
       "reason": "cap",
-      "owed": 142,
+      "owed": 145,
       "first": [
+        "AgentTaskLandRefusedRetryTests",
         "AgentTaskLandRegistrationSafetyTests",
         "AgentTaskLandRemoteSourceRetentionATests",
         "AgentTaskLandRemoteSourceRetentionBTests",
         "AgentTaskLandRemoteSourceRetentionCTests",
         "AgentTaskLandRemovalMatrixTests",
         "AgentTaskLandSweepTests",
-        "AgentTaskLandTargetRaceTests",
-        "AgentTaskLocalMergeSafetyTests"
+        "AgentTaskLandTargetRaceTests"
       ],
       "owedClasses": [
+        "AgentTaskLandRefusedRetryTests",
         "AgentTaskLandRegistrationSafetyTests",
         "AgentTaskLandRemoteSourceRetentionATests",
         "AgentTaskLandRemoteSourceRetentionBTests",
@@ -28392,6 +28393,7 @@
         "AgentTaskLandSweepTests",
         "AgentTaskLandTargetRaceTests",
         "AgentTaskLocalMergeSafetyTests",
+        "AgentTaskReplyIntegrationTests",
         "AgentTaskScopeOverlapCreateTests",
         "AgentTaskWorktreeBaseCreateTests",
         "AgentTaskWorktreeBaseResolverTests",
@@ -28518,6 +28520,7 @@
         "TaskProgressGitFidelityTests",
         "TaskProgressGitTests",
         "TaskWorktreeRetirementTests",
+        "VerificationRoundDeliveryTests",
         "VerificationRoundDispatchTests",
         "VerificationRoundSettlementTests",
         "WorktreeDefaultAdmissionTests",
@@ -71918,7 +71921,7 @@
         "AgentTaskLandNestedRepositoryCleanupTests",
         "AgentTaskLandPersistenceFailureTests",
         "AgentTaskLandPreparationIdentityTests",
-        "AgentTaskLandRefusedRetryTests",
+        "AgentTaskLandPublicationTests",
         "CapacityAdmissionLifecycleTests",
         "NightlyCoreGoldenTests",
         "ProjectReadinessTests"
@@ -72706,6 +72709,7 @@
       "path": "tests/Antiphon.Tests/TestHelpers/RepositoryReaderSpawnLimit.cs",
       "classes": [
         "C1729LayeringGuardTests",
+        "ExpectedPlatformSkipRosterInvariantTests",
         "GrokRunnerImageContractTests",
         "HistoricalCheckpointCaseSelectionTests",
         "IncrementalSelectionSoundnessInvariantTests",
