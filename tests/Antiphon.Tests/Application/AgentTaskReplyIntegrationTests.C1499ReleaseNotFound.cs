@@ -29,16 +29,15 @@ public partial class AgentTaskReplyIntegrationTests
     {
         var runner = new ReleaseEvictingRunner
         {
-            KillAnswer = answer == "killed"
-                ? id => new SessionRunnerSessionDto(id, 4242, DateTime.UtcNow, "Exited", 137, AgentExitReason.KilledByRequest, 9)
-                // SessionRunnerRuntime.ReleaseSlotUnderGateAsync's answer for a session it no longer holds.
-                : id => new SessionRunnerSessionDto(id, null, DateTime.UtcNow, "Exited", null, AgentExitReason.Unknown, 0),
+            KillAnswer = (id, generation) => answer == "killed"
+                ? new(id, true, KillGenerationOutcomes.Killed, generation)
+                : new(id, false, KillGenerationOutcomes.AlreadyExited, generation),
         };
 
         await using var h = await CreateReleaseEvictingHarnessAsync(runner);
         var (agentId, sessionId) = await SettleThroughReleaseEvictingRunnerAsync(h, runner);
 
-        runner.Kills.ShouldBe([sessionId]);
+        runner.Reads.ShouldBe([sessionId]);
         await using var verify = CreateContext();
         (await verify.Agents.AnyAsync(a => a.Id == agentId)).ShouldBeFalse("a confirmed release retires the pool row");
         var session = await verify.AgentSessions.SingleAsync(s => s.Id == sessionId);
@@ -60,14 +59,14 @@ public partial class AgentTaskReplyIntegrationTests
         switch (failure)
         {
             case "kill-fails":
-                runner.KillAnswer = id => throw new ConflictException(
+                runner.KillAnswer = (id, _) => throw new ConflictException(
                     $"Session '{id:D}' is still live after slot release; custody was retained.", "phone_home_error");
                 break;
             case "read-times-out":
                 runner.ReadFailure = _ => new TimeoutException("runner get timed out (c1499)");
                 break;
             case "release-not-exited":
-                runner.KillAnswer = id => new SessionRunnerSessionDto(id, 4242, DateTime.UtcNow, "Running", null, AgentExitReason.Unknown, 9);
+                runner.KillAnswer = (id, generation) => new(id, false, KillGenerationOutcomes.ExitUnconfirmed, generation);
                 break;
             case "runner-lists-live":
                 runner.ListsLive = true;
@@ -119,25 +118,28 @@ public partial class AgentTaskReplyIntegrationTests
 
         await CreateService(factory).OnTurnEndAsync(sessionId, CancellationToken.None);
 
-        await using (var settled = CreateContext())
-            (await settled.AgentTasks.SingleAsync(t => t.Id == task.Id)).Status.ShouldBe(AgentTaskStatus.Succeeded);
+        await using var settled = CreateContext();
+        (await settled.AgentTasks.SingleAsync(t => t.Id == task.Id)).Status.ShouldBe(AgentTaskStatus.Succeeded);
+        var session = await settled.AgentSessions.SingleAsync(s => s.Id == sessionId);
+        runner.Kills.ShouldBe([(sessionId, session.StartedAt)]);
+        runner.IdKills.ShouldBeEmpty();
         return (h.AgentId, sessionId);
     }
 
     /// <summary>
-    /// The phone-home runner's release shape: <c>KillAsync</c> is <c>ReleaseSlot</c>, which drops the
-    /// record, so a later <c>GetAsync</c> answers the runner's 404 <c>not_found</c> frame
-    /// (<c>PhoneHomeCommandDispatcher</c>'s <c>KeyNotFoundException</c> arm).
+    /// The runner confirms exit for this generation, then evicts the record before the follow-up read.
     /// </summary>
     private sealed class ReleaseEvictingRunner : ISessionRunnerClient
     {
         public Guid SessionId { get; set; }
         public bool ListsLive { get; set; }
-        public Func<Guid, SessionRunnerSessionDto> KillAnswer { get; set; } =
-            id => new SessionRunnerSessionDto(id, 4242, DateTime.UtcNow, "Exited", 137, AgentExitReason.KilledByRequest, 9);
+        public Func<Guid, DateTime, RunnerKillGenerationResult> KillAnswer { get; set; } =
+            (id, generation) => new(id, true, KillGenerationOutcomes.Killed, generation);
         public Func<Guid, Exception> ReadFailure { get; set; } =
             id => new RunnerProblemException(404, $"Session '{id}' was not found.", "not_found");
-        public List<Guid> Kills { get; } = [];
+        public List<(Guid, DateTime)> Kills { get; } = [];
+        public List<Guid> IdKills { get; } = [];
+        public List<Guid> Reads { get; } = [];
 
         public Task<IReadOnlyList<SessionRunnerSessionDto>> ListAsync(CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<SessionRunnerSessionDto>>(ListsLive
@@ -146,15 +148,26 @@ public partial class AgentTaskReplyIntegrationTests
 
         public Task<SessionRunnerSessionDto> KillAsync(Guid sessionId, CancellationToken ct)
         {
-            Kills.Add(sessionId);
-            return Task.FromResult(KillAnswer(sessionId));
+            IdKills.Add(sessionId);
+            throw new NotSupportedException();
         }
 
-        public Task<SessionRunnerSessionDto> GetAsync(Guid sessionId, CancellationToken ct) =>
-            sessionId == SessionId ? Task.FromException<SessionRunnerSessionDto>(ReadFailure(sessionId))
-                : throw new NotSupportedException();
+        public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime generation, CancellationToken ct)
+        {
+            Kills.Add((sessionId, generation));
+            return Task.FromResult(KillAnswer(sessionId, generation));
+        }
 
-        public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct) => Task.FromResult<RunnerCapabilitiesDto?>(null);
+        public Task<SessionRunnerSessionDto> GetAsync(Guid sessionId, CancellationToken ct)
+        {
+            Reads.Add(sessionId);
+            return sessionId == SessionId ? Task.FromException<SessionRunnerSessionDto>(ReadFailure(sessionId))
+                : throw new NotSupportedException();
+        }
+
+        public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct) =>
+            Task.FromResult<RunnerCapabilitiesDto?>(new("fake", "fake", "fixture", false,
+                Features: [RunnerCapabilityFeatures.SessionGenerationV1]));
 
         public Task<SessionRunnerSessionDto> StartAsync(Guid sessionId, AgentLaunchSpec spec, CancellationToken ct) =>
             throw new NotSupportedException();
