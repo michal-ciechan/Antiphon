@@ -15,6 +15,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Application;
 
 [Category("Integration")]
+[ParallelLimiter<PhoneHomeQueueLimit>]
 public class PhoneHomeOutageMentionTests
 {
     // Every delivery here waits for the queue's settle time (0.5 s) and most mentions for one flush of it. The queue runs
