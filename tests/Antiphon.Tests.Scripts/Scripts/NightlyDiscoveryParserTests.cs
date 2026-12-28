@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Antiphon.Nightly;
 using Antiphon.Tests.Scripts.Nightly;
 using Antiphon.Tests.TestHelpers;
+using Shouldly;
 using TUnit.Core;
 using static Antiphon.Tests.Scripts.Nightly.NightlyPlanCases;
 
@@ -11,6 +12,35 @@ namespace Antiphon.Tests.Scripts;
 [Category("Integration")]
 public sealed class NightlyDiscoveryParserTests
 {
+    [Test]
+    [Arguments(3)]
+    [Arguments(7)]
+    [Arguments(10)]
+    [Arguments(15)]
+    public void A_failed_listing_never_publishes_even_with_complete_nodes(int exit)
+    {
+        using var fixture = NightlyFixture.Create("failed-listing");
+        var exe = fixture.PathOf("test.dll");
+        File.WriteAllText(exe, "assembly");
+        var request = new NightlyDiscoveryRequest(exe, [], "", fixture.PathOf("inventory.json"), fixture.PathOf("diag"),
+            fixture.PathOf("listing.log"), fixture.Root, null);
+        var host = fixture.Host(launcher: new RecordingLauncher(_ =>
+        {
+            File.WriteAllText(Path.Combine(request.DiagnosticDirectory, "listing.diag"), MultilineText("\n"));
+            return new NightlyLaunchResult { ExitCode = exit, ChildrenExited = true, LogText = "listing tail" };
+        }));
+
+        var error = NightlyDiagnosticCases.Refusal(() => NightlyDiscoveryProducer.Produce(host, request));
+
+        error.ShouldContain("exit " + exit);
+        File.Exists(request.OutputPath).ShouldBeFalse();
+        if (exit == 7)
+        {
+            error.ShouldContain("the test host ended abnormally");
+            error.ShouldContain("listing tail");
+        }
+    }
+
     /// <summary>W2-nightly S15, in-process (was the scripts/test-nightly-tests.ps1 case): LF and CRLF multiline records parse completely.</summary>
     [Test]
     public void C1044_MultilineDiscovery()

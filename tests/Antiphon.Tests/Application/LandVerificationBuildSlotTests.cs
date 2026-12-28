@@ -29,6 +29,19 @@ public sealed class LandVerificationBuildSlotTests
     private static readonly Guid Lease = Guid.Parse("c5890000-0000-4000-8000-0000000000a8");
 
     [Test]
+    public async Task An_abnormal_host_exit_outweighs_passing_counters_and_reports_the_tail()
+    {
+        using var f = new Fixture { HostExit = 7 };
+        f.Client.BuildSlotAcquire = _ => new RunnerBuildSlotAnswer(new BuildSlotGrant(Lease, 3, 1, 2, DateTime.UtcNow.AddMinutes(90)));
+
+        var result = await f.VerifyAsync("/*/*/SomeTests/*");
+
+        result.Ok.ShouldBeFalse();
+        result.Tail.ShouldContain("the test host ended abnormally");
+        result.Tail.ShouldContain("last host line");
+    }
+
+    [Test]
     public async Task A_grant_is_taken_before_the_build_which_carries_its_cpu_count_and_released_after_the_tests()
     {
         using var f = new Fixture();
@@ -436,6 +449,7 @@ public sealed class LandVerificationBuildSlotTests
         public List<string[]> Commands { get; } = [];
         public FakeSessionRunnerClient Client { get; } = new();
         public RecordingObserver Observer { get; } = new();
+        public int HostExit { get; init; }
         public bool BuildOk { get; init; } = true;
         public FakeTimeProvider Time { get; } = new(DateTimeOffset.UtcNow);
         public LandingSettings Settings { get; init; } = new() { BuildSlotWaitMinutes = 30, BuildSlotUnreachableGraceSeconds = 0 };
@@ -469,7 +483,7 @@ public sealed class LandVerificationBuildSlotTests
             var output = args[Array.IndexOf(args, "--results-directory") + 1];
             File.WriteAllText(Path.Combine(output, "landing-verification.trx"),
                 """<TestRun><ResultSummary><Counters total="4" executed="4" passed="4" failed="0" /></ResultSummary></TestRun>""");
-            return Task.FromResult(new AgentTaskLandService.ProcessResult(true, "", ""));
+            return Task.FromResult(new AgentTaskLandService.ProcessResult(HostExit == 0, "", "last host line") { ExitCode = HostExit });
         }
     }
 

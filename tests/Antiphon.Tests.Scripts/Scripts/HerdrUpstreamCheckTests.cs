@@ -19,6 +19,24 @@ public sealed class HerdrUpstreamCheckTests
     private static readonly DateTimeOffset Now = new(2026, 12, 14, 6, 0, 0, TimeSpan.Zero);
 
     [Test]
+    [Arguments(3)]
+    [Arguments(7)]
+    [Arguments(10)]
+    [Arguments(15)]
+    public void Contract_counts_do_not_override_a_failed_host(int code)
+    {
+        var parsed = ProcessHerdrContractRunner.ParseRun("succeeded: 5\nfailed: 0\nlast contract line", code);
+
+        parsed.Ran.ShouldBeFalse();
+        parsed.Note.ShouldContain("exit " + code);
+        if (code == 7)
+        {
+            parsed.Note.ShouldContain("the test host ended abnormally");
+            parsed.Note.ShouldContain("last contract line");
+        }
+    }
+
+    [Test]
     public async Task The_first_run_records_a_baseline_and_says_whether_its_protocol_is_verified()
     {
         using var world = new World();

@@ -24,6 +24,19 @@ public sealed class LinuxTestsRunTests
     // ---- the list -------------------------------------------------------------------------------------------------
 
     [Test]
+    public void The_group_reports_the_abnormal_exit_and_its_last_output()
+    {
+        using var world = World.WithTwoSuites();
+        world.Machine.Exit = group => group.Assembly == Beta ? 7 : 0;
+        world.Machine.LastLine = "last controller line";
+
+        world.Run().ShouldBe(LinuxTestsSummary.RedExit);
+
+        world.Output.ShouldContain("the test host ended abnormally");
+        world.Output.ShouldContain("last controller line");
+    }
+
+    [Test]
     public void The_list_is_the_policy_rows_and_the_integration_tests_of_the_compiled_assemblies()
     {
         using var world = World.WithTwoSuites();
@@ -1260,6 +1273,7 @@ public sealed class LinuxTestsRunTests
         internal int Builds { get; private set; }
         internal int BuildExit { get; set; }
         internal bool AskedForDocker { get; private set; }
+        internal string? LastLine { get; set; }
         internal Action<LinuxTestGroup>? Launching { get; set; }
         internal bool HangsAtTheEnd { get; set; }
 
@@ -1317,6 +1331,7 @@ public sealed class LinuxTestsRunTests
             {
                 Launched.Add(group);
                 Launching?.Invoke(group);
+                if (LastLine != null) File.WriteAllText(Path.Combine(folder, LinuxTestsFolder.OutputName), LastLine);
                 var log = Path.Combine(folder, LinuxTestsFolder.DiagnosticsName, "log_1.diag");
                 Directory.CreateDirectory(Path.GetDirectoryName(log)!);
                 File.WriteAllText(log, "2026-12-28T06:00:00.0000000+00:00 Microsoft.Testing.Platform.Builder.TestApplication INFORMATION Version: 2.5.3\n");

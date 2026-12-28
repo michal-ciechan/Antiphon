@@ -25,6 +25,18 @@ public sealed class ServerTestsCommandTests
     private const string PtyProject = "tests/Antiphon.Agents.Pty.Tests";
 
     [Test]
+    public void Only_a_run_exit_seven_names_the_abnormal_test_host()
+    {
+        using var error = new StringWriter();
+        ServerTestsCommand.Run([], AppContext.BaseDirectory, Record([], 7, 0, 7),
+            TextWriter.Null, error, CancellationToken.None).ShouldBe(7);
+
+        var lines = error.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+        lines[0].ShouldNotContain("test host");
+        lines[1].ShouldContain("the test host ended abnormally");
+    }
+
+    [Test]
     public async Task Test_server_help_is_available()
     {
         var scratch = Directory.CreateTempSubdirectory("server-test-help-");

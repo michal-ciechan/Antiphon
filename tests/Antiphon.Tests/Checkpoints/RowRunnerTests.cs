@@ -8,6 +8,56 @@ namespace Antiphon.Tests.Checkpoints;
 public sealed class RowRunnerTests : CheckpointTestBase
 {
     [Test]
+    [Arguments(1)]
+    [Arguments(2)]
+    [Arguments(3)]
+    [Arguments(7)]
+    [Arguments(8)]
+    [Arguments(10)]
+    [Arguments(15)]
+    [Arguments(42)]
+    public async Task A_passing_report_cannot_hide_a_nonzero_host_exit(int code)
+    {
+        var driver = new FakeDriver();
+        driver.When(CheckpointFixtures.IsRun, (request, _) =>
+        {
+            CheckpointFixtures.WriteResults(CheckpointFixtures.TrxFile(request), ("Ns.Sample.alpha", "Passed"));
+            return Task.FromResult(new DriverResult(code, "first\nlast stdout", "last stderr"));
+        });
+
+        var result = await Run(driver, passed: true, min: 1, noBuild: true);
+
+        result.ExitCode.ShouldBe(ExitCodes.Invalid, result.Output);
+        result.Output.ShouldContain("runner exit " + code);
+        if (code == 7)
+        {
+            result.Output.ShouldContain("the test host ended abnormally");
+            result.Output.ShouldContain("last stdout");
+            result.Output.ShouldContain("last stderr");
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Abnormal_exit_with_or_without_an_empty_report_is_never_zero_tests(bool report)
+    {
+        var driver = new FakeDriver();
+        driver.When(CheckpointFixtures.IsRun, (request, _) =>
+        {
+            if (report) CheckpointFixtures.WriteResults(CheckpointFixtures.TrxFile(request));
+            return Task.FromResult(new DriverResult(7, "", "last line before exit"));
+        });
+
+        var result = await Run(driver, passed: false, min: 1, noBuild: true);
+
+        result.ExitCode.ShouldBe(ExitCodes.Invalid);
+        result.Output.ShouldContain("the test host ended abnormally");
+        result.Output.ShouldContain("last line before exit");
+        result.Output.ShouldNotContain("reason=zero-tests-executed");
+    }
+
+    [Test]
     public async Task Attachment_refusal_keeps_the_trx_counts_and_failure_identity()
     {
         var driver = new FakeDriver();
