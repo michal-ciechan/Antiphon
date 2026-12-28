@@ -188,11 +188,11 @@ public class C2809RefocusAlwaysOnTests
         h.Adapter.Inputs.Count(i => i == "\r").ShouldBe(3, "a command that stands in the box still gets its Enter again");
     }
 
-    /// <summary>Control. The rule for an ordinary message does not change, with or without a draft.</summary>
+    /// <summary>Control. An ordinary message has no receipt of its own, so only a person's draft keeps the session (CARD-2849).</summary>
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task C2809_An_ordinary_message_without_a_record_still_restarts_the_session(bool draft)
+    [Arguments(false, 1)]
+    [Arguments(true, 0)]
+    public async Task C2809_An_ordinary_message_without_a_record_still_restarts_the_session(bool draft, int restarts)
     {
         await using var h = await CreateAsync();
         h.Adapter.OnSubmitted = _ => Task.CompletedTask;
@@ -200,7 +200,7 @@ public class C2809RefocusAlwaysOnTests
 
         await h.Queue.EnqueueAsync(h.SessionId, "an ordinary message", MessageSendMode.WhenIdle, Ct);
 
-        h.Adapter.KillGenerationCalls.Count.ShouldBe(1);
+        h.Adapter.KillGenerationCalls.Count.ShouldBe(restarts);
     }
 
     private static async Task<BridgeQueueHarness> CreateAsync()

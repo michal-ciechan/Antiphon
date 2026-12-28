@@ -781,6 +781,13 @@ public sealed partial class SessionMessageQueueService
                         }
                     }
 
+                    // CARD-2849: somebody began to type during that wait. The session stays, so the message must stay too.
+                    if (!IsCompactCommand(kind, nowBody)
+                        && await ReadPersonsTextAsync(sessionId, kind, nowBody, ct) == PersonsText.Stands)
+                    {
+                        unfinished = (nowBody, nowBaseline, true);
+                        throw new InputDeliveryUncertainException(sessionId, HeldByDraftAnswer);
+                    }
                     if (unfinished is not null && !await ClaudeBoxHoldsAsync(sessionId, nowBody, ct))
                         throw new InputDeliveryUncertainException(sessionId);
                     // CARD-2825: Grok took the message during a turn and writes no record of it before the end. If the text never
@@ -5129,7 +5136,8 @@ public sealed partial class SessionMessageQueueService
         if (fullInline && firstInputDeadlineAt is { } inputDeadline && inputDeadline < deadline)
             deadline = inputDeadline;
         var reEnterAfter = TimeSpan.FromSeconds(Math.Max(0, _verification.ReEnterIntervalSeconds));
-        var lastEnter = UtcNow();
+        var firstEnter = UtcNow();
+        var lastEnter = firstEnter;
         var entersSent = 1; // the caller's submitting Enter
         var enterRefused = false;
         var heldByDraft = false;
@@ -5276,6 +5284,8 @@ public sealed partial class SessionMessageQueueService
                     return DeliveryOutcome.Of(pointer.CompleteComposer && !sawPositiveSubmit
                         ? DeliveryVerdict.NoSubmitOutput : DeliveryVerdict.NoComposerEvidence);
                 }
+                // CARD-2849: nobody has looked for a person's text since the last Enter, or at all when this host stood still.
+                heldByDraft |= !correction && await ReadPersonsTextAsync(sessionId, kind, body, ct) == PersonsText.Stands;
                 if (heldByDraft && (observable || fullInline || compact || !sawPositiveSubmit))
                     return DeliveryOutcome.Of(DeliveryVerdict.NoTranscriptRecord) with { HeldByDraft = true };
                 // CARD-2836: a terminal that hangs shows the message in its box as before.
@@ -5354,8 +5364,11 @@ public sealed partial class SessionMessageQueueService
                 && (observable || compact || !sawPositiveSubmit);
             // CARD-2822: an Enter now would submit what a person is typing. A correction and a pointer have their own
             // checks: they get another Enter only while the box holds the whole of them and nothing else.
+            // CARD-2849: any other key can have opened a dialog that is not drawn yet. A later pass presses Enter then.
+            // Claude's runner refuses an Enter into a dialog itself.
             if (mayReEnter && !correction && pointerAttempt is null
-                && await ReadPersonsTextAsync(sessionId, kind, body, ct) == PersonsText.Stands)
+                && (kind != AgentKind.ClaudeCode && _runtime.LastPersonsKeyAt(sessionId) >= firstEnter
+                    || await ReadPersonsTextAsync(sessionId, kind, body, ct) == PersonsText.Stands))
             {
                 mayReEnter = false;
                 heldByDraft = true;
@@ -6215,6 +6228,11 @@ public sealed partial class SessionMessageQueueService
                 parked = messages.Count(m => !IsAutoCompact(m) && m.DeliveryAttempts >= MaxAttempts);
             }
 
+            // CARD-2849: a person can also begin while the grace above waits for the record. Their keys count here and not
+            // Claude's box, because a row does not always hold the text that was typed for it.
+            heldByDraft |= agent is { AlwaysOn: true } && _runtime.PersonsTextAge(sessionId) is not null
+                && await ReadPersonsTextAsync(sessionId, failureSession?.AgentKind,
+                    messages.Count > 0 ? ReconstructRunBody(messages) : string.Empty, ct) == PersonsText.Stands;
             var kind = allSupervision && canceledSupervision > 0
                 ? AgentIncidentKind.AutoCompactFailed : AgentIncidentKind.DeliveryVerificationFailed;
             var failedRun = new ReportableDelivery(sessionId, agent?.Id, verdict,

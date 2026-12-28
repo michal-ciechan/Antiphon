@@ -72,16 +72,16 @@ public class C2822PersonsDraftTests
         await using var h = await CreateAsync(AgentKind.Codex);
         h.Adapter.SwallowSubmits = 1;
         AfterFirstEnter(h, () => TypeAsync(h, Draft));
-        var write = h.Now;
         await SendAsync(h, MessageSendMode.WhenIdle);
-        await SweepAtAsync(h, write.AddMinutes(8));
+        await SweepAtAsync(h, h.Now.AddMinutes(8));
         await TypeAsync(h, keys);
+        var later = h.Now;
         h.Adapter.PrimeComposer(Body + Draft);
 
-        await SweepAtAsync(h, write.AddMinutes(12));
+        await SweepAtAsync(h, later.AddMinutes(4));
 
         h.Adapter.SubmittedBodies.Count.ShouldBe(extends ? 0 : 1);
-        await SweepAtAsync(h, write.AddMinutes(19));
+        await SweepAtAsync(h, later.AddMinutes(11));
         h.Adapter.SubmittedBodies.ShouldBe([Body + Draft]);
     }
 
@@ -602,12 +602,16 @@ public class C2822PersonsDraftTests
         (row.Status, row.DeliveryVerdict).ShouldBe((QueuedMessageStatus.Sent, null));
     }
 
-    /// <summary>Control. Text that is gone again, and keys that are no text, hold nothing up.</summary>
+    /// <summary>
+    /// Text that is gone again, and keys that are no text, hold nothing up for long. In Codex and Grok such a key can
+    /// have opened a dialog a moment ago, so the Enter waits for the next pass (CARD-2849). Claude's runner refuses it itself.
+    /// </summary>
     [Test]
-    [Arguments(AgentKind.ClaudeCode, "x\b")]
-    [Arguments(AgentKind.Codex, "x\b")]
-    [Arguments(AgentKind.Codex, "\u001b[A")]
-    public async Task C2822_Without_a_draft_the_Enter_is_pressed_again(AgentKind kind, string keys)
+    [Arguments(AgentKind.ClaudeCode, "x\b", 2)]
+    [Arguments(AgentKind.Codex, "x\b", 1)]
+    [Arguments(AgentKind.Codex, "\u001b[A", 1)]
+    [Arguments(AgentKind.Grok, "\u001b[A", 1)]
+    public async Task C2822_Without_a_draft_the_Enter_is_pressed_again(AgentKind kind, string keys, int first)
     {
         await using var h = await CreateAsync(kind);
         h.Adapter.SwallowSubmits = 1;
@@ -617,11 +621,126 @@ public class C2822PersonsDraftTests
             h.Adapter.PrimeComposer(Body);
         });
 
+        var write = h.Now;
         await SendAsync(h, MessageSendMode.WhenIdle);
+        h.Adapter.Inputs.Count(i => i == "\r").ShouldBe(first);
+        h.Adapter.KillGenerationCalls.ShouldBeEmpty();
+        if (first == 1) await SweepAtAsync(h, write.AddMinutes(3));
 
         h.Adapter.Inputs.Count(i => i == "\r").ShouldBe(2);
         h.Adapter.SubmittedBodies.ShouldBe([Body]);
         (await RowAsync(h)).DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+    }
+
+    /// <summary>
+    /// The terminal swallows all three Enters, at 0, 7 and 14 s. The queue gives up at 30 s and waits 20 s more for the
+    /// record. Whenever the person begins, the session and their text stay. After ten minutes the hung terminal is found.
+    /// </summary>
+    [Test, MatrixDataSource]
+    public async Task C2849_Text_typed_after_the_last_Enter_keeps_the_session(
+        [Matrix(AgentKind.ClaudeCode, AgentKind.Codex, AgentKind.Grok)] AgentKind kind,
+        [Matrix(MessageSendMode.WhenIdle, MessageSendMode.Now)] MessageSendMode mode, [Matrix(17, 25, 36)] int second)
+    {
+        await using var h = await CreateAsync(kind);
+        h.Adapter.SwallowSubmits = int.MaxValue;
+        var write = await TypeAtAsync(h, second, () => SendAsync(h, mode, limit: false));
+
+        h.Adapter.KillGenerationCalls.ShouldBeEmpty();
+        h.Adapter.ComposerText.ShouldBe(Body + Draft);
+        await SweepAtAsync(h, write.AddMinutes(3));
+        h.Adapter.KillGenerationCalls.ShouldBeEmpty();
+        (await IncidentsAsync(h)).ShouldHaveSingleItem().ShouldContain(Limit);
+
+        await SweepAtAsync(h, write.AddMinutes(13));
+        h.Adapter.KillGenerationCalls.Count.ShouldBe(1);
+    }
+
+    /// <summary>Text typed in herdr is no key for the server, but Claude's box shows it.</summary>
+    [Test]
+    public async Task C2849_Text_that_only_the_box_shows_keeps_the_session()
+    {
+        await using var h = await CreateAsync(AgentKind.ClaudeCode);
+        h.Adapter.SwallowSubmits = int.MaxValue;
+        await TypeAtAsync(h, 17, () => SendAsync(h, MessageSendMode.WhenIdle), () =>
+        {
+            h.Adapter.PrimeComposer(Body + Draft);
+            return Task.CompletedTask;
+        });
+
+        AssertHeld(h, Body + Draft);
+    }
+
+    /// <summary>The test host stands still, so the time for the record is over before the queue has pressed Enter again.</summary>
+    [Test, MatrixDataSource]
+    public async Task C2849_A_stall_does_not_end_the_session([Matrix(1, 2, 3, 4, 5, 6, 8)] int look, [Matrix(35, 70)] int seconds)
+    {
+        await using var h = await CreateAsync(AgentKind.Codex);
+        h.Adapter.SwallowSubmits = 1;
+        AfterFirstEnter(h, () => TypeAsync(h, Draft));
+        var looks = 0;
+        var draw = h.Adapter.BeforeRenderedSnapshot;
+        h.Adapter.BeforeRenderedSnapshot = () =>
+        {
+            if (h.Adapter.Inputs.Contains("\r") && ++looks == look)
+                ((ScaledTimeProvider)h.Clock).Advance(TimeSpan.FromSeconds(seconds));
+            draw?.Invoke();
+        };
+
+        await SendAsync(h, MessageSendMode.WhenIdle);
+
+        AssertHeld(h, Body + Draft);
+    }
+
+    /// <summary>Codex asks "Quit and stop running sessions?" after a key, and draws it a moment later.</summary>
+    [Test]
+    [Arguments(AgentKind.Codex)]
+    [Arguments(AgentKind.Grok)]
+    public async Task C2849_No_Enter_confirms_a_dialog_that_a_key_has_just_opened(AgentKind kind)
+    {
+        await using var h = await CreateAsync(kind);
+        h.Adapter.SwallowSubmits = 1;
+        AfterFirstEnter(h, () => TypeAsync(h, "\u0003"));
+
+        await SendAsync(h, MessageSendMode.WhenIdle);
+
+        h.Adapter.Inputs.Count(i => i == "\r").ShouldBe(1);
+        h.Adapter.KillGenerationCalls.ShouldBeEmpty();
+    }
+
+    /// <summary>Control. Claude's runner refuses an Enter into a dialog, so there a key delays nothing.</summary>
+    [Test]
+    public async Task C2849_In_Claude_a_key_without_text_does_not_delay_the_Enter()
+    {
+        await using var h = await CreateAsync(AgentKind.ClaudeCode);
+        h.Adapter.SwallowSubmits = 1;
+
+        await TypeAtAsync(h, 3, () => SendAsync(h, MessageSendMode.WhenIdle), async () =>
+        {
+            await TypeAsync(h, "\u001b[A");
+            h.Adapter.PrimeComposer(Body);
+        });
+
+        h.Adapter.Inputs.Count(i => i == "\r").ShouldBe(2);
+        h.Adapter.SubmittedBodies.ShouldBe([Body]);
+    }
+
+    // The person types this many seconds after the queue's first Enter, whether or not the queue looks at the screen then.
+    private static async Task<DateTime> TypeAtAsync(BridgeQueueHarness h, int second, Func<Task> send, Func<Task>? type = null)
+    {
+        var enter = new TaskCompletionSource<DateTime>(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Adapter.BeforeInput = (input, _) =>
+        {
+            if (input == "\r") enter.TrySetResult(h.Now);
+            return Task.CompletedTask;
+        };
+        var sending = send();
+        var at = (await enter.Task).AddSeconds(second);
+        while (h.Now < at)
+            await Task.Delay(5);
+        sending.IsCompleted.ShouldBeFalse("the queue still waits for the record");
+        await (type?.Invoke() ?? TypeAsync(h, Draft));
+        await sending;
+        return at.AddSeconds(-second);
     }
 
     private static async Task AssertParkedAsync(BridgeQueueHarness h)
@@ -649,7 +768,7 @@ public class C2822PersonsDraftTests
         h.Adapter.KillGenerationCalls.ShouldBeEmpty("a person's text is no fault of the session");
     }
 
-    private static async Task SendAsync(BridgeQueueHarness h, MessageSendMode mode, string body = Body)
+    private static async Task SendAsync(BridgeQueueHarness h, MessageSendMode mode, string body = Body, bool limit = true)
     {
         if (mode == MessageSendMode.WhenIdle)
             await h.Queue.EnqueueAsync(h.SessionId, body, mode, Ct);
@@ -659,7 +778,7 @@ public class C2822PersonsDraftTests
                 ImmediateDeliveryAnswer.NoRow, () => h.Queue.EnqueueAsync(h.SessionId, body, mode, Ct)));
             answer.Code.ShouldBe(ImmediateDeliveryAnswer.UnknownCode);
             answer.Message.ShouldContain("Do not send it again");
-            if (!body.StartsWith('/'))
+            if (limit && !body.StartsWith('/'))
                 answer.Message.ShouldContain(Limit);
         }
     }
