@@ -7,6 +7,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Antiphon.Server.Infrastructure.Data;
 
@@ -129,6 +130,25 @@ public sealed class AgentTaskStore(AppDbContext db) : IAgentTaskStore
 
     public Task<AgentTask?> FindTaskTrackedAsync(Guid id, CancellationToken ct) =>
         db.AgentTasks.FirstOrDefaultAsync(t => t.Id == id, ct);
+
+    public async Task<Guid?> LockCancellationRecipientAsync(Guid id, CancellationToken ct)
+    {
+        try
+        {
+            await db.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '1s'", ct);
+            return await db.Database.SqlQuery<Guid?>(
+                $"""SELECT "AgentSessionId" AS "Value" FROM "AgentTasks" WHERE "Id" = {id} FOR UPDATE""")
+                .SingleOrDefaultAsync(ct);
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.LockNotAvailable)
+        {
+            throw new ConflictException(
+                "The task is being prepared. It was not canceled. Retry cancellation.", ex, "task_being_prepared");
+        }
+    }
+
+    public Task<bool> TryLockQueuedRevisionAsync(Guid id, Guid revision, CancellationToken ct) =>
+        new AgentTaskDispatcherPartialsStore(db).IsQueuedRevisionUnlockedAsync(id, revision, ct);
 
     public Task<Agent?> FindAgentUntrackedAsync(Guid id, CancellationToken ct) =>
         db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id, ct);

@@ -3244,14 +3244,29 @@ public sealed class AgentTaskService
     {
         var observed = await _store.FindTaskUntrackedSingleOrDefaultAsync(id, ct)
             ?? throw new NotFoundException(nameof(AgentTask), id);
-        using var hold = observed.AgentSessionId is Guid recipient && _replies is not null
-            ? await _replies.HoldForCancelAsync(recipient, ct) : null;
-        var gate = observed.AgentSessionId is Guid sessionId ? _messageQueue?.GetLock(sessionId) : null;
+        var recipient = observed.AgentSessionId;
+        if (recipient is null)
+        {
+            // Dispatch may already own the row. Either keep it through the sessionless cancel,
+            // or release it before taking the newly launched session's settle and queue gates.
+            await using var claim = await _store.UnitOfWork.BeginAsync(ct);
+            recipient = await _store.LockCancellationRecipientAsync(id, ct);
+            if (recipient is null)
+            {
+                var queued = await CancelCoreAsync(id, observed.Attempt, null, reason, ct);
+                await claim.CommitAsync(ct);
+                return await AfterCancelCommitAsync(queued, ct);
+            }
+            await claim.CommitAsync(ct);
+        }
+
+        using var hold = _replies is not null ? await _replies.HoldForCancelAsync(recipient.Value, ct) : null;
+        var gate = _messageQueue?.GetLock(recipient.Value);
         if (gate is not null) await gate.WaitAsync(ct);
         AgentTask canceled;
         try
         {
-            canceled = await CancelCoreAsync(id, observed.Attempt, observed.AgentSessionId, reason, ct);
+            canceled = await CancelCoreAsync(id, observed.Attempt, recipient, reason, ct);
         }
         finally { gate?.Release(); }
         return await AfterCancelCommitAsync(canceled, ct);
@@ -3274,12 +3289,17 @@ public sealed class AgentTaskService
         AgentTask canceled;
         try
         {
+            // A reviewer claimed in the meantime needs generation-conditional release on the next pass.
+            await using var edit = observed.Status == AgentTaskStatus.Queued ? await _store.UnitOfWork.BeginAsync(ct) : null;
+            if (edit is not null && !await _store.TryLockQueuedRevisionAsync(id, observed.ConcurrencyToken, ct))
+                return;
             var task = await _store.FindOpenSupersededReviewerAsync(
                 id, true, observed.AgentSessionId, observed.Attempt, ct);
             if (task is null || !await ReleaseSupersededReviewSessionAsync(task, ct))
                 return;
             canceled = await CancelCoreAsync(id, task.Attempt, task.AgentSessionId,
                 "A newer review iteration superseded this reviewer.", ct, stopSession: false);
+            if (edit is not null) await edit.CommitAsync(ct);
         }
         finally
         {
@@ -3508,6 +3528,8 @@ public sealed class AgentTaskService
         if (_modelAvailability is not null)
             await _modelAvailability.RequireAsync(agentKind, alias, ct);
 
+        await using var edit = task.Status == AgentTaskStatus.Queued ? await _store.UnitOfWork.BeginAsync(ct) : null;
+        if (edit is not null) await RequireQueuedRevisionAsync(task, "reroute", ct);
         task.AgentKind = agentKind;
         task.ModelLevel = modelLevel;
         task.Complexity = null;
@@ -3517,12 +3539,13 @@ public sealed class AgentTaskService
         task.RequestedModelAlias = null; // a kind/level move launches the new ladder slug
         var detail = $"rerouted to {alias} (explicit; chain governance ended)";
 
-        if (task.Status == AgentTaskStatus.Queued)
+        if (edit is not null)
         {
             var now = UtcNow();
             task.ConcurrencyToken = Guid.NewGuid();
             AddEvent(task.Id, AgentTaskEventType.Rerouted, modelLevel, detail, now);
             await _store.SaveAsync(ct);
+            await edit.CommitAsync(ct);
             await _eventBus.PublishToAllAsync(
                 "AgentTaskChanged", new { taskId = id, rootId = task.RootTaskId }, ct);
             return await SummaryOfAsync(task, ct);
@@ -3531,6 +3554,14 @@ public sealed class AgentTaskService
         task.FailureReason = null;
         await RequeueAsync(task, AgentTaskEventType.Rerouted, modelLevel, detail, ct, admissionWait: admissionWait);
         return await SummaryOfAsync(task, ct);
+    }
+
+    private async Task RequireQueuedRevisionAsync(AgentTask task, string action, CancellationToken ct)
+    {
+        if (!await _store.TryLockQueuedRevisionAsync(task.Id, task.ConcurrencyToken, ct))
+            throw new ConflictException(
+                $"The task is being prepared or has changed. The {action} request was not applied. Retry after checking the task.",
+                "task_being_prepared");
     }
 
     /// <summary>
@@ -3648,6 +3679,8 @@ public sealed class AgentTaskService
         var confirmStop = await RequireOldSessionGoneAsync(task, "escalate",
             $"\"modelLevel\":{(to is null ? "null" : $"\"{to}\"")}", acceptUnverifiedRunner, ct);
 
+        await using var edit = task.Status == AgentTaskStatus.Queued ? await _store.UnitOfWork.BeginAsync(ct) : null;
+        if (edit is not null) await RequireQueuedRevisionAsync(task, "escalate", ct);
         task.EscalatedFrom = from;
         task.ModelLevel = target.Value;
         var detail = $"Escalated {ModelLevelAliases.For(task.AgentKind, from)} "
@@ -3657,12 +3690,13 @@ public sealed class AgentTaskService
             + (reason is null ? string.Empty : $" {reason}");
 
         // A task that has not started yet only needs the new tier — there is nothing to requeue.
-        if (task.Status == AgentTaskStatus.Queued)
+        if (edit is not null)
         {
             var now = UtcNow();
             task.ConcurrencyToken = Guid.NewGuid();
             AddEvent(task.Id, AgentTaskEventType.Escalated, target.Value, detail, now);
             await _store.SaveAsync(ct);
+            await edit.CommitAsync(ct);
             await _eventBus.PublishToAllAsync("AgentTaskChanged", new { taskId = id, rootId = task.RootTaskId }, ct);
             return await SummaryOfAsync(task, ct);
         }
