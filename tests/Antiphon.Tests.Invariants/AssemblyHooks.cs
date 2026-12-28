@@ -1,4 +1,5 @@
 using Antiphon.Tests.Checkpoints;
+using Antiphon.Tests.Invariants;
 using TUnit.Core;
 
 namespace Antiphon.Tests.TestHelpers;
@@ -13,6 +14,10 @@ internal static class AssemblyHooks
     [Before(Assembly)]
     public static void Initialize(AssemblyHookContext context)
     {
+        // The lane row ProcessSpawnLimitTests held while the class was in Antiphon.Tests: the version row reads one shell.
+        var reader = typeof(GrokRunnerImageContractTests).GetMethod(nameof(GrokRunnerImageContractTests.Image_version_row_accepts_only_the_successful_qualified_version))!;
+        if (!Attribute.IsDefined(reader, typeof(ParallelLimiterAttribute<RepositoryReaderSpawnLimit>)))
+            throw new InvalidOperationException($"{reader.Name} must carry [ParallelLimiter<RepositoryReaderSpawnLimit>].");
         CheckpointTempSweepAssemblyHook.Sweep();
         CheckpointTempSweepAssemblyHook.RecordSelectedRoster(context);
     }

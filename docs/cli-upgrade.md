@@ -82,7 +82,7 @@ Every repo place that names a model or a CLI version (check all of them in the s
 | `docs/agent-kinds.md` §3 and §4-6 | Ladder table, floors, per-kind launch notes. |
 | `docker/session-runner-grok/Dockerfile` | `CODEX_VERSION` + `CODEX_SHA512`, `CLAUDE_CODE_VERSION` + `CLAUDE_CODE_SHA256`, `GROK_VERSION` + `GROK_SHA256`. |
 | `tests/Antiphon.ServerStack.Tests/Infrastructure/CodexRunnerImageContractTests.cs` | Asserts the Codex `Version` and `NpmIntegrity` against the Dockerfile; update both together. |
-| `tests/Antiphon.Tests/Invariants/GrokRunnerImageContractTests.cs`, `tests/Antiphon.Tests/Infrastructure/GrokSha256PinTests.cs` and `DockerStackContractTests.cs`, `tests/Antiphon.ServerStack.Tests/Infrastructure/DindRunnerContractTests.cs` | Grok and Claude pin contracts. |
+| `tests/Antiphon.Tests.Invariants/GrokRunnerImageContractTests.cs`, `tests/Antiphon.Tests/Infrastructure/GrokSha256PinTests.cs` and `DockerStackContractTests.cs`, `tests/Antiphon.ServerStack.Tests/Infrastructure/DindRunnerContractTests.cs` | Grok and Claude pin contracts. |
 | Desktop | npm global `codex.cmd` (`server/appsettings.json` Codex `Exe`); Claude and Grok desktop binaries. |
 
 ## Step 1. Upgrade in a throwaway environment and capture the real screens

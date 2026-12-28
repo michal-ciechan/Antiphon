@@ -242,15 +242,11 @@ public class ProcessSpawnLimitTests
 
     // A floor, not a census: repository invariants whose children only read (RepositoryReaderSpawnLimit).
     // CensusAssembliesTests holds the rows of the checks that list built test assemblies, and the assembly hook of
-    // Antiphon.Tests.Scripts the one of IncrementalSelectionSoundnessInvariantTests.
+    // Antiphon.Tests.Scripts the one of IncrementalSelectionSoundnessInvariantTests. The hook of Antiphon.Tests.Invariants
+    // checks the one method on this lane, in GrokRunnerImageContractTests.
     private static readonly Type[] RepositoryReaderClasses =
     [
         typeof(Antiphon.Tests.Invariants.LandNonCodeSkipInvariantTests),
-    ];
-
-    private static readonly (Type Type, string Method)[] RepositoryReaderMethods =
-    [
-        (typeof(Antiphon.Tests.Invariants.GrokRunnerImageContractTests), "Image_version_row_accepts_only_the_successful_qualified_version"),
     ];
 
     [Test]
@@ -287,11 +283,6 @@ public class ProcessSpawnLimitTests
         foreach (var type in RepositoryReaderClasses)
         {
             ClassLanes(type).ShouldBe([nameof(RepositoryReaderSpawnLimit)], $"{type.Name} must carry only [ParallelLimiter<RepositoryReaderSpawnLimit>]");
-        }
-        foreach (var (type, name) in RepositoryReaderMethods)
-        {
-            var method = type.GetMethod(name).ShouldNotBeNull($"{type.Name}.{name}");
-            MethodLanes(method).ShouldBe([nameof(RepositoryReaderSpawnLimit)], $"{type.Name}.{name} must carry only [ParallelLimiter<RepositoryReaderSpawnLimit>]");
         }
     }
 
