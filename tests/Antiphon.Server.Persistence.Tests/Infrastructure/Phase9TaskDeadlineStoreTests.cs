@@ -22,7 +22,13 @@ public sealed class Phase9TaskDeadlineStoreTests
         session.CodexTokenCountAt = at.AddMinutes(7);
         var grok = Phase9Rows.Session(AgentKind.Grok, SessionStatus.Running, at);
         grok.GrokRulesState = GrokRulesState.Pending;
-        db.AgentSessions.AddRange(session, grok);
+        var reread = Phase9Rows.Session(AgentKind.Grok, SessionStatus.Running, at);
+        reread.GrokRulesState = GrokRulesState.Pending;
+        reread.GrokRulesReadyAt = at;
+        var failed = Phase9Rows.Session(AgentKind.Grok, SessionStatus.Running, at);
+        failed.GrokRulesState = GrokRulesState.Failed;
+        failed.GrokRulesReadyAt = at;
+        db.AgentSessions.AddRange(session, grok, reread, failed);
         db.TranscriptEntries.AddRange(
             Entry(session.Id, 1, TranscriptKinds.UserPrompt, at.AddMinutes(1)),
             Entry(session.Id, 2, TranscriptKinds.ToolCall, at.AddMinutes(9)),
@@ -33,6 +39,8 @@ public sealed class Phase9TaskDeadlineStoreTests
         var store = new TaskDeadlineStore(db);
         (await store.GrokRulesUnsettledAsync(grok.Id, default)).ShouldBeTrue();
         (await store.GrokRulesUnsettledAsync(session.Id, default)).ShouldBeFalse();
+        (await store.GrokRulesUnsettledAsync(reread.Id, default)).ShouldBeFalse("a read after a compaction keeps the clocks");
+        (await store.GrokRulesUnsettledAsync(failed.Id, default)).ShouldBeTrue();
         (await store.LoadLaunchAsync(session.Id, default)).ShouldBe(new(at.AddMinutes(3), at));
         (await store.LoadLaunchAsync(Guid.NewGuid(), default)).ShouldBeNull();
         (await store.LoadCodexTokenCountAsync(session.Id, default)).ShouldBe(at.AddMinutes(7));

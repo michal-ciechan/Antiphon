@@ -18,9 +18,12 @@ public sealed class TaskDeadlineStore(AppDbContext db) : ITaskDeadlineStore
              e.Type == AgentTaskEventType.Replied ? e.Detail.Substring(0, 96) : null))
         .ToListAsync(ct);
 
+    // Only the first read of a launch stops the clocks. A read that is due after a compaction waits for the
+    // end of the running turn, and that turn must keep its deadlines.
     public Task<bool> GrokRulesUnsettledAsync(Guid sessionId, CancellationToken ct) =>
         db.AgentSessions.AnyAsync(s => s.Id == sessionId
-            && (s.GrokRulesState == GrokRulesState.Pending || s.GrokRulesState == GrokRulesState.Failed), ct);
+            && (s.GrokRulesState == GrokRulesState.Pending && s.GrokRulesReadyAt == null
+                || s.GrokRulesState == GrokRulesState.Failed), ct);
 
     public Task<TaskDeadlineLaunch?> LoadLaunchAsync(Guid sessionId, CancellationToken ct) =>
         db.AgentSessions.AsNoTracking()

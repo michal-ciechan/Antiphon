@@ -43,6 +43,34 @@ public sealed class TaskCeilingHoldTests
         h.Stopper.Killed.ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// A Grok turn past its ceiling whose compaction made a rules read due gets the verdict of every other task:
+    /// a turn that writes is held, a model that has been silent for 21 minutes and an idle session fail.
+    /// </summary>
+    [Test]
+    [Arguments(TranscriptKinds.ToolCall, 6, AgentTaskStatus.Working)]
+    [Arguments(TranscriptKinds.AssistantText, 21, AgentTaskStatus.Failed)]
+    [Arguments(TranscriptKinds.TurnEnd, 6, AgentTaskStatus.Failed)]
+    public async Task C2823_A_due_rules_read_does_not_change_the_verdict(string kind, int lastAgeMinutes, AgentTaskStatus expected)
+    {
+        foreach (var rules in new[] { GrokRulesState.Ready, GrokRulesState.Pending })
+        {
+            await using var h = await TaskCeilingHarness.CreateAsync(kind: kind, lastAgeMinutes: lastAgeMinutes);
+            await using (var db = h.Context())
+                await db.AgentSessions.Where(s => s.Id == h.SessionId).ExecuteUpdateAsync(s => s
+                    .SetProperty(x => x.AgentKind, AgentKind.Grok)
+                    .SetProperty(x => x.GrokRulesState, rules)
+                    .SetProperty(x => x.GrokRulesReadyAt, h.Clock.GetUtcNow().UtcDateTime.AddMinutes(-240)));
+
+            await h.SweepAsync();
+
+            var task = await h.TaskAsync();
+            task.Status.ShouldBe(expected, $"rules {rules}: {task.FailureReason}");
+            (task.CeilingHoldEpisodeId is not null).ShouldBe(expected == AgentTaskStatus.Working, $"rules {rules}");
+            h.Stopper.Killed.ShouldBeEmpty();
+        }
+    }
+
     [Test]
     [Arguments(TranscriptKinds.AssistantText)]
     [Arguments(TranscriptKinds.ToolCall)]

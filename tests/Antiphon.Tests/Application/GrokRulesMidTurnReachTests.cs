@@ -40,6 +40,22 @@ public sealed class GrokRulesMidTurnReachTests
     }
 
     [Test]
+    public async Task A_compaction_in_a_turn_keeps_the_deadlines_of_the_task()
+    {
+        await using var h = await CreateGrokAsync();
+        await using var db = BridgeQueueHarness.CreateContext();
+        var task = LongTask(h);
+        (await EvaluateAsync()).ShouldBe(true, "300 minutes are above the ceiling of the role");
+
+        await CompactInTurnAsync(h);
+
+        (await EvaluateAsync()).ShouldBe(true, "the compaction does not make the turn shorter");
+
+        async Task<bool?> EvaluateAsync() => (await TaskDeadlinePolicy.EvaluateAsync(
+            new TaskDeadlineStore(db), task, DateTime.UtcNow, new DelegationSettings(), CancellationToken.None))?.Breached;
+    }
+
+    [Test]
     public async Task Without_the_rules_barrier_a_queued_message_still_waits_for_the_end_of_the_turn()
     {
         await using var h = await CreateGrokAsync();
@@ -83,6 +99,18 @@ public sealed class GrokRulesMidTurnReachTests
         await Rules(h).ReconcileAsync(h.SessionId, CancellationToken.None);
         (await StateAsync(h)).ShouldBe(GrokRulesState.Ready);
         return h;
+    }
+
+    private static AgentTask LongTask(BridgeQueueHarness h)
+    {
+        var id = Guid.NewGuid();
+        return new AgentTask
+        {
+            Id = id, RootTaskId = id, Title = "Long turn", Goal = "Do the thing.", Kind = AgentTaskKind.Worker,
+            Role = AgentTaskRole.Code, ModelLevel = AgentModelLevel.Medium, Workspace = WorkspaceMode.Shared,
+            WorkingDirectory = h.TempRoot, AgentSessionId = h.SessionId, Status = AgentTaskStatus.Working,
+            CreatedAt = DateTime.UtcNow.AddMinutes(-300), DispatchedAt = DateTime.UtcNow.AddMinutes(-300),
+        };
     }
 
     private static async Task CompactInTurnAsync(BridgeQueueHarness h)

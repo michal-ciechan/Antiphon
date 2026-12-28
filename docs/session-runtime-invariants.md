@@ -2226,6 +2226,8 @@ waiting for an answer, and delivery deadlines survive service recreation. One un
 follow-on read is allowed per refresh-caused compaction chain; another fails `refresh_loop`.
 The `ANTIPHON_RULES_ACK` / `ANTIPHON_RULES_FAILED` lines are matched with `OrdinalIgnoreCase` because the id, generation and sha256 tokens are hex and the provider may render either case (CARD-0562); the receipt hash comparisons stay ordinal because both sides are `GrokRulesTransport.Hash` output.
 Established-session refresh failure holds queued work and records an error incident for attention.
+A read that is due after a compaction does not stop the deadlines of the task; only the first read of a
+launch and a failed read do.
 
 The initial implementation still needs the full crash/ownership, native-wire and live endurance
 verification specified by the plan. Do not infer acceptance from the FakeGrok E2E tests.
