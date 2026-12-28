@@ -13,6 +13,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 using Shouldly;
 using TUnit.Core;
@@ -151,6 +152,64 @@ public sealed class DispatchCancellationTests
         var canceled = await db.AgentTaskEvents.SingleAsync(e => e.Type == AgentTaskEventType.Canceled);
         canceled.Detail.ShouldContain(card.Identifier);
         canceled.Detail.ShouldContain(scenario);
+    }
+
+    [Test]
+    [Arguments("retry")]
+    [Arguments("escalate-left-open")]
+    [Arguments("reroute")]
+    [Arguments("retry-before-close")]
+    public async Task Claim_uses_the_current_queue_entry_on_a_closed_card(string action)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var sink = new RemoteWorkspacePreparerFixture.RecordingLaunchSink();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var provider = DispatchBaseGuardFixture.CreateProvider(schema.ConnectionString, Path.GetTempPath(),
+            clock: clock, configure: services =>
+            {
+                services.AddSingleton<IAgentTaskLaunchSink>(sink);
+                services.AddScoped<ICardTaskSettlementStore, CardTaskSettlementStore>();
+                services.AddScoped<CardTaskSettlement>();
+            });
+        await using var scope = provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var card = await DispatchSiblingSeed.CardAsync(db);
+        var task = await SeedAsync(db, card.Id);
+        var service = scope.ServiceProvider.GetRequiredService<AgentTaskService>();
+        var beforeClose = action == "retry-before-close";
+        if (action == "escalate-left-open")
+            task.Status = AgentTaskStatus.Working;
+        else if (action != "reroute")
+        {
+            task.Status = AgentTaskStatus.Failed;
+            task.CompletedAt = task.CreatedAt.AddMinutes(1);
+        }
+        await db.SaveChangesAsync();
+        if (beforeClose) await service.RetryAsync(task.Id, default);
+        card.Status = CardStatus.Done;
+        clock.Advance(TimeSpan.FromMinutes(1));
+        card.CompletedAt = clock.GetUtcNow().UtcDateTime;
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await db.SaveChangesAsync();
+
+        if (action == "escalate-left-open")
+        {
+            var result = await scope.ServiceProvider.GetRequiredService<CardTaskSettlement>().SettleClosedCardAsync(
+                new CardClosure(card.Id, card.Identifier, card.BoardId, CardClosureKind.Closed, card.Status,
+                    "done", card.CompletedAt.Value), default);
+            result.LeftOpen.ShouldHaveSingleItem().Note.ShouldContain("it was not stopped");
+            await service.EscalateAsync(task.Id, AgentModelLevel.High, default);
+        }
+        else if (action == "reroute")
+            await service.RerouteAsync(task.Id, AgentKind.ClaudeCode, AgentModelLevel.High, default);
+        else if (!beforeClose)
+            await service.RetryAsync(task.Id, default);
+
+        task.Status.ShouldBe(AgentTaskStatus.Queued);
+        await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().DispatchOneAsync(task, default);
+        (await db.AgentTasks.AsNoTracking().SingleAsync()).Status.ShouldBe(
+            beforeClose ? AgentTaskStatus.Canceled : AgentTaskStatus.Dispatched);
+        sink.Specs.Count.ShouldBe(beforeClose ? 0 : 1);
     }
 
     [Test]
