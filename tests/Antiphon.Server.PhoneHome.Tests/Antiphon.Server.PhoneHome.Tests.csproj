@@ -16,6 +16,7 @@
     <ProjectReference Include="../Antiphon.Tests.Support/Antiphon.Tests.Support.csproj" />
     <ProjectReference Include="../Antiphon.Tests.Support.Web/Antiphon.Tests.Support.Web.csproj" />
   </ItemGroup>
+  <Import Project="../Shared/OwnedPtyHost.targets" />
   <ItemGroup>
     <Compile Include="../Antiphon.Tests/TestHelpers/ProductionRunnerGuardAssemblyHook.cs" Link="TestHelpers/ProductionRunnerGuardAssemblyHook.cs" />
     <Compile Include="../Antiphon.SessionRunner.Tests/TestHelpers/PhoneHomeTestWebSocket.cs" Link="TestHelpers/PhoneHomeTestWebSocket.cs" />
