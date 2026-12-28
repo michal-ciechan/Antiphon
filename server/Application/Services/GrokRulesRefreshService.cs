@@ -16,6 +16,8 @@ namespace Antiphon.Server.Application.Services;
 public sealed class GrokRulesRefreshService(
     IServiceScopeFactory scopes, TimeProvider clock, IOptions<GrokRulesSettings> settings)
 {
+    private static readonly TimeSpan ReportWaitAfter = TimeSpan.FromMinutes(10);
+
     public async Task RecoverActiveAsync(CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
@@ -286,21 +288,28 @@ public sealed class GrokRulesRefreshService(
         {
             session.GrokRulesState = current.All(m => m.RulesAcknowledgedAt is not null) ? GrokRulesState.Ready : GrokRulesState.Pending;
             if (session.GrokRulesState == GrokRulesState.Ready) session.GrokRulesReadyAt ??= clock.GetUtcNow().UtcDateTime;
+            // Nobody can reach the session while the read waits. The incident takes the id of the read, so it is written once.
+            if (session.GrokRulesState == GrokRulesState.Pending && session.Status == SessionStatus.Running
+                && pending.FirstOrDefault() is { RulesBoundarySequence: not null, Status: QueuedMessageStatus.Pending } waiting
+                && clock.GetUtcNow().UtcDateTime - waiting.CreatedAt >= ReportWaitAfter
+                && !await store.HasIncidentAsync(waiting.Id, ct))
+                await ReportAsync(waiting.Id, "grok_rules_refresh_waiting",
+                    WaitingReport(await store.FindActiveTaskIdAsync(sessionId, ct)));
         }
         else
         {
-            var sessionText = sessionId.ToString("D");
-            var agentId = await store.FindAgentIdAsync(sessionText, ct);
-            store.AddIncident(new AgentIncident
-            {
-                Id = Guid.NewGuid(), AgentId = agentId, SessionId = sessionId,
-                Kind = AgentIncidentKind.DeliveryVerificationFailed, Severity = AlertSeverity.Error,
-                Message = $"{session.GrokRulesFailure}. Queued work is held; inspect the rules read and explicitly retry or cancel.",
-                FailureReason = session.GrokRulesFailure, CreatedAt = clock.GetUtcNow().UtcDateTime,
-            });
+            await ReportAsync(Guid.NewGuid(), session.GrokRulesFailure,
+                $"{session.GrokRulesFailure}. Queued work is held; inspect the rules read and explicitly retry or cancel.");
         }
         await unitOfWork.SaveAsync(ct);
         await transaction.CommitAsync(ct);
+
+        async Task ReportAsync(Guid id, string? reason, string message) => store.AddIncident(new AgentIncident
+        {
+            Id = id, AgentId = await store.FindAgentIdAsync(sessionId.ToString("D"), ct), SessionId = sessionId,
+            Kind = AgentIncidentKind.DeliveryVerificationFailed, Severity = AlertSeverity.Error,
+            Message = message, FailureReason = reason, CreatedAt = clock.GetUtcNow().UtcDateTime,
+        });
 
         SessionQueuedMessage AddRow(string key, long? boundary, Guid? chain, int followOn)
         {
@@ -321,6 +330,13 @@ public sealed class GrokRulesRefreshService(
             return row;
         }
     }
+
+    private static string WaitingReport(Guid? taskId) =>
+        "Grok compacted its context and has to read its rules again. That read has waited more than "
+        + $"{ReportWaitAfter.TotalMinutes:0} minutes for the running turn to end, and queued messages wait behind it. "
+        + (taskId is not { } id
+            ? "They go out by themselves after the turn and the read."
+            : $"To end the turn now: scripts/antiphon delegate refine {DelegationReportFormatter.Short(id)} \"<message>\" --interrupt");
 
     public static string Prompt(Guid id, GrokRulesReceipt receipt) =>
         $"{Header(id)}\nRead the ENTIRE standing rules file \"{receipt.Path}\"; use continuation reads beyond the 1,000-line tool default. "

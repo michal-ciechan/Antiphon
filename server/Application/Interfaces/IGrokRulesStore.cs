@@ -32,6 +32,11 @@ public interface IGrokRulesStore
 
     Task<Guid?> FindAgentIdAsync(string sessionText, CancellationToken ct);
 
+    /// <summary>The newest active task, for a text only. Two active tasks are no error here.</summary>
+    Task<Guid?> FindActiveTaskIdAsync(Guid sessionId, CancellationToken ct);
+
+    Task<bool> HasIncidentAsync(Guid id, CancellationToken ct);
+
     void AddIncident(AgentIncident incident);
 
     void AddRefreshRow(SessionQueuedMessage row);

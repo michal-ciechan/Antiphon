@@ -25,6 +25,77 @@ namespace Antiphon.Tests.Application;
 public sealed class GrokRulesMidTurnReachTests
 {
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_rules_read_that_a_long_turn_holds_back_is_reported_once(bool isTask)
+    {
+        await using var h = await CreateGrokAsync();
+        await using var db = BridgeQueueHarness.CreateContext();
+        var task = LongTask(h);
+        if (isTask)
+        {
+            var older = LongTask(h);
+            older.DispatchedAt = older.DispatchedAt!.Value.AddMinutes(-1);
+            db.AgentTasks.AddRange(older, task);
+            await db.SaveChangesAsync();
+        }
+        await CompactInTurnAsync(h);
+        var queued = await h.SeedPendingMessageAsync("stop, the branch is wrong");
+        await WaitAsync(9);
+        (await IncidentsAsync()).ShouldBeEmpty("a short wait is ordinary");
+
+        await WaitAsync(55);
+        await h.Queue.FlushIfIdleAsync(h.SessionId, CancellationToken.None);
+        // Another compaction in the same turn joins the read that already waits.
+        await h.InsertTranscriptEntryAsync(TranscriptKinds.CompactBoundary, "Context compacted (auto)");
+        await WaitAsync(56);
+
+        foreach (var send in new Func<Task>[]
+        {
+            () => h.Queue.EnqueueAsync(h.SessionId, "stop", MessageSendMode.Now, CancellationToken.None),
+            () => h.Queue.SendNowAsync(h.SessionId, queued, CancellationToken.None),
+        })
+        {
+            var refusal = await Should.ThrowAsync<ConflictException>(send);
+            refusal.Code.ShouldBe("grok_rules_initialization_pending");
+            refusal.Message.ShouldContain("sent to the queue");
+            refusal.Message.ShouldContain("--interrupt");
+            refusal.Message.ShouldNotContain("retained", customMessage: "a message sent now is not stored");
+        }
+        h.Adapter.SubmittedBodies.ShouldBeEmpty();
+        var read = await db.SessionQueuedMessages.AsNoTracking()
+            .SingleAsync(m => m.AgentSessionId == h.SessionId && m.RulesBoundarySequence != null && m.RulesCoveredByMessageId == null);
+        read.Status.ShouldBe(QueuedMessageStatus.Pending);
+        read.RulesDeadlineAt.ShouldBeNull("its time limit starts only when it is typed");
+
+        var report = (await IncidentsAsync()).ShouldHaveSingleItem("one report for one wait");
+        report.Id.ShouldBe(read.Id);
+        report.Severity.ShouldBe(AlertSeverity.Error, "the attention list shows errors only");
+        if (isTask)
+            report.Message.ShouldContain($"delegate refine {DelegationReportFormatter.Short(task.Id)} \"<message>\" --interrupt");
+        else
+            report.Message.ShouldNotContain("refine", customMessage: "a standing agent has no such way in");
+
+        // The read is done. The next compaction starts a wait of its own.
+        await db.SessionQueuedMessages.Where(m => m.Id == read.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(m => m.Status, QueuedMessageStatus.Sent)
+            .SetProperty(m => m.RulesAcknowledgedAt, DateTime.UtcNow));
+        await CompactInTurnAsync(h);
+        await WaitAsync(11);
+        (await IncidentsAsync()).Count.ShouldBe(2);
+
+        async Task WaitAsync(int minutes)
+        {
+            await db.SessionQueuedMessages.Where(m => m.AgentSessionId == h.SessionId && m.RulesBoundarySequence != null)
+                .ExecuteUpdateAsync(s => s.SetProperty(m => m.CreatedAt, DateTime.UtcNow.AddMinutes(-minutes)));
+            await Rules(h).ReconcileAsync(h.SessionId, CancellationToken.None);
+        }
+
+        Task<List<AgentIncident>> IncidentsAsync() =>
+            db.AgentIncidents.AsNoTracking().Where(i => i.SessionId == h.SessionId).ToListAsync();
+    }
+
+    [Test]
     public async Task An_answer_to_an_open_question_arrives_although_a_rules_read_is_due()
     {
         await using var h = await CreateGrokAsync();

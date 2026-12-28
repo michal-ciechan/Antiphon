@@ -52,6 +52,10 @@ internal sealed class InMemoryGrokRulesStore : IGrokRulesStore
         Task.FromResult(_rows.Any(m => m.Id == id && m.AgentSessionId == sessionId
             && m.Origin == QueuedMessageOrigin.System && m.RulesRefreshKey is not null));
 
+    public Task<Guid?> FindActiveTaskIdAsync(Guid sessionId, CancellationToken ct) => Task.FromResult<Guid?>(null);
+
+    public Task<bool> HasIncidentAsync(Guid id, CancellationToken ct) => Task.FromResult(_incidents.Any(i => i.Id == id));
+
     public void AddIncident(AgentIncident incident) => _addedIncidents.Add(incident);
 
     public void AddRefreshRow(SessionQueuedMessage row) => _addedRows.Add(row);
