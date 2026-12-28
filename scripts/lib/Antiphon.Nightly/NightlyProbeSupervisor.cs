@@ -384,7 +384,9 @@ namespace Antiphon.Nightly
                 json["dllSha256"] = dllSha256;
                 json["packages"] = NightlyProbeReceipt.Strings(PinnedPackages);
                 Guard(() => File.WriteAllText(Path.Combine(directory, "receipt.json"), json.ToJsonString(ReceiptJson) + Environment.NewLine, new UTF8Encoding(false)));
-                if (receipt.Expired || !receipt.CleanupSuccess || receipt.ExitCode == 0)
+                if (receipt.ExitCode == TestHostExit.Abnormal)
+                    throw new NightlyProbeRefusal("Probe " + method + ": " + TestHostExit.Describe(TestHostExit.Abnormal, receipt.Stdout, receipt.Stderr));
+                if (receipt.Expired || !receipt.CleanupSuccess || receipt.ExitCode != TestHostExit.TestFailed)
                     throw new NightlyProbeRefusal("Probe " + method + " refused: expiry, cleanup or exit; see retained receipt.");
                 var trxs = Guard(() => Directory.EnumerateFiles(directory, "*.trx", Visible(recurse: false)).ToArray());
                 if (trxs.Length != 1) throw new NightlyProbeRefusal("Probe " + method + " did not write exactly one TRX.");
