@@ -459,7 +459,7 @@ public sealed partial class AgentTaskDispatcherStore
 
     public Task<AgentTaskEvent?> FindPendingCheckoutWarningsAsync(Guid taskId, CancellationToken ct) =>
         db.AgentTaskEvents.SingleOrDefaultAsync(e => e.AgentTaskId == taskId
-            && e.Type == AgentTaskEventType.Dispatched && e.AgentSessionId == null && e.InputBody != null, ct);
+            && e.Type == AgentTaskEventType.Created && e.AgentSessionId == null && e.InputBody != null, ct);
 
     public Task<int> CancelExpiredOptionalWorkAsync(
         Guid taskId, DateTime expiredAt, Guid expiryToken, CancellationToken ct) =>

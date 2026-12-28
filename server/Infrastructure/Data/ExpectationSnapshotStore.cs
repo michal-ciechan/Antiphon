@@ -83,7 +83,6 @@ public sealed class ExpectationSnapshotStore(AppDbContext db) : IExpectationSnap
             .Where(row => taskIds.Contains(row.AgentTaskId)
                 && row.At <= asOf
                 && (row.Type == AgentTaskEventType.Dispatched
-                    || row.Type == AgentTaskEventType.Created
                     || row.Type == AgentTaskEventType.Retried
                     || row.Type == AgentTaskEventType.Escalated
                     || row.Type == AgentTaskEventType.Rerouted

@@ -768,7 +768,7 @@ public class AgentTaskEvent
     public AgentModelLevel? ModelLevel { get; set; }
     public string Detail { get; set; } = string.Empty;
     /// <summary>
-    /// Exact marked caller input on Refined/Replied. On a sessionless Dispatched checkout event,
+    /// Exact marked caller input on Refined/Replied. On the checkout's Created event,
     /// pending warning drafts until the first agent dispatch consumes them.
     /// </summary>
     public string? InputBody { get; set; }

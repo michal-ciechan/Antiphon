@@ -144,9 +144,9 @@ public static class ExpectationQueueStint
         return start;
     }
 
+    // CreatedAt starts the first wait. A later Created event records checkout preparation.
     public static bool Resets(AgentTaskEventType type) =>
-        type is AgentTaskEventType.Created
-            or AgentTaskEventType.Retried
+        type is AgentTaskEventType.Retried
             or AgentTaskEventType.Escalated
             or AgentTaskEventType.Rerouted;
 }

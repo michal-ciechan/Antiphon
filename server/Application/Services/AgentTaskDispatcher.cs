@@ -6421,7 +6421,7 @@ public sealed partial class AgentTaskDispatcher
             {
                 Id = Guid.NewGuid(),
                 AgentTaskId = claimed.Id,
-                Type = AgentTaskEventType.Dispatched,
+                Type = AgentTaskEventType.Created,
                 Detail = FormatWorktreeCreatedDetail(claimed, armed),
                 InputBody = drafts.Count == 0 ? null : JsonSerializer.Serialize(drafts),
                 At = now,
