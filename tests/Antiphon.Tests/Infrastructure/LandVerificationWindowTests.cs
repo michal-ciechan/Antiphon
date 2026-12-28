@@ -16,7 +16,8 @@ public sealed class LandVerificationWindowTests
     {
         await using var fixture = new LandingGitFixture();
         await fixture.InitializeAsync();
-        await using var child = new LandVerificationWindowHarness();
+        var allowJoin = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var child = new LandVerificationWindowHarness(allowJoin: allowJoin.Task);
         var leases = new RepositoryMutationLease(fixture.Git);
         await using var execution = await new LandExecutionLease(fixture.Git)
             .TryAcquireAsync(fixture.Repository, CancellationToken.None);
@@ -29,15 +30,17 @@ public sealed class LandVerificationWindowTests
         window.ShouldNotBeNull();
         var common = mutation.CommonDirectory;
         await mutation.DisposeAsync();
+        var fetch = RepositoryPreflight.Fetch(Guid.NewGuid(), fixture.SeedSha);
+        Task<RepositoryLease?> PreflightAsync() => leases.TryAcquirePreflightAsync(fixture.Repository,
+            fetch, new(null, RepositoryLeasePurposes.StartRefFetch), CancellationToken.None);
         var verify = child.Verifier.VerifyAsync(fixture.Source, null,
             new(fixture.TaskId, identity.OperationId, identity.RequestId, CommonDirectory: common, WindowId: window.Id),
             CancellationToken.None);
         try
         {
-            await child.Started.Task.WaitAsync(TimeSpan.FromSeconds(30));
-            await using (var compatible = await leases.TryAcquirePreflightAsync(fixture.Repository,
-                             RepositoryPreflight.Fetch(Guid.NewGuid(), fixture.SeedSha),
-                             new(null, RepositoryLeasePurposes.StartRefFetch), CancellationToken.None))
+            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            await child.Started.Task.WaitAsync(budget.Token);
+            await using (var compatible = await PreflightAsync())
                 compatible.ShouldNotBeNull("c1379-live-preflight: a matching live verifier must admit the typed fetch");
             await using var ordinary = await leases.TryAcquireAsync(fixture.Repository,
                 new(null, RepositoryLeasePurposes.StartRefFetch), CancellationToken.None);
@@ -49,9 +52,17 @@ public sealed class LandVerificationWindowTests
             await using var secondLand = await new LandExecutionLease(fixture.Git)
                 .TryAcquireAsync(fixture.Repository, CancellationToken.None);
             secondLand.ShouldBeNull();
+
+            // Hold back the join notification just as an inherited output pipe does on Windows.
+            child.Release();
+            await child.RootProcess!.WaitForExitAsync(budget.Token);
+            verify.IsCompleted.ShouldBeFalse();
+            await using var unjoined = await PreflightAsync();
+            unjoined.ShouldBeNull("an exited verifier root is never a live compatible journal");
         }
         finally
         {
+            allowJoin.TrySetResult();
             child.Release();
             (await verify).Passed.ShouldBeTrue();
         }
