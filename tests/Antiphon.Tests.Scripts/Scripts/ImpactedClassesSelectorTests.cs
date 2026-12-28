@@ -737,7 +737,8 @@ public sealed partial class ImpactedClassesSelectorTests
         AssertWhyMissedClassFilter(windows, "tests/Antiphon.E2E", "AgentTaskLandDeliveryE2ETests");
         AssertWhyMissedClassFilter(windows, "tests/Antiphon.Tests",
             "AgentSessionServiceIntegrationTests", "C0824WorkspaceSlotRoleGateTests", "Card1761RunnerReadPollTests",
-            "ServerImagePushCredentialTests", "ServerRepositoryMirrorsTests");
+            "ServerImagePushCredentialTests");
+        AssertWhyMissedClassFilter(windows, "tests/Antiphon.ServerStack.Tests", "ServerRepositoryMirrorsTests");
         AssertWhyMissedClassFilter(windows, "tests/Antiphon.Tests.Release", "LandGraphLandRefreshTests");
     }
 

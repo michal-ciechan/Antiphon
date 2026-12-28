@@ -4,3 +4,7 @@ Antiphon.Tests.Scripts.RollingVolumeRecycleDockerTests
 Antiphon.Tests.Scripts.RetiredTempContainerDockerTests
 # CARD-1609: shared owned Docker image, kernel namespace and durable real-volume retirement witnesses; provisional phase collection.
 Antiphon.Tests.Scripts.VolumeRetirementDockerTests
+# CARD-1901: real Git origins, bound host proofs and native offline retirement audit corpus.
+Antiphon.Tests.Scripts.VolumeRetirementPublicationTests
+# CARD-2082 binding-clock source check retains the parent fixture's Slow category and timeout.
+Antiphon.Tests.Invariants.VolumeRetirementPublicationInvariantTests

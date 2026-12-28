@@ -109,8 +109,7 @@ public class ProcessSpawnLimitTests
     private static readonly Type[] ScriptModelClasses =
     [
         typeof(Antiphon.Tests.Scripts.HostJqPrerequisiteScriptTests),
-        typeof(Antiphon.Tests.Scripts.RollingProductionMountTests),
-        // RollingVolumeRecycleCensusChurnTests and RollingVolumeRecycleScriptTests moved to Antiphon.ServerStack.Tests, where
+        // RollingProductionMountTests, RollingVolumeRecycleCensusChurnTests and RollingVolumeRecycleScriptTests moved to Antiphon.ServerStack.Tests, where
         // ServerStackScriptLaneTests holds their lane.
         // RunCheckpointSourceScriptTests moved to Antiphon.Tests.Scripts, which checks its lane in the assembly hook.
     ];

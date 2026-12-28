@@ -24,7 +24,13 @@
     <ProjectReference Include="../Antiphon.Tests.Support.Scripts/Antiphon.Tests.Support.Scripts.csproj" />
     <ProjectReference Include="../../scripts/lib/Antiphon.Nightly/Antiphon.Nightly.csproj" />
     <ProjectReference Include="../../tools/Antiphon.Checkpoints/Antiphon.Checkpoints.csproj" />
+    <ProjectReference Include="../../src/Antiphon.Agents.Pty/Antiphon.Agents.Pty.csproj" />
   </ItemGroup>
+  <!-- A helper program, run from its own output folder (see ../Shared/TestHelpers.targets). -->
+  <ItemGroup>
+    <ProjectReference Include="../../scripts/lib/Antiphon.Scripts/Antiphon.Scripts.csproj" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+  <Import Project="../Shared/TestHelpers.targets" />
   <ItemGroup>
     <Compile Include="../Antiphon.Tests/ReflectionMode.cs" Link="ReflectionMode.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolation.cs" Link="TestHelpers/LibGit2ConfigIsolation.cs" />

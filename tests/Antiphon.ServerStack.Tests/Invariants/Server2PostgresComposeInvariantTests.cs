@@ -63,8 +63,8 @@ public sealed class Server2PostgresComposeInvariantTests
         foreach (var path in new[]
         {
             DeploySource, "scripts/lib/Antiphon.Scripts/DeployCommands.cs", Server2PostgresDeploy.ComposeName, Server2PostgresDeploy.DrillComposeName,
-            "tests/Antiphon.Tests/Scripts/Server2PostgresComposeTests.cs", "tests/Antiphon.Tests/Scripts/Server2PostgresDeployTests.cs",
-            "tests/Antiphon.Tests/Scripts/Server2PostgresDeployWorld.cs",
+            "tests/Antiphon.ServerStack.Tests/Scripts/Server2PostgresComposeTests.cs", "tests/Antiphon.ServerStack.Tests/Scripts/Server2PostgresDeployTests.cs",
+            "tests/Antiphon.ServerStack.Tests/Scripts/Server2PostgresDeployWorld.cs",
         })
         {
             var bytes = File.ReadAllBytes(Path.Combine(DockerStackDocuments.RepoRoot, path.Replace('/', Path.DirectorySeparatorChar)));

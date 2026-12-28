@@ -143,14 +143,14 @@ public static class NativeLinuxPolicyWitness
         "antiphon\nGrokSha256PinTests\n",
         "server-stack\nGithubCredentialHelperTests\n",
         "antiphon\nGitMinimumVersionGuardTests\n",
-        "antiphon\nRetiredTempContainerHostTests\n",
+        "server-stack\nRetiredTempContainerHostTests\n",
         "antiphon\nHostJqPrerequisiteScriptTests\n",
         "test-harness\nScriptHarnessLinuxOwnershipTests\n",
         "antiphon-scripts\nNightlyProbeSupervisorTests\n",
         "server-stack\nRetiredTempContainerDockerTests\n",
         "server-stack\nRollingVolumeRecycleDockerTests\n",
         "server-stack\nRollingVolumeRecycleCensusChurnTests\n",
-        "antiphon\nRollingProductionMountTests\n",
+        "server-stack\nRollingProductionMountTests\n",
         "checkpoint-contracts\nCheckpointRecoveryLinuxTests\n",
         "pty-host\nLinuxCgroupCustodyTests\n",
         "agents-pty\nUnixPtyArgvTests\n",
@@ -166,7 +166,7 @@ public static class NativeLinuxPolicyWitness
         "server-stack\nRetiredTempContainerScriptTests\nC994_Host_strict_volume_admission_remains_independent\nC994_Host_resume_never_runs_container_cleanup\nC994_Host_bridge_transport_preserves_literal_context",
         // CARD-1981 shares this class, so the census key is the ordinal pair with C800.
         "antiphon-scripts\nBuildSlotScriptTests\nC1981_LeaseTempDirConfinesSdkScratch\nC800_WrapperInterruptKillsChildAndReleasesLease",
-        "antiphon\nC1364BoundLandWaitProofTests\nC1364_Host_recycle_admission_reports_waited\nC1364_Host_recycle_post_removal_reports_waited\nC1364_Host_cleanup_reports_waited\nC1364_Host_recycle_post_removal_reports_waited_resume\nC1364_Host_recycle_post_removal_reports_waited_main_volumes\nC1364_Host_recycle_post_removal_reports_waited_temp_volumes",
+        "server-stack\nC1364BoundLandWaitProofTests\nC1364_Host_recycle_admission_reports_waited\nC1364_Host_recycle_post_removal_reports_waited\nC1364_Host_cleanup_reports_waited\nC1364_Host_recycle_post_removal_reports_waited_resume\nC1364_Host_recycle_post_removal_reports_waited_main_volumes\nC1364_Host_recycle_post_removal_reports_waited_temp_volumes",
         "server-stack\nRemoteScriptContractTests\nC1374_Host_census_recovers_transient_reads\nC1087_Host_census_filters_and_names_cause\nC1008_Recycle_exact_default_volumes\nC1008_Recycle_refuses_references_and_unknown_census\nC1008_Recycle_audits_work_as_1654\nC1008_Recycle_refuses_unpublished_and_dirty_work\nC1008_Recycle_refuses_uninspectable_git\nC1008_Recycle_reaps_dirty_scratch\nC1008_Recycle_audits_promisor_checkout\nC1105_Git_audit_volume_scale\nC1105_Jq_argv_limit\nC1008_Recycle_preserves_tmp_copyup\nC1105_Verify_tmp_accepts_an_absent_pty_host\nC1008_Recycle_resume_requires_matching_receipt\nC1008_Recycle_resume_requires_matching_receipt_drift\nC1008_Recycle_resume_requires_matching_receipt_recreated\nC1008_Recycle_receipt_records_disk_and_partial_failure\nC1008_Retire_temp_rechecks_absence_and_retirement\nC1008_Retire_temp_reclaims_below_cache_disk_gate\nC1008_Recycle_dry_run_never_mutates\nC1338_Retire_temp_dry_run_lists_exactly_the_temp_volumes\nC1105_Redeploy_accepts_previous_generation_and_requires_new_bind\nC1105_Dry_run_previews_a_generation_change_without_moving_the_checkout\nC1105_V218_dry_run_reaches_the_generation_line\nC1105_Relative_dry_run_refuses_before_removal\nC1105_Generation_identity_refuses_mismatch\nC1105_Main_state_init_without_session_runner_refuses\nC1105_Compose_cmp_refuses_before_removal\nC1105_Resume_identity_refusals\nC1105_Resume_state_init_image_follows_the_journal\nC1105_Resume_foreign_leftover_is_not_an_image_mismatch\nC1105_Resume_digest_pins_previous_sha12\nC1105_Resume_post_removal_census_tracks_open_work\nC1105_Resume_post_removal_census_tracks_open_work_binding\nC1105_Resume_post_removal_census_tracks_open_work_landing\nC849_Deploy_prepares_and_verifies_before_acceptance\nC1105_Git_audit_recovery_tips\nC1105_Git_audit_seed_content\nC1105_Git_audit_index_content\nC1105_Git_audit_object_completeness\nC1105_Git_audit_overall_timeout\nC1105_Git_audit_resume_preserves_proof\nC1105_Git_audit_hidden_locations\nC1335_Mirror_owner_stamp_in_linked_admin",
         "checkpoints\nCheckpointTempRootSweepTests\nfifo_or_socket_root_is_reclaimed",
         "checkpoints\nPlanCoverageCommandTests\noutside_project_fifo_is_refused_without_opening",
@@ -577,14 +577,17 @@ public static class NativeLinuxPolicyWitness
         "SafeDeleteProcessBoundaryTests",
     };
 
-    // Smaller builds step 5aw: baseline classes that moved, namespace unchanged, to the server-stack suite
+    // Smaller builds step 5aw and group 1: baseline classes that moved, namespace unchanged, to the server-stack suite
     // (tests/Antiphon.ServerStack.Tests) answer under that suite.
     static readonly HashSet<string> BaselineServerStackClasses = new(StringComparer.Ordinal)
     {
+        "C1364BoundLandWaitProofTests",
         "GithubCredentialHelperTests",
         "RemoteScriptContractTests",
         "RetiredTempContainerDockerTests",
+        "RetiredTempContainerHostTests",
         "RetiredTempContainerScriptTests",
+        "RollingProductionMountTests",
         "RollingVolumeRecycleCensusChurnTests",
         "RollingVolumeRecycleDockerTests",
         "RollingVolumeRecycleScriptTests",
