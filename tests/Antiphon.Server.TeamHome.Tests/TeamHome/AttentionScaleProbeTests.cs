@@ -1,3 +1,7 @@
+using System.Data.Common;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Tests.TestHelpers;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using System.Diagnostics;
 using System.Text.Json;
 using Antiphon.Server.Domain.Entities;
@@ -13,9 +17,39 @@ namespace Antiphon.Tests.TeamHome;
 // CARD-2833 one-off measurement, retired after the comparison. Real endpoints with the host's isolated database.
 [Category("Integration")]
 [NotInParallel]
-[ClassDataSource<TeamHomeApiTests.Factory>(Shared = SharedType.PerClass)]
-public sealed class AttentionScaleProbeTests(TeamHomeApiTests.Factory factory)
+[ClassDataSource<AttentionScaleProbeTests.Factory>(Shared = SharedType.PerClass)]
+public sealed class AttentionScaleProbeTests(AttentionScaleProbeTests.Factory factory)
 {
+    public sealed class Factory : AntiphonWebAppFactory
+    {
+        public readonly Timings Reader = new();
+        protected override void ApplyTestOverrides(IServiceCollection services)
+        {
+            services.PostConfigure<ReviewSettings>(s => { s.AllowViewerHeader = true; s.DefaultViewerLogin = null; });
+            services.AddDbContext<AppDbContext>(options => options.AddInterceptors(Reader));
+        }
+    }
+
+    public sealed class Timings : DbCommandInterceptor
+    {
+        public Stopwatch? Request;
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData data, InterceptionResult<DbDataReader> result, CancellationToken ct = default)
+        {
+            if (Request is {} timer)
+                Console.WriteLine($"SQL-2833 start={timer.ElapsedMilliseconds} from={string.Join(' ', System.Text.RegularExpressions.Regex.Matches(command.CommandText, @"(?:FROM|JOIN) ""(\w+)""").Select(m => m.Groups[1].Value).Distinct())}");
+            return ValueTask.FromResult(result);
+        }
+
+        public override InterceptionResult DataReaderDisposing(DbCommand command, DataReaderDisposingEventData data,
+            InterceptionResult result)
+        {
+            if (Request is {} timer)
+                Console.WriteLine($"SQL-2833 end={timer.ElapsedMilliseconds} rows={data.ReadCount}");
+            return result;
+        }
+    }
+
     [Test]
     public async Task Time_seeded_attention_and_count()
     {
@@ -98,10 +132,12 @@ public sealed class AttentionScaleProbeTests(TeamHomeApiTests.Factory factory)
             ANALYZE "AgentTasks"; ANALYZE "AgentTaskEvents"; ANALYZE "TranscriptEntries";
             ANALYZE "AgentTaskLandNotifications"; ANALYZE "SessionQueuedMessages"; ANALYZE "StageOutcomes";
             """);
-        foreach (var path in new[] { "/api/needs-me/count", "/api/attention" })
+        foreach (var path in new[] { "/api/needs-me/count", "/api/attention", "/api/attention" })
         {
             var timer = Stopwatch.StartNew();
+            factory.Reader.Request = timer;
             var data = await client.GetByteArrayAsync(path);
+            factory.Reader.Request = null;
             Console.WriteLine($"CARD-2833 {path} ms={timer.Elapsed.TotalMilliseconds:F1} bytes={data.Length}");
             using var json = JsonDocument.Parse(data);
             if (path == "/api/attention")
