@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -12,6 +11,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
+using Win32Exception = System.ComponentModel.Win32Exception;
 
 namespace Antiphon.Tests.Infrastructure;
 
