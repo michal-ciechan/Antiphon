@@ -169,6 +169,70 @@ public class WorktreeNoFollowDeleteUnixTests
         Directory.Exists(root).ShouldBeFalse();
     }
 
+    /// <summary>A volume, another folder of the same volume, or a single file, mounted in the tree or as the tree.</summary>
+    [Test]
+    [Arguments("volume", "tree/m/z v\\040\u00e4")]
+    [Arguments("folder", "tree/m/z v\\040\u00e4")]
+    [Arguments("file", "tree/m/z v\\040\u00e4")]
+    [Arguments("volume", "tree")]
+    [Arguments("folder", "tree")]
+    public void A_mount_in_the_tree_keeps_the_whole_tree(string kind, string place)
+    {
+        using var tree = new Scratch();
+        var root = tree.Folder("tree");
+        var target = Path.Combine(tree.Root, place);
+        using var mount = TestMount.AttachOrSkip(tree.Root, kind, target);
+        string[] files = [mount.Kept, tree.File("tree/a.txt", "a"), tree.File("tree/z/b.txt", "b")];
+
+        try { WorktreeNoFollowDelete.MoveAside(root, root + "-aside"); }
+        catch (IOException refused) { refused.Message.ShouldBe("no_follow_mount: " + target); }
+        // macOS detaches a volume only at the place it was mounted.
+        if (WorktreeNoFollowDelete.Restore(root + "-aside", root)) Assert.Fail("The tree was moved with the mount in it.");
+        Should.Throw<IOException>(() => WorktreeNoFollowDelete.Delete(root)).Message.ShouldBe("no_follow_mount: " + target);
+        files.ShouldAllBe(file => File.Exists(file));
+
+        mount.Detach();
+        WorktreeNoFollowDelete.Delete(root);
+        Directory.Exists(root).ShouldBeFalse();
+    }
+
+    /// <summary>The mount appears once the delete has begun, and holds the very names and bytes the receipt approved.</summary>
+    [Test]
+    [Arguments("volume")]
+    [Arguments("folder")]
+    public void A_folder_mounted_during_the_delete_is_not_entered(string kind)
+    {
+        using var tree = new Scratch();
+        // The order of a listing is not defined: the mount goes on the folder that is still to come.
+        foreach (var name in new[] { "p", "q" }) tree.File($"tree/{name}/{name}.txt", "same");
+        var root = Path.Combine(tree.Root, "tree");
+        TestMount.AttachOrSkip(tree.Root, kind, tree.Folder("probe")).Detach();
+        TestMount? late = null;
+        try
+        {
+            var error = Should.Throw<IOException>(() => Under(Approve(root), () => WorktreeNoFollowDelete.Delete(root), read =>
+            {
+                // The delete names the file relative to the folder it holds; the census before it reads the whole path.
+                if (late is not null || read is not ("p.txt" or "q.txt")) return;
+                var other = read == "p.txt" ? "q" : "p";
+                late = TestMount.AttachOrSkip(tree.Root, kind, Path.Combine(root, other), other + ".txt");
+            }));
+
+            error.Message.ShouldBe("no_follow_mount: " + late!.Target);
+            File.ReadAllText(late.Kept).ShouldBe("same");
+        }
+        finally { late?.Dispose(); }
+    }
+
+    /// <summary>The check before the move, against mounts every host has. It only reads.</summary>
+    [Test]
+    public void The_systems_own_mounts_are_found()
+    {
+        // A volume mounted in a folder is a reparse point there, and goes as the link.
+        if (OperatingSystem.IsWindows()) return;
+        Should.Throw<IOException>(() => WorktreeNoFollowDelete.RejectUndeletable("/dev")).Message.ShouldStartWith("no_follow_mount: /dev");
+    }
+
     private static void Under(RemovalApproval.Listing approval, Action act, Action<string>? reading = null)
     {
         RemovalApproval.Current.Value = approval;

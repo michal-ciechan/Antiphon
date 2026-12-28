@@ -293,6 +293,8 @@ public sealed partial class WorktreeManager
         if (DescribeForeignFolder(aside, admin) is { } foreign)
             throw RefuseRecovery($"{aside} is in the way: {foreign}", Run("To move it away", MoveFolderAway(aside)));
         if (!Directory.Exists(aside)) return;
+        // Its entries go one by one, so the check of each is too late for the ones before it.
+        WorktreeNoFollowDelete.RejectUndeletable(Path.GetFullPath(aside));
         foreach (var entry in Directory.EnumerateFileSystemEntries(aside).Where(entry => Path.GetFileName(entry) != ".git").ToArray())
             WorktreeNoFollowDelete.DeleteSettled(entry, preserveNestedRepositories: false, Renames);
         WorktreeNoFollowDelete.DeleteSettled(aside, preserveNestedRepositories: false, Renames);

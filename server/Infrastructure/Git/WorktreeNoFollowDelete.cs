@@ -29,20 +29,32 @@ internal static class WorktreeNoFollowDelete
     public static void MoveAside(string path, string aside, WorktreeRenames? renames = null)
     {
         var r = renames ?? WorktreeRenames.System;
-        RejectImmutable(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)));
+        RejectUndeletable(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)));
         r.Retrying(r.MoveDirectory, Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)), aside);
     }
 
     /// <summary>
-    /// macOS lets an owner lock a file or folder (Finder's "Locked", <c>chflags uchg</c>). Its unlink is refused, but only
-    /// once the names before it are gone, so the whole tree is asked before it moves and before the first name goes.
+    /// Refuses, before anything moves or goes, a tree that would only go in part. CARD-2838: a volume mounted in it would
+    /// be emptied before its folder is found "busy". Linux lists every mount in one table; the device number says nothing
+    /// there, because a bind mount of a folder or a file has the tree's own. macOS has no such mounts, so another device is
+    /// another volume. It also lets an owner lock a file or folder (Finder's "Locked", <c>chflags uchg</c>), whose unlink
+    /// is refused once the names before it are gone.
     /// </summary>
-    private static void RejectImmutable(string path)
+    internal static void RejectUndeletable(string path)
     {
+        if (OperatingSystem.IsLinux())
+            foreach (var mount in DriveInfo.GetDrives())
+                if (mount.Name == path || mount.Name.StartsWith(path + "/", StringComparison.Ordinal))
+                    throw new IOException("no_follow_mount: " + mount.Name);
         if (!Mac || Statx(AtFdCwd, path, AtSymlinkNoFollow, StatxBasicStats, out var root) != 0 || KindOf(root) != "dir") return;
+        var parent = Path.GetDirectoryName(path) ?? path;
+        if (Statx(AtFdCwd, parent, 0, StatxBasicStats, out var above) != 0) throw Failure("stat", parent);
         foreach (var entry in Walk(path).Select(e => e.Path).Prepend(Path.Combine(path, ".git")).Prepend(path))
-            if (Statx(AtFdCwd, entry, AtSymlinkNoFollow, StatxBasicStats, out var stat) == 0 && (stat.Attributes & MacLocked) != 0)
-                throw new IOException("no_follow_immutable: " + entry);
+            if (Statx(AtFdCwd, entry, AtSymlinkNoFollow, StatxBasicStats, out var stat) == 0)
+            {
+                if ((stat.DevMajor, stat.DevMinor) != (above.DevMajor, above.DevMinor)) throw new IOException("no_follow_mount: " + entry);
+                if ((stat.Attributes & MacLocked) != 0) throw new IOException("no_follow_immutable: " + entry);
+            }
     }
 
     /// <summary>Puts a set-aside tree back; false when its path has been taken or the move fails.</summary>
@@ -64,7 +76,7 @@ internal static class WorktreeNoFollowDelete
         }
         // A name created after the receipt was sealed is still here. Refuse before any unlink.
         RemovalApproval.Current.Value?.RejectDrift(full);
-        RejectImmutable(full);
+        RejectUndeletable(full);
         if (OperatingSystem.IsWindows()) DeleteWindows(full, "", protectedRoot);
         else DeleteLinux(full, protectedRoot);
     }
@@ -260,7 +272,20 @@ internal static class WorktreeNoFollowDelete
     {
         var parentPath = Path.GetDirectoryName(path) ?? throw Failure("open", path);
         using var parent = OpenLinuxDirectory(parentPath);
-        DeleteLinuxName(parent, Path.GetFileName(path), "", protectedRoot, []);
+        DeleteLinuxName(new(path, protectedRoot is not null, MountOf(parent), []), parent, Path.GetFileName(path), "");
+    }
+
+    /// <summary>What one delete keeps the same in every folder: its root, whether it keeps a nested repository, the mount
+    /// the root's parent is on, and the held folders that a repository may still appear in.</summary>
+    private sealed record LinuxWalk(string Root, bool PreserveNested, string Mount, List<(SafeFileHandle Directory, string Relative)> Open);
+
+    /// <summary>The mount a held folder is on. A bind mount keeps the device number, so Linux is asked for the mount's own
+    /// id: here and not by statx, which gives it from kernel 5.8 on (production runs 4.15).</summary>
+    private static string MountOf(SafeFileHandle dir)
+    {
+        if (Mac) return TryStat(Fd(dir), "", AtEmptyPath, out var stat) ? $"{stat.DevMajor}:{stat.DevMinor}" : throw Failure("stat", ".");
+        return File.ReadLines("/proc/self/fdinfo/" + Fd(dir)).FirstOrDefault(line => line.StartsWith("mnt_id:", StringComparison.Ordinal))
+            ?? throw new IOException("no_follow_mount_unknown");
     }
 
     /// <summary>Device and inode of the directory entry itself. A symlink is not followed.</summary>
@@ -458,8 +483,7 @@ internal static class WorktreeNoFollowDelete
     // again (kind, then the bytes of a content-bound file) just before its unlink. Only listed names are
     // unlinked; a name created after the listing is found when the emptied directory is listed again,
     // and the walk stops there with the remainder still in the set-aside.
-    private static void DeleteLinuxName(SafeFileHandle parent, string name, string relative, string? protectedRoot,
-        List<(SafeFileHandle Directory, string Relative)> open)
+    private static void DeleteLinuxName(LinuxWalk walk, SafeFileHandle parent, string name, string relative)
     {
         if (!TryStat(Fd(parent), name, AtSymlinkNoFollow, out var listed)) throw Failure("stat", name);
         var kind = listed.Mode & 0xF000;
@@ -491,26 +515,28 @@ internal static class WorktreeNoFollowDelete
         }
         using (dir)
         {
+            // Something can be mounted after the check of the whole tree.
+            if (MountOf(dir) != walk.Mount) throw new IOException("no_follow_mount: " + Path.Combine(walk.Root, relative));
             if (!TryStat(Fd(dir), "", AtEmptyPath, out var opened) || !SameNode(listed, opened))
                 throw new IOException("no_follow_identity_changed: " + name);
-            var nested = protectedRoot is not null && relative.Length != 0;
+            var nested = walk.PreserveNested && relative.Length != 0;
             var children = ListDir(dir);
             if (nested && children.Exists(IsRepositoryMarker))
                 throw new NestedRepositoryPreservedException([relative + "/"]);
             approval?.RejectUnapproved(relative, children);
-            if (nested) open.Add((dir, relative));
+            if (nested) walk.Open.Add((dir, relative));
             try
             {
                 foreach (var child in children)
                 {
                     // The marker check above ran once. A repository created after that listing, in this
                     // directory or in any directory above it, must stop the walk before the next name is unlinked.
-                    ThrowIfMarked(open);
-                    DeleteLinuxName(dir, child, relative.Length == 0 ? child : relative + "/" + child, protectedRoot, open);
+                    ThrowIfMarked(walk.Open);
+                    DeleteLinuxName(walk, dir, child, relative.Length == 0 ? child : relative + "/" + child);
                 }
-                ThrowIfMarked(open);
+                ThrowIfMarked(walk.Open);
             }
-            finally { if (nested) open.RemoveAt(open.Count - 1); }
+            finally { if (nested) walk.Open.RemoveAt(walk.Open.Count - 1); }
             if (approval is not null && ListDir(dir).Count != 0)
                 throw new ApprovedTreeRejectedException("set_aside_content_changed");
             if (!TryStat(Fd(parent), name, AtSymlinkNoFollow, out var now)) throw Failure("stat", name);

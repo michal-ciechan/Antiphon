@@ -7,6 +7,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Infrastructure.Git;
+using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -203,6 +204,32 @@ public partial class DelegationWorktreeTests
         File.Exists(Path.Combine(path, "README.md")).ShouldBeTrue("full-checkout");
         (await RequiredGitAsync(path, "status", "--porcelain")).ShouldBeEmpty("clean-checkout");
         Directory.EnumerateDirectories(repo.WorktreeRoot, ".r-*").ShouldBeEmpty("nothing-left-aside");
+    }
+
+    // The recovery deletes the entries of that folder one by one.
+    [Test]
+    public async Task C2838_a_mount_in_the_folder_left_aside_keeps_all_of_it()
+    {
+        using var repo = new ScratchGitRepo("c2838-aside");
+        var (service, first, _) = await PreparedAsync(repo);
+        InterruptedWorktreeCreation.Simulate(repo.WorktreeRoot, first.WorktreePath!);
+        var aside = "";
+        await Should.ThrowAsync<OperationCanceledException>(() => ServiceWith(repo, renames: WorktreeRenames.System with
+        {
+            MoveDirectory = (source, destination) =>
+            {
+                Directory.Move(source, aside = destination);
+                throw new OperationCanceledException("killed");
+            },
+        }).CreateForTaskAsync(RetryOf(repo, first), CancellationToken.None));
+        foreach (var name in new[] { "a", "z" }) await File.WriteAllTextAsync(Path.Combine(aside, name), name);
+        using var mount = TestMount.AttachOrSkip(Path.Combine(repo.Path, ".git"), "volume", Path.Combine(aside, "m"));
+        var before = Directory.GetFileSystemEntries(aside, "*", SearchOption.AllDirectories);
+
+        (await Should.ThrowAsync<ConflictException>(() => service.CreateForTaskAsync(RetryOf(repo, first), CancellationToken.None)))
+            .Message.ShouldContain("no_follow_mount: " + mount.Target);
+
+        Directory.GetFileSystemEntries(aside, "*", SearchOption.AllDirectories).ShouldBe(before, ignoreOrder: true);
     }
 
     [Test]
