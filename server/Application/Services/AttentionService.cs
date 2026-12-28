@@ -1593,7 +1593,7 @@ public sealed partial class AttentionService
         // disappears for that read. Snapshot first, suppress by the note ids this same pass saw.
         var pendingIntents = await _store.ListPendingDispatchWarningIntentsAsync(ct);
         // CARD-0747: an aged note settled LegacyUnverified is closed, not an unconfirmed receipt.
-        var notes = await _store.ListUnconfirmedLandNotesAsync(ct);
+        var notes = await _store.ListUnconfirmedLandNotesAsync(EvidenceChars, ct);
         var noteIds = notes.Select(n => n.Id).ToHashSet();
         var destinations = notes.Where(n => n.DeliveryAttempts == 0)
             .Select(n => n.ParentSessionId).OfType<Guid>().Distinct().ToArray();

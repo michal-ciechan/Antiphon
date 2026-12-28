@@ -250,7 +250,7 @@ public interface IAttentionStore
     Task<List<AgentTaskDispatchWarningIntent>> ListPendingDispatchWarningIntentsAsync(CancellationToken ct) => throw new NotSupportedException();
 
     /// <summary>Open non-legacy notes with their task and optional queue evidence.</summary>
-    Task<List<AttentionLandNote>> ListUnconfirmedLandNotesAsync(CancellationToken ct) => throw new NotSupportedException();
+    Task<List<AttentionLandNote>> ListUnconfirmedLandNotesAsync(int evidenceChars, CancellationToken ct) => throw new NotSupportedException();
 
     /// <summary>Count and newest events per task, with refusals grouped separately from receipts.</summary>
     Task<List<AttentionHistoricalLandGroup>> ListHistoricalLandGroupsAsync(
