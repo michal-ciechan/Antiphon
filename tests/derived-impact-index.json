@@ -23634,24 +23634,23 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionGeneration.cs",
-      "classes": 131,
+      "classes": 130,
       "reason": "cap",
-      "owed": 106,
+      "owed": 105,
       "first": [
-        "AgentSessionRuntimeTests",
         "RemoteControlModalPersistenceTests",
         "AgentSessionServiceIntegrationTests",
         "PhoneHomeLaunchConnectionLossTests",
         "RemoteControlConditionalInputTests",
         "AgentTaskReplyIntegrationTests",
         "CodexStartupDeliveryTests",
-        "DataRetentionServiceTests"
+        "DataRetentionServiceTests",
+        "CheckNoteDeliveryHandoffTests"
       ],
       "owedClasses": [
         "AgentControlServiceIntegrationTests",
         "AgentSessionInterruptedLaunchResumeTests",
         "AgentSessionLaunchQueueOwnershipTests",
-        "AgentSessionRuntimeTests",
         "AgentSessionServiceIntegrationTests",
         "AgentTaskDeliveryWatchdogTests",
         "AgentTaskInputFallbackTests",
@@ -60264,8 +60263,8 @@
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionGeneration.cs",
       "classes": [
-        "AgentAttachHerdrTests",
         "AgentSessionLaunchFailureTests",
+        "AgentSessionRuntimeTests",
         "C1677RetentionDispatchTests",
         "C1677TempSweepDispatchTests",
         "CodexProviderAuthRoutingTests",
