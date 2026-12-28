@@ -8286,9 +8286,9 @@
     },
     {
       "path": "server/Application/Services/LandDeliveryBoundary.cs",
-      "classes": 41,
+      "classes": 40,
       "reason": "cap",
-      "owed": 16,
+      "owed": 15,
       "first": [
         "DispatcherSiblingInspectionSchedulingTests",
         "PipelineSpeedIntegrationTests",
@@ -8306,7 +8306,6 @@
         "AgentTaskLandPublicationTests",
         "AgentTaskLandReceiptTests",
         "AgentTaskLandReceiptWatermarkSafetyTests",
-        "ClosingReportNudgeLifecycleTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "LandRestartReplayTests",
         "LinkedUnattemptedQueueWakeTests",
@@ -12092,9 +12091,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentSession.cs",
-      "classes": 371,
+      "classes": 372,
       "reason": "cap",
-      "owed": 346,
+      "owed": 347,
       "first": [
         "SessionMessageQueuePtyIntegrationTests",
         "SessionRuntimeActionRoutingTests",
@@ -12359,6 +12358,7 @@
         "RemoteControlModalWatchTests",
         "RemoteControlRecoveryServiceUnitTests",
         "RemotePoolFollowUpAdmissionTests",
+        "ReportedWorktreeReleaseTests",
         "RestartFailureClassificationTests",
         "ResumeAfterRunnerMoveTests",
         "RetentionEvidenceOwnerQueryTests",
@@ -28514,9 +28514,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs",
-      "classes": 166,
+      "classes": 167,
       "reason": "cap",
-      "owed": 141,
+      "owed": 142,
       "first": [
         "AgentTaskLandRegistrationSafetyTests",
         "AgentTaskLandRemoteSourceRetentionATests",
@@ -28641,6 +28641,7 @@
         "RepairSourceLandRefusalTests",
         "RepairSourceRecoveryLandingTests",
         "RepoToplevelFidelityTests",
+        "ReportedWorktreeReleaseTests",
         "RepositoryChildJournalInspectorTests",
         "RepositoryFenceObserverTests",
         "ReviewEvidenceRebindingTests",
@@ -43250,7 +43251,8 @@
         "C0824RefOnlyCleanupTests",
         "C1708ReflogSalvageTests",
         "C2244WorktreeRootResolutionTests",
-        "DesktopLegacyReleasePolicyUnitTests"
+        "DesktopLegacyReleasePolicyUnitTests",
+        "ReportedWorktreeReleaseTests"
       ]
     },
     {
@@ -46634,6 +46636,7 @@
         "C2696BuildOutputPruneTests",
         "CardWorktreeMirrorCleanupTests",
         "CompletedCardWorktreeRemovalTests",
+        "ReportedWorktreeReleaseTests",
         "RetirementLeaseTests",
         "TaskWorktreeRetirementPolicyTests",
         "TaskWorktreeRetirementTests",
@@ -48533,6 +48536,7 @@
         "C0824DesktopLegacyReleaseSwitchTests",
         "C0824RefOnlyCleanupTests",
         "DesktopLegacyReleasePolicyUnitTests",
+        "ReportedWorktreeReleaseTests",
         "RetirementLeaseTests"
       ]
     },
@@ -59488,6 +59492,7 @@
     {
       "path": "src/Antiphon.SessionRunner.Abstractions/RunnerWorkspaceNoFollowDelete.cs",
       "classes": [
+        "C2541QuarantineAutoReleaseTests",
         "CodexSubscriptionUsageProbeTests",
         "LinuxStatLayoutTests"
       ]
@@ -68700,7 +68705,6 @@
         "BlockedTaskParkDeliveryTests",
         "C1744G2PlacementTests",
         "CardPlatformTests",
-        "ClosingReportNudgeLifecycleTests",
         "DefaultRunnerEligibilityTests",
         "DefaultRunnerPinTests",
         "DefaultRunnerRerouteTests",
@@ -69015,7 +69019,8 @@
     {
       "path": "tests/Antiphon.Tests/Application/DesktopLegacyReleasePolicyUnitTests.cs",
       "classes": [
-        "C0824DesktopLegacyReleasePolicyTests"
+        "C0824DesktopLegacyReleasePolicyTests",
+        "ReportedWorktreeReleaseTests"
       ]
     },
     {
@@ -69028,6 +69033,7 @@
         "C0824RefOnlyCleanupTests",
         "C1708ReflogSalvageTests",
         "C2696BuildOutputPruneTests",
+        "ReportedWorktreeReleaseTests",
         "WorktreeResidueSweepTests"
       ]
     },
