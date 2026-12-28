@@ -461,7 +461,7 @@ public sealed class LandGraphLandRefreshTests
         script.ShouldContain("Refuse(\"property-or-construct\")");
         script.ShouldContain("Refuse(\"malformed-manifest\")");
         script.ShouldContain("Refuse(\"outside-batch\")");
-        script.ShouldContain("Refuse(\"check-after-refresh\")");
+        script.ShouldContain("Refuse(\"check-after-refresh\", after.Text)");
         script.ShouldContain("reason=inherited-mismatch");
 
         var audit = File.ReadAllText(Path.Combine(root, "scripts/lib/Antiphon.Nightly/LandGraphAuditRun.cs"));
