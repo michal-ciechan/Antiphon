@@ -1155,10 +1155,15 @@ public sealed class LinuxTestsRunTests
         public string BootId() => "";
         public string HostId() => "";
 
-        internal BuildSlotRunner Runner => (options, capture) => BuildSlot.Run(options, new BuildSlotHost
+        internal BuildSlotRunner Runner(string path) => (options, capture) => BuildSlot.Run(options, new BuildSlotHost
         {
             Out = capture, Error = capture, Clock = TimeProvider.System, Sleep = _ => Thread.Sleep(5), Http = Http, Children = this, Processes = this,
-            Variables = name => name == "ANTIPHON_BUILD_SLOTS_URL" ? "http://slots.test/build-slots" : name == "PATH" ? Environment.GetEnvironmentVariable(name) : null,
+            Variables = name => name switch
+            {
+                "ANTIPHON_BUILD_SLOTS_URL" => "http://slots.test/build-slots",
+                "PATH" => path,
+                _ => null,
+            },
             Files = new System.IO.Abstractions.FileSystem(), Windows = false,
         });
 
@@ -1205,7 +1210,9 @@ public sealed class LinuxTestsRunTests
         internal SlottedMachine(World world, RealBroker broker)
         {
             _fake = world.Machine;
-            _real = new LinuxTestsMachine(world.Root, world.Policy(), broker.Runner, TextWriter.Synchronized(new StringWriter()), false, CancellationToken.None, broker.Holders.Open);
+            // Resolve the Linux command using a fixture file. The fake child never executes it.
+            File.WriteAllText(Path.Combine(world.Root, "dotnet"), "");
+            _real = new LinuxTestsMachine(world.Root, world.Policy(), broker.Runner(world.Root), TextWriter.Synchronized(new StringWriter()), false, CancellationToken.None, broker.Holders.Open);
             broker.Host = folder => File.WriteAllText(Path.Combine(folder, LinuxTestsFolder.TrxName),
                 Trx(_groups[folder].Tests.Select(test => (test.Class, test.Method, test.Cases, Outcome.Passed))));
         }
