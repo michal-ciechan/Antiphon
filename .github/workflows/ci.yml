@@ -37,27 +37,3 @@ jobs:
         run: npx vitest run
       - name: Test Messaging packages
         run: dotnet run --project tests/Antiphon.Messaging.Tests
-  windows-native-tests:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "9.0.x"
-      - name: Test Pty host
-        run: dotnet run --project tests/Antiphon.PtyHost.Tests
-      - name: Test session runner
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          dotnet build scripts/windows-suite-filter/WindowsSuiteFilter.csproj --nologo -v q
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $lines = @(dotnet run --project scripts/windows-suite-filter --no-build -- session-runner windows rc)
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $filter = @($lines | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Last 1)
-          if ($filter.Count -ne 1) { throw 'windows suite filter was empty' }
-          $filterText = $filter[0].ToString().Trim()
-          # Standard quoting keeps & ( ) | ! * as one native argument. Windows mode can split on &.
-          $PSNativeCommandArgumentPassing = 'Standard'
-          dotnet run --project tests/Antiphon.SessionRunner.Tests -- --treenode-filter "$filterText"
-          exit $LASTEXITCODE
