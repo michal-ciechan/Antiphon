@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Antiphon.Nightly;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -105,7 +106,13 @@ internal sealed class SkipSource
 {
     private const string MarkerAttribute = "Native" + "LinuxOnly"; // the Linux-only skip attribute, named so LinuxOnlyCensus reads no marker here
     private sealed record TypeFacts(string Identity, string Name, List<string> Bases, List<MethodDeclarationSyntax> Methods, List<AttributeSyntax> Attributes,
-        Dictionary<string, ExpressionSyntax> Constants, HashSet<string> Mentions);
+        Dictionary<string, ExpressionSyntax> Constants, List<TypeDeclarationSyntax> Parts)
+    {
+        // Only an unresolved call with a known skip holder needs this second syntax walk.
+        private HashSet<string>? _mentions;
+        public HashSet<string> Mentions => _mentions ??= Parts.SelectMany(part => part.DescendantNodes())
+            .OfType<SimpleNameSyntax>().Select(n => n.Identifier.Text).ToHashSet(StringComparer.Ordinal);
+    }
     // A reason is a text, a parameter of the method that holds it (Parameter >= 0), or unknown (neither).
     private readonly record struct Reason(string? Text, int Parameter = -1);
     private sealed record Summary(List<Reason> Skips, List<(string Call, TypeFacts In)> Unfollowed);
@@ -123,15 +130,20 @@ internal sealed class SkipSource
     {
         var read = new SkipSource();
         var sep = Path.DirectorySeparatorChar;
-        foreach (var path in Directory.EnumerateFiles(testsDir, "*.cs", SearchOption.AllDirectories))
-        {
-            // The NativeLinuxPolicy probe project is a fixture whose markers are not suite tests (as in LinuxOnlyCensus).
-            if (path.Contains($"{sep}bin{sep}") || path.Contains($"{sep}obj{sep}") || path.Contains($"Antiphon.NativeLinuxPolicy.Probe{sep}"))
-                continue;
-            var root = CSharpSyntaxTree.ParseText(File.ReadAllText(path), new CSharpParseOptions(LanguageVersion.Preview)).GetCompilationUnitRoot();
-            foreach (var type in root.DescendantNodes().OfType<TypeDeclarationSyntax>().Where(t => t is not InterfaceDeclarationSyntax))
+        // The NativeLinuxPolicy probe project is a fixture whose markers are not suite tests (as in LinuxOnlyCensus).
+        var paths = Directory.EnumerateFiles(testsDir, "*.cs", SearchOption.AllDirectories)
+            .Where(path => !path.Contains($"{sep}bin{sep}") && !path.Contains($"{sep}obj{sep}")
+                && !path.Contains($"Antiphon.NativeLinuxPolicy.Probe{sep}"));
+        // Share the nightly readers' checkout text. Parse independent files concurrently, then
+        // merge partial types and walk calls on one thread in the original source order.
+        var options = new CSharpParseOptions(LanguageVersion.Preview);
+        var declarations = CheckoutText.ReadAll(paths).AsParallel().AsOrdered()
+            .WithDegreeOfParallelism(Math.Min(4, Environment.ProcessorCount))
+            .Select(text => CSharpSyntaxTree.ParseText(text, options).GetCompilationUnitRoot()
+                .DescendantNodes().OfType<TypeDeclarationSyntax>().Where(t => t is not InterfaceDeclarationSyntax).ToArray());
+        foreach (var file in declarations)
+            foreach (var type in file)
                 read.Add(type);
-        }
 
         foreach (var type in read._types.Values)
         {
@@ -164,7 +176,7 @@ internal sealed class SkipSource
         var identity = (ns.Length > 0 ? ns + "." : "") + string.Join("+", names);
         if (!_types.TryGetValue(identity, out var facts))
         {
-            _types[identity] = facts = new TypeFacts(identity, type.Identifier.Text, [], [], [], new(StringComparer.Ordinal), new(StringComparer.Ordinal));
+            _types[identity] = facts = new TypeFacts(identity, type.Identifier.Text, [], [], [], new(StringComparer.Ordinal), []);
             if (!_bySimpleName.TryGetValue(type.Identifier.Text, out var same))
                 _bySimpleName[type.Identifier.Text] = same = [];
             same.Add(facts);
@@ -172,7 +184,7 @@ internal sealed class SkipSource
 
         facts.Bases.AddRange(type.BaseList?.Types.Select(b => b.Type is GenericNameSyntax g ? g.Identifier.Text : b.Type.ToString().Split('.')[^1]) ?? []);
         facts.Attributes.AddRange(type.AttributeLists.SelectMany(l => l.Attributes));
-        facts.Mentions.UnionWith(type.DescendantNodes().OfType<SimpleNameSyntax>().Select(n => n.Identifier.Text));
+        facts.Parts.Add(type);
         foreach (var method in type.Members.OfType<MethodDeclarationSyntax>())
         {
             facts.Methods.Add(method);
@@ -320,7 +332,7 @@ internal sealed class SkipSource
         var name = call[(call.LastIndexOf('.') + 1)..];
         if (!_holders.TryGetValue(name, out var holders))
             _holders[name] = holders = (_byMethodName.GetValueOrDefault(name) ?? []).Where(m => Summarize(m) is { Skips.Count: > 0 }).Select(m => _owner[m].Name).ToHashSet();
-        return holders.Overlaps(caller.Mentions);
+        return holders.Count > 0 && holders.Overlaps(caller.Mentions);
     }
 
     private Reason Resolve(ExpressionSyntax? expression, MethodDeclarationSyntax? method, TypeFacts type)
