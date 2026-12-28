@@ -41,18 +41,18 @@ public class OutputDistillationDispatchTests
             await db.AgentTasks.Where(t => t.Id == task.Id).ExecuteUpdateAsync(s => s
                 .SetProperty(t => t.Role, AgentTaskRole.Distill)
                 .SetProperty(t => t.ExecutionDeadlineAt, clock.GetUtcNow().AddSeconds(afterSelection ? 5 : -1).UtcDateTime));
-            await using var blocker = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-            await using var transaction = await blocker.Database.BeginTransactionAsync();
-            if (afterSelection)
-                await blocker.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {task.Id} FOR UPDATE");
+            // The claim is stopped before it asks for the row. A row lock of another transaction cannot do
+            // that: the dispatcher skips a locked row and leaves the task for the next tick.
+            if (!afterSelection)
+                probe.Released.TrySetResult();
             await using var scope = provider.CreateAsyncScope();
             var sweep = scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickAsync(CancellationToken.None);
             if (afterSelection)
             {
                 await probe.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
                 clock.Advance(TimeSpan.FromSeconds(6));
+                probe.Released.TrySetResult();
             }
-            await transaction.RollbackAsync();
             await sweep.WaitAsync(TimeSpan.FromSeconds(10));
             (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id)).Status.ShouldBe(AgentTaskStatus.Canceled);
             (await db.SessionQueuedMessages.AnyAsync(m => m.ExecutionTaskId == task.Id)).ShouldBeFalse();
@@ -62,7 +62,11 @@ public class OutputDistillationDispatchTests
             await secondScope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>().TickAsync(CancellationToken.None);
             (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id)).Status.ShouldBe(AgentTaskStatus.Canceled);
         }
-        finally { Directory.Delete(scratch, recursive: true); }
+        finally
+        {
+            probe.Released.TrySetResult();
+            Directory.Delete(scratch, recursive: true);
+        }
     }
 
     private static ServiceProvider Build(string connectionString, TimeProvider clock, ClaimProbe probe)
@@ -101,13 +105,18 @@ public class OutputDistillationDispatchTests
     {
         public Guid TaskId;
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+        public TaskCompletionSource Released { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
             CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
             if (command.CommandText.Contains("FOR UPDATE") && command.CommandText.Contains("AgentTasks")
                 && command.Parameters.Cast<DbParameter>().Any(p => p.Value is Guid id && id == TaskId))
+            {
                 Entered.TrySetResult();
-            return ValueTask.FromResult(result);
+                await Released.Task.WaitAsync(cancellationToken);
+            }
+
+            return result;
         }
     }
 }
