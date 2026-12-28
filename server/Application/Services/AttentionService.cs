@@ -2193,8 +2193,10 @@ public sealed partial class AttentionService
             ? new Dictionary<Guid, string>()
             : await _store.LoadAgentNamesAsync(agentIds, ct);
 
-        return rows.Select(r =>
+        return rows.GroupBy(r => r.SessionId).Select(group =>
         {
+            var r = group.MaxBy(row => (row.CreatedAt, row.Id))!;
+            var count = group.Count();
             var shortSession = DelegationReportFormatter.Short(r.SessionId!.Value);
             var title = r.AgentId is Guid agentId && agentNames.TryGetValue(agentId, out var name)
                 ? name
@@ -2210,7 +2212,7 @@ public sealed partial class AttentionService
                 r.AgentId,
                 null,
                 title,
-                r.Message,
+                $"{count} {(count == 1 ? "investigation" : "investigations")} in 24h. Latest: {r.Message}",
                 Excerpt(
                     "The orchestrator read source files itself instead of dispatching a Debug "
                     + "delegate. Detection only — nothing is killed. "
