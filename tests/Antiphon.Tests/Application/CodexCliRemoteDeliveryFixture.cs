@@ -320,6 +320,7 @@ internal static partial class CodexCliRemoteDeliveryFixture
             Terminals[id].Killed ? "Exited" : "Running", Terminals[id].Killed ? 0 : null, "Unknown", OutputSequence(id),
             GrokRulesReceipt: _rules.GetValueOrDefault(id), AcceptedStartedAt: Terminals[id].StartedAcceptedGeneration);
         public Guid? RefuseLaunch { get; set; }
+        public Func<Guid, Task>? BeforeStart { get; set; }
         public Guid? MissingStop { get; private set; }
         public Action<Guid>? OnMissingStop { get; set; }
         public Task<RunnerSessionDto> GetAsync(Guid id, CancellationToken ct) => Task.FromResult(Session(id));
@@ -327,6 +328,7 @@ internal static partial class CodexCliRemoteDeliveryFixture
         {
             if (request.SessionId == RefuseLaunch)
                 throw new InvalidOperationException("C2847 launch refused before start");
+            if (BeforeStart is not null) await BeforeStart(request.SessionId);
             var terminal = new FakeAgentProtocolAdapter();
             if (Kind == AgentKind.Codex) terminal.CodexComposerChrome = true;
             if (Kind == AgentKind.ClaudeCode)
