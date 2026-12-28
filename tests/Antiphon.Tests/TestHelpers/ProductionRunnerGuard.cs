@@ -51,6 +51,20 @@ public class ProductionRunnerGuard
     public const string ZombieCensusEnabledEnvVar = "ZombieCensus__Enabled";
     public const string RepositoryGitMaintenanceEnabledEnvVar = "RepositoryGitMaintenance__Enabled";
 
+    /// <summary>
+    /// CARD-2816. Environment form of <c>Delegation:OrchestratorInstructions:Path</c>.
+    /// </summary>
+    public const string OrchestratorInstructionsPathEnvVar = "Delegation__OrchestratorInstructions__Path";
+
+    /// <summary>
+    /// Leaf name of the instructions file. Matches <c>AntiphonDataPaths.OrchestratorInstructionsFileName</c>.
+    /// Repeated here because this file is compiled into projects that do not reference the server.
+    /// </summary>
+    public const string OrchestratorInstructionsFileName = "ANTIPHON_ORCHESTRATOR_INSTRUCTIONS.md";
+
+    /// <summary>The temp file this process's Program boots write. Empty until the guard runs.</summary>
+    public static string OrchestratorInstructionsPath { get; private set; } = "";
+
     /// <summary>What this process inherited, kept so the log can name it.</summary>
     public static string? InheritedBaseUrl { get; private set; }
 
@@ -64,6 +78,10 @@ public class ProductionRunnerGuard
         Environment.SetEnvironmentVariable(HangfireServerEnabledEnvVar, "false");
         Environment.SetEnvironmentVariable(ZombieCensusEnabledEnvVar, "false");
         Environment.SetEnvironmentVariable(RepositoryGitMaintenanceEnabledEnvVar, "false");
+        var instructionsDirectory = Path.Combine(
+            Path.GetTempPath(), "antiphon-test-data", Guid.NewGuid().ToString("N"), "orchestrator");
+        OrchestratorInstructionsPath = Path.Combine(instructionsDirectory, OrchestratorInstructionsFileName);
+        Environment.SetEnvironmentVariable(OrchestratorInstructionsPathEnvVar, OrchestratorInstructionsPath);
         Console.WriteLine(
             $"[CARD-0204] {BaseUrlEnvVar}={DeadRunnerBaseUrl}, {CheckInterpreterEnvVar}=false, "
             + $"{DiagnoseEnvVar}=false and {OutputDistillerEnvVar}=false for every Program boot in "
@@ -78,6 +96,9 @@ public class ProductionRunnerGuard
         Console.WriteLine(
             $"[CARD-2711] {RepositoryGitMaintenanceEnabledEnvVar}=false for every Program boot in this assembly "
             + "- its repository list defaults to the operator's C:\\src\\Antiphon checkout on Windows.");
+        Console.WriteLine(
+            $"[CARD-2816] {OrchestratorInstructionsPathEnvVar}={OrchestratorInstructionsPath} for every Program boot in this assembly "
+            + "- test hosts never write the operator's orchestrator instructions file.");
     }
 }
 

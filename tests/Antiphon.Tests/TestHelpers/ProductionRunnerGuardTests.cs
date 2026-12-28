@@ -71,7 +71,9 @@ public class ProductionRunnerGuardTests
     {
         var environment = OrchestratorInstructionsPaths.FromCurrentProcess();
         var userDefault = AntiphonDataPaths.ResolveOrchestratorInstructionsPath(environment, null);
-        var configured = Environment.GetEnvironmentVariable("Delegation__OrchestratorInstructions__Path");
+        ProductionRunnerGuard.OrchestratorInstructionsFileName
+            .ShouldBe(AntiphonDataPaths.OrchestratorInstructionsFileName);
+        var configured = Environment.GetEnvironmentVariable(ProductionRunnerGuard.OrchestratorInstructionsPathEnvVar);
         var resolved = AntiphonDataPaths.ResolveOrchestratorInstructionsPath(environment, configured);
 
         resolved.ShouldNotBe(userDefault,

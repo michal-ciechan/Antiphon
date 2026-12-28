@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Text.Json.Nodes;
 using Antiphon.Postgres;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Agents;
 using Antiphon.Server.Infrastructure.Data;
@@ -392,6 +393,8 @@ public sealed class PostgresJitPolicyTestsComposition
                 ["Hangfire:Storage"] = HangfireSettings.PostgreSqlStorageName,
                 ["Hangfire:ServerEnabled"] = "false",
                 [OperatorTokenFile.PathKey] = Path.Combine(_workspace, "operator-token"),
+                ["Delegation:OrchestratorInstructions:Path"] = Path.Combine(
+                    _workspace, "orchestrator", AntiphonDataPaths.OrchestratorInstructionsFileName),
             };
             if (_mode == "enabled")
                 values["Postgres:DisableJit"] = "true";

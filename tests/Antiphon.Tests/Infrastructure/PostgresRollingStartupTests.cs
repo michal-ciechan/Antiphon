@@ -117,6 +117,8 @@ public sealed class PostgresRollingStartupTests
             start.Environment[ProductionRunnerGuard.OutputDistillerEnvVar] = "false";
             start.Environment[ProductionRunnerGuard.HangfireServerEnabledEnvVar] = "false";
             start.Environment[ProductionRunnerGuard.ZombieCensusEnabledEnvVar] = "false";
+            start.Environment[ProductionRunnerGuard.OrchestratorInstructionsPathEnvVar] = Path.Combine(
+                _workspace, "orchestrator", ProductionRunnerGuard.OrchestratorInstructionsFileName);
             start.Environment["Hangfire__Storage"] = "InMemory";
             start.Environment["ChannelBridge__Enabled"] = "false";
             start.Environment["AntiphonMessaging__BootstrapServers"] = "127.0.0.1:1";

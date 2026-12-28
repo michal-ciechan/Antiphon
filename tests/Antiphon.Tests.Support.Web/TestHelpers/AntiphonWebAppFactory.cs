@@ -1,6 +1,7 @@
 extern alias server;
 using ServerProgram = server::Program;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Security;
 using Microsoft.AspNetCore.Hosting;
@@ -139,6 +140,9 @@ public class AntiphonWebAppFactory : WebApplicationFactory<ServerProgram>
                 ["Hangfire:ServerEnabled"] = "false",
                 // CARD-2711: its repository list defaults in code to C:\src\Antiphon on Windows; never maintain the operator's checkout.
                 ["RepositoryGitMaintenance:Enabled"] = "false",
+                // CARD-2816: this host's own file. The assembly guard's temp path is one file per process.
+                ["Delegation:OrchestratorInstructions:Path"] = Path.Combine(
+                    _workspacePath, "orchestrator", AntiphonDataPaths.OrchestratorInstructionsFileName),
                 // GitHub #183: hosts share one database, so no host sweeps asks (opening asks for other tests' gates, handing their
                 // prompts to its own agents) unless its factory turns asks on.
                 ["Asks:Enabled"] = "false",

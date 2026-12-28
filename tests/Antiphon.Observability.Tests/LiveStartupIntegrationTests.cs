@@ -4,6 +4,7 @@ using Antiphon.Messaging.Client;
 using System.Diagnostics;
 using System.Net;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Logging;
 using Antiphon.Server.Infrastructure.Security;
@@ -125,6 +126,8 @@ public sealed class LiveStartupIntegrationTests
                 ["Hangfire:ServerEnabled"] = "false",
                 ["ZombieCensus:Enabled"] = "false",
                 ["RepositoryGitMaintenance:Enabled"] = "false", // CARD-2711: defaults to the operator's checkout on Windows
+                ["Delegation:OrchestratorInstructions:Path"] = Path.Combine(
+                    root, "orchestrator", AntiphonDataPaths.OrchestratorInstructionsFileName),
                 ["Serilog:LogPath"] = Path.Combine(root, "logs"),
                 ["Serilog:ConsoleMinimumLevel"] = "Warning",
                 [OperatorTokenFile.PathKey] = Path.Combine(root, "operator-token")
