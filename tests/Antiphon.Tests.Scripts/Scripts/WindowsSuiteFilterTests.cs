@@ -10,10 +10,10 @@ using TUnit.Core;
 namespace Antiphon.Tests.Scripts;
 
 /// <summary>
-/// The Windows session-runner CI job prints one treenode filter from the rc profile.
+/// scripts/windows-suite-filter prints one treenode filter from the rc profile.
 /// The rows match the nightly reader. Each exclusion segment is (*&amp;(!Name)): MTP 2.2.2
 /// excludes those names, and the star is what TUnit 1.44 discovers. A segment with no star
-/// is one literal name and lists nothing.
+/// is one literal name and lists nothing. No GitHub workflow runs on a Windows host.
 /// </summary>
 [Category("Unit")]
 public sealed class WindowsSuiteFilterTests
@@ -150,15 +150,24 @@ public sealed class WindowsSuiteFilterTests
     }
 
     [Test]
-    public void Workflow_asks_the_policy_for_the_session_runner_filter()
+    public void No_workflow_runs_on_a_windows_host()
     {
-        var yaml = File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, ".github", "workflows", "ci.yml"));
-        yaml.ShouldContain("scripts/windows-suite-filter");
-        yaml.ShouldContain("--treenode-filter \"$filterText\"");
-        yaml.ShouldNotContain("--treenode-filter $filter[0]");
-        yaml.ShouldContain("session-runner windows rc");
-        yaml.ShouldNotContain("UnixPtyArgvAdmissionTests");
-        yaml.ShouldNotContain("AgentPinPublicationTests");
+        var dir = Path.Combine(DelegateScriptRunner.RepoRoot, ".github", "workflows");
+        var workflows = Directory.GetFiles(dir, "*.yml").OrderBy(path => path, StringComparer.Ordinal).ToArray();
+        workflows.ShouldNotBeEmpty();
+        foreach (var path in workflows)
+        {
+            foreach (var line in File.ReadAllText(path).ReplaceLineEndings("\n").Split('\n'))
+            {
+                var trimmed = line.Trim();
+                if (!trimmed.StartsWith("runs-on:", StringComparison.Ordinal)) continue;
+                var host = trimmed["runs-on:".Length..].Trim().Trim('"', '\'');
+                var comment = host.IndexOf('#');
+                if (comment >= 0) host = host[..comment].Trim();
+                host.Contains("windows", StringComparison.OrdinalIgnoreCase)
+                    .ShouldBeFalse(Path.GetFileName(path) + " runs on " + host);
+            }
+        }
     }
 
     private static string Signature(WindowsSuiteFilter.Row row) => row.Class + "|" + string.Join(",", row.Methods);
