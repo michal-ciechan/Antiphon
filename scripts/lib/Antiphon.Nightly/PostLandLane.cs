@@ -420,6 +420,8 @@ namespace Antiphon.Nightly
                     }
                     watch.Stop();
                     shard.Exit = shardExit;
+                    if (shardExit == TestHostExit.Abnormal)
+                        stderr.WriteLine(shard.Id + " " + TestHostExit.FromLog(shardExit, slotLog));
                     var fresh = File.Exists(trxPath) && File.GetLastWriteTimeUtc(trxPath) >= started.AddSeconds(-2);
                     if (!fresh && File.Exists(trxPath)) File.Delete(trxPath);
                     shard.Slow = false;
