@@ -75,7 +75,7 @@ public class C2822InterruptedBriefTests
     {
         var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
-            TimeProvider = QueueTestClock.Advancing(20),
+            TimeProvider = QueueTestClock.SkippingDelays(),
             ConfigureDeliveryVerification = v =>
             {
                 v.PollIntervalMs = 500;

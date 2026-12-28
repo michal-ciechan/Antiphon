@@ -245,7 +245,7 @@ public class C2832HeldMessagePageTests
         var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
             AlwaysOn = alwaysOn,
-            TimeProvider = QueueTestClock.Advancing(20),
+            TimeProvider = QueueTestClock.SkippingDelays(),
             ConfigureDeliveryVerification = v =>
             {
                 v.PollIntervalMs = 500;

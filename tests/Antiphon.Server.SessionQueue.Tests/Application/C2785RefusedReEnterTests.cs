@@ -200,7 +200,7 @@ public class C2785RefusedReEnterTests
     {
         var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
-            ClockSpeed = 5,
+            TimeProvider = QueueTestClock.SkippingDelays(),
             ConfigureDeliveryVerification = v => v.TranscriptConfirmTimeoutSeconds = 15,
         });
         await h.InsertTurnAsync("an earlier prompt", "an earlier answer");

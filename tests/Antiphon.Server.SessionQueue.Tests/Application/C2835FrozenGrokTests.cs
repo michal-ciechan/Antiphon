@@ -108,7 +108,7 @@ public class C2835FrozenGrokTests
     [Test, MatrixDataSource]
     public async Task C2835_The_last_moment_can_prevent_the_restart([Matrix] LastMoment sign)
     {
-        await using var h = await CreateAsync();
+        await using var h = await CreateAsync(secondFlow: true);
         var typed = await TypeAsync(h);
         await SweepEachMinuteAsync(h, typed, from: 2, to: 6);
         // The parked row is saved right before that wait, which takes a second here.
@@ -190,12 +190,12 @@ public class C2835FrozenGrokTests
         }
     }
 
-    private static async Task<BridgeQueueHarness> CreateAsync(bool alwaysOn = true)
+    private static async Task<BridgeQueueHarness> CreateAsync(bool alwaysOn = true, bool secondFlow = false)
     {
         var h = await BridgeQueueHarness.CreateAsync(new()
         {
             AlwaysOn = alwaysOn,
-            TimeProvider = QueueTestClock.Advancing(20),
+            TimeProvider = secondFlow ? QueueTestClock.Advancing(20) : QueueTestClock.SkippingDelays(),
             ConfigureDeliveryVerification = v =>
             {
                 v.PollIntervalMs = 500;

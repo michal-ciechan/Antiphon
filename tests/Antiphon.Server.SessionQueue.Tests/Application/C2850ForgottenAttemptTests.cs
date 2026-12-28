@@ -563,7 +563,7 @@ public class C2850ForgottenAttemptTests
         var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
             AlwaysOn = alwaysOn,
-            TimeProvider = QueueTestClock.Advancing(20),
+            TimeProvider = QueueTestClock.SkippingDelays(),
             ConfigureDeliveryVerification = v =>
             {
                 v.PollIntervalMs = 500;

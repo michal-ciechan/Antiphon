@@ -208,7 +208,7 @@ public class C2809RefocusAlwaysOnTests
         var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
             AlwaysOn = true,
-            TimeProvider = QueueTestClock.Advancing(20),
+            TimeProvider = QueueTestClock.SkippingDelays(),
             ConfigureDeliveryVerification = v =>
             {
                 v.EvidenceTimeoutSeconds = 20;

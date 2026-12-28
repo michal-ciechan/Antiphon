@@ -273,7 +273,7 @@ public class C2825GrokRunningTurnTests
         var h = await BridgeQueueHarness.CreateAsync(new()
         {
             AlwaysOn = true,
-            TimeProvider = QueueTestClock.Advancing(20),
+            TimeProvider = QueueTestClock.SkippingDelays(),
             ConfigureDeliveryVerification = v =>
             {
                 v.PollIntervalMs = 500;

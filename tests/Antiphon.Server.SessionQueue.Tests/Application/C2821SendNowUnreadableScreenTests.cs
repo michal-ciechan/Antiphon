@@ -157,7 +157,7 @@ public class C2821SendNowUnreadableScreenTests
         var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
             AlwaysOn = true,
-            TimeProvider = QueueTestClock.Advancing(20),
+            TimeProvider = QueueTestClock.SkippingDelays(),
             ConfigureDeliveryVerification = v =>
             {
                 v.EvidenceTimeoutSeconds = 15;

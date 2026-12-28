@@ -45,6 +45,7 @@ public class C2742OverflowRecoveryTests
     {
         var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
+            TimeProvider = QueueTestClock.SkippingDelays(),
             ConfigureDeliveryVerification = v => v.PostFailureConfirmGraceSeconds = 0,
         });
         var baseline = await h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
@@ -91,7 +92,7 @@ public class C2742OverflowRecoveryTests
     [Test]
     public async Task C2742_Never_typed_row_cannot_append_to_an_overflowed_draft()
     {
-        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { ClockSpeed = 5 });
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { TimeProvider = QueueTestClock.SkippingDelays() });
         var id = await h.SeedPendingMessageAsync("new message");
         h.Adapter.PrimeComposer(Body);
         h.Adapter.RenderedScreenOverride = FinalFrame;
@@ -115,7 +116,7 @@ public class C2742OverflowRecoveryTests
     [Test]
     public async Task C2742_Send_now_reports_an_overflowed_draft_as_screen_unknown()
     {
-        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { ClockSpeed = 5 });
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { TimeProvider = QueueTestClock.SkippingDelays() });
         var id = await h.SeedPendingMessageAsync("new message");
         h.Adapter.PrimeComposer(Body);
         h.Adapter.RenderedScreenOverride = FinalFrame;
@@ -136,7 +137,7 @@ public class C2742OverflowRecoveryTests
     [Test]
     public async Task C2742_Only_the_typed_draft_is_confirmed_when_a_new_note_waits_in_the_same_batch()
     {
-        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { ClockSpeed = 5 });
+        await using var h = await ClaudeDialogFixture.CreateBridgeAsync(new() { TimeProvider = QueueTestClock.SkippingDelays() });
         var baseline = await h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
         var typed = await h.SeedPendingMessageAsync(Body, origin: QueuedMessageOrigin.Delegation,
             conversationKey: "notes", baselineSequence: baseline, lastDeliveryStartedAt: h.Now - TimeSpan.FromMinutes(1),

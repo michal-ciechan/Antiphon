@@ -32,7 +32,7 @@ public class C2742SwallowedEnterTests
         ClaudeDialogFixture.CreateBridgeAsync(new()
         {
             AlwaysOn = false,
-            ClockSpeed = 5,
+            TimeProvider = QueueTestClock.SkippingDelays(),
             ConfigureDeliveryVerification = v => v.TranscriptConfirmTimeoutSeconds = 15,
         });
 
