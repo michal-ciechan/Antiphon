@@ -28,3 +28,16 @@ Use the shared PostgreSQL template and isolated clones for competing scopes, one
 | CP-7 | green | CP-2 | policy | `/*/*/(TestClassificationPolicyTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(DerivedImpactIndexTests*)/*` | R-2 | pass | 4 | 4 |
 | CP-8 | green | tests/Antiphon.Tests.Invariants | cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | pass | 1 | 3 |
 | CP-9 | green | CP-2 | unsent | `/*/*/AgentSessionLaunchFailureTests/C2785_A_launch_whose_work_is_never_typed_ends_at_the_stall_timeout` | R-1 | pass | 3 | 3 |
+| CP-10 | green | CP-2 | live-lane | `/*/*/(LiveLaneRunnerTests*)\|(NightlyCoreGoldenTests*)/*` | R-2 | pass | 2 | 3 |
+| CP-11 | red | tests/Antiphon.Server.StandingSessions.Tests | attach-before | `/*/*/AgentAttachHerdrTests/*` | D-1 | before fix | 21 | 6 |
+| CP-12 | green | tests/Antiphon.Server.StandingSessions.Tests | attach | `/*/*/AgentAttachHerdrTests/*` | D-1 | pass | 21 | 6 |
+| CP-13 | green | CP-12 | switch | `/*/*/StandingSessionSwitchConcurrencyTests/*` | R-2 | pass | 1 | 5 |
+| CP-14 | green | CP-2 | input | `/*/*/(AgentTaskMidTurnRefineTests*)\|(CodexCliObservationGapTests*)\|(GrokRulesCompactionRecoveryTests*)\|(GrokRulesReadyOrderingTests*)\|(LandRefusalDeliveryWitnessTests*)/*` | R-2 | pass | 5 | 6 |
+| CP-15 | green | CP-4 | drop | `/*/*/SessionMessageQueuePhoneHomeDropTests/*` | R-2 | pass | 1 | 4 |
+| CP-16 | green | tests/Antiphon.Server.Attention.Tests | attention | `/*/*/AttentionServiceTests/*` | R-2 | pass | 1 | 5 |
+| CP-17 | green | tests/Antiphon.Server.PhoneHome.Tests | mention | `/*/*/PhoneHomeOutageMentionTests/*` | R-2 | pass | 1 | 5 |
+| CP-18 | green | tests/Antiphon.Server.Hosting.Tests | abandon | `/*/*/SessionQueueAbandonTests/*` | R-2 | pass | 1 | 5 |
+
+### Review 47947192 repair
+
+D-1 uses the in-process runner and fake Herdr with a single pane. Assert the persisted start reaches a new attachment. Restart the runner with a legacy sidecar and check detach, process survival and row completion. A launched pane with no generation and a replacement attachment with a different generation must stay live. D-2 in CP-1 and CP-2 injects a transport failure before a genuine feature refusal for the same session. Check that the error reaches the operator and the single warning remains available. These cases add no shell processes, sleeps or polling. CP-10 records the original nightly cost roster impact. CP-13 through CP-18 cover the AgentControlService input-delivery-uncertainty glob.

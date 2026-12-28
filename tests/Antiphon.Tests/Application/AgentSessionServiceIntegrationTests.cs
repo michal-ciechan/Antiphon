@@ -1610,6 +1610,36 @@ public class AgentSessionServiceIntegrationTests
         warning.Detail.ShouldContain("sessionGenerationV1");
     }
 
+    [Test]
+    public async Task C2834_Unreachable_runner_propagates_the_error_and_preserves_the_legacy_notice()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = schema.CreateDbContext();
+        var cwd = Directory.GetCurrentDirectory();
+        var (_, session) = await AddStoppedClaudeSessionAsync(db, cwd, cwd);
+        session.Status = SessionStatus.Running;
+        session.EndedAt = null;
+        await db.SaveChangesAsync();
+        var runner = new FakeSessionRunnerClient { CapabilityFailure = new(null, "transport", Definite: false) };
+        var alerts = new StopAlerts();
+        await using var provider = BuildProvider(schema.ConnectionString, alerts);
+        var (service, _) = BuildServiceWithFakes(db, new MockEventBus(), provider, new FakeAgentProtocolAdapter(),
+            cwd, CreateSessionSettings(cwd), runner: runner);
+
+        var failure = await Should.ThrowAsync<RunnerLaunchDeferredException>(() =>
+            service.KillAsync(session.Id, SessionTerminationSource.OperatorRequest, default));
+        failure.Reason.ShouldBe("transport");
+        alerts.Items.ShouldBeEmpty();
+        (await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == session.Id)).Status.ShouldBe(SessionStatus.Stopping);
+
+        runner.CapabilityFailure = null;
+        runner.AdvertiseSessionGeneration = false;
+        await service.KillAsync(session.Id, SessionTerminationSource.OperatorRequest, default);
+        alerts.Items.ShouldHaveSingleItem().Detail.ShouldContain("sessionGenerationV1");
+        runner.KillCalls.ShouldBe(0);
+        runner.KillGenerationCalls.ShouldBeEmpty();
+    }
+
     private sealed class StopAlerts : IAlertService
     {
         public List<AlertRaise> Items { get; } = [];
