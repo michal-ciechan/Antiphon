@@ -3,6 +3,7 @@ using Antiphon.Nightly;
 using Antiphon.Tests.Application;
 using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.Scripts.Nightly;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 using static Antiphon.Tests.Scripts.ExpectedPlatformSkipRosterTests;
@@ -13,7 +14,7 @@ namespace Antiphon.Tests.Invariants;
 [Category("RepositoryInvariant")]
 public sealed class ExpectedPlatformSkipRosterInvariantTests
 {
-    [Test]
+    [Test, ParallelLimiter<RepositoryReaderSpawnLimit>]
     public void Committed_skip_roster_matches_its_methods_and_reasons()
     {
         var rows = new NightlyCaseRows();
@@ -27,11 +28,11 @@ public sealed class ExpectedPlatformSkipRosterInvariantTests
         var c680Rows = committed.Where(e => PsValue.Str(PsValue.Prop(e, "test")).Contains("ClaudeDialogWatchdogCanaryTests", StringComparison.Ordinal)).ToArray();
         var liveRows = committed.Where(e => PsValue.Str(PsValue.Prop(e, "reasonClass")) == "live-context").ToArray();
         rows.Check(c680Rows.Length == 0 && liveRows.Length > 0, "EPS live-context-labeled", "c680=" + c680Rows.Length + " live-context=" + liveRows.Length);
-        Census(rows);
-        rows.ShouldAllPass(8);
+        CheckReasonsAndDrift(rows, committed);
+        rows.ShouldAllPass(6);
     }
 
-    [Test]
+    [Test, ParallelLimiter<RepositoryReaderSpawnLimit>]
     public void Herdr_scheduling_skips_are_accepted_only_on_the_opposite_platform()
     {
         const string testNamespace = "Antiphon.SessionRunner.Tests";
@@ -342,20 +343,34 @@ public sealed class ExpectedPlatformSkipRosterInvariantTests
         PsValue.AsArray(verdict["toleratedSkips"]).Length.ShouldBe(3);
     }
 
-    // The committed roster against tests/: its Windows rows, their source and reason text, and WindowsUnitSkipRoster.cs.
-    private static void Census(NightlyCaseRows rows)
+    // Each source census uses its own git grep and syntax walk. Only the two reason checks
+    // share the nightly reader's mutable method index, so keep those together and in order.
+    [Test, ParallelLimiter<RepositoryReaderSpawnLimit>]
+    public void Committed_windows_skip_roster_names_unique_tests_in_source()
     {
+        var rows = new NightlyCaseRows();
         var committed = NightlyChunkVerdict.SkipRoster(RosterPath);
         var windows = committed.Where(e => PsValue.Str(PsValue.Prop(e, "platform")) == "windows").ToArray();
         var unique = windows.Select(e => PsValue.Str(PsValue.Prop(e, "test"))).Distinct(StringComparer.Ordinal).Count();
         var gaps = NightlyExpectedSkips.SourceGaps(Repo, "windows", committed, null);
         rows.Check(windows.Length > 0 && unique == windows.Length && gaps.Length == 0, "EPS census-matches-source",
             "windows=" + windows.Length + " unique=" + unique + " gaps=" + string.Join(",", gaps));
+        rows.ShouldAllPass(1);
+    }
 
+    [Test, ParallelLimiter<RepositoryReaderSpawnLimit>]
+    public void Source_census_reports_only_the_planted_missing_method()
+    {
+        var rows = new NightlyCaseRows();
+        var committed = NightlyChunkVerdict.SkipRoster(RosterPath);
         var planted = committed.Append(Entry("windows", Missing, "gone")).ToArray();
         var plantedGaps = NightlyExpectedSkips.SourceGaps(Repo, "windows", planted, null);
         rows.Check(plantedGaps.Length == 1 && plantedGaps[0] == Missing, "EPS census-reports-missing", string.Join(",", plantedGaps));
+        rows.ShouldAllPass(1);
+    }
 
+    private static void CheckReasonsAndDrift(NightlyCaseRows rows, object[] committed)
+    {
         var reasonGaps = NightlyExpectedSkips.ReasonGaps(Repo, "windows", committed, null);
         rows.Check(reasonGaps.Length == 0, "EPS reason-text-matches-source", string.Join(",", reasonGaps));
 
