@@ -59,18 +59,109 @@ public class C2813TerminalInputMarkTests
         Pending(h).ShouldBe(marked);
     }
 
+    /// <summary>Text that only the queue or another automatic step typed is nobody's draft, and may not hold a seat.</summary>
     [Test]
-    [Arguments(ConditionalInputOutcomes.ModalBlocked, false)]
-    [Arguments(ConditionalInputOutcomes.Unknown, true)]
-    public async Task C2813_The_guarded_write_of_Claude_follows_the_same_rule(string outcome, bool marked)
+    [MatrixDataSource]
+    public async Task C2813_Automatic_text_leaves_no_mark_when_a_write_is_lost(
+        [Matrix("refused", "timeout", "withheld")] string cause, [Matrix("body", "Enter")] string lost)
+    {
+        await using var h = await CreateAsync();
+        if (lost == "Enter")
+        {
+            await SendAsync(h, "a queued prompt");
+            Pending(h).ShouldBeTrue("its Enter comes next");
+        }
+
+        await FailAsync(h, lost == "Enter" ? "\r" : "a queued prompt", cause, SendAsync);
+
+        Pending(h).ShouldBeFalse();
+    }
+
+    [Test]
+    [Arguments("draft before the prompt", true)]
+    [Arguments("draft before a refused prompt", true)]
+    [Arguments("draft behind the prompt", true)]
+    [Arguments("draft after the lost Enter", true)]
+    [Arguments("deleted draft behind the prompt", false)]
+    [Arguments("deleted draft before the prompt", false)]
+    [Arguments("arrow key before the prompt", false)]
+    public async Task C2813_A_lost_automatic_Enter_keeps_the_mark_of_a_persons_text(string mix, bool marked)
+    {
+        await using var h = await CreateAsync();
+        if (mix.Contains("before"))
+            await TypeAsync(h, mix.StartsWith("arrow") ? "\u001b[A" : Draft);
+        if (mix == "deleted draft before the prompt")
+            await TypeAsync(h, new string('\b', Draft.Length));
+        if (mix == "draft before a refused prompt")
+            await FailAsync(h, "a queued prompt", "refused", SendAsync);
+        else
+            await SendAsync(h, "a queued prompt");
+        if (mix.Contains("behind"))
+            await TypeAsync(h, Draft);
+        if (mix == "deleted draft behind the prompt")
+            await TypeAsync(h, new string('\b', Draft.Length));
+
+        await FailAsync(h, "\r", "timeout", SendAsync);
+        if (mix == "draft after the lost Enter")
+            await TypeAsync(h, Draft);
+
+        Pending(h).ShouldBe(marked);
+    }
+
+    /// <summary>An Esc is open until the next character. The lost Enter ends it as an Enter that arrived does.</summary>
+    [Test]
+    public async Task C2813_An_open_Esc_does_not_outlive_the_lost_automatic_Enter()
+    {
+        await using var h = await CreateAsync();
+        await SendAsync(h, "a queued prompt");
+        await TypeAsync(h, "\u001b");
+        await FailAsync(h, "\r", "timeout", SendAsync);
+        await TypeAsync(h, "x");
+        Pending(h).ShouldBeTrue();
+        await TypeAsync(h, "\b");
+        Pending(h).ShouldBeFalse();
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C2813_A_letter_without_an_answer_counts_before_the_lost_automatic_Enter(bool arrived)
+    {
+        await using var h = await CreateAsync();
+        await SendAsync(h, "a queued prompt");
+        var letter = Hold(h, "x");
+        var typing = TypeAsync(h, "x");
+        await FailAsync(h, "\r", "timeout", SendAsync);
+
+        if (arrived)
+        {
+            letter.SetResult();
+            await typing;
+        }
+        else
+        {
+            letter.SetException(Failure("refused"));
+            await Should.ThrowAsync<Exception>(() => typing);
+        }
+
+        Pending(h).ShouldBe(arrived);
+    }
+
+    [Test]
+    [Arguments(ConditionalInputOutcomes.ModalBlocked)]
+    [Arguments(ConditionalInputOutcomes.Unknown)]
+    public async Task C2813_The_guarded_write_of_Claude_follows_the_same_rule(string outcome)
     {
         await using var h = await PhoneHomeOutageHarness.CreateAsync(remote: false);
         h.Bridge.Adapter.ConditionalOutcomeOverride = outcome;
 
-        await Should.ThrowAsync<Exception>(() => h.Runtime.SendInputAsync(h.SessionId, Draft, CancellationToken.None, trackManualTurn: false));
+        await Should.ThrowAsync<Exception>(() => SendAsync(h, "a queued prompt"));
+        Pending(h).ShouldBeFalse();
 
-        h.Bridge.Adapter.ConditionalInputs.ShouldBe([Draft]);
-        Pending(h).ShouldBe(marked);
+        await TypeAsync(h, Draft);
+        await Should.ThrowAsync<Exception>(() => SendAsync(h, "\r"));
+        Pending(h).ShouldBeTrue();
+        h.Bridge.Adapter.ConditionalInputs.ShouldBe(["a queued prompt", "\r"]);
     }
 
     [Test]
@@ -116,7 +207,7 @@ public class C2813TerminalInputMarkTests
     [Arguments("after", false)]
     [Arguments("before-the-answer", false)]
     [Arguments("other-text", true)]
-    [Arguments("older-record", true)]
+    [Arguments("older-record", true)] // The same text a moment before, whose record came late.
     [Arguments("newer-text", true)]
     public async Task C2813_The_record_of_the_prompt_ends_the_mark_of_a_lost_Enter(string record, bool marked)
     {
@@ -138,7 +229,7 @@ public class C2813TerminalInputMarkTests
                 await TypeAsync(h, "x");
             Pending(h).ShouldBeTrue();
             await RecordPromptAsync(h, record == "other-text" ? "three\nlines" : "two\nlines",
-                record == "older-record" ? before.AddMinutes(-1) : h.Bridge.Now);
+                record == "older-record" ? before.AddSeconds(-10) : h.Bridge.Now);
         }
 
         Pending(h).ShouldBe(marked);
@@ -169,11 +260,16 @@ public class C2813TerminalInputMarkTests
     private static Task TypeAsync(PhoneHomeOutageHarness h, string input) =>
         h.Runtime.SendInteractiveInputAsync(h.SessionId, input, CancellationToken.None, trackManualTurn: false);
 
-    private static async Task FailAsync(PhoneHomeOutageHarness h, string input, string cause)
+    /// <summary>What the queue does: the same terminal, but nobody's draft.</summary>
+    private static Task SendAsync(PhoneHomeOutageHarness h, string input) =>
+        h.Runtime.SendInputAsync(h.SessionId, input, CancellationToken.None, trackManualTurn: false);
+
+    private static async Task FailAsync(PhoneHomeOutageHarness h, string input, string cause,
+        Func<PhoneHomeOutageHarness, string, Task>? write = null)
     {
         var before = h.Bridge.Adapter.BeforeInput;
         h.Bridge.Adapter.BeforeInput = (_, _) => Task.FromException(Failure(cause));
-        await Should.ThrowAsync<Exception>(() => TypeAsync(h, input));
+        await Should.ThrowAsync<Exception>(() => (write ?? TypeAsync)(h, input));
         h.Bridge.Adapter.BeforeInput = before;
     }
 

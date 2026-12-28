@@ -96,6 +96,44 @@ public sealed class GhostSeatReleaseTests
     }
 
     [Test]
+    [Arguments(AgentTaskStatus.Failed, AgentKind.Codex)]
+    [Arguments(AgentTaskStatus.Succeeded, AgentKind.Codex)]
+    [Arguments(AgentTaskStatus.Succeeded, AgentKind.Grok)]
+    public async Task C2813_A_queued_prompt_whose_Enter_was_lost_releases_a_used_seat(
+        AgentTaskStatus status, AgentKind kind, CancellationToken ct)
+    {
+        await using var world = await World.StartAsync();
+        await world.SeedFailedAsync(60, Mirror("equal", false), failure: null, status: status, kind: kind);
+        await world.Runtime.SendInputAsync(world.SessionId, "a queued prompt", ct, trackManualTurn: false);
+        world.Runner.InputFailure = new HttpRequestException(HttpRequestError.ConnectionError, "Connection refused");
+        await Should.ThrowAsync<HttpRequestException>(() =>
+            world.Runtime.SendInputAsync(world.SessionId, "\r", ct, trackManualTurn: false));
+
+        await world.RetireAsync();
+
+        (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Stopped);
+    }
+
+    /// <summary>The read of the output sequence before a key can be slower than that of the next key.</summary>
+    [Test]
+    public async Task C2813_The_mark_follows_the_order_in_which_the_runner_gets_the_keys(CancellationToken ct)
+    {
+        await using var world = await World.StartAsync();
+        await world.SeedFailedAsync(60, Mirror("equal", false), failure: null);
+        var (slow, reading) = (new TaskCompletionSource(), new TaskCompletionSource());
+        world.Runner.BeforeGet = () => { reading.TrySetResult(); return slow.Task; };
+        var letter = world.Runtime.SendInteractiveInputAsync(world.SessionId, "a", ct, trackManualTurn: false);
+        await reading.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        world.Runner.BeforeGet = null;
+        await world.Runtime.SendInteractiveInputAsync(world.SessionId, "\r", ct, trackManualTurn: false);
+        slow.SetResult();
+        await letter;
+
+        world.Runner.SentInputs.ShouldBe(["\r", "a"]);
+        world.Runtime.HasPendingTerminalInput(world.SessionId).ShouldBeTrue();
+    }
+
+    [Test]
     [Arguments(AgentTaskStatus.Failed)]
     [Arguments(AgentTaskStatus.Succeeded)]
     public async Task C2813_A_draft_whose_Enter_was_refused_keeps_a_used_seat(AgentTaskStatus status, CancellationToken ct)

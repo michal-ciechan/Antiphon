@@ -2379,7 +2379,7 @@ public sealed partial class AgentSessionRuntime
         {
             if (expectedComposer is not null)
                 throw new ProviderDialogInputRefusedException(ConditionalInputOutcomes.ObservationUnknown);
-            await SendInteractiveInputAsync(sessionId, input, ct, trackManualTurn, taskLaunch);
+            await WriteInputAsync(sessionId, input, byPerson: false, ct, trackManualTurn, taskLaunch);
             return;
         }
         // A busy Claude redraw can invalidate a snapshot before the conditional write. Only
@@ -2404,7 +2404,7 @@ public sealed partial class AgentSessionRuntime
             bool submitted;
             try
             {
-                submitted = await WriteTerminalInputAsync(sessionId, input, async () =>
+                submitted = await WriteTerminalInputAsync(sessionId, input, byPerson: false, async () =>
                     ProviderDialogObservationService.RequireWritten(await WriteConditionalAsync(sessionId, request, ct)));
             }
             catch (ProviderDialogInputRefusedException ex)
@@ -2429,22 +2429,26 @@ public sealed partial class AgentSessionRuntime
 
     /// <summary>The explicit authenticated terminal-input route; never inferred from turn tracking.</summary>
     public async Task SendInteractiveInputAsync(
-        Guid sessionId, string input, CancellationToken ct, bool trackManualTurn = true, RunnerTaskLaunch? taskLaunch = null)
+        Guid sessionId, string input, CancellationToken ct, bool trackManualTurn = true, RunnerTaskLaunch? taskLaunch = null) =>
+        await WriteInputAsync(sessionId, input, byPerson: true, ct, trackManualTurn, taskLaunch);
+
+    private async Task WriteInputAsync(
+        Guid sessionId, string input, bool byPerson, CancellationToken ct, bool trackManualTurn, RunnerTaskLaunch? taskLaunch)
     {
         if (string.IsNullOrEmpty(input))
             return;
 
-        var sequenceBeforeInput = 0L;
-        var submittedCommand = await WriteTerminalInputAsync(sessionId, input, async () =>
+        // Before the write begins: this read can overtake that of the next key.
+        var sequenceBeforeInput = _testAdapters.ContainsKey(sessionId)
+            ? GetDeltaSequenceOrDefault(sessionId) : await GetRunnerSequenceOrDefaultAsync(sessionId, ct);
+        var submittedCommand = await WriteTerminalInputAsync(sessionId, input, byPerson, async () =>
         {
             if (_testAdapters.TryGetValue(sessionId, out var adapter))
             {
-                sequenceBeforeInput = GetDeltaSequenceOrDefault(sessionId);
                 await InputWriteTrace.WriteAsync(input, () => adapter.SendInputAsync(input, ct));
                 return;
             }
 
-            sequenceBeforeInput = await GetRunnerSequenceOrDefaultAsync(sessionId, ct);
             if (taskLaunch is null)
                 await _runnerClient.SendInputAsync(sessionId, input, ct);
             else
@@ -2757,10 +2761,10 @@ public sealed partial class AgentSessionRuntime
     }
 
     /// <summary>One write to the terminal and what it says about unfinished text. True: it submitted a command.</summary>
-    private async Task<bool> WriteTerminalInputAsync(Guid sessionId, string input, Func<Task> write)
+    private async Task<bool> WriteTerminalInputAsync(Guid sessionId, string input, bool byPerson, Func<Task> write)
     {
         var pendingInput = _pendingInputs.GetOrAdd(sessionId, _ => new PendingTerminalInput());
-        var entry = pendingInput.Begin(input, UtcNow());
+        var entry = pendingInput.Begin(input, byPerson, UtcNow());
         var trace = InputWriteTrace.BeginWrite();
         try
         {
@@ -2996,7 +3000,7 @@ public sealed partial class AgentSessionRuntime
     /// </summary>
     private sealed class PendingTerminalInput
     {
-        internal sealed record Write(string Input, DateTime StartedAt)
+        internal sealed record Write(string Input, bool ByPerson, DateTime StartedAt)
         {
             public TerminalWrite State { get; set; }
         }
@@ -3008,6 +3012,10 @@ public sealed partial class AgentSessionRuntime
         private readonly List<(string Text, DateTime At)> _prompts = [];
         private int _escapeStart = -1;
         private bool _pasting;
+        // Where the first character that a person typed stands. Text goes away at the end or altogether, so one
+        // place is enough to know whether any is left. -1: the text is all from automatic steps.
+        private int _personFrom = -1;
+        private bool _byPerson;
         // The part of the buffer that an Enter with an unknown result may have submitted, and when it began.
         private int _unconfirmed;
         private DateTime _unconfirmedAt;
@@ -3021,9 +3029,9 @@ public sealed partial class AgentSessionRuntime
             }
         }
 
-        public Write Begin(string input, DateTime now)
+        public Write Begin(string input, bool byPerson, DateTime now)
         {
-            var write = new Write(input, now);
+            var write = new Write(input, byPerson, now);
             lock (_gate)
                 _writes.Add(write);
             return write;
@@ -3037,7 +3045,14 @@ public sealed partial class AgentSessionRuntime
                 write.State = state;
                 while (_writes.Count > 0 && _writes[0].State != TerminalWrite.InFlight)
                 {
-                    if (_writes[0].State != TerminalWrite.NotSent)
+                    if (_writes[0] is { ByPerson: false, State: not TerminalWrite.Sent } lost && _personFrom < 0)
+                    {
+                        // Text that only automatic steps typed is nobody's draft. Lost text sets no mark, and a lost
+                        // Enter ends it: no other key may ever come, and the mark would hold the seat for good.
+                        if (lost.Input.EndsWith('\r'))
+                            Clear();
+                    }
+                    else if (_writes[0].State != TerminalWrite.NotSent)
                         submittedCommand |= Append(_writes[0]);
                     _writes.RemoveAt(0);
                 }
@@ -3060,10 +3075,15 @@ public sealed partial class AgentSessionRuntime
 
         private void Confirm(string text, DateTime at)
         {
+            // No tolerance for the clocks: the record of the same text sent a moment earlier can come late, and it
+            // says nothing about this one. What a person typed keeps its mark in doubt.
             if (_unconfirmed == 0 || at < _unconfirmedAt
                 || !ComposerDeliveryEvidence.WholeBodyEquals(_buffer.ToString(0, _unconfirmed), text))
                 return;
             _buffer.Remove(0, _unconfirmed);
+            // What is left was typed after that Enter. Who typed it is not known any more if a person typed before it.
+            if (_personFrom >= 0)
+                _personFrom = _buffer.Length == 0 ? -1 : Math.Max(0, _personFrom - _unconfirmed);
             if (_escapeStart >= 0)
                 _escapeStart -= _unconfirmed;
             _unconfirmed = 0;
@@ -3073,24 +3093,43 @@ public sealed partial class AgentSessionRuntime
         {
             _buffer.Clear();
             _unconfirmed = 0;
+            _personFrom = -1;
+            _escapeStart = -1;
+        }
+
+        private void Add(char ch)
+        {
+            if (_byPerson && _personFrom < 0)
+                _personFrom = _buffer.Length;
+            _buffer.Append(ch);
+        }
+
+        private void Truncate(int length)
+        {
+            _buffer.Length = length;
+            if (_personFrom >= length)
+                _personFrom = -1;
+            if (_unconfirmed > length)
+                _unconfirmed = 0;
         }
 
         /// <summary>A write with an unknown result can only add text. What it may have removed stays.</summary>
         private bool Append(Write write)
         {
             var sent = write.State == TerminalWrite.Sent;
+            _byPerson = write.ByPerson;
             var submittedCommand = false;
             foreach (var ch in write.Input)
             {
                 if (_pasting)
                 {
                     // Even a newline is literal until the closing marker arrives.
-                    _buffer.Append(ch);
+                    Add(ch);
                     var end = PtyInputEncoding.PasteEnd;
                     var start = _buffer.Length - end.Length;
                     if (ch == end[^1] && start >= 0 && _buffer.ToString(start, end.Length) == end)
                     {
-                        _buffer.Length = start;
+                        Truncate(start);
                         _pasting = false;
                     }
                     continue;
@@ -3117,8 +3156,8 @@ public sealed partial class AgentSessionRuntime
 
                 if (ch is '\b' or '\u007f')
                 {
-                    if (sent && _buffer.Length > 0 && --_buffer.Length < _unconfirmed)
-                        _unconfirmed = 0;
+                    if (sent && _buffer.Length > 0)
+                        Truncate(_buffer.Length - 1);
                     continue;
                 }
 
@@ -3130,7 +3169,7 @@ public sealed partial class AgentSessionRuntime
                 }
 
                 if (!char.IsControl(ch))
-                    _buffer.Append(ch);
+                    Add(ch);
             }
 
             return submittedCommand;
@@ -3152,7 +3191,7 @@ public sealed partial class AgentSessionRuntime
             var length = _buffer.Length - start;
             if (length == 0 ? ch is '[' or 'O' : ch is >= ' ' and <= '?')
             {
-                _buffer.Append(ch);
+                Add(ch);
                 return true;
             }
 
@@ -3164,7 +3203,7 @@ public sealed partial class AgentSessionRuntime
             var paste = PtyInputEncoding.PasteStart;
             _pasting = ch == paste[^1] && length == paste.Length - 2
                 && _buffer.ToString(start, length) == paste[1..^1];
-            _buffer.Length = start;
+            Truncate(start);
             return true;
         }
     }

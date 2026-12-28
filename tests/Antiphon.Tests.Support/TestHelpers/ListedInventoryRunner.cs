@@ -31,8 +31,15 @@ internal sealed class ListedInventoryRunner : ISessionRunnerClient
         return Task.FromResult(Session(sessionId, "Running"));
     }
 
-    public Task<SessionRunnerSessionDto> GetAsync(Guid sessionId, CancellationToken ct) =>
-        Task.FromResult(Sessions.FirstOrDefault(s => s.SessionId == sessionId) ?? Session(sessionId, "Running"));
+    /// <summary>When set, a session read waits for it first.</summary>
+    public Func<Task>? BeforeGet { get; set; }
+
+    public async Task<SessionRunnerSessionDto> GetAsync(Guid sessionId, CancellationToken ct)
+    {
+        if (BeforeGet is { } before)
+            await before();
+        return Sessions.FirstOrDefault(s => s.SessionId == sessionId) ?? Session(sessionId, "Running");
+    }
 
     public Task<SessionRunnerBufferDto> GetBufferAsync(Guid sessionId, CancellationToken ct) =>
         Task.FromResult(new SessionRunnerBufferDto(sessionId, "> ", 0));
@@ -61,11 +68,15 @@ internal sealed class ListedInventoryRunner : ISessionRunnerClient
     }
 
     public Exception? InputFailure { get; set; }
+    public List<string> SentInputs { get; } = [];
 
     public Task SendInputAsync(Guid sessionId, string input, CancellationToken ct)
     {
         Inputs++;
-        return InputFailure is { } failure ? Task.FromException(failure) : Task.CompletedTask;
+        if (InputFailure is { } failure)
+            return Task.FromException(failure);
+        SentInputs.Add(input);
+        return Task.CompletedTask;
     }
 
     public Task ClearLiveBufferAsync(Guid sessionId, CancellationToken ct) => Task.CompletedTask;
