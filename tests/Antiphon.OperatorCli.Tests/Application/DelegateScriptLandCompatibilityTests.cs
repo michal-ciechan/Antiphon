@@ -125,6 +125,8 @@ public sealed class DelegateScriptLandCompatibilityTests
         stub.Requests[0].Path.ShouldBe("/api/version");
         stub.LegacyLandPosts.ShouldBe(0);
         sw.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(4));
+        result.Output.ShouldContain("/api/version timed out after 1 s");
+        result.Output.ShouldNotContain("does not advertise");
         result.Output.ShouldNotContain("Queued land");
     }
 
@@ -134,13 +136,17 @@ public sealed class DelegateScriptLandCompatibilityTests
         await using var stub = LandApiStub.WithVersion(200, LandApiStub.CompatibleVersion(VersionSha, ["land-v2"], null),
             delay: TimeSpan.FromSeconds(8));
         var sw = Stopwatch.StartNew();
-        var result = await DelegateScriptRunner.RunAsync(stub.Url, LandArgs());
+        var result = await DelegateScriptRunner.RunAsync(stub.Url,
+            [.. LandArgs(), "--review-evidence-id", Guid.NewGuid().ToString("D"), "--recover-reviewed-source"]);
         sw.Stop();
         result.ExitCode.ShouldBe(1, result.Output);
+        stub.Requests.Single().Path.ShouldBe("/api/version");
         stub.LegacyLandPosts.ShouldBe(0);
         stub.Requests.ShouldNotContain(r => r.Method == "POST");
         sw.Elapsed.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromSeconds(5));
         sw.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(8));
+        result.Output.ShouldContain("/api/version timed out after 5 s");
+        result.Output.ShouldNotContain("does not advertise");
     }
 
     [Test]
