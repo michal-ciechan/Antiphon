@@ -135,9 +135,8 @@ public sealed class RepositoryChildRecoveryCommandTests
             $"retained (alive): {alive} pid=11 written={written[alive]}\n"
             + $"recovered (dead): {dead} pid=12 written={written[dead]}\n"
             + $"recovered ({(OperatingSystem.IsLinux() ? "dead" : "reused")}): {reused} pid=13 written={written[reused]}\n"
-            + $"retained (unknown): {unreadable} pid=14 written={written[unreadable]}\n"
-            + $"recovered (completed): {completed} pid=15 written={written[completed]}\n"
-            + RepositoryChildRecovery.Hint(repo.Path) + "\n");
+            + $"retained (unknown): {unreadable} pid=14 written={written[unreadable]} {RepositoryChildRecovery.MissingLockReason}\n"
+            + $"recovered (completed): {completed} pid=15 written={written[completed]}\n");
         Directory.EnumerateFiles(children).Order(StringComparer.Ordinal).ShouldBe([alive, unreadable]);
         File.Exists(Path.Combine(common, "antiphon", "landing.lock")).ShouldBeTrue("the lock file stays; its handle was the exclusion");
 

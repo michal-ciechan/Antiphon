@@ -291,6 +291,8 @@ internal sealed class RepositoryChildJournal : IDisposable
                 ct.ThrowIfCancellationRequested();
                 ChildRecord? record = null;
                 bool? alive = null;
+                var lockState = ChildLockState.Unknown;
+                ChildRecord? accepted = null;
                 try
                 {
                     if (path.EndsWith(".json", StringComparison.Ordinal))
@@ -301,6 +303,7 @@ internal sealed class RepositoryChildJournal : IDisposable
                     if (record is { SchemaVersion: 1, CommonDirectory.Length: > 0 }
                         && LandingGit.PathsEqual(record.CommonDirectory, common))
                     {
+                        accepted = record;
                         alive = await record.ObserveAsync(path, git, ct);
                         if (alive == true && !record.Completed && windowId is not null
                             && record.WindowId == windowId && record.TaskId == taskId && record.Purpose == "land-verifier")
@@ -315,12 +318,14 @@ internal sealed class RepositoryChildJournal : IDisposable
                             continue;
                         }
                     }
+                    lockState = RepositoryChildLock.Read(path);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or System.Security.SecurityException)
                 {
                     // Unreadable, malformed and undeletable entries remain fences.
                 }
-                first ??= new FencingRecord(record?.Purpose, record?.TaskId, alive == true);
+                first ??= new FencingRecord(record?.Purpose, record?.TaskId, alive == true,
+                    RecoveryCanRemove(accepted, lockState, alive), lockState == ChildLockState.Missing);
                 if (release is null) break;
             }
             return first;
@@ -329,9 +334,29 @@ internal sealed class RepositoryChildJournal : IDisposable
         { return FencingRecord.Untagged; }
     }
 
-    internal sealed record FencingRecord(string? Purpose, Guid? TaskId, bool Alive = false)
+    internal const string MissingLockReason =
+        "no lock file, written by an older server: inspect and delete by hand";
+
+    internal sealed record FencingRecord(string? Purpose, Guid? TaskId, bool Alive = false,
+        bool Recoverable = false, bool MissingLock = false)
     {
         public static readonly FencingRecord Untagged = new(null, null);
+    }
+
+    // Same removal decision as RepositoryChildRecovery.State. alive is the Windows process answer.
+    private static bool RecoveryCanRemove(ChildRecord? record, ChildLockState state, bool? alive)
+    {
+        if (record is not { SchemaVersion: 1 }) return false;
+        if (state == ChildLockState.Held || state == ChildLockState.Unknown
+            || state == ChildLockState.Missing && OperatingSystem.IsLinux())
+            return false;
+        if (record.ProcessId is null)
+            return state == ChildLockState.Free && !record.Completed && record.KernelIdentity is null && record.StartTicks is null;
+        if (record.ProcessId <= 0) return false;
+        if (record.StartTicks is null)
+            return record.Completed && record.KernelIdentity is null;
+        if (record.Completed || record.StartTicks <= 0) return false;
+        return OperatingSystem.IsLinux() || alive == false;
     }
 
     internal sealed record ChildRecord(int SchemaVersion, string CommonDirectory, [property: JsonRequired] int? ProcessId, [property: JsonRequired] long? StartTicks,

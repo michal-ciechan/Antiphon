@@ -191,7 +191,11 @@ public sealed class RepositoryMutationLease(ILandingGit git, IRepositoryFenceObs
                     sentence += $" (owner={slot.Tag.Purpose} task={slot.Tag.TaskId:N})";
             return sentence + "; child is running, wait for it to finish";
         }
-        return sentence + $"; run scripts/antiphon recover-repository-children --repository \"{repository}\"";
+        if (fence.Recoverable)
+            return sentence + $"; run scripts/antiphon recover-repository-children --repository \"{repository}\"";
+        if (fence.MissingLock)
+            return sentence + "; " + RepositoryChildJournal.MissingLockReason;
+        return sentence + "; inspect and delete by hand";
     }
 
     private void ReleaseOwner(string common, Guid acquisitionId)
