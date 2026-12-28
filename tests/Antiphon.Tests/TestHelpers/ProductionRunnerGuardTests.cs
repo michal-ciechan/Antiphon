@@ -1,7 +1,9 @@
 using System.Net.Sockets;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Security;
 using Antiphon.SessionRunner.Contracts;
 using Shouldly;
 using TUnit.Core;
@@ -88,5 +90,65 @@ public class ProductionRunnerGuardTests
             : StringComparison.Ordinal;
         Path.GetFullPath(resolved).StartsWith(temp, comparison).ShouldBeTrue(
             $"CARD-2816: {resolved} is outside {temp}");
+    }
+
+    /// <summary>
+    /// CARD-2818: an empty key ring, store, push key or operator token resolves into the user data
+    /// folder, and the key ring folder is created at composition. The assembly guard must point all
+    /// five paths (with the instructions file) at this process's temp data before any host starts.
+    /// </summary>
+    [Test]
+    public void Every_program_boot_resolves_user_data_paths_outside_the_user_data_folder()
+    {
+        var environment = OrchestratorInstructionsPaths.FromCurrentProcess();
+        var keyRingConfigured = Environment.GetEnvironmentVariable("DataProtection__KeyRingPath");
+        var pushConfigured = Environment.GetEnvironmentVariable("TeamHome__Push__KeyPath");
+        var vapidDefault = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Antiphon", "web-push-vapid.json");
+        (string Name, string Path, string UserDefault)[] resolved =
+        [
+            ("key ring",
+                new DataProtectionSettings { KeyRingPath = keyRingConfigured ?? "" }.ResolveKeyRingPath(environment),
+                new DataProtectionSettings().ResolveKeyRingPath(environment)),
+            ("store",
+                AntiphonDataPaths.ResolveStoreRoot(
+                    environment, Environment.GetEnvironmentVariable("Store__Root"), keyRingConfigured),
+                AntiphonDataPaths.ResolveStoreRoot(environment, null, null)),
+            ("push key",
+                string.IsNullOrWhiteSpace(pushConfigured) ? vapidDefault : pushConfigured,
+                vapidDefault),
+            ("operator token",
+                OperatorTokenFile.ResolvePath(Environment.GetEnvironmentVariable("Operator__TokenPath")),
+                OperatorTokenFile.DefaultPath()),
+            ("instructions",
+                AntiphonDataPaths.ResolveOrchestratorInstructionsPath(
+                    environment,
+                    Environment.GetEnvironmentVariable(ProductionRunnerGuard.OrchestratorInstructionsPathEnvVar)),
+                AntiphonDataPaths.ResolveOrchestratorInstructionsPath(environment, null)),
+        ];
+
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        var temp = Path.GetFullPath(Path.GetTempPath());
+        if (!temp.EndsWith(Path.DirectorySeparatorChar))
+            temp += Path.DirectorySeparatorChar;
+        var failures = new List<string>();
+        foreach (var (name, path, userDefault) in resolved)
+        {
+            var full = Path.GetFullPath(path);
+            var forbidden = Path.GetFullPath(userDefault);
+            if (full.Equals(forbidden, comparison))
+                failures.Add($"{name} {path} is the user path");
+            var folder = Path.GetFullPath(Path.GetDirectoryName(forbidden)!);
+            var prefix = folder.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if (full.Equals(folder, comparison) || full.StartsWith(prefix, comparison))
+                failures.Add($"{name} {path} is inside {folder}");
+            if (!Path.IsPathRooted(path) || !full.StartsWith(temp, comparison))
+                failures.Add($"{name} {path} is outside {temp}");
+        }
+
+        failures.ShouldBeEmpty(string.Join("; ", failures));
     }
 }

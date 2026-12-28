@@ -2,11 +2,15 @@ using System.Text;
 using System.Text.Json;
 using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Security;
+using Antiphon.Server.Infrastructure.Store;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -46,6 +50,65 @@ public class AntiphonAppFixtureHostPathTests
             .Select(key => $"{key}={configuration[key] ?? "<unset>"}")
             .ToList();
         on.ShouldBeEmpty("jobs whose default in code acts on a real host path are on in the test server");
+    }
+
+    /// <summary>
+    /// CARD-2818: the fixture does not link the assembly guard. The key ring is created when the
+    /// server is composed, and a push key left on the user default is overwritten when that new
+    /// ring cannot decrypt it. All five paths must be this fixture's own.
+    /// </summary>
+    [Test]
+    public async Task Every_user_data_path_stays_inside_the_fixture_workspace()
+    {
+        await using var boot = await BootAsync();
+        var services = boot.Fixture.Services;
+        var environment = OrchestratorInstructionsPaths.FromCurrentProcess();
+        var vapidDefault = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Antiphon", "web-push-vapid.json");
+        var push = services.GetRequiredService<IOptions<TeamHomeSettings>>().Value.Push.KeyPath;
+        (string Name, string? Path, string UserDefault)[] resolved =
+        [
+            ("key ring",
+                services.GetRequiredService<DataProtectionKeyRingStatus>().KeyRingPath,
+                new DataProtectionSettings().ResolveKeyRingPath(environment)),
+            ("store",
+                services.GetRequiredService<LocalStore>().Root,
+                AntiphonDataPaths.ResolveStoreRoot(environment, null, null)),
+            ("push key",
+                string.IsNullOrWhiteSpace(push) ? vapidDefault : push,
+                vapidDefault),
+            ("operator token",
+                OperatorTokenFile.ResolvePath(
+                    services.GetRequiredService<IOptions<PhoneHomeRunnerSettings>>().Value.OperatorTokenPath),
+                OperatorTokenFile.DefaultPath()),
+            ("instructions",
+                services.GetRequiredService<IOptions<DelegationSettings>>().Value.OrchestratorInstructions.Path,
+                AntiphonDataPaths.ResolveOrchestratorInstructionsPath(environment, null)),
+        ];
+
+        var failures = new List<string>();
+        foreach (var (name, path, userDefault) in resolved)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !IsInside(path, boot.Workspace))
+                failures.Add($"{name} {path ?? "<unset>"} is outside {boot.Workspace}");
+            else if (SharesUserData(path, userDefault))
+                failures.Add($"{name} {path} is the user path {userDefault}");
+        }
+
+        failures.ShouldBeEmpty(string.Join("; ", failures));
+    }
+
+    private static bool SharesUserData(string candidate, string userDefault)
+    {
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var full = Path.GetFullPath(candidate);
+        var forbidden = Path.GetFullPath(userDefault);
+        if (full.Equals(forbidden, comparison))
+            return true;
+        var folder = Path.GetFullPath(Path.GetDirectoryName(forbidden)!);
+        var prefix = folder.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return full.Equals(folder, comparison) || full.StartsWith(prefix, comparison);
     }
 
     /// <summary>

@@ -3,6 +3,8 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Security;
+using Antiphon.Server.Infrastructure.Store;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -150,6 +152,74 @@ public class ProductionRunnerIsolationTests
         while (!File.Exists(full) && DateTime.UtcNow < deadline)
             await Task.Delay(100);
         File.Exists(full).ShouldBeTrue(full);
+    }
+
+    /// <summary>
+    /// CARD-2818: the key ring is created while the server is composed, before the factory's
+    /// in-memory settings exist. This host's early path has to be its own workspace. The assembly
+    /// guard's temp folder is only the belt for a bare Program boot.
+    /// </summary>
+    [Test]
+    public async Task The_user_data_paths_stay_inside_this_hosts_workspace()
+    {
+        using var client = _factory.CreateClient();
+        (await client.GetAsync("/api/version")).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var workspace = _factory.Services.GetRequiredService<IConfiguration>()["Git:WorkspacePath"];
+        workspace.ShouldNotBeNullOrWhiteSpace();
+        var environment = OrchestratorInstructionsPaths.FromCurrentProcess();
+        var vapidDefault = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Antiphon", "web-push-vapid.json");
+        var push = _factory.Services.GetRequiredService<IOptions<TeamHomeSettings>>().Value.Push.KeyPath;
+        (string Name, string? Path, string UserDefault)[] resolved =
+        [
+            ("key ring",
+                _factory.Services.GetRequiredService<DataProtectionKeyRingStatus>().KeyRingPath,
+                new DataProtectionSettings().ResolveKeyRingPath(environment)),
+            ("store",
+                _factory.Services.GetRequiredService<LocalStore>().Root,
+                AntiphonDataPaths.ResolveStoreRoot(environment, null, null)),
+            ("push key",
+                string.IsNullOrWhiteSpace(push) ? vapidDefault : push,
+                vapidDefault),
+            ("operator token",
+                OperatorTokenFile.ResolvePath(
+                    _factory.Services.GetRequiredService<IOptions<PhoneHomeRunnerSettings>>().Value.OperatorTokenPath),
+                OperatorTokenFile.DefaultPath()),
+            ("instructions",
+                _factory.Services.GetRequiredService<IOptions<DelegationSettings>>().Value.OrchestratorInstructions.Path,
+                AntiphonDataPaths.ResolveOrchestratorInstructionsPath(environment, null)),
+        ];
+
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        var root = Path.GetFullPath(workspace);
+        if (!root.EndsWith(Path.DirectorySeparatorChar))
+            root += Path.DirectorySeparatorChar;
+        var failures = new List<string>();
+        foreach (var (name, path, userDefault) in resolved)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                failures.Add($"{name} is unset");
+                continue;
+            }
+
+            var full = Path.GetFullPath(path);
+            if (!full.StartsWith(root, comparison))
+                failures.Add($"{name} {path} is outside {workspace}");
+            var forbidden = Path.GetFullPath(userDefault);
+            if (full.Equals(forbidden, comparison))
+                failures.Add($"{name} {path} is the user path");
+            var folder = Path.GetFullPath(Path.GetDirectoryName(forbidden)!);
+            var prefix = folder.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if (full.Equals(folder, comparison) || full.StartsWith(prefix, comparison))
+                failures.Add($"{name} {path} is inside {folder}");
+        }
+
+        failures.ShouldBeEmpty(string.Join("; ", failures));
     }
 
     /// <summary>
