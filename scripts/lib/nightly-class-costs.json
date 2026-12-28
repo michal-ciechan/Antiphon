@@ -112,6 +112,12 @@
       "basis": "conservative-bound",
       "source": "CARD-1584: unmeasured class; explicit provisional 300 s per expanded case for isolated app/browser/container setup until release-owned Windows timing replaces it. Not a measured duration or p95. Denominator: committed expanded source census at e5a867361937752b959c1451824ab9716fac83c0 (177 total, seven policy-excluded); no native run in this task."
     },
+    "Antiphon.E2E.Fixtures.ClientPageTests": {
+      "nodes": 39,
+      "seconds": 390,
+      "basis": "conservative-bound",
+      "source": "CARD-1584: page-build cases with a fake build command, without app or browser startup, use the existing provisional 10 s per expanded metadata case. All of them together took 2.5 s on macOS. Native Windows timing is pending."
+    },
     "Antiphon.E2E.Fixtures.PtyBackendEnvGuardTests": {
       "nodes": 1,
       "seconds": 10,

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "28b6d02f3d1cd07d5f230d4383240d3d242c7263b44bcd363bc4afe386b72458",
+  "policyHash": "e639611debdad05b0eb850521a4f2e9c5d517a47f6edc1af5242d0e114229fdb",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -1920,6 +1920,52 @@
           "platform": "windows",
           "reason": "Linux-only by construction: Inbox PTY launch and Linux custody host witnesses.",
           "owner": "CARD-1614"
+        },
+        {
+          "suite": "antiphon",
+          "class": "FileStatTests",
+          "methods": [
+            "The_census_lists_an_old_clone_of_the_real_disk",
+            "The_fields_are_those_of_the_stat_command"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: statx and the stat command of a Linux host. The cases remain required on Linux.",
+          "owner": "CARD-2812"
+        },
+        {
+          "suite": "antiphon",
+          "class": "FileIdentityOpenTests",
+          "methods": [
+            "A_link_is_not_opened_as_the_file_behind_it"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: the open(2) flags of the Linux architectures. The case remains required on Linux.",
+          "owner": "CARD-2811"
+        },
+        {
+          "suite": "checkpoint-contracts",
+          "class": "CheckpointOpenFlagTests",
+          "methods": [
+            "A_link_is_not_read_as_the_file_behind_it",
+            "The_anchored_operations_work_in_a_directory_and_refuse_a_link_to_it"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: the open(2) flags of the Linux architectures. The cases remain required on Linux.",
+          "owner": "CARD-2804"
+        },
+        {
+          "suite": "session-runner",
+          "class": "LinuxStatLayoutTests",
+          "methods": [
+            "A_link_in_the_path_is_refused",
+            "A_recorded_removal_is_read_back_and_reported_once",
+            "An_unknown_architecture_is_refused_before_anything_is_written",
+            "The_facts_of_an_entry_are_those_of_the_stat_command",
+            "The_mount_of_a_link_is_not_the_mount_of_its_target"
+          ],
+          "platform": "windows",
+          "reason": "Linux-only by construction: struct stat and the open(2) flags of the Linux architectures. The cases remain required on Linux.",
+          "owner": "CARD-2804"
         },
         {
           "suite": "pty-host",
