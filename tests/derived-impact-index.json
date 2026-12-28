@@ -32413,8 +32413,11 @@
     {
       "path": "server/Application/Core/AntiphonDataPaths.cs",
       "classes": [
+        "LiveStartupIntegrationTests",
         "LocalStoreTests",
-        "OrchestratorInstructionsPathTests"
+        "OrchestratorInstructionsPathTests",
+        "ProductionRunnerGuardTests",
+        "ProductionRunnerIsolationTests"
       ]
     },
     {
@@ -44417,7 +44420,9 @@
       "classes": [
         "OrchestratorInstructionsEndpointTests",
         "OrchestratorInstructionsRefreshTests",
-        "OrchestratorInstructionsServiceUnitTests"
+        "OrchestratorInstructionsServiceUnitTests",
+        "ProductionRunnerGuardTests",
+        "ProductionRunnerIsolationTests"
       ]
     },
     {
