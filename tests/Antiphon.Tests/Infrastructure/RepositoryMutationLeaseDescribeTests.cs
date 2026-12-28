@@ -7,7 +7,7 @@ namespace Antiphon.Tests.Infrastructure;
 
 /// <summary>CARD-0535 V-2b: DescribeUnavailableAsync is journal-only and never opens landing.lock.</summary>
 [Category("Integration")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class RepositoryMutationLeaseDescribeTests
 {
     [Test]

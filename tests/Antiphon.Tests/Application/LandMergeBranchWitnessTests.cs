@@ -19,7 +19,7 @@ namespace Antiphon.Tests.Application;
 /// the target..source merge scan, a failed merge scan and a failed rebase with no unmerged paths.
 /// </summary>
 [Category("Integration")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 [Category("Slow")]
 public class LandMergeBranchWitnessTests
 {

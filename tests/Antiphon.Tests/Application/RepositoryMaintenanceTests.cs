@@ -15,7 +15,7 @@ namespace Antiphon.Tests.Application;
 /// <summary>CARD-1450 (CARD-1432 F-5): the maintenance ref sweep uses the S2 retained-operation rule
 /// and runs its update-ref batch under the child journal.</summary>
 [Category("Integration")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class RepositoryMaintenanceTests
 {
     /// <summary>An unprotected terminal task keeps the recovery pins of its latest operation and of

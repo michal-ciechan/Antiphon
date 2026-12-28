@@ -10,7 +10,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Infrastructure;
 
 [Category("Integration")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class SettledWorktreeRemovalTests
 {
     [Test]
@@ -103,35 +103,14 @@ public sealed class SettledWorktreeRemovalTests
             if (!OperatingSystem.IsWindows())
                 throw new TUnit.Core.Exceptions.SkipTestException("Requires Windows junctions");
             var alias = Path.Combine(h.ManagedRoot, "alias-junction");
-            var psi = new System.Diagnostics.ProcessStartInfo("cmd.exe")
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                ArgumentList = { "/c", "mklink", "/J", Path.GetFullPath(alias), Path.GetFullPath(h.Host.Fixture.Repository) },
-            };
-            using var proc = System.Diagnostics.Process.Start(psi)!;
-            await proc.WaitForExitAsync();
-            proc.ExitCode.ShouldBe(0);
+            using var link = DirectoryLink.TryCreate(alias, h.Host.Fixture.Repository);
+            link.ShouldNotBeNull();
             request = h.Request(lease) with { Source = h.Host.Fixture.Coordinates with { WorktreePath = alias } };
-            try
-            {
-                h.Host.Fixture.Git.Trace.Clear();
-                var junctioned = await h.RemoveAsync(request, lease);
-                h.RemoveCalls.ShouldBe(0);
-                junctioned.IsClean.ShouldBeFalse();
-                Directory.Exists(h.Host.Fixture.Source).ShouldBeTrue();
-            }
-            finally
-            {
-                using var rm = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe")
-                {
-                    UseShellExecute = false, CreateNoWindow = true,
-                    ArgumentList = { "/c", "rmdir", Path.GetFullPath(alias) },
-                });
-                rm?.WaitForExit();
-            }
+            h.Host.Fixture.Git.Trace.Clear();
+            var junctioned = await h.RemoveAsync(request, lease);
+            h.RemoveCalls.ShouldBe(0);
+            junctioned.IsClean.ShouldBeFalse();
+            Directory.Exists(h.Host.Fixture.Source).ShouldBeTrue();
             return;
         }
         else

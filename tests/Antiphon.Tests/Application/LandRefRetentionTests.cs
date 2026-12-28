@@ -12,7 +12,7 @@ namespace Antiphon.Tests.Application;
 
 /// <summary>CARD-1432 S2 (R2, V-3..V-5): a land deletes its task's land and progress refs at the source.</summary>
 [Category("Integration")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class LandRefRetentionTests
 {
     /// <summary>V-3 (Review 9e126982 D1): a completed land of an unprotected task deletes its observation pins,

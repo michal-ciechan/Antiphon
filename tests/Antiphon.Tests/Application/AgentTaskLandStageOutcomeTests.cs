@@ -21,7 +21,7 @@ namespace Antiphon.Tests.Application;
 /// (that stays in <see cref="DelegationWorktreeTests"/>).
 /// </summary>
 [Category("Integration")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public class AgentTaskLandStageOutcomeTests
 {
     [Test]

@@ -21,7 +21,7 @@ namespace Antiphon.Tests.Infrastructure;
 
 /// <summary>CARD-0641 V-5: name the in-process lease owner while the OS lock is held.</summary>
 [Category("Integration")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class RepositoryMutationLeaseOwnerTests
 {
     [Test]

@@ -17,7 +17,7 @@ namespace Antiphon.Tests.Application;
 /// cleanup is not <c>Refused</c>.
 /// </summary>
 [Category("Integration")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class WorktreeResiduePublicationLaneTests
 {
     private static readonly DateTime Now = new(2026, 10, 22, 10, 0, 0, DateTimeKind.Utc);

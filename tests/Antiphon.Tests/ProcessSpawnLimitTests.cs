@@ -42,9 +42,7 @@ public class ProcessSpawnLimitTests
         typeof(AgentTaskLandRecoveryTests),
         typeof(AgentTaskLandCheckpointWorkerTests),
         // AgentTaskLandHalfResetWindowsTests moved to Antiphon.Server.LandCleanup.Tests, which checks its limiter in the assembly hook.
-        typeof(AgentTaskLandStageOutcomeTests),
         typeof(DelegationWorktreeTests),
-        typeof(Antiphon.Tests.Infrastructure.WorktreeRemovalAuthorityTests),
         typeof(Antiphon.Tests.Infrastructure.RepositoryMutationLeaseTests),
         typeof(SessionRunnerRuntimeTests),
         // CARD-1729 phase 6: RawPtyAdapterTests, CodexAdapterLocalShellTests and ClaudeAdapterLocalShellTests moved to
@@ -81,10 +79,6 @@ public class ProcessSpawnLimitTests
         // outside the Checkpoints folder is still named.
         // AgentTaskLandIndexLockTests and AgentTaskLandVerifierTests moved to Antiphon.Server.LandProtocol.Tests, which checks
         // their limiters in the assembly hook.
-        // CARD-1421 repair (Review b529639c D-1): these three call DirectoryLink.TryCreate, which ran
-        // Scripts/Fixtures/directory-link.ps1 through ScriptHarnessProcess on Windows and so started pwsh. Since
-        // unit 35 of the 2026-11-22 plan the junction is made in process; they stay strict (a lane move is its own change).
-        typeof(Antiphon.Tests.Infrastructure.WorktreeGuardedCleanupTests),
         // AgentTaskLandHoldVisibilityTests moved to Antiphon.Server.LandDelivery.Tests, which checks its limiter in the assembly hook.
         // Unit 28 (2026-11-22 plan): TaskCeilingScriptTests runs the delegate command in process (no pwsh child) and left this floor.
         // Unit 64 (2026-11-22 plan): LinuxServerRestartGateTests runs the restart-linux-server command in process (no pwsh child) and left this floor.
@@ -97,13 +91,29 @@ public class ProcessSpawnLimitTests
         typeof(AgentTaskDispatchBaseGuardTests),
         // Ten land classes moved to Antiphon.Server.LandProtocol.Tests and Antiphon.Server.LandCleanup.Tests, which check their
         // limiters in their assembly hooks.
-        // Private repositories and clones, including the copied cleanup snapshot. Caller terminals are in-process fakes.
-        typeof(AgentTaskLandPublicationTests),
         typeof(AgentTaskLocalMergeSafetyTests),
         typeof(DelegationScopeHoldTests),
         // CARD-1729 phase 7: GitDiffSpikeTests moved to Antiphon.Server.Git.Tests; ServerGitProcessSpawnLimitTests holds its row.
         typeof(LandSourceIdentityTests),
         typeof(Antiphon.Tests.Infrastructure.LandingGitTests),
+        // Their only children are git, in repositories the case owns. Until 2026-12-28 they ran on the strict lane, some of them
+        // because a junction needed a child process, which DirectoryLink now makes in process.
+        typeof(AgentTaskLandPublicationTests),
+        typeof(AgentTaskLandActiveSourceClaimTests),
+        typeof(AgentTaskLandStageOutcomeTests),
+        typeof(RepairSourceSettlementTests),
+        typeof(LandConflictResolverSpawnTests),
+        typeof(LandRefRetentionTests),
+        typeof(LandMergeBranchWitnessTests),
+        typeof(WorktreeLandingCleanupRetryTests),
+        typeof(WorktreeResiduePublicationLaneTests),
+        typeof(RepositoryMaintenanceTests),
+        typeof(Antiphon.Tests.Infrastructure.WorktreeGuardedCleanupTests),
+        typeof(Antiphon.Tests.Infrastructure.SettledWorktreeRemovalTests),
+        typeof(Antiphon.Tests.Infrastructure.WorktreeRemovalAuthorityTests),
+        typeof(Antiphon.Tests.Infrastructure.RepositoryMutationLeaseOwnerTests),
+        typeof(Antiphon.Tests.Infrastructure.RepositoryMutationLeaseDescribeTests),
+        typeof(Antiphon.Tests.Infrastructure.StartRefGitDirectoryCleanupTests),
     ];
 
     // CARD-1984: a floor, not a census. The limiter is method-level. S1 is HostJq; S2 adds the Rolling trio.

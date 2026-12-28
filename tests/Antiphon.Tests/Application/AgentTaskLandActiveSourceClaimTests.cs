@@ -1,6 +1,5 @@
 using Antiphon.Server.Infrastructure.Data;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using System.Diagnostics;
 using System.Security.Cryptography;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -21,7 +20,7 @@ namespace Antiphon.Tests.Application;
 
 [Category("Integration")]
 [Category("Slow")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class AgentTaskLandActiveSourceClaimTests
 {
     [Test]
@@ -73,7 +72,7 @@ public sealed class AgentTaskLandActiveSourceClaimTests
         {
             alias = Path.Combine(h.Fixture.Root, "alias trees");
             if (OperatingSystem.IsWindows())
-                await MklinkJunctionAsync(alias, Path.Combine(h.Fixture.Root, "trees"));
+                DirectoryLink.TryCreate(alias, Path.Combine(h.Fixture.Root, "trees")).ShouldNotBeNull();
             else Directory.CreateSymbolicLink(alias, Path.Combine(h.Fixture.Root, "trees"));
             claimPath = Path.Combine(alias, "source");
             (await h.Fixture.Git.CanonicalDirectoryAsync(claimPath, CancellationToken.None))
@@ -345,18 +344,5 @@ public sealed class AgentTaskLandActiveSourceClaimTests
         var admin = (await h.Fixture.RequiredAsync(h.Fixture.Source, "rev-parse", "--absolute-git-dir")).Trim();
         var index = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(admin, "index"))));
         return (head, status, registration, index);
-    }
-
-    private static async Task MklinkJunctionAsync(string alias, string target)
-    {
-        var start = new ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var arg in new[] { "/c", "mklink", "/J", Path.GetFullPath(alias), Path.GetFullPath(target) }) start.ArgumentList.Add(arg);
-        using var child = Process.Start(start)!;
-        var output = child.StandardOutput.ReadToEndAsync();
-        var error = child.StandardError.ReadToEndAsync();
-        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await child.WaitForExitAsync(budget.Token);
-        child.ExitCode.ShouldBe(0, await error + await output);
     }
 }

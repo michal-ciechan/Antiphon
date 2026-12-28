@@ -22,7 +22,7 @@ namespace Antiphon.Tests.Application;
 /// merge-back child, with no land goal, stays Shared in the owner's checkout.
 /// </summary>
 [Category("Integration")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class LandConflictResolverSpawnTests
 {
     /// <summary>The owner row's stored RunnerId string. It is not a registered runner.</summary>

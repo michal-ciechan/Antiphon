@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -6,11 +5,11 @@ using TUnit.Core;
 namespace Antiphon.Tests.Infrastructure;
 
 [Category("Integration")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed class StartRefGitDirectoryCleanupTests
 {
     [Test]
-    public async Task C1057_ChildJunction_PreservesOutsideAndRemovesRoot()
+    public void C1057_ChildJunction_PreservesOutsideAndRemovesRoot()
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -22,7 +21,7 @@ public sealed class StartRefGitDirectoryCleanupTests
         var sentinels = fixture.SeedOutside();
         var nested = fixture.SeedOwned();
         var link = fixture.RecordLink(Path.Combine(nested, "junction"), directory: true);
-        await CreateJunctionAsync(fixture, link);
+        CreateJunction(fixture, link);
         AssertReparsePoint(link);
 
         StartRefGit.DeleteDirectory(fixture.Owned);
@@ -33,7 +32,7 @@ public sealed class StartRefGitDirectoryCleanupTests
     }
 
     [Test]
-    public async Task C1057_RootJunction_PreservesOutsideAndRemovesLink()
+    public void C1057_RootJunction_PreservesOutsideAndRemovesLink()
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -44,7 +43,7 @@ public sealed class StartRefGitDirectoryCleanupTests
         using var fixture = new CleanupFixture();
         var sentinels = fixture.SeedOutside();
         var link = fixture.RecordLink(fixture.Owned, directory: true);
-        await CreateJunctionAsync(fixture, link);
+        CreateJunction(fixture, link);
         AssertReparsePoint(link);
 
         StartRefGit.DeleteDirectory(fixture.Owned);
@@ -126,46 +125,8 @@ public sealed class StartRefGitDirectoryCleanupTests
         }
     }
 
-    private static async Task CreateJunctionAsync(CleanupFixture fixture, string link)
-    {
-        var start = new ProcessStartInfo("cmd.exe")
-        {
-            WorkingDirectory = fixture.Scratch,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
-        foreach (var argument in new[] { "/d", "/c", "mklink", "/J", Path.GetFullPath(link), Path.GetFullPath(fixture.Outside) })
-            start.ArgumentList.Add(argument);
-
-        using var process = Process.Start(start)
-            ?? throw new InvalidOperationException("C1057 failed to start required junction creation.");
-        fixture.JunctionChildJoined = false;
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
-        var exit = process.WaitForExitAsync();
-        var completion = Task.WhenAll(exit, stdout, stderr);
-        try
-        {
-            await completion.WaitAsync(TimeSpan.FromSeconds(15));
-        }
-        catch (TimeoutException)
-        {
-            // Own this exact child until it has exited and both redirected streams have drained.
-            if (!process.HasExited)
-                process.Kill(entireProcessTree: true);
-            await completion.WaitAsync(TimeSpan.FromSeconds(5));
-            throw new TimeoutException($"C1057 mklink /J timed out for {link}; child killed and joined.");
-        }
-        finally
-        {
-            fixture.JunctionChildJoined = exit.IsCompletedSuccessfully;
-        }
-
-        process.ExitCode.ShouldBe(0,
-            $"c1057-required-junction-created: stdout={await stdout}; stderr={await stderr}");
-    }
+    private static void CreateJunction(CleanupFixture fixture, string link) =>
+        DirectoryLink.TryCreate(link, fixture.Outside).ShouldNotBeNull("c1057-required-junction-created");
 
     private static void AssertReparsePoint(string link) =>
         File.GetAttributes(link).HasFlag(FileAttributes.ReparsePoint)
@@ -200,7 +161,6 @@ public sealed class StartRefGitDirectoryCleanupTests
         public string Scratch { get; } = Directory.CreateTempSubdirectory("c1057-cleanup-").FullName;
         public string Owned => Path.Combine(Scratch, "owned");
         public string Outside => Path.Combine(Scratch, "outside");
-        public bool JunctionChildJoined { get; set; } = true;
 
         public Sentinel[] SeedOutside()
         {
@@ -247,8 +207,6 @@ public sealed class StartRefGitDirectoryCleanupTests
 
         public void Dispose()
         {
-            if (!JunctionChildJoined)
-                throw new InvalidOperationException($"C1057 junction child did not join; retaining {Scratch}");
             try
             {
                 // No helper-under-test call or recursive deletion, including on the failure path.
