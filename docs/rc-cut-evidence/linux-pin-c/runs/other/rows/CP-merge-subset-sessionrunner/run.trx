@@ -1,0 +1,1369 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="9553c761-cb4c-4833-a732-d897c2cb7bae" name="@6434b33729aa 2026-12-28 08:12:35.3207678" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-28T08:12:03.1807195Z" queuing="2026-12-28T08:12:03.1807195Z" start="2026-12-28T08:12:03.1807195Z" finish="2026-12-28T08:12:35.3228372Z" />
+  <TestSettings name="default" id="e807ee68-bcad-4d27-89ef-1fa9cdaa3d02">
+    <Deployment runDeploymentRoot="_6434b33729aa_2026-12-28_08_12_35.3207678" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="f0168e61-1e89-4096-aee6-1ce4caf3cc72" testId="8b09cb50-56b5-b2f8-0660-61a80f650b3f" testName="C2689_RemovedDispositionKeepsUnprovenHistory(unpublished)" computerName="6434b33729aa" duration="00:00:01.7130906" startTime="2026-12-28T08:12:04.3041836+00:00" endTime="2026-12-28T08:12:06.0172742+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f0168e61-1e89-4096-aee6-1ce4caf3cc72">
+      <Output>
+        <StdOut>[CARD-0045] cleared inherited ANTIPHON_PTY_BACKEND='inbox' — pty tests declare their backend; the suite means the same thing whoever launched it.
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="0f2dac41-36f6-4c8a-8c03-ea6136393962" testId="9165223d-0e21-f0d2-5bf3-adb50805a25e" testName="C2689_HolderAndHistoryDeferralsKeepSeparateBudgets(history first)" computerName="6434b33729aa" duration="00:00:00.9347110" startTime="2026-12-28T08:12:06.0596004+00:00" endTime="2026-12-28T08:12:06.9943114+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="0f2dac41-36f6-4c8a-8c03-ea6136393962" />
+    <UnitTestResult executionId="c0026d3c-38f6-4606-8d39-d71f57333990" testId="1f0b4e14-ec92-ed24-3021-adb350d3d31b" testName="C2140_Transport_credentials_require_native_owner_privacy" computerName="6434b33729aa" duration="00:00:00.0059615" startTime="2026-12-28T08:12:06.9952050+00:00" endTime="2026-12-28T08:12:07.0011665+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c0026d3c-38f6-4606-8d39-d71f57333990" />
+    <UnitTestResult executionId="8331604c-189f-4ded-ac6e-14a460731919" testId="ddff3014-2384-61e7-1e69-5d39fb72315a" testName="C2689_RemovedDispositionKeepsUnprovenHistory(unreadable)" computerName="6434b33729aa" duration="00:00:00.1717986" startTime="2026-12-28T08:12:07.0017144+00:00" endTime="2026-12-28T08:12:07.1735130+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="8331604c-189f-4ded-ac6e-14a460731919" />
+    <UnitTestResult executionId="d35b2083-657d-4468-b7cf-bdb28c9ae74b" testId="da8528b0-7978-43f1-f116-7fd2d930a8a0" testName="C2689_HolderAndHistoryDeferralsKeepSeparateBudgets(holders first)" computerName="6434b33729aa" duration="00:00:00.3465204" startTime="2026-12-28T08:12:07.1741347+00:00" endTime="2026-12-28T08:12:07.5206551+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d35b2083-657d-4468-b7cf-bdb28c9ae74b" />
+    <UnitTestResult executionId="75123b4e-cc7c-4c14-9a65-59cce02fea1e" testId="3691f248-2f68-3f6d-cddf-a80c44b69df6" testName="C2689_RemovedDispositionKeepsUnprovenHistory(broken identity)" computerName="6434b33729aa" duration="00:00:00.2068151" startTime="2026-12-28T08:12:07.5218307+00:00" endTime="2026-12-28T08:12:07.7286458+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="75123b4e-cc7c-4c14-9a65-59cce02fea1e" />
+    <UnitTestResult executionId="3f57e3da-872d-4c14-805e-d82854c95777" testId="db9723f1-e0fa-be4e-b5be-10b6c61305b4" testName="C2689_RemovedDispositionKeepsUnprovenHistory(published)" computerName="6434b33729aa" duration="00:00:00.3824405" startTime="2026-12-28T08:12:07.7300858+00:00" endTime="2026-12-28T08:12:08.1125263+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="3f57e3da-872d-4c14-805e-d82854c95777" />
+    <UnitTestResult executionId="78a294bb-0d6d-4a76-9213-cac1e0f2d684" testId="56b12bed-eaa0-bda7-6ee5-9aec96ba388c" testName="C2744_PushedRefusesMissingDirectory(published)" computerName="6434b33729aa" duration="00:00:00.3074349" startTime="2026-12-28T08:12:08.1136387+00:00" endTime="2026-12-28T08:12:08.4210736+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="78a294bb-0d6d-4a76-9213-cac1e0f2d684" />
+    <UnitTestResult executionId="dc12f0af-93b1-43ec-8f89-85679113ba2b" testId="297623ac-4224-2f21-8439-2aa27cf7c14f" testName="C2689_PushedDispositionKeepsUnprovenHistory(reset source)" computerName="6434b33729aa" duration="00:00:00.4066239" startTime="2026-12-28T08:12:08.4229807+00:00" endTime="2026-12-28T08:12:08.8296046+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="dc12f0af-93b1-43ec-8f89-85679113ba2b" />
+    <UnitTestResult executionId="ebe9d84c-400e-4a62-8aaa-d5742e4c4dda" testId="ebb18d8d-e5a9-b519-93bf-2f03bda75a6d" testName="C2689_PushedDispositionKeepsUnprovenHistory(malformed log)" computerName="6434b33729aa" duration="00:00:00.3119852" startTime="2026-12-28T08:12:08.8304789+00:00" endTime="2026-12-28T08:12:09.1424641+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ebe9d84c-400e-4a62-8aaa-d5742e4c4dda" />
+    <UnitTestResult executionId="1554eecd-d6e7-4c6c-9a0c-9d354b8234c7" testId="2067a6fa-067f-cf8b-279e-aadeb84161b7" testName="C2690_SlotStashSurvivesRelease" computerName="6434b33729aa" duration="00:00:00.3836165" startTime="2026-12-28T08:12:09.1433058+00:00" endTime="2026-12-28T08:12:09.5269223+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="1554eecd-d6e7-4c6c-9a0c-9d354b8234c7" />
+    <UnitTestResult executionId="fb6c531b-b1d5-4b5f-8926-389e681a5198" testId="3dcdb5c7-d823-174a-d25e-ebcc68e02d9c" testName="C2690_AcceptLossRefusesUnsavedAutostash(log fails)" computerName="6434b33729aa" duration="00:00:00.6115421" startTime="2026-12-28T08:12:09.5280011+00:00" endTime="2026-12-28T08:12:10.1395432+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="fb6c531b-b1d5-4b5f-8926-389e681a5198" />
+    <UnitTestResult executionId="f39c2688-754f-4ba6-ae4a-347a173ad03c" testId="ea5a8105-6c9d-02ae-8a35-1fbb934fd2ad" testName="C2690_AcceptLossRefusesUnsavedAutostash(show fails)" computerName="6434b33729aa" duration="00:00:00.7430080" startTime="2026-12-28T08:12:10.1404248+00:00" endTime="2026-12-28T08:12:10.8834328+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f39c2688-754f-4ba6-ae4a-347a173ad03c" />
+    <UnitTestResult executionId="5384efc2-eb13-4fb1-9cdf-4839aa6453bc" testId="e6735f13-55a8-a0fd-cef8-36b252b5e066" testName="C2690_AcceptLossRefusesUnsavedAutostash(unreadable)" computerName="6434b33729aa" duration="00:00:01.1829231" startTime="2026-12-28T08:12:10.8848942+00:00" endTime="2026-12-28T08:12:12.0678173+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="5384efc2-eb13-4fb1-9cdf-4839aa6453bc" />
+    <UnitTestResult executionId="45cf809f-b651-4a37-9c8d-ca5be69bc1c3" testId="9afc8fc3-7e9a-c57d-5fd1-f356588d9ba2" testName="C2690_ReleaseKeepsUnpublishedAutostash(apply rebase)" computerName="6434b33729aa" duration="00:00:00.5910892" startTime="2026-12-28T08:12:12.0693135+00:00" endTime="2026-12-28T08:12:12.6604027+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="45cf809f-b651-4a37-9c8d-ca5be69bc1c3" />
+    <UnitTestResult executionId="70489864-53de-47c0-9d4b-b9356af489f9" testId="87f21af6-39cd-0cc0-4071-33010c498ce8" testName="C2690_ReleaseKeepsUnpublishedAutostash(published rebase)" computerName="6434b33729aa" duration="00:00:00.3987164" startTime="2026-12-28T08:12:12.6611633+00:00" endTime="2026-12-28T08:12:13.0598797+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="70489864-53de-47c0-9d4b-b9356af489f9" />
+    <UnitTestResult executionId="0cd13201-08af-490f-8313-df570fbb61e7" testId="dd340ae4-99b7-dc9f-9e7e-a86a32bf344e" testName="C2690_ReleaseKeepsUnpublishedAutostash(merge)" computerName="6434b33729aa" duration="00:00:00.3253526" startTime="2026-12-28T08:12:13.0624489+00:00" endTime="2026-12-28T08:12:13.3878015+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="0cd13201-08af-490f-8313-df570fbb61e7" />
+    <UnitTestResult executionId="6396e958-39f8-46f6-aad4-e96773180759" testId="8ea8584d-179e-70b0-6c15-1268524314af" testName="C2690_ReleaseKeepsUnpublishedAutostash(rebase)" computerName="6434b33729aa" duration="00:00:00.3457314" startTime="2026-12-28T08:12:13.3887895+00:00" endTime="2026-12-28T08:12:13.7345209+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="6396e958-39f8-46f6-aad4-e96773180759" />
+    <UnitTestResult executionId="f7583c84-843f-476e-ba44-4483f801f395" testId="a93b480b-2b73-8d96-e6f6-1743f1d83049" testName="C2744_PushedRefusesMissingDirectory(unpublished reflog)" computerName="6434b33729aa" duration="00:00:00.2466923" startTime="2026-12-28T08:12:13.7356221+00:00" endTime="2026-12-28T08:12:13.9823144+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f7583c84-843f-476e-ba44-4483f801f395" />
+    <UnitTestResult executionId="f34e1410-53cf-4817-b0e5-f6e31036a41d" testId="c6833346-7bd9-ed8a-0fe5-b5974089b336" testName="C2744_PushedRefusesMissingDirectory(no registration)" computerName="6434b33729aa" duration="00:00:00.2204642" startTime="2026-12-28T08:12:13.9833220+00:00" endTime="2026-12-28T08:12:14.2037862+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f34e1410-53cf-4817-b0e5-f6e31036a41d" />
+    <UnitTestResult executionId="247b3674-ad9e-4215-861b-348d98eff204" testId="972425e5-d60b-c1fa-bd7a-273f2d4f22e5" testName="C2689_PushedDispositionRefusesBrokenIdentity" computerName="6434b33729aa" duration="00:00:00.2789417" startTime="2026-12-28T08:12:14.2047404+00:00" endTime="2026-12-28T08:12:14.4836821+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="247b3674-ad9e-4215-861b-348d98eff204" />
+    <UnitTestResult executionId="257cdfee-4224-4838-95fc-260f99841688" testId="1e416524-7974-10f2-ff6d-ad8f613f44bf" testName="C2689_LargeHistoryStaysOffTheCommandLine" computerName="6434b33729aa" duration="00:00:00.9616494" startTime="2026-12-28T08:12:14.4842715+00:00" endTime="2026-12-28T08:12:15.4459209+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="257cdfee-4224-4838-95fc-260f99841688" />
+    <UnitTestResult executionId="20cde688-1a6c-499d-9a1a-49895b76e404" testId="3f0a5863-6582-3299-e818-af1bd6deb836" testName="C0824_RestartKeepsLeasedSlotForTheServersRelease" computerName="6434b33729aa" duration="00:00:00.2791942" startTime="2026-12-28T08:12:15.4467088+00:00" endTime="2026-12-28T08:12:15.7259030+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="20cde688-1a6c-499d-9a1a-49895b76e404" />
+    <UnitTestResult executionId="a8770236-5a7a-471b-b5e5-e4d42b5d1832" testId="94002b26-8856-81d0-c122-0eb2e37f4e10" testName="C0824_LeaseWaitsForTheDispatcherMutationLock" computerName="6434b33729aa" duration="00:00:02.3465219" startTime="2026-12-28T08:12:15.7266328+00:00" endTime="2026-12-28T08:12:18.0731547+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="a8770236-5a7a-471b-b5e5-e4d42b5d1832" />
+    <UnitTestResult executionId="faed1ebe-d8a1-42c7-b4a5-20762fa2da76" testId="434fdae4-ee41-e269-85c8-72fb3a0314f0" testName="C0824_LeaseThroughDispatcherFrame" computerName="6434b33729aa" duration="00:00:00.1174172" startTime="2026-12-28T08:12:18.0746671+00:00" endTime="2026-12-28T08:12:18.1920843+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="faed1ebe-d8a1-42c7-b4a5-20762fa2da76" />
+    <UnitTestResult executionId="f3ae8eda-8a1a-4562-b144-09aa4c3229cb" testId="7ae74984-7980-9939-caf3-a7bffe7b0b5d" testName="C0824_PublishResolvesSlotByLedger" computerName="6434b33729aa" duration="00:00:00.2969370" startTime="2026-12-28T08:12:18.1928022+00:00" endTime="2026-12-28T08:12:18.4897392+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f3ae8eda-8a1a-4562-b144-09aa4c3229cb" />
+    <UnitTestResult executionId="0221371d-c3aa-4ae3-8753-25d6d9bb2af0" testId="e26a280d-074f-e5b7-115b-d6e44c8bf85b" testName="C0824_LeasedSlotNeverResetByForeignRelease" computerName="6434b33729aa" duration="00:00:00.1141966" startTime="2026-12-28T08:12:18.4904871+00:00" endTime="2026-12-28T08:12:18.6046837+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="0221371d-c3aa-4ae3-8753-25d6d9bb2af0" />
+    <UnitTestResult executionId="00a0b075-5789-48e5-9c40-a99e1898a827" testId="4b24ca1c-e452-a42b-08a1-a48e15896a1d" testName="C0824_StaleGenerationReleaseRefused" computerName="6434b33729aa" duration="00:00:00.4944074" startTime="2026-12-28T08:12:18.6054205+00:00" endTime="2026-12-28T08:12:19.0998279+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="00a0b075-5789-48e5-9c40-a99e1898a827" />
+    <UnitTestResult executionId="56e5dbca-5a95-4f92-8c65-2b0a40f70320" testId="40d46477-68fd-e007-b080-47cfa0481ac9" testName="C0824_RemoveAsyncRefusesSlotManaged(ws-01-d2)" computerName="6434b33729aa" duration="00:00:00.0879934" startTime="2026-12-28T08:12:19.1008465+00:00" endTime="2026-12-28T08:12:19.1888399+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="56e5dbca-5a95-4f92-8c65-2b0a40f70320" />
+    <UnitTestResult executionId="d188150f-9ea4-4ef0-9a7b-9a5b6fbf6efb" testId="e683f7d7-312f-47b7-f917-e90e0837dbff" testName="C0824_RemoveAsyncRefusesSlotManaged(ws-01)" computerName="6434b33729aa" duration="00:00:00.0451457" startTime="2026-12-28T08:12:19.1895452+00:00" endTime="2026-12-28T08:12:19.2346909+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d188150f-9ea4-4ef0-9a7b-9a5b6fbf6efb" />
+    <UnitTestResult executionId="0f638dbe-78c9-47af-ac0c-19dd6f89385f" testId="d46904b6-efce-3838-d50f-1823244bfe1e" testName="C2689_ReleaseProvesPublicationFromFreshOrigin(deleted)" computerName="6434b33729aa" duration="00:00:00.2369170" startTime="2026-12-28T08:12:19.2354884+00:00" endTime="2026-12-28T08:12:19.4724054+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="0f638dbe-78c9-47af-ac0c-19dd6f89385f" />
+    <UnitTestResult executionId="f493b992-a744-4a0b-9f6d-e5f63dff82c4" testId="eeeb50fa-9426-5041-4333-d80c0ad62e64" testName="C0824_BranchCheckedOutInAnotherSlotRefused" computerName="6434b33729aa" duration="00:00:00.1429995" startTime="2026-12-28T08:12:19.4737552+00:00" endTime="2026-12-28T08:12:19.6167547+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f493b992-a744-4a0b-9f6d-e5f63dff82c4" />
+    <UnitTestResult executionId="50e17a78-5add-4ddc-bb33-19de58fdd1a8" testId="85b7104b-fa60-603b-2fec-d82256eee3df" testName="C0824_ReleaseOfLeasingSlotRefused" computerName="6434b33729aa" duration="00:00:00.2929376" startTime="2026-12-28T08:12:19.6172503+00:00" endTime="2026-12-28T08:12:19.9101879+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="50e17a78-5add-4ddc-bb33-19de58fdd1a8" />
+    <UnitTestResult executionId="0fd5af98-d31a-4b7a-ac13-11b5c0b7fc05" testId="f44122bb-9214-33d3-c60d-65fe9360e529" testName="C0824_LeaseQuarantinesFreeSlotWithHolder" computerName="6434b33729aa" duration="00:00:00.3130954" startTime="2026-12-28T08:12:19.9107397+00:00" endTime="2026-12-28T08:12:20.2238351+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="0fd5af98-d31a-4b7a-ac13-11b5c0b7fc05" />
+    <UnitTestResult executionId="4dc3f05a-5286-428b-9ca0-01fd0c30be6a" testId="654217df-d6d4-e888-7826-dccab725147a" testName="C0824_LeaseReverifiesFreeInvariant" computerName="6434b33729aa" duration="00:00:00.3243836" startTime="2026-12-28T08:12:20.2244511+00:00" endTime="2026-12-28T08:12:20.5488347+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="4dc3f05a-5286-428b-9ca0-01fd0c30be6a" />
+    <UnitTestResult executionId="4384169e-99ca-4352-b0f6-fc2bf34a73e7" testId="eda447c6-43c6-b62d-96a7-9e5fc084bdc2" testName="C0824_CrashAtEachPhaseRecoversNeverDirty(Releasing)" computerName="6434b33729aa" duration="00:00:00.2752843" startTime="2026-12-28T08:12:20.5503581+00:00" endTime="2026-12-28T08:12:20.8256424+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="4384169e-99ca-4352-b0f6-fc2bf34a73e7" />
+    <UnitTestResult executionId="579af1bd-fbb6-4ac0-8a0a-8174b2078f54" testId="a34feaa9-e22a-1d9d-5c24-188dfdc353fb" testName="C0824_CrashAtEachPhaseRecoversNeverDirty(Leased)" computerName="6434b33729aa" duration="00:00:00.4287131" startTime="2026-12-28T08:12:20.8264236+00:00" endTime="2026-12-28T08:12:21.2551367+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="579af1bd-fbb6-4ac0-8a0a-8174b2078f54" />
+    <UnitTestResult executionId="f3a869a4-cd46-427f-96a5-6d5cbf4ef4df" testId="5bffe096-4c61-5e29-2626-22e902a33262" testName="C0824_CrashAtEachPhaseRecoversNeverDirty(Leasing)" computerName="6434b33729aa" duration="00:00:00.3643916" startTime="2026-12-28T08:12:21.2559631+00:00" endTime="2026-12-28T08:12:21.6203547+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f3a869a4-cd46-427f-96a5-6d5cbf4ef4df" />
+    <UnitTestResult executionId="f1c41881-3f6a-43ae-9aff-ad0fb440b41f" testId="85601c81-a66b-2d3d-7eb9-3a2340d5873b" testName="C0824_DirtQuarantinesPreservesBytesAndRehomes" computerName="6434b33729aa" duration="00:00:00.2280046" startTime="2026-12-28T08:12:21.6215561+00:00" endTime="2026-12-28T08:12:21.8495607+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f1c41881-3f6a-43ae-9aff-ad0fb440b41f" />
+    <UnitTestResult executionId="1e210c83-87bf-4005-b9ba-3beae8d721d3" testId="7c6794f5-5e3d-35ae-d6f1-8da455c48d1f" testName="C2689_DirectRetryRecoversThrownReset" computerName="6434b33729aa" duration="00:00:00.3828967" startTime="2026-12-28T08:12:21.8502279+00:00" endTime="2026-12-28T08:12:22.2331246+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="1e210c83-87bf-4005-b9ba-3beae8d721d3" />
+    <UnitTestResult executionId="ca898676-d018-4b98-b4a5-54426c382b61" testId="94481ac1-0459-1311-7d2a-d691ab50fbf8" testName="C0824_ConcurrentLeasesNeverShareSlot" computerName="6434b33729aa" duration="00:00:00.6596089" startTime="2026-12-28T08:12:22.2336506+00:00" endTime="2026-12-28T08:12:22.8932595+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ca898676-d018-4b98-b4a5-54426c382b61" />
+    <UnitTestResult executionId="881723d6-d413-4096-b3db-3e87637239af" testId="360a3045-978c-5dfa-804a-44a778c06cc5" testName="C2689_PublishedHistorySourceReleases(ORIG_HEAD)" computerName="6434b33729aa" duration="00:00:00.2081758" startTime="2026-12-28T08:12:22.8940343+00:00" endTime="2026-12-28T08:12:23.1022101+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="881723d6-d413-4096-b3db-3e87637239af" />
+    <UnitTestResult executionId="0f5bd5d7-9ef1-4dc6-820e-a4688115b8fd" testId="cd2bca59-39e7-bb5d-a3cc-193560d79b08" testName="C2689_ReleaseProvesPublicationFromFreshOrigin(published)" computerName="6434b33729aa" duration="00:00:00.2550142" startTime="2026-12-28T08:12:23.1032159+00:00" endTime="2026-12-28T08:12:23.3582301+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="0f5bd5d7-9ef1-4dc6-820e-a4688115b8fd" />
+    <UnitTestResult executionId="4d7c995f-5a3c-4095-9fde-79f528759a01" testId="38ab75a3-cbfa-792a-5dc2-770ea0f19bd3" testName="C2689_PublishedHistorySourceReleases(worktree reflog)" computerName="6434b33729aa" duration="00:00:00.2402110" startTime="2026-12-28T08:12:23.3596321+00:00" endTime="2026-12-28T08:12:23.5998431+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="4d7c995f-5a3c-4095-9fde-79f528759a01" />
+    <UnitTestResult executionId="26edb0be-295e-425c-8f00-8139a4ac30fb" testId="02dd93d1-b582-f72d-fd2a-99e6294edbfc" testName="C2140_Direct_routes_gate_and_replay_bound_lease" computerName="6434b33729aa" duration="00:00:01.9110119" startTime="2026-12-28T08:12:23.6004410+00:00" endTime="2026-12-28T08:12:25.5114529+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="26edb0be-295e-425c-8f00-8139a4ac30fb" />
+    <UnitTestResult executionId="1042019f-7dea-4cd2-89af-3fd688fcb97a" testId="363ed234-44cd-4afa-be15-58274c2a36e9" testName="C2140_Direct_routes_require_credentials_before_custody" computerName="6434b33729aa" duration="00:00:00.1850886" startTime="2026-12-28T08:12:25.5120081+00:00" endTime="2026-12-28T08:12:25.6970967+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="1042019f-7dea-4cd2-89af-3fd688fcb97a" />
+    <UnitTestResult executionId="c4f7d439-e4f8-4b5e-984f-481e95168464" testId="c8afd338-8a4f-d4e9-5c44-51b9ecb98fdc" testName="C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots(descendant)" computerName="6434b33729aa" duration="00:00:00.1308248" startTime="2026-12-28T08:12:25.6975992+00:00" endTime="2026-12-28T08:12:25.8284240+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c4f7d439-e4f8-4b5e-984f-481e95168464" />
+    <UnitTestResult executionId="e8ad1607-75db-4aba-aef8-fe5d24ae551a" testId="76878e1d-afc4-8220-bc05-32792efdc73e" testName="C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots(ancestor)" computerName="6434b33729aa" duration="00:00:00.1164444" startTime="2026-12-28T08:12:25.8289431+00:00" endTime="2026-12-28T08:12:25.9453875+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e8ad1607-75db-4aba-aef8-fe5d24ae551a" />
+    <UnitTestResult executionId="1c5d43e5-de66-48c0-b706-2d3e773b3129" testId="dd3943b9-6a99-b2e9-b0ac-1508469ccf2a" testName="C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots(equal)" computerName="6434b33729aa" duration="00:00:00.1155659" startTime="2026-12-28T08:12:25.9460575+00:00" endTime="2026-12-28T08:12:26.0616234+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="1c5d43e5-de66-48c0-b706-2d3e773b3129" />
+    <UnitTestResult executionId="8e0ac1e3-4aec-4f3e-bcc8-5f23ad522925" testId="aafd4b73-e332-eff6-d3df-4c156cb8d807" testName="C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots(direct)" computerName="6434b33729aa" duration="00:00:00.2045600" startTime="2026-12-28T08:12:26.0620948+00:00" endTime="2026-12-28T08:12:26.2666548+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="8e0ac1e3-4aec-4f3e-bcc8-5f23ad522925" />
+    <UnitTestResult executionId="e8d131e0-8bb2-4dfb-9c33-ffafe679b131" testId="a9b73140-ed44-bd43-f907-289d41da6540" testName="C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots(phone-home)" computerName="6434b33729aa" duration="00:00:00.2310587" startTime="2026-12-28T08:12:26.2671742+00:00" endTime="2026-12-28T08:12:26.4982329+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e8d131e0-8bb2-4dfb-9c33-ffafe679b131" />
+    <UnitTestResult executionId="e337119d-bd72-4e04-8673-45859b20f841" testId="4180c4be-245d-23a0-ac1a-5cb6baa2de6c" testName="C2140_Phone_home_cold_reset_keeps_legacy_duplicate_reply" computerName="6434b33729aa" duration="00:00:00.2348923" startTime="2026-12-28T08:12:26.4987624+00:00" endTime="2026-12-28T08:12:26.7336547+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e337119d-bd72-4e04-8673-45859b20f841" />
+    <UnitTestResult executionId="1bb6ef8f-5115-43b6-b2eb-88a93cbe2d26" testId="2cbeede3-e02c-b967-0127-0b6e6941f2b5" testName="C2689_PublishedHistorySourceReleases(task branch reflog)" computerName="6434b33729aa" duration="00:00:00.1854571" startTime="2026-12-28T08:12:26.7342010+00:00" endTime="2026-12-28T08:12:26.9196581+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="1bb6ef8f-5115-43b6-b2eb-88a93cbe2d26" />
+    <UnitTestResult executionId="fbca2bb3-cf97-4539-8556-825c0d6ac7bd" testId="a5162d1d-ac60-e30f-4f83-7e6a09f7a9a4" testName="C2140_Ledger_view_names_reset_and_quarantine_coordinates" computerName="6434b33729aa" duration="00:00:00.2685310" startTime="2026-12-28T08:12:26.9207462+00:00" endTime="2026-12-28T08:12:27.1892772+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="fbca2bb3-cf97-4539-8556-825c0d6ac7bd" />
+    <UnitTestResult executionId="23d635df-6739-4e29-af9c-626f6a833294" testId="f0c74cda-56e4-737f-b53e-9935b7a84e9e" testName="C2140_Cold_reset_refuses_missing_or_stale_lease_coordinates(True)" computerName="6434b33729aa" duration="00:00:00.3672421" startTime="2026-12-28T08:12:27.1903161+00:00" endTime="2026-12-28T08:12:27.5575582+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="23d635df-6739-4e29-af9c-626f6a833294" />
+    <UnitTestResult executionId="e1705dbe-3029-4986-a3e9-faf62f9a7628" testId="5ddc6cb0-3236-606a-c19c-cb0d7030f01f" testName="C2140_Cold_reset_refuses_missing_or_stale_lease_coordinates(False)" computerName="6434b33729aa" duration="00:00:00.3077584" startTime="2026-12-28T08:12:27.5581607+00:00" endTime="2026-12-28T08:12:27.8659191+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e1705dbe-3029-4986-a3e9-faf62f9a7628" />
+    <UnitTestResult executionId="fd70285f-e403-4bce-a2d0-975af96277b0" testId="484b12ed-0293-6b16-66b0-6bd4ba2df65a" testName="C2140_Released_attempt_fences_older_admission_after_reopen" computerName="6434b33729aa" duration="00:00:00.2694847" startTime="2026-12-28T08:12:27.8664788+00:00" endTime="2026-12-28T08:12:28.1359635+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="fd70285f-e403-4bce-a2d0-975af96277b0" />
+    <UnitTestResult executionId="e8e8ae24-9f47-47b1-922c-641f27ed54d8" testId="3f0cd713-8b6c-aad3-8197-55dd6b0c58dd" testName="C2140_Task_cap_serializes_the_last_admission" computerName="6434b33729aa" duration="00:00:00.2149281" startTime="2026-12-28T08:12:28.1366399+00:00" endTime="2026-12-28T08:12:28.3515680+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e8e8ae24-9f47-47b1-922c-641f27ed54d8" />
+    <UnitTestResult executionId="419d15af-39cb-49b3-9e26-6ea70d6869f9" testId="b5134a40-770f-4198-4c8a-96fcbeb67576" testName="C2140_Direct_reset_replays_only_completed_outcomes(next-admission)" computerName="6434b33729aa" duration="00:00:00.4338837" startTime="2026-12-28T08:12:28.3522791+00:00" endTime="2026-12-28T08:12:28.7861628+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="419d15af-39cb-49b3-9e26-6ea70d6869f9" />
+    <UnitTestResult executionId="e462f66c-f348-4da0-a21c-81ff0d82db82" testId="72d63292-9b98-e4d6-552e-6ab34d9a2dcb" testName="C2140_Direct_reset_replays_only_completed_outcomes(fence)" computerName="6434b33729aa" duration="00:00:00.3314696" startTime="2026-12-28T08:12:28.7868421+00:00" endTime="2026-12-28T08:12:29.1183117+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e462f66c-f348-4da0-a21c-81ff0d82db82" />
+    <UnitTestResult executionId="9a71ef53-1abf-4623-937f-ebd7ef85e9bb" testId="9d309663-a692-5ea8-c6bf-bcc255d54108" testName="C2140_Direct_reset_replays_only_completed_outcomes(startup)" computerName="6434b33729aa" duration="00:00:00.3205911" startTime="2026-12-28T08:12:29.1189725+00:00" endTime="2026-12-28T08:12:29.4395636+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="9a71ef53-1abf-4623-937f-ebd7ef85e9bb" />
+    <UnitTestResult executionId="6e7a6d2c-9a22-4bee-a76d-0078eda6faac" testId="8a042b3f-545f-cc92-7578-eada4a97b2d4" testName="C2140_Phone_home_bootstraps_first_slot_without_header" computerName="6434b33729aa" duration="00:00:00.1480483" startTime="2026-12-28T08:12:29.4402649+00:00" endTime="2026-12-28T08:12:29.5883132+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="6e7a6d2c-9a22-4bee-a76d-0078eda6faac" />
+    <UnitTestResult executionId="7f306d0e-9d23-41c5-9b18-b094aa77abc6" testId="f5314bd2-fa64-df8c-07f3-dc3d61034581" testName="C2140_Quarantine_disposition_proves_the_directory_generation" computerName="6434b33729aa" duration="00:00:00.2574839" startTime="2026-12-28T08:12:29.5889556+00:00" endTime="2026-12-28T08:12:29.8464395+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="7f306d0e-9d23-41c5-9b18-b094aa77abc6" />
+    <UnitTestResult executionId="74e04e63-07df-4359-9609-0082dfb1cfd2" testId="ace04bc8-18bb-11e7-f49a-8908a0756d57" testName="C0824_UnpushedReflogOnlyCommitQuarantines" computerName="6434b33729aa" duration="00:00:00.1749500" startTime="2026-12-28T08:12:29.8470901+00:00" endTime="2026-12-28T08:12:30.0220401+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="74e04e63-07df-4359-9609-0082dfb1cfd2" />
+    <UnitTestResult executionId="fdbcb8fd-b586-4df5-b3c5-96c0da1067c6" testId="6bf4120e-4623-fec5-2857-a67ceab6d9a5" testName="C0824_UnpushedTipQuarantines" computerName="6434b33729aa" duration="00:00:00.1615317" startTime="2026-12-28T08:12:30.0242314+00:00" endTime="2026-12-28T08:12:30.1857631+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="fdbcb8fd-b586-4df5-b3c5-96c0da1067c6" />
+    <UnitTestResult executionId="ebeee578-6aca-4a79-8bf4-6c46dc7fe800" testId="79ba6a19-5549-e336-f128-5f3b6b91b71f" testName="C2689_FailedHistoryReadKeepsLeaseUntilRetry(task branch)" computerName="6434b33729aa" duration="00:00:00.3187474" startTime="2026-12-28T08:12:30.1873960+00:00" endTime="2026-12-28T08:12:30.5061434+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ebeee578-6aca-4a79-8bf4-6c46dc7fe800" />
+    <UnitTestResult executionId="dd91ba9a-8ebb-4328-a27b-a30a77f4e72a" testId="c9536a72-69aa-b36d-3d54-fd5e96aa61f3" testName="C2689_PublishedHistorySourceReleases(bisect ref)" computerName="6434b33729aa" duration="00:00:00.2670325" startTime="2026-12-28T08:12:30.5067222+00:00" endTime="2026-12-28T08:12:30.7737547+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="dd91ba9a-8ebb-4328-a27b-a30a77f4e72a" />
+    <UnitTestResult executionId="dd18f7ef-d994-4974-9f1b-2d13ae59db74" testId="f5ae0484-134b-a802-03e8-fe30aae9704b" testName="C2689_PublishedHistorySourceReleases(worktree ref)" computerName="6434b33729aa" duration="00:00:00.2089901" startTime="2026-12-28T08:12:30.7767112+00:00" endTime="2026-12-28T08:12:30.9857013+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="dd18f7ef-d994-4974-9f1b-2d13ae59db74" />
+    <UnitTestResult executionId="51c97edd-a8c9-4c24-9f5b-6fecda181f10" testId="a368eafd-e8f0-238f-6978-452c1c12bd1e" testName="C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete(ORIG_HEAD)" computerName="6434b33729aa" duration="00:00:00.1848602" startTime="2026-12-28T08:12:30.9865671+00:00" endTime="2026-12-28T08:12:31.1714273+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="51c97edd-a8c9-4c24-9f5b-6fecda181f10" />
+    <UnitTestResult executionId="f6148dd0-89fd-4a1b-bda3-79f3e89a005b" testId="79a0e4b6-29d8-44eb-f887-8913ef84823f" testName="C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete(task branch reflog)" computerName="6434b33729aa" duration="00:00:00.2158711" startTime="2026-12-28T08:12:31.1719488+00:00" endTime="2026-12-28T08:12:31.3878199+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f6148dd0-89fd-4a1b-bda3-79f3e89a005b" />
+    <UnitTestResult executionId="2e61f779-e4c6-449d-8be6-500e089d4ac8" testId="13736399-a0d1-42d7-837c-9fdc781da9a9" testName="C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete(worktree reflog)" computerName="6434b33729aa" duration="00:00:00.2416401" startTime="2026-12-28T08:12:31.3884324+00:00" endTime="2026-12-28T08:12:31.6300725+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="2e61f779-e4c6-449d-8be6-500e089d4ac8" />
+    <UnitTestResult executionId="feb8ffe0-7d45-488a-96d7-4b51a704eaee" testId="ac56ff57-b9ab-a91d-504e-261ad2c21b3f" testName="C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete(bisect ref)" computerName="6434b33729aa" duration="00:00:00.2109977" startTime="2026-12-28T08:12:31.6306800+00:00" endTime="2026-12-28T08:12:31.8416777+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="feb8ffe0-7d45-488a-96d7-4b51a704eaee" />
+    <UnitTestResult executionId="6d43a9d0-5538-41dd-a268-5f86ad15751d" testId="494961d5-ce69-b49c-ee2c-29f093ea2122" testName="C2689_FailedHistoryReadKeepsLeaseUntilRetry(HEAD)" computerName="6434b33729aa" duration="00:00:00.3024707" startTime="2026-12-28T08:12:31.8424375+00:00" endTime="2026-12-28T08:12:32.1449082+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="6d43a9d0-5538-41dd-a268-5f86ad15751d" />
+    <UnitTestResult executionId="88dd37af-4eb3-4603-8ad1-b28a0352f6d9" testId="060a4d40-161c-9623-9370-48db7ae93654" testName="C2689_PublishedHistoryReleases(absent branch)" computerName="6434b33729aa" duration="00:00:00.2546990" startTime="2026-12-28T08:12:32.1459808+00:00" endTime="2026-12-28T08:12:32.4006798+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="88dd37af-4eb3-4603-8ad1-b28a0352f6d9" />
+    <UnitTestResult executionId="e2b40786-e346-4778-b90e-0c979784d90c" testId="cbdb2deb-23e6-aae2-bee7-341f181d35ad" testName="C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete(worktree ref)" computerName="6434b33729aa" duration="00:00:00.2085272" startTime="2026-12-28T08:12:32.4012280+00:00" endTime="2026-12-28T08:12:32.6097552+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e2b40786-e346-4778-b90e-0c979784d90c" />
+    <UnitTestResult executionId="ac678a13-b15e-4f9e-9ed7-528aa160a101" testId="27bc2678-6a88-48d9-70bc-beef55f64180" testName="C2689_PublishedHistoryReleases(empty)" computerName="6434b33729aa" duration="00:00:00.3095117" startTime="2026-12-28T08:12:32.6105008+00:00" endTime="2026-12-28T08:12:32.9200125+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ac678a13-b15e-4f9e-9ed7-528aa160a101" />
+    <UnitTestResult executionId="f2434dc8-7280-4dc4-bc6f-a2155e7d7297" testId="f685f0f8-18a1-cdbc-0b29-6ae4fa0c1a8e" testName="C2689_PublishedHistoryReleases(present)" computerName="6434b33729aa" duration="00:00:00.2078670" startTime="2026-12-28T08:12:32.9205534+00:00" endTime="2026-12-28T08:12:33.1284204+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f2434dc8-7280-4dc4-bc6f-a2155e7d7297" />
+    <UnitTestResult executionId="7c403034-c89f-4d01-ad10-48d3e6e51790" testId="734af0b6-9dd1-b7d6-a68a-f3894596ebc2" testName="Every_family_producer_still_contains_its_prefix" computerName="6434b33729aa" duration="00:00:00.0530711" startTime="2026-12-28T08:12:33.1301635+00:00" endTime="2026-12-28T08:12:33.1832346+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="7c403034-c89f-4d01-ad10-48d3e6e51790" />
+    <UnitTestResult executionId="f0f406e6-5017-41a6-bead-657227bee851" testId="3f899f4a-3c49-901d-cba5-e15b540963e9" testName="Pty_test_root_alternation_equals_known_prefixes" computerName="6434b33729aa" duration="00:00:00.0035555" startTime="2026-12-28T08:12:33.1836503+00:00" endTime="2026-12-28T08:12:33.1872058+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f0f406e6-5017-41a6-bead-657227bee851" />
+    <UnitTestResult executionId="94c4f37a-3caf-4fae-afd9-697c29f5d546" testId="715c27b5-183c-ab14-e71d-08c843250576" testName="Family_regexes_are_anchored_and_exact" computerName="6434b33729aa" duration="00:00:00.0041746" startTime="2026-12-28T08:12:33.1874156+00:00" endTime="2026-12-28T08:12:33.1915902+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="94c4f37a-3caf-4fae-afd9-697c29f5d546" />
+    <UnitTestResult executionId="bb37a14b-4e53-4d69-8321-5b912b63f46d" testId="36ba8652-930e-39d5-8f19-d96b221cf72d" testName="Caps_concurrent_process_spawning_tests_at_one" computerName="6434b33729aa" duration="00:00:00.0005953" startTime="2026-12-28T08:12:33.2015778+00:00" endTime="2026-12-28T08:12:33.2021731+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="bb37a14b-4e53-4d69-8321-5b912b63f46d" />
+    <UnitTestResult executionId="54f623fc-0e3e-4afc-bd93-cce29c5c0ce4" testId="63d78d6a-2a5c-67ef-2af9-54198598cbdc" testName="C2689_MalformedPrimaryReflogCannotPassAsEmpty" computerName="6434b33729aa" duration="00:00:00.2698103" startTime="2026-12-28T08:12:33.1289510+00:00" endTime="2026-12-28T08:12:33.3987613+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="54f623fc-0e3e-4afc-bd93-cce29c5c0ce4" />
+    <UnitTestResult executionId="f57d5c3a-1018-450e-b163-c44de46e6469" testId="1f320d47-baef-e62f-184b-6840c65b7f10" testName="Process_spawning_classes_carry_the_limiter" computerName="6434b33729aa" duration="00:00:00.2330154" startTime="2026-12-28T08:12:33.2023916+00:00" endTime="2026-12-28T08:12:33.4354070+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f57d5c3a-1018-450e-b163-c44de46e6469" />
+    <UnitTestResult executionId="6a5f5f35-9810-4025-99f4-d20024d1caba" testId="5290641b-9a57-943e-4502-c2b4b2e9b6d1" testName="C2689_NonRegularPrimaryReflogHoldsRelease" computerName="6434b33729aa" duration="00:00:00.1531969" startTime="2026-12-28T08:12:33.3991602+00:00" endTime="2026-12-28T08:12:33.5523571+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="6a5f5f35-9810-4025-99f4-d20024d1caba" />
+    <UnitTestResult executionId="56ad67d6-d9a5-4dc3-92d2-9bd6a1926bd2" testId="06b2f33d-cd2c-0a47-612d-b7bc6e60b02b" testName="C2689_FailedHistoryReadKeepsLeaseUntilRetry(could not start)" computerName="6434b33729aa" duration="00:00:00.2693585" startTime="2026-12-28T08:12:33.5528616+00:00" endTime="2026-12-28T08:12:33.8222201+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="56ad67d6-d9a5-4dc3-92d2-9bd6a1926bd2" />
+    <UnitTestResult executionId="01464c7f-4a39-462f-a05b-4c7feb12350f" testId="3bf7c405-ffe5-73bb-b533-0527d5014073" testName="C2689_FailedHistoryReadKeepsLeaseUntilRetry(rev-list)" computerName="6434b33729aa" duration="00:00:00.3323335" startTime="2026-12-28T08:12:33.8232125+00:00" endTime="2026-12-28T08:12:34.1555460+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="01464c7f-4a39-462f-a05b-4c7feb12350f" />
+    <UnitTestResult executionId="75498ce8-664e-4f05-8447-ba6a6eb3e3db" testId="fbfd6ac4-1804-432a-12d1-2dbb311f47c5" testName="C2689_FailedHistoryReadKeepsLeaseUntilRetry(published tip)" computerName="6434b33729aa" duration="00:00:00.2140508" startTime="2026-12-28T08:12:34.1560016+00:00" endTime="2026-12-28T08:12:34.3700524+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="75498ce8-664e-4f05-8447-ba6a6eb3e3db" />
+    <UnitTestResult executionId="229d93f4-00e2-41c5-a3ab-ae673424f189" testId="41d33c25-0ee1-ac7d-744d-7e028c3d2912" testName="C2689_FailedHistoryReadKeepsLeaseUntilRetry(origin refresh)" computerName="6434b33729aa" duration="00:00:00.2656680" startTime="2026-12-28T08:12:34.3704714+00:00" endTime="2026-12-28T08:12:34.6361394+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="229d93f4-00e2-41c5-a3ab-ae673424f189" />
+    <UnitTestResult executionId="fcfd9c43-8707-421d-bfcb-5e45bbd4d4f5" testId="8f77b027-cc5c-4156-1f8c-3865684ba0a5" testName="C2689_PublishedHistoryReleases(missing)" computerName="6434b33729aa" duration="00:00:00.2052681" startTime="2026-12-28T08:12:34.6368533+00:00" endTime="2026-12-28T08:12:34.8421214+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="fcfd9c43-8707-421d-bfcb-5e45bbd4d4f5" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="C2689_RemovedDispositionKeepsUnprovenHistory(unpublished)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="8b09cb50-56b5-b2f8-0660-61a80f650b3f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="f0168e61-1e89-4096-aee6-1ce4caf3cc72" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_RemovedDispositionKeepsUnprovenHistory" />
+    </UnitTest>
+    <UnitTest name="C2689_HolderAndHistoryDeferralsKeepSeparateBudgets(history first)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="9165223d-0e21-f0d2-5bf3-adb50805a25e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="0f2dac41-36f6-4c8a-8c03-ea6136393962" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_HolderAndHistoryDeferralsKeepSeparateBudgets" />
+    </UnitTest>
+    <UnitTest name="C2140_Transport_credentials_require_native_owner_privacy" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="1f0b4e14-ec92-ed24-3021-adb350d3d31b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="c0026d3c-38f6-4606-8d39-d71f57333990" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2140_Transport_credentials_require_native_owner_privacy" />
+    </UnitTest>
+    <UnitTest name="C2689_RemovedDispositionKeepsUnprovenHistory(unreadable)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="ddff3014-2384-61e7-1e69-5d39fb72315a">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="8331604c-189f-4ded-ac6e-14a460731919" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_RemovedDispositionKeepsUnprovenHistory" />
+    </UnitTest>
+    <UnitTest name="C2689_HolderAndHistoryDeferralsKeepSeparateBudgets(holders first)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="da8528b0-7978-43f1-f116-7fd2d930a8a0">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="d35b2083-657d-4468-b7cf-bdb28c9ae74b" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_HolderAndHistoryDeferralsKeepSeparateBudgets" />
+    </UnitTest>
+    <UnitTest name="C2689_RemovedDispositionKeepsUnprovenHistory(broken identity)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="3691f248-2f68-3f6d-cddf-a80c44b69df6">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="75123b4e-cc7c-4c14-9a65-59cce02fea1e" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_RemovedDispositionKeepsUnprovenHistory" />
+    </UnitTest>
+    <UnitTest name="C2689_RemovedDispositionKeepsUnprovenHistory(published)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="db9723f1-e0fa-be4e-b5be-10b6c61305b4">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="3f57e3da-872d-4c14-805e-d82854c95777" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_RemovedDispositionKeepsUnprovenHistory" />
+    </UnitTest>
+    <UnitTest name="C2744_PushedRefusesMissingDirectory(published)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="56b12bed-eaa0-bda7-6ee5-9aec96ba388c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="78a294bb-0d6d-4a76-9213-cac1e0f2d684" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2744_PushedRefusesMissingDirectory" />
+    </UnitTest>
+    <UnitTest name="C2689_PushedDispositionKeepsUnprovenHistory(reset source)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="297623ac-4224-2f21-8439-2aa27cf7c14f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="dc12f0af-93b1-43ec-8f89-85679113ba2b" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_PushedDispositionKeepsUnprovenHistory" />
+    </UnitTest>
+    <UnitTest name="C2689_PushedDispositionKeepsUnprovenHistory(malformed log)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="ebb18d8d-e5a9-b519-93bf-2f03bda75a6d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="ebe9d84c-400e-4a62-8aaa-d5742e4c4dda" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_PushedDispositionKeepsUnprovenHistory" />
+    </UnitTest>
+    <UnitTest name="C2690_SlotStashSurvivesRelease" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="2067a6fa-067f-cf8b-279e-aadeb84161b7">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="1554eecd-d6e7-4c6c-9a0c-9d354b8234c7" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2690_SlotStashSurvivesRelease" />
+    </UnitTest>
+    <UnitTest name="C2690_AcceptLossRefusesUnsavedAutostash(log fails)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="3dcdb5c7-d823-174a-d25e-ebcc68e02d9c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="fb6c531b-b1d5-4b5f-8926-389e681a5198" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2690_AcceptLossRefusesUnsavedAutostash" />
+    </UnitTest>
+    <UnitTest name="C2690_AcceptLossRefusesUnsavedAutostash(show fails)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="ea5a8105-6c9d-02ae-8a35-1fbb934fd2ad">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="f39c2688-754f-4ba6-ae4a-347a173ad03c" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2690_AcceptLossRefusesUnsavedAutostash" />
+    </UnitTest>
+    <UnitTest name="C2690_AcceptLossRefusesUnsavedAutostash(unreadable)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="e6735f13-55a8-a0fd-cef8-36b252b5e066">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="5384efc2-eb13-4fb1-9cdf-4839aa6453bc" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2690_AcceptLossRefusesUnsavedAutostash" />
+    </UnitTest>
+    <UnitTest name="C2690_ReleaseKeepsUnpublishedAutostash(apply rebase)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="9afc8fc3-7e9a-c57d-5fd1-f356588d9ba2">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="45cf809f-b651-4a37-9c8d-ca5be69bc1c3" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2690_ReleaseKeepsUnpublishedAutostash" />
+    </UnitTest>
+    <UnitTest name="C2690_ReleaseKeepsUnpublishedAutostash(published rebase)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="87f21af6-39cd-0cc0-4071-33010c498ce8">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="70489864-53de-47c0-9d4b-b9356af489f9" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2690_ReleaseKeepsUnpublishedAutostash" />
+    </UnitTest>
+    <UnitTest name="C2690_ReleaseKeepsUnpublishedAutostash(merge)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="dd340ae4-99b7-dc9f-9e7e-a86a32bf344e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="0cd13201-08af-490f-8313-df570fbb61e7" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2690_ReleaseKeepsUnpublishedAutostash" />
+    </UnitTest>
+    <UnitTest name="C2690_ReleaseKeepsUnpublishedAutostash(rebase)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="8ea8584d-179e-70b0-6c15-1268524314af">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="6396e958-39f8-46f6-aad4-e96773180759" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2690_ReleaseKeepsUnpublishedAutostash" />
+    </UnitTest>
+    <UnitTest name="C2744_PushedRefusesMissingDirectory(unpublished reflog)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="a93b480b-2b73-8d96-e6f6-1743f1d83049">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="f7583c84-843f-476e-ba44-4483f801f395" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2744_PushedRefusesMissingDirectory" />
+    </UnitTest>
+    <UnitTest name="C2744_PushedRefusesMissingDirectory(no registration)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="c6833346-7bd9-ed8a-0fe5-b5974089b336">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="f34e1410-53cf-4817-b0e5-f6e31036a41d" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2744_PushedRefusesMissingDirectory" />
+    </UnitTest>
+    <UnitTest name="C2689_PushedDispositionRefusesBrokenIdentity" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="972425e5-d60b-c1fa-bd7a-273f2d4f22e5">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="247b3674-ad9e-4215-861b-348d98eff204" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_PushedDispositionRefusesBrokenIdentity" />
+    </UnitTest>
+    <UnitTest name="C2689_LargeHistoryStaysOffTheCommandLine" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="1e416524-7974-10f2-ff6d-ad8f613f44bf">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="257cdfee-4224-4838-95fc-260f99841688" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_LargeHistoryStaysOffTheCommandLine" />
+    </UnitTest>
+    <UnitTest name="C0824_RestartKeepsLeasedSlotForTheServersRelease" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="3f0a5863-6582-3299-e818-af1bd6deb836">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="20cde688-1a6c-499d-9a1a-49895b76e404" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C0824_RestartKeepsLeasedSlotForTheServersRelease" />
+    </UnitTest>
+    <UnitTest name="C0824_LeaseWaitsForTheDispatcherMutationLock" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="94002b26-8856-81d0-c122-0eb2e37f4e10">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="a8770236-5a7a-471b-b5e5-e4d42b5d1832" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C0824_LeaseWaitsForTheDispatcherMutationLock" />
+    </UnitTest>
+    <UnitTest name="C0824_LeaseThroughDispatcherFrame" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="434fdae4-ee41-e269-85c8-72fb3a0314f0">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="faed1ebe-d8a1-42c7-b4a5-20762fa2da76" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C0824_LeaseThroughDispatcherFrame" />
+    </UnitTest>
+    <UnitTest name="C0824_PublishResolvesSlotByLedger" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="7ae74984-7980-9939-caf3-a7bffe7b0b5d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="f3ae8eda-8a1a-4562-b144-09aa4c3229cb" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C0824_PublishResolvesSlotByLedger" />
+    </UnitTest>
+    <UnitTest name="C0824_LeasedSlotNeverResetByForeignRelease" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="e26a280d-074f-e5b7-115b-d6e44c8bf85b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="0221371d-c3aa-4ae3-8753-25d6d9bb2af0" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C0824_LeasedSlotNeverResetByForeignRelease" />
+    </UnitTest>
+    <UnitTest name="C0824_StaleGenerationReleaseRefused" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="4b24ca1c-e452-a42b-08a1-a48e15896a1d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="00a0b075-5789-48e5-9c40-a99e1898a827" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C0824_StaleGenerationReleaseRefused" />
+    </UnitTest>
+    <UnitTest name="C0824_RemoveAsyncRefusesSlotManaged(ws-01-d2)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="40d46477-68fd-e007-b080-47cfa0481ac9">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="56e5dbca-5a95-4f92-8c65-2b0a40f70320" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C0824_RemoveAsyncRefusesSlotManaged" />
+    </UnitTest>
+    <UnitTest name="C0824_RemoveAsyncRefusesSlotManaged(ws-01)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="e683f7d7-312f-47b7-f917-e90e0837dbff">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="d188150f-9ea4-4ef0-9a7b-9a5b6fbf6efb" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C0824_RemoveAsyncRefusesSlotManaged" />
+    </UnitTest>
+    <UnitTest name="C2689_ReleaseProvesPublicationFromFreshOrigin(deleted)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="d46904b6-efce-3838-d50f-1823244bfe1e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="0f638dbe-78c9-47af-ac0c-19dd6f89385f" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_ReleaseProvesPublicationFromFreshOrigin" />
+    </UnitTest>
+    <UnitTest name="C0824_BranchCheckedOutInAnotherSlotRefused" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="eeeb50fa-9426-5041-4333-d80c0ad62e64">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="f493b992-a744-4a0b-9f6d-e5f63dff82c4" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C0824_BranchCheckedOutInAnotherSlotRefused" />
+    </UnitTest>
+    <UnitTest name="C0824_ReleaseOfLeasingSlotRefused" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="85b7104b-fa60-603b-2fec-d82256eee3df">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="50e17a78-5add-4ddc-bb33-19de58fdd1a8" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C0824_ReleaseOfLeasingSlotRefused" />
+    </UnitTest>
+    <UnitTest name="C0824_LeaseQuarantinesFreeSlotWithHolder" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="f44122bb-9214-33d3-c60d-65fe9360e529">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="0fd5af98-d31a-4b7a-ac13-11b5c0b7fc05" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C0824_LeaseQuarantinesFreeSlotWithHolder" />
+    </UnitTest>
+    <UnitTest name="C0824_LeaseReverifiesFreeInvariant" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="654217df-d6d4-e888-7826-dccab725147a">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="4dc3f05a-5286-428b-9ca0-01fd0c30be6a" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C0824_LeaseReverifiesFreeInvariant" />
+    </UnitTest>
+    <UnitTest name="C0824_CrashAtEachPhaseRecoversNeverDirty(Releasing)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="eda447c6-43c6-b62d-96a7-9e5fc084bdc2">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="4384169e-99ca-4352-b0f6-fc2bf34a73e7" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C0824_CrashAtEachPhaseRecoversNeverDirty" />
+    </UnitTest>
+    <UnitTest name="C0824_CrashAtEachPhaseRecoversNeverDirty(Leased)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="a34feaa9-e22a-1d9d-5c24-188dfdc353fb">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="579af1bd-fbb6-4ac0-8a0a-8174b2078f54" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C0824_CrashAtEachPhaseRecoversNeverDirty" />
+    </UnitTest>
+    <UnitTest name="C0824_CrashAtEachPhaseRecoversNeverDirty(Leasing)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="5bffe096-4c61-5e29-2626-22e902a33262">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="f3a869a4-cd46-427f-96a5-6d5cbf4ef4df" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C0824_CrashAtEachPhaseRecoversNeverDirty" />
+    </UnitTest>
+    <UnitTest name="C0824_DirtQuarantinesPreservesBytesAndRehomes" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="85601c81-a66b-2d3d-7eb9-3a2340d5873b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="f1c41881-3f6a-43ae-9aff-ad0fb440b41f" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C0824_DirtQuarantinesPreservesBytesAndRehomes" />
+    </UnitTest>
+    <UnitTest name="C2689_DirectRetryRecoversThrownReset" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="7c6794f5-5e3d-35ae-d6f1-8da455c48d1f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="1e210c83-87bf-4005-b9ba-3beae8d721d3" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_DirectRetryRecoversThrownReset" />
+    </UnitTest>
+    <UnitTest name="C0824_ConcurrentLeasesNeverShareSlot" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="94481ac1-0459-1311-7d2a-d691ab50fbf8">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="ca898676-d018-4b98-b4a5-54426c382b61" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C0824_ConcurrentLeasesNeverShareSlot" />
+    </UnitTest>
+    <UnitTest name="C2689_PublishedHistorySourceReleases(ORIG_HEAD)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="360a3045-978c-5dfa-804a-44a778c06cc5">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="881723d6-d413-4096-b3db-3e87637239af" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_PublishedHistorySourceReleases" />
+    </UnitTest>
+    <UnitTest name="C2689_ReleaseProvesPublicationFromFreshOrigin(published)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="cd2bca59-39e7-bb5d-a3cc-193560d79b08">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="0f5bd5d7-9ef1-4dc6-820e-a4688115b8fd" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_ReleaseProvesPublicationFromFreshOrigin" />
+    </UnitTest>
+    <UnitTest name="C2689_PublishedHistorySourceReleases(worktree reflog)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="38ab75a3-cbfa-792a-5dc2-770ea0f19bd3">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="4d7c995f-5a3c-4095-9fde-79f528759a01" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_PublishedHistorySourceReleases" />
+    </UnitTest>
+    <UnitTest name="C2140_Direct_routes_gate_and_replay_bound_lease" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="02dd93d1-b582-f72d-fd2a-99e6294edbfc">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="26edb0be-295e-425c-8f00-8139a4ac30fb" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2140_Direct_routes_gate_and_replay_bound_lease" />
+    </UnitTest>
+    <UnitTest name="C2140_Direct_routes_require_credentials_before_custody" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="363ed234-44cd-4afa-be15-58274c2a36e9">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="1042019f-7dea-4cd2-89af-3fd688fcb97a" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2140_Direct_routes_require_credentials_before_custody" />
+    </UnitTest>
+    <UnitTest name="C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots(descendant)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="c8afd338-8a4f-d4e9-5c44-51b9ecb98fdc">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="c4f7d439-e4f8-4b5e-984f-481e95168464" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots" />
+    </UnitTest>
+    <UnitTest name="C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots(ancestor)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="76878e1d-afc4-8220-bc05-32792efdc73e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="e8ad1607-75db-4aba-aef8-fe5d24ae551a" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots" />
+    </UnitTest>
+    <UnitTest name="C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots(equal)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="dd3943b9-6a99-b2e9-b0ac-1508469ccf2a">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="1c5d43e5-de66-48c0-b706-2d3e773b3129" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots" />
+    </UnitTest>
+    <UnitTest name="C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots(direct)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="aafd4b73-e332-eff6-d3df-4c156cb8d807">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="8e0ac1e3-4aec-4f3e-bcc8-5f23ad522925" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots" />
+    </UnitTest>
+    <UnitTest name="C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots(phone-home)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="a9b73140-ed44-bd43-f907-289d41da6540">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="e8d131e0-8bb2-4dfb-9c33-ffafe679b131" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots" />
+    </UnitTest>
+    <UnitTest name="C2140_Phone_home_cold_reset_keeps_legacy_duplicate_reply" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="4180c4be-245d-23a0-ac1a-5cb6baa2de6c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="e337119d-bd72-4e04-8673-45859b20f841" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2140_Phone_home_cold_reset_keeps_legacy_duplicate_reply" />
+    </UnitTest>
+    <UnitTest name="C2689_PublishedHistorySourceReleases(task branch reflog)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="2cbeede3-e02c-b967-0127-0b6e6941f2b5">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="1bb6ef8f-5115-43b6-b2eb-88a93cbe2d26" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_PublishedHistorySourceReleases" />
+    </UnitTest>
+    <UnitTest name="C2140_Ledger_view_names_reset_and_quarantine_coordinates" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="a5162d1d-ac60-e30f-4f83-7e6a09f7a9a4">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="fbca2bb3-cf97-4539-8556-825c0d6ac7bd" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2140_Ledger_view_names_reset_and_quarantine_coordinates" />
+    </UnitTest>
+    <UnitTest name="C2140_Cold_reset_refuses_missing_or_stale_lease_coordinates(True)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="f0c74cda-56e4-737f-b53e-9935b7a84e9e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="23d635df-6739-4e29-af9c-626f6a833294" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2140_Cold_reset_refuses_missing_or_stale_lease_coordinates" />
+    </UnitTest>
+    <UnitTest name="C2140_Cold_reset_refuses_missing_or_stale_lease_coordinates(False)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="5ddc6cb0-3236-606a-c19c-cb0d7030f01f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="e1705dbe-3029-4986-a3e9-faf62f9a7628" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2140_Cold_reset_refuses_missing_or_stale_lease_coordinates" />
+    </UnitTest>
+    <UnitTest name="C2140_Released_attempt_fences_older_admission_after_reopen" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="484b12ed-0293-6b16-66b0-6bd4ba2df65a">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="fd70285f-e403-4bce-a2d0-975af96277b0" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2140_Released_attempt_fences_older_admission_after_reopen" />
+    </UnitTest>
+    <UnitTest name="C2140_Task_cap_serializes_the_last_admission" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="3f0cd713-8b6c-aad3-8197-55dd6b0c58dd">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="e8e8ae24-9f47-47b1-922c-641f27ed54d8" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2140_Task_cap_serializes_the_last_admission" />
+    </UnitTest>
+    <UnitTest name="C2140_Direct_reset_replays_only_completed_outcomes(next-admission)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="b5134a40-770f-4198-4c8a-96fcbeb67576">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="419d15af-39cb-49b3-9e26-6ea70d6869f9" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2140_Direct_reset_replays_only_completed_outcomes" />
+    </UnitTest>
+    <UnitTest name="C2140_Direct_reset_replays_only_completed_outcomes(fence)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="72d63292-9b98-e4d6-552e-6ab34d9a2dcb">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="e462f66c-f348-4da0-a21c-81ff0d82db82" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2140_Direct_reset_replays_only_completed_outcomes" />
+    </UnitTest>
+    <UnitTest name="C2140_Direct_reset_replays_only_completed_outcomes(startup)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="9d309663-a692-5ea8-c6bf-bcc255d54108">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="9a71ef53-1abf-4623-937f-ebd7ef85e9bb" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2140_Direct_reset_replays_only_completed_outcomes" />
+    </UnitTest>
+    <UnitTest name="C2140_Phone_home_bootstraps_first_slot_without_header" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="8a042b3f-545f-cc92-7578-eada4a97b2d4">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="6e7a6d2c-9a22-4bee-a76d-0078eda6faac" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2140_Phone_home_bootstraps_first_slot_without_header" />
+    </UnitTest>
+    <UnitTest name="C2140_Quarantine_disposition_proves_the_directory_generation" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="f5314bd2-fa64-df8c-07f3-dc3d61034581">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="7f306d0e-9d23-41c5-9b18-b094aa77abc6" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2140_Quarantine_disposition_proves_the_directory_generation" />
+    </UnitTest>
+    <UnitTest name="C0824_UnpushedReflogOnlyCommitQuarantines" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="ace04bc8-18bb-11e7-f49a-8908a0756d57">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="74e04e63-07df-4359-9609-0082dfb1cfd2" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C0824_UnpushedReflogOnlyCommitQuarantines" />
+    </UnitTest>
+    <UnitTest name="C0824_UnpushedTipQuarantines" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="6bf4120e-4623-fec5-2857-a67ceab6d9a5">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="fdbcb8fd-b586-4df5-b3c5-96c0da1067c6" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C0824_UnpushedTipQuarantines" />
+    </UnitTest>
+    <UnitTest name="C2689_FailedHistoryReadKeepsLeaseUntilRetry(task branch)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="79ba6a19-5549-e336-f128-5f3b6b91b71f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="ebeee578-6aca-4a79-8bf4-6c46dc7fe800" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_FailedHistoryReadKeepsLeaseUntilRetry" />
+    </UnitTest>
+    <UnitTest name="C2689_PublishedHistorySourceReleases(bisect ref)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="c9536a72-69aa-b36d-3d54-fd5e96aa61f3">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="dd91ba9a-8ebb-4328-a27b-a30a77f4e72a" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_PublishedHistorySourceReleases" />
+    </UnitTest>
+    <UnitTest name="C2689_PublishedHistorySourceReleases(worktree ref)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="f5ae0484-134b-a802-03e8-fe30aae9704b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="dd18f7ef-d994-4974-9f1b-2d13ae59db74" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_PublishedHistorySourceReleases" />
+    </UnitTest>
+    <UnitTest name="C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete(ORIG_HEAD)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="a368eafd-e8f0-238f-6978-452c1c12bd1e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="51c97edd-a8c9-4c24-9f5b-6fecda181f10" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete" />
+    </UnitTest>
+    <UnitTest name="C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete(task branch reflog)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="79a0e4b6-29d8-44eb-f887-8913ef84823f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="f6148dd0-89fd-4a1b-bda3-79f3e89a005b" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete" />
+    </UnitTest>
+    <UnitTest name="C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete(worktree reflog)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="13736399-a0d1-42d7-837c-9fdc781da9a9">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="2e61f779-e4c6-449d-8be6-500e089d4ac8" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete" />
+    </UnitTest>
+    <UnitTest name="C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete(bisect ref)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="ac56ff57-b9ab-a91d-504e-261ad2c21b3f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="feb8ffe0-7d45-488a-96d7-4b51a704eaee" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete" />
+    </UnitTest>
+    <UnitTest name="C2689_FailedHistoryReadKeepsLeaseUntilRetry(HEAD)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="494961d5-ce69-b49c-ee2c-29f093ea2122">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="6d43a9d0-5538-41dd-a268-5f86ad15751d" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_FailedHistoryReadKeepsLeaseUntilRetry" />
+    </UnitTest>
+    <UnitTest name="C2689_PublishedHistoryReleases(absent branch)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="060a4d40-161c-9623-9370-48db7ae93654">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="88dd37af-4eb3-4603-8ad1-b28a0352f6d9" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_PublishedHistoryReleases" />
+    </UnitTest>
+    <UnitTest name="C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete(worktree ref)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="cbdb2deb-23e6-aae2-bee7-341f181d35ad">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="e2b40786-e346-4778-b90e-0c979784d90c" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete" />
+    </UnitTest>
+    <UnitTest name="C2689_PublishedHistoryReleases(empty)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="27bc2678-6a88-48d9-70bc-beef55f64180">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="ac678a13-b15e-4f9e-9ed7-528aa160a101" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_PublishedHistoryReleases" />
+    </UnitTest>
+    <UnitTest name="C2689_PublishedHistoryReleases(present)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="f685f0f8-18a1-cdbc-0b29-6ae4fa0c1a8e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="f2434dc8-7280-4dc4-bc6f-a2155e7d7297" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_PublishedHistoryReleases" />
+    </UnitTest>
+    <UnitTest name="Every_family_producer_still_contains_its_prefix" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="734af0b6-9dd1-b7d6-a68a-f3894596ebc2">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="7c403034-c89f-4d01-ad10-48d3e6e51790" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C1677TempFamilyRegistryTests" name="Every_family_producer_still_contains_its_prefix" />
+    </UnitTest>
+    <UnitTest name="Pty_test_root_alternation_equals_known_prefixes" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="3f899f4a-3c49-901d-cba5-e15b540963e9">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="f0f406e6-5017-41a6-bead-657227bee851" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C1677TempFamilyRegistryTests" name="Pty_test_root_alternation_equals_known_prefixes" />
+    </UnitTest>
+    <UnitTest name="Family_regexes_are_anchored_and_exact" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="715c27b5-183c-ab14-e71d-08c843250576">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="94c4f37a-3caf-4fae-afd9-697c29f5d546" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C1677TempFamilyRegistryTests" name="Family_regexes_are_anchored_and_exact" />
+    </UnitTest>
+    <UnitTest name="Caps_concurrent_process_spawning_tests_at_one" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="36ba8652-930e-39d5-8f19-d96b221cf72d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="bb37a14b-4e53-4d69-8321-5b912b63f46d" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.ProcessSpawnLimitTests" name="Caps_concurrent_process_spawning_tests_at_one" />
+    </UnitTest>
+    <UnitTest name="C2689_MalformedPrimaryReflogCannotPassAsEmpty" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="63d78d6a-2a5c-67ef-2af9-54198598cbdc">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="54f623fc-0e3e-4afc-bd93-cce29c5c0ce4" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_MalformedPrimaryReflogCannotPassAsEmpty" />
+    </UnitTest>
+    <UnitTest name="Process_spawning_classes_carry_the_limiter" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="1f320d47-baef-e62f-184b-6840c65b7f10">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="f57d5c3a-1018-450e-b163-c44de46e6469" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.ProcessSpawnLimitTests" name="Process_spawning_classes_carry_the_limiter" />
+    </UnitTest>
+    <UnitTest name="C2689_NonRegularPrimaryReflogHoldsRelease" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="5290641b-9a57-943e-4502-c2b4b2e9b6d1">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="6a5f5f35-9810-4025-99f4-d20024d1caba" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_NonRegularPrimaryReflogHoldsRelease" />
+    </UnitTest>
+    <UnitTest name="C2689_FailedHistoryReadKeepsLeaseUntilRetry(could not start)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="06b2f33d-cd2c-0a47-612d-b7bc6e60b02b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="56ad67d6-d9a5-4dc3-92d2-9bd6a1926bd2" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_FailedHistoryReadKeepsLeaseUntilRetry" />
+    </UnitTest>
+    <UnitTest name="C2689_FailedHistoryReadKeepsLeaseUntilRetry(rev-list)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="3bf7c405-ffe5-73bb-b533-0527d5014073">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="01464c7f-4a39-462f-a05b-4c7feb12350f" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_FailedHistoryReadKeepsLeaseUntilRetry" />
+    </UnitTest>
+    <UnitTest name="C2689_FailedHistoryReadKeepsLeaseUntilRetry(published tip)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="fbfd6ac4-1804-432a-12d1-2dbb311f47c5">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="75498ce8-664e-4f05-8447-ba6a6eb3e3db" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_FailedHistoryReadKeepsLeaseUntilRetry" />
+    </UnitTest>
+    <UnitTest name="C2689_FailedHistoryReadKeepsLeaseUntilRetry(origin refresh)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="41d33c25-0ee1-ac7d-744d-7e028c3d2912">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="229d93f4-00e2-41c5-a3ab-ae673424f189" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_FailedHistoryReadKeepsLeaseUntilRetry" />
+    </UnitTest>
+    <UnitTest name="C2689_PublishedHistoryReleases(missing)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="8f77b027-cc5c-4156-1f8c-3865684ba0a5">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="fcfd9c43-8707-421d-bfcb-5e45bbd4d4f5" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.C0824WorkspaceSlotCustodyTests" name="C2689_PublishedHistoryReleases" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="8b09cb50-56b5-b2f8-0660-61a80f650b3f" executionId="f0168e61-1e89-4096-aee6-1ce4caf3cc72" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="9165223d-0e21-f0d2-5bf3-adb50805a25e" executionId="0f2dac41-36f6-4c8a-8c03-ea6136393962" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="1f0b4e14-ec92-ed24-3021-adb350d3d31b" executionId="c0026d3c-38f6-4606-8d39-d71f57333990" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ddff3014-2384-61e7-1e69-5d39fb72315a" executionId="8331604c-189f-4ded-ac6e-14a460731919" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="da8528b0-7978-43f1-f116-7fd2d930a8a0" executionId="d35b2083-657d-4468-b7cf-bdb28c9ae74b" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3691f248-2f68-3f6d-cddf-a80c44b69df6" executionId="75123b4e-cc7c-4c14-9a65-59cce02fea1e" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="db9723f1-e0fa-be4e-b5be-10b6c61305b4" executionId="3f57e3da-872d-4c14-805e-d82854c95777" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="56b12bed-eaa0-bda7-6ee5-9aec96ba388c" executionId="78a294bb-0d6d-4a76-9213-cac1e0f2d684" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="297623ac-4224-2f21-8439-2aa27cf7c14f" executionId="dc12f0af-93b1-43ec-8f89-85679113ba2b" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ebb18d8d-e5a9-b519-93bf-2f03bda75a6d" executionId="ebe9d84c-400e-4a62-8aaa-d5742e4c4dda" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="2067a6fa-067f-cf8b-279e-aadeb84161b7" executionId="1554eecd-d6e7-4c6c-9a0c-9d354b8234c7" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3dcdb5c7-d823-174a-d25e-ebcc68e02d9c" executionId="fb6c531b-b1d5-4b5f-8926-389e681a5198" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ea5a8105-6c9d-02ae-8a35-1fbb934fd2ad" executionId="f39c2688-754f-4ba6-ae4a-347a173ad03c" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="e6735f13-55a8-a0fd-cef8-36b252b5e066" executionId="5384efc2-eb13-4fb1-9cdf-4839aa6453bc" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="9afc8fc3-7e9a-c57d-5fd1-f356588d9ba2" executionId="45cf809f-b651-4a37-9c8d-ca5be69bc1c3" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="87f21af6-39cd-0cc0-4071-33010c498ce8" executionId="70489864-53de-47c0-9d4b-b9356af489f9" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="dd340ae4-99b7-dc9f-9e7e-a86a32bf344e" executionId="0cd13201-08af-490f-8313-df570fbb61e7" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="8ea8584d-179e-70b0-6c15-1268524314af" executionId="6396e958-39f8-46f6-aad4-e96773180759" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a93b480b-2b73-8d96-e6f6-1743f1d83049" executionId="f7583c84-843f-476e-ba44-4483f801f395" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c6833346-7bd9-ed8a-0fe5-b5974089b336" executionId="f34e1410-53cf-4817-b0e5-f6e31036a41d" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="972425e5-d60b-c1fa-bd7a-273f2d4f22e5" executionId="247b3674-ad9e-4215-861b-348d98eff204" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="1e416524-7974-10f2-ff6d-ad8f613f44bf" executionId="257cdfee-4224-4838-95fc-260f99841688" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3f0a5863-6582-3299-e818-af1bd6deb836" executionId="20cde688-1a6c-499d-9a1a-49895b76e404" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="94002b26-8856-81d0-c122-0eb2e37f4e10" executionId="a8770236-5a7a-471b-b5e5-e4d42b5d1832" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="434fdae4-ee41-e269-85c8-72fb3a0314f0" executionId="faed1ebe-d8a1-42c7-b4a5-20762fa2da76" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="7ae74984-7980-9939-caf3-a7bffe7b0b5d" executionId="f3ae8eda-8a1a-4562-b144-09aa4c3229cb" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="e26a280d-074f-e5b7-115b-d6e44c8bf85b" executionId="0221371d-c3aa-4ae3-8753-25d6d9bb2af0" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4b24ca1c-e452-a42b-08a1-a48e15896a1d" executionId="00a0b075-5789-48e5-9c40-a99e1898a827" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="40d46477-68fd-e007-b080-47cfa0481ac9" executionId="56e5dbca-5a95-4f92-8c65-2b0a40f70320" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="e683f7d7-312f-47b7-f917-e90e0837dbff" executionId="d188150f-9ea4-4ef0-9a7b-9a5b6fbf6efb" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="d46904b6-efce-3838-d50f-1823244bfe1e" executionId="0f638dbe-78c9-47af-ac0c-19dd6f89385f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="eeeb50fa-9426-5041-4333-d80c0ad62e64" executionId="f493b992-a744-4a0b-9f6d-e5f63dff82c4" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="85b7104b-fa60-603b-2fec-d82256eee3df" executionId="50e17a78-5add-4ddc-bb33-19de58fdd1a8" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f44122bb-9214-33d3-c60d-65fe9360e529" executionId="0fd5af98-d31a-4b7a-ac13-11b5c0b7fc05" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="654217df-d6d4-e888-7826-dccab725147a" executionId="4dc3f05a-5286-428b-9ca0-01fd0c30be6a" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="eda447c6-43c6-b62d-96a7-9e5fc084bdc2" executionId="4384169e-99ca-4352-b0f6-fc2bf34a73e7" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a34feaa9-e22a-1d9d-5c24-188dfdc353fb" executionId="579af1bd-fbb6-4ac0-8a0a-8174b2078f54" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5bffe096-4c61-5e29-2626-22e902a33262" executionId="f3a869a4-cd46-427f-96a5-6d5cbf4ef4df" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="85601c81-a66b-2d3d-7eb9-3a2340d5873b" executionId="f1c41881-3f6a-43ae-9aff-ad0fb440b41f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="7c6794f5-5e3d-35ae-d6f1-8da455c48d1f" executionId="1e210c83-87bf-4005-b9ba-3beae8d721d3" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="94481ac1-0459-1311-7d2a-d691ab50fbf8" executionId="ca898676-d018-4b98-b4a5-54426c382b61" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="360a3045-978c-5dfa-804a-44a778c06cc5" executionId="881723d6-d413-4096-b3db-3e87637239af" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="cd2bca59-39e7-bb5d-a3cc-193560d79b08" executionId="0f5bd5d7-9ef1-4dc6-820e-a4688115b8fd" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="38ab75a3-cbfa-792a-5dc2-770ea0f19bd3" executionId="4d7c995f-5a3c-4095-9fde-79f528759a01" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="02dd93d1-b582-f72d-fd2a-99e6294edbfc" executionId="26edb0be-295e-425c-8f00-8139a4ac30fb" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="363ed234-44cd-4afa-be15-58274c2a36e9" executionId="1042019f-7dea-4cd2-89af-3fd688fcb97a" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c8afd338-8a4f-d4e9-5c44-51b9ecb98fdc" executionId="c4f7d439-e4f8-4b5e-984f-481e95168464" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="76878e1d-afc4-8220-bc05-32792efdc73e" executionId="e8ad1607-75db-4aba-aef8-fe5d24ae551a" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="dd3943b9-6a99-b2e9-b0ac-1508469ccf2a" executionId="1c5d43e5-de66-48c0-b706-2d3e773b3129" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="aafd4b73-e332-eff6-d3df-4c156cb8d807" executionId="8e0ac1e3-4aec-4f3e-bcc8-5f23ad522925" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a9b73140-ed44-bd43-f907-289d41da6540" executionId="e8d131e0-8bb2-4dfb-9c33-ffafe679b131" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4180c4be-245d-23a0-ac1a-5cb6baa2de6c" executionId="e337119d-bd72-4e04-8673-45859b20f841" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="2cbeede3-e02c-b967-0127-0b6e6941f2b5" executionId="1bb6ef8f-5115-43b6-b2eb-88a93cbe2d26" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a5162d1d-ac60-e30f-4f83-7e6a09f7a9a4" executionId="fbca2bb3-cf97-4539-8556-825c0d6ac7bd" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f0c74cda-56e4-737f-b53e-9935b7a84e9e" executionId="23d635df-6739-4e29-af9c-626f6a833294" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5ddc6cb0-3236-606a-c19c-cb0d7030f01f" executionId="e1705dbe-3029-4986-a3e9-faf62f9a7628" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="484b12ed-0293-6b16-66b0-6bd4ba2df65a" executionId="fd70285f-e403-4bce-a2d0-975af96277b0" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3f0cd713-8b6c-aad3-8197-55dd6b0c58dd" executionId="e8e8ae24-9f47-47b1-922c-641f27ed54d8" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="b5134a40-770f-4198-4c8a-96fcbeb67576" executionId="419d15af-39cb-49b3-9e26-6ea70d6869f9" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="72d63292-9b98-e4d6-552e-6ab34d9a2dcb" executionId="e462f66c-f348-4da0-a21c-81ff0d82db82" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="9d309663-a692-5ea8-c6bf-bcc255d54108" executionId="9a71ef53-1abf-4623-937f-ebd7ef85e9bb" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="8a042b3f-545f-cc92-7578-eada4a97b2d4" executionId="6e7a6d2c-9a22-4bee-a76d-0078eda6faac" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f5314bd2-fa64-df8c-07f3-dc3d61034581" executionId="7f306d0e-9d23-41c5-9b18-b094aa77abc6" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ace04bc8-18bb-11e7-f49a-8908a0756d57" executionId="74e04e63-07df-4359-9609-0082dfb1cfd2" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="6bf4120e-4623-fec5-2857-a67ceab6d9a5" executionId="fdbcb8fd-b586-4df5-b3c5-96c0da1067c6" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="79ba6a19-5549-e336-f128-5f3b6b91b71f" executionId="ebeee578-6aca-4a79-8bf4-6c46dc7fe800" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c9536a72-69aa-b36d-3d54-fd5e96aa61f3" executionId="dd91ba9a-8ebb-4328-a27b-a30a77f4e72a" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f5ae0484-134b-a802-03e8-fe30aae9704b" executionId="dd18f7ef-d994-4974-9f1b-2d13ae59db74" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a368eafd-e8f0-238f-6978-452c1c12bd1e" executionId="51c97edd-a8c9-4c24-9f5b-6fecda181f10" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="79a0e4b6-29d8-44eb-f887-8913ef84823f" executionId="f6148dd0-89fd-4a1b-bda3-79f3e89a005b" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="13736399-a0d1-42d7-837c-9fdc781da9a9" executionId="2e61f779-e4c6-449d-8be6-500e089d4ac8" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ac56ff57-b9ab-a91d-504e-261ad2c21b3f" executionId="feb8ffe0-7d45-488a-96d7-4b51a704eaee" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="494961d5-ce69-b49c-ee2c-29f093ea2122" executionId="6d43a9d0-5538-41dd-a268-5f86ad15751d" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="060a4d40-161c-9623-9370-48db7ae93654" executionId="88dd37af-4eb3-4603-8ad1-b28a0352f6d9" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="cbdb2deb-23e6-aae2-bee7-341f181d35ad" executionId="e2b40786-e346-4778-b90e-0c979784d90c" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="27bc2678-6a88-48d9-70bc-beef55f64180" executionId="ac678a13-b15e-4f9e-9ed7-528aa160a101" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f685f0f8-18a1-cdbc-0b29-6ae4fa0c1a8e" executionId="f2434dc8-7280-4dc4-bc6f-a2155e7d7297" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="734af0b6-9dd1-b7d6-a68a-f3894596ebc2" executionId="7c403034-c89f-4d01-ad10-48d3e6e51790" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3f899f4a-3c49-901d-cba5-e15b540963e9" executionId="f0f406e6-5017-41a6-bead-657227bee851" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="715c27b5-183c-ab14-e71d-08c843250576" executionId="94c4f37a-3caf-4fae-afd9-697c29f5d546" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="36ba8652-930e-39d5-8f19-d96b221cf72d" executionId="bb37a14b-4e53-4d69-8321-5b912b63f46d" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="63d78d6a-2a5c-67ef-2af9-54198598cbdc" executionId="54f623fc-0e3e-4afc-bd93-cce29c5c0ce4" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="1f320d47-baef-e62f-184b-6840c65b7f10" executionId="f57d5c3a-1018-450e-b163-c44de46e6469" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5290641b-9a57-943e-4502-c2b4b2e9b6d1" executionId="6a5f5f35-9810-4025-99f4-d20024d1caba" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="06b2f33d-cd2c-0a47-612d-b7bc6e60b02b" executionId="56ad67d6-d9a5-4dc3-92d2-9bd6a1926bd2" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3bf7c405-ffe5-73bb-b533-0527d5014073" executionId="01464c7f-4a39-462f-a05b-4c7feb12350f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="fbfd6ac4-1804-432a-12d1-2dbb311f47c5" executionId="75498ce8-664e-4f05-8447-ba6a6eb3e3db" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="41d33c25-0ee1-ac7d-744d-7e028c3d2912" executionId="229d93f4-00e2-41c5-a3ab-ae673424f189" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="8f77b027-cc5c-4156-1f8c-3865684ba0a5" executionId="fcfd9c43-8707-421d-bfcb-5e45bbd4d4f5" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="89" executed="89" passed="89" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="6434b33729aa" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="6434b33729aa/Antiphon.SessionRunner.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

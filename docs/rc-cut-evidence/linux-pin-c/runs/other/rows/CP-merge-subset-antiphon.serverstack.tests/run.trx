@@ -1,0 +1,179 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="64a120db-9682-4e6d-9139-3231e32076e0" name="@6434b33729aa 2026-12-28 08:07:06.4567100" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-28T08:07:04.3151156Z" queuing="2026-12-28T08:07:04.3151156Z" start="2026-12-28T08:07:04.3151156Z" finish="2026-12-28T08:07:06.4575463Z" />
+  <TestSettings name="default" id="7406729e-bc3a-465c-857a-91820586242a">
+    <Deployment runDeploymentRoot="_6434b33729aa_2026-12-28_08_07_06.4567100" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="76b0c796-5c63-4b13-8eda-da723ac83bc0" testId="e5b09fb8-a3b2-8e39-44f1-1b87f35471fd" testName="Conflicting_toolset_is_refused" computerName="6434b33729aa" duration="00:00:00.0120540" startTime="2026-12-28T08:07:05.8768046+00:00" endTime="2026-12-28T08:07:05.8888586+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="76b0c796-5c63-4b13-8eda-da723ac83bc0" />
+    <UnitTestResult executionId="ded18088-a752-4044-9079-20936ecd7add" testId="4ee603f7-8fd9-eb53-41ea-913b4f1112e9" testName="Only_compiling_commands_receive_toolset_properties" computerName="6434b33729aa" duration="00:00:00.0197625" startTime="2026-12-28T08:07:05.8768179+00:00" endTime="2026-12-28T08:07:05.8965804+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ded18088-a752-4044-9079-20936ecd7add" />
+    <UnitTestResult executionId="e1ba771d-25a6-4089-a0fc-180c926307ee" testId="8f63da63-4ca1-a161-b1be-bba72c4388f7" testName="Heap_limit_parses_as_hex_to_at_least_six_gibibytes" computerName="6434b33729aa" duration="00:00:00.0117443" startTime="2026-12-28T08:07:05.8768139+00:00" endTime="2026-12-28T08:07:05.8885582+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e1ba771d-25a6-4089-a0fc-180c926307ee" />
+    <UnitTestResult executionId="94933d23-21b7-4282-8ed1-439a4c9d264a" testId="68505053-ffa7-a65b-8fa8-c35091a7ed63" testName="Grants_do_not_both_start_on_cpu_zero" computerName="6434b33729aa" duration="00:00:00.0254090" startTime="2026-12-28T08:07:05.8767700+00:00" endTime="2026-12-28T08:07:05.9021790+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="94933d23-21b7-4282-8ed1-439a4c9d264a" />
+    <UnitTestResult executionId="7a6b99f9-6986-46b0-85ce-1a07826327b6" testId="0347861b-b2bc-6144-58b0-ba45aa2cf0e0" testName="Sparse_affinity_is_intersected_with_grant" computerName="6434b33729aa" duration="00:00:00.0258682" startTime="2026-12-28T08:07:05.8767675+00:00" endTime="2026-12-28T08:07:05.9026357+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="7a6b99f9-6986-46b0-85ce-1a07826327b6" />
+    <UnitTestResult executionId="0264ddb7-53df-4319-80bd-893c2e15fa36" testId="4314688b-8993-01e7-5988-69c8d8b6c4c3" testName="Untrusted_or_incomplete_cache_is_refused" computerName="6434b33729aa" duration="00:00:00.0114973" startTime="2026-12-28T08:07:05.8767695+00:00" endTime="2026-12-28T08:07:05.8882668+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="0264ddb7-53df-4319-80bd-893c2e15fa36" />
+    <UnitTestResult executionId="ed3bd76f-5f7c-4a6b-a950-26faee4e02fa" testId="c37aa905-7644-3d9a-1f47-254f52a5299a" testName="Default_enablement_requires_qualified_policy" computerName="6434b33729aa" duration="00:00:00.0002951" startTime="2026-12-28T08:07:05.9133638+00:00" endTime="2026-12-28T08:07:05.9136589+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ed3bd76f-5f7c-4a6b-a950-26faee4e02fa" />
+    <UnitTestResult executionId="70e5329b-2d5e-40cf-9e17-207d8b259b73" testId="7bf502a3-b596-ec66-4d21-b8279063ef8c" testName="Windows_and_optout_preserve_existing_policy" computerName="6434b33729aa" duration="00:00:00.0724690" startTime="2026-12-28T08:07:05.8767672+00:00" endTime="2026-12-28T08:07:05.9492362+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="70e5329b-2d5e-40cf-9e17-207d8b259b73" />
+    <UnitTestResult executionId="353e404a-d01c-427b-ae84-173a34e8800e" testId="8c2619b8-1967-60b7-bf4e-a0b580c473bf" testName="Compiler_limits_do_not_leak_to_driver_environment" computerName="6434b33729aa" duration="00:00:00.0746570" startTime="2026-12-28T08:07:05.8767945+00:00" endTime="2026-12-28T08:07:05.9514515+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="353e404a-d01c-427b-ae84-173a34e8800e" />
+    <UnitTestResult executionId="fcb63ae1-1815-4cf7-83dc-cc83b6a806bd" testId="3ae5b034-adf1-53a1-16c4-502effdd0eab" testName="Cache_and_pipe_identity_are_stable_across_worktrees" computerName="6434b33729aa" duration="00:00:00.0049389" startTime="2026-12-28T08:07:05.9537441+00:00" endTime="2026-12-28T08:07:05.9586830+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="fcb63ae1-1815-4cf7-83dc-cc83b6a806bd" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="Conflicting_toolset_is_refused" storage="/work/worktrees/ws-31-d3/tests/antiphon.serverstack.tests/bin/debug/net9.0/antiphon.serverstack.tests.dll" id="e5b09fb8-a3b2-8e39-44f1-1b87f35471fd">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="76b0c796-5c63-4b13-8eda-da723ac83bc0" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.ServerStack.Tests/bin/Debug/net9.0/Antiphon.ServerStack.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.LinuxSharedCompilerPolicyTests" name="Conflicting_toolset_is_refused" />
+    </UnitTest>
+    <UnitTest name="Only_compiling_commands_receive_toolset_properties" storage="/work/worktrees/ws-31-d3/tests/antiphon.serverstack.tests/bin/debug/net9.0/antiphon.serverstack.tests.dll" id="4ee603f7-8fd9-eb53-41ea-913b4f1112e9">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="ded18088-a752-4044-9079-20936ecd7add" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.ServerStack.Tests/bin/Debug/net9.0/Antiphon.ServerStack.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.LinuxSharedCompilerPolicyTests" name="Only_compiling_commands_receive_toolset_properties" />
+    </UnitTest>
+    <UnitTest name="Heap_limit_parses_as_hex_to_at_least_six_gibibytes" storage="/work/worktrees/ws-31-d3/tests/antiphon.serverstack.tests/bin/debug/net9.0/antiphon.serverstack.tests.dll" id="8f63da63-4ca1-a161-b1be-bba72c4388f7">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="e1ba771d-25a6-4089-a0fc-180c926307ee" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.ServerStack.Tests/bin/Debug/net9.0/Antiphon.ServerStack.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.LinuxSharedCompilerPolicyTests" name="Heap_limit_parses_as_hex_to_at_least_six_gibibytes" />
+    </UnitTest>
+    <UnitTest name="Grants_do_not_both_start_on_cpu_zero" storage="/work/worktrees/ws-31-d3/tests/antiphon.serverstack.tests/bin/debug/net9.0/antiphon.serverstack.tests.dll" id="68505053-ffa7-a65b-8fa8-c35091a7ed63">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="94933d23-21b7-4282-8ed1-439a4c9d264a" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.ServerStack.Tests/bin/Debug/net9.0/Antiphon.ServerStack.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.LinuxSharedCompilerPolicyTests" name="Grants_do_not_both_start_on_cpu_zero" />
+    </UnitTest>
+    <UnitTest name="Sparse_affinity_is_intersected_with_grant" storage="/work/worktrees/ws-31-d3/tests/antiphon.serverstack.tests/bin/debug/net9.0/antiphon.serverstack.tests.dll" id="0347861b-b2bc-6144-58b0-ba45aa2cf0e0">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="7a6b99f9-6986-46b0-85ce-1a07826327b6" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.ServerStack.Tests/bin/Debug/net9.0/Antiphon.ServerStack.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.LinuxSharedCompilerPolicyTests" name="Sparse_affinity_is_intersected_with_grant" />
+    </UnitTest>
+    <UnitTest name="Untrusted_or_incomplete_cache_is_refused" storage="/work/worktrees/ws-31-d3/tests/antiphon.serverstack.tests/bin/debug/net9.0/antiphon.serverstack.tests.dll" id="4314688b-8993-01e7-5988-69c8d8b6c4c3">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="0264ddb7-53df-4319-80bd-893c2e15fa36" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.ServerStack.Tests/bin/Debug/net9.0/Antiphon.ServerStack.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.LinuxSharedCompilerPolicyTests" name="Untrusted_or_incomplete_cache_is_refused" />
+    </UnitTest>
+    <UnitTest name="Default_enablement_requires_qualified_policy" storage="/work/worktrees/ws-31-d3/tests/antiphon.serverstack.tests/bin/debug/net9.0/antiphon.serverstack.tests.dll" id="c37aa905-7644-3d9a-1f47-254f52a5299a">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="ed3bd76f-5f7c-4a6b-a950-26faee4e02fa" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.ServerStack.Tests/bin/Debug/net9.0/Antiphon.ServerStack.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.LinuxSharedCompilerPolicyTests" name="Default_enablement_requires_qualified_policy" />
+    </UnitTest>
+    <UnitTest name="Windows_and_optout_preserve_existing_policy" storage="/work/worktrees/ws-31-d3/tests/antiphon.serverstack.tests/bin/debug/net9.0/antiphon.serverstack.tests.dll" id="7bf502a3-b596-ec66-4d21-b8279063ef8c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="70e5329b-2d5e-40cf-9e17-207d8b259b73" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.ServerStack.Tests/bin/Debug/net9.0/Antiphon.ServerStack.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.LinuxSharedCompilerPolicyTests" name="Windows_and_optout_preserve_existing_policy" />
+    </UnitTest>
+    <UnitTest name="Compiler_limits_do_not_leak_to_driver_environment" storage="/work/worktrees/ws-31-d3/tests/antiphon.serverstack.tests/bin/debug/net9.0/antiphon.serverstack.tests.dll" id="8c2619b8-1967-60b7-bf4e-a0b580c473bf">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="353e404a-d01c-427b-ae84-173a34e8800e" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.ServerStack.Tests/bin/Debug/net9.0/Antiphon.ServerStack.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.LinuxSharedCompilerPolicyTests" name="Compiler_limits_do_not_leak_to_driver_environment" />
+    </UnitTest>
+    <UnitTest name="Cache_and_pipe_identity_are_stable_across_worktrees" storage="/work/worktrees/ws-31-d3/tests/antiphon.serverstack.tests/bin/debug/net9.0/antiphon.serverstack.tests.dll" id="3ae5b034-adf1-53a1-16c4-502effdd0eab">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="fcb63ae1-1815-4cf7-83dc-cc83b6a806bd" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.ServerStack.Tests/bin/Debug/net9.0/Antiphon.ServerStack.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.LinuxSharedCompilerPolicyTests" name="Cache_and_pipe_identity_are_stable_across_worktrees" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="e5b09fb8-a3b2-8e39-44f1-1b87f35471fd" executionId="76b0c796-5c63-4b13-8eda-da723ac83bc0" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4ee603f7-8fd9-eb53-41ea-913b4f1112e9" executionId="ded18088-a752-4044-9079-20936ecd7add" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="8f63da63-4ca1-a161-b1be-bba72c4388f7" executionId="e1ba771d-25a6-4089-a0fc-180c926307ee" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="68505053-ffa7-a65b-8fa8-c35091a7ed63" executionId="94933d23-21b7-4282-8ed1-439a4c9d264a" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="0347861b-b2bc-6144-58b0-ba45aa2cf0e0" executionId="7a6b99f9-6986-46b0-85ce-1a07826327b6" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4314688b-8993-01e7-5988-69c8d8b6c4c3" executionId="0264ddb7-53df-4319-80bd-893c2e15fa36" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c37aa905-7644-3d9a-1f47-254f52a5299a" executionId="ed3bd76f-5f7c-4a6b-a950-26faee4e02fa" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="7bf502a3-b596-ec66-4d21-b8279063ef8c" executionId="70e5329b-2d5e-40cf-9e17-207d8b259b73" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="8c2619b8-1967-60b7-bf4e-a0b580c473bf" executionId="353e404a-d01c-427b-ae84-173a34e8800e" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3ae5b034-adf1-53a1-16c4-502effdd0eab" executionId="fcb63ae1-1815-4cf7-83dc-cc83b6a806bd" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="10" executed="10" passed="10" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="6434b33729aa" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="6434b33729aa/Antiphon.ServerStack.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

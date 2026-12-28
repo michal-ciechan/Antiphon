@@ -1,0 +1,121 @@
+VALIDATE CP-merge-subset-antiphon.server.attention.tests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-merge-subset-antiphon.tests.checkpoints.contracts
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-merge-subset-RemoteScriptContractTests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-merge-subset-e2e
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-merge-subset-sessionrunner
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-merge-subset-antiphon.tests.scripts
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-merge-subset-antiphon.migrations.tests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-merge-subset-antiphon.server.persistence.tests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-invariants-antiphon.tests.invariants
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-merge-subset-antiphon.server.hosting.tests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-merge-subset-antiphon.server.phonehome.tests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-merge-subset-antiphon.server.sessionqueue.tests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-merge-subset-antiphon.agents.pty.tests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-merge-subset-antiphon.gitinprocess.tests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-merge-subset-messaging
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-merge-subset-antiphon.resilience.tests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-merge-subset-antiphon.server.agenttui.tests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-merge-subset-antiphon.server.expectations.tests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-merge-subset-antiphon.server.git.tests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-merge-subset-antiphon.server.hostload.tests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-merge-subset-antiphon.server.landdelivery.tests-land-1
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-merge-subset-antiphon.server.landdelivery.tests-land-2
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-merge-subset-antiphon.server.landdelivery.tests-land-3
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-merge-subset-antiphon.server.receiptscan.tests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-merge-subset-antiphon.serverstack.tests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-merge-subset-antiphon.tests.checkpoints
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-cut-RequestedModelAliasAgentIndexTests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-invariants-antiphon.agents.pty.tests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-invariants-e2e
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-invariants-antiphon.gitinprocess.tests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-invariants-antiphon.markdownpdf.tests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-invariants-messaging
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-invariants-antiphon.ptyhost.tests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-invariants-antiphon.resilience.tests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-invariants-antiphon.server.git.tests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-invariants-antiphon.serverstack.tests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-invariants-sessionrunner
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-invariants-antiphon.tests.assemblycensus
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-invariants-antiphon.tests.scripts
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-invariants-antiphon.tests.tui
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE_GROUP other fail=0

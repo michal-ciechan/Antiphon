@@ -1,0 +1,38 @@
+
+  Determining projects to restore...
+/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-4625-4j76-fww9
+/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-mr8r-92fq-pj8p
+/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-q834-8qmm-v933
+  Restored /work/worktrees/ws-31-d3/tests/Antiphon.Card0490.NativeHarness/Antiphon.Card0490.NativeHarness.csproj (in 918 ms).
+  Restored /work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj (in 1.21 sec).
+  12 of 14 projects are up-to-date for restore.
+/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-4625-4j76-fww9
+/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-mr8r-92fq-pj8p
+/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-q834-8qmm-v933
+  Antiphon.SessionRunner.Contracts -> /work/worktrees/ws-31-d3/src/Antiphon.SessionRunner.Contracts/bin/Debug/net9.0/Antiphon.SessionRunner.Contracts.dll
+  Antiphon.FakeGrok -> /work/worktrees/ws-31-d3/src/Antiphon.FakeGrok/bin/Debug/net9.0/fakegrok.dll
+  Antiphon.Analyzers -> /work/worktrees/ws-31-d3/src/Antiphon.Analyzers/bin/Debug/netstandard2.0/Antiphon.Analyzers.dll
+  Antiphon.IO.WriteBehind -> /work/worktrees/ws-31-d3/src/Antiphon.IO.WriteBehind/bin/Debug/net9.0/Antiphon.IO.WriteBehind.dll
+  Antiphon.CustodyTestChild -> /work/worktrees/ws-31-d3/tests/Antiphon.CustodyTestChild/bin/Debug/net9.0/Antiphon.CustodyTestChild.dll
+  Antiphon.FakeLlmApi -> /work/worktrees/ws-31-d3/src/Antiphon.FakeLlmApi/bin/Debug/net9.0/Antiphon.FakeLlmApi.dll
+  Antiphon.Agents.Pty -> /work/worktrees/ws-31-d3/src/Antiphon.Agents.Pty/bin/Debug/net9.0/Antiphon.Agents.Pty.dll
+  Antiphon.FakeClaude -> /work/worktrees/ws-31-d3/src/Antiphon.FakeClaude/bin/Debug/net9.0/fakeclaude.dll
+  Antiphon.CliLauncher -> /work/worktrees/ws-31-d3/scripts/lib/Antiphon.CliLauncher/bin/Debug/net9.0/Antiphon.CliLauncher.dll
+  Antiphon.IO.ReadThrough -> /work/worktrees/ws-31-d3/src/Antiphon.IO.ReadThrough/bin/Debug/net9.0/Antiphon.IO.ReadThrough.dll
+  Antiphon.Card0490.NativeHarness -> /work/worktrees/ws-31-d3/tests/Antiphon.Card0490.NativeHarness/bin/Debug/net9.0/Antiphon.Card0490.NativeHarness.dll
+  Antiphon.Agents.Pty.Codex -> /work/worktrees/ws-31-d3/src/Antiphon.Agents.Pty.Codex/bin/Debug/net9.0/Antiphon.Agents.Pty.Codex.dll
+  Antiphon.Nightly -> /work/worktrees/ws-31-d3/scripts/lib/Antiphon.Nightly/bin/Debug/net9.0/Antiphon.Nightly.dll
+  Antiphon.Agents.Pty.Tests -> /work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll
+
+Build succeeded.
+
+/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-4625-4j76-fww9
+/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-mr8r-92fq-pj8p
+/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-q834-8qmm-v933
+/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-4625-4j76-fww9
+/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-mr8r-92fq-pj8p
+/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/Antiphon.Agents.Pty.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-q834-8qmm-v933
+    6 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:08.44

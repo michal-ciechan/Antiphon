@@ -1,0 +1,23 @@
+HEAD=7501a3243271c5f54ef7e415ed87eef1f628a957
+branch=feat/card-task-589b2fed
+status:
+
+log:
+7501a32432 test: count the recovered ClientPageTests argument rows
+f12c3e9d86 test: drop the LinuxStatLayoutTests class exclusion
+ae83dd3aa2 test: expect the Tui and Scripts invariant owners
+4e8f6bb6de test: distinguish Linux custody exit from orphan reaping
+ad951ec8ef test: the test parser reads every case of ClientPageTests
+diffstat:
+ .../fixtures/nightly/c1584-e2e-source-roster.txt   |  5 +-
+ .../lib/Antiphon.LiveLane/LiveLaneInputDigest.cs   |  3 +-
+ scripts/lib/nightly-class-costs.json               |  6 +--
+ tests/Antiphon.E2E/Fixtures/ClientPageTests.cs     |  3 +-
+ .../LinuxCgroupCustodyTests.cs                     | 63 +++++++++++-----------
+ .../Invariants/C1514LandingSplitBudgetTests.cs     |  4 +-
+ .../Scripts/MergeHighRadiusSubsetTests.cs          | 14 +++--
+ tests/Shared/expected-duration-roster.json         |  2 +-
+ tests/test-execution-policy.json                   |  9 +---
+ 9 files changed, 59 insertions(+), 50 deletions(-)
+
+source=7501a3243271c5f54ef7e415ed87eef1f628a957 sourceState=clean buildSource=verified

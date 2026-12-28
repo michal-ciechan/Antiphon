@@ -1,0 +1,1 @@
+b7acfe569895a190d24e7b43798bce024a2ecbc7af8503a6e721ebc503e78c2c  tests/Antiphon.Tests.Checkpoints.Contracts/bin/Debug/net9.0/Antiphon.Tests.Checkpoints.Contracts.dll

@@ -1,0 +1,1859 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="c3912142-12e5-4350-bf66-b6f243e560f2" name="@6434b33729aa 2026-12-28 08:12:50.2395848" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-28T08:12:48.7171064Z" queuing="2026-12-28T08:12:48.7171064Z" start="2026-12-28T08:12:48.7171064Z" finish="2026-12-28T08:12:50.2404255Z" />
+  <TestSettings name="default" id="de6ac00e-665b-47ef-8090-d219b3f01f1c">
+    <Deployment runDeploymentRoot="_6434b33729aa_2026-12-28_08_12_50.2395848" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="a34e0f0d-039c-41ca-9a76-1b0f2a5955bf" testId="daeaa027-645c-e11b-9dc6-6927cda7dc5d" testName="C0824_BudgetCoversMeasuredCase(C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete, ORIG_HEAD, 0.166, 0.166)" computerName="6434b33729aa" duration="00:00:00.0048704" startTime="2026-12-28T08:12:49.4378895+00:00" endTime="2026-12-28T08:12:49.4427599+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="a34e0f0d-039c-41ca-9a76-1b0f2a5955bf" />
+    <UnitTestResult executionId="b674726a-44f3-4ee1-9264-220333b2698f" testId="688fc1a0-c318-df6d-9cf1-3c4a7dda3132" testName="C0824_BudgetCoversMeasuredCase(C2689_PushedDispositionKeepsUnprovenHistory, malformed log, 0.213, 0.213)" computerName="6434b33729aa" duration="00:00:00.0049645" startTime="2026-12-28T08:12:49.4378328+00:00" endTime="2026-12-28T08:12:49.4427973+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="b674726a-44f3-4ee1-9264-220333b2698f" />
+    <UnitTestResult executionId="8e5a4c48-2d8a-4ed2-a9d8-b0b4ac456725" testId="c160cf5c-6331-a7d6-13e3-ad32768ddd99" testName="C0824_BudgetCoversMeasuredCase(C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete, task branch reflog, 0.171, 0.171)" computerName="6434b33729aa" duration="00:00:00.0049485" startTime="2026-12-28T08:12:49.4378680+00:00" endTime="2026-12-28T08:12:49.4428165+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="8e5a4c48-2d8a-4ed2-a9d8-b0b4ac456725" />
+    <UnitTestResult executionId="23db7a3a-0768-4ea7-9656-a1583d2c03dd" testId="ab0b8af2-4dd6-5f1c-4f69-6ee4c5c6a166" testName="C0824_BudgetCoversMeasuredCase(C2689_PublishedHistorySourceReleases, worktree reflog, 0.239, 0.239)" computerName="6434b33729aa" duration="00:00:00.0049460" startTime="2026-12-28T08:12:49.4378613+00:00" endTime="2026-12-28T08:12:49.4428073+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="23db7a3a-0768-4ea7-9656-a1583d2c03dd" />
+    <UnitTestResult executionId="481dd8a4-d838-49ec-ad1b-f6ffe0d3a98c" testId="81f89f97-e57b-b3d9-5a9d-272fee23de7a" testName="C0824_BudgetCoversMeasuredCase(C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete, bisect ref, 0.165, 0.165)" computerName="6434b33729aa" duration="00:00:00.0048605" startTime="2026-12-28T08:12:49.4379017+00:00" endTime="2026-12-28T08:12:49.4427622+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="481dd8a4-d838-49ec-ad1b-f6ffe0d3a98c" />
+    <UnitTestResult executionId="54bfbb00-87b0-4190-b018-7a9135411339" testId="122aa9e5-a17b-1b53-48d5-fefc2a3799fb" testName="C0824_BudgetCoversMeasuredCase(C0824_BranchCheckedOutInAnotherSlotRefused, single, 0.234, 0.682)" computerName="6434b33729aa" duration="00:00:00.0049197" startTime="2026-12-28T08:12:49.4378354+00:00" endTime="2026-12-28T08:12:49.4427551+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="54bfbb00-87b0-4190-b018-7a9135411339" />
+    <UnitTestResult executionId="ac06ed04-562a-430d-8ad7-8ef5d813bdd6" testId="096f1403-b48c-d93f-64d2-366ebb41b54c" testName="C0824_BudgetCoversMeasuredCase(C2689_PushedDispositionKeepsUnprovenHistory, reset source, 0.195, 0.195)" computerName="6434b33729aa" duration="00:00:00.0048483" startTime="2026-12-28T08:12:49.4379071+00:00" endTime="2026-12-28T08:12:49.4427554+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ac06ed04-562a-430d-8ad7-8ef5d813bdd6">
+      <Output>
+        <StdOut>[CARD-0045] cleared inherited ANTIPHON_PTY_BACKEND='inbox' — pty tests declare their backend; the suite means the same thing whoever launched it.
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="815aa5f9-0801-4345-ba50-7153c8cd3bcc" testId="b0adafbc-2e41-672d-db24-8e649622ffea" testName="C0824_BudgetCoversMeasuredCase(C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete, worktree ref, 0.446, 0.446)" computerName="6434b33729aa" duration="00:00:00.0049123" startTime="2026-12-28T08:12:49.4378782+00:00" endTime="2026-12-28T08:12:49.4427905+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="815aa5f9-0801-4345-ba50-7153c8cd3bcc" />
+    <UnitTestResult executionId="1ed1c98c-a143-471a-8d6d-edfe9acdd2e1" testId="3e69595a-c003-e4ba-578f-d870b6f58fe2" testName="C0824_BudgetCoversMeasuredCase(C2689_PublishedHistoryReleases, missing, 0.388, 0.388)" computerName="6434b33729aa" duration="00:00:00.0000722" startTime="2026-12-28T08:12:49.4668088+00:00" endTime="2026-12-28T08:12:49.4668810+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="1ed1c98c-a143-471a-8d6d-edfe9acdd2e1" />
+    <UnitTestResult executionId="c571f583-ed5b-4004-b1bd-488857ea81f1" testId="7783d1d9-8db3-3adf-6399-fff63fe336bd" testName="C0824_BudgetCoversMeasuredCase(C2689_PublishedHistoryReleases, absent branch, 0.409, 0.409)" computerName="6434b33729aa" duration="00:00:00.0000727" startTime="2026-12-28T08:12:49.4668093+00:00" endTime="2026-12-28T08:12:49.4668820+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c571f583-ed5b-4004-b1bd-488857ea81f1" />
+    <UnitTestResult executionId="43e9dd43-d4de-4e0d-8231-1b99043a9e20" testId="a44ad9b3-48a5-d536-7d5e-1f10aab3b76e" testName="C0824_BudgetCoversMeasuredCase(C2689_PublishedHistorySourceReleases, ORIG_HEAD, 0.215, 0.215)" computerName="6434b33729aa" duration="00:00:00.0000704" startTime="2026-12-28T08:12:49.4668106+00:00" endTime="2026-12-28T08:12:49.4668810+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="43e9dd43-d4de-4e0d-8231-1b99043a9e20" />
+    <UnitTestResult executionId="181451df-538e-436e-b6ee-9a26fa0cec35" testId="29606248-e070-3a9b-7e0a-81ead0761c73" testName="C0824_BudgetCoversMeasuredCase(C2689_PublishedHistorySourceReleases, task branch reflog, 0.182, 0.182)" computerName="6434b33729aa" duration="00:00:00.0000722" startTime="2026-12-28T08:12:49.4668088+00:00" endTime="2026-12-28T08:12:49.4668810+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="181451df-538e-436e-b6ee-9a26fa0cec35" />
+    <UnitTestResult executionId="b83e8b54-a908-4706-91ec-929b1a5995b9" testId="a066999b-4ce6-2e8c-fff0-8baea9e9c77c" testName="C0824_BudgetCoversMeasuredCase(C2689_PublishedHistoryReleases, present, 1.438, 1.438)" computerName="6434b33729aa" duration="00:00:00.0000817" startTime="2026-12-28T08:12:49.4668088+00:00" endTime="2026-12-28T08:12:49.4668905+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="b83e8b54-a908-4706-91ec-929b1a5995b9" />
+    <UnitTestResult executionId="6248466e-ae77-4e1d-88d9-ed65a2efa46d" testId="0525443c-570a-91d2-8edf-7fb80f66c4ea" testName="C0824_BudgetCoversMeasuredCase(C2689_PublishedHistoryReleases, empty, 0.472, 0.472)" computerName="6434b33729aa" duration="00:00:00.0000724" startTime="2026-12-28T08:12:49.4668089+00:00" endTime="2026-12-28T08:12:49.4668813+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="6248466e-ae77-4e1d-88d9-ed65a2efa46d" />
+    <UnitTestResult executionId="0d0f15fa-1ec3-46df-bcc3-c8a09f7a156a" testId="62e865a4-2ae8-f5c5-a6e2-5b5f169e76ae" testName="C0824_BudgetCoversMeasuredCase(C2689_PublishedHistorySourceReleases, bisect ref, 0.205, 0.205)" computerName="6434b33729aa" duration="00:00:00.0000704" startTime="2026-12-28T08:12:49.4668106+00:00" endTime="2026-12-28T08:12:49.4668810+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="0d0f15fa-1ec3-46df-bcc3-c8a09f7a156a" />
+    <UnitTestResult executionId="42a51d3c-b55b-4fd8-a5b8-08e059d08452" testId="e79879a8-f12d-2fb5-1c77-07e55fd7159d" testName="C0824_BudgetCoversMeasuredCase(C2689_PublishedHistorySourceReleases, worktree ref, 0.22, 0.22)" computerName="6434b33729aa" duration="00:00:00.0000980" startTime="2026-12-28T08:12:49.4668088+00:00" endTime="2026-12-28T08:12:49.4669068+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="42a51d3c-b55b-4fd8-a5b8-08e059d08452" />
+    <UnitTestResult executionId="c88248dd-1dbd-419c-b7a0-0f9bafb95144" testId="52e5b264-ab37-4a6a-0f84-2bf6ea404e4d" testName="C0824_BudgetCoversMeasuredCase(C2689_MalformedPrimaryReflogCannotPassAsEmpty, single, 0.319, 0.319)" computerName="6434b33729aa" duration="00:00:00.0000519" startTime="2026-12-28T08:12:49.4674606+00:00" endTime="2026-12-28T08:12:49.4675125+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c88248dd-1dbd-419c-b7a0-0f9bafb95144" />
+    <UnitTestResult executionId="9285669e-fc82-46fc-b992-f9f1dc387dc9" testId="0d120678-7a2b-9211-9145-b56b79e3e31f" testName="C0824_BudgetCoversMeasuredCase(C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete, worktree reflog, 0.17, 0.17)" computerName="6434b33729aa" duration="00:00:00.0000489" startTime="2026-12-28T08:12:49.4674895+00:00" endTime="2026-12-28T08:12:49.4675384+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="9285669e-fc82-46fc-b992-f9f1dc387dc9" />
+    <UnitTestResult executionId="908742ba-e7e3-4bb0-832a-3ac72ddc71f6" testId="8847a46f-5140-cc0b-ad81-e3790ca516e7" testName="C0824_BudgetCoversMeasuredCase(C2689_ReleaseProvesPublicationFromFreshOrigin, deleted, 1.135, 1.135)" computerName="6434b33729aa" duration="00:00:00.0000528" startTime="2026-12-28T08:12:49.4675022+00:00" endTime="2026-12-28T08:12:49.4675550+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="908742ba-e7e3-4bb0-832a-3ac72ddc71f6" />
+    <UnitTestResult executionId="29b08c54-6e5d-48bd-ad9a-d2c5be52e192" testId="c2c5f732-e5c1-3ab8-9a3d-3ca0dfa25e48" testName="C0824_BudgetCoversMeasuredCase(C2744_PushedRefusesMissingDirectory, no registration, 0.289, 0.289)" computerName="6434b33729aa" duration="00:00:00.0000443" startTime="2026-12-28T08:12:49.4675333+00:00" endTime="2026-12-28T08:12:49.4675776+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="29b08c54-6e5d-48bd-ad9a-d2c5be52e192" />
+    <UnitTestResult executionId="f87e7e37-fa01-46e4-b0bd-99cd9b360f84" testId="b4d4c0a9-d668-e629-cebc-c627ea1e275e" testName="C0824_BudgetCoversMeasuredCase(C2689_DirectRetryRecoversThrownReset, single, 0.489, 0.489)" computerName="6434b33729aa" duration="00:00:00.0000523" startTime="2026-12-28T08:12:49.4675386+00:00" endTime="2026-12-28T08:12:49.4675909+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f87e7e37-fa01-46e4-b0bd-99cd9b360f84" />
+    <UnitTestResult executionId="31ca64d8-2946-4bc3-b276-fe7a9b8b7d6f" testId="c6b37770-5028-67f2-6b3b-7b21ebe71207" testName="C0824_BudgetCoversMeasuredCase(C2689_NonRegularPrimaryReflogHoldsRelease, single, 0.141, 0.141)" computerName="6434b33729aa" duration="00:00:00.0000495" startTime="2026-12-28T08:12:49.4675565+00:00" endTime="2026-12-28T08:12:49.4676060+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="31ca64d8-2946-4bc3-b276-fe7a9b8b7d6f" />
+    <UnitTestResult executionId="132ae889-5a83-4443-b055-57d5d76ed0dd" testId="39910af9-0e11-2c8a-a76f-920613110d90" testName="C0824_BudgetCoversMeasuredCase(C2689_ReleaseProvesPublicationFromFreshOrigin, published, 0.182, 0.182)" computerName="6434b33729aa" duration="00:00:00.0000644" startTime="2026-12-28T08:12:49.4676709+00:00" endTime="2026-12-28T08:12:49.4677353+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="132ae889-5a83-4443-b055-57d5d76ed0dd" />
+    <UnitTestResult executionId="f27a8cdd-6424-47d2-8352-033c73b8bb63" testId="f2b52804-986a-f851-0cae-f7f6318ce190" testName="C0824_BudgetCoversMeasuredCase(C2690_AcceptLossRefusesUnsavedAutostash, log fails, 0.792, 1.376)" computerName="6434b33729aa" duration="00:00:00.0000551" startTime="2026-12-28T08:12:49.4677951+00:00" endTime="2026-12-28T08:12:49.4678502+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f27a8cdd-6424-47d2-8352-033c73b8bb63" />
+    <UnitTestResult executionId="b9f32192-cfe7-4295-9499-15fdd5b9db36" testId="be86619f-1c39-bd20-13d6-f51b8c3d8d57" testName="C0824_BudgetCoversMeasuredCase(C2744_PushedRefusesMissingDirectory, published, 0.407, 0.407)" computerName="6434b33729aa" duration="00:00:00.0000421" startTime="2026-12-28T08:12:49.4678128+00:00" endTime="2026-12-28T08:12:49.4678549+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="b9f32192-cfe7-4295-9499-15fdd5b9db36" />
+    <UnitTestResult executionId="b40737ca-a222-4766-9c7d-6775eefea1a1" testId="0eff1dd5-b60c-e74b-a353-6cea017266ec" testName="C0824_BudgetCoversMeasuredCase(C2744_PushedRefusesMissingDirectory, unpublished reflog, 0.522, 0.522)" computerName="6434b33729aa" duration="00:00:00.0000466" startTime="2026-12-28T08:12:49.4677951+00:00" endTime="2026-12-28T08:12:49.4678417+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="b40737ca-a222-4766-9c7d-6775eefea1a1" />
+    <UnitTestResult executionId="8c6d379c-2a66-46d2-be7f-31a44ea62110" testId="de8d7acf-e59f-ad83-9b6f-87ccf728b797" testName="C0824_BudgetCoversMeasuredCase(C2690_AcceptLossRefusesUnsavedAutostash, unreadable, 0.201, 0.23)" computerName="6434b33729aa" duration="00:00:00.0000428" startTime="2026-12-28T08:12:49.4678325+00:00" endTime="2026-12-28T08:12:49.4678753+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="8c6d379c-2a66-46d2-be7f-31a44ea62110" />
+    <UnitTestResult executionId="6151f9c4-fd26-4dbc-94ad-35e2d74fc1bb" testId="de8d4ec6-41b7-6f1e-5db4-445d29ae49fb" testName="C0824_BudgetCoversMeasuredCase(C2690_SlotStashSurvivesRelease, single, 0.235, 0.361)" computerName="6434b33729aa" duration="00:00:00.0000529" startTime="2026-12-28T08:12:49.4678592+00:00" endTime="2026-12-28T08:12:49.4679121+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="6151f9c4-fd26-4dbc-94ad-35e2d74fc1bb" />
+    <UnitTestResult executionId="a4681024-e2c1-49e2-80a1-64826fb31206" testId="2e4c02f1-646b-719e-731a-62f094c33587" testName="C0824_BudgetCoversMeasuredCase(C2690_AcceptLossRefusesUnsavedAutostash, show fails, 0.518, 0.794)" computerName="6434b33729aa" duration="00:00:00.0000409" startTime="2026-12-28T08:12:49.4678788+00:00" endTime="2026-12-28T08:12:49.4679197+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="a4681024-e2c1-49e2-80a1-64826fb31206" />
+    <UnitTestResult executionId="f5ac05cd-afbf-49d3-8c25-be51fecafee6" testId="8f9cd714-d7f9-d5b1-5aa8-fd86253058bb" testName="C0824_BudgetCoversMeasuredCase(C2689_HolderAndHistoryDeferralsKeepSeparateBudgets, history first, 0.297, 0.297)" computerName="6434b33729aa" duration="00:00:00.0000647" startTime="2026-12-28T08:12:49.4680456+00:00" endTime="2026-12-28T08:12:49.4681103+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f5ac05cd-afbf-49d3-8c25-be51fecafee6" />
+    <UnitTestResult executionId="fd4e158a-e884-40e9-93cf-e515ed961141" testId="fb0d442e-ff8e-83fc-f52f-d0b5fb055fd8" testName="C0824_BudgetCoversMeasuredCase(C2690_ReleaseKeepsUnpublishedAutostash, apply rebase, 0.86, 1.469)" computerName="6434b33729aa" duration="00:00:00.0000460" startTime="2026-12-28T08:12:49.4681031+00:00" endTime="2026-12-28T08:12:49.4681491+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="fd4e158a-e884-40e9-93cf-e515ed961141" />
+    <UnitTestResult executionId="1a49e950-fe6b-42d8-830e-486606041db0" testId="6a2d465c-27ca-d171-e6dd-103475c8158b" testName="C0824_BudgetCoversMeasuredCase(C2690_ReleaseKeepsUnpublishedAutostash, merge, 0.229, 0.232)" computerName="6434b33729aa" duration="00:00:00.0000313" startTime="2026-12-28T08:12:49.4681283+00:00" endTime="2026-12-28T08:12:49.4681596+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="1a49e950-fe6b-42d8-830e-486606041db0" />
+    <UnitTestResult executionId="ca9b6cbd-5f80-48fe-a649-6b29a0a98205" testId="ffeaedb3-66f7-a43c-b438-0a8fd53667b6" testName="C0824_BudgetCoversMeasuredCase(C2689_RemovedDispositionKeepsUnprovenHistory, unreadable, 0.197, 0.197)" computerName="6434b33729aa" duration="00:00:00.0000554" startTime="2026-12-28T08:12:49.4682105+00:00" endTime="2026-12-28T08:12:49.4682659+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ca9b6cbd-5f80-48fe-a649-6b29a0a98205" />
+    <UnitTestResult executionId="e41cb466-7575-4536-a246-1084d1fc054e" testId="ab9b9ef0-6796-cf89-f54e-3b236bf3a6d9" testName="C0824_BudgetCoversMeasuredCase(C2689_RemovedDispositionKeepsUnprovenHistory, broken identity, 0.209, 0.209)" computerName="6434b33729aa" duration="00:00:00.0000418" startTime="2026-12-28T08:12:49.4683636+00:00" endTime="2026-12-28T08:12:49.4684054+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e41cb466-7575-4536-a246-1084d1fc054e" />
+    <UnitTestResult executionId="71aea012-d428-4123-bb7b-5e0210d336a9" testId="576f4796-1a34-4499-a4dd-ce086d6f4343" testName="C0824_BudgetCoversMeasuredCase(C2689_RemovedDispositionKeepsUnprovenHistory, published, 0.232, 0.232)" computerName="6434b33729aa" duration="00:00:00.0000429" startTime="2026-12-28T08:12:49.4683540+00:00" endTime="2026-12-28T08:12:49.4683969+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="71aea012-d428-4123-bb7b-5e0210d336a9" />
+    <UnitTestResult executionId="1d701174-2372-450e-941a-11fcf586354b" testId="cf0accbc-5cfc-f313-469a-7af88f6c9b2e" testName="C0824_BudgetCoversMeasuredCase(C2689_PushedDispositionRefusesBrokenIdentity, single, 0.121, 0.121)" computerName="6434b33729aa" duration="00:00:00.0000519" startTime="2026-12-28T08:12:49.4683996+00:00" endTime="2026-12-28T08:12:49.4684515+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="1d701174-2372-450e-941a-11fcf586354b" />
+    <UnitTestResult executionId="f431e8a3-00ac-4475-8fef-7f3236388dbb" testId="942ddfe6-d14e-19e6-11d8-b0c234712700" testName="C0824_BudgetCoversMeasuredCase(C2690_ReleaseKeepsUnpublishedAutostash, rebase, 1.032, 1.126)" computerName="6434b33729aa" duration="00:00:00.0000570" startTime="2026-12-28T08:12:49.4683735+00:00" endTime="2026-12-28T08:12:49.4684305+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f431e8a3-00ac-4475-8fef-7f3236388dbb" />
+    <UnitTestResult executionId="d69c4f47-7a26-41b8-ab3c-ce54a56a402a" testId="4ee4468c-8283-92ba-a3d7-3a401f983706" testName="C0824_BudgetCoversMeasuredCase(C2689_LargeHistoryStaysOffTheCommandLine, single, 0.745, 0.745)" computerName="6434b33729aa" duration="00:00:00.0000539" startTime="2026-12-28T08:12:49.4684521+00:00" endTime="2026-12-28T08:12:49.4685060+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d69c4f47-7a26-41b8-ab3c-ce54a56a402a" />
+    <UnitTestResult executionId="c40d0cbb-088c-4bfa-951d-8fc6dcc72489" testId="faa001eb-2627-3ba1-4e23-f2344c758402" testName="C0824_BudgetCoversMeasuredCase(C2689_RemovedDispositionKeepsUnprovenHistory, unpublished, 0.185, 0.185)" computerName="6434b33729aa" duration="00:00:00.0000505" startTime="2026-12-28T08:12:49.4685564+00:00" endTime="2026-12-28T08:12:49.4686069+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c40d0cbb-088c-4bfa-951d-8fc6dcc72489" />
+    <UnitTestResult executionId="4d01adb2-dc61-4f06-99ad-9775187bc23b" testId="53214395-02f5-7ed8-cb73-39f4dc1db399" testName="C0824_BudgetCoversMeasuredCase(C2690_ReleaseKeepsUnpublishedAutostash, published rebase, 0.293, 0.315)" computerName="6434b33729aa" duration="00:00:00.0000484" startTime="2026-12-28T08:12:49.4685626+00:00" endTime="2026-12-28T08:12:49.4686110+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="4d01adb2-dc61-4f06-99ad-9775187bc23b" />
+    <UnitTestResult executionId="8f184748-d5b1-47ee-83d7-6166a266709e" testId="00c3eac1-f3e0-8570-117c-66a61cfa01d5" testName="C0824_BudgetCoversMeasuredCase(C2689_FailedHistoryReadKeepsLeaseUntilRetry, task branch, 0.607, 0.607)" computerName="6434b33729aa" duration="00:00:00.0000552" startTime="2026-12-28T08:12:49.4686605+00:00" endTime="2026-12-28T08:12:49.4687157+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="8f184748-d5b1-47ee-83d7-6166a266709e" />
+    <UnitTestResult executionId="e58f8b5a-51ba-4123-8c5b-d6f47334c396" testId="fe0304c9-c688-d74e-0495-fdd83b0cf21f" testName="C0824_BudgetCoversMeasuredCase(C2689_HolderAndHistoryDeferralsKeepSeparateBudgets, holders first, 0.226, 0.226)" computerName="6434b33729aa" duration="00:00:00.0000434" startTime="2026-12-28T08:12:49.4686966+00:00" endTime="2026-12-28T08:12:49.4687400+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e58f8b5a-51ba-4123-8c5b-d6f47334c396" />
+    <UnitTestResult executionId="4acd3d7d-3645-4c51-ab0c-905cfb14baf2" testId="1a1f5cdc-9008-069f-29c2-9103afd35966" testName="C0824_BudgetCoversMeasuredCase(C2689_FailedHistoryReadKeepsLeaseUntilRetry, published tip, 0.577, 0.577)" computerName="6434b33729aa" duration="00:00:00.0000316" startTime="2026-12-28T08:12:49.4687084+00:00" endTime="2026-12-28T08:12:49.4687400+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="4acd3d7d-3645-4c51-ab0c-905cfb14baf2" />
+    <UnitTestResult executionId="7cd6c16b-97b6-4305-9cfc-54ce56fdc608" testId="7e0ef00c-caec-a520-f928-5969da9d37a5" testName="C0824_BudgetCoversMeasuredCase(C0824_UnpushedReflogOnlyCommitQuarantines, single, 0.325, 1.17)" computerName="6434b33729aa" duration="00:00:00.0000521" startTime="2026-12-28T08:12:49.4687713+00:00" endTime="2026-12-28T08:12:49.4688234+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="7cd6c16b-97b6-4305-9cfc-54ce56fdc608" />
+    <UnitTestResult executionId="d36809cf-8d60-40c6-8131-69f480a7c7d2" testId="3a030a6f-a130-c984-f961-b0da8fabb4ae" testName="C0824_BudgetCoversMeasuredCase(C2689_FailedHistoryReadKeepsLeaseUntilRetry, rev-list, 0.478, 0.478)" computerName="6434b33729aa" duration="00:00:00.0000622" startTime="2026-12-28T08:12:49.4688701+00:00" endTime="2026-12-28T08:12:49.4689323+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d36809cf-8d60-40c6-8131-69f480a7c7d2" />
+    <UnitTestResult executionId="7dbef117-d682-4370-9fd6-ba1d3bcba8c3" testId="ba07d7e9-6a64-b9e3-8660-0fc3d4cd6241" testName="C0824_BudgetCoversMeasuredCase(C0824_StaleGenerationReleaseRefused, single, 0.582, 1.535)" computerName="6434b33729aa" duration="00:00:00.0000506" startTime="2026-12-28T08:12:49.4689106+00:00" endTime="2026-12-28T08:12:49.4689612+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="7dbef117-d682-4370-9fd6-ba1d3bcba8c3" />
+    <UnitTestResult executionId="ba279874-df9b-43f0-95ee-a58f8c96bca5" testId="7776b4e1-d51a-c55f-0a6a-607949ce073a" testName="C0824_BudgetCoversMeasuredCase(C0824_RestartKeepsLeasedSlotForTheServersRelease, single, 0.307, 0.836)" computerName="6434b33729aa" duration="00:00:00.0000561" startTime="2026-12-28T08:12:49.4689675+00:00" endTime="2026-12-28T08:12:49.4690236+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ba279874-df9b-43f0-95ee-a58f8c96bca5" />
+    <UnitTestResult executionId="355d6739-5bce-428e-a22b-8627e1144d5b" testId="3b216237-5bde-51b0-e441-a5d4d0c9b6c3" testName="C0824_BudgetCoversMeasuredCase(C0824_RemoveAsyncRefusesSlotManaged, ws-01, 0.146, 0.256)" computerName="6434b33729aa" duration="00:00:00.0000530" startTime="2026-12-28T08:12:49.4689824+00:00" endTime="2026-12-28T08:12:49.4690354+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="355d6739-5bce-428e-a22b-8627e1144d5b" />
+    <UnitTestResult executionId="4ed4c844-a312-4ea8-bb93-165dc7dba5ef" testId="2f77103e-ff4b-31ef-eb0b-940ff02c937b" testName="C0824_BudgetCoversMeasuredCase(C0824_RemoveAsyncRefusesSlotManaged, ws-01-d2, 0.152, 1.258)" computerName="6434b33729aa" duration="00:00:00.0000324" startTime="2026-12-28T08:12:49.4690237+00:00" endTime="2026-12-28T08:12:49.4690561+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="4ed4c844-a312-4ea8-bb93-165dc7dba5ef" />
+    <UnitTestResult executionId="19cb1e96-5fd2-42a5-8352-deb2e21bfb66" testId="c5a7f47d-767f-9397-4215-8cdaaf125be4" testName="C0824_BudgetCoversMeasuredCase(C0824_PublishResolvesSlotByLedger, single, 0.386, 2.876)" computerName="6434b33729aa" duration="00:00:00.0000520" startTime="2026-12-28T08:12:49.4691138+00:00" endTime="2026-12-28T08:12:49.4691658+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="19cb1e96-5fd2-42a5-8352-deb2e21bfb66" />
+    <UnitTestResult executionId="d554c0e3-7658-46d7-a8a7-548abb4eac01" testId="007a3d16-edbc-9fbf-f41e-860548f68fdc" testName="C0824_BudgetCoversMeasuredCase(C0824_ReleaseOfLeasingSlotRefused, single, 0.393, 0.577)" computerName="6434b33729aa" duration="00:00:00.0000559" startTime="2026-12-28T08:12:49.4691059+00:00" endTime="2026-12-28T08:12:49.4691618+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d554c0e3-7658-46d7-a8a7-548abb4eac01" />
+    <UnitTestResult executionId="fffbc090-7f21-4395-b86f-501c3132c463" testId="07f8de42-26f3-ee74-7638-f2ccab611a65" testName="C0824_BudgetCoversMeasuredCase(C2140_Direct_routes_gate_and_replay_bound_lease, single, 5.074, 5.074)" computerName="6434b33729aa" duration="00:00:00.0000509" startTime="2026-12-28T08:12:49.4691841+00:00" endTime="2026-12-28T08:12:49.4692350+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="fffbc090-7f21-4395-b86f-501c3132c463" />
+    <UnitTestResult executionId="83b7c985-9a4e-4b4a-bde3-1eb23a4496e8" testId="44b46987-4a6d-aec8-d8d3-9b80fb9c6d96" testName="C0824_BudgetCoversMeasuredCase(C0824_LeasedSlotNeverResetByForeignRelease, single, 0.207, 0.774)" computerName="6434b33729aa" duration="00:00:00.0000451" startTime="2026-12-28T08:12:49.4692975+00:00" endTime="2026-12-28T08:12:49.4693426+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="83b7c985-9a4e-4b4a-bde3-1eb23a4496e8" />
+    <UnitTestResult executionId="009411c0-ad6d-4240-9f78-48dd18b34094" testId="be80a92e-68f5-5c5e-6d77-f65cbebcb625" testName="C0824_BudgetCoversMeasuredCase(C0824_DirtQuarantinesPreservesBytesAndRehomes, single, 0.361, 1.822)" computerName="6434b33729aa" duration="00:00:00.0000514" startTime="2026-12-28T08:12:49.4693587+00:00" endTime="2026-12-28T08:12:49.4694101+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="009411c0-ad6d-4240-9f78-48dd18b34094" />
+    <UnitTestResult executionId="32bcedfe-c8db-4aed-a50d-fa71eec74c44" testId="a3c83a45-dee7-5a56-2149-925bf15cdf77" testName="C0824_BudgetCoversMeasuredCase(C0824_LeaseWaitsForTheDispatcherMutationLock, single, 2.354, 2.659)" computerName="6434b33729aa" duration="00:00:00.0000740" startTime="2026-12-28T08:12:49.4693279+00:00" endTime="2026-12-28T08:12:49.4694019+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="32bcedfe-c8db-4aed-a50d-fa71eec74c44" />
+    <UnitTestResult executionId="f4d2888e-30a2-4fb0-9de7-a8b0b668bede" testId="c03a72e8-b177-e5db-f5ec-c81fc94c40a3" testName="C0824_BudgetCoversMeasuredCase(C0824_LeaseReverifiesFreeInvariant, single, 0.737, 2.051)" computerName="6434b33729aa" duration="00:00:00.0000502" startTime="2026-12-28T08:12:49.4694284+00:00" endTime="2026-12-28T08:12:49.4694786+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f4d2888e-30a2-4fb0-9de7-a8b0b668bede" />
+    <UnitTestResult executionId="f771651a-87ec-46cc-8a58-34d62d6f12fc" testId="850dbd4e-11ca-ff4f-52db-c513613296c2" testName="C0824_BudgetCoversMeasuredCase(C0824_LeaseQuarantinesFreeSlotWithHolder, single, 0.518, 1.49)" computerName="6434b33729aa" duration="00:00:00.0000544" startTime="2026-12-28T08:12:49.4694637+00:00" endTime="2026-12-28T08:12:49.4695181+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f771651a-87ec-46cc-8a58-34d62d6f12fc" />
+    <UnitTestResult executionId="6ef47684-89b2-4456-a9b8-544e51f816ee" testId="a0c248fe-4622-ac32-9dbb-a926218cd96b" testName="C0824_BudgetCoversMeasuredCase(C0824_CrashAtEachPhaseRecoversNeverDirty, Leasing, 0.531, 1.454)" computerName="6434b33729aa" duration="00:00:00.0000549" startTime="2026-12-28T08:12:49.4695113+00:00" endTime="2026-12-28T08:12:49.4695662+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="6ef47684-89b2-4456-a9b8-544e51f816ee" />
+    <UnitTestResult executionId="56afc062-7f80-4cfc-a5f0-b7ba18ddd096" testId="20d046b0-fd78-710a-9be8-316ba124855f" testName="C0824_BudgetCoversMeasuredCase(C0824_CrashAtEachPhaseRecoversNeverDirty, Leased, 0.599, 3.315)" computerName="6434b33729aa" duration="00:00:00.0000423" startTime="2026-12-28T08:12:49.4695825+00:00" endTime="2026-12-28T08:12:49.4696248+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="56afc062-7f80-4cfc-a5f0-b7ba18ddd096" />
+    <UnitTestResult executionId="bef0f600-1c91-4538-9fb0-92710961fb59" testId="cb788349-e3b4-97b3-79d9-fc2d15416cc4" testName="C0824_BudgetCoversMeasuredCase(C0824_CrashAtEachPhaseRecoversNeverDirty, Releasing, 0.419, 0.644)" computerName="6434b33729aa" duration="00:00:00.0000453" startTime="2026-12-28T08:12:49.4695829+00:00" endTime="2026-12-28T08:12:49.4696282+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="bef0f600-1c91-4538-9fb0-92710961fb59" />
+    <UnitTestResult executionId="91cd86b4-949c-471d-93a8-6bbdaf1d9919" testId="dd08c37e-e59c-9d1c-d748-1ecc5137a303" testName="C0824_BudgetCoversMeasuredCase(C0824_ConcurrentLeasesNeverShareSlot, single, 0.692, 1.516)" computerName="6434b33729aa" duration="00:00:00.0000496" startTime="2026-12-28T08:12:49.4696682+00:00" endTime="2026-12-28T08:12:49.4697178+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="91cd86b4-949c-471d-93a8-6bbdaf1d9919" />
+    <UnitTestResult executionId="ed9cc497-c170-4973-9a3e-1f70c1db4672" testId="8966b747-b001-0a33-74de-324d75ea8e1c" testName="C0824_BudgetCoversMeasuredCase(C2689_FailedHistoryReadKeepsLeaseUntilRetry, origin refresh, 0.852, 0.852)" computerName="6434b33729aa" duration="00:00:00.0000340" startTime="2026-12-28T08:12:49.4698048+00:00" endTime="2026-12-28T08:12:49.4698388+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ed9cc497-c170-4973-9a3e-1f70c1db4672" />
+    <UnitTestResult executionId="8ce1d6a0-ebd0-48e0-8162-3959076f89a2" testId="23760fbb-3424-e94c-dabf-dab080630ce8" testName="C0824_BudgetCoversMeasuredCase(C0824_UnpushedTipQuarantines, single, 0.29, 0.879)" computerName="6434b33729aa" duration="00:00:00.0000495" startTime="2026-12-28T08:12:49.4698091+00:00" endTime="2026-12-28T08:12:49.4698586+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="8ce1d6a0-ebd0-48e0-8162-3959076f89a2" />
+    <UnitTestResult executionId="9d643a33-ee0e-4241-aef6-d2326708d4c3" testId="4befac06-d63a-beb9-ffec-9196f597a532" testName="C0824_BudgetCoversMeasuredCase(C0824_LeaseThroughDispatcherFrame, single, 0.266, 0.862)" computerName="6434b33729aa" duration="00:00:00.0000717" startTime="2026-12-28T08:12:49.4698074+00:00" endTime="2026-12-28T08:12:49.4698791+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="9d643a33-ee0e-4241-aef6-d2326708d4c3" />
+    <UnitTestResult executionId="07d26482-a8fb-4151-9d6e-d12abc943b04" testId="f748842d-3f05-71fe-141d-bd99c06996a3" testName="C0824_BudgetCoversMeasuredCase(C2140_Direct_routes_require_credentials_before_custody, single, 0.591, 0.591)" computerName="6434b33729aa" duration="00:00:00.0000514" startTime="2026-12-28T08:12:49.4700012+00:00" endTime="2026-12-28T08:12:49.4700526+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="07d26482-a8fb-4151-9d6e-d12abc943b04" />
+    <UnitTestResult executionId="f820bc1a-2f8b-4f62-92db-4685cd50a99a" testId="ebc76166-e58a-d252-4fb8-91c67099a36f" testName="C0824_BudgetCoversMeasuredCase(C2689_FailedHistoryReadKeepsLeaseUntilRetry, could not start, 0.671, 0.671)" computerName="6434b33729aa" duration="00:00:00.0000510" startTime="2026-12-28T08:12:49.4701016+00:00" endTime="2026-12-28T08:12:49.4701526+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f820bc1a-2f8b-4f62-92db-4685cd50a99a" />
+    <UnitTestResult executionId="d3ed58e2-ad9a-42d1-9470-f00ba5644352" testId="f3251b5b-0ffd-4a80-f3df-67f3db74562a" testName="C0824_BudgetCoversMeasuredCase(C2140_Direct_reset_replays_only_completed_outcomes, startup, 2.097, 2.097)" computerName="6434b33729aa" duration="00:00:00.0000556" startTime="2026-12-28T08:12:49.4701033+00:00" endTime="2026-12-28T08:12:49.4701589+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d3ed58e2-ad9a-42d1-9470-f00ba5644352" />
+    <UnitTestResult executionId="4c077f5c-c0b0-4591-bb81-6413ed6a60e0" testId="4a4f89a9-4992-a93c-5647-43afdc073286" testName="C0824_BudgetCoversMeasuredCase(C2140_Released_attempt_fences_older_admission_after_reopen, single, 3.052, 3.052)" computerName="6434b33729aa" duration="00:00:00.0000417" startTime="2026-12-28T08:12:49.4701475+00:00" endTime="2026-12-28T08:12:49.4701892+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="4c077f5c-c0b0-4591-bb81-6413ed6a60e0" />
+    <UnitTestResult executionId="1d2b061b-79d6-40e9-964b-39a95fef90d9" testId="c822c356-703f-4162-4390-06cd5a70c302" testName="C0824_BudgetCoversMeasuredCase(C2689_FailedHistoryReadKeepsLeaseUntilRetry, HEAD, 0.546, 0.546)" computerName="6434b33729aa" duration="00:00:00.0000414" startTime="2026-12-28T08:12:49.4702162+00:00" endTime="2026-12-28T08:12:49.4702576+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="1d2b061b-79d6-40e9-964b-39a95fef90d9" />
+    <UnitTestResult executionId="a763244a-b47c-4dc3-84d3-f190649df382" testId="4031144a-e0ca-8637-d160-5c78c23bf2e1" testName="C0824_BudgetCoversMeasuredCase(C2140_Ledger_view_names_reset_and_quarantine_coordinates, single, 0.24, 0.314)" computerName="6434b33729aa" duration="00:00:00.0000455" startTime="2026-12-28T08:12:49.4702493+00:00" endTime="2026-12-28T08:12:49.4702948+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="a763244a-b47c-4dc3-84d3-f190649df382" />
+    <UnitTestResult executionId="96acb178-e610-406c-8763-839748639330" testId="a6d6c501-d3c6-c517-bdd1-b83479914eba" testName="C0824_BudgetCoversMeasuredCase(C2140_Direct_reset_replays_only_completed_outcomes, fence, 1.725, 1.725)" computerName="6434b33729aa" duration="00:00:00.0000458" startTime="2026-12-28T08:12:49.4703184+00:00" endTime="2026-12-28T08:12:49.4703642+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="96acb178-e610-406c-8763-839748639330" />
+    <UnitTestResult executionId="bd773ae6-2794-4a3a-bc64-f883302d2362" testId="31a13b9a-4575-f23b-379d-4739a57c8c9c" testName="C0824_BudgetCoversMeasuredCase(C2140_Direct_reset_replays_only_completed_outcomes, next-admission, 2.442, 2.442)" computerName="6434b33729aa" duration="00:00:00.0000445" startTime="2026-12-28T08:12:49.4704724+00:00" endTime="2026-12-28T08:12:49.4705169+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="bd773ae6-2794-4a3a-bc64-f883302d2362" />
+    <UnitTestResult executionId="f6104bd4-1a8e-486f-8177-dabd03492763" testId="8c7e2e76-13c3-7394-8a80-b7dc21d96d6a" testName="C0824_BudgetCoversMeasuredCase(C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots, descendant, 0.584, 0.584)" computerName="6434b33729aa" duration="00:00:00.0000507" startTime="2026-12-28T08:12:49.4704941+00:00" endTime="2026-12-28T08:12:49.4705448+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f6104bd4-1a8e-486f-8177-dabd03492763" />
+    <UnitTestResult executionId="bf3558a2-d3fc-4c15-8e64-fb1f260513a8" testId="87a99024-b9c9-be13-780c-2b5b278ad1e1" testName="C0824_BudgetCoversMeasuredCase(C2140_Task_cap_serializes_the_last_admission, single, 1.643, 1.643)" computerName="6434b33729aa" duration="00:00:00.0000687" startTime="2026-12-28T08:12:49.4704501+00:00" endTime="2026-12-28T08:12:49.4705188+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="bf3558a2-d3fc-4c15-8e64-fb1f260513a8" />
+    <UnitTestResult executionId="afb6c6bb-4aac-4f25-a133-281f8e80277f" testId="e2511c0a-8539-aef4-68d7-cb064e2d1b07" testName="C0824_BudgetCoversMeasuredCase(C2140_Phone_home_bootstraps_first_slot_without_header, single, 0.97, 0.97)" computerName="6434b33729aa" duration="00:00:00.0000392" startTime="2026-12-28T08:12:49.4705706+00:00" endTime="2026-12-28T08:12:49.4706098+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="afb6c6bb-4aac-4f25-a133-281f8e80277f" />
+    <UnitTestResult executionId="e6278684-fab3-4250-b6cd-62a516ce30f5" testId="4275564c-9f07-ede6-90f9-9a12b78d522b" testName="C0824_BudgetCoversMeasuredCase(C2140_Transport_credentials_require_native_owner_privacy, single, 0.011, 0.011)" computerName="6434b33729aa" duration="00:00:00.0000470" startTime="2026-12-28T08:12:49.4705543+00:00" endTime="2026-12-28T08:12:49.4706013+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e6278684-fab3-4250-b6cd-62a516ce30f5" />
+    <UnitTestResult executionId="e468fbbd-5806-443d-b984-fe11cf6dbfe7" testId="b30a4430-5a82-cafa-6013-725a2ac9f2c7" testName="C0824_BudgetCoversMeasuredCase(C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots, equal, 0.586, 0.586)" computerName="6434b33729aa" duration="00:00:00.0000457" startTime="2026-12-28T08:12:49.4706385+00:00" endTime="2026-12-28T08:12:49.4706842+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e468fbbd-5806-443d-b984-fe11cf6dbfe7" />
+    <UnitTestResult executionId="68a29dc8-6df6-44da-bda4-6ea1595bc916" testId="d458ca78-97aa-457a-1e21-b5314fbd4012" testName="C0824_BudgetCoversMeasuredCase(C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots, ancestor, 0.563, 0.563)" computerName="6434b33729aa" duration="00:00:00.0000374" startTime="2026-12-28T08:12:49.4706502+00:00" endTime="2026-12-28T08:12:49.4706876+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="68a29dc8-6df6-44da-bda4-6ea1595bc916" />
+    <UnitTestResult executionId="850fee0f-8d78-4cf8-af93-46dce7bfa479" testId="16707b91-a7e6-30c3-31dc-afeb04615524" testName="C0824_BudgetCoversMeasuredCase(C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots, direct, 2.071, 2.071)" computerName="6434b33729aa" duration="00:00:00.0000314" startTime="2026-12-28T08:12:49.4708044+00:00" endTime="2026-12-28T08:12:49.4708358+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="850fee0f-8d78-4cf8-af93-46dce7bfa479" />
+    <UnitTestResult executionId="5f788205-a53b-464f-acdb-2ad0bd203211" testId="57b78a6d-d666-6922-38c5-5908328b0ce7" testName="C0824_BudgetCoversMeasuredCase(C2140_Cold_reset_refuses_missing_or_stale_lease_coordinates, False, 2.353, 2.353)" computerName="6434b33729aa" duration="00:00:00.0000449" startTime="2026-12-28T08:12:49.4709277+00:00" endTime="2026-12-28T08:12:49.4709726+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="5f788205-a53b-464f-acdb-2ad0bd203211" />
+    <UnitTestResult executionId="56be1559-46e3-4f68-8bdb-270fad6b0432" testId="f96fc07d-0191-8c4c-61f3-0ac46daaf2ff" testName="C0824_BudgetCoversMeasuredCase(C2140_Cold_reset_refuses_missing_or_stale_lease_coordinates, True, 5.719, 5.719)" computerName="6434b33729aa" duration="00:00:00.0000329" startTime="2026-12-28T08:12:49.4710030+00:00" endTime="2026-12-28T08:12:49.4710359+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="56be1559-46e3-4f68-8bdb-270fad6b0432" />
+    <UnitTestResult executionId="d4da3553-aca7-4651-8432-ec32b9b2556f" testId="d73815a5-89d0-f7c5-a1cd-ba8ac8381cc0" testName="C0824_BudgetCoversMeasuredCase(C2140_Quarantine_disposition_proves_the_directory_generation, single, 2.11, 2.11)" computerName="6434b33729aa" duration="00:00:00.0000694" startTime="2026-12-28T08:12:49.4709486+00:00" endTime="2026-12-28T08:12:49.4710180+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d4da3553-aca7-4651-8432-ec32b9b2556f" />
+    <UnitTestResult executionId="5aa9b02b-13bc-477d-99c4-50781a3bce06" testId="efa03ae1-a377-fc50-a882-4228bef98ebe" testName="C0824_BudgetCoversMeasuredCase(C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots, phone-home, 1.163, 1.163)" computerName="6434b33729aa" duration="00:00:00.0000360" startTime="2026-12-28T08:12:49.4710633+00:00" endTime="2026-12-28T08:12:49.4710993+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="5aa9b02b-13bc-477d-99c4-50781a3bce06" />
+    <UnitTestResult executionId="f6a8039e-fe04-4474-a95e-532b29268e26" testId="7a5c797a-aff3-e616-76de-ab24f53d9563" testName="C0824_BudgetCoversMeasuredCase(C2140_Phone_home_cold_reset_keeps_legacy_duplicate_reply, single, 1.506, 1.506)" computerName="6434b33729aa" duration="00:00:00.0000598" startTime="2026-12-28T08:12:49.4711358+00:00" endTime="2026-12-28T08:12:49.4711956+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f6a8039e-fe04-4474-a95e-532b29268e26" />
+    <UnitTestResult executionId="4077c484-3cc6-4809-926d-33112dc549ca" testId="7b190026-7cb1-ab1a-b96f-8041df295dab" testName="Autostart_script_launches_the_built_exe_not_dotnet_run" computerName="6434b33729aa" duration="00:00:00.0341011" startTime="2026-12-28T08:12:49.4712959+00:00" endTime="2026-12-28T08:12:49.5053970+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="4077c484-3cc6-4809-926d-33112dc549ca" />
+    <UnitTestResult executionId="cf2e45ed-d7d3-4d81-9ecd-e73cd7acf349" testId="44c4fc30-ed3f-c707-f34f-56f363237a1e" testName="Run_daemon_supports_build_before_launch" computerName="6434b33729aa" duration="00:00:00.0341043" startTime="2026-12-28T08:12:49.4712927+00:00" endTime="2026-12-28T08:12:49.5053970+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="cf2e45ed-d7d3-4d81-9ecd-e73cd7acf349" />
+    <UnitTestResult executionId="5d7d059f-216d-4316-a314-6b9c5ab3e134" testId="626e22bf-5d9a-aa78-ad19-bab3fcd934fc" testName="AppHost_launches_the_built_exe_not_dotnet_run" computerName="6434b33729aa" duration="00:00:00.0340977" startTime="2026-12-28T08:12:49.4712993+00:00" endTime="2026-12-28T08:12:49.5053970+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="5d7d059f-216d-4316-a314-6b9c5ab3e134" />
+    <UnitTestResult executionId="91aae21f-cb96-494e-9391-f3169beed7af" testId="08379c5c-00d3-528d-0a15-928c78f8a87e" testName="C0824_BudgetTableCoversEveryCustodyCase" computerName="6434b33729aa" duration="00:00:00.0525220" startTime="2026-12-28T08:12:49.4675030+00:00" endTime="2026-12-28T08:12:49.5200250+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="91aae21f-cb96-494e-9391-f3169beed7af" />
+    <UnitTestResult executionId="7da924d4-2df5-4cc0-808b-c1d3adaf55fa" testId="55a943bb-2c1a-ba93-211a-56bc0b53b6de" testName="Pinned_attribute_contract_matches_native_platform" computerName="6434b33729aa" duration="00:00:00.3221314" startTime="2026-12-28T08:12:49.4715179+00:00" endTime="2026-12-28T08:12:49.7936493+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="7da924d4-2df5-4cc0-808b-c1d3adaf55fa" />
+    <UnitTestResult executionId="d393a2c8-d692-4510-8cbe-fdf33e89e86f" testId="3c0bf7d2-cdd8-455e-9d7b-188e6bff432b" testName="Registry_matches_compiled_metadata" computerName="6434b33729aa" duration="00:00:00.3313572" startTime="2026-12-28T08:12:49.4718755+00:00" endTime="2026-12-28T08:12:49.8032327+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d393a2c8-d692-4510-8cbe-fdf33e89e86f" />
+    <UnitTestResult executionId="3633dbbb-1a64-4e03-a823-11ec672fc84f" testId="6e3d1014-f73c-8972-cd70-ff4afe9b49f6" testName="Policy_rows_require_pinned_attribute" computerName="6434b33729aa" duration="00:00:00.5309530" startTime="2026-12-28T08:12:49.4714878+00:00" endTime="2026-12-28T08:12:50.0024408+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="3633dbbb-1a64-4e03-a823-11ec672fc84f" />
+    <UnitTestResult executionId="327aa664-ef01-49ac-bc9d-958f8880b795" testId="0d0ea09f-56a4-fd3d-cc88-a22fd206d90c" testName="Markers_do_not_expand_policy_exclusions" computerName="6434b33729aa" duration="00:00:00.5571619" startTime="2026-12-28T08:12:49.4714952+00:00" endTime="2026-12-28T08:12:50.0286571+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="327aa664-ef01-49ac-bc9d-958f8880b795" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete, ORIG_HEAD, 0.166, 0.166)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="daeaa027-645c-e11b-9dc6-6927cda7dc5d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="a34e0f0d-039c-41ca-9a76-1b0f2a5955bf" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_PushedDispositionKeepsUnprovenHistory, malformed log, 0.213, 0.213)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="688fc1a0-c318-df6d-9cf1-3c4a7dda3132">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="b674726a-44f3-4ee1-9264-220333b2698f" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete, task branch reflog, 0.171, 0.171)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="c160cf5c-6331-a7d6-13e3-ad32768ddd99">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="8e5a4c48-2d8a-4ed2-a9d8-b0b4ac456725" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_PublishedHistorySourceReleases, worktree reflog, 0.239, 0.239)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="ab0b8af2-4dd6-5f1c-4f69-6ee4c5c6a166">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="23db7a3a-0768-4ea7-9656-a1583d2c03dd" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete, bisect ref, 0.165, 0.165)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="81f89f97-e57b-b3d9-5a9d-272fee23de7a">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="481dd8a4-d838-49ec-ad1b-f6ffe0d3a98c" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C0824_BranchCheckedOutInAnotherSlotRefused, single, 0.234, 0.682)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="122aa9e5-a17b-1b53-48d5-fefc2a3799fb">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="54bfbb00-87b0-4190-b018-7a9135411339" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_PushedDispositionKeepsUnprovenHistory, reset source, 0.195, 0.195)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="096f1403-b48c-d93f-64d2-366ebb41b54c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="ac06ed04-562a-430d-8ad7-8ef5d813bdd6" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete, worktree ref, 0.446, 0.446)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="b0adafbc-2e41-672d-db24-8e649622ffea">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="815aa5f9-0801-4345-ba50-7153c8cd3bcc" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_PublishedHistoryReleases, missing, 0.388, 0.388)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="3e69595a-c003-e4ba-578f-d870b6f58fe2">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="1ed1c98c-a143-471a-8d6d-edfe9acdd2e1" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_PublishedHistoryReleases, absent branch, 0.409, 0.409)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="7783d1d9-8db3-3adf-6399-fff63fe336bd">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="c571f583-ed5b-4004-b1bd-488857ea81f1" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_PublishedHistorySourceReleases, ORIG_HEAD, 0.215, 0.215)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="a44ad9b3-48a5-d536-7d5e-1f10aab3b76e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="43e9dd43-d4de-4e0d-8231-1b99043a9e20" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_PublishedHistorySourceReleases, task branch reflog, 0.182, 0.182)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="29606248-e070-3a9b-7e0a-81ead0761c73">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="181451df-538e-436e-b6ee-9a26fa0cec35" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_PublishedHistoryReleases, present, 1.438, 1.438)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="a066999b-4ce6-2e8c-fff0-8baea9e9c77c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="b83e8b54-a908-4706-91ec-929b1a5995b9" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_PublishedHistoryReleases, empty, 0.472, 0.472)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="0525443c-570a-91d2-8edf-7fb80f66c4ea">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="6248466e-ae77-4e1d-88d9-ed65a2efa46d" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_PublishedHistorySourceReleases, bisect ref, 0.205, 0.205)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="62e865a4-2ae8-f5c5-a6e2-5b5f169e76ae">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="0d0f15fa-1ec3-46df-bcc3-c8a09f7a156a" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_PublishedHistorySourceReleases, worktree ref, 0.22, 0.22)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="e79879a8-f12d-2fb5-1c77-07e55fd7159d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="42a51d3c-b55b-4fd8-a5b8-08e059d08452" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_MalformedPrimaryReflogCannotPassAsEmpty, single, 0.319, 0.319)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="52e5b264-ab37-4a6a-0f84-2bf6ea404e4d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="c88248dd-1dbd-419c-b7a0-0f9bafb95144" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_ReleaseKeepsHistoryOnlyCleanupWouldDelete, worktree reflog, 0.17, 0.17)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="0d120678-7a2b-9211-9145-b56b79e3e31f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="9285669e-fc82-46fc-b992-f9f1dc387dc9" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_ReleaseProvesPublicationFromFreshOrigin, deleted, 1.135, 1.135)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="8847a46f-5140-cc0b-ad81-e3790ca516e7">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="908742ba-e7e3-4bb0-832a-3ac72ddc71f6" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2744_PushedRefusesMissingDirectory, no registration, 0.289, 0.289)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="c2c5f732-e5c1-3ab8-9a3d-3ca0dfa25e48">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="29b08c54-6e5d-48bd-ad9a-d2c5be52e192" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_DirectRetryRecoversThrownReset, single, 0.489, 0.489)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="b4d4c0a9-d668-e629-cebc-c627ea1e275e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="f87e7e37-fa01-46e4-b0bd-99cd9b360f84" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_NonRegularPrimaryReflogHoldsRelease, single, 0.141, 0.141)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="c6b37770-5028-67f2-6b3b-7b21ebe71207">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="31ca64d8-2946-4bc3-b276-fe7a9b8b7d6f" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_ReleaseProvesPublicationFromFreshOrigin, published, 0.182, 0.182)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="39910af9-0e11-2c8a-a76f-920613110d90">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="132ae889-5a83-4443-b055-57d5d76ed0dd" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2690_AcceptLossRefusesUnsavedAutostash, log fails, 0.792, 1.376)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="f2b52804-986a-f851-0cae-f7f6318ce190">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="f27a8cdd-6424-47d2-8352-033c73b8bb63" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2744_PushedRefusesMissingDirectory, published, 0.407, 0.407)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="be86619f-1c39-bd20-13d6-f51b8c3d8d57">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="b9f32192-cfe7-4295-9499-15fdd5b9db36" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2744_PushedRefusesMissingDirectory, unpublished reflog, 0.522, 0.522)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="0eff1dd5-b60c-e74b-a353-6cea017266ec">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="b40737ca-a222-4766-9c7d-6775eefea1a1" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2690_AcceptLossRefusesUnsavedAutostash, unreadable, 0.201, 0.23)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="de8d7acf-e59f-ad83-9b6f-87ccf728b797">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="8c6d379c-2a66-46d2-be7f-31a44ea62110" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2690_SlotStashSurvivesRelease, single, 0.235, 0.361)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="de8d4ec6-41b7-6f1e-5db4-445d29ae49fb">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="6151f9c4-fd26-4dbc-94ad-35e2d74fc1bb" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2690_AcceptLossRefusesUnsavedAutostash, show fails, 0.518, 0.794)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="2e4c02f1-646b-719e-731a-62f094c33587">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="a4681024-e2c1-49e2-80a1-64826fb31206" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_HolderAndHistoryDeferralsKeepSeparateBudgets, history first, 0.297, 0.297)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="8f9cd714-d7f9-d5b1-5aa8-fd86253058bb">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="f5ac05cd-afbf-49d3-8c25-be51fecafee6" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2690_ReleaseKeepsUnpublishedAutostash, apply rebase, 0.86, 1.469)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="fb0d442e-ff8e-83fc-f52f-d0b5fb055fd8">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="fd4e158a-e884-40e9-93cf-e515ed961141" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2690_ReleaseKeepsUnpublishedAutostash, merge, 0.229, 0.232)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="6a2d465c-27ca-d171-e6dd-103475c8158b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="1a49e950-fe6b-42d8-830e-486606041db0" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_RemovedDispositionKeepsUnprovenHistory, unreadable, 0.197, 0.197)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="ffeaedb3-66f7-a43c-b438-0a8fd53667b6">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="ca9b6cbd-5f80-48fe-a649-6b29a0a98205" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_RemovedDispositionKeepsUnprovenHistory, broken identity, 0.209, 0.209)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="ab9b9ef0-6796-cf89-f54e-3b236bf3a6d9">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="e41cb466-7575-4536-a246-1084d1fc054e" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_RemovedDispositionKeepsUnprovenHistory, published, 0.232, 0.232)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="576f4796-1a34-4499-a4dd-ce086d6f4343">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="71aea012-d428-4123-bb7b-5e0210d336a9" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_PushedDispositionRefusesBrokenIdentity, single, 0.121, 0.121)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="cf0accbc-5cfc-f313-469a-7af88f6c9b2e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="1d701174-2372-450e-941a-11fcf586354b" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2690_ReleaseKeepsUnpublishedAutostash, rebase, 1.032, 1.126)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="942ddfe6-d14e-19e6-11d8-b0c234712700">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="f431e8a3-00ac-4475-8fef-7f3236388dbb" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_LargeHistoryStaysOffTheCommandLine, single, 0.745, 0.745)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="4ee4468c-8283-92ba-a3d7-3a401f983706">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="d69c4f47-7a26-41b8-ab3c-ce54a56a402a" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_RemovedDispositionKeepsUnprovenHistory, unpublished, 0.185, 0.185)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="faa001eb-2627-3ba1-4e23-f2344c758402">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="c40d0cbb-088c-4bfa-951d-8fc6dcc72489" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2690_ReleaseKeepsUnpublishedAutostash, published rebase, 0.293, 0.315)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="53214395-02f5-7ed8-cb73-39f4dc1db399">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="4d01adb2-dc61-4f06-99ad-9775187bc23b" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_FailedHistoryReadKeepsLeaseUntilRetry, task branch, 0.607, 0.607)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="00c3eac1-f3e0-8570-117c-66a61cfa01d5">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="8f184748-d5b1-47ee-83d7-6166a266709e" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_HolderAndHistoryDeferralsKeepSeparateBudgets, holders first, 0.226, 0.226)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="fe0304c9-c688-d74e-0495-fdd83b0cf21f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="e58f8b5a-51ba-4123-8c5b-d6f47334c396" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_FailedHistoryReadKeepsLeaseUntilRetry, published tip, 0.577, 0.577)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="1a1f5cdc-9008-069f-29c2-9103afd35966">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="4acd3d7d-3645-4c51-ab0c-905cfb14baf2" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C0824_UnpushedReflogOnlyCommitQuarantines, single, 0.325, 1.17)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="7e0ef00c-caec-a520-f928-5969da9d37a5">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="7cd6c16b-97b6-4305-9cfc-54ce56fdc608" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_FailedHistoryReadKeepsLeaseUntilRetry, rev-list, 0.478, 0.478)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="3a030a6f-a130-c984-f961-b0da8fabb4ae">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="d36809cf-8d60-40c6-8131-69f480a7c7d2" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C0824_StaleGenerationReleaseRefused, single, 0.582, 1.535)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="ba07d7e9-6a64-b9e3-8660-0fc3d4cd6241">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="7dbef117-d682-4370-9fd6-ba1d3bcba8c3" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C0824_RestartKeepsLeasedSlotForTheServersRelease, single, 0.307, 0.836)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="7776b4e1-d51a-c55f-0a6a-607949ce073a">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="ba279874-df9b-43f0-95ee-a58f8c96bca5" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C0824_RemoveAsyncRefusesSlotManaged, ws-01, 0.146, 0.256)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="3b216237-5bde-51b0-e441-a5d4d0c9b6c3">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="355d6739-5bce-428e-a22b-8627e1144d5b" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C0824_RemoveAsyncRefusesSlotManaged, ws-01-d2, 0.152, 1.258)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="2f77103e-ff4b-31ef-eb0b-940ff02c937b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="4ed4c844-a312-4ea8-bb93-165dc7dba5ef" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C0824_PublishResolvesSlotByLedger, single, 0.386, 2.876)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="c5a7f47d-767f-9397-4215-8cdaaf125be4">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="19cb1e96-5fd2-42a5-8352-deb2e21bfb66" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C0824_ReleaseOfLeasingSlotRefused, single, 0.393, 0.577)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="007a3d16-edbc-9fbf-f41e-860548f68fdc">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="d554c0e3-7658-46d7-a8a7-548abb4eac01" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2140_Direct_routes_gate_and_replay_bound_lease, single, 5.074, 5.074)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="07f8de42-26f3-ee74-7638-f2ccab611a65">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="fffbc090-7f21-4395-b86f-501c3132c463" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C0824_LeasedSlotNeverResetByForeignRelease, single, 0.207, 0.774)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="44b46987-4a6d-aec8-d8d3-9b80fb9c6d96">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="83b7c985-9a4e-4b4a-bde3-1eb23a4496e8" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C0824_DirtQuarantinesPreservesBytesAndRehomes, single, 0.361, 1.822)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="be80a92e-68f5-5c5e-6d77-f65cbebcb625">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="009411c0-ad6d-4240-9f78-48dd18b34094" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C0824_LeaseWaitsForTheDispatcherMutationLock, single, 2.354, 2.659)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="a3c83a45-dee7-5a56-2149-925bf15cdf77">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="32bcedfe-c8db-4aed-a50d-fa71eec74c44" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C0824_LeaseReverifiesFreeInvariant, single, 0.737, 2.051)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="c03a72e8-b177-e5db-f5ec-c81fc94c40a3">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="f4d2888e-30a2-4fb0-9de7-a8b0b668bede" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C0824_LeaseQuarantinesFreeSlotWithHolder, single, 0.518, 1.49)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="850dbd4e-11ca-ff4f-52db-c513613296c2">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="f771651a-87ec-46cc-8a58-34d62d6f12fc" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C0824_CrashAtEachPhaseRecoversNeverDirty, Leasing, 0.531, 1.454)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="a0c248fe-4622-ac32-9dbb-a926218cd96b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="6ef47684-89b2-4456-a9b8-544e51f816ee" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C0824_CrashAtEachPhaseRecoversNeverDirty, Leased, 0.599, 3.315)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="20d046b0-fd78-710a-9be8-316ba124855f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="56afc062-7f80-4cfc-a5f0-b7ba18ddd096" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C0824_CrashAtEachPhaseRecoversNeverDirty, Releasing, 0.419, 0.644)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="cb788349-e3b4-97b3-79d9-fc2d15416cc4">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="bef0f600-1c91-4538-9fb0-92710961fb59" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C0824_ConcurrentLeasesNeverShareSlot, single, 0.692, 1.516)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="dd08c37e-e59c-9d1c-d748-1ecc5137a303">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="91cd86b4-949c-471d-93a8-6bbdaf1d9919" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_FailedHistoryReadKeepsLeaseUntilRetry, origin refresh, 0.852, 0.852)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="8966b747-b001-0a33-74de-324d75ea8e1c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="ed9cc497-c170-4973-9a3e-1f70c1db4672" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C0824_UnpushedTipQuarantines, single, 0.29, 0.879)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="23760fbb-3424-e94c-dabf-dab080630ce8">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="8ce1d6a0-ebd0-48e0-8162-3959076f89a2" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C0824_LeaseThroughDispatcherFrame, single, 0.266, 0.862)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="4befac06-d63a-beb9-ffec-9196f597a532">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="9d643a33-ee0e-4241-aef6-d2326708d4c3" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2140_Direct_routes_require_credentials_before_custody, single, 0.591, 0.591)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="f748842d-3f05-71fe-141d-bd99c06996a3">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="07d26482-a8fb-4151-9d6e-d12abc943b04" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_FailedHistoryReadKeepsLeaseUntilRetry, could not start, 0.671, 0.671)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="ebc76166-e58a-d252-4fb8-91c67099a36f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="f820bc1a-2f8b-4f62-92db-4685cd50a99a" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2140_Direct_reset_replays_only_completed_outcomes, startup, 2.097, 2.097)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="f3251b5b-0ffd-4a80-f3df-67f3db74562a">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="d3ed58e2-ad9a-42d1-9470-f00ba5644352" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2140_Released_attempt_fences_older_admission_after_reopen, single, 3.052, 3.052)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="4a4f89a9-4992-a93c-5647-43afdc073286">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="4c077f5c-c0b0-4591-bb81-6413ed6a60e0" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2689_FailedHistoryReadKeepsLeaseUntilRetry, HEAD, 0.546, 0.546)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="c822c356-703f-4162-4390-06cd5a70c302">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="1d2b061b-79d6-40e9-964b-39a95fef90d9" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2140_Ledger_view_names_reset_and_quarantine_coordinates, single, 0.24, 0.314)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="4031144a-e0ca-8637-d160-5c78c23bf2e1">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="a763244a-b47c-4dc3-84d3-f190649df382" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2140_Direct_reset_replays_only_completed_outcomes, fence, 1.725, 1.725)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="a6d6c501-d3c6-c517-bdd1-b83479914eba">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="96acb178-e610-406c-8763-839748639330" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2140_Direct_reset_replays_only_completed_outcomes, next-admission, 2.442, 2.442)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="31a13b9a-4575-f23b-379d-4739a57c8c9c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="bd773ae6-2794-4a3a-bc64-f883302d2362" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots, descendant, 0.584, 0.584)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="8c7e2e76-13c3-7394-8a80-b7dc21d96d6a">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="f6104bd4-1a8e-486f-8177-dabd03492763" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2140_Task_cap_serializes_the_last_admission, single, 1.643, 1.643)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="87a99024-b9c9-be13-780c-2b5b278ad1e1">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="bf3558a2-d3fc-4c15-8e64-fb1f260513a8" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2140_Phone_home_bootstraps_first_slot_without_header, single, 0.97, 0.97)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="e2511c0a-8539-aef4-68d7-cb064e2d1b07">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="afb6c6bb-4aac-4f25-a133-281f8e80277f" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2140_Transport_credentials_require_native_owner_privacy, single, 0.011, 0.011)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="4275564c-9f07-ede6-90f9-9a12b78d522b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="e6278684-fab3-4250-b6cd-62a516ce30f5" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots, equal, 0.586, 0.586)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="b30a4430-5a82-cafa-6013-725a2ac9f2c7">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="e468fbbd-5806-443d-b984-fe11cf6dbfe7" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots, ancestor, 0.563, 0.563)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="d458ca78-97aa-457a-1e21-b5314fbd4012">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="68a29dc8-6df6-44da-bda4-6ea1595bc916" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots, direct, 2.071, 2.071)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="16707b91-a7e6-30c3-31dc-afeb04615524">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="850fee0f-8d78-4cf8-af93-46dce7bfa479" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2140_Cold_reset_refuses_missing_or_stale_lease_coordinates, False, 2.353, 2.353)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="57b78a6d-d666-6922-38c5-5908328b0ce7">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="5f788205-a53b-464f-acdb-2ad0bd203211" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2140_Cold_reset_refuses_missing_or_stale_lease_coordinates, True, 5.719, 5.719)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="f96fc07d-0191-8c4c-61f3-0ac46daaf2ff">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="56be1559-46e3-4f68-8bdb-270fad6b0432" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2140_Quarantine_disposition_proves_the_directory_generation, single, 2.11, 2.11)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="d73815a5-89d0-f7c5-a1cd-ba8ac8381cc0">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="d4da3553-aca7-4651-8432-ec32b9b2556f" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2140_Store_custody_refuses_foreign_mode_or_overlapping_roots, phone-home, 1.163, 1.163)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="efa03ae1-a377-fc50-a882-4228bef98ebe">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="5aa9b02b-13bc-477d-99c4-50781a3bce06" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetCoversMeasuredCase(C2140_Phone_home_cold_reset_keeps_legacy_duplicate_reply, single, 1.506, 1.506)" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="7a5c797a-aff3-e616-76de-ab24f53d9563">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="f6a8039e-fe04-4474-a95e-532b29268e26" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetCoversMeasuredCase" />
+    </UnitTest>
+    <UnitTest name="Autostart_script_launches_the_built_exe_not_dotnet_run" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="7b190026-7cb1-ab1a-b96f-8041df295dab">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="4077c484-3cc6-4809-926d-33112dc549ca" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.PtyHostDeploymentGuardTests" name="Autostart_script_launches_the_built_exe_not_dotnet_run" />
+    </UnitTest>
+    <UnitTest name="Run_daemon_supports_build_before_launch" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="44c4fc30-ed3f-c707-f34f-56f363237a1e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="cf2e45ed-d7d3-4d81-9ecd-e73cd7acf349" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.PtyHostDeploymentGuardTests" name="Run_daemon_supports_build_before_launch" />
+    </UnitTest>
+    <UnitTest name="AppHost_launches_the_built_exe_not_dotnet_run" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="626e22bf-5d9a-aa78-ad19-bab3fcd934fc">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="5d7d059f-216d-4316-a314-6b9c5ab3e134" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.PtyHostDeploymentGuardTests" name="AppHost_launches_the_built_exe_not_dotnet_run" />
+    </UnitTest>
+    <UnitTest name="C0824_BudgetTableCoversEveryCustodyCase" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="08379c5c-00d3-528d-0a15-928c78f8a87e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="91aae21f-cb96-494e-9391-f3169beed7af" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.SessionRunner.Tests.Invariants.C0824WorkspaceSlotTimeoutBudgetTests" name="C0824_BudgetTableCoversEveryCustodyCase" />
+    </UnitTest>
+    <UnitTest name="Pinned_attribute_contract_matches_native_platform" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="55a943bb-2c1a-ba93-211a-56bc0b53b6de">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="7da924d4-2df5-4cc0-808b-c1d3adaf55fa" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.TestSupport.Invariants.NativeLinuxPolicyWitnessTests" name="Pinned_attribute_contract_matches_native_platform" />
+    </UnitTest>
+    <UnitTest name="Registry_matches_compiled_metadata" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="3c0bf7d2-cdd8-455e-9d7b-188e6bff432b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="d393a2c8-d692-4510-8cbe-fdf33e89e86f" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.TestSupport.Invariants.TestClassificationGuardTests" name="Registry_matches_compiled_metadata" />
+    </UnitTest>
+    <UnitTest name="Policy_rows_require_pinned_attribute" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="6e3d1014-f73c-8972-cd70-ff4afe9b49f6">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="3633dbbb-1a64-4e03-a823-11ec672fc84f" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.TestSupport.Invariants.NativeLinuxPolicyWitnessTests" name="Policy_rows_require_pinned_attribute" />
+    </UnitTest>
+    <UnitTest name="Markers_do_not_expand_policy_exclusions" storage="/work/worktrees/ws-31-d3/tests/antiphon.sessionrunner.tests/bin/debug/net9.0/antiphon.sessionrunner.tests.dll" id="0d0ea09f-56a4-fd3d-cc88-a22fd206d90c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="327aa664-ef01-49ac-bc9d-958f8880b795" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.TestSupport.Invariants.NativeLinuxPolicyWitnessTests" name="Markers_do_not_expand_policy_exclusions" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="daeaa027-645c-e11b-9dc6-6927cda7dc5d" executionId="a34e0f0d-039c-41ca-9a76-1b0f2a5955bf" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="688fc1a0-c318-df6d-9cf1-3c4a7dda3132" executionId="b674726a-44f3-4ee1-9264-220333b2698f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c160cf5c-6331-a7d6-13e3-ad32768ddd99" executionId="8e5a4c48-2d8a-4ed2-a9d8-b0b4ac456725" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ab0b8af2-4dd6-5f1c-4f69-6ee4c5c6a166" executionId="23db7a3a-0768-4ea7-9656-a1583d2c03dd" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="81f89f97-e57b-b3d9-5a9d-272fee23de7a" executionId="481dd8a4-d838-49ec-ad1b-f6ffe0d3a98c" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="122aa9e5-a17b-1b53-48d5-fefc2a3799fb" executionId="54bfbb00-87b0-4190-b018-7a9135411339" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="096f1403-b48c-d93f-64d2-366ebb41b54c" executionId="ac06ed04-562a-430d-8ad7-8ef5d813bdd6" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="b0adafbc-2e41-672d-db24-8e649622ffea" executionId="815aa5f9-0801-4345-ba50-7153c8cd3bcc" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3e69595a-c003-e4ba-578f-d870b6f58fe2" executionId="1ed1c98c-a143-471a-8d6d-edfe9acdd2e1" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="7783d1d9-8db3-3adf-6399-fff63fe336bd" executionId="c571f583-ed5b-4004-b1bd-488857ea81f1" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a44ad9b3-48a5-d536-7d5e-1f10aab3b76e" executionId="43e9dd43-d4de-4e0d-8231-1b99043a9e20" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="29606248-e070-3a9b-7e0a-81ead0761c73" executionId="181451df-538e-436e-b6ee-9a26fa0cec35" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a066999b-4ce6-2e8c-fff0-8baea9e9c77c" executionId="b83e8b54-a908-4706-91ec-929b1a5995b9" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="0525443c-570a-91d2-8edf-7fb80f66c4ea" executionId="6248466e-ae77-4e1d-88d9-ed65a2efa46d" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="62e865a4-2ae8-f5c5-a6e2-5b5f169e76ae" executionId="0d0f15fa-1ec3-46df-bcc3-c8a09f7a156a" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="e79879a8-f12d-2fb5-1c77-07e55fd7159d" executionId="42a51d3c-b55b-4fd8-a5b8-08e059d08452" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="52e5b264-ab37-4a6a-0f84-2bf6ea404e4d" executionId="c88248dd-1dbd-419c-b7a0-0f9bafb95144" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="0d120678-7a2b-9211-9145-b56b79e3e31f" executionId="9285669e-fc82-46fc-b992-f9f1dc387dc9" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="8847a46f-5140-cc0b-ad81-e3790ca516e7" executionId="908742ba-e7e3-4bb0-832a-3ac72ddc71f6" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c2c5f732-e5c1-3ab8-9a3d-3ca0dfa25e48" executionId="29b08c54-6e5d-48bd-ad9a-d2c5be52e192" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="b4d4c0a9-d668-e629-cebc-c627ea1e275e" executionId="f87e7e37-fa01-46e4-b0bd-99cd9b360f84" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c6b37770-5028-67f2-6b3b-7b21ebe71207" executionId="31ca64d8-2946-4bc3-b276-fe7a9b8b7d6f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="39910af9-0e11-2c8a-a76f-920613110d90" executionId="132ae889-5a83-4443-b055-57d5d76ed0dd" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f2b52804-986a-f851-0cae-f7f6318ce190" executionId="f27a8cdd-6424-47d2-8352-033c73b8bb63" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="be86619f-1c39-bd20-13d6-f51b8c3d8d57" executionId="b9f32192-cfe7-4295-9499-15fdd5b9db36" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="0eff1dd5-b60c-e74b-a353-6cea017266ec" executionId="b40737ca-a222-4766-9c7d-6775eefea1a1" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="de8d7acf-e59f-ad83-9b6f-87ccf728b797" executionId="8c6d379c-2a66-46d2-be7f-31a44ea62110" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="de8d4ec6-41b7-6f1e-5db4-445d29ae49fb" executionId="6151f9c4-fd26-4dbc-94ad-35e2d74fc1bb" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="2e4c02f1-646b-719e-731a-62f094c33587" executionId="a4681024-e2c1-49e2-80a1-64826fb31206" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="8f9cd714-d7f9-d5b1-5aa8-fd86253058bb" executionId="f5ac05cd-afbf-49d3-8c25-be51fecafee6" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="fb0d442e-ff8e-83fc-f52f-d0b5fb055fd8" executionId="fd4e158a-e884-40e9-93cf-e515ed961141" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="6a2d465c-27ca-d171-e6dd-103475c8158b" executionId="1a49e950-fe6b-42d8-830e-486606041db0" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ffeaedb3-66f7-a43c-b438-0a8fd53667b6" executionId="ca9b6cbd-5f80-48fe-a649-6b29a0a98205" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ab9b9ef0-6796-cf89-f54e-3b236bf3a6d9" executionId="e41cb466-7575-4536-a246-1084d1fc054e" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="576f4796-1a34-4499-a4dd-ce086d6f4343" executionId="71aea012-d428-4123-bb7b-5e0210d336a9" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="cf0accbc-5cfc-f313-469a-7af88f6c9b2e" executionId="1d701174-2372-450e-941a-11fcf586354b" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="942ddfe6-d14e-19e6-11d8-b0c234712700" executionId="f431e8a3-00ac-4475-8fef-7f3236388dbb" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4ee4468c-8283-92ba-a3d7-3a401f983706" executionId="d69c4f47-7a26-41b8-ab3c-ce54a56a402a" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="faa001eb-2627-3ba1-4e23-f2344c758402" executionId="c40d0cbb-088c-4bfa-951d-8fc6dcc72489" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="53214395-02f5-7ed8-cb73-39f4dc1db399" executionId="4d01adb2-dc61-4f06-99ad-9775187bc23b" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="00c3eac1-f3e0-8570-117c-66a61cfa01d5" executionId="8f184748-d5b1-47ee-83d7-6166a266709e" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="fe0304c9-c688-d74e-0495-fdd83b0cf21f" executionId="e58f8b5a-51ba-4123-8c5b-d6f47334c396" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="1a1f5cdc-9008-069f-29c2-9103afd35966" executionId="4acd3d7d-3645-4c51-ab0c-905cfb14baf2" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="7e0ef00c-caec-a520-f928-5969da9d37a5" executionId="7cd6c16b-97b6-4305-9cfc-54ce56fdc608" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3a030a6f-a130-c984-f961-b0da8fabb4ae" executionId="d36809cf-8d60-40c6-8131-69f480a7c7d2" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ba07d7e9-6a64-b9e3-8660-0fc3d4cd6241" executionId="7dbef117-d682-4370-9fd6-ba1d3bcba8c3" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="7776b4e1-d51a-c55f-0a6a-607949ce073a" executionId="ba279874-df9b-43f0-95ee-a58f8c96bca5" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3b216237-5bde-51b0-e441-a5d4d0c9b6c3" executionId="355d6739-5bce-428e-a22b-8627e1144d5b" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="2f77103e-ff4b-31ef-eb0b-940ff02c937b" executionId="4ed4c844-a312-4ea8-bb93-165dc7dba5ef" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c5a7f47d-767f-9397-4215-8cdaaf125be4" executionId="19cb1e96-5fd2-42a5-8352-deb2e21bfb66" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="007a3d16-edbc-9fbf-f41e-860548f68fdc" executionId="d554c0e3-7658-46d7-a8a7-548abb4eac01" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="07f8de42-26f3-ee74-7638-f2ccab611a65" executionId="fffbc090-7f21-4395-b86f-501c3132c463" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="44b46987-4a6d-aec8-d8d3-9b80fb9c6d96" executionId="83b7c985-9a4e-4b4a-bde3-1eb23a4496e8" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="be80a92e-68f5-5c5e-6d77-f65cbebcb625" executionId="009411c0-ad6d-4240-9f78-48dd18b34094" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a3c83a45-dee7-5a56-2149-925bf15cdf77" executionId="32bcedfe-c8db-4aed-a50d-fa71eec74c44" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c03a72e8-b177-e5db-f5ec-c81fc94c40a3" executionId="f4d2888e-30a2-4fb0-9de7-a8b0b668bede" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="850dbd4e-11ca-ff4f-52db-c513613296c2" executionId="f771651a-87ec-46cc-8a58-34d62d6f12fc" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a0c248fe-4622-ac32-9dbb-a926218cd96b" executionId="6ef47684-89b2-4456-a9b8-544e51f816ee" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="20d046b0-fd78-710a-9be8-316ba124855f" executionId="56afc062-7f80-4cfc-a5f0-b7ba18ddd096" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="cb788349-e3b4-97b3-79d9-fc2d15416cc4" executionId="bef0f600-1c91-4538-9fb0-92710961fb59" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="dd08c37e-e59c-9d1c-d748-1ecc5137a303" executionId="91cd86b4-949c-471d-93a8-6bbdaf1d9919" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="8966b747-b001-0a33-74de-324d75ea8e1c" executionId="ed9cc497-c170-4973-9a3e-1f70c1db4672" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="23760fbb-3424-e94c-dabf-dab080630ce8" executionId="8ce1d6a0-ebd0-48e0-8162-3959076f89a2" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4befac06-d63a-beb9-ffec-9196f597a532" executionId="9d643a33-ee0e-4241-aef6-d2326708d4c3" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f748842d-3f05-71fe-141d-bd99c06996a3" executionId="07d26482-a8fb-4151-9d6e-d12abc943b04" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ebc76166-e58a-d252-4fb8-91c67099a36f" executionId="f820bc1a-2f8b-4f62-92db-4685cd50a99a" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f3251b5b-0ffd-4a80-f3df-67f3db74562a" executionId="d3ed58e2-ad9a-42d1-9470-f00ba5644352" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4a4f89a9-4992-a93c-5647-43afdc073286" executionId="4c077f5c-c0b0-4591-bb81-6413ed6a60e0" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c822c356-703f-4162-4390-06cd5a70c302" executionId="1d2b061b-79d6-40e9-964b-39a95fef90d9" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4031144a-e0ca-8637-d160-5c78c23bf2e1" executionId="a763244a-b47c-4dc3-84d3-f190649df382" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a6d6c501-d3c6-c517-bdd1-b83479914eba" executionId="96acb178-e610-406c-8763-839748639330" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="31a13b9a-4575-f23b-379d-4739a57c8c9c" executionId="bd773ae6-2794-4a3a-bc64-f883302d2362" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="8c7e2e76-13c3-7394-8a80-b7dc21d96d6a" executionId="f6104bd4-1a8e-486f-8177-dabd03492763" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="87a99024-b9c9-be13-780c-2b5b278ad1e1" executionId="bf3558a2-d3fc-4c15-8e64-fb1f260513a8" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="e2511c0a-8539-aef4-68d7-cb064e2d1b07" executionId="afb6c6bb-4aac-4f25-a133-281f8e80277f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4275564c-9f07-ede6-90f9-9a12b78d522b" executionId="e6278684-fab3-4250-b6cd-62a516ce30f5" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="b30a4430-5a82-cafa-6013-725a2ac9f2c7" executionId="e468fbbd-5806-443d-b984-fe11cf6dbfe7" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="d458ca78-97aa-457a-1e21-b5314fbd4012" executionId="68a29dc8-6df6-44da-bda4-6ea1595bc916" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="16707b91-a7e6-30c3-31dc-afeb04615524" executionId="850fee0f-8d78-4cf8-af93-46dce7bfa479" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="57b78a6d-d666-6922-38c5-5908328b0ce7" executionId="5f788205-a53b-464f-acdb-2ad0bd203211" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f96fc07d-0191-8c4c-61f3-0ac46daaf2ff" executionId="56be1559-46e3-4f68-8bdb-270fad6b0432" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="d73815a5-89d0-f7c5-a1cd-ba8ac8381cc0" executionId="d4da3553-aca7-4651-8432-ec32b9b2556f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="efa03ae1-a377-fc50-a882-4228bef98ebe" executionId="5aa9b02b-13bc-477d-99c4-50781a3bce06" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="7a5c797a-aff3-e616-76de-ab24f53d9563" executionId="f6a8039e-fe04-4474-a95e-532b29268e26" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="7b190026-7cb1-ab1a-b96f-8041df295dab" executionId="4077c484-3cc6-4809-926d-33112dc549ca" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="44c4fc30-ed3f-c707-f34f-56f363237a1e" executionId="cf2e45ed-d7d3-4d81-9ecd-e73cd7acf349" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="626e22bf-5d9a-aa78-ad19-bab3fcd934fc" executionId="5d7d059f-216d-4316-a314-6b9c5ab3e134" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="08379c5c-00d3-528d-0a15-928c78f8a87e" executionId="91aae21f-cb96-494e-9391-f3169beed7af" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="55a943bb-2c1a-ba93-211a-56bc0b53b6de" executionId="7da924d4-2df5-4cc0-808b-c1d3adaf55fa" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3c0bf7d2-cdd8-455e-9d7b-188e6bff432b" executionId="d393a2c8-d692-4510-8cbe-fdf33e89e86f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="6e3d1014-f73c-8972-cd70-ff4afe9b49f6" executionId="3633dbbb-1a64-4e03-a823-11ec672fc84f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="0d0ea09f-56a4-fd3d-cc88-a22fd206d90c" executionId="327aa664-ef01-49ac-bc9d-958f8880b795" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="92" executed="92" passed="92" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="6434b33729aa" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="6434b33729aa/Antiphon.SessionRunner.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

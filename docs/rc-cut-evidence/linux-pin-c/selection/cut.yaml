@@ -1,0 +1,971 @@
+schemaVersion: 1
+plan: /work/worktrees/ws-31-d3/.antiphon/cut28c-linux-cvQ8xAN6/portable-checkpoints.md
+resultsRoot: .antiphon/checkpoints
+build:
+  properties: {}
+  maxCpuCount: 0
+  slots: auto
+  slotWaitMinutes: 45
+parallel: {}
+timeouts:
+  rowMinutes: 15
+  totalMinutes: 90
+rerun:
+  knownFlaky: []
+baseline: {}
+builds:
+- id: bin-cut28b-antiphon-tests
+  project: tests/Antiphon.Tests
+  outputPath: bin-cut28b-antiphon-tests/
+- id: bin-cut28b-antiphon-server-attention-tests
+  project: tests/Antiphon.Server.Attention.Tests
+  outputPath: bin-cut28b-antiphon-server-attention-tests/
+- id: bin-cut28b-antiphon-tests-checkpoints-contracts
+  project: tests/Antiphon.Tests.Checkpoints.Contracts
+  outputPath: bin-cut28b-antiphon-tests-checkpoints-contracts/
+- id: bin-cut28b-antiphon-serverstack-tests
+  project: tests/Antiphon.ServerStack.Tests
+  outputPath: bin-cut28b-antiphon-serverstack-tests/
+- id: bin-cut28b-antiphon-e2e
+  project: tests/Antiphon.E2E
+  outputPath: bin-cut28b-antiphon-e2e/
+- id: bin-cut28b-antiphon-sessionrunner-tests
+  project: tests/Antiphon.SessionRunner.Tests
+  outputPath: bin-cut28b-antiphon-sessionrunner-tests/
+- id: bin-cut28b-antiphon-tests-scripts
+  project: tests/Antiphon.Tests.Scripts
+  outputPath: bin-cut28b-antiphon-tests-scripts/
+- id: bin-cut28b-antiphon-migrations-tests
+  project: tests/Antiphon.Migrations.Tests
+  outputPath: bin-cut28b-antiphon-migrations-tests/
+- id: bin-cut28b-antiphon-server-persistence-tests
+  project: tests/Antiphon.Server.Persistence.Tests
+  outputPath: bin-cut28b-antiphon-server-persistence-tests/
+- id: bin-cut28b-antiphon-tests-invariants
+  project: tests/Antiphon.Tests.Invariants
+  outputPath: bin-cut28b-antiphon-tests-invariants/
+- id: bin-cut28b-antiphon-server-hosting-tests
+  project: tests/Antiphon.Server.Hosting.Tests
+  outputPath: bin-cut28b-antiphon-server-hosting-tests/
+- id: bin-cut28b-antiphon-server-phonehome-tests
+  project: tests/Antiphon.Server.PhoneHome.Tests
+  outputPath: bin-cut28b-antiphon-server-phonehome-tests/
+- id: bin-cut28b-antiphon-server-sessionqueue-tests
+  project: tests/Antiphon.Server.SessionQueue.Tests
+  outputPath: bin-cut28b-antiphon-server-sessionqueue-tests/
+- id: bin-cut28b-antiphon-agents-pty-tests
+  project: tests/Antiphon.Agents.Pty.Tests
+  outputPath: bin-cut28b-antiphon-agents-pty-tests/
+- id: bin-cut28b-antiphon-gitinprocess-tests
+  project: tests/Antiphon.GitInProcess.Tests
+  outputPath: bin-cut28b-antiphon-gitinprocess-tests/
+- id: bin-cut28b-antiphon-messaging-tests
+  project: tests/Antiphon.Messaging.Tests
+  outputPath: bin-cut28b-antiphon-messaging-tests/
+- id: bin-cut28b-antiphon-resilience-tests
+  project: tests/Antiphon.Resilience.Tests
+  outputPath: bin-cut28b-antiphon-resilience-tests/
+- id: bin-cut28b-antiphon-server-agenttui-tests
+  project: tests/Antiphon.Server.AgentTui.Tests
+  outputPath: bin-cut28b-antiphon-server-agenttui-tests/
+- id: bin-cut28b-antiphon-server-expectations-tests
+  project: tests/Antiphon.Server.Expectations.Tests
+  outputPath: bin-cut28b-antiphon-server-expectations-tests/
+- id: bin-cut28b-antiphon-server-git-tests
+  project: tests/Antiphon.Server.Git.Tests
+  outputPath: bin-cut28b-antiphon-server-git-tests/
+- id: bin-cut28b-antiphon-server-hostload-tests
+  project: tests/Antiphon.Server.HostLoad.Tests
+  outputPath: bin-cut28b-antiphon-server-hostload-tests/
+- id: bin-cut28b-antiphon-server-landdelivery-tests
+  project: tests/Antiphon.Server.LandDelivery.Tests
+  outputPath: bin-cut28b-antiphon-server-landdelivery-tests/
+- id: bin-cut28b-antiphon-server-receiptscan-tests
+  project: tests/Antiphon.Server.ReceiptScan.Tests
+  outputPath: bin-cut28b-antiphon-server-receiptscan-tests/
+- id: bin-cut28b-antiphon-tests-checkpoints
+  project: tests/Antiphon.Tests.Checkpoints
+  outputPath: bin-cut28b-antiphon-tests-checkpoints/
+- id: bin-cut28b-antiphon-markdownpdf-tests
+  project: tests/Antiphon.MarkdownPdf.Tests
+  outputPath: bin-cut28b-antiphon-markdownpdf-tests/
+- id: bin-cut28b-antiphon-ptyhost-tests
+  project: tests/Antiphon.PtyHost.Tests
+  outputPath: bin-cut28b-antiphon-ptyhost-tests/
+- id: bin-cut28b-antiphon-tests-assemblycensus
+  project: tests/Antiphon.Tests.AssemblyCensus
+  outputPath: bin-cut28b-antiphon-tests-assemblycensus/
+- id: bin-cut28b-antiphon-tests-tui
+  project: tests/Antiphon.Tests.Tui
+  outputPath: bin-cut28b-antiphon-tests-tui/
+checkpoints:
+- id: CP-merge-subset-tests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-tests
+  group: main
+  filter: /*/*/(AgentTaskLandNotificationRecoveryTests*)|(AgentTaskMidTurnRefineTests*)|(C0824WorkspaceSlotRoleGateTests*)|(Card1277PtyHostFixtureTests*)|(Card1761RunnerReadPollTests*)|(CodexBootPointerCanaryTests*)|(CodexCliObservationGapTests*)|(DelegationTestServicesTests*)|(GrokRulesCompactionRecoveryTests*)|(GrokRulesReadyOrderingTests*)|(HostCleanupCheckpointReceiptTests*)|(ImpactedClassesSelectorTests*)|(LandGraphEvaluationTests*)|(LandRefusalDeliveryWitnessTests*)|(LandingGitBatchingTests*)|(LiveLaneEvidenceTests*)|(LiveLaneExecutableTests*)|(LiveLaneFingerprintTests*)|(LiveLaneInventoryTests*)|(LiveLaneIsolationTests*)|(LiveLaneRunnerTests*)|(NightlyCoreGoldenTests*)|(OperatorShutdownEndpointTests*)|(PhoneHomeRestartResumeTests*)|(PhoneHomeRollingRunnerTests*)|(PreDispatchFailureDeliveryTests*)|(ProcessSpawnLimitTests*)|(ReceiptScanDestinationIntegrationTests*)|(RefOnlyProductionCompositionTests*)|(RepositoryMutationLeaseTests*)|(RunnerDefaultMigrationTests*)|(ServerGitProcessTests*)|(StaleWorkingTranscriptWatchdogTests*)|(StandingSessionSwitchConcurrencyTests*)|(TestDbFixtureLifecycleTests*)|(TestSelectionTests*)|(TestTimingOperationLabelTests*)/*
+  expect:
+  - AgentTaskLandNotificationRecoveryTests
+  - AgentTaskMidTurnRefineTests
+  - C0824WorkspaceSlotRoleGateTests
+  - Card1277PtyHostFixtureTests
+  - Card1761RunnerReadPollTests
+  - CodexBootPointerCanaryTests
+  - CodexCliObservationGapTests
+  - DelegationTestServicesTests
+  - GrokRulesCompactionRecoveryTests
+  - GrokRulesReadyOrderingTests
+  - HostCleanupCheckpointReceiptTests
+  - ImpactedClassesSelectorTests
+  - LandGraphEvaluationTests
+  - LandRefusalDeliveryWitnessTests
+  - LandingGitBatchingTests
+  - LiveLaneEvidenceTests
+  - LiveLaneExecutableTests
+  - LiveLaneFingerprintTests
+  - LiveLaneInventoryTests
+  - LiveLaneIsolationTests
+  - LiveLaneRunnerTests
+  - NightlyCoreGoldenTests
+  - OperatorShutdownEndpointTests
+  - PhoneHomeRestartResumeTests
+  - PhoneHomeRollingRunnerTests
+  - PreDispatchFailureDeliveryTests
+  - ProcessSpawnLimitTests
+  - ReceiptScanDestinationIntegrationTests
+  - RefOnlyProductionCompositionTests
+  - RepositoryMutationLeaseTests
+  - RunnerDefaultMigrationTests
+  - ServerGitProcessTests
+  - StaleWorkingTranscriptWatchdogTests
+  - StandingSessionSwitchConcurrencyTests
+  - TestDbFixtureLifecycleTests
+  - TestSelectionTests
+  - TestTimingOperationLabelTests
+  expectText: 0 failed
+  minExecuted: 41
+  estimatedMinutes: 60
+  timeoutMinutes: 180
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-invariants-tests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-tests
+  group: main
+  filter: /*/*.Invariants/*/*
+  expect: []
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 12
+  timeoutMinutes: 36
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-merge-subset-DelegationDispatchRecoveryBoundaryTests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-tests
+  group: main
+  filter: /*/*/DelegationDispatchRecoveryBoundaryTests/(C1149_C1150_Statement_budgets*)
+  expect:
+  - C1149_C1150_Statement_budgets
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 3
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-merge-subset-ReleaseGatePlatformTests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-tests
+  group: main
+  filter: /*/*/ReleaseGatePlatformTests/(C1686_LinuxOnlyCensus*)|(LinuxOnlyWindowsExclusionPolicy*)
+  expect:
+  - C1686_LinuxOnlyCensus
+  - LinuxOnlyWindowsExclusionPolicy
+  expectText: 0 failed
+  minExecuted: 2
+  estimatedMinutes: 3
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-cut-companion-C2368_CheckpointOutputReleasesAndReusesSlot
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-tests
+  group: main
+  filter: /*/*/C2368CheckpointSlotLayoutTests/C2368_CheckpointOutputReleasesAndReusesSlot
+  expect:
+  - C2368CheckpointSlotLayoutTests
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 3
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-cut-companion-C2368_ReferenceFolderIsATrackedLinuxDefault
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-tests
+  group: main
+  filter: /*/*/C2368CheckpointSlotLayoutTests/C2368_ReferenceFolderIsATrackedLinuxDefault
+  expect:
+  - C2368CheckpointSlotLayoutTests
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 3
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-cut-companion-C2368_TrackedReferenceFolderReachesSdk
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-tests
+  group: main
+  filter: /*/*/C2368CheckpointSlotLayoutTests/C2368_TrackedReferenceFolderReachesSdk
+  expect:
+  - C2368CheckpointSlotLayoutTests
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 3
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-cut-companion-C495_VersionAdvertisesLandV2
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-tests
+  group: main
+  filter: /*/*/HealthEndpointTests/C495_VersionAdvertisesLandV2
+  expect:
+  - HealthEndpointTests
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 3
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-merge-subset-antiphon.server.attention.tests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-server-attention-tests
+  group: other
+  filter: /*/*/(AttentionServiceTests*)/*
+  expect:
+  - AttentionServiceTests
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 30
+  timeoutMinutes: 90
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-merge-subset-antiphon.tests.checkpoints.contracts
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-tests-checkpoints-contracts
+  group: other
+  filter: /*/*/(AnchoredPathDeleteWitnessTests*)|(C1981LeaseTempDriverTests*)|(CheckpointAdmissionGitContractTests*)|(CheckpointBoundedReaderTests*)|(CheckpointCleanSourceBuildContractTests*)|(CheckpointColdBuildTests*)|(CheckpointCrossShaParityTests*)|(CheckpointFixtureGitEnvironmentTests*)|(CheckpointFixtureProcessTests*)|(CheckpointGitExecutableTests*)|(CheckpointGitFidelityTests*)|(CheckpointHeadSourceInProcessTests*)|(CheckpointHeldHandleTests*)|(CheckpointLargeStampTests*)|(CheckpointOwnedOutputTests*)|(CheckpointRecoveryFixtureTests*)|(CheckpointRecoveryLinuxTests*)|(CheckpointRepeatBuildIsolationTests*)|(CheckpointRepeatHostTests*)|(CheckpointScriptedBuildFidelityTests*)|(CheckpointShadowCustodyTests*)|(CheckpointSourceGitBoundsTests*)|(CheckpointSourceStateTests*)|(CheckpointStatePublicationTests*)|(CheckpointStepDeadlineProcessContractTests*)|(CheckpointTempLifecycleTests*)|(CheckpointTerminalReceiptTests*)|(CheckpointTrackedBaselineBuildContractTests*)|(CheckpointWindowsReadModeTests*)|(DetachedLauncherTests*)|(EvidenceFolderGitContractTests*)|(OutputCleanupContractTests*)|(RerunFilterHostTests*)|(SafeDeleteProcessBoundaryTests*)|(SafeDeleteTrackedPathDifferentialTests*)|(TempRootSweepAnchoredDeleteTests*)|(UnsafeDeleteRecoveryTests*)/*
+  expect:
+  - AnchoredPathDeleteWitnessTests
+  - C1981LeaseTempDriverTests
+  - CheckpointAdmissionGitContractTests
+  - CheckpointBoundedReaderTests
+  - CheckpointCleanSourceBuildContractTests
+  - CheckpointColdBuildTests
+  - CheckpointCrossShaParityTests
+  - CheckpointFixtureGitEnvironmentTests
+  - CheckpointFixtureProcessTests
+  - CheckpointGitExecutableTests
+  - CheckpointGitFidelityTests
+  - CheckpointHeadSourceInProcessTests
+  - CheckpointHeldHandleTests
+  - CheckpointLargeStampTests
+  - CheckpointOwnedOutputTests
+  - CheckpointRecoveryFixtureTests
+  - CheckpointRecoveryLinuxTests
+  - CheckpointRepeatBuildIsolationTests
+  - CheckpointRepeatHostTests
+  - CheckpointScriptedBuildFidelityTests
+  - CheckpointShadowCustodyTests
+  - CheckpointSourceGitBoundsTests
+  - CheckpointSourceStateTests
+  - CheckpointStatePublicationTests
+  - CheckpointStepDeadlineProcessContractTests
+  - CheckpointTempLifecycleTests
+  - CheckpointTerminalReceiptTests
+  - CheckpointTrackedBaselineBuildContractTests
+  - CheckpointWindowsReadModeTests
+  - DetachedLauncherTests
+  - EvidenceFolderGitContractTests
+  - OutputCleanupContractTests
+  - RerunFilterHostTests
+  - SafeDeleteProcessBoundaryTests
+  - SafeDeleteTrackedPathDifferentialTests
+  - TempRootSweepAnchoredDeleteTests
+  - UnsafeDeleteRecoveryTests
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 30
+  timeoutMinutes: 90
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-merge-subset-RemoteScriptContractTests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-serverstack-tests
+  group: other
+  filter: /*/*/RemoteScriptContractTests/(C0995_Deploy_temp_checks_host_absence_before_checkout*)|(C1105_Deploy_parent_orders_checkout_and_boot_files_before_recycle*)|(C849_Deploy_ordering_contract_is_pinned*)|(C849_Deploy_temp_names_saved_import_when_seed_is_missing*)|(C849_Deploy_temp_observes_inaccessible_docker_mountpoints_with_sudo*)
+  expect:
+  - C0995_Deploy_temp_checks_host_absence_before_checkout
+  - C1105_Deploy_parent_orders_checkout_and_boot_files_before_recycle
+  - C849_Deploy_ordering_contract_is_pinned
+  - C849_Deploy_temp_names_saved_import_when_seed_is_missing
+  - C849_Deploy_temp_observes_inaccessible_docker_mountpoints_with_sudo
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 30
+  timeoutMinutes: 90
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-merge-subset-e2e
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-e2e
+  group: other
+  filter: /*/*/(ContractSnapshotTests*)|(LandDeliveryFixtureProbeTests*)/*
+  expect:
+  - ContractSnapshotTests
+  - LandDeliveryFixtureProbeTests
+  expectText: 0 failed
+  minExecuted: 5
+  estimatedMinutes: 20
+  timeoutMinutes: 60
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-merge-subset-sessionrunner
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-sessionrunner-tests
+  group: other
+  filter: /*/*/(C0824WorkspaceSlotCustodyTests*)|(C1677TempFamilyRegistryTests*)|(ProcessSpawnLimitTests*)/*
+  expect:
+  - C0824WorkspaceSlotCustodyTests
+  - C1677TempFamilyRegistryTests
+  - ProcessSpawnLimitTests
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 15
+  timeoutMinutes: 45
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-merge-subset-antiphon.tests.scripts
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-tests-scripts
+  group: other
+  filter: /*/*/(AppHostRestartTests*)|(LiveLaneParityTests*)|(LiveLaneProjectIsolationTests*)|(LiveLaneStatusTests*)/*
+  expect:
+  - AppHostRestartTests
+  - LiveLaneParityTests
+  - LiveLaneProjectIsolationTests
+  - LiveLaneStatusTests
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 15
+  timeoutMinutes: 45
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-merge-subset-antiphon.migrations.tests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-migrations-tests
+  group: other
+  filter: /*/*/(AddReviewRunExecutorClaimMigrationTests*)|(BaselineEquivalenceTests*)|(DatabaseReleaseMigrationTests*)|(HostLoadPendingEventsMigrationTests*)|(LegacyMigrationChainTests*)|(MigrationTargetModelTests*)|(MigrationWindowGuardTests*)|(WholeMigrationHistoryTests*)/*
+  expect:
+  - AddReviewRunExecutorClaimMigrationTests
+  - BaselineEquivalenceTests
+  - DatabaseReleaseMigrationTests
+  - HostLoadPendingEventsMigrationTests
+  - LegacyMigrationChainTests
+  - MigrationTargetModelTests
+  - MigrationWindowGuardTests
+  - WholeMigrationHistoryTests
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 10
+  timeoutMinutes: 30
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-merge-subset-antiphon.server.persistence.tests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-server-persistence-tests
+  group: other
+  filter: /*/*/(AppDbContextModelTests*)|(ReviewLearnMergedAtMigrationTests*)|(ReviewOutboxSchemaTests*)|(ReviewTriggerCoverageStoreTests*)|(ReviewTriggerStoreTests*)|(SessionTranscriptSummaryMigrationInvariantTests*)/*
+  expect:
+  - AppDbContextModelTests
+  - ReviewLearnMergedAtMigrationTests
+  - ReviewOutboxSchemaTests
+  - ReviewTriggerCoverageStoreTests
+  - ReviewTriggerStoreTests
+  - SessionTranscriptSummaryMigrationInvariantTests
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 10
+  timeoutMinutes: 30
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-invariants-antiphon.tests.invariants
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-tests-invariants
+  group: other
+  filter: /*/*.Invariants/*/*
+  expect: []
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 8
+  timeoutMinutes: 24
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-merge-subset-antiphon.server.hosting.tests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-server-hosting-tests
+  group: other
+  filter: /*/*/(SessionQueueAbandonTests*)/*
+  expect:
+  - SessionQueueAbandonTests
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 6
+  timeoutMinutes: 18
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-merge-subset-antiphon.server.phonehome.tests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-server-phonehome-tests
+  group: other
+  filter: /*/*/(PhoneHomeOutageMentionTests*)/*
+  expect:
+  - PhoneHomeOutageMentionTests
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 6
+  timeoutMinutes: 18
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-merge-subset-antiphon.server.sessionqueue.tests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-server-sessionqueue-tests
+  group: other
+  filter: /*/*/(SessionMessageQueuePhoneHomeDropTests*)/*
+  expect:
+  - SessionMessageQueuePhoneHomeDropTests
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 6
+  timeoutMinutes: 18
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-merge-subset-antiphon.agents.pty.tests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-agents-pty-tests
+  group: other
+  filter: /*/*/(LiveClaudeDeliveryWiringTests*)|(LiveClaudeEvidenceWiringTests*)|(LiveClaudeExecutableWiringTests*)|(LiveClaudeIsolationWiringTests*)|(LiveClaudeStartupWiringTests*)|(ProcessSpawnLimitTests*)/*
+  expect:
+  - LiveClaudeDeliveryWiringTests
+  - LiveClaudeEvidenceWiringTests
+  - LiveClaudeExecutableWiringTests
+  - LiveClaudeIsolationWiringTests
+  - LiveClaudeStartupWiringTests
+  - ProcessSpawnLimitTests
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 5
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-merge-subset-antiphon.gitinprocess.tests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-gitinprocess-tests
+  group: other
+  filter: /*/*/(InProcessGitCommandsTests*)|(LibGit2VsGitDifferentialTests*)|(LibGit2VsGitJunctionTests*)|(LibGit2VsGitWorkingTreeVerdictTests*)|(LibGit2VsGitWorktreeListTests*)/*
+  expect:
+  - InProcessGitCommandsTests
+  - LibGit2VsGitDifferentialTests
+  - LibGit2VsGitJunctionTests
+  - LibGit2VsGitWorkingTreeVerdictTests
+  - LibGit2VsGitWorktreeListTests
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 5
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-merge-subset-messaging
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-messaging-tests
+  group: other
+  filter: /*/*/(InboxConversationMigrationTests*)/*
+  expect:
+  - InboxConversationMigrationTests
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 5
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-merge-subset-antiphon.resilience.tests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-resilience-tests
+  group: other
+  filter: /*/*/(DatabaseReadResilienceTests*)|(HttpReadResilienceTests*)|(HttpResilienceRegistrationTests*)|(ResilienceBudgetTests*)|(ResilienceCircuitTests*)|(ResilienceOptionsAndTelemetryTests*)|(ResiliencePredicateTests*)/*
+  expect:
+  - DatabaseReadResilienceTests
+  - HttpReadResilienceTests
+  - HttpResilienceRegistrationTests
+  - ResilienceBudgetTests
+  - ResilienceCircuitTests
+  - ResilienceOptionsAndTelemetryTests
+  - ResiliencePredicateTests
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 5
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-merge-subset-antiphon.server.agenttui.tests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-server-agenttui-tests
+  group: other
+  filter: /*/*/(AgentTuiSecretMigrationPolicyTests*)/*
+  expect:
+  - AgentTuiSecretMigrationPolicyTests
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 5
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-merge-subset-antiphon.server.expectations.tests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-server-expectations-tests
+  group: other
+  filter: /*/*/(ExpectationDebtTests*)/*
+  expect:
+  - ExpectationDebtTests
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 5
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-merge-subset-antiphon.server.git.tests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-server-git-tests
+  group: other
+  filter: /*/*/(GitIndexLockTests*)/*
+  expect:
+  - GitIndexLockTests
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 5
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-merge-subset-antiphon.server.hostload.tests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-server-hostload-tests
+  group: other
+  filter: /*/*/(C1514TaskLoadWindowTests*)/*
+  expect:
+  - C1514TaskLoadWindowTests
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 5
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-merge-subset-antiphon.server.landdelivery.tests-land-1
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-server-landdelivery-tests
+  group: other
+  filter: /*/*/(AgentTaskLandHeldNotificationTests*)|(AgentTaskLandNotificationParkFollowUpTests*)|(AgentTaskLandNotificationPersistenceTests*)|(AgentTaskLandNotificationReconcileLoadTests*)/*
+  expect:
+  - AgentTaskLandHeldNotificationTests
+  - AgentTaskLandNotificationParkFollowUpTests
+  - AgentTaskLandNotificationPersistenceTests
+  - AgentTaskLandNotificationReconcileLoadTests
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 5
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-merge-subset-antiphon.server.landdelivery.tests-land-2
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-server-landdelivery-tests
+  group: other
+  filter: /*/*/(AgentTaskLandNotificationRescanTests*)|(AgentTaskLandReceiptWatermarkSafetyTests*)|(AgentTaskLandReceiptWatermarkTests*)/*
+  expect:
+  - AgentTaskLandNotificationRescanTests
+  - AgentTaskLandReceiptWatermarkSafetyTests
+  - AgentTaskLandReceiptWatermarkTests
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 5
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-merge-subset-antiphon.server.landdelivery.tests-land-3
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-server-landdelivery-tests
+  group: other
+  filter: /*/*/(AgentTaskLandReceiptTests*)/*
+  expect:
+  - AgentTaskLandReceiptTests
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 5
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-merge-subset-antiphon.server.receiptscan.tests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-server-receiptscan-tests
+  group: other
+  filter: /*/*/(LandNotificationDestinationUnitTests*)|(LandReceiptScanCacheTests*)/*
+  expect:
+  - LandNotificationDestinationUnitTests
+  - LandReceiptScanCacheTests
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 5
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-merge-subset-antiphon.serverstack.tests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-serverstack-tests
+  group: other
+  filter: /*/*/(LinuxSharedCompilerPolicyTests*)/*
+  expect:
+  - LinuxSharedCompilerPolicyTests
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 5
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-merge-subset-antiphon.tests.checkpoints
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-tests-checkpoints
+  group: other
+  filter: /*/*/(C1307CliCancellationTests*)|(CheckpointReceiptSafetyTests*)/*
+  expect:
+  - C1307CliCancellationTests
+  - CheckpointReceiptSafetyTests
+  expectText: 0 failed
+  minExecuted: 10
+  estimatedMinutes: 5
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-cut-RequestedModelAliasAgentIndexTests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-server-persistence-tests
+  group: other
+  filter: /*/*/RequestedModelAliasAgentIndexTests/*
+  expect:
+  - RequestedModelAliasAgentIndexTests
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 5
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-invariants-antiphon.agents.pty.tests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-agents-pty-tests
+  group: other
+  filter: /*/*.Invariants/*/*
+  expect: []
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 3
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-invariants-e2e
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-e2e
+  group: other
+  filter: /*/*.Invariants/*/*
+  expect: []
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 3
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-invariants-antiphon.gitinprocess.tests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-gitinprocess-tests
+  group: other
+  filter: /*/*.Invariants/*/*
+  expect: []
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 3
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-invariants-antiphon.markdownpdf.tests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-markdownpdf-tests
+  group: other
+  filter: /*/*.Invariants/*/*
+  expect: []
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 3
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-invariants-messaging
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-messaging-tests
+  group: other
+  filter: /*/*.Invariants/*/*
+  expect: []
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 3
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-invariants-antiphon.ptyhost.tests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-ptyhost-tests
+  group: other
+  filter: /*/*.Invariants/*/*
+  expect: []
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 3
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-invariants-antiphon.resilience.tests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-resilience-tests
+  group: other
+  filter: /*/*.Invariants/*/*
+  expect: []
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 3
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-invariants-antiphon.server.git.tests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-server-git-tests
+  group: other
+  filter: /*/*.Invariants/*/*
+  expect: []
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 3
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-invariants-antiphon.serverstack.tests
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-serverstack-tests
+  group: other
+  filter: /*/*.Invariants/*/*
+  expect: []
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 3
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-invariants-sessionrunner
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-sessionrunner-tests
+  group: other
+  filter: /*/*.Invariants/*/*
+  expect: []
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 3
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-invariants-antiphon.tests.assemblycensus
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-tests-assemblycensus
+  group: other
+  filter: /*/*.Invariants/*/*
+  expect: []
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 3
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-invariants-antiphon.tests.scripts
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-tests-scripts
+  group: other
+  filter: /*/*.Invariants/*/*
+  expect: []
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 3
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false
+- id: CP-invariants-antiphon.tests.tui
+  repeat: 1
+  after:
+  - cut
+  build: bin-cut28b-antiphon-tests-tui
+  group: other
+  filter: /*/*.Invariants/*/*
+  expect: []
+  expectText: 0 failed
+  minExecuted: 1
+  estimatedMinutes: 3
+  timeoutMinutes: 15
+  serial: false
+  environment: {}
+  isCommand: false

@@ -1,0 +1,24 @@
+BUILD SLOT waiting label=cut28c-list-Antiphon.Tests.AssemblyCensus position=4 occupied=3/4 elapsed=0m
+BUILD SLOT granted lease=e57adeba-2a3e-453f-b696-ca2db6aaece1 waited=7s maxcpucount=6
+TUnit v1.44.0.0 | 64-bit | Debian GNU/Linux 12 (bookworm) | linux-x64 | .NET 9.0.23 | Microsoft Testing Platform v2.2.2
+Diagnostic file (level 'Trace' with async flush): /work/worktrees/ws-31-d3/.antiphon/cut28c-linux-cvQ8xAN6/discovery/Antiphon.Tests.AssemblyCensus/diag/log_261228072733690.diag
+
+  Every_listed_project_is_built_by_this_project
+  Listing_checks_stay_on_the_reader_lane
+  Registry_matches_compiled_metadata(Antiphon·Tests·Checkpoints)
+  Registry_matches_compiled_metadata(Antiphon·Tests·Checkpoints·Contracts)
+  Policy_rows_require_pinned_attribute(Antiphon·Tests·Checkpoints)
+  Policy_rows_require_pinned_attribute(Antiphon·Tests·Checkpoints·Contracts)
+  C1199_compiled_roster_is_the_required_one
+  Checkpoint_tool_classes_carry_their_own_limiter
+  No_checkpoint_class_carries_two_lanes
+  C1810_shared_checkout_source_keeps_marker_and_strict_limiter
+  C2082_Historical_rows_keep_their_expanded_cases
+  ExactCoreRoster
+  Split_destinations_keep_the_retained_methods_execution_metadata
+  Deferred_roster_entries_require_compiled_owners_in_their_assembly
+  C2082_Compiled_cases_match_the_roster
+
+Test discovery summary: found 15 test(s) - /work/worktrees/ws-31-d3/tests/Antiphon.Tests.AssemblyCensus/bin/Debug/net9.0/Antiphon.Tests.AssemblyCensus.dll (net9.0|x64)
+  duration: 340ms
+BUILD SLOT released lease=e57adeba-2a3e-453f-b696-ca2db6aaece1 held=4s

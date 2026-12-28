@@ -1,0 +1,89 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="690dbc9e-aa10-4041-9d38-81f8294504ff" name="@6434b33729aa 2026-12-28 09:02:15.0643561" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-28T09:02:05.9295618Z" queuing="2026-12-28T09:02:05.9295618Z" start="2026-12-28T09:02:05.9295618Z" finish="2026-12-28T09:02:15.0661957Z" />
+  <TestSettings name="default" id="3f51f952-6d1c-49de-b6b0-0ec5fd65e7e1">
+    <Deployment runDeploymentRoot="_6434b33729aa_2026-12-28_09_02_15.0643561" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="55f7e9fe-97ae-4745-b8c3-1d299a33c61e" testId="e2735174-9429-dbcb-dca8-0621dfcef755" testName="Declaring_assembly_is_Antiphon_Server_Git" computerName="6434b33729aa" duration="00:00:00.0562391" startTime="2026-12-28T09:02:06.7212367+00:00" endTime="2026-12-28T09:02:06.7774758+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="55f7e9fe-97ae-4745-b8c3-1d299a33c61e" />
+    <UnitTestResult executionId="b7f7c505-ab21-4830-b95f-e98549993a30" testId="803468b4-5bd9-51b1-31a8-8cf95521fea4" testName="Project_does_not_reference_the_server" computerName="6434b33729aa" duration="00:00:00.0631158" startTime="2026-12-28T09:02:06.7143676+00:00" endTime="2026-12-28T09:02:06.7774834+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="b7f7c505-ab21-4830-b95f-e98549993a30" />
+    <UnitTestResult executionId="a870dc4d-4371-4ed0-91c8-7cc0d561eb04" testId="a6442cca-47e3-5561-31b0-f43be0f6b668" testName="Test_project_does_not_reference_the_server" computerName="6434b33729aa" duration="00:00:07.9661493" startTime="2026-12-28T09:02:06.7210898+00:00" endTime="2026-12-28T09:02:14.6872391+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="a870dc4d-4371-4ed0-91c8-7cc0d561eb04" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="Declaring_assembly_is_Antiphon_Server_Git" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.git.tests/bin/debug/net9.0/antiphon.server.git.tests.dll" id="e2735174-9429-dbcb-dca8-0621dfcef755">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="55f7e9fe-97ae-4745-b8c3-1d299a33c61e" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/bin/Debug/net9.0/Antiphon.Server.Git.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.Invariants.ServerGitAssemblyTests" name="Declaring_assembly_is_Antiphon_Server_Git" />
+    </UnitTest>
+    <UnitTest name="Project_does_not_reference_the_server" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.git.tests/bin/debug/net9.0/antiphon.server.git.tests.dll" id="803468b4-5bd9-51b1-31a8-8cf95521fea4">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="b7f7c505-ab21-4830-b95f-e98549993a30" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/bin/Debug/net9.0/Antiphon.Server.Git.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.Invariants.ServerGitAssemblyTests" name="Project_does_not_reference_the_server" />
+    </UnitTest>
+    <UnitTest name="Test_project_does_not_reference_the_server" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.git.tests/bin/debug/net9.0/antiphon.server.git.tests.dll" id="a6442cca-47e3-5561-31b0-f43be0f6b668">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="a870dc4d-4371-4ed0-91c8-7cc0d561eb04" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/bin/Debug/net9.0/Antiphon.Server.Git.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Infrastructure.Invariants.ServerGitAssemblyTests" name="Test_project_does_not_reference_the_server" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="e2735174-9429-dbcb-dca8-0621dfcef755" executionId="55f7e9fe-97ae-4745-b8c3-1d299a33c61e" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="803468b4-5bd9-51b1-31a8-8cf95521fea4" executionId="b7f7c505-ab21-4830-b95f-e98549993a30" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a6442cca-47e3-5561-31b0-f43be0f6b668" executionId="a870dc4d-4371-4ed0-91c8-7cc0d561eb04" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="3" executed="3" passed="3" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="6434b33729aa" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="6434b33729aa/Antiphon.Server.Git.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

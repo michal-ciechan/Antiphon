@@ -1,0 +1,500 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="18ee3042-116e-4f7a-8f99-ee945e69b507" name="@6434b33729aa 2026-12-28 08:11:41.3562201" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-28T08:10:20.3920181Z" queuing="2026-12-28T08:10:20.3920181Z" start="2026-12-28T08:10:20.3920181Z" finish="2026-12-28T08:11:41.3579623Z" />
+  <TestSettings name="default" id="3d43a98d-143f-4c55-af4f-86ec75510fd8">
+    <Deployment runDeploymentRoot="_6434b33729aa_2026-12-28_08_11_41.3562201" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="1a00ec59-94f9-45b5-9217-34ce0d31a300" testId="c992cd6c-332d-619e-7680-a933db70f250" testName="Stalled_receipt_names_the_last_verifier_record_when_write_times_tie" computerName="6434b33729aa" duration="00:00:00.2094430" startTime="2026-12-28T08:10:21.0552040+00:00" endTime="2026-12-28T08:10:21.2646470+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="1a00ec59-94f9-45b5-9217-34ce0d31a300">
+      <Output>
+        <StdOut>[CARD-0045] cleared inherited ANTIPHON_PTY_BACKEND='inbox' — pty tests declare their backend; the suite means the same thing whoever launched it.
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="a83fa877-b9d0-43c0-9ff3-5a7da71f45a6" testId="8a0aab28-b0fe-ac5c-ed66-51d0cd815f0a" testName="Missing_review_wakeup_barrier_reports_pre_crash_state" computerName="6434b33729aa" duration="00:00:00.1485024" startTime="2026-12-28T08:10:21.3076143+00:00" endTime="2026-12-28T08:10:21.4561167+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="a83fa877-b9d0-43c0-9ff3-5a7da71f45a6" />
+    <UnitTestResult executionId="c795845b-7a6f-4411-a0d7-f55824dadff2" testId="e700f53b-082c-6a90-fdc3-569bbc968e6f" testName="Missing_review_wakeup_barrier_diagnostics_preserve_timeout_when_child_status_throws" computerName="6434b33729aa" duration="00:00:00.0045622" startTime="2026-12-28T08:10:21.4568143+00:00" endTime="2026-12-28T08:10:21.4613765+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c795845b-7a6f-4411-a0d7-f55824dadff2" />
+    <UnitTestResult executionId="5ae671ac-f2d7-41f9-bd59-6e2c468c4727" testId="9d3d9363-6174-8a9f-083e-740a106752bd" testName="Missing_review_wakeup_barrier_diagnostics_limit_observations_and_message" computerName="6434b33729aa" duration="00:00:00.0288259" startTime="2026-12-28T08:10:21.4618353+00:00" endTime="2026-12-28T08:10:21.4906612+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="5ae671ac-f2d7-41f9-bd59-6e2c468c4727" />
+    <UnitTestResult executionId="b7772842-014b-4653-88d5-980e538d494a" testId="e6d77111-e3d7-90e6-2b35-5313945e1864" testName="Owned_land_host_reports_checkout_sha_and_real_capabilities" computerName="6434b33729aa" duration="00:00:00.5071631" startTime="2026-12-28T08:10:21.4910173+00:00" endTime="2026-12-28T08:10:21.9981804+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="b7772842-014b-4653-88d5-980e538d494a">
+      <Output>
+        <StdOut>warn: Microsoft.AspNetCore.Hosting.Diagnostics[15]
+      Overriding HTTP_PORTS '8080' and HTTPS_PORTS ''. Binding to values defined by URLS instead 'http://+:8080'.
+info: Microsoft.Hosting.Lifetime[14]
+      Now listening on: http://+:8080
+info: Microsoft.AspNetCore.Hosting.Diagnostics[1]
+      Request starting HTTP/1.1 GET http://localhost/api/version - - -
+info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]
+      Executing endpoint 'HTTP: GET /api/version'
+info: Microsoft.AspNetCore.Http.Result.OkObjectResult[1]
+      Setting HTTP status code 200.
+info: Microsoft.AspNetCore.Http.Result.OkObjectResult[3]
+      Writing value of type 'AntiphonVersionDto' as Json.
+info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]
+      Executed endpoint 'HTTP: GET /api/version'
+info: Microsoft.AspNetCore.Hosting.Diagnostics[2]
+      Request finished HTTP/1.1 GET http://localhost/api/version - 200 - application/json;+charset=utf-8 144.9814ms
+
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="af5de520-82ba-4cd1-bc17-96c8c9f1d020" testId="d163de7c-4fe8-881e-c78c-f3f4617186db" testName="Polling_attention_accepts_the_actual_collapsed_aged_receipt" computerName="6434b33729aa" duration="00:00:00.0169830" startTime="2026-12-28T08:10:21.9987108+00:00" endTime="2026-12-28T08:10:22.0156938+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="af5de520-82ba-4cd1-bc17-96c8c9f1d020" />
+    <UnitTestResult executionId="dc89681c-be6d-40a7-abce-e609424989ee" testId="3af54bed-0d52-3791-28ed-4878f40cefd3" testName="Busy_queued_outcome_follows_protocol_git_past_the_quiet_window" computerName="6434b33729aa" duration="00:00:01.1743868" startTime="2026-12-28T08:10:22.0160918+00:00" endTime="2026-12-28T08:10:23.1904786+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="dc89681c-be6d-40a7-abce-e609424989ee" />
+    <UnitTestResult executionId="f9b93051-ec76-4585-9579-95ea12b6206b" testId="1740176c-bcb4-e408-9f1b-a938a5c72699" testName="Stalled_receipt_names_identity_last_progress_and_safe_log_tail" computerName="6434b33729aa" duration="00:00:01.0265947" startTime="2026-12-28T08:10:23.1910683+00:00" endTime="2026-12-28T08:10:24.2176630+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f9b93051-ec76-4585-9579-95ea12b6206b" />
+    <UnitTestResult executionId="facde9ee-0306-45aa-b7a7-c4df57aecf88" testId="dfd2df75-a567-75b8-b2e7-f5d04c14344b" testName="ProtocolProgress_counts_committed_protocol_verify_records" computerName="6434b33729aa" duration="00:00:00.0038441" startTime="2026-12-28T08:10:24.2181952+00:00" endTime="2026-12-28T08:10:24.2220393+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="facde9ee-0306-45aa-b7a7-c4df57aecf88" />
+    <UnitTestResult executionId="3ef03257-23ff-4da5-b986-69761f5cc7b5" testId="83471fa1-57c6-baf7-cbf4-5e5f134501b3" testName="ProtocolProgress_counts_committed_protocol_git_records_only" computerName="6434b33729aa" duration="00:00:00.0238592" startTime="2026-12-28T08:10:24.2226717+00:00" endTime="2026-12-28T08:10:24.2465309+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="3ef03257-23ff-4da5-b986-69761f5cc7b5" />
+    <UnitTestResult executionId="0a0f011c-a964-4f9b-bc13-230a6566b4e5" testId="cbd58ff5-b046-8f1c-beb0-1da4ae66b82e" testName="Verifier_evidence_heartbeats_in_flight_stops_at_its_budget_and_records_the_end" computerName="6434b33729aa" duration="00:00:01.1373315" startTime="2026-12-28T08:10:24.2469560+00:00" endTime="2026-12-28T08:10:25.3842875+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="0a0f011c-a964-4f9b-bc13-230a6566b4e5" />
+    <UnitTestResult executionId="29eef1fc-5732-4382-97c9-0c201ae5bb50" testId="e9a6237a-c1bd-1647-4c7d-adb511cdd6a8" testName="Stalled_receipt_names_the_last_verifier_phase" computerName="6434b33729aa" duration="00:00:01.0125018" startTime="2026-12-28T08:10:25.3849228+00:00" endTime="2026-12-28T08:10:26.3974246+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="29eef1fc-5732-4382-97c9-0c201ae5bb50" />
+    <UnitTestResult executionId="59226ff9-31a4-4bc5-bc5d-7a1f2fbce63e" testId="33a06c68-32c1-3cd4-1fe3-e4b18c05decb" testName="Fixture_wraps_the_registered_verifier_and_forwards_its_correlation" computerName="6434b33729aa" duration="00:00:00.0352619" startTime="2026-12-28T08:10:26.3982212+00:00" endTime="2026-12-28T08:10:26.4334831+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="59226ff9-31a4-4bc5-bc5d-7a1f2fbce63e" />
+    <UnitTestResult executionId="73c755b9-bf6c-489c-8844-46272adf86ac" testId="b2a8af7b-7465-ac63-fb36-968244db205b" testName="Notification_scan_reads_the_land_clock" computerName="6434b33729aa" duration="00:00:00.0407797" startTime="2026-12-28T08:10:26.4393660+00:00" endTime="2026-12-28T08:10:26.4801457+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="73c755b9-bf6c-489c-8844-46272adf86ac" />
+    <UnitTestResult executionId="9b5c3cd1-8a5a-4c96-b33d-6e7737cba057" testId="c1c24c5e-f4e5-81d5-3980-472f32f8a94c" testName="Enqueue_errors_count_only_the_named_task" computerName="6434b33729aa" duration="00:00:00.0620713" startTime="2026-12-28T08:10:26.4825738+00:00" endTime="2026-12-28T08:10:26.5446451+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="9b5c3cd1-8a5a-4c96-b33d-6e7737cba057" />
+    <UnitTestResult executionId="c0e805c9-26e2-414b-b016-17305ffd2556" testId="e31554ce-9a1c-cf7f-1816-f86ec634088d" testName="Enqueue_errors_still_count_the_first_two_when_unnamed" computerName="6434b33729aa" duration="00:00:00.0077416" startTime="2026-12-28T08:10:26.5453335+00:00" endTime="2026-12-28T08:10:26.5530751+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c0e805c9-26e2-414b-b016-17305ffd2556" />
+    <UnitTestResult executionId="5ee276ed-f826-450a-bb36-4195427cc002" testId="a7faf490-8ce2-05b4-4eea-d53f6542f047" testName="Enqueue_errors_keep_throwing_until_two_persisted_attempts" computerName="6434b33729aa" duration="00:00:00.0162617" startTime="2026-12-28T08:10:26.5546307+00:00" endTime="2026-12-28T08:10:26.5708924+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="5ee276ed-f826-450a-bb36-4195427cc002" />
+    <UnitTestResult executionId="3717c4a0-97cc-437b-a154-28adf130a457" testId="c87c9f41-c1df-60b5-52e2-3cbc727e5238" testName="Missing_polling_attention_reports_sequence_and_producer_without_payloads" computerName="6434b33729aa" duration="00:00:00.0261256" startTime="2026-12-28T08:10:26.5714896+00:00" endTime="2026-12-28T08:10:26.5976152+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="3717c4a0-97cc-437b-a154-28adf130a457" />
+    <UnitTestResult executionId="117fdcac-24ee-4698-be26-363b7d866480" testId="705a8787-12ee-d785-b4b3-4c6b88e9e9ea" testName="Silent_busy_queued_outcome_names_recipient_and_last_evidence" computerName="6434b33729aa" duration="00:00:00.0510847" startTime="2026-12-28T08:10:26.5982241+00:00" endTime="2026-12-28T08:10:26.6493088+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="117fdcac-24ee-4698-be26-363b7d866480" />
+    <UnitTestResult executionId="70288aaa-0f22-4216-a9bc-11f0d30e80b6" testId="ac409d0e-2b28-593b-4c07-012e2ab3e363" testName="Review_workflow_validation_problem_contract" computerName="6434b33729aa" duration="00:00:47.1145029" startTime="2026-12-28T08:10:26.6689560+00:00" endTime="2026-12-28T08:11:13.7834589+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="70288aaa-0f22-4216-a9bc-11f0d30e80b6">
+      <Output>
+        <StdOut>[testcontainers.org 00:00:00.54] Connected to Docker:
+  Host: unix:///var/run/docker.sock
+  Server Version: 27.5.1
+  Kernel Version: 4.15.0-213-generic
+  API Version: 1.47
+  Operating System: Debian GNU/Linux 12 (bookworm) (containerized)
+  Total Memory: 125.90 GB
+[testcontainers.org 00:00:01.59] Docker container 346a4ec39c18 created
+[testcontainers.org 00:00:01.79] Start Docker container 346a4ec39c18
+[testcontainers.org 00:00:02.91] Wait for Docker container 346a4ec39c18 to complete readiness checks
+[testcontainers.org 00:00:03.97] Docker container 346a4ec39c18 ready
+[testcontainers.org 00:00:04.10] Docker container c4a569bd25f2 created
+[testcontainers.org 00:00:04.11] Start Docker container c4a569bd25f2
+[testcontainers.org 00:00:04.90] Wait for Docker container c4a569bd25f2 to complete readiness checks
+[testcontainers.org 00:00:04.93] Execute "pg_isready --host localhost --dbname antiphon_e2e --username test" at Docker container c4a569bd25f2
+[testcontainers.org 00:00:06.40] Execute "pg_isready --host localhost --dbname antiphon_e2e --username test" at Docker container c4a569bd25f2
+[testcontainers.org 00:00:07.74] Execute "pg_isready --host localhost --dbname antiphon_e2e --username test" at Docker container c4a569bd25f2
+[testcontainers.org 00:00:08.89] Execute "pg_isready --host localhost --dbname antiphon_e2e --username test" at Docker container c4a569bd25f2
+[testcontainers.org 00:00:10.26] Execute "pg_isready --host localhost --dbname antiphon_e2e --username test" at Docker container c4a569bd25f2
+[testcontainers.org 00:00:10.47] Docker container c4a569bd25f2 ready
+[08:10:38 INF] LIVE_TIMING run=05bf5a06bcc24b89a4c6e6cc35713293 phase=fixture-setup operation=config-load elapsedMs=1292.0033 outcome=completed
+
+[08:10:50 WRN] The 'AgentKind' property 'Kind' on entity type 'Agent' is configured with a database-generated default, but has no configured sentinel value. The database-generated default will always be used for inserts when the property has the value 'Raw', since this is the CLR default for the 'AgentKind' type. Consider using a nullable type, using a nullable backing field, or setting the sentinel value for the property to ensure the database default is used when, and only when, appropriate. See https://aka.ms/efcore-docs-default-values for more information. {"EventId": {"Id": 20601, "Name": "Microsoft.EntityFrameworkCore.Model.Validation.BoolWithDefaultWarning"}, "SourceContext": "Microsoft.EntityFrameworkCore.Model.Validation"}
+
+[08:10:50 WRN] The 'AgentKind' property 'AgentKind' on entity type 'AgentTask' is configured with a database-generated default, but has no configured sentinel value. The database-generated default will always be used for inserts when the property has the value 'Raw', since this is the CLR default for the 'AgentKind' type. Consider using a nullable type, using a nullable backing field, or setting the sentinel value for the property to ensure the database default is used when, and only when, appropriate. See https://aka.ms/efcore-docs-default-values for more information. {"EventId": {"Id": 20601, "Name": "Microsoft.EntityFrameworkCore.Model.Validation.BoolWithDefaultWarning"}, "SourceContext": "Microsoft.EntityFrameworkCore.Model.Validation"}
+
+[08:10:53 ERR] Failed executing DbCommand (15ms) [Parameters=[], CommandType='Text', CommandTimeout='120']
+SELECT "MigrationId", "ProductVersion"
+FROM "__EFMigrationsHistory"
+ORDER BY "MigrationId"; {"EventId": {"Id": 20102, "Name": "Microsoft.EntityFrameworkCore.Database.Command.CommandError"}, "SourceContext": "Microsoft.EntityFrameworkCore.Database.Command"}
+
+[08:11:00 WRN] LIVE_SLOW_CALL run=05bf5a06bcc24b89a4c6e6cc35713293 phase=db-query operation=database elapsedMs=1126.6795 outcome=completed {"SourceContext": "Antiphon.Observability.LiveTiming"}
+
+[08:11:06 WRN] The WebRootPath was not found: /work/worktrees/ws-31-d3/server/wwwroot. Static files may be unavailable. {"EventId": {"Id": 16, "Name": "WebRootPathNotFound"}, "SourceContext": "Microsoft.AspNetCore.StaticFiles.StaticFileMiddleware"}
+
+[08:11:08 ERR] The key ring does not contain a valid default protection key. The data protection system cannot create a new key because auto-generation of keys is disabled. For more information go to http://aka.ms/dataprotectionwarning {"EventId": {"Id": 49, "Name": "KeyRingDoesNotContainValidDefaultKey"}, "SourceContext": "Microsoft.AspNetCore.DataProtection.KeyManagement.KeyRingProvider"}
+
+[08:11:08 ERR] An error occurred while reading the key ring. {"EventId": {"Id": 48, "Name": "ErrorOccurredWhileReadingKeyRing"}, "SourceContext": "Microsoft.AspNetCore.DataProtection.KeyManagement.KeyRingProvider"}
+System.InvalidOperationException: The key ring does not contain a valid default protection key. The data protection system cannot create a new key because auto-generation of keys is disabled. For more information go to https://aka.ms/aspnet/dataprotectionwarning
+   at Microsoft.AspNetCore.DataProtection.KeyManagement.KeyRingProvider.CreateCacheableKeyRingCore(DateTimeOffset now, IKey keyJustAdded)
+   at System.Threading.Tasks.Task`1.InnerInvoke()
+   at System.Threading.ExecutionContext.RunFromThreadPoolDispatchLoop(Thread threadPoolThread, ExecutionContext executionContext, ContextCallback callback, Object state)
+--- End of stack trace from previous location ---
+   at System.Threading.ExecutionContext.RunFromThreadPoolDispatchLoop(Thread threadPoolThread, ExecutionContext executionContext, ContextCallback callback, Object state)
+   at System.Threading.Tasks.Task.ExecuteWithThreadLocal(Task&amp; currentTaskSlot, Thread threadPoolThread)
+--- End of stack trace from previous location ---
+   at Microsoft.AspNetCore.DataProtection.KeyManagement.KeyRingProvider.GetKeyRingFromCompletedTaskUnsynchronized(Task`1 task, DateTime utcNow)
+
+[08:11:08 WRN] Data protection key ring /home/app/.local/share/antiphon/data-protection-keys is not ready (no key protection at rest is available (DataProtection:KeyProtection:Mode Auto)), so no key is created. Stored API keys and agent TUI managed secrets cannot be saved or read until it is. Review sign-in is off. See docs/agent-credentials.md (Key ring in containers). {"SourceContext": "Antiphon.Server.Infrastructure.Security.DataProtectionKeyRingStartupNotice"}
+
+[08:11:08 WRN] Asks self-check: Asks:Chat:Gateways is empty: no gateway is trusted, so /link and every button press from chat is dropped. Add Asks:Chat:Gateways:&lt;AntiphonGateway:GatewayId&gt;:Secret. {"SourceContext": "Antiphon.Server.Infrastructure.Orchestration.AskSweepHostedService"}
+
+[08:11:08 WRN] Asks self-check: Review:PublicBaseUrl is empty: links in chat messages (the inbox, the review, the grill page) are relative and do not open from Slack. {"SourceContext": "Antiphon.Server.Infrastructure.Orchestration.AskSweepHostedService"}
+
+[08:11:08 WRN] pg_stat_statements is not installed; database rate sampling is off and is rechecked every 60 minutes. It needs shared_preload_libraries = pg_stat_statements and CREATE EXTENSION pg_stat_statements {"SourceContext": "Antiphon.Server.Infrastructure.Supervision.DbRateSampler"}
+
+[08:11:09 WRN] Host load history read fault for local {"SourceContext": "Antiphon.Server.Infrastructure.HostLoad.HostLoadIngestPump"}
+Antiphon.Server.Application.Exceptions.ValidationException: One or more validation errors occurred.
+   at Antiphon.Server.Infrastructure.HostLoad.HostLoadIngestService.Validate(HostLoadIngestBatch batch, HostLoadRunnerKeys keys) in /work/worktrees/ws-31-d3/server/Infrastructure/HostLoad/HostLoadIngestService.cs:line 133
+   at Antiphon.Server.Infrastructure.HostLoad.HostLoadIngestPump.ReadHistoryAsync(String runnerId, RunnerHostPollBackoff backoff, CancellationToken ct) in /work/worktrees/ws-31-d3/server/Infrastructure/HostLoad/HostLoadIngestPump.cs:line 91
+
+[08:11:09 WRN] Overriding HTTP_PORTS '8080' and HTTPS_PORTS ''. Binding to values defined by URLS instead 'http://+:8080'. {"EventId": {"Id": 15}, "SourceContext": "Microsoft.AspNetCore.Hosting.Diagnostics"}
+
+[08:11:09 WRN] The WebRootPath was not found: /work/worktrees/ws-31-d3/server/wwwroot. Static files may be unavailable. {"EventId": {"Id": 16, "Name": "WebRootPathNotFound"}, "SourceContext": "Microsoft.AspNetCore.StaticFiles.StaticFileMiddleware"}
+
+[08:11:09 WRN] The query uses the 'First'/'FirstOrDefault' operator without 'OrderBy' and filter operators. This may lead to unpredictable results. {"EventId": {"Id": 10103, "Name": "Microsoft.EntityFrameworkCore.Query.FirstWithoutOrderByAndFilterWarning"}, "SourceContext": "Microsoft.EntityFrameworkCore.Query"}
+
+[08:11:10 WRN] Could not start the newly provisioned check interpreter 'antiphon-check-interpreter'; supervision will bring it up {"SourceContext": "Antiphon.Server.Application.Services.CheckInterpreterProvisioner"}
+Antiphon.Server.Application.Exceptions.ConflictException: This provider has no supported Check interpreter tool policy.
+   at Antiphon.Server.Application.Services.StandingSpecialistProvisioner.RequireCheckLaunchToolPolicy(SpecialistSpec spec, AgentKind effectiveKind) in /work/worktrees/ws-31-d3/server/Application/Services/StandingSpecialistProvisioner.cs:line 177
+   at Antiphon.Server.Application.Services.CheckSpecialistLaunchPolicy.Apply(AgentLaunchSpec launch, SpecialistSpec specialist, SessionBackend backend) in /work/worktrees/ws-31-d3/server/Application/Services/CheckSpecialistLaunchPolicy.cs:line 28
+   at Antiphon.Server.Application.Services.AgentControlService.StartInteractiveSessionAsync(Agent agent, String remoteControlName, Boolean fresh, IReadOnlyDictionary`2 launchEnvOverride, String initialPrompt, String policyRefreshDelta, Nullable`1 resumeSessionId, Boolean retryContinuity, Boolean automatic, CancellationToken ct, Nullable`1 compactionRecoveryId, SupervisedFreshReservation supervisedFresh, CapacityStartAdmission capacityAdmission, NativeMissingRequest nativeMissingRequest, Boolean acceptUnverifiedRunner, Boolean waitForOldProcess) in /work/worktrees/ws-31-d3/server/Application/Services/AgentControlService.cs:line 553
+   at Antiphon.Server.Application.Services.AgentControlService.StartCoreAsync(Guid agentId, StartAgentRequest request, Boolean automatic, Nullable`1 compactionRecoveryId, SupervisedFreshReservation supervisedFresh, CancellationToken ct, CapacityStartAdmission admission, Boolean supervised) in /work/worktrees/ws-31-d3/server/Application/Services/AgentControlService.cs:line 385
+   at Antiphon.Server.Application.Services.StandingSpecialistProvisioner.EnsureAsync(SpecialistSpec spec, CancellationToken ct) in /work/worktrees/ws-31-d3/server/Application/Services/StandingSpecialistProvisioner.cs:line 110
+
+[08:11:11 WRN] Overriding address(es) 'http://+:8080'. Binding to endpoints defined via IConfiguration and/or UseKestrel() instead. {"SourceContext": "Microsoft.AspNetCore.Server.Kestrel"}
+
+[08:11:13 WRN] Host load history read fault for local {"SourceContext": "Antiphon.Server.Infrastructure.HostLoad.HostLoadIngestPump"}
+Antiphon.Server.Application.Exceptions.ValidationException: One or more validation errors occurred.
+   at Antiphon.Server.Infrastructure.HostLoad.HostLoadIngestService.Validate(HostLoadIngestBatch batch, HostLoadRunnerKeys keys) in /work/worktrees/ws-31-d3/server/Infrastructure/HostLoad/HostLoadIngestService.cs:line 133
+   at Antiphon.Server.Infrastructure.HostLoad.HostLoadIngestPump.ReadHistoryAsync(String runnerId, RunnerHostPollBackoff backoff, CancellationToken ct) in /work/worktrees/ws-31-d3/server/Infrastructure/HostLoad/HostLoadIngestPump.cs:line 91
+
+[08:11:13 WRN] HTTP 400 exception. TraceId: review-workflow-contract {"SourceContext": "Antiphon.Server.Api.Middleware.ExceptionMiddleware", "RequestId": "0HNR4N8HB4HU7:00000001", "RequestPath": "/api/review-workflows/validate", "ConnectionId": "0HNR4N8HB4HU7", "ClientIp": "127.0.0.1", "UserName": "admin", "UserId": "a0000000-0000-0000-0000-000000000001", "ExecutionId": "", "StageId": "", "WorkflowId": "", "CorrelationId": "review-workflow-contract"}
+Antiphon.Server.Application.Exceptions.BadRequestException: Expected a valid JSON workflow graph within the supported nesting depth.
+   at Antiphon.Server.Api.Endpoints.ReviewRunEndpoints.&lt;&gt;c__DisplayClass9_0.&lt;&lt;MapValidationBindingErrors&gt;b__0&gt;d.MoveNext() in /work/worktrees/ws-31-d3/server/Api/Endpoints/ReviewRunEndpoints.cs:line 937
+--- End of stack trace from previous location ---
+   at Antiphon.Server.Api.Middleware.AuditMiddleware.InvokeAsync(HttpContext context) in /work/worktrees/ws-31-d3/server/Api/Middleware/AuditMiddleware.cs:line 29
+   at Antiphon.Server.Api.Middleware.PersonMiddleware.InvokeAsync(HttpContext context) in /work/worktrees/ws-31-d3/server/Api/Middleware/PersonMiddleware.cs:line 27
+   at Antiphon.Server.Api.Middleware.ReviewSignInGateMiddleware.InvokeAsync(HttpContext context) in /work/worktrees/ws-31-d3/server/Api/Middleware/ReviewSignInGateMiddleware.cs:line 54
+   at Antiphon.Server.Api.Middleware.ByoaKeyMiddleware.InvokeAsync(HttpContext context, ByoaKeyRateLimiter limiter, IServiceScopeFactory scopes, TimeProvider time, ServerRoutePrefixes prefixes) in /work/worktrees/ws-31-d3/server/Api/Middleware/ByoaKeyMiddleware.cs:line 28
+   at Microsoft.AspNetCore.Authentication.AuthenticationMiddleware.Invoke(HttpContext context)
+   at Antiphon.Server.Api.Middleware.ExceptionMiddleware.InvokeAsync(HttpContext context) in /work/worktrees/ws-31-d3/server/Api/Middleware/ExceptionMiddleware.cs:line 39
+
+[08:11:13 WRN] HTTP 400 exception. TraceId: review-workflow-contract {"SourceContext": "Antiphon.Server.Api.Middleware.ExceptionMiddleware", "RequestId": "0HNR4N8HB4HU7:00000002", "RequestPath": "/api/review-workflows/validate", "ConnectionId": "0HNR4N8HB4HU7", "ClientIp": "127.0.0.1", "UserName": "admin", "UserId": "a0000000-0000-0000-0000-000000000001", "ExecutionId": "", "StageId": "", "WorkflowId": "", "CorrelationId": "review-workflow-contract"}
+Antiphon.Server.Application.Exceptions.BadRequestException: Expected a valid JSON workflow graph within the supported nesting depth.
+   at Antiphon.Server.Api.Endpoints.ReviewRunEndpoints.&lt;&gt;c__DisplayClass9_0.&lt;&lt;MapValidationBindingErrors&gt;b__0&gt;d.MoveNext() in /work/worktrees/ws-31-d3/server/Api/Endpoints/ReviewRunEndpoints.cs:line 937
+--- End of stack trace from previous location ---
+   at Antiphon.Server.Api.Middleware.AuditMiddleware.InvokeAsync(HttpContext context) in /work/worktrees/ws-31-d3/server/Api/Middleware/AuditMiddleware.cs:line 29
+   at Antiphon.Server.Api.Middleware.PersonMiddleware.InvokeAsync(HttpContext context) in /work/worktrees/ws-31-d3/server/Api/Middleware/PersonMiddleware.cs:line 27
+   at Antiphon.Server.Api.Middleware.ReviewSignInGateMiddleware.InvokeAsync(HttpContext context) in /work/worktrees/ws-31-d3/server/Api/Middleware/ReviewSignInGateMiddleware.cs:line 54
+   at Antiphon.Server.Api.Middleware.ByoaKeyMiddleware.InvokeAsync(HttpContext context, ByoaKeyRateLimiter limiter, IServiceScopeFactory scopes, TimeProvider time, ServerRoutePrefixes prefixes) in /work/worktrees/ws-31-d3/server/Api/Middleware/ByoaKeyMiddleware.cs:line 28
+   at Microsoft.AspNetCore.Authentication.AuthenticationMiddleware.Invoke(HttpContext context)
+   at Antiphon.Server.Api.Middleware.ExceptionMiddleware.InvokeAsync(HttpContext context) in /work/worktrees/ws-31-d3/server/Api/Middleware/ExceptionMiddleware.cs:line 39
+
+[08:11:13 WRN] HTTP 400 exception. TraceId: review-workflow-contract {"SourceContext": "Antiphon.Server.Api.Middleware.ExceptionMiddleware", "RequestId": "0HNR4N8HB4HU7:00000003", "RequestPath": "/api/review-workflows/validate", "ConnectionId": "0HNR4N8HB4HU7", "ClientIp": "127.0.0.1", "UserName": "admin", "UserId": "a0000000-0000-0000-0000-000000000001", "ExecutionId": "", "StageId": "", "WorkflowId": "", "CorrelationId": "review-workflow-contract"}
+Antiphon.Server.Application.Exceptions.BadRequestException: A workflow may contain at most 256 nodes.
+   at Antiphon.Server.Application.Review.ReviewWorkflowService.LimitCollection(JsonElement collection, String name, Int32 limit) in /work/worktrees/ws-31-d3/server/Application/Review/ReviewWorkflowService.cs:line 240
+   at Antiphon.Server.Application.Review.ReviewWorkflowService.ValidateJson(JsonElement value, Int32 depth, Int32&amp; remaining) in /work/worktrees/ws-31-d3/server/Application/Review/ReviewWorkflowService.cs:line 267
+   at Antiphon.Server.Application.Review.ReviewWorkflowService.ReadCandidate(JsonElement body) in /work/worktrees/ws-31-d3/server/Application/Review/ReviewWorkflowService.cs:line 220
+   at Antiphon.Server.Api.Endpoints.ReviewRunEndpoints.&lt;&gt;c.&lt;MapReviewRunEndpoints&gt;b__2_120(JsonElement graph, ReviewWorkflowService service) in /work/worktrees/ws-31-d3/server/Api/Endpoints/ReviewRunEndpoints.cs:line 852
+   at lambda_method5510(Closure, Object, HttpContext, Object)
+   at Microsoft.AspNetCore.Http.RequestDelegateFactory.&lt;&gt;c__DisplayClass101_2.&lt;&lt;HandleRequestBodyAndCompileRequestDelegateForJson&gt;b__2&gt;d.MoveNext()
+--- End of stack trace from previous location ---
+   at Antiphon.Server.Api.Endpoints.ReviewRunEndpoints.&lt;&gt;c__DisplayClass9_0.&lt;&lt;MapValidationBindingErrors&gt;b__0&gt;d.MoveNext() in /work/worktrees/ws-31-d3/server/Api/Endpoints/ReviewRunEndpoints.cs:line 933
+--- End of stack trace from previous location ---
+   at Antiphon.Server.Api.Middleware.AuditMiddleware.InvokeAsync(HttpContext context) in /work/worktrees/ws-31-d3/server/Api/Middleware/AuditMiddleware.cs:line 29
+   at Antiphon.Server.Api.Middleware.PersonMiddleware.InvokeAsync(HttpContext context) in /work/worktrees/ws-31-d3/server/Api/Middleware/PersonMiddleware.cs:line 27
+   at Antiphon.Server.Api.Middleware.ReviewSignInGateMiddleware.InvokeAsync(HttpContext context) in /work/worktrees/ws-31-d3/server/Api/Middleware/ReviewSignInGateMiddleware.cs:line 54
+   at Antiphon.Server.Api.Middleware.ByoaKeyMiddleware.InvokeAsync(HttpContext context, ByoaKeyRateLimiter limiter, IServiceScopeFactory scopes, TimeProvider time, ServerRoutePrefixes prefixes) in /work/worktrees/ws-31-d3/server/Api/Middleware/ByoaKeyMiddleware.cs:line 28
+   at Microsoft.AspNetCore.Authentication.AuthenticationMiddleware.Invoke(HttpContext context)
+   at Antiphon.Server.Api.Middleware.ExceptionMiddleware.InvokeAsync(HttpContext context) in /work/worktrees/ws-31-d3/server/Api/Middleware/ExceptionMiddleware.cs:line 39
+
+</StdOut>
+        <StdErr>[TUnit] External span cap of 100 reached; subsequent spans will be dropped. Set TUNIT_OTEL_MAX_EXTERNAL_SPANS to raise the limit.
+</StdErr>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="12d42c74-1362-4af6-a766-1cb9cb3dc63c" testId="11c015d9-16b9-de28-2381-d075dcc1fd0a" testName="The_shared_host_reads_no_user_secrets_store" computerName="6434b33729aa" duration="00:00:00.0105566" startTime="2026-12-28T08:11:13.7850170+00:00" endTime="2026-12-28T08:11:13.7955736+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="12d42c74-1362-4af6-a766-1cb9cb3dc63c" />
+    <UnitTestResult executionId="6a1aebba-ea97-41ee-8e24-0ce895c45e9b" testId="83fe247c-e9d2-26f0-c53d-13a0cf0ea190" testName="Page_story_contracts" computerName="6434b33729aa" duration="00:00:06.6183943" startTime="2026-12-28T08:11:13.7959911+00:00" endTime="2026-12-28T08:11:20.4143854+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="6a1aebba-ea97-41ee-8e24-0ce895c45e9b">
+      <Output>
+        <StdOut>[08:11:15 WRN] Compiling a query which loads related collections for more than one collection navigation, either via 'Include' or through projection, but no 'QuerySplittingBehavior' has been configured. By default, Entity Framework will use 'QuerySplittingBehavior.SingleQuery', which can potentially result in slow query performance. See https://go.microsoft.com/fwlink/?linkid=2134277 for more information. To identify the query that's triggering this warning call 'ConfigureWarnings(w =&gt; w.Throw(RelationalEventId.MultipleCollectionIncludeWarning))'. {"EventId": {"Id": 20504, "Name": "Microsoft.EntityFrameworkCore.Query.MultipleCollectionIncludeWarning"}, "SourceContext": "Microsoft.EntityFrameworkCore.Query"}
+
+[08:11:15 WRN] Compiling a query which loads related collections for more than one collection navigation, either via 'Include' or through projection, but no 'QuerySplittingBehavior' has been configured. By default, Entity Framework will use 'QuerySplittingBehavior.SingleQuery', which can potentially result in slow query performance. See https://go.microsoft.com/fwlink/?linkid=2134277 for more information. To identify the query that's triggering this warning call 'ConfigureWarnings(w =&gt; w.Throw(RelationalEventId.MultipleCollectionIncludeWarning))'. {"EventId": {"Id": 20504, "Name": "Microsoft.EntityFrameworkCore.Query.MultipleCollectionIncludeWarning"}, "SourceContext": "Microsoft.EntityFrameworkCore.Query", "RequestId": "0HNR4N8HB4HU7:00000005", "RequestPath": "/api/boards/02f69e1a-41d5-4efa-bee5-1d91e2480fe1/cards", "ConnectionId": "0HNR4N8HB4HU7", "ClientIp": "127.0.0.1", "UserName": "admin", "UserId": "a0000000-0000-0000-0000-000000000001", "ExecutionId": "", "StageId": "", "WorkflowId": "", "CorrelationId": "0HNR4N8HB4HU7:00000005"}
+
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="cb6f5c51-0b9a-4d8d-b6bf-947e2d631931" testId="d8acc2ff-7290-ef06-d89e-e63e81ebc607" testName="Agent_files_review_threads_and_content_contracts" computerName="6434b33729aa" duration="00:00:01.9777985" startTime="2026-12-28T08:11:20.4151396+00:00" endTime="2026-12-28T08:11:22.3929381+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="cb6f5c51-0b9a-4d8d-b6bf-947e2d631931" />
+    <UnitTestResult executionId="2a1cd9f4-1e98-4af3-8c0e-0544bf38cc38" testId="49555b54-1053-dcdc-fdea-961359eef0d1" testName="Delegated_task_board_and_drawer_contracts" computerName="6434b33729aa" duration="00:00:00.8293549" startTime="2026-12-28T08:11:22.3932479+00:00" endTime="2026-12-28T08:11:23.2226028+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="2a1cd9f4-1e98-4af3-8c0e-0544bf38cc38" />
+    <UnitTestResult executionId="1f46a473-b1bf-4426-9cf2-8f2e5d14a9f9" testId="4c23a9ea-d7e8-ea3b-eefb-a1e2dd952b0d" testName="Home_tasks_rail_contract" computerName="6434b33729aa" duration="00:00:00.9060121" startTime="2026-12-28T08:11:23.2230452+00:00" endTime="2026-12-28T08:11:24.1290573+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="1f46a473-b1bf-4426-9cf2-8f2e5d14a9f9" />
+    <UnitTestResult executionId="80b4d10d-baeb-4bf7-8678-b36311f652b2" testId="5f719c82-f222-7f66-3410-e635538f9119" testName="Pipeline_status_contract" computerName="6434b33729aa" duration="00:00:14.9498735" startTime="2026-12-28T08:11:24.1296670+00:00" endTime="2026-12-28T08:11:39.0795405+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="80b4d10d-baeb-4bf7-8678-b36311f652b2">
+      <Output>
+        <StdOut>[testcontainers.org 00:00:58.24] Docker container 685eed46c57f created
+[testcontainers.org 00:00:58.24] Start Docker container 685eed46c57f
+[testcontainers.org 00:00:58.78] Wait for Docker container 685eed46c57f to complete readiness checks
+[testcontainers.org 00:00:58.78] Execute "pg_isready --host localhost --dbname antiphon_e2e --username test" at Docker container 685eed46c57f
+[testcontainers.org 00:00:59.87] Execute "pg_isready --host localhost --dbname antiphon_e2e --username test" at Docker container 685eed46c57f
+[testcontainers.org 00:01:01.17] Execute "pg_isready --host localhost --dbname antiphon_e2e --username test" at Docker container 685eed46c57f
+[testcontainers.org 00:01:01.24] Docker container 685eed46c57f ready
+[08:11:28 INF] LIVE_TIMING run=2f15085fefe84ee892bf4f3508a3ba97 phase=fixture-setup operation=config-load elapsedMs=24.5113 outcome=completed
+
+[08:11:28 ERR] Failed executing DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='120']
+SELECT "MigrationId", "ProductVersion"
+FROM "__EFMigrationsHistory"
+ORDER BY "MigrationId"; {"EventId": {"Id": 20102, "Name": "Microsoft.EntityFrameworkCore.Database.Command.CommandError"}, "SourceContext": "Microsoft.EntityFrameworkCore.Database.Command"}
+
+[08:11:32 WRN] The WebRootPath was not found: /work/worktrees/ws-31-d3/server/wwwroot. Static files may be unavailable. {"EventId": {"Id": 16, "Name": "WebRootPathNotFound"}, "SourceContext": "Microsoft.AspNetCore.StaticFiles.StaticFileMiddleware"}
+
+[08:11:32 ERR] The key ring does not contain a valid default protection key. The data protection system cannot create a new key because auto-generation of keys is disabled. For more information go to http://aka.ms/dataprotectionwarning {"EventId": {"Id": 49, "Name": "KeyRingDoesNotContainValidDefaultKey"}, "SourceContext": "Microsoft.AspNetCore.DataProtection.KeyManagement.KeyRingProvider"}
+
+[08:11:32 ERR] An error occurred while reading the key ring. {"EventId": {"Id": 48, "Name": "ErrorOccurredWhileReadingKeyRing"}, "SourceContext": "Microsoft.AspNetCore.DataProtection.KeyManagement.KeyRingProvider"}
+System.InvalidOperationException: The key ring does not contain a valid default protection key. The data protection system cannot create a new key because auto-generation of keys is disabled. For more information go to https://aka.ms/aspnet/dataprotectionwarning
+   at Microsoft.AspNetCore.DataProtection.KeyManagement.KeyRingProvider.CreateCacheableKeyRingCore(DateTimeOffset now, IKey keyJustAdded)
+   at System.Threading.Tasks.Task`1.InnerInvoke()
+   at System.Threading.ExecutionContext.RunFromThreadPoolDispatchLoop(Thread threadPoolThread, ExecutionContext executionContext, ContextCallback callback, Object state)
+--- End of stack trace from previous location ---
+   at System.Threading.ExecutionContext.RunFromThreadPoolDispatchLoop(Thread threadPoolThread, ExecutionContext executionContext, ContextCallback callback, Object state)
+   at System.Threading.Tasks.Task.ExecuteWithThreadLocal(Task&amp; currentTaskSlot, Thread threadPoolThread)
+--- End of stack trace from previous location ---
+   at Microsoft.AspNetCore.DataProtection.KeyManagement.KeyRingProvider.GetKeyRingFromCompletedTaskUnsynchronized(Task`1 task, DateTime utcNow)
+
+[08:11:32 WRN] Data protection key ring /home/app/.local/share/antiphon/data-protection-keys is not ready (no key protection at rest is available (DataProtection:KeyProtection:Mode Auto)), so no key is created. Stored API keys and agent TUI managed secrets cannot be saved or read until it is. Review sign-in is off. See docs/agent-credentials.md (Key ring in containers). {"SourceContext": "Antiphon.Server.Infrastructure.Security.DataProtectionKeyRingStartupNotice"}
+
+[08:11:32 WRN] Asks self-check: Asks:Chat:Gateways is empty: no gateway is trusted, so /link and every button press from chat is dropped. Add Asks:Chat:Gateways:&lt;AntiphonGateway:GatewayId&gt;:Secret. {"SourceContext": "Antiphon.Server.Infrastructure.Orchestration.AskSweepHostedService"}
+
+[08:11:32 WRN] Asks self-check: Review:PublicBaseUrl is empty: links in chat messages (the inbox, the review, the grill page) are relative and do not open from Slack. {"SourceContext": "Antiphon.Server.Infrastructure.Orchestration.AskSweepHostedService"}
+
+[08:11:32 WRN] pg_stat_statements is not installed; database rate sampling is off and is rechecked every 60 minutes. It needs shared_preload_libraries = pg_stat_statements and CREATE EXTENSION pg_stat_statements {"SourceContext": "Antiphon.Server.Infrastructure.Supervision.DbRateSampler"}
+
+[08:11:32 WRN] Overriding HTTP_PORTS '8080' and HTTPS_PORTS ''. Binding to values defined by URLS instead 'http://+:8080'. {"EventId": {"Id": 15}, "SourceContext": "Microsoft.AspNetCore.Hosting.Diagnostics"}
+
+[08:11:32 WRN] The WebRootPath was not found: /work/worktrees/ws-31-d3/server/wwwroot. Static files may be unavailable. {"EventId": {"Id": 16, "Name": "WebRootPathNotFound"}, "SourceContext": "Microsoft.AspNetCore.StaticFiles.StaticFileMiddleware"}
+
+[08:11:32 WRN] Host load history read fault for local {"SourceContext": "Antiphon.Server.Infrastructure.HostLoad.HostLoadIngestPump"}
+Antiphon.Server.Application.Exceptions.ValidationException: One or more validation errors occurred.
+   at Antiphon.Server.Infrastructure.HostLoad.HostLoadIngestService.Validate(HostLoadIngestBatch batch, HostLoadRunnerKeys keys) in /work/worktrees/ws-31-d3/server/Infrastructure/HostLoad/HostLoadIngestService.cs:line 133
+   at Antiphon.Server.Infrastructure.HostLoad.HostLoadIngestPump.ReadHistoryAsync(String runnerId, RunnerHostPollBackoff backoff, CancellationToken ct) in /work/worktrees/ws-31-d3/server/Infrastructure/HostLoad/HostLoadIngestPump.cs:line 91
+
+[08:11:32 WRN] Could not start the newly provisioned check interpreter 'antiphon-check-interpreter'; supervision will bring it up {"SourceContext": "Antiphon.Server.Application.Services.CheckInterpreterProvisioner"}
+Antiphon.Server.Application.Exceptions.ConflictException: This provider has no supported Check interpreter tool policy.
+   at Antiphon.Server.Application.Services.StandingSpecialistProvisioner.RequireCheckLaunchToolPolicy(SpecialistSpec spec, AgentKind effectiveKind) in /work/worktrees/ws-31-d3/server/Application/Services/StandingSpecialistProvisioner.cs:line 177
+   at Antiphon.Server.Application.Services.CheckSpecialistLaunchPolicy.Apply(AgentLaunchSpec launch, SpecialistSpec specialist, SessionBackend backend) in /work/worktrees/ws-31-d3/server/Application/Services/CheckSpecialistLaunchPolicy.cs:line 28
+   at Antiphon.Server.Application.Services.AgentControlService.StartInteractiveSessionAsync(Agent agent, String remoteControlName, Boolean fresh, IReadOnlyDictionary`2 launchEnvOverride, String initialPrompt, String policyRefreshDelta, Nullable`1 resumeSessionId, Boolean retryContinuity, Boolean automatic, CancellationToken ct, Nullable`1 compactionRecoveryId, SupervisedFreshReservation supervisedFresh, CapacityStartAdmission capacityAdmission, NativeMissingRequest nativeMissingRequest, Boolean acceptUnverifiedRunner, Boolean waitForOldProcess) in /work/worktrees/ws-31-d3/server/Application/Services/AgentControlService.cs:line 553
+   at Antiphon.Server.Application.Services.AgentControlService.StartCoreAsync(Guid agentId, StartAgentRequest request, Boolean automatic, Nullable`1 compactionRecoveryId, SupervisedFreshReservation supervisedFresh, CancellationToken ct, CapacityStartAdmission admission, Boolean supervised) in /work/worktrees/ws-31-d3/server/Application/Services/AgentControlService.cs:line 385
+   at Antiphon.Server.Application.Services.StandingSpecialistProvisioner.EnsureAsync(SpecialistSpec spec, CancellationToken ct) in /work/worktrees/ws-31-d3/server/Application/Services/StandingSpecialistProvisioner.cs:line 110
+
+[08:11:34 WRN] Overriding address(es) 'http://+:8080'. Binding to endpoints defined via IConfiguration and/or UseKestrel() instead. {"SourceContext": "Microsoft.AspNetCore.Server.Kestrel"}
+
+[08:11:36 WRN] Session runner event stream disconnected {"SourceContext": "Antiphon.Server.Infrastructure.Agents.SessionRunner.SessionRunnerEventPump"}
+System.Net.Http.HttpIOException: The response ended prematurely. (ResponseEnded)
+   at System.Net.Http.HttpConnection.FillAsync(Boolean async)
+   at System.Net.Http.HttpConnection.ChunkedEncodingReadStream.ReadAsyncCore(Memory`1 buffer, CancellationToken cancellationToken)
+   at System.IO.StreamReader.ReadBufferAsync(CancellationToken cancellationToken)
+   at System.IO.StreamReader.ReadLineAsyncInternal(CancellationToken cancellationToken)
+   at Antiphon.Server.Infrastructure.Agents.SessionRunner.SessionRunnerHttpClient.StreamEventsAsync(CancellationToken ct)+MoveNext() in /work/worktrees/ws-31-d3/server/Infrastructure/Agents/SessionRunner/SessionRunnerHttpClient.cs:line 1278
+   at Antiphon.Server.Infrastructure.Agents.SessionRunner.SessionRunnerHttpClient.StreamEventsAsync(CancellationToken ct)+MoveNext() in /work/worktrees/ws-31-d3/server/Infrastructure/Agents/SessionRunner/SessionRunnerHttpClient.cs:line 1276
+   at Antiphon.Server.Infrastructure.Agents.SessionRunner.SessionRunnerHttpClient.StreamEventsAsync(CancellationToken ct)+System.Threading.Tasks.Sources.IValueTaskSource&lt;System.Boolean&gt;.GetResult()
+   at Antiphon.Server.Infrastructure.Agents.SessionRunner.SessionRunnerEventPump.ExecuteAsync(CancellationToken stoppingToken) in /work/worktrees/ws-31-d3/server/Application/Services/SessionRunnerEventPump.cs:line 53
+   at Antiphon.Server.Infrastructure.Agents.SessionRunner.SessionRunnerEventPump.ExecuteAsync(CancellationToken stoppingToken) in /work/worktrees/ws-31-d3/server/Application/Services/SessionRunnerEventPump.cs:line 53
+   at Antiphon.Server.Infrastructure.Agents.SessionRunner.SessionRunnerEventPump.ExecuteAsync(CancellationToken stoppingToken) in /work/worktrees/ws-31-d3/server/Application/Services/SessionRunnerEventPump.cs:line 53
+
+[diagnostics] Pipeline_status_contract passed — artefacts: /work/worktrees/ws-31-d3/tests/Antiphon.E2E/TestOutput/Logs/ContractSnapshotTests/Pipeline_status_contract
+[testcontainers.org 00:01:10.31] Delete Docker container 685eed46c57f
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="4254dd30-dfb2-431d-bd4c-d562aa924e1e" testId="515e84aa-db19-3806-0d7a-b32d091c4df3" testName="Backlog_quadrant_contract" computerName="6434b33729aa" duration="00:00:00.1709762" startTime="2026-12-28T08:11:39.0800911+00:00" endTime="2026-12-28T08:11:39.2510673+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="4254dd30-dfb2-431d-bd4c-d562aa924e1e" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="Stalled_receipt_names_the_last_verifier_record_when_write_times_tie" storage="/work/worktrees/ws-31-d3/tests/antiphon.e2e/bin/debug/net9.0/antiphon.e2e.dll" id="c992cd6c-332d-619e-7680-a933db70f250">
+      <Execution id="1a00ec59-94f9-45b5-9217-34ce0d31a300" />
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.E2E.LandDeliveryFixtureProbeTests" name="Stalled_receipt_names_the_last_verifier_record_when_write_times_tie" />
+    </UnitTest>
+    <UnitTest name="Missing_review_wakeup_barrier_reports_pre_crash_state" storage="/work/worktrees/ws-31-d3/tests/antiphon.e2e/bin/debug/net9.0/antiphon.e2e.dll" id="8a0aab28-b0fe-ac5c-ed66-51d0cd815f0a">
+      <Execution id="a83fa877-b9d0-43c0-9ff3-5a7da71f45a6" />
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.E2E.LandDeliveryFixtureProbeTests" name="Missing_review_wakeup_barrier_reports_pre_crash_state" />
+    </UnitTest>
+    <UnitTest name="Missing_review_wakeup_barrier_diagnostics_preserve_timeout_when_child_status_throws" storage="/work/worktrees/ws-31-d3/tests/antiphon.e2e/bin/debug/net9.0/antiphon.e2e.dll" id="e700f53b-082c-6a90-fdc3-569bbc968e6f">
+      <Execution id="c795845b-7a6f-4411-a0d7-f55824dadff2" />
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.E2E.LandDeliveryFixtureProbeTests" name="Missing_review_wakeup_barrier_diagnostics_preserve_timeout_when_child_status_throws" />
+    </UnitTest>
+    <UnitTest name="Missing_review_wakeup_barrier_diagnostics_limit_observations_and_message" storage="/work/worktrees/ws-31-d3/tests/antiphon.e2e/bin/debug/net9.0/antiphon.e2e.dll" id="9d3d9363-6174-8a9f-083e-740a106752bd">
+      <Execution id="5ae671ac-f2d7-41f9-bd59-6e2c468c4727" />
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.E2E.LandDeliveryFixtureProbeTests" name="Missing_review_wakeup_barrier_diagnostics_limit_observations_and_message" />
+    </UnitTest>
+    <UnitTest name="Owned_land_host_reports_checkout_sha_and_real_capabilities" storage="/work/worktrees/ws-31-d3/tests/antiphon.e2e/bin/debug/net9.0/antiphon.e2e.dll" id="e6d77111-e3d7-90e6-2b35-5313945e1864">
+      <Execution id="b7772842-014b-4653-88d5-980e538d494a" />
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.E2E.LandDeliveryFixtureProbeTests" name="Owned_land_host_reports_checkout_sha_and_real_capabilities" />
+    </UnitTest>
+    <UnitTest name="Polling_attention_accepts_the_actual_collapsed_aged_receipt" storage="/work/worktrees/ws-31-d3/tests/antiphon.e2e/bin/debug/net9.0/antiphon.e2e.dll" id="d163de7c-4fe8-881e-c78c-f3f4617186db">
+      <Execution id="af5de520-82ba-4cd1-bc17-96c8c9f1d020" />
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.E2E.LandDeliveryFixtureProbeTests" name="Polling_attention_accepts_the_actual_collapsed_aged_receipt" />
+    </UnitTest>
+    <UnitTest name="Busy_queued_outcome_follows_protocol_git_past_the_quiet_window" storage="/work/worktrees/ws-31-d3/tests/antiphon.e2e/bin/debug/net9.0/antiphon.e2e.dll" id="3af54bed-0d52-3791-28ed-4878f40cefd3">
+      <Execution id="dc89681c-be6d-40a7-abce-e609424989ee" />
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.E2E.LandDeliveryFixtureProbeTests" name="Busy_queued_outcome_follows_protocol_git_past_the_quiet_window" />
+    </UnitTest>
+    <UnitTest name="Stalled_receipt_names_identity_last_progress_and_safe_log_tail" storage="/work/worktrees/ws-31-d3/tests/antiphon.e2e/bin/debug/net9.0/antiphon.e2e.dll" id="1740176c-bcb4-e408-9f1b-a938a5c72699">
+      <Execution id="f9b93051-ec76-4585-9579-95ea12b6206b" />
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.E2E.LandDeliveryFixtureProbeTests" name="Stalled_receipt_names_identity_last_progress_and_safe_log_tail" />
+    </UnitTest>
+    <UnitTest name="ProtocolProgress_counts_committed_protocol_verify_records" storage="/work/worktrees/ws-31-d3/tests/antiphon.e2e/bin/debug/net9.0/antiphon.e2e.dll" id="dfd2df75-a567-75b8-b2e7-f5d04c14344b">
+      <Execution id="facde9ee-0306-45aa-b7a7-c4df57aecf88" />
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.E2E.LandDeliveryFixtureProbeTests" name="ProtocolProgress_counts_committed_protocol_verify_records" />
+    </UnitTest>
+    <UnitTest name="ProtocolProgress_counts_committed_protocol_git_records_only" storage="/work/worktrees/ws-31-d3/tests/antiphon.e2e/bin/debug/net9.0/antiphon.e2e.dll" id="83471fa1-57c6-baf7-cbf4-5e5f134501b3">
+      <Execution id="3ef03257-23ff-4da5-b986-69761f5cc7b5" />
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.E2E.LandDeliveryFixtureProbeTests" name="ProtocolProgress_counts_committed_protocol_git_records_only" />
+    </UnitTest>
+    <UnitTest name="Verifier_evidence_heartbeats_in_flight_stops_at_its_budget_and_records_the_end" storage="/work/worktrees/ws-31-d3/tests/antiphon.e2e/bin/debug/net9.0/antiphon.e2e.dll" id="cbd58ff5-b046-8f1c-beb0-1da4ae66b82e">
+      <Execution id="0a0f011c-a964-4f9b-bc13-230a6566b4e5" />
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.E2E.LandDeliveryFixtureProbeTests" name="Verifier_evidence_heartbeats_in_flight_stops_at_its_budget_and_records_the_end" />
+    </UnitTest>
+    <UnitTest name="Stalled_receipt_names_the_last_verifier_phase" storage="/work/worktrees/ws-31-d3/tests/antiphon.e2e/bin/debug/net9.0/antiphon.e2e.dll" id="e9a6237a-c1bd-1647-4c7d-adb511cdd6a8">
+      <Execution id="29eef1fc-5732-4382-97c9-0c201ae5bb50" />
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.E2E.LandDeliveryFixtureProbeTests" name="Stalled_receipt_names_the_last_verifier_phase" />
+    </UnitTest>
+    <UnitTest name="Fixture_wraps_the_registered_verifier_and_forwards_its_correlation" storage="/work/worktrees/ws-31-d3/tests/antiphon.e2e/bin/debug/net9.0/antiphon.e2e.dll" id="33a06c68-32c1-3cd4-1fe3-e4b18c05decb">
+      <Execution id="59226ff9-31a4-4bc5-bc5d-7a1f2fbce63e" />
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.E2E.LandDeliveryFixtureProbeTests" name="Fixture_wraps_the_registered_verifier_and_forwards_its_correlation" />
+    </UnitTest>
+    <UnitTest name="Notification_scan_reads_the_land_clock" storage="/work/worktrees/ws-31-d3/tests/antiphon.e2e/bin/debug/net9.0/antiphon.e2e.dll" id="b2a8af7b-7465-ac63-fb36-968244db205b">
+      <Execution id="73c755b9-bf6c-489c-8844-46272adf86ac" />
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.E2E.LandDeliveryFixtureProbeTests" name="Notification_scan_reads_the_land_clock" />
+    </UnitTest>
+    <UnitTest name="Enqueue_errors_count_only_the_named_task" storage="/work/worktrees/ws-31-d3/tests/antiphon.e2e/bin/debug/net9.0/antiphon.e2e.dll" id="c1c24c5e-f4e5-81d5-3980-472f32f8a94c">
+      <Execution id="9b5c3cd1-8a5a-4c96-b33d-6e7737cba057" />
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.E2E.LandDeliveryFixtureProbeTests" name="Enqueue_errors_count_only_the_named_task" />
+    </UnitTest>
+    <UnitTest name="Enqueue_errors_still_count_the_first_two_when_unnamed" storage="/work/worktrees/ws-31-d3/tests/antiphon.e2e/bin/debug/net9.0/antiphon.e2e.dll" id="e31554ce-9a1c-cf7f-1816-f86ec634088d">
+      <Execution id="c0e805c9-26e2-414b-b016-17305ffd2556" />
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.E2E.LandDeliveryFixtureProbeTests" name="Enqueue_errors_still_count_the_first_two_when_unnamed" />
+    </UnitTest>
+    <UnitTest name="Enqueue_errors_keep_throwing_until_two_persisted_attempts" storage="/work/worktrees/ws-31-d3/tests/antiphon.e2e/bin/debug/net9.0/antiphon.e2e.dll" id="a7faf490-8ce2-05b4-4eea-d53f6542f047">
+      <Execution id="5ee276ed-f826-450a-bb36-4195427cc002" />
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.E2E.LandDeliveryFixtureProbeTests" name="Enqueue_errors_keep_throwing_until_two_persisted_attempts" />
+    </UnitTest>
+    <UnitTest name="Missing_polling_attention_reports_sequence_and_producer_without_payloads" storage="/work/worktrees/ws-31-d3/tests/antiphon.e2e/bin/debug/net9.0/antiphon.e2e.dll" id="c87c9f41-c1df-60b5-52e2-3cbc727e5238">
+      <Execution id="3717c4a0-97cc-437b-a154-28adf130a457" />
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.E2E.LandDeliveryFixtureProbeTests" name="Missing_polling_attention_reports_sequence_and_producer_without_payloads" />
+    </UnitTest>
+    <UnitTest name="Silent_busy_queued_outcome_names_recipient_and_last_evidence" storage="/work/worktrees/ws-31-d3/tests/antiphon.e2e/bin/debug/net9.0/antiphon.e2e.dll" id="705a8787-12ee-d785-b4b3-4c6b88e9e9ea">
+      <Execution id="117fdcac-24ee-4698-be26-363b7d866480" />
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.E2E.LandDeliveryFixtureProbeTests" name="Silent_busy_queued_outcome_names_recipient_and_last_evidence" />
+    </UnitTest>
+    <UnitTest name="Review_workflow_validation_problem_contract" storage="/work/worktrees/ws-31-d3/tests/antiphon.e2e/bin/debug/net9.0/antiphon.e2e.dll" id="ac409d0e-2b28-593b-4c07-012e2ab3e363">
+      <TestCategory>
+        <TestCategoryItem TestCategory="OptIn" />
+      </TestCategory>
+      <Execution id="70288aaa-0f22-4216-a9bc-11f0d30e80b6" />
+      <Properties>
+        <Property>
+          <Key>OptIn</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.E2E.ContractSnapshotTests" name="Review_workflow_validation_problem_contract" />
+    </UnitTest>
+    <UnitTest name="The_shared_host_reads_no_user_secrets_store" storage="/work/worktrees/ws-31-d3/tests/antiphon.e2e/bin/debug/net9.0/antiphon.e2e.dll" id="11c015d9-16b9-de28-2381-d075dcc1fd0a">
+      <TestCategory>
+        <TestCategoryItem TestCategory="OptIn" />
+      </TestCategory>
+      <Execution id="12d42c74-1362-4af6-a766-1cb9cb3dc63c" />
+      <Properties>
+        <Property>
+          <Key>OptIn</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.E2E.ContractSnapshotTests" name="The_shared_host_reads_no_user_secrets_store" />
+    </UnitTest>
+    <UnitTest name="Page_story_contracts" storage="/work/worktrees/ws-31-d3/tests/antiphon.e2e/bin/debug/net9.0/antiphon.e2e.dll" id="83fe247c-e9d2-26f0-c53d-13a0cf0ea190">
+      <TestCategory>
+        <TestCategoryItem TestCategory="OptIn" />
+      </TestCategory>
+      <Execution id="6a1aebba-ea97-41ee-8e24-0ce895c45e9b" />
+      <Properties>
+        <Property>
+          <Key>OptIn</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.E2E.ContractSnapshotTests" name="Page_story_contracts" />
+    </UnitTest>
+    <UnitTest name="Agent_files_review_threads_and_content_contracts" storage="/work/worktrees/ws-31-d3/tests/antiphon.e2e/bin/debug/net9.0/antiphon.e2e.dll" id="d8acc2ff-7290-ef06-d89e-e63e81ebc607">
+      <TestCategory>
+        <TestCategoryItem TestCategory="OptIn" />
+      </TestCategory>
+      <Execution id="cb6f5c51-0b9a-4d8d-b6bf-947e2d631931" />
+      <Properties>
+        <Property>
+          <Key>OptIn</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.E2E.ContractSnapshotTests" name="Agent_files_review_threads_and_content_contracts" />
+    </UnitTest>
+    <UnitTest name="Delegated_task_board_and_drawer_contracts" storage="/work/worktrees/ws-31-d3/tests/antiphon.e2e/bin/debug/net9.0/antiphon.e2e.dll" id="49555b54-1053-dcdc-fdea-961359eef0d1">
+      <TestCategory>
+        <TestCategoryItem TestCategory="OptIn" />
+      </TestCategory>
+      <Execution id="2a1cd9f4-1e98-4af3-8c0e-0544bf38cc38" />
+      <Properties>
+        <Property>
+          <Key>OptIn</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.E2E.ContractSnapshotTests" name="Delegated_task_board_and_drawer_contracts" />
+    </UnitTest>
+    <UnitTest name="Home_tasks_rail_contract" storage="/work/worktrees/ws-31-d3/tests/antiphon.e2e/bin/debug/net9.0/antiphon.e2e.dll" id="4c23a9ea-d7e8-ea3b-eefb-a1e2dd952b0d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="OptIn" />
+      </TestCategory>
+      <Execution id="1f46a473-b1bf-4426-9cf2-8f2e5d14a9f9" />
+      <Properties>
+        <Property>
+          <Key>OptIn</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.E2E.ContractSnapshotTests" name="Home_tasks_rail_contract" />
+    </UnitTest>
+    <UnitTest name="Pipeline_status_contract" storage="/work/worktrees/ws-31-d3/tests/antiphon.e2e/bin/debug/net9.0/antiphon.e2e.dll" id="5f719c82-f222-7f66-3410-e635538f9119">
+      <TestCategory>
+        <TestCategoryItem TestCategory="OptIn" />
+      </TestCategory>
+      <Execution id="80b4d10d-baeb-4bf7-8678-b36311f652b2" />
+      <Properties>
+        <Property>
+          <Key>OptIn</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.E2E.ContractSnapshotTests" name="Pipeline_status_contract" />
+    </UnitTest>
+    <UnitTest name="Backlog_quadrant_contract" storage="/work/worktrees/ws-31-d3/tests/antiphon.e2e/bin/debug/net9.0/antiphon.e2e.dll" id="515e84aa-db19-3806-0d7a-b32d091c4df3">
+      <TestCategory>
+        <TestCategoryItem TestCategory="OptIn" />
+      </TestCategory>
+      <Execution id="4254dd30-dfb2-431d-bd4c-d562aa924e1e" />
+      <Properties>
+        <Property>
+          <Key>OptIn</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.E2E.ContractSnapshotTests" name="Backlog_quadrant_contract" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="c992cd6c-332d-619e-7680-a933db70f250" executionId="1a00ec59-94f9-45b5-9217-34ce0d31a300" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="8a0aab28-b0fe-ac5c-ed66-51d0cd815f0a" executionId="a83fa877-b9d0-43c0-9ff3-5a7da71f45a6" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="e700f53b-082c-6a90-fdc3-569bbc968e6f" executionId="c795845b-7a6f-4411-a0d7-f55824dadff2" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="9d3d9363-6174-8a9f-083e-740a106752bd" executionId="5ae671ac-f2d7-41f9-bd59-6e2c468c4727" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="e6d77111-e3d7-90e6-2b35-5313945e1864" executionId="b7772842-014b-4653-88d5-980e538d494a" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="d163de7c-4fe8-881e-c78c-f3f4617186db" executionId="af5de520-82ba-4cd1-bc17-96c8c9f1d020" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3af54bed-0d52-3791-28ed-4878f40cefd3" executionId="dc89681c-be6d-40a7-abce-e609424989ee" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="1740176c-bcb4-e408-9f1b-a938a5c72699" executionId="f9b93051-ec76-4585-9579-95ea12b6206b" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="dfd2df75-a567-75b8-b2e7-f5d04c14344b" executionId="facde9ee-0306-45aa-b7a7-c4df57aecf88" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="83471fa1-57c6-baf7-cbf4-5e5f134501b3" executionId="3ef03257-23ff-4da5-b986-69761f5cc7b5" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="cbd58ff5-b046-8f1c-beb0-1da4ae66b82e" executionId="0a0f011c-a964-4f9b-bc13-230a6566b4e5" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="e9a6237a-c1bd-1647-4c7d-adb511cdd6a8" executionId="29eef1fc-5732-4382-97c9-0c201ae5bb50" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="33a06c68-32c1-3cd4-1fe3-e4b18c05decb" executionId="59226ff9-31a4-4bc5-bc5d-7a1f2fbce63e" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="b2a8af7b-7465-ac63-fb36-968244db205b" executionId="73c755b9-bf6c-489c-8844-46272adf86ac" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c1c24c5e-f4e5-81d5-3980-472f32f8a94c" executionId="9b5c3cd1-8a5a-4c96-b33d-6e7737cba057" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="e31554ce-9a1c-cf7f-1816-f86ec634088d" executionId="c0e805c9-26e2-414b-b016-17305ffd2556" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a7faf490-8ce2-05b4-4eea-d53f6542f047" executionId="5ee276ed-f826-450a-bb36-4195427cc002" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c87c9f41-c1df-60b5-52e2-3cbc727e5238" executionId="3717c4a0-97cc-437b-a154-28adf130a457" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="705a8787-12ee-d785-b4b3-4c6b88e9e9ea" executionId="117fdcac-24ee-4698-be26-363b7d866480" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ac409d0e-2b28-593b-4c07-012e2ab3e363" executionId="70288aaa-0f22-4216-a9bc-11f0d30e80b6" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="11c015d9-16b9-de28-2381-d075dcc1fd0a" executionId="12d42c74-1362-4af6-a766-1cb9cb3dc63c" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="83fe247c-e9d2-26f0-c53d-13a0cf0ea190" executionId="6a1aebba-ea97-41ee-8e24-0ce895c45e9b" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="d8acc2ff-7290-ef06-d89e-e63e81ebc607" executionId="cb6f5c51-0b9a-4d8d-b6bf-947e2d631931" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="49555b54-1053-dcdc-fdea-961359eef0d1" executionId="2a1cd9f4-1e98-4af3-8c0e-0544bf38cc38" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4c23a9ea-d7e8-ea3b-eefb-a1e2dd952b0d" executionId="1f46a473-b1bf-4426-9cf2-8f2e5d14a9f9" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5f719c82-f222-7f66-3410-e635538f9119" executionId="80b4d10d-baeb-4bf7-8678-b36311f652b2" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="515e84aa-db19-3806-0d7a-b32d091c4df3" executionId="4254dd30-dfb2-431d-bd4c-d562aa924e1e" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="27" executed="27" passed="27" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="6434b33729aa" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="6434b33729aa/Antiphon.E2E-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

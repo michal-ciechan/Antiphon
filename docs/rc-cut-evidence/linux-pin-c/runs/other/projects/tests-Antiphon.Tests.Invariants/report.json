@@ -1,0 +1,567 @@
+{
+  "toolOwner": "antiphon-checkpoints",
+  "markdownSha256": "90DC381E74344A231714D676744C47DB489AFB937F8ED091AAB724B51DBB62A1",
+  "schemaVersion": 2,
+  "budget": {
+    "budgetWallSeconds": 3961.5987162,
+    "admissionOnlySeconds": 1720.4262753,
+    "executionSeconds": 2241.1724094,
+    "executionLimitSeconds": 36600,
+    "hardWallLimitSeconds": 39300,
+    "admissionLimitSeconds": 2700,
+    "remainingExecutionSeconds": 34358.8275906,
+    "terminalReason": null,
+    "finalizationSeconds": 0.655842
+  },
+  "attempts": [],
+  "source": {
+    "version": 1,
+    "sourceMode": "strict",
+    "start": {
+      "commit": "7501a3243271c5f54ef7e415ed87eef1f628a957",
+      "dirtyFiles": 0,
+      "fingerprint": "b34a37adc21b03380f11ad56d67c861672672949c804f033dfcdaaac5bf07e4a",
+      "observedAtUtc": "2026-12-28T07:58:39.4839512+00:00",
+      "captureStatus": "known",
+      "errorCode": null,
+      "worktreeRoot": "/work/worktrees/ws-31-d3"
+    },
+    "end": {
+      "commit": "7501a3243271c5f54ef7e415ed87eef1f628a957",
+      "dirtyFiles": 0,
+      "fingerprint": "b34a37adc21b03380f11ad56d67c861672672949c804f033dfcdaaac5bf07e4a",
+      "observedAtUtc": "2026-12-28T09:04:44.8828862+00:00",
+      "captureStatus": "known",
+      "errorCode": null,
+      "worktreeRoot": "/work/worktrees/ws-31-d3"
+    },
+    "state": "clean",
+    "buildSource": "verified"
+  },
+  "runId": "20261228-075836-d26c",
+  "manifestPath": "/work/worktrees/ws-31-d3/.antiphon/checkpoints/20261228-075836-d26c/manifest.resolved.yaml",
+  "manifestHash": "a5f65dea528c66970fe410263319ba92cd31c160eccafdb78cb61ff52a986377",
+  "commit": "7501a3243271c5f54ef7e415ed87eef1f628a957",
+  "branch": "feat/card-task-589b2fed",
+  "worktree": "/work/worktrees/ws-31-d3",
+  "analyzers": "on",
+  "host": {
+    "os": "Debian GNU/Linux 12 (bookworm)",
+    "cores": 24,
+    "memAvailableMb": 109192,
+    "loadAvg": "21.77 25.83 25.97 23/3733 9967"
+  },
+  "startedAt": "2026-12-28T07:58:44.0557513+00:00",
+  "endedAt": "2026-12-28T09:04:45.7474227+00:00",
+  "wallSeconds": 3961.6916714,
+  "sequentialEquivalentSeconds": 76.6706613,
+  "exitCode": 0,
+  "reason": null,
+  "verdict": "GREEN",
+  "builds": [
+    {
+      "source": {
+        "version": 1,
+        "sourceMode": "strict",
+        "start": {
+          "commit": "7501a3243271c5f54ef7e415ed87eef1f628a957",
+          "dirtyFiles": 0,
+          "fingerprint": "b34a37adc21b03380f11ad56d67c861672672949c804f033dfcdaaac5bf07e4a",
+          "observedAtUtc": "2026-12-28T07:58:39.4839512+00:00",
+          "captureStatus": "known",
+          "errorCode": null,
+          "worktreeRoot": "/work/worktrees/ws-31-d3"
+        },
+        "end": {
+          "commit": "7501a3243271c5f54ef7e415ed87eef1f628a957",
+          "dirtyFiles": 0,
+          "fingerprint": "b34a37adc21b03380f11ad56d67c861672672949c804f033dfcdaaac5bf07e4a",
+          "observedAtUtc": "2026-12-28T08:17:13.223837+00:00",
+          "captureStatus": "known",
+          "errorCode": null,
+          "worktreeRoot": "/work/worktrees/ws-31-d3"
+        },
+        "state": "clean",
+        "buildSource": "verified"
+      },
+      "id": "bin-cut28b-antiphon-tests-invariants",
+      "project": "tests/Antiphon.Tests.Invariants",
+      "output": "tests/Antiphon.Tests.Invariants/bin/",
+      "state": "ok",
+      "seconds": 20.7829592,
+      "slot": "granted",
+      "slotReason": null,
+      "waitedSeconds": 162,
+      "executedSeconds": 23.5004078,
+      "wallSeconds": 185.6499803,
+      "terminalReason": null,
+      "deadlineMinutes": 24
+    }
+  ],
+  "rows": [
+    {
+      "source": {
+        "version": 1,
+        "sourceMode": "strict",
+        "start": {
+          "commit": "7501a3243271c5f54ef7e415ed87eef1f628a957",
+          "dirtyFiles": 0,
+          "fingerprint": "b34a37adc21b03380f11ad56d67c861672672949c804f033dfcdaaac5bf07e4a",
+          "observedAtUtc": "2026-12-28T07:58:39.4839512+00:00",
+          "captureStatus": "known",
+          "errorCode": null,
+          "worktreeRoot": "/work/worktrees/ws-31-d3"
+        },
+        "end": {
+          "commit": "7501a3243271c5f54ef7e415ed87eef1f628a957",
+          "dirtyFiles": 0,
+          "fingerprint": "b34a37adc21b03380f11ad56d67c861672672949c804f033dfcdaaac5bf07e4a",
+          "observedAtUtc": "2026-12-28T08:18:29.8552465+00:00",
+          "captureStatus": "known",
+          "errorCode": null,
+          "worktreeRoot": "/work/worktrees/ws-31-d3"
+        },
+        "state": "clean",
+        "buildSource": "verified"
+      },
+      "id": "CP-invariants-antiphon.tests.invariants",
+      "group": "other",
+      "filter": "/*/*.Invariants/*/*",
+      "command": null,
+      "build": "bin-cut28b-antiphon-tests-invariants",
+      "state": "green",
+      "exitCode": 0,
+      "slot": "granted",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": 76.6645132,
+      "wallSeconds": 76.6706672,
+      "terminalReason": null,
+      "executed": 310,
+      "passed": 310,
+      "failed": 0,
+      "skipped": 0,
+      "reruns": 0,
+      "trx": "/work/worktrees/ws-31-d3/.antiphon/checkpoints/20261228-075836-d26c/rows/CP-invariants-antiphon.tests.invariants/run.trx",
+      "seconds": 76.6706613,
+      "line": "CHECKPOINT CP-invariants-antiphon.tests.invariants commit=7501a3243271c5f54ef7e415ed87eef1f628a957 build=ok filter=/*/*.Invariants/*/* executed=310 passed=310 failed=0 skipped=0 trx=/work/worktrees/ws-31-d3/.antiphon/checkpoints/20261228-075836-d26c/rows/CP-invariants-antiphon.tests.invariants/run.trx slot=granted waited=0s dirty=0 source=7501a3243271c5f54ef7e415ed87eef1f628a957 sourceState=clean buildSource=verified sourceMode=strict trxSha256=2d668e1627f73d3d3241ca10f2e14e6f639a0e38de2f6508c9269665fdeb05e9",
+      "failures": [],
+      "rerunLines": [],
+      "slowClasses": [
+        {
+          "className": "Antiphon.Tests.Invariants.ExpectedPlatformSkipClosureTests",
+          "seconds": 54.6905601,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.CustomBuildOutputGuardTests",
+          "seconds": 15.160396,
+          "tests": 38
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.AdditiveMigrationRuleWitnessTests",
+          "seconds": 14.7458606,
+          "tests": 8
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.PlatformSkipGuardTests",
+          "seconds": 13.997618000000001,
+          "tests": 2
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.HostedPumpCancellationGuardTests",
+          "seconds": 12.7647089,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.ProcessSpawnTimeoutPolicyTests",
+          "seconds": 11.5395647,
+          "tests": 2
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.AgentContextContractTests",
+          "seconds": 11.2245902,
+          "tests": 10
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.PlanCoverageBindingInvariantTests",
+          "seconds": 8.0390036,
+          "tests": 3
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.PostgresConnectionPolicyGuardTests",
+          "seconds": 7.8233771,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.LinkedTestHelperClosureTests",
+          "seconds": 6.1121829,
+          "tests": 3
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.RcProjectCategoryCatalogTests",
+          "seconds": 3.9006448,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.DispatchBaseWarningRosterTests",
+          "seconds": 2.9038156,
+          "tests": 11
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.ReviewTestQualityChecklistWitnessTests",
+          "seconds": 1.6550884,
+          "tests": 4
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.CardFileRepositoryTryKillTests",
+          "seconds": 1.6381902,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.DelegationHarnessCensusTests",
+          "seconds": 1.3308492,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.EvidencePolicyWorkflowTests",
+          "seconds": 1.103412,
+          "tests": 4
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.RepositoryAnalyzerWiringGuardTests",
+          "seconds": 0.9132844999999999,
+          "tests": 11
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.OrchestratorInstructionsGuidanceTests",
+          "seconds": 0.8395587,
+          "tests": 6
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.TestProjectSolutionMembershipTests",
+          "seconds": 0.7619154,
+          "tests": 3
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.AntiphonTestsProjectReferenceGuardTests",
+          "seconds": 0.7610707,
+          "tests": 7
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.AppHostBrokerSourceGuardTests",
+          "seconds": 0.7009814000000001,
+          "tests": 2
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.DockerStackDocumentationTests",
+          "seconds": 0.6634072,
+          "tests": 23
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.StableBuildOutputDocumentationTests",
+          "seconds": 0.3698358,
+          "tests": 42
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.PublishedRoutingDocumentationTests",
+          "seconds": 0.29523269999999996,
+          "tests": 9
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.ShellFixtureLineEndingContractTests",
+          "seconds": 0.2934728,
+          "tests": 2
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.RunnerPushCredentialDocsTests",
+          "seconds": 0.290046,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.CheckpointToolProjectContractTests",
+          "seconds": 0.28420769999999995,
+          "tests": 11
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.PackageVersionPinContractTests",
+          "seconds": 0.2324573,
+          "tests": 2
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.StagedHelperGuardTests",
+          "seconds": 0.1818858,
+          "tests": 6
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.LinuxOnlyExpectedSkipClosureTests",
+          "seconds": 0.171896,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.PipelineHandoffRouteDocumentationTests",
+          "seconds": 0.1549412,
+          "tests": 4
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.StandingPipelinePolicyDocumentationTests",
+          "seconds": 0.1185903,
+          "tests": 12
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.PostgresPoolConfigurationTests",
+          "seconds": 0.0968484,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.TrackedPathCaseCollisionInvariantTests",
+          "seconds": 0.0935787,
+          "tests": 2
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.BlockedTaskParkProjectionTests",
+          "seconds": 0.0677608,
+          "tests": 2
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.SessionRunnerGrokLineEndingContractTests",
+          "seconds": 0.0560968,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.MergeArtifactGuardTests",
+          "seconds": 0.0489804,
+          "tests": 2
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.BootstrapCheckInvariantTests",
+          "seconds": 0.0459183,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.ProviderEndpointProjectionInvariantTests",
+          "seconds": 0.0395579,
+          "tests": 2
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.SelectorLineEndingAttributeTests",
+          "seconds": 0.0355585,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.RepairSourceDocumentationTests",
+          "seconds": 0.0326928,
+          "tests": 3
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.TestFixtureCleanupGuardTests",
+          "seconds": 0.0260868,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.LandGraphAuditProjectInstanceTests",
+          "seconds": 0.0246776,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.CustodyHelperContractTests",
+          "seconds": 0.024201900000000002,
+          "tests": 11
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.OsWitnessCheckInvariantTests",
+          "seconds": 0.0236791,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.RunnerReadSourcePinTests",
+          "seconds": 0.0219973,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.SeedSmokeTargetingPackContractTests",
+          "seconds": 0.0217074,
+          "tests": 4
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.PerTaskFinalUnitLaneWitnessTests",
+          "seconds": 0.0214837,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.CheckpointRepeatDocumentationTests",
+          "seconds": 0.0213839,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.RepositoryMutationLeaseInvariantTests",
+          "seconds": 0.0209825,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.Card1451PlanFoldTests",
+          "seconds": 0.019111700000000002,
+          "tests": 4
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.ReleaseBranchModelDocumentationTests",
+          "seconds": 0.0185795,
+          "tests": 5
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.RunnerDrainScriptInvariantTests",
+          "seconds": 0.0134329,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.CodexRunnerBoundaryGuardTests",
+          "seconds": 0.0104903,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.MidTurnInterruptDocumentationTests",
+          "seconds": 0.0093141,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.CommitOnSettleDocumentationTests",
+          "seconds": 0.008535000000000001,
+          "tests": 2
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.KeepSixDocumentationTests",
+          "seconds": 0.0077523,
+          "tests": 3
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.HerdrRunnerBoundaryGuardTests",
+          "seconds": 0.0077262,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.PipelineDefinitionDocumentationTests",
+          "seconds": 0.0074083,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.DelegationAllowedRootsFileTests",
+          "seconds": 0.0072312,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.DockerDeliveryObservationInvariantTests",
+          "seconds": 0.0064414,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.PtyHostReaperInvariantTests",
+          "seconds": 0.0062945,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.CardFilePrivacyDocumentationTests",
+          "seconds": 0.0062375,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.Grok47RoutingNameCensusTests",
+          "seconds": 0.005967,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.E2ECopyOwnedPtyHostAppHostContractTests",
+          "seconds": 0.0044089,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.PostgresSnapshotJobInvariantTests",
+          "seconds": 0.0033776,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.DotnetToolManifestContractTests",
+          "seconds": 0.0033636,
+          "tests": 2
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.DirectoryBuildRspTests",
+          "seconds": 0.0031277,
+          "tests": 2
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.WhyMissedWriteUpContractTests",
+          "seconds": 0.0027436,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.WatchedTestRunInvariantTests",
+          "seconds": 0.0023435,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.DistillerCommandInvariantTests",
+          "seconds": 0.001602,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.CheckpointTaskScriptInvariantTests",
+          "seconds": 0.0014988,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.KeepSixCommandInvariantTests",
+          "seconds": 0.001467,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.RepositoryChildRecoveryCommandInvariantTests",
+          "seconds": 0.0014595,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.RunnerSlotsCommandInvariantTests",
+          "seconds": 0.0012151,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.TestDataPruneCommandInvariantTests",
+          "seconds": 0.0011714,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.Server2PostgresDeployInvariantTests",
+          "seconds": 0.0003185,
+          "tests": 1
+        },
+        {
+          "className": "Antiphon.Tests.Invariants.ServerRepositoryMirrorsInvariantTests",
+          "seconds": 0.0003123,
+          "tests": 1
+        }
+      ],
+      "attempt": 1,
+      "repeat": null,
+      "timings": {
+        "slotWaitSeconds": 162,
+        "buildSlotWaitSeconds": 162,
+        "rowSlotWaitSeconds": 0,
+        "buildSeconds": 20.7829592,
+        "producingBuild": "bin-cut28b-antiphon-tests-invariants",
+        "startupSeconds": 7.2717418,
+        "testsWallSeconds": 61.543165,
+        "teardownSeconds": 1.7082498,
+        "testHostWallSeconds": 70.523157,
+        "method": "utc-trx-and-monotonic-host",
+        "unavailableReason": null
+      }
+    }
+  ],
+  "unlisted": [],
+  "evidence": "/work/worktrees/ws-31-d3/.antiphon/checkpoints/20261228-075836-d26c/projects/tests-Antiphon.Tests.Invariants/report.md",
+  "cleanedOutputs": false,
+  "cleanupRefusals": [],
+  "outputNames": [],
+  "outputPaths": [],
+  "maxConcurrentRows": 2,
+  "maxConcurrentBuilds": 1
+}

@@ -1,0 +1,64 @@
+
+  Determining projects to restore...
+/work/worktrees/ws-31-d3/src/Antiphon.Server.Core/Antiphon.Server.Core.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h [/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj]
+/work/worktrees/ws-31-d3/tools/Antiphon.Checkpoints/Antiphon.Checkpoints.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h [/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj]
+/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-4625-4j76-fww9 [/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj]
+/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-mr8r-92fq-pj8p [/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj]
+/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-q834-8qmm-v933 [/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj]
+/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-4625-4j76-fww9
+/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-mr8r-92fq-pj8p
+/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-q834-8qmm-v933
+  Restored /work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj (in 1.73 sec).
+  20 of 21 projects are up-to-date for restore.
+/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-4625-4j76-fww9
+/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-mr8r-92fq-pj8p
+/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-q834-8qmm-v933
+/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-4625-4j76-fww9
+/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-mr8r-92fq-pj8p
+/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-q834-8qmm-v933
+/work/worktrees/ws-31-d3/tools/Antiphon.Checkpoints/Antiphon.Checkpoints.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h
+  Antiphon.HostCleanup.Native -> /work/worktrees/ws-31-d3/src/Antiphon.HostCleanup.Native/bin/Debug/net9.0/Antiphon.HostCleanup.Native.dll
+  Antiphon.Checkpoints.Driver -> /work/worktrees/ws-31-d3/tools/Antiphon.Checkpoints.Driver/bin/Debug/net9.0/Antiphon.Checkpoints.Driver.dll
+  Antiphon.GitApi -> /work/worktrees/ws-31-d3/src/Antiphon.GitApi/bin/Debug/net9.0/Antiphon.GitApi.dll
+/work/worktrees/ws-31-d3/src/Antiphon.Server.Core/Antiphon.Server.Core.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h
+  Antiphon.Resilience -> /work/worktrees/ws-31-d3/src/Antiphon.Resilience/bin/Debug/net9.0/Antiphon.Resilience.dll
+  Antiphon.Messaging -> /work/worktrees/ws-31-d3/src/Antiphon.Messaging/bin/Debug/net9.0/Antiphon.Messaging.dll
+  Antiphon.SessionRunner.Contracts -> /work/worktrees/ws-31-d3/src/Antiphon.SessionRunner.Contracts/bin/Debug/net9.0/Antiphon.SessionRunner.Contracts.dll
+  Antiphon.Observability -> /work/worktrees/ws-31-d3/src/Antiphon.Observability/bin/Debug/net9.0/Antiphon.Observability.dll
+  Antiphon.Messaging.Client -> /work/worktrees/ws-31-d3/src/Antiphon.Messaging.Client/bin/Debug/net9.0/Antiphon.Messaging.Client.dll
+  Antiphon.HostCleanup.Native.MacOS -> /work/worktrees/ws-31-d3/src/Antiphon.HostCleanup.Native.MacOS/bin/Debug/net9.0/Antiphon.HostCleanup.Native.MacOS.dll
+  Antiphon.HostCleanup.Native.Windows -> /work/worktrees/ws-31-d3/src/Antiphon.HostCleanup.Native.Windows/bin/Debug/net9.0/Antiphon.HostCleanup.Native.Windows.dll
+  Antiphon.HostCleanup.Native.Linux -> /work/worktrees/ws-31-d3/src/Antiphon.HostCleanup.Native.Linux/bin/Debug/net9.0/Antiphon.HostCleanup.Native.Linux.dll
+  Antiphon.Agents.Pty -> /work/worktrees/ws-31-d3/src/Antiphon.Agents.Pty/bin/Debug/net9.0/Antiphon.Agents.Pty.dll
+  Antiphon.GitInProcess -> /work/worktrees/ws-31-d3/src/Antiphon.GitInProcess/bin/Debug/net9.0/Antiphon.GitInProcess.dll
+  Antiphon.Analyzers -> /work/worktrees/ws-31-d3/src/Antiphon.Analyzers/bin/Debug/netstandard2.0/Antiphon.Analyzers.dll
+  Antiphon.HostCleanup -> /work/worktrees/ws-31-d3/src/Antiphon.HostCleanup/bin/Debug/net9.0/Antiphon.HostCleanup.dll
+  Antiphon.Server.Core -> /work/worktrees/ws-31-d3/src/Antiphon.Server.Core/bin/Debug/net9.0/Antiphon.Server.Core.dll
+  Antiphon.Checkpoints.GitOperations -> /work/worktrees/ws-31-d3/tools/Antiphon.Checkpoints.GitOperations/bin/Debug/net9.0/Antiphon.Checkpoints.GitOperations.dll
+  Antiphon.Server.GitOperations -> /work/worktrees/ws-31-d3/src/Antiphon.Server.GitOperations/bin/Debug/net9.0/Antiphon.Server.Git.dll
+  Antiphon.Checkpoints -> /work/worktrees/ws-31-d3/tools/Antiphon.Checkpoints/bin/Debug/net9.0/Antiphon.Checkpoints.dll
+  Antiphon.Tests.Support.Core -> /work/worktrees/ws-31-d3/tests/Antiphon.Tests.Support.Core/bin/Debug/net9.0/Antiphon.Tests.Support.Core.dll
+  Antiphon.Server.Git.Tests -> /work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/bin/Debug/net9.0/Antiphon.Server.Git.Tests.dll
+
+Build succeeded.
+
+/work/worktrees/ws-31-d3/src/Antiphon.Server.Core/Antiphon.Server.Core.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h [/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj]
+/work/worktrees/ws-31-d3/tools/Antiphon.Checkpoints/Antiphon.Checkpoints.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h [/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj]
+/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-4625-4j76-fww9 [/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj]
+/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-mr8r-92fq-pj8p [/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj]
+/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-q834-8qmm-v933 [/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj]
+/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-4625-4j76-fww9
+/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-mr8r-92fq-pj8p
+/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-q834-8qmm-v933
+/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-4625-4j76-fww9
+/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-mr8r-92fq-pj8p
+/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/Antiphon.Server.Git.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-q834-8qmm-v933
+/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-4625-4j76-fww9
+/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-mr8r-92fq-pj8p
+/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Support.Core/Antiphon.Tests.Support.Core.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-q834-8qmm-v933
+/work/worktrees/ws-31-d3/tools/Antiphon.Checkpoints/Antiphon.Checkpoints.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h
+/work/worktrees/ws-31-d3/src/Antiphon.Server.Core/Antiphon.Server.Core.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h
+    16 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:15.76

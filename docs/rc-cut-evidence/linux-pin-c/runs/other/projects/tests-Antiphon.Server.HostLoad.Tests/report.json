@@ -1,0 +1,182 @@
+{
+  "toolOwner": "antiphon-checkpoints",
+  "markdownSha256": "F96AC678C303062B00C7AC18DA2BD187C697313C25AF716162170FA659319BCA",
+  "schemaVersion": 2,
+  "budget": {
+    "budgetWallSeconds": 3961.5987162,
+    "admissionOnlySeconds": 1720.4262753,
+    "executionSeconds": 2241.1724094,
+    "executionLimitSeconds": 36600,
+    "hardWallLimitSeconds": 39300,
+    "admissionLimitSeconds": 2700,
+    "remainingExecutionSeconds": 34358.8275906,
+    "terminalReason": null,
+    "finalizationSeconds": 0.655842
+  },
+  "attempts": [],
+  "source": {
+    "version": 1,
+    "sourceMode": "strict",
+    "start": {
+      "commit": "7501a3243271c5f54ef7e415ed87eef1f628a957",
+      "dirtyFiles": 0,
+      "fingerprint": "b34a37adc21b03380f11ad56d67c861672672949c804f033dfcdaaac5bf07e4a",
+      "observedAtUtc": "2026-12-28T07:58:39.4839512+00:00",
+      "captureStatus": "known",
+      "errorCode": null,
+      "worktreeRoot": "/work/worktrees/ws-31-d3"
+    },
+    "end": {
+      "commit": "7501a3243271c5f54ef7e415ed87eef1f628a957",
+      "dirtyFiles": 0,
+      "fingerprint": "b34a37adc21b03380f11ad56d67c861672672949c804f033dfcdaaac5bf07e4a",
+      "observedAtUtc": "2026-12-28T09:04:44.8828862+00:00",
+      "captureStatus": "known",
+      "errorCode": null,
+      "worktreeRoot": "/work/worktrees/ws-31-d3"
+    },
+    "state": "clean",
+    "buildSource": "verified"
+  },
+  "runId": "20261228-075836-d26c",
+  "manifestPath": "/work/worktrees/ws-31-d3/.antiphon/checkpoints/20261228-075836-d26c/manifest.resolved.yaml",
+  "manifestHash": "a5f65dea528c66970fe410263319ba92cd31c160eccafdb78cb61ff52a986377",
+  "commit": "7501a3243271c5f54ef7e415ed87eef1f628a957",
+  "branch": "feat/card-task-589b2fed",
+  "worktree": "/work/worktrees/ws-31-d3",
+  "analyzers": "on",
+  "host": {
+    "os": "Debian GNU/Linux 12 (bookworm)",
+    "cores": 24,
+    "memAvailableMb": 109192,
+    "loadAvg": "21.77 25.83 25.97 23/3733 9967"
+  },
+  "startedAt": "2026-12-28T07:58:44.0557513+00:00",
+  "endedAt": "2026-12-28T09:04:45.7474227+00:00",
+  "wallSeconds": 3961.6916714,
+  "sequentialEquivalentSeconds": 96.4966381,
+  "exitCode": 0,
+  "reason": null,
+  "verdict": "GREEN",
+  "builds": [
+    {
+      "source": {
+        "version": 1,
+        "sourceMode": "strict",
+        "start": {
+          "commit": "7501a3243271c5f54ef7e415ed87eef1f628a957",
+          "dirtyFiles": 0,
+          "fingerprint": "b34a37adc21b03380f11ad56d67c861672672949c804f033dfcdaaac5bf07e4a",
+          "observedAtUtc": "2026-12-28T07:58:39.4839512+00:00",
+          "captureStatus": "known",
+          "errorCode": null,
+          "worktreeRoot": "/work/worktrees/ws-31-d3"
+        },
+        "end": {
+          "commit": "7501a3243271c5f54ef7e415ed87eef1f628a957",
+          "dirtyFiles": 0,
+          "fingerprint": "b34a37adc21b03380f11ad56d67c861672672949c804f033dfcdaaac5bf07e4a",
+          "observedAtUtc": "2026-12-28T08:40:51.0238113+00:00",
+          "captureStatus": "known",
+          "errorCode": null,
+          "worktreeRoot": "/work/worktrees/ws-31-d3"
+        },
+        "state": "clean",
+        "buildSource": "verified"
+      },
+      "id": "bin-cut28b-antiphon-server-hostload-tests",
+      "project": "tests/Antiphon.Server.HostLoad.Tests",
+      "output": "tests/Antiphon.Server.HostLoad.Tests/bin/",
+      "state": "ok",
+      "seconds": 30.8871948,
+      "slot": "granted",
+      "slotReason": null,
+      "waitedSeconds": 45,
+      "executedSeconds": 33.6381933,
+      "wallSeconds": 78.7634006,
+      "terminalReason": null,
+      "deadlineMinutes": 15
+    }
+  ],
+  "rows": [
+    {
+      "source": {
+        "version": 1,
+        "sourceMode": "strict",
+        "start": {
+          "commit": "7501a3243271c5f54ef7e415ed87eef1f628a957",
+          "dirtyFiles": 0,
+          "fingerprint": "b34a37adc21b03380f11ad56d67c861672672949c804f033dfcdaaac5bf07e4a",
+          "observedAtUtc": "2026-12-28T07:58:39.4839512+00:00",
+          "captureStatus": "known",
+          "errorCode": null,
+          "worktreeRoot": "/work/worktrees/ws-31-d3"
+        },
+        "end": {
+          "commit": "7501a3243271c5f54ef7e415ed87eef1f628a957",
+          "dirtyFiles": 0,
+          "fingerprint": "b34a37adc21b03380f11ad56d67c861672672949c804f033dfcdaaac5bf07e4a",
+          "observedAtUtc": "2026-12-28T08:42:27.5239569+00:00",
+          "captureStatus": "known",
+          "errorCode": null,
+          "worktreeRoot": "/work/worktrees/ws-31-d3"
+        },
+        "state": "clean",
+        "buildSource": "verified"
+      },
+      "id": "CP-merge-subset-antiphon.server.hostload.tests",
+      "group": "other",
+      "filter": "/*/*/(C1514TaskLoadWindowTests*)/*",
+      "command": null,
+      "build": "bin-cut28b-antiphon-server-hostload-tests",
+      "state": "green",
+      "exitCode": 0,
+      "slot": "granted",
+      "slotReason": null,
+      "waitedSeconds": 0,
+      "executedSeconds": 96.4924889,
+      "wallSeconds": 96.496639,
+      "terminalReason": null,
+      "executed": 9,
+      "passed": 9,
+      "failed": 0,
+      "skipped": 0,
+      "reruns": 0,
+      "trx": "/work/worktrees/ws-31-d3/.antiphon/checkpoints/20261228-075836-d26c/rows/CP-merge-subset-antiphon.server.hostload.tests/run.trx",
+      "seconds": 96.4966381,
+      "line": "CHECKPOINT CP-merge-subset-antiphon.server.hostload.tests commit=7501a3243271c5f54ef7e415ed87eef1f628a957 build=ok filter=/*/*/(C1514TaskLoadWindowTests*)/* executed=9 passed=9 failed=0 skipped=0 trx=/work/worktrees/ws-31-d3/.antiphon/checkpoints/20261228-075836-d26c/rows/CP-merge-subset-antiphon.server.hostload.tests/run.trx slot=granted waited=0s dirty=0 source=7501a3243271c5f54ef7e415ed87eef1f628a957 sourceState=clean buildSource=verified sourceMode=strict trxSha256=fbebd389613fc70afd0412ed7d032bc920d5f1586e896f8e255dab2a5113a4f5",
+      "failures": [],
+      "rerunLines": [],
+      "slowClasses": [
+        {
+          "className": "Antiphon.Tests.Application.C1514TaskLoadWindowTests",
+          "seconds": 61.4797763,
+          "tests": 9
+        }
+      ],
+      "attempt": 1,
+      "repeat": null,
+      "timings": {
+        "slotWaitSeconds": 45,
+        "buildSlotWaitSeconds": 45,
+        "rowSlotWaitSeconds": 0,
+        "buildSeconds": 30.8871948,
+        "producingBuild": "bin-cut28b-antiphon-server-hostload-tests",
+        "startupSeconds": 24.5419743,
+        "testsWallSeconds": 61.5354245,
+        "teardownSeconds": 4.400425,
+        "testHostWallSeconds": 90.4778236,
+        "method": "utc-trx-and-monotonic-host",
+        "unavailableReason": null
+      }
+    }
+  ],
+  "unlisted": [],
+  "evidence": "/work/worktrees/ws-31-d3/.antiphon/checkpoints/20261228-075836-d26c/projects/tests-Antiphon.Server.HostLoad.Tests/report.md",
+  "cleanedOutputs": false,
+  "cleanupRefusals": [],
+  "outputNames": [],
+  "outputPaths": [],
+  "maxConcurrentRows": 2,
+  "maxConcurrentBuilds": 1
+}

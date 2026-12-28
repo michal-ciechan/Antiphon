@@ -1,0 +1,320 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="9c1fc077-4adb-4426-bea9-b77e5e5e0f8f" name="@6434b33729aa 2026-12-28 08:46:46.7584206" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-28T08:46:30.6026089Z" queuing="2026-12-28T08:46:30.6026089Z" start="2026-12-28T08:46:30.6026089Z" finish="2026-12-28T08:46:46.7602862Z" />
+  <TestSettings name="default" id="b2874525-7aa7-4b5f-a2c5-4d5949026f72">
+    <Deployment runDeploymentRoot="_6434b33729aa_2026-12-28_08_46_46.7584206" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="e200502c-abb7-488b-9ac6-bec81f3a1654" testId="601d96ab-4f96-494a-c714-b2af9f727fc5" testName="Direct_row_cancel_reaches_slot_and_driver" computerName="6434b33729aa" duration="00:00:00.6490063" startTime="2026-12-28T08:46:32.8556627+00:00" endTime="2026-12-28T08:46:33.5046690+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e200502c-abb7-488b-9ac6-bec81f3a1654" />
+    <UnitTestResult executionId="2f957b66-4138-4ded-9113-74e9ccb95094" testId="690314bd-172d-94d6-f1a7-97eb56de1b3e" testName="Main_interrupt_reaches_command_and_unsubscribes" computerName="6434b33729aa" duration="00:00:00.8310107" startTime="2026-12-28T08:46:32.8514188+00:00" endTime="2026-12-28T08:46:33.6824295+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="2f957b66-4138-4ded-9113-74e9ccb95094">
+      <Output>
+        <StdOut>refused: path-unsafe
+</StdOut>
+        <StdErr>missing --run
+</StdErr>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="e157c26c-2a02-49f5-9355-ceae5b8844d2" testId="668bac60-c093-408c-508f-59cab8b151f4" testName="receipt_row_and_build_identities_refuse_blank_without_writing(null)" computerName="6434b33729aa" duration="00:00:01.4408995" startTime="2026-12-28T08:46:32.8534897+00:00" endTime="2026-12-28T08:46:34.2943892+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e157c26c-2a02-49f5-9355-ceae5b8844d2" />
+    <UnitTestResult executionId="eca13a76-2545-493a-9133-30a7c5653b4f" testId="2d9dddc3-a520-8f8e-7da2-9ffc5600a033" testName="Cancel_before_request_read_is_not_crash" computerName="6434b33729aa" duration="00:00:01.5843169" startTime="2026-12-28T08:46:32.8557035+00:00" endTime="2026-12-28T08:46:34.4400204+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="eca13a76-2545-493a-9133-30a7c5653b4f">
+      <Output>
+        <StdErr>canceled: caller-requested
+canceled: caller-requested
+</StdErr>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="99437ce6-105c-4bb0-bb68-b5e4353596b7" testId="77dd58e6-0103-7186-e7ef-a468aff34f58" testName="receipt_row_and_build_identities_refuse_blank_without_writing( &#x9;&#xD;&#xA;)" computerName="6434b33729aa" duration="00:00:00.2637505" startTime="2026-12-28T08:46:34.3033130+00:00" endTime="2026-12-28T08:46:34.5670635+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="99437ce6-105c-4bb0-bb68-b5e4353596b7" />
+    <UnitTestResult executionId="7edfca95-f497-4df2-8bb9-dbdbe6d915b4" testId="33fd7a66-8254-a864-af65-23c3181a28a1" testName="receipt_row_and_build_identities_refuse_blank_without_writing(CP-fixture)" computerName="6434b33729aa" duration="00:00:01.7221716" startTime="2026-12-28T08:46:32.8510952+00:00" endTime="2026-12-28T08:46:34.5732668+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="7edfca95-f497-4df2-8bb9-dbdbe6d915b4" />
+    <UnitTestResult executionId="384639bd-0b39-4c7a-9080-2467dd26635c" testId="eb0e1ca7-2927-0e44-0865-02681925be0a" testName="reused_receipt_fixture_matches_a_fresh_fixture_refusal" computerName="6434b33729aa" duration="00:00:00.0670919" startTime="2026-12-28T08:46:34.5911586+00:00" endTime="2026-12-28T08:46:34.6582505+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="384639bd-0b39-4c7a-9080-2467dd26635c" />
+    <UnitTestResult executionId="6698c6fc-ac8f-49a4-a1b9-8fe58ad703c2" testId="b973cbcc-95bc-5e9f-6fa9-7da7d72d70fa" testName="Executor_cancel_persists_130" computerName="6434b33729aa" duration="00:00:02.3535210" startTime="2026-12-28T08:46:32.8556801+00:00" endTime="2026-12-28T08:46:35.2092011+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="6698c6fc-ac8f-49a4-a1b9-8fe58ad703c2">
+      <Output>
+        <StdErr>canceled: caller-requested
+canceled: caller-requested
+canceled: caller-requested
+</StdErr>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="48f2214d-ba92-45eb-ae2d-1840a433295e" testId="380861a3-d3d4-e68b-3f27-0ded83820a7e" testName="No_caller_cancel_preserves_existing_results" computerName="6434b33729aa" duration="00:00:02.5573779" startTime="2026-12-28T08:46:32.8510928+00:00" endTime="2026-12-28T08:46:35.4084707+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="48f2214d-ba92-45eb-ae2d-1840a433295e">
+      <Output>
+        <StdErr>checkpoint executor failed: scheduler crashed
+checkpoint executor failed: internal receipt deadline
+</StdErr>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="5066803a-0281-4729-8ac3-8b6d7b5b0538" testId="3cd177b0-02d4-11d8-cdf4-b69f248969c9" testName="receipt_row_and_build_identities_refuse_blank_without_writing()" computerName="6434b33729aa" duration="00:00:01.4586860" startTime="2026-12-28T08:46:34.5878895+00:00" endTime="2026-12-28T08:46:36.0465755+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="5066803a-0281-4729-8ac3-8b6d7b5b0538" />
+    <UnitTestResult executionId="10403736-cbe3-4fd0-a85b-d41bf0c2d734" testId="36d116bf-6477-d20b-e67b-ae36e6e04de1" testName="malformed_collection_and_string_shapes_return_named_refusals" computerName="6434b33729aa" duration="00:00:00.8108567" startTime="2026-12-28T08:46:36.0521290+00:00" endTime="2026-12-28T08:46:36.8629857+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="10403736-cbe3-4fd0-a85b-d41bf0c2d734" />
+    <UnitTestResult executionId="1604e64c-2306-453a-afe7-8c9c5a9e96c7" testId="1f13b430-8026-a4e4-17a4-c592b4ef066f" testName="C1233_FailurePaths(LiveRoot)" computerName="6434b33729aa" duration="00:00:04.4772771" startTime="2026-12-28T08:46:34.6883899+00:00" endTime="2026-12-28T08:46:39.1656670+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="1604e64c-2306-453a-afe7-8c9c5a9e96c7">
+      <Output>
+        <StdOut>LiveRoot ready=1022ms return=4091ms deathCheck=2ms
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="44047cac-57eb-4f1c-a2e1-365cdb04fe73" testId="a054369f-976f-f967-e420-8126f6339659" testName="malformed_state_shape_by_verb_table_matches_documented_exits" computerName="6434b33729aa" duration="00:00:07.5463409" startTime="2026-12-28T08:46:32.8557298+00:00" endTime="2026-12-28T08:46:40.4020707+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="44047cac-57eb-4f1c-a2e1-365cdb04fe73" />
+    <UnitTestResult executionId="73ad3f14-23ae-4435-bbc4-ff343dd4b41b" testId="193d044f-68f0-b63b-e022-194e77590505" testName="reused_state_fixture_matches_a_fresh_fixture_refusal" computerName="6434b33729aa" duration="00:00:00.4662679" startTime="2026-12-28T08:46:40.4066669+00:00" endTime="2026-12-28T08:46:40.8729348+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="73ad3f14-23ae-4435-bbc4-ff343dd4b41b" />
+    <UnitTestResult executionId="daa78f90-011b-45d3-9e4d-8346c2469132" testId="ca7b1bfe-15a9-f36c-46a0-4ce34db4d8bc" testName="symlink_and_directory_receipts_refuse_within_four_seconds" computerName="6434b33729aa" duration="00:00:05.6322789" startTime="2026-12-28T08:46:36.8688081+00:00" endTime="2026-12-28T08:46:42.5010870+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="daa78f90-011b-45d3-9e4d-8346c2469132" />
+    <UnitTestResult executionId="00960987-3d56-4fae-90bf-604f1b38c3cb" testId="09f45a05-f7e2-44dd-7afa-f3a2c94bf271" testName="C1233_FailurePaths(ExitedStderr)" computerName="6434b33729aa" duration="00:00:04.3032745" startTime="2026-12-28T08:46:40.8974771+00:00" endTime="2026-12-28T08:46:45.2007516+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="00960987-3d56-4fae-90bf-604f1b38c3cb">
+      <Output>
+        <StdOut>ExitedStderr ready=802ms return=4014ms deathCheck=1ms
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="b6a25753-4b5c-4109-af43-0158cb788102" testId="de131ca7-6cda-9f24-ad8b-bd8b31052bac" testName="linux_fifo_receipts_refuse_within_four_seconds" computerName="6434b33729aa" duration="00:00:07.2518839" startTime="2026-12-28T08:46:39.1684500+00:00" endTime="2026-12-28T08:46:46.4203339+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="b6a25753-4b5c-4109-af43-0158cb788102" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="Direct_row_cancel_reaches_slot_and_driver" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.checkpoints/bin/debug/net9.0/antiphon.tests.checkpoints.dll" id="601d96ab-4f96-494a-c714-b2af9f727fc5">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="e200502c-abb7-488b-9ac6-bec81f3a1654" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Checkpoints/bin/Debug/net9.0/Antiphon.Tests.Checkpoints.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Checkpoints.C1307CliCancellationTests" name="Direct_row_cancel_reaches_slot_and_driver" />
+    </UnitTest>
+    <UnitTest name="Main_interrupt_reaches_command_and_unsubscribes" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.checkpoints/bin/debug/net9.0/antiphon.tests.checkpoints.dll" id="690314bd-172d-94d6-f1a7-97eb56de1b3e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="2f957b66-4138-4ded-9113-74e9ccb95094" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Checkpoints/bin/Debug/net9.0/Antiphon.Tests.Checkpoints.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Checkpoints.C1307CliCancellationTests" name="Main_interrupt_reaches_command_and_unsubscribes" />
+    </UnitTest>
+    <UnitTest name="receipt_row_and_build_identities_refuse_blank_without_writing(null)" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.checkpoints/bin/debug/net9.0/antiphon.tests.checkpoints.dll" id="668bac60-c093-408c-508f-59cab8b151f4">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="e157c26c-2a02-49f5-9355-ceae5b8844d2" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Checkpoints/bin/Debug/net9.0/Antiphon.Tests.Checkpoints.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests" name="receipt_row_and_build_identities_refuse_blank_without_writing" />
+    </UnitTest>
+    <UnitTest name="Cancel_before_request_read_is_not_crash" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.checkpoints/bin/debug/net9.0/antiphon.tests.checkpoints.dll" id="2d9dddc3-a520-8f8e-7da2-9ffc5600a033">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="eca13a76-2545-493a-9133-30a7c5653b4f" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Checkpoints/bin/Debug/net9.0/Antiphon.Tests.Checkpoints.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Checkpoints.C1307CliCancellationTests" name="Cancel_before_request_read_is_not_crash" />
+    </UnitTest>
+    <UnitTest name="receipt_row_and_build_identities_refuse_blank_without_writing( &#x9;&#xD;&#xA;)" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.checkpoints/bin/debug/net9.0/antiphon.tests.checkpoints.dll" id="77dd58e6-0103-7186-e7ef-a468aff34f58">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="99437ce6-105c-4bb0-bb68-b5e4353596b7" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Checkpoints/bin/Debug/net9.0/Antiphon.Tests.Checkpoints.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests" name="receipt_row_and_build_identities_refuse_blank_without_writing" />
+    </UnitTest>
+    <UnitTest name="receipt_row_and_build_identities_refuse_blank_without_writing(CP-fixture)" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.checkpoints/bin/debug/net9.0/antiphon.tests.checkpoints.dll" id="33fd7a66-8254-a864-af65-23c3181a28a1">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="7edfca95-f497-4df2-8bb9-dbdbe6d915b4" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Checkpoints/bin/Debug/net9.0/Antiphon.Tests.Checkpoints.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests" name="receipt_row_and_build_identities_refuse_blank_without_writing" />
+    </UnitTest>
+    <UnitTest name="reused_receipt_fixture_matches_a_fresh_fixture_refusal" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.checkpoints/bin/debug/net9.0/antiphon.tests.checkpoints.dll" id="eb0e1ca7-2927-0e44-0865-02681925be0a">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="384639bd-0b39-4c7a-9080-2467dd26635c" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Checkpoints/bin/Debug/net9.0/Antiphon.Tests.Checkpoints.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests" name="reused_receipt_fixture_matches_a_fresh_fixture_refusal" />
+    </UnitTest>
+    <UnitTest name="Executor_cancel_persists_130" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.checkpoints/bin/debug/net9.0/antiphon.tests.checkpoints.dll" id="b973cbcc-95bc-5e9f-6fa9-7da7d72d70fa">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="6698c6fc-ac8f-49a4-a1b9-8fe58ad703c2" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Checkpoints/bin/Debug/net9.0/Antiphon.Tests.Checkpoints.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Checkpoints.C1307CliCancellationTests" name="Executor_cancel_persists_130" />
+    </UnitTest>
+    <UnitTest name="No_caller_cancel_preserves_existing_results" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.checkpoints/bin/debug/net9.0/antiphon.tests.checkpoints.dll" id="380861a3-d3d4-e68b-3f27-0ded83820a7e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="48f2214d-ba92-45eb-ae2d-1840a433295e" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Checkpoints/bin/Debug/net9.0/Antiphon.Tests.Checkpoints.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Checkpoints.C1307CliCancellationTests" name="No_caller_cancel_preserves_existing_results" />
+    </UnitTest>
+    <UnitTest name="receipt_row_and_build_identities_refuse_blank_without_writing()" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.checkpoints/bin/debug/net9.0/antiphon.tests.checkpoints.dll" id="3cd177b0-02d4-11d8-cdf4-b69f248969c9">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="5066803a-0281-4729-8ac3-8b6d7b5b0538" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Checkpoints/bin/Debug/net9.0/Antiphon.Tests.Checkpoints.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests" name="receipt_row_and_build_identities_refuse_blank_without_writing" />
+    </UnitTest>
+    <UnitTest name="malformed_collection_and_string_shapes_return_named_refusals" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.checkpoints/bin/debug/net9.0/antiphon.tests.checkpoints.dll" id="36d116bf-6477-d20b-e67b-ae36e6e04de1">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="10403736-cbe3-4fd0-a85b-d41bf0c2d734" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Checkpoints/bin/Debug/net9.0/Antiphon.Tests.Checkpoints.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests" name="malformed_collection_and_string_shapes_return_named_refusals" />
+    </UnitTest>
+    <UnitTest name="C1233_FailurePaths(LiveRoot)" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.checkpoints/bin/debug/net9.0/antiphon.tests.checkpoints.dll" id="1f13b430-8026-a4e4-17a4-c592b4ef066f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="1604e64c-2306-453a-afe7-8c9c5a9e96c7" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Checkpoints/bin/Debug/net9.0/Antiphon.Tests.Checkpoints.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests" name="C1233_FailurePaths" />
+    </UnitTest>
+    <UnitTest name="malformed_state_shape_by_verb_table_matches_documented_exits" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.checkpoints/bin/debug/net9.0/antiphon.tests.checkpoints.dll" id="a054369f-976f-f967-e420-8126f6339659">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="44047cac-57eb-4f1c-a2e1-365cdb04fe73" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Checkpoints/bin/Debug/net9.0/Antiphon.Tests.Checkpoints.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests" name="malformed_state_shape_by_verb_table_matches_documented_exits" />
+    </UnitTest>
+    <UnitTest name="reused_state_fixture_matches_a_fresh_fixture_refusal" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.checkpoints/bin/debug/net9.0/antiphon.tests.checkpoints.dll" id="193d044f-68f0-b63b-e022-194e77590505">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="73ad3f14-23ae-4435-bbc4-ff343dd4b41b" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Checkpoints/bin/Debug/net9.0/Antiphon.Tests.Checkpoints.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests" name="reused_state_fixture_matches_a_fresh_fixture_refusal" />
+    </UnitTest>
+    <UnitTest name="symlink_and_directory_receipts_refuse_within_four_seconds" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.checkpoints/bin/debug/net9.0/antiphon.tests.checkpoints.dll" id="ca7b1bfe-15a9-f36c-46a0-4ce34db4d8bc">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="daa78f90-011b-45d3-9e4d-8346c2469132" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Checkpoints/bin/Debug/net9.0/Antiphon.Tests.Checkpoints.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests" name="symlink_and_directory_receipts_refuse_within_four_seconds" />
+    </UnitTest>
+    <UnitTest name="C1233_FailurePaths(ExitedStderr)" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.checkpoints/bin/debug/net9.0/antiphon.tests.checkpoints.dll" id="09f45a05-f7e2-44dd-7afa-f3a2c94bf271">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="00960987-3d56-4fae-90bf-604f1b38c3cb" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Checkpoints/bin/Debug/net9.0/Antiphon.Tests.Checkpoints.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests" name="C1233_FailurePaths" />
+    </UnitTest>
+    <UnitTest name="linux_fifo_receipts_refuse_within_four_seconds" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.checkpoints/bin/debug/net9.0/antiphon.tests.checkpoints.dll" id="de131ca7-6cda-9f24-ad8b-bd8b31052bac">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="b6a25753-4b5c-4109-af43-0158cb788102" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.Checkpoints/bin/Debug/net9.0/Antiphon.Tests.Checkpoints.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Checkpoints.CheckpointReceiptSafetyTests" name="linux_fifo_receipts_refuse_within_four_seconds" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="601d96ab-4f96-494a-c714-b2af9f727fc5" executionId="e200502c-abb7-488b-9ac6-bec81f3a1654" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="690314bd-172d-94d6-f1a7-97eb56de1b3e" executionId="2f957b66-4138-4ded-9113-74e9ccb95094" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="668bac60-c093-408c-508f-59cab8b151f4" executionId="e157c26c-2a02-49f5-9355-ceae5b8844d2" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="2d9dddc3-a520-8f8e-7da2-9ffc5600a033" executionId="eca13a76-2545-493a-9133-30a7c5653b4f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="77dd58e6-0103-7186-e7ef-a468aff34f58" executionId="99437ce6-105c-4bb0-bb68-b5e4353596b7" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="33fd7a66-8254-a864-af65-23c3181a28a1" executionId="7edfca95-f497-4df2-8bb9-dbdbe6d915b4" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="eb0e1ca7-2927-0e44-0865-02681925be0a" executionId="384639bd-0b39-4c7a-9080-2467dd26635c" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="b973cbcc-95bc-5e9f-6fa9-7da7d72d70fa" executionId="6698c6fc-ac8f-49a4-a1b9-8fe58ad703c2" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="380861a3-d3d4-e68b-3f27-0ded83820a7e" executionId="48f2214d-ba92-45eb-ae2d-1840a433295e" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3cd177b0-02d4-11d8-cdf4-b69f248969c9" executionId="5066803a-0281-4729-8ac3-8b6d7b5b0538" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="36d116bf-6477-d20b-e67b-ae36e6e04de1" executionId="10403736-cbe3-4fd0-a85b-d41bf0c2d734" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="1f13b430-8026-a4e4-17a4-c592b4ef066f" executionId="1604e64c-2306-453a-afe7-8c9c5a9e96c7" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a054369f-976f-f967-e420-8126f6339659" executionId="44047cac-57eb-4f1c-a2e1-365cdb04fe73" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="193d044f-68f0-b63b-e022-194e77590505" executionId="73ad3f14-23ae-4435-bbc4-ff343dd4b41b" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ca7b1bfe-15a9-f36c-46a0-4ce34db4d8bc" executionId="daa78f90-011b-45d3-9e4d-8346c2469132" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="09f45a05-f7e2-44dd-7afa-f3a2c94bf271" executionId="00960987-3d56-4fae-90bf-604f1b38c3cb" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="de131ca7-6cda-9f24-ad8b-bd8b31052bac" executionId="b6a25753-4b5c-4109-af43-0158cb788102" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="17" executed="17" passed="17" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="6434b33729aa" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="6434b33729aa/Antiphon.Tests.Checkpoints-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

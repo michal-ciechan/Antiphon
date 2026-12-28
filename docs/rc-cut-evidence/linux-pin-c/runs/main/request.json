@@ -1,0 +1,44 @@
+{
+  "rows": [
+    "CP-merge-subset-tests",
+    "CP-invariants-tests",
+    "CP-merge-subset-DelegationDispatchRecoveryBoundaryTests",
+    "CP-merge-subset-ReleaseGatePlatformTests",
+    "CP-cut-companion-C2368_CheckpointOutputReleasesAndReusesSlot",
+    "CP-cut-companion-C2368_ReferenceFolderIsATrackedLinuxDefault",
+    "CP-cut-companion-C2368_TrackedReferenceFolderReachesSdk",
+    "CP-cut-companion-C495_VersionAdvertisesLandV2"
+  ],
+  "repeat": null,
+  "baseline": null,
+  "knownFlaky": [],
+  "rowTimeoutMinutes": null,
+  "totalTimeoutMinutes": null,
+  "hardWallTimeoutMinutes": null,
+  "parallel": null,
+  "serial": false,
+  "slots": "auto",
+  "repoRoot": "/work/worktrees/ws-31-d3",
+  "commit": "7501a3243271c5f54ef7e415ed87eef1f628a957",
+  "branch": "feat/card-task-589b2fed",
+  "expectedSourceSha": "7501a3243271c5f54ef7e415ed87eef1f628a957",
+  "source": {
+    "version": 1,
+    "sourceMode": "strict",
+    "start": {
+      "commit": "7501a3243271c5f54ef7e415ed87eef1f628a957",
+      "dirtyFiles": 0,
+      "fingerprint": "b34a37adc21b03380f11ad56d67c861672672949c804f033dfcdaaac5bf07e4a",
+      "observedAtUtc": "2026-12-28T07:36:46.9032822+00:00",
+      "captureStatus": "known",
+      "errorCode": null,
+      "worktreeRoot": "/work/worktrees/ws-31-d3"
+    },
+    "end": null,
+    "state": "unknown",
+    "buildSource": "unknown"
+  },
+  "ownerTaskId": "589b2fed-8d0f-44d8-b868-bc9bddf6e2b2",
+  "ownerSessionId": "cb8e6e09-b154-40ea-aa06-988a11a5f2b7",
+  "ownerAttempt": 1
+}

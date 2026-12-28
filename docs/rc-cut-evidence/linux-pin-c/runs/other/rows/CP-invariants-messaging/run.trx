@@ -1,0 +1,79 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="b98e2ba5-14ef-4e6d-a712-ac691cf9b24e" name="@6434b33729aa 2026-12-28 08:58:39.4166814" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-28T08:58:38.3635546Z" queuing="2026-12-28T08:58:38.3635546Z" start="2026-12-28T08:58:38.3635546Z" finish="2026-12-28T08:58:39.4180416Z" />
+  <TestSettings name="default" id="1ba5a5f7-04f2-4a16-913b-d232956ddf41">
+    <Deployment runDeploymentRoot="_6434b33729aa_2026-12-28_08_58_39.4166814" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="97f5a061-c156-4839-b21f-308863d21b6f" testId="6918bef0-eaef-11cc-9373-982878a732c1" testName="Nuget_org_push_list_is_a_closed_project_reference_set" computerName="6434b33729aa" duration="00:00:00.0356786" startTime="2026-12-28T08:58:39.0266814+00:00" endTime="2026-12-28T08:58:39.0623600+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="97f5a061-c156-4839-b21f-308863d21b6f" />
+    <UnitTestResult executionId="707e8c2d-bba9-4337-92d5-83ae8a5cb574" testId="bd641d25-1c59-4572-ec0a-a09af08ebb11" testName="Packed_projects_are_actually_packable" computerName="6434b33729aa" duration="00:00:00.0205286" startTime="2026-12-28T08:58:39.0266779+00:00" endTime="2026-12-28T08:58:39.0472065+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="707e8c2d-bba9-4337-92d5-83ae8a5cb574" />
+    <UnitTestResult executionId="3fdbe87b-22e6-4990-b951-1a3628c8c7b5" testId="3c0bf7d2-cdd8-455e-9d7b-188e6bff432b" testName="Registry_matches_compiled_metadata" computerName="6434b33729aa" duration="00:00:00.0956526" startTime="2026-12-28T08:58:39.0266776+00:00" endTime="2026-12-28T08:58:39.1223302+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="3fdbe87b-22e6-4990-b951-1a3628c8c7b5" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="Nuget_org_push_list_is_a_closed_project_reference_set" storage="/work/worktrees/ws-31-d3/tests/antiphon.messaging.tests/bin/debug/net9.0/antiphon.messaging.tests.dll" id="6918bef0-eaef-11cc-9373-982878a732c1">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="97f5a061-c156-4839-b21f-308863d21b6f" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Messaging.Tests/bin/Debug/net9.0/Antiphon.Messaging.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Messaging.Tests.Invariants.PublishWorkflowSanityTests" name="Nuget_org_push_list_is_a_closed_project_reference_set" />
+    </UnitTest>
+    <UnitTest name="Packed_projects_are_actually_packable" storage="/work/worktrees/ws-31-d3/tests/antiphon.messaging.tests/bin/debug/net9.0/antiphon.messaging.tests.dll" id="bd641d25-1c59-4572-ec0a-a09af08ebb11">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="707e8c2d-bba9-4337-92d5-83ae8a5cb574" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Messaging.Tests/bin/Debug/net9.0/Antiphon.Messaging.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Messaging.Tests.Invariants.PublishWorkflowSanityTests" name="Packed_projects_are_actually_packable" />
+    </UnitTest>
+    <UnitTest name="Registry_matches_compiled_metadata" storage="/work/worktrees/ws-31-d3/tests/antiphon.messaging.tests/bin/debug/net9.0/antiphon.messaging.tests.dll" id="3c0bf7d2-cdd8-455e-9d7b-188e6bff432b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="3fdbe87b-22e6-4990-b951-1a3628c8c7b5" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Messaging.Tests/bin/Debug/net9.0/Antiphon.Messaging.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.TestSupport.Invariants.TestClassificationGuardTests" name="Registry_matches_compiled_metadata" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="6918bef0-eaef-11cc-9373-982878a732c1" executionId="97f5a061-c156-4839-b21f-308863d21b6f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="bd641d25-1c59-4572-ec0a-a09af08ebb11" executionId="707e8c2d-bba9-4337-92d5-83ae8a5cb574" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3c0bf7d2-cdd8-455e-9d7b-188e6bff432b" executionId="3fdbe87b-22e6-4990-b951-1a3628c8c7b5" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="3" executed="3" passed="3" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="6434b33729aa" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="6434b33729aa/Antiphon.Messaging.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

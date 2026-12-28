@@ -1,0 +1,46 @@
+
+████████╗██╗   ██╗███╗   ██╗██╗████████╗
+╚══██╔══╝██║   ██║████╗  ██║██║╚══██╔══╝
+   ██║   ██║   ██║██╔██╗ ██║██║   ██║
+   ██║   ██║   ██║██║╚██╗██║██║   ██║
+   ██║   ╚██████╔╝██║ ╚████║██║   ██║
+   ╚═╝    ╚═════╝ ╚═╝  ╚═══╝╚═╝   ╚═╝
+
+   TUnit v1.44.0.0 | 64-bit | Debian GNU/Linux 12 (bookworm) | linux-x64 | .NET 9.0.23 | Microsoft Testing Platform v2.2.2
+
+   Engine Mode: SourceGenerated
+
+%3|1798445468.180|FAIL|rdkafka#producer-1| [thrd:localhost:19092/bootstrap]: localhost:19092/bootstrap: Connect to ipv4#127.0.0.1:19092 failed: Connection refused (after 0ms in state CONNECT)
+%3|1798445468.180|ERROR|rdkafka#producer-1| [thrd:localhost:19092/bootstrap]: 1/1 brokers are down
+%3|1798445468.183|ERROR|rdkafka#producer-1| [thrd:app]: rdkafka#producer-1: localhost:19092/bootstrap: Connect to ipv4#127.0.0.1:19092 failed: Connection refused (after 0ms in state CONNECT)
+%3|1798445468.937|FAIL|rdkafka#consumer-2| [thrd:localhost:19092/bootstrap]: localhost:19092/bootstrap: Connect to ipv4#127.0.0.1:19092 failed: Connection refused (after 0ms in state CONNECT)
+%3|1798445468.937|ERROR|rdkafka#consumer-2| [thrd:localhost:19092/bootstrap]: 1/1 brokers are down
+%3|1798445469.004|ERROR|rdkafka#consumer-2| [thrd:app]: rdkafka#consumer-2: localhost:19092/bootstrap: Connect to ipv4#127.0.0.1:19092 failed: Connection refused (after 0ms in state CONNECT)
+%3|1798445469.179|FAIL|rdkafka#producer-1| [thrd:localhost:19092/bootstrap]: localhost:19092/bootstrap: Connect to ipv4#127.0.0.1:19092 failed: Connection refused (after 0ms in state CONNECT, 1 identical error(s) suppressed)
+%3|1798445469.179|ERROR|rdkafka#producer-1| [thrd:app]: rdkafka#producer-1: localhost:19092/bootstrap: Connect to ipv4#127.0.0.1:19092 failed: Connection refused (after 0ms in state CONNECT, 1 identical error(s) suppressed)
+%3|1798445469.933|FAIL|rdkafka#consumer-2| [thrd:localhost:19092/bootstrap]: localhost:19092/bootstrap: Connect to ipv4#127.0.0.1:19092 failed: Connection refused (after 0ms in state CONNECT, 1 identical error(s) suppressed)
+%3|1798445469.933|ERROR|rdkafka#consumer-2| [thrd:app]: rdkafka#consumer-2: localhost:19092/bootstrap: Connect to ipv4#127.0.0.1:19092 failed: Connection refused (after 0ms in state CONNECT, 1 identical error(s) suppressed)
+%3|1798445492.690|FAIL|rdkafka#producer-3| [thrd:localhost:19092/bootstrap]: localhost:19092/bootstrap: Connect to ipv4#127.0.0.1:19092 failed: Connection refused (after 0ms in state CONNECT)
+%3|1798445492.690|ERROR|rdkafka#producer-3| [thrd:localhost:19092/bootstrap]: 1/1 brokers are down
+%3|1798445492.690|ERROR|rdkafka#producer-3| [thrd:app]: rdkafka#producer-3: localhost:19092/bootstrap: Connect to ipv4#127.0.0.1:19092 failed: Connection refused (after 0ms in state CONNECT)
+%3|1798445492.801|FAIL|rdkafka#consumer-4| [thrd:localhost:19092/bootstrap]: localhost:19092/bootstrap: Connect to ipv4#127.0.0.1:19092 failed: Connection refused (after 0ms in state CONNECT)
+%3|1798445492.801|ERROR|rdkafka#consumer-4| [thrd:localhost:19092/bootstrap]: 1/1 brokers are down
+%3|1798445492.801|ERROR|rdkafka#consumer-4| [thrd:app]: rdkafka#consumer-4: localhost:19092/bootstrap: Connect to ipv4#127.0.0.1:19092 failed: Connection refused (after 0ms in state CONNECT)
+%3|1798445493.690|FAIL|rdkafka#producer-3| [thrd:localhost:19092/bootstrap]: localhost:19092/bootstrap: Connect to ipv4#127.0.0.1:19092 failed: Connection refused (after 0ms in state CONNECT, 1 identical error(s) suppressed)
+%3|1798445493.690|ERROR|rdkafka#producer-3| [thrd:app]: rdkafka#producer-3: localhost:19092/bootstrap: Connect to ipv4#127.0.0.1:19092 failed: Connection refused (after 0ms in state CONNECT, 1 identical error(s) suppressed)
+%3|1798445493.802|FAIL|rdkafka#consumer-4| [thrd:localhost:19092/bootstrap]: localhost:19092/bootstrap: Connect to ipv4#127.0.0.1:19092 failed: Connection refused (after 0ms in state CONNECT, 1 identical error(s) suppressed)
+%3|1798445493.802|ERROR|rdkafka#consumer-4| [thrd:app]: rdkafka#consumer-4: localhost:19092/bootstrap: Connect to ipv4#127.0.0.1:19092 failed: Connection refused (after 0ms in state CONNECT, 1 identical error(s) suppressed)
+%3|1798445499.183|FAIL|rdkafka#producer-1| [thrd:localhost:19092/bootstrap]: localhost:19092/bootstrap: Connect to ipv4#127.0.0.1:19092 failed: Connection refused (after 0ms in state CONNECT, 30 identical error(s) suppressed)
+%3|1798445499.183|ERROR|rdkafka#producer-1| [thrd:app]: rdkafka#producer-1: localhost:19092/bootstrap: Connect to ipv4#127.0.0.1:19092 failed: Connection refused (after 0ms in state CONNECT, 30 identical error(s) suppressed)
+HTML test report written to: /work/worktrees/ws-31-d3/.antiphon/checkpoints/20261228-075836-d26c/rows/CP-merge-subset-e2e/Antiphon.E2E-linux-net9.0-report.html
+
+  In process file artifacts produced:
+    - /work/worktrees/ws-31-d3/.antiphon/checkpoints/20261228-075836-d26c/rows/CP-merge-subset-e2e/Antiphon.E2E-linux-net9.0-report.html
+    - /work/worktrees/ws-31-d3/.antiphon/checkpoints/20261228-075836-d26c/rows/CP-merge-subset-e2e/run.trx
+
+Test run summary: Passed! - /work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll (net9.0|x64)
+  total: 27
+  failed: 0
+  succeeded: 27
+  skipped: 0
+  duration: 1m 21s 070ms

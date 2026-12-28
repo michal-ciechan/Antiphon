@@ -1,0 +1,75 @@
+BUILD SLOT waiting label=cut28c-list-Antiphon.Server.Hosting.Tests position=7 occupied=3/4 elapsed=0m
+BUILD SLOT granted lease=fe05260f-f828-4680-8093-73c529c96740 waited=44s maxcpucount=6
+TUnit v1.44.0.0 | 64-bit | Debian GNU/Linux 12 (bookworm) | linux-x64 | .NET 9.0.23 | Microsoft Testing Platform v2.2.2
+Diagnostic file (level 'Trace' with async flush): /work/worktrees/ws-31-d3/.antiphon/cut28c-linux-cvQ8xAN6/discovery/Antiphon.Server.Hosting.Tests/diag/log_261228072538533.diag
+
+  Assembly_guard_and_factory_override_disable_the_Hangfire_worker
+  Configured_in_memory_storage_expires_after_eight_days
+  Recurring_census_job_is_not_registered_when_the_worker_is_disabled
+  C650_Program_registers_real_catchup_and_no_disabled_expectation_worker
+  Recurring_census_job_is_re_added_on_a_fresh_in_memory_host_with_London_daily_cron
+  AddOrUpdateCensusJob_works_from_a_DI_resolved_manager_without_priming_JobStorage_Current
+  Recurring_residue_job_is_re_added_on_a_fresh_in_memory_host_with_London_daily_cron
+  AddOrUpdateWorktreeResidueJob_works_from_a_DI_resolved_manager_without_priming_JobStorage_Current
+  Request_without_a_credential_is_refused_whatever_its_address
+  C658_Loopback_proxy_shaped_request_without_credential_is_refused
+  C658_Header_token_grants_the_dashboard_from_a_non_loopback_address
+  C658_Wrong_header_token_is_refused_from_loopback
+  C658_Login_link_sets_a_dashboard_cookie_that_grants_once_redeemed
+  unbounded_commands_get_a_finite_budget_when_session_lock_timeout_is_disabled
+  startup_migrates_the_resolved_database_and_leaves_the_early_database_empty
+  startup_reports_an_expired_seed_lock_budget_while_the_lock_is_still_held
+  Sessions_without_the_header_is_403_operator_token_required
+  Sessions_with_a_wrong_token_is_403
+  Login_with_an_unknown_nonce_is_403_and_sets_no_cookie
+  Login_over_https_marks_the_cookie_Secure
+  Login_through_the_local_https_proxy_marks_the_cookie_Secure
+  Login_over_http_or_with_a_forwarded_proto_from_a_remote_peer_is_not_Secure
+  Unconfirmable_sent_row_is_visible_until_operator_abandons_it(Running)
+  Unconfirmable_sent_row_is_visible_until_operator_abandons_it(Stopped)
+  Unconfirmable_sent_row_is_visible_until_operator_abandons_it(Failed)
+  Abandon_requires_operator_and_reason_and_is_idempotently_audited
+  Abandon_refuses_rows_without_an_unresolved_sent_attempt(confirmed)
+  Abandon_refuses_rows_without_an_unresolved_sent_attempt(late-confirmed)
+  Abandon_refuses_rows_without_an_unresolved_sent_attempt(pending)
+  Abandon_refuses_rows_without_an_unresolved_sent_attempt(zero-attempt)
+  Abandon_refuses_rows_without_an_unresolved_sent_attempt(ordinary-canceled)
+  Another_session_cannot_abandon_the_row
+  Late_prompt_after_abandon_leaves_row_terminal_and_never_types(False)
+  Late_prompt_after_abandon_leaves_row_terminal_and_never_types(True)
+  Grok_rules_late_prompt_does_not_resurrect_abandoned_input
+  Grok_rules_confirmation_races_abandon_without_resurrection(False)
+  Grok_rules_confirmation_races_abandon_without_resurrection(True)
+  Abandon_reason_problem_details_pin_the_exact_field_and_message(0)
+  Abandon_reason_problem_details_pin_the_exact_field_and_message(1001)
+  Current_unconfirmed_listings_are_bounded_and_every_row_is_reachable(False)
+  Current_unconfirmed_listings_are_bounded_and_every_row_is_reachable(True)
+  Abandoned_current_rules_keep_an_explicit_fresh_start_attention_until_generation_changes
+  Abandon_and_late_confirmation_serialize_without_resurrection(False)
+  Abandon_and_late_confirmation_serialize_without_resurrection(True)
+  Missing_server_routes_return_route_not_found_problem_details(GET, /api/no-such-route)
+  Missing_server_routes_return_route_not_found_problem_details(GET, /api/review-evals/no-such-list)
+  Missing_server_routes_return_route_not_found_problem_details(GET, /api/cards/not-a-route-xyz/unknown-segment)
+  Missing_server_routes_return_route_not_found_problem_details(POST, /api/does-not-exist)
+  Missing_server_routes_return_route_not_found_problem_details(DELETE, /api/does-not-exist)
+  Missing_server_routes_return_route_not_found_problem_details(GET, /api)
+  Missing_server_routes_return_route_not_found_problem_details(GET, /API/does-not-exist)
+  Missing_server_routes_return_route_not_found_problem_details(GET, /api/does-not-exist·json)
+  Missing_server_routes_return_route_not_found_problem_details(GET, /hubs/no-such-hub)
+  Missing_server_routes_return_route_not_found_problem_details(POST, /hubs/no-such-hub/negotiate)
+  Missing_server_routes_return_route_not_found_problem_details(GET, /metrics/no-such-metric)
+  Missing_server_routes_return_route_not_found_problem_details(GET, /health/no-such-check)
+  Client_routes_serve_index(/)
+  Client_routes_serve_index(/review/runs)
+  Client_routes_serve_index(/reviews/evals)
+  Client_routes_serve_index(/byoa/reviews)
+  Client_routes_serve_index(/byoa/keys)
+  Client_routes_serve_index(/apiary)
+  Client_routes_serve_index(/hubsy)
+  Client_routes_serve_index(/healthy)
+  Static_asset_is_served
+  Mapped_endpoints_keep_their_responses
+
+Test discovery summary: found 66 test(s) - /work/worktrees/ws-31-d3/tests/Antiphon.Server.Hosting.Tests/bin/Debug/net9.0/Antiphon.Server.Hosting.Tests.dll (net9.0|x64)
+  duration: 697ms
+BUILD SLOT released lease=fe05260f-f828-4680-8093-73c529c96740 held=3s

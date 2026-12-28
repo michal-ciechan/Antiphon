@@ -1,0 +1,41 @@
+
+  Determining projects to restore...
+/work/worktrees/ws-31-d3/tests/Antiphon.Messaging.Tests/Antiphon.Messaging.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-4625-4j76-fww9
+/work/worktrees/ws-31-d3/tests/Antiphon.Messaging.Tests/Antiphon.Messaging.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-mr8r-92fq-pj8p
+/work/worktrees/ws-31-d3/tests/Antiphon.Messaging.Tests/Antiphon.Messaging.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-q834-8qmm-v933
+  Restored /work/worktrees/ws-31-d3/tools/Antiphon.Messaging.SchemaGen/Antiphon.Messaging.SchemaGen.csproj (in 1.92 sec).
+  Restored /work/worktrees/ws-31-d3/src/Antiphon.Messaging.Service/Antiphon.Messaging.Service.csproj (in 2 sec).
+  Restored /work/worktrees/ws-31-d3/src/Antiphon.Messaging.FakeGateway/Antiphon.Messaging.FakeGateway.csproj (in 1.93 sec).
+  Restored /work/worktrees/ws-31-d3/samples/EchoGateway/EchoGateway.csproj (in 1.95 sec).
+  Restored /work/worktrees/ws-31-d3/tests/Antiphon.Messaging.Tests/Antiphon.Messaging.Tests.csproj (in 2.08 sec).
+  9 of 14 projects are up-to-date for restore.
+/work/worktrees/ws-31-d3/tests/Antiphon.Messaging.Tests/Antiphon.Messaging.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-4625-4j76-fww9
+/work/worktrees/ws-31-d3/tests/Antiphon.Messaging.Tests/Antiphon.Messaging.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-mr8r-92fq-pj8p
+/work/worktrees/ws-31-d3/tests/Antiphon.Messaging.Tests/Antiphon.Messaging.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-q834-8qmm-v933
+  Antiphon.Messaging -> /work/worktrees/ws-31-d3/src/Antiphon.Messaging/bin/Debug/net9.0/Antiphon.Messaging.dll
+  Antiphon.Postgres -> /work/worktrees/ws-31-d3/src/Antiphon.Postgres/bin/Debug/net9.0/Antiphon.Postgres.dll
+  Antiphon.Messaging.Slack -> /work/worktrees/ws-31-d3/src/Antiphon.Messaging.Slack/bin/Debug/net9.0/Antiphon.Messaging.Slack.dll
+  Antiphon.Messaging.Client -> /work/worktrees/ws-31-d3/src/Antiphon.Messaging.Client/bin/Debug/net9.0/Antiphon.Messaging.Client.dll
+  Antiphon.Messaging.Teams -> /work/worktrees/ws-31-d3/src/Antiphon.Messaging.Teams/bin/Debug/net9.0/Antiphon.Messaging.Teams.dll
+  Antiphon.Messaging.Gateway -> /work/worktrees/ws-31-d3/src/Antiphon.Messaging.Gateway/bin/Debug/net9.0/Antiphon.Messaging.Gateway.dll
+  Antiphon.Messaging.Telegram -> /work/worktrees/ws-31-d3/src/Antiphon.Messaging.Telegram/bin/Debug/net9.0/Antiphon.Messaging.Telegram.dll
+  EchoGateway -> /work/worktrees/ws-31-d3/samples/EchoGateway/bin/Debug/net9.0/EchoGateway.dll
+  Antiphon.Messaging.SchemaGen -> /work/worktrees/ws-31-d3/tools/Antiphon.Messaging.SchemaGen/bin/Debug/net9.0/Antiphon.Messaging.SchemaGen.dll
+  Antiphon.Messaging.FakeGateway -> /work/worktrees/ws-31-d3/src/Antiphon.Messaging.FakeGateway/bin/Debug/net9.0/Antiphon.Messaging.FakeGateway.dll
+  Antiphon.Messaging.Client.Testing -> /work/worktrees/ws-31-d3/src/Antiphon.Messaging.Client.Testing/bin/Debug/net9.0/Antiphon.Messaging.Client.Testing.dll
+  Antiphon.Messaging.Service -> /work/worktrees/ws-31-d3/src/Antiphon.Messaging.Service/bin/Debug/net9.0/Antiphon.Messaging.Service.dll
+  Antiphon.Analyzers -> /work/worktrees/ws-31-d3/src/Antiphon.Analyzers/bin/Debug/netstandard2.0/Antiphon.Analyzers.dll
+  Antiphon.Messaging.Tests -> /work/worktrees/ws-31-d3/tests/Antiphon.Messaging.Tests/bin/Debug/net9.0/Antiphon.Messaging.Tests.dll
+
+Build succeeded.
+
+/work/worktrees/ws-31-d3/tests/Antiphon.Messaging.Tests/Antiphon.Messaging.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-4625-4j76-fww9
+/work/worktrees/ws-31-d3/tests/Antiphon.Messaging.Tests/Antiphon.Messaging.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-mr8r-92fq-pj8p
+/work/worktrees/ws-31-d3/tests/Antiphon.Messaging.Tests/Antiphon.Messaging.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-q834-8qmm-v933
+/work/worktrees/ws-31-d3/tests/Antiphon.Messaging.Tests/Antiphon.Messaging.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-4625-4j76-fww9
+/work/worktrees/ws-31-d3/tests/Antiphon.Messaging.Tests/Antiphon.Messaging.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-mr8r-92fq-pj8p
+/work/worktrees/ws-31-d3/tests/Antiphon.Messaging.Tests/Antiphon.Messaging.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-q834-8qmm-v933
+    6 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:15.06

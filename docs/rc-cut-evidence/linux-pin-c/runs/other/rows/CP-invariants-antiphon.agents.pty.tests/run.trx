@@ -1,0 +1,646 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="a51ccbae-586c-40e0-a8f4-bb639f351077" name="@6434b33729aa 2026-12-28 08:52:06.3350134" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-28T08:51:49.719998Z" queuing="2026-12-28T08:51:49.719998Z" start="2026-12-28T08:51:49.719998Z" finish="2026-12-28T08:52:06.3357605Z" />
+  <TestSettings name="default" id="598124cb-de10-471d-a285-232e781474cf">
+    <Deployment runDeploymentRoot="_6434b33729aa_2026-12-28_08_52_06.3350134" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="a0361f89-f20b-42f9-928a-73697b527b6a" testId="fdd1b2a0-4723-3016-29e2-367d7a75ea48" testName="Guard_classifies_async_iterator_state_machines_by_the_owning_method" computerName="6434b33729aa" duration="00:00:00.0429884" startTime="2026-12-28T08:51:50.2970256+00:00" endTime="2026-12-28T08:51:50.3400140+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="a0361f89-f20b-42f9-928a-73697b527b6a" />
+    <UnitTestResult executionId="f2609238-d67f-49d7-bf57-0da7fef0dec3" testId="785e91cb-9210-d324-afd8-540ef35f4af9" testName="Guard_refuses_state_machines_without_MoveNext" computerName="6434b33729aa" duration="00:00:00.0478584" startTime="2026-12-28T08:51:50.2970209+00:00" endTime="2026-12-28T08:51:50.3448793+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f2609238-d67f-49d7-bf57-0da7fef0dec3" />
+    <UnitTestResult executionId="d7d79826-be04-4177-8d26-a0eaa7be2b8f" testId="1de5214e-2bea-abb4-7128-5a8bbb48e7df" testName="CrlfCheckoutCountsSanitizerAnchorsOnce" computerName="6434b33729aa" duration="00:00:00.0061450" startTime="2026-12-28T08:51:50.3066300+00:00" endTime="2026-12-28T08:51:50.3127750+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d7d79826-be04-4177-8d26-a0eaa7be2b8f" />
+    <UnitTestResult executionId="769d0fa1-b746-41c2-8d94-7f3ae3368937" testId="ad047927-838a-4972-95b0-9db328ca2c2e" testName="Guard_classifies_async_method_state_machines_by_the_owning_method" computerName="6434b33729aa" duration="00:00:00.0429565" startTime="2026-12-28T08:51:50.2970574+00:00" endTime="2026-12-28T08:51:50.3400139+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="769d0fa1-b746-41c2-8d94-7f3ae3368937" />
+    <UnitTestResult executionId="7e7cb483-c045-4d05-aadf-38d26b3205e8" testId="73a6f8c4-aa7a-7483-5063-9fb3122d30c2" testName="Guard_classifies_iterator_state_machines_by_the_owning_method" computerName="6434b33729aa" duration="00:00:00.0430273" startTime="2026-12-28T08:51:50.2970364+00:00" endTime="2026-12-28T08:51:50.3400637+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="7e7cb483-c045-4d05-aadf-38d26b3205e8" />
+    <UnitTestResult executionId="77016e03-a87e-4ade-beb6-91f4ca06daa5" testId="a9161472-93b0-d4c4-a3e3-fe55ea51cd05" testName="Process_spawning_classes_carry_the_limiter" computerName="6434b33729aa" duration="00:00:00.0022277" startTime="2026-12-28T08:51:50.3527739+00:00" endTime="2026-12-28T08:51:50.3550016+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="77016e03-a87e-4ade-beb6-91f4ca06daa5" />
+    <UnitTestResult executionId="5d097ca7-990a-4ec4-b831-481131b3b8dc" testId="36bf9ad5-c969-e614-358d-cacdf786f28d" testName="Guard_detects_lambdas_closures_and_parameter_helpers_by_the_owning_method" computerName="6434b33729aa" duration="00:00:00.0710957" startTime="2026-12-28T08:51:50.2970478+00:00" endTime="2026-12-28T08:51:50.3681435+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="5d097ca7-990a-4ec4-b831-481131b3b8dc">
+      <Output>
+        <StdOut>[CARD-0045] cleared inherited ANTIPHON_PTY_BACKEND='inbox' — pty tests declare their backend; the suite means the same thing whoever launched it.
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="4f5c1e25-b935-4d1f-bac1-ee4682d12218" testId="0d0ea09f-56a4-fd3d-cc88-a22fd206d90c" testName="Markers_do_not_expand_policy_exclusions" computerName="6434b33729aa" duration="00:00:00.3987786" startTime="2026-12-28T08:51:50.3699522+00:00" endTime="2026-12-28T08:51:50.7687308+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="4f5c1e25-b935-4d1f-bac1-ee4682d12218" />
+    <UnitTestResult executionId="8c15cf58-2914-4027-8456-c2e61c876f15" testId="6e3d1014-f73c-8972-cd70-ff4afe9b49f6" testName="Policy_rows_require_pinned_attribute" computerName="6434b33729aa" duration="00:00:00.4233832" startTime="2026-12-28T08:51:50.3527398+00:00" endTime="2026-12-28T08:51:50.7761230+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="8c15cf58-2914-4027-8456-c2e61c876f15" />
+    <UnitTestResult executionId="be1eb2dd-6fae-41d2-bdcc-02085cd7f781" testId="3c0bf7d2-cdd8-455e-9d7b-188e6bff432b" testName="Registry_matches_compiled_metadata" computerName="6434b33729aa" duration="00:00:00.0878632" startTime="2026-12-28T08:51:50.7697852+00:00" endTime="2026-12-28T08:51:50.8576484+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="be1eb2dd-6fae-41d2-bdcc-02085cd7f781" />
+    <UnitTestResult executionId="03993c72-3d0d-46c7-bbe5-2e0da0d427f8" testId="55a943bb-2c1a-ba93-211a-56bc0b53b6de" testName="Pinned_attribute_contract_matches_native_platform" computerName="6434b33729aa" duration="00:00:00.5773064" startTime="2026-12-28T08:51:50.3655176+00:00" endTime="2026-12-28T08:51:50.9428240+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="03993c72-3d0d-46c7-bbe5-2e0da0d427f8" />
+    <UnitTestResult executionId="26d75455-ece7-4edb-83cc-8cba1b7be2ce" testId="fb424d42-3310-1267-ebc7-ee230cd775fe" testName="Session_callers_use_the_attested_executable" computerName="6434b33729aa" duration="00:00:00.9160625" startTime="2026-12-28T08:51:50.3528298+00:00" endTime="2026-12-28T08:51:51.2688923+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="26d75455-ece7-4edb-83cc-8cba1b7be2ce" />
+    <UnitTestResult executionId="dcfe5b90-f115-43f0-ab4e-5069ca5b36ce" testId="23fc40fa-ef5f-a615-ae53-ac04788d15a5" testName="ConPty_environment_mutators_are_unkeyed_not_in_parallel" computerName="6434b33729aa" duration="00:00:02.6454114" startTime="2026-12-28T08:51:50.2970210+00:00" endTime="2026-12-28T08:51:52.9424324+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="dcfe5b90-f115-43f0-ab4e-5069ca5b36ce" />
+    <UnitTestResult executionId="37af6262-a9f6-4175-89b7-06a026dbf558" testId="bd717a99-23cf-b422-8679-35d08faafa6a" testName="CanarySinksCannotBypassSanitizer" computerName="6434b33729aa" duration="00:00:06.5197959" startTime="2026-12-28T08:51:50.3528290+00:00" endTime="2026-12-28T08:51:56.8726249+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="37af6262-a9f6-4175-89b7-06a026dbf558">
+      <Output>
+        <StdOut>C1545 PC-41 assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-actual
+C1545 D3-TraceError assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 D3-Ternary assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 D3-CrossFile assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 SM-CondW assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-console
+C1545 PC-38 assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-console
+C1545 SM-Hold assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-skip
+C1545 SM-Group assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-console
+C1545 SM-Lines assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-file
+C1545 N7 assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-console
+C1545 D3-Member assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 SM-S2b assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-console
+C1545 SM-Split assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-actual
+C1545 SM-S2w assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-skip
+C1545 D3-ActionField assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 D3-StringWriter assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 R1D2-ForEachLog assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 D3-OpenWrite assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 SM-Fmt assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-console
+C1545 SM-Ctx assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-console
+C1545 N3 assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-skip
+C1545 SM-Dbg assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-assertion
+C1545 SM-When assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-skip
+C1545 SM-Alias assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-console
+C1545 D3-ExData assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 SM-Create assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-file
+C1545 SM-Dir assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-file
+C1545 R1D2-Predicate assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 SM-S1 assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-console
+C1545 D3-CreateText assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 SM-S1a assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-console
+C1545 D3-Lambda assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 R1D3-ParamAlias assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 D3-SetEnv assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 SM-File assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-file
+C1545 D3-StdErr assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 PC-39 assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-assertion
+C1545 SM-Box assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-skip
+C1545 SM-GroupArg assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-console
+C1545 D3-LinesAsync assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 SM-Arr assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-actual
+C1545 SM-AliasOut assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-console
+C1545 D3-LocalHelper assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 SM-Out assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-console
+C1545 R1D3-AliasBag assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 N4 assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-assertion
+C1545 SM-Stream assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-file
+C1545 D3-ListJoin assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 R1D2-SelectLog assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 N1 assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-skip
+C1545 SM-Unless assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-skip
+C1545 D3-LocalThrow assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 R1D2-Group assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 D3-ExDataAdd assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 SM-S2 assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-skip
+C1545 D3-AppendText assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 SM-Move assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-file
+C1545 PC-40 assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-skip
+C1545 D3-Reflection assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 D3-Field assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 SM-S1w assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-console
+C1545 R1D2-QueryLet assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 SM-Pair assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-skip
+C1545 SM-Proc assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-process
+C1545 R1D2-ForEachThrow assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 SM-Fast assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-assertion
+C1545 D3-Copy assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 SM-Cond assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-console
+C1545 N6 assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-skip
+C1545 R1D3-CatchData assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 R1D2-Query assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 SM-Err assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-console
+C1545 D3-OutputWriter assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 R1D2-SiblingArg assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 N2 assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-file
+C1545 SM-Sb assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-skip
+C1545 R1D3-RefField assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-any
+C1545 PC-41 assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-actual
+C1545 SM-Group assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-console
+C1545 N3 assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-skip
+C1545 PC-38 assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-console
+C1545 SM-Fmt assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-console
+C1545 N7 assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-console
+C1545 SM-CondW assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-console
+C1545 SM-Ctx assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-console
+C1545 SM-S2b assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-console
+C1545 SM-Lines assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-file
+C1545 SM-When assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-skip
+C1545 SM-S1 assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-console
+C1545 SM-Split assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-actual
+C1545 SM-S2w assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-skip
+C1545 SM-GroupArg assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-console
+C1545 SM-Hold assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-skip
+C1545 N4 assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-assertion
+C1545 SM-S2 assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-skip
+C1545 SM-File assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-file
+C1545 PC-39 assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-assertion
+C1545 SM-Alias assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-console
+C1545 N1 assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-skip
+C1545 SM-Create assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-file
+C1545 SM-Dir assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-file
+C1545 SM-Unless assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-skip
+C1545 SM-Cond assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-console
+C1545 SM-Arr assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-actual
+C1545 SM-S1a assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-console
+C1545 SM-Dbg assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-assertion
+C1545 SM-Out assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-console
+C1545 N6 assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-skip
+C1545 SM-Proc assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-process
+C1545 PC-40 assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-skip
+C1545 SM-AliasOut assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-console
+C1545 SM-Stream assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-file
+C1545 SM-Move assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-file
+C1545 N2 assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-file
+C1545 D3-Ternary assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 D3-LinesAsync assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 D3-CrossFile assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 SM-Err assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-console
+C1545 D3-ActionField assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 D3-Member assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 D3-ListJoin assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 D3-TraceError assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 SM-Sb assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-skip
+C1545 SM-S1w assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-console
+C1545 D3-StringWriter assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 SM-Box assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-skip
+C1545 D3-OpenWrite assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 D3-CreateText assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 SM-Fast assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-assertion
+C1545 D3-OutputWriter assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 D3-SetEnv assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 D3-Lambda assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 D3-AppendText assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 D3-ExData assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 R1D2-Group assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 D3-Copy assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 R1D2-QueryLet assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 R1D2-Query assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 D3-StdErr assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 R1D2-Predicate assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 SM-Pair assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-skip
+C1545 R1D3-RefField assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 D3-LocalHelper assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 R1D2-ForEachLog assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 R1D3-ParamAlias assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 D3-ExDataAdd assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 D3-Field assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 D3-LocalThrow assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 D3-Reflection assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 R1D3-AliasBag assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 R1D2-SelectLog assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 R1D2-ForEachThrow assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 R1D2-SiblingArg assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 R1D3-CatchData assertion-red; restored-green Submitting_via_two_writes_completes_a_turn raw-any
+C1545 D3-TraceError assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 PC-38 assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-console
+C1545 D3-OpenWrite assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 D3-Ternary assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 PC-41 assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-actual
+C1545 N3 assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-skip
+C1545 R1D2-Predicate assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 SM-Dbg assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-assertion
+C1545 SM-Group assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-console
+C1545 R1D2-QueryLet assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 D3-ActionField assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 SM-Lines assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-file
+C1545 SM-Split assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-actual
+C1545 N7 assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-console
+C1545 SM-Fmt assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-console
+C1545 D3-CrossFile assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 R1D3-AliasBag assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 D3-ListJoin assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 PC-39 assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-assertion
+C1545 N4 assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-assertion
+C1545 SM-Ctx assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-console
+C1545 SM-S2b assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-console
+C1545 SM-When assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-skip
+C1545 SM-Hold assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-skip
+C1545 D3-CreateText assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 SM-S2w assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-skip
+C1545 D3-SetEnv assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 D3-LinesAsync assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 SM-GroupArg assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-console
+C1545 D3-StringWriter assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 R1D2-ForEachLog assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 SM-S1 assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-console
+C1545 D3-Member assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 SM-CondW assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-console
+C1545 R1D3-CatchData assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 D3-OutputWriter assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 D3-Field assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 D3-AppendText assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 SM-Arr assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-actual
+C1545 SM-Alias assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-console
+C1545 SM-Dir assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-file
+C1545 R1D3-ParamAlias assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 R1D3-RefField assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 D3-Copy assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 R1D2-Group assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 D3-LocalHelper assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 D3-StdErr assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 D3-ExData assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 R1D2-SelectLog assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 SM-S1a assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-console
+C1545 PC-40 assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-skip
+C1545 SM-Cond assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-console
+C1545 N6 assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-skip
+C1545 SM-File assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-file
+C1545 SM-Create assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-file
+C1545 SM-AliasOut assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-console
+C1545 N1 assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-skip
+C1545 R1D2-ForEachThrow assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 R1D2-Query assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 SM-Fast assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-assertion
+C1545 SM-Unless assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-skip
+C1545 D3-Reflection assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 D3-Lambda assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 SM-Box assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-skip
+C1545 SM-S2 assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-skip
+C1545 R1D2-SiblingArg assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 SM-Out assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-console
+C1545 D3-ExDataAdd assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 SM-Stream assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-file
+C1545 SM-S1w assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-console
+C1545 SM-Proc assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-process
+C1545 SM-Sb assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-skip
+C1545 SM-Move assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-file
+C1545 D3-LocalThrow assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-any
+C1545 SM-Pair assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-skip
+C1545 N2 assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-file
+C1545 SM-Err assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt raw-console
+C1545 R2D1-FieldStore assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user
+C1545 R2D1-FieldOut assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user
+C1545 R2D1-PropertyStore assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user
+C1545 R2D1-Discard discard-zero; restored-green Control_auto_connects_a_bridge_session_before_the_first_user
+C1545 R2D1-DiscardOut discard-zero; restored-green Control_auto_connects_a_bridge_session_before_the_first_user
+C1545 R2D1-OtherParameter discard-zero; restored-green Control_auto_connects_a_bridge_session_before_the_first_user
+C1545 R2D1-OwnParameter discard-zero; restored-green Control_auto_connects_a_bridge_session_before_the_first_user
+C1545 R3D1-FieldLambda assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user
+C1545 R3D1-FieldForeach assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user
+C1545 R3D1-FieldLambdaOut assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user
+C1545 R3D1-OtherLambda discard-zero; restored-green Control_auto_connects_a_bridge_session_before_the_first_user
+C1545 R3D1-OwnLambda discard-zero; restored-green Control_auto_connects_a_bridge_session_before_the_first_user
+C1545 R3A1-FieldOtherParameter assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user
+C1545 R3A1-OwnParameter discard-zero; restored-green Control_auto_connects_a_bridge_session_before_the_first_user
+C1545 R2D1-FieldStore assertion-red; restored-green Submitting_via_two_writes_completes_a_turn
+C1545 R2D1-FieldOut assertion-red; restored-green Submitting_via_two_writes_completes_a_turn
+C1545 R2D1-PropertyStore assertion-red; restored-green Submitting_via_two_writes_completes_a_turn
+C1545 R2D1-Discard discard-zero; restored-green Submitting_via_two_writes_completes_a_turn
+C1545 R2D1-DiscardOut discard-zero; restored-green Submitting_via_two_writes_completes_a_turn
+C1545 R2D1-OtherParameter discard-zero; restored-green Submitting_via_two_writes_completes_a_turn
+C1545 R2D1-OwnParameter discard-zero; restored-green Submitting_via_two_writes_completes_a_turn
+C1545 R3D1-FieldLambda assertion-red; restored-green Submitting_via_two_writes_completes_a_turn
+C1545 R3D1-FieldForeach assertion-red; restored-green Submitting_via_two_writes_completes_a_turn
+C1545 R3D1-FieldLambdaOut assertion-red; restored-green Submitting_via_two_writes_completes_a_turn
+C1545 R3D1-OtherLambda discard-zero; restored-green Submitting_via_two_writes_completes_a_turn
+C1545 R3D1-OwnLambda discard-zero; restored-green Submitting_via_two_writes_completes_a_turn
+C1545 R3A1-FieldOtherParameter assertion-red; restored-green Submitting_via_two_writes_completes_a_turn
+C1545 R3A1-OwnParameter discard-zero; restored-green Submitting_via_two_writes_completes_a_turn
+C1545 R2D1-FieldStore assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt
+C1545 R2D1-FieldOut assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt
+C1545 R2D1-PropertyStore assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt
+C1545 R2D1-Discard discard-zero; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt
+C1545 R2D1-DiscardOut discard-zero; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt
+C1545 R2D1-OtherParameter discard-zero; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt
+C1545 R2D1-OwnParameter discard-zero; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt
+C1545 R3D1-FieldLambda assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt
+C1545 R3D1-FieldForeach assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt
+C1545 R3D1-FieldLambdaOut assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt
+C1545 R3D1-OtherLambda discard-zero; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt
+C1545 R3D1-OwnLambda discard-zero; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt
+C1545 R3A1-FieldOtherParameter assertion-red; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt
+C1545 R3A1-OwnParameter discard-zero; restored-green C514_Idle_menu_clearance_preserves_bridge_and_converts_prompt
+C1545 N8 assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-console
+C1545 SM-Using assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-console
+C1545 SM-UAlias assertion-red; restored-green Control_auto_connects_a_bridge_session_before_the_first_user raw-console
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="cbda604b-a1f3-4640-8bde-749ddec8c9a6" testId="3305f5e4-626a-c2d3-cb69-5acd956dc1ef" testName="Sanitizer_source_anchors_are_executable" computerName="6434b33729aa" duration="00:00:07.0060178" startTime="2026-12-28T08:51:56.8740547+00:00" endTime="2026-12-28T08:52:03.8800725+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="cbda604b-a1f3-4640-8bde-749ddec8c9a6">
+      <Output>
+        <StdOut>C1545 PC-33 assertion-red; restored-green payloadHasSentinel
+C1545 PC-34 assertion-red; restored-green payloadHasScreenSentinel
+C1545 PC-35 assertion-red; restored-green payloadHasCredentialSentinel
+C1545 PC-36 assertion-red; restored-green payloadHasDeviceSentinel
+C1545 PC-37 assertion-red; restored-green actualSinkHasCaseMarker
+C1545 SM-S4 assertion-red; restored-green
+C1545 SM-S5 assertion-red; restored-green
+C1545 SM-S6 assertion-red; restored-green
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="f9ae183f-8fbc-4f3c-93d2-fa78cda5e87d" testId="b2ea4877-4a9e-b42b-accb-3800cceef126" testName="ExactPtyCoreRoster" computerName="6434b33729aa" duration="00:00:02.3130220" startTime="2026-12-28T08:52:03.8819251+00:00" endTime="2026-12-28T08:52:06.1949471+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f9ae183f-8fbc-4f3c-93d2-fa78cda5e87d" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="Guard_classifies_async_iterator_state_machines_by_the_owning_method" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="fdd1b2a0-4723-3016-29e2-367d7a75ea48">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="a0361f89-f20b-42f9-928a-73697b527b6a" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.Invariants.ConPtyEnvironmentIsolationGuardTests" name="Guard_classifies_async_iterator_state_machines_by_the_owning_method" />
+    </UnitTest>
+    <UnitTest name="Guard_refuses_state_machines_without_MoveNext" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="785e91cb-9210-d324-afd8-540ef35f4af9">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="f2609238-d67f-49d7-bf57-0da7fef0dec3" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.Invariants.ConPtyEnvironmentIsolationGuardTests" name="Guard_refuses_state_machines_without_MoveNext" />
+    </UnitTest>
+    <UnitTest name="CrlfCheckoutCountsSanitizerAnchorsOnce" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="1de5214e-2bea-abb4-7128-5a8bbb48e7df">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="d7d79826-be04-4177-8d26-a0eaa7be2b8f" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.Invariants.LiveClaudeEvidenceWiringInvariantTests" name="CrlfCheckoutCountsSanitizerAnchorsOnce" />
+    </UnitTest>
+    <UnitTest name="Guard_classifies_async_method_state_machines_by_the_owning_method" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="ad047927-838a-4972-95b0-9db328ca2c2e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="769d0fa1-b746-41c2-8d94-7f3ae3368937" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.Invariants.ConPtyEnvironmentIsolationGuardTests" name="Guard_classifies_async_method_state_machines_by_the_owning_method" />
+    </UnitTest>
+    <UnitTest name="Guard_classifies_iterator_state_machines_by_the_owning_method" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="73a6f8c4-aa7a-7483-5063-9fb3122d30c2">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="7e7cb483-c045-4d05-aadf-38d26b3205e8" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.Invariants.ConPtyEnvironmentIsolationGuardTests" name="Guard_classifies_iterator_state_machines_by_the_owning_method" />
+    </UnitTest>
+    <UnitTest name="Process_spawning_classes_carry_the_limiter" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="a9161472-93b0-d4c4-a3e3-fe55ea51cd05">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="77016e03-a87e-4ade-beb6-91f4ca06daa5" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.Invariants.ProcessSpawnLimitInvariantTests" name="Process_spawning_classes_carry_the_limiter" />
+    </UnitTest>
+    <UnitTest name="Guard_detects_lambdas_closures_and_parameter_helpers_by_the_owning_method" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="36bf9ad5-c969-e614-358d-cacdf786f28d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="5d097ca7-990a-4ec4-b831-481131b3b8dc" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.Invariants.ConPtyEnvironmentIsolationGuardTests" name="Guard_detects_lambdas_closures_and_parameter_helpers_by_the_owning_method" />
+    </UnitTest>
+    <UnitTest name="Markers_do_not_expand_policy_exclusions" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="0d0ea09f-56a4-fd3d-cc88-a22fd206d90c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="4f5c1e25-b935-4d1f-bac1-ee4682d12218" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.TestSupport.Invariants.NativeLinuxPolicyWitnessTests" name="Markers_do_not_expand_policy_exclusions" />
+    </UnitTest>
+    <UnitTest name="Policy_rows_require_pinned_attribute" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="6e3d1014-f73c-8972-cd70-ff4afe9b49f6">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="8c15cf58-2914-4027-8456-c2e61c876f15" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.TestSupport.Invariants.NativeLinuxPolicyWitnessTests" name="Policy_rows_require_pinned_attribute" />
+    </UnitTest>
+    <UnitTest name="Registry_matches_compiled_metadata" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="3c0bf7d2-cdd8-455e-9d7b-188e6bff432b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="be1eb2dd-6fae-41d2-bdcc-02085cd7f781" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.TestSupport.Invariants.TestClassificationGuardTests" name="Registry_matches_compiled_metadata" />
+    </UnitTest>
+    <UnitTest name="Pinned_attribute_contract_matches_native_platform" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="55a943bb-2c1a-ba93-211a-56bc0b53b6de">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="03993c72-3d0d-46c7-bbe5-2e0da0d427f8" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.TestSupport.Invariants.NativeLinuxPolicyWitnessTests" name="Pinned_attribute_contract_matches_native_platform" />
+    </UnitTest>
+    <UnitTest name="Session_callers_use_the_attested_executable" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="fb424d42-3310-1267-ebc7-ee230cd775fe">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="26d75455-ece7-4edb-83cc-8cba1b7be2ce" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.Invariants.LiveClaudeExecutableWiringInvariantTests" name="Session_callers_use_the_attested_executable" />
+    </UnitTest>
+    <UnitTest name="ConPty_environment_mutators_are_unkeyed_not_in_parallel" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="23fc40fa-ef5f-a615-ae53-ac04788d15a5">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="dcfe5b90-f115-43f0-ab4e-5069ca5b36ce" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.Invariants.ConPtyEnvironmentIsolationGuardTests" name="ConPty_environment_mutators_are_unkeyed_not_in_parallel" />
+    </UnitTest>
+    <UnitTest name="CanarySinksCannotBypassSanitizer" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="bd717a99-23cf-b422-8679-35d08faafa6a">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="37af6262-a9f6-4175-89b7-06a026dbf558" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.Invariants.LiveClaudeEvidenceWiringInvariantTests" name="CanarySinksCannotBypassSanitizer" />
+    </UnitTest>
+    <UnitTest name="Sanitizer_source_anchors_are_executable" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="3305f5e4-626a-c2d3-cb69-5acd956dc1ef">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="cbda604b-a1f3-4640-8bde-749ddec8c9a6" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.Invariants.LiveClaudeEvidenceWiringInvariantTests" name="Sanitizer_source_anchors_are_executable" />
+    </UnitTest>
+    <UnitTest name="ExactPtyCoreRoster" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="b2ea4877-4a9e-b42b-accb-3800cceef126">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="f9ae183f-8fbc-4f3c-93d2-fa78cda5e87d" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.Invariants.LiveClaudeInventoryTests" name="ExactPtyCoreRoster" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="fdd1b2a0-4723-3016-29e2-367d7a75ea48" executionId="a0361f89-f20b-42f9-928a-73697b527b6a" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="785e91cb-9210-d324-afd8-540ef35f4af9" executionId="f2609238-d67f-49d7-bf57-0da7fef0dec3" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="1de5214e-2bea-abb4-7128-5a8bbb48e7df" executionId="d7d79826-be04-4177-8d26-a0eaa7be2b8f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ad047927-838a-4972-95b0-9db328ca2c2e" executionId="769d0fa1-b746-41c2-8d94-7f3ae3368937" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="73a6f8c4-aa7a-7483-5063-9fb3122d30c2" executionId="7e7cb483-c045-4d05-aadf-38d26b3205e8" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a9161472-93b0-d4c4-a3e3-fe55ea51cd05" executionId="77016e03-a87e-4ade-beb6-91f4ca06daa5" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="36bf9ad5-c969-e614-358d-cacdf786f28d" executionId="5d097ca7-990a-4ec4-b831-481131b3b8dc" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="0d0ea09f-56a4-fd3d-cc88-a22fd206d90c" executionId="4f5c1e25-b935-4d1f-bac1-ee4682d12218" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="6e3d1014-f73c-8972-cd70-ff4afe9b49f6" executionId="8c15cf58-2914-4027-8456-c2e61c876f15" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3c0bf7d2-cdd8-455e-9d7b-188e6bff432b" executionId="be1eb2dd-6fae-41d2-bdcc-02085cd7f781" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="55a943bb-2c1a-ba93-211a-56bc0b53b6de" executionId="03993c72-3d0d-46c7-bbe5-2e0da0d427f8" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="fb424d42-3310-1267-ebc7-ee230cd775fe" executionId="26d75455-ece7-4edb-83cc-8cba1b7be2ce" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="23fc40fa-ef5f-a615-ae53-ac04788d15a5" executionId="dcfe5b90-f115-43f0-ab4e-5069ca5b36ce" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="bd717a99-23cf-b422-8679-35d08faafa6a" executionId="37af6262-a9f6-4175-89b7-06a026dbf558" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3305f5e4-626a-c2d3-cb69-5acd956dc1ef" executionId="cbda604b-a1f3-4640-8bde-749ddec8c9a6" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="b2ea4877-4a9e-b42b-accb-3800cceef126" executionId="f9ae183f-8fbc-4f3c-93d2-fa78cda5e87d" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="16" executed="16" passed="16" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="6434b33729aa" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="6434b33729aa/Antiphon.Agents.Pty.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

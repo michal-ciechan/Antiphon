@@ -1,0 +1,920 @@
+BUILD SLOT waiting label=cut28c-list-Antiphon.Tests.Checkpoints position=4 occupied=3/4 elapsed=0m
+BUILD SLOT granted lease=540b43eb-81f0-43f7-bb3c-0690bbab66fc waited=8s maxcpucount=6
+TUnit v1.44.0.0 | 64-bit | Debian GNU/Linux 12 (bookworm) | linux-x64 | .NET 9.0.23 | Microsoft Testing Platform v2.2.2
+Diagnostic file (level 'Trace' with async flush): /work/worktrees/ws-31-d3/.antiphon/cut28c-linux-cvQ8xAN6/discovery/Antiphon.Tests.Checkpoints/diag/log_261228072724334.diag
+
+  checkout_path_refuses_unsafe_build_ids
+  classifies_inherited_introduced_new
+  red_at_base_census_is_inherited_when_the_census_skips_build_output_folders
+  adds_and_removes_the_detached_worktree_once_per_build
+  removes_worktree_when_build_fails
+  baseline_checkout_is_outside_the_worktree_and_evidence_stays_in_the_run
+  baseline_stops_when_the_timeout_is_already_spent
+  pre_existing_checkout_survives_when_creation_fails
+  A_project_names_its_build_and_its_default_output(tests/Antiphon·Tests, bin-antiphon·tests, tests/Antiphon·Tests/bin/)
+  A_project_names_its_build_and_its_default_output(tests/Antiphon·Tests/Antiphon·Tests·csproj, bin-antiphon·tests, tests/Antiphon·Tests/bin/)
+  A_project_names_its_build_and_its_default_output(scripts/lib/Folder/Other·csproj, bin-other, scripts/lib/Folder/bin/)
+  A_project_names_its_build_and_its_default_output(tests/a··b c, bin-a·b·c, tests/a··b c/bin/)
+  A_project_names_its_build_and_its_default_output(, bin-project, null)
+  probe_404_marks_unavailable_and_makes_no_lease_calls
+  refused_becomes_unleased_after_grace
+  only_a_guessed_address_that_refuses_twice_skips_the_grace(guessed refused refused, 1, 2)
+  only_a_guessed_address_that_refuses_twice_skips_the_grace(configured refused refused, 60, 13)
+  only_a_guessed_address_that_refuses_twice_skips_the_grace(guessed timeout refused refused, 60, 13)
+  only_a_guessed_address_that_refuses_twice_skips_the_grace(guessed refused timeout refused, 60, 14)
+  only_a_guessed_address_that_refuses_twice_skips_the_grace(guessed dns, 60, 13)
+  only_a_guessed_address_that_refuses_twice_skips_the_grace(guessed plain, 60, 13)
+  a_guessed_address_that_refuses_then_answers_503_is_still_refused_after_the_grace
+  an_address_is_guessed_only_off_windows_with_nothing_configured
+  busy_waits_then_grants
+  memory_floor_waits
+  timeout_is_exit_4
+  release_on_dispose
+  lease_posts_the_pinned_manifest_owner
+  pid_liveness_grant_with_null_renewal_is_granted_without_renewing
+  null_renewal_interval_is_granted_without_renewal
+  renewable_grant_is_renewed_until_the_checkpoint_releases_it
+  renewal_delay_is_separate_from_acquisition_delay
+  pid_idempotent_broker_grants_distinct_leases_and_one_release_keeps_the_other
+  a_shared_pid_lease_is_not_claimed_by_the_second_driver
+  holder_process_stays_alive_until_the_lease_is_released
+  DeclarationRoundTrips
+  MalformedDeclarationsRefuse
+  StrictTrxPreservesIdentityAndReason
+  StrictTrxRefusesMalformedEncoding
+  StrictTrxPreservesLiteralLineEndings
+  StrictTrxRefusesIllegalCharacterReferences
+  LegacyParsingIsUnchanged
+  UnsupportedCombinationsRefuse
+  Executor_cancel_persists_130
+  Main_interrupt_reaches_command_and_unsubscribes
+  Cancel_before_request_read_is_not_crash
+  Direct_row_cancel_reaches_slot_and_driver
+  No_caller_cancel_preserves_existing_results
+  C2446_copied_pack_validates_after_the_original_trx_is_removed
+  C2446_copied_pack_whose_trx_disagrees_with_the_report_is_refused
+  C2446_pack_without_a_trx_copy_falls_back_to_the_recorded_path
+  A_listed_skip_alone_cannot_certify_a_row
+  Unlisted_skip_requires_the_opposite_recorded_host(Debian GNU/Linux 12 (bookworm), Skipped: ConPTY [requires:windows], True)
+  Unlisted_skip_requires_the_opposite_recorded_host(Microsoft Windows 11, Skipped: ConPTY [requires:windows], False)
+  Unlisted_skip_requires_the_opposite_recorded_host(Microsoft Windows 11, Skipped: needs procfs [requires:linux], True)
+  Unlisted_skip_requires_the_opposite_recorded_host(Linux, Skipped: needs procfs [requires:linux], False)
+  Unlisted_skip_requires_the_opposite_recorded_host(Linux, Skipped: pwsh not on PATH, False)
+  Unlisted_skip_requires_the_opposite_recorded_host(Windows, Skipped: pwsh not on PATH, False)
+  Unlisted_skip_requires_the_opposite_recorded_host(Unknown, Skipped: ConPTY [requires:windows], False)
+  Unlisted_skip_requires_the_opposite_recorded_host(Linux, Skipped: ConPTY [requires:windows] extra, False)
+  Unlisted_skip_requires_the_opposite_recorded_host(Linux, Skipped: ConPTY [requires:linux] [requires:windows], False)
+  Unlisted_skip_requires_the_opposite_recorded_host(Linux, ConPTY [requires:windows], False)
+  C1531_wait_preserves_execution_budget
+  C1531_ready_row_waits_then_executes
+  C1531_overlapping_waits_receive_union_credit
+  C1531_running_sibling_keeps_charging
+  C1531_stuck_admission_is_bounded
+  C1531_hard_wall_bounds_successive_waits
+  C1531_execution_overrun_keeps_old_limits
+  C1531_baseline_shares_remaining_budget
+  C1531_cancellation_joins_and_keeps_partial_wait
+  C1616_admitted_build_deadline_preserves_terminal_receipt
+  C1616_admitted_build_budget_cancellation_is_not_slot_refusal
+  C1616_admission_timeout_publishes_readable_nonexecuted_receipt
+  C1531_inputs_resolve_without_disabling_bounds
+  C1531_receipts_keep_wait_execution_and_counts
+  C1531_legacy_receipts_remain_unknown_not_zero
+  default_row_builds_without_analyzers_and_its_receipt_says_off
+  analyzers_flag_keeps_analyzers_and_its_receipt_says_on
+  merge_final_tree_row_keeps_analyzers
+  an_explicit_run_analyzers_property_is_never_overwritten
+  manifest_runs_default_off_unless_flagged_or_a_merge_row_is_selected
+  C2269_task_storage_admission
+  C2269_task_storage_admission_baseline(start)
+  C2269_task_storage_admission_baseline(run)
+  C2269_task_storage_admission_manifest_id(··/outside)
+  C2269_task_storage_admission_manifest_id(/outside)
+  C2269_task_storage_admission_manifest_id(··\outside)
+  C2269_task_storage_admission_manifest_id(CP-safe·2)
+  C2269_task_evidence_budget
+  create_run_uses_the_manifest_results_root
+  phase_done_is_published_before_cleanup_and_cleanup_failures_are_kept
+  create_run_preserves_finished_and_live_sibling_tool_copies
+  Equivalent_directory_spellings_preserve_binding
+  Different_directory_or_provenance_is_refused
+  record_lives_in_obj_and_verifies_the_standard_output
+  a_later_build_of_the_assembly_or_another_source_or_properties_is_a_mismatch
+  a_record_with_no_built_assembly_never_verifies
+  invalidate_removes_the_record_before_a_build
+  build_and_run_arguments_name_no_output_layout
+  explicit_totals_use_estimates_without_the_default_floor(plan)
+  explicit_totals_use_estimates_without_the_default_floor(yaml)
+  explicit_totals_use_estimates_without_the_default_floor(cli)
+  committed_live_lane_callers_pass_total_lint(live-lane-isolation-rows, producerRows, False)
+  committed_live_lane_callers_pass_total_lint(live-lane-isolation-rows, producerRows, True)
+  committed_live_lane_callers_pass_total_lint(live-lane-isolation-rows, consumerRows, False)
+  committed_live_lane_callers_pass_total_lint(live-lane-isolation-rows, consumerRows, True)
+  committed_live_lane_callers_pass_total_lint(live-lane-evidence-rows, CP-20,CP-26, False)
+  committed_live_lane_callers_pass_total_lint(live-lane-evidence-rows, CP-29, False)
+  C2274_deprecated_alias_runs_project_with_ordinary_msbuild_construct_and_cleans_when_requested
+  C2274_head_validator_refuses_a_green_row_with_tracked_edits
+  C2274_head_row_refuses_hidden_index_flags(--assume-unchanged)
+  C2274_head_row_refuses_hidden_index_flags(--skip-worktree)
+  C2274_nested_head_row_refuses_a_hidden_sibling_edit
+  Legacy_detached_receipts_still_validate_as_before
+  Strict_source_detached_is_refused_as_invalid_input
+  append_during_eof_stall_is_refused(receipt)
+  append_during_eof_stall_is_refused(digest)
+  eof_stall_with_unprovable_final_size_is_refused(receipt)
+  eof_stall_with_unprovable_final_size_is_refused(digest)
+  eof_stall_without_growth_still_completes(receipt)
+  eof_stall_without_growth_still_completes(digest)
+  Oversized_receipt_writes_a_compact_pair_with_outcome_and_refusal
+  C2191_build_log_folder_admits_only_its_build_log(builds/bin-x/App·dll, evidence_forbidden_path: builds/bin-x/App·dll)
+  C2191_build_log_folder_admits_only_its_build_log(builds/bin-x/build·txt, evidence_forbidden_path: builds/bin-x/build·txt)
+  C2191_build_log_folder_admits_only_its_build_log(builds/bin-x/net9·0/build·log, evidence_forbidden_path: builds/bin-x/net9·0)
+  C2191_build_log_folder_admits_only_its_build_log(builds/bin-x/build·log/, evidence_forbidden_path: builds/bin-x/build·log)
+  C2191_build_log_folder_admits_only_its_build_log(rows/bin-x/build·log, evidence_forbidden_path: rows/bin-x)
+  C2191_build_log_folder_admits_only_its_build_log(builds/bin/build·log, evidence_forbidden_path: builds/bin)
+  C2191_build_log_folder_admits_only_its_build_log(builds/bin-x/build·log!, evidence_file_too_large: builds/bin-x/build·log)
+  Guard_rejects_disallowed_evidence(bin-x, evidence_forbidden_path)
+  Guard_rejects_disallowed_evidence(large·log, evidence_file_too_large)
+  Guard_rejects_disallowed_evidence(Program·cs, evidence_file_type)
+  C2406_zero_byte_cleanup_lock_passes_verify_pack
+  concurrent_callbacks_append_each_line_once_without_overlap
+  note_returns_when_the_sink_resumes_on_the_caller_context
+  repeat_dispose_completes_after_the_sink_dispose_faults
+  publication_failure_plus_log_close_failure_stays_invalid
+  log_io_failure_publishes_a_terminal_error_without_recursive_logging
+  terminal_report_waits_for_all_callbacks_and_log_flush
+  imports_the_card_0688_table
+  unescapes_pipes_in_filters
+  maps_cp_reuse_to_the_same_build
+  command_rows_become_command_checkpoints
+  derives_roster_tokens_from_the_filter
+  refuses_the_legacy_eight_column_table
+  warns_when_estimate_exceeds_advisory_threshold
+  imports_the_card_0723_table
+  serial_import_round_trips_and_excludes_other_rows
+  environment_map_round_trips_without_changing_serial
+  environment_reaches_only_its_row_and_its_reruns
+  scheduler_passes_test_parallel_limit_only_to_serial_rows_process
+  invalid_serial_is_refused_before_execution
+  unknown_duplicate_and_malformed_columns_are_refused
+  invalid_environment_names_and_duplicates_are_refused
+  annotated_reuse_resolves_only_an_earlier_filter_build
+  filter_shorthand_and_trailing_environment_prose_are_refused
+  cross_after_reuse_is_refused_without_a_relaxation_flag
+  conflicting_projects_cannot_share_an_output_identity
+  run_plan_and_import_resolve_the_committed_table_identically
+  C1098_card_1087_wrapper_census_row_is_split_under_the_same_cap
+  C1493_DuplicateBuild_second_equivalent_build_warns_once
+  C1493_DuplicateBuild_project_spellings_normalise
+  C1493_distinct_after_repeat_or_project_do_not_warn
+  A_build_cell_may_name_the_project_alone
+  C1493_warning_keeps_import_exit_and_output
+  C1493_DuplicateBuild_recommendation_imports_for_non_numeric_row_id
+  explicit_total_below_derived_is_refused_without_an_override_reason
+  explicit_total_below_derived_warns_when_an_override_reason_is_given
+  explicit_total_at_or_above_derived_is_kept_without_a_warning
+  prose_mention_of_total_timeout_is_not_a_budget_directive
+  explicit_total_directive_must_be_a_positive_integer
+  cli_total_below_derived_is_refused_without_an_override_reason
+  cli_total_below_derived_is_allowed_when_an_override_reason_is_given
+  yaml_explicit_total_below_derived_is_refused_without_a_reason
+  preparing_journal_precedes_all_run_io
+  launch_intent_failure_prevents_native_launch
+  unknown_launch_outcome_is_never_rolled_back
+  launch_does_not_write_a_shared_latest_pointer
+  executor_ack_is_checked_before_work
+  starter_cannot_overwrite_child_progress
+  custody_write_failure_is_not_success
+  partial_copy_failure_retains_exact_evidence_without_launch
+  definite_native_refusal_retains_evidence_with_known_outcome
+  dead_executor_ack_recovers_without_progress
+  late_executor_ack_resolves_launch_unknown
+  tunit_line_matches_the_pinned_regex_with_slot_suffix
+  command_line_carries_exit
+  timeout_line_carries_timeout
+  parses_yaml_and_defaults
+  rejects_backslash_or_trailing_space_output_path
+  rejects_duplicate_or_unknown_build_ids
+  rejects_build_ids_that_are_not_isolated_output_directories
+  rejects_reuse_across_different_after
+  after_selector_parses_ranges_and_all
+  results_root_must_be_under_worktree
+  C0931_rejects_method_or_without_each_suffix((Alpha)|(Beta), 1, True)
+  C0931_rejects_method_or_without_each_suffix((Alpha*)|(Beta), 2, False)
+  C0931_rejects_method_or_without_each_suffix((Alpha)|(Beta*), 1, True)
+  C0931_rejects_method_or_without_each_suffix((Alpha*)|(Beta)|(Gamma*), 2, False)
+  C0931_rejects_class_or_without_each_suffix((Alpha)|(Beta), 1)
+  C0931_rejects_class_or_without_each_suffix((Alpha*)|(Beta), 2)
+  C0931_rejects_path_or_shape(/*/*/Alpha/One|/*/*/Beta/Two)
+  C0931_rejects_path_or_shape(/*/*/Sample/Alpha|Beta)
+  C0931_plan_entrypoints_refuse_before_work(import)
+  C0931_plan_entrypoints_refuse_before_work(start)
+  C0931_plan_entrypoints_refuse_before_work(run)
+  C0931_zero_execution_has_named_failure(0)
+  C0931_zero_execution_has_named_failure(1)
+  C0931_zero_execution_has_named_failure(2)
+  C0931_shared_build_report_preserves_zero_failure
+  C0931_nobuild_zero_execution_does_not_rebuild
+  C0931_accepted_filters_are_byte_preserved(/*/*/Sample/alpha, Sample)
+  C0931_accepted_filters_are_byte_preserved(/*/*/Sample/*, Sample)
+  C0931_accepted_filters_are_byte_preserved(/*/*/Sample/(Alpha*)|(Beta*), Alpha,Beta)
+  C0931_accepted_filters_are_byte_preserved(/*/*/(Alpha*)|(Beta*)/*, Alpha,Beta)
+  C0931_accepted_filters_are_byte_preserved(/*/*/(Alpha*)|(Beta*)/(One*)|(Two*)[(Category=Unit)], Alpha,Beta,One,Two)
+  C0931_accepted_filters_are_byte_preserved(/*/*/*/*[(Category=Unit)|(Category=Slow)], )
+  C0931_nonselection_outcomes_keep_their_codes(pass, 0, green)
+  C0931_nonselection_outcomes_keep_their_codes(fail, 1, red)
+  C0931_nonselection_outcomes_keep_their_codes(partial, 3, roster-miss)
+  C0931_nonselection_outcomes_keep_their_codes(absent, 2, no-trx)
+  C0931_nonselection_outcomes_keep_their_codes(malformed, 2, malformed)
+  C0931_nonselection_outcomes_keep_their_codes(skip, 3, zero-tests-executed)
+  C0931_absent_inputs_preserve_existing_admission
+  C0931_manifest_validator_rejects_unsafe_or(/*/*/Sample/(Alpha*)|(Beta), method, 2)
+  C0931_manifest_validator_rejects_unsafe_or(/*/*/(Alpha)|(Beta)/*, class, 1)
+  same_live_generation_is_a_veto
+  unknown_probe_is_a_veto
+  reused_pid_is_retained_and_never_signaled
+  foreign_host_is_not_local_dead
+  foreign_boot_is_not_local_dead
+  foreign_pid_namespace_is_not_local_dead
+  confirmed_dead_local_identity_permits_cleanup
+  delivered_read_past_the_silence_window_is_still_refused
+  setup_delay_before_the_first_read_is_not_a_stall
+  zero_byte_stall_is_retried_once_inside_the_overall_budget
+  held_file_is_refused_with_the_holder_name
+  process_custody_failure_is_git_custody
+  exited_child_keeps_its_result_when_job_assignment_loses_the_race
+  stalled_zero_then_prompt_zero_is_refused
+  prompt_zero_read_of_a_nonempty_file_is_refused
+  windows_read_stream_is_not_a_filestream_in_either_copy
+  cancel_keeps_the_buffer_until_the_kernel_wait_returns
+  linux_fifo_receipts_refuse_within_four_seconds
+  symlink_and_directory_receipts_refuse_within_four_seconds
+  malformed_collection_and_string_shapes_return_named_refusals
+  reused_receipt_fixture_matches_a_fresh_fixture_refusal
+  reused_state_fixture_matches_a_fresh_fixture_refusal
+  receipt_row_and_build_identities_refuse_blank_without_writing()
+  receipt_row_and_build_identities_refuse_blank_without_writing( ␉␍␊)
+  receipt_row_and_build_identities_refuse_blank_without_writing(null)
+  receipt_row_and_build_identities_refuse_blank_without_writing(CP-fixture)
+  malformed_state_shape_by_verb_table_matches_documented_exits
+  C1233_FailurePaths(LiveRoot)
+  C1233_FailurePaths(ExitedStderr)
+  read_progress_rearms_silence_window_past_three_seconds
+  read_that_never_progresses_is_refused_within_the_loaded_host_budget
+  healthy_receipts_complete_with_every_pool_worker_occupied
+  one_byte_trickle_is_refused_by_an_overall_deadline
+  blocked_inline_read_is_refused_without_waiting_for_the_syscall
+  repeat_round_trips_from_cli_yaml_and_table
+  invalid_repeat_refuses_before_slot_or_driver
+  repeat_properties_bind_build_and_run_only_to_selected_project
+  reuse_requires_matching_repeat_build
+  default_one_preserves_legacy_arguments_and_counts
+  only_exact_direct_child_names_are_candidates
+  unsupported_or_missing_markers_are_retained
+  marker_binds_root_run_and_normalized_path
+  lexical_escape_is_rejected
+  linked_root_is_rejected
+  linked_ancestor_is_rejected
+  linked_descendant_is_rejected
+  incomplete_walk_is_not_empty
+  busy_mutation_lock_refuses_cleanup
+  custody_is_reread_under_the_lock
+  deleting_root_rejects_registration
+  current_executor_image_is_always_retained
+  shape_directory_on_file
+  shape_file_on_directory
+  shape_symlink_on_file
+  shape_untracked_descendant
+  shape_ignored_descendant
+  shape_staged_untracked
+  shape_modified_tracked
+  shape_deleted_tracked
+  shape_clean_build
+  shape_regular_user_move
+  shape_deleted_untracked
+  shape_changed_untracked
+  shape_fixture_sdk_project_text_count
+  missing_receipt_is_not_negative_success
+  holder_identity_is_preserved_in_acquire_and_retry
+  definitive_acquire_400_refuses_without_delay
+  busy_then_refused_acquire_carries_exact_wait
+  busy_waiter_near_the_head_looks_again_before_the_brokers_interval
+  probe_400_refuses_without_delay
+  malformed_probe_success_is_refused
+  malformed_grant_is_refused
+  transport_fallback_carries_last_failure_after_bounded_grace
+  answered_server_error_never_becomes_successful_unleased
+  renew_and_release_diagnostics_keep_status_and_body
+  diagnostics_are_bounded_and_escape_body_controls
+  compatible_modes_preserve_limits_and_reasons
+  executor_reachable_broker_grants_build_and_rows
+  executor_renews_until_driver_finishes_then_releases
+  executor_rejection_launches_no_build_or_rows_and_reports_reason
+  executor_busy_then_rejection_retains_exact_wait_in_state_report_and_merge
+  report_fallback_line_retains_nonzero_wait_when_result_has_no_line
+  executor_row_rejection_does_not_run_command
+  executor_cancellation_releases_lease_and_holder
+  executor_missing_owner_token_stops_before_slot_probe
+  row_entrypoint_rejection_invokes_no_driver
+  a_wrong_live_start_fails_the_cached_stamp
+  a_thrown_start_time_does_not_fail_the_cached_stamp
+  an_exited_hold_child_does_not_fail_the_cached_stamp
+  failed_start_time_capture_disposes_new_holder
+  host_written_entries_under_the_row_output_are_adopted_and_cleaned_on_green
+  C2191_bin_output_row_publishes_green_with_its_retained_build_log
+  clean_and_dirty_runs_publish_bound_source
+  changed_admission_and_driver_boundaries_refuse
+  strict_cli_and_reuse_require_clean_binding
+  terminal_paths_do_not_invent_clean_evidence
+  C1734_Failure_receipt_preserves_observed_source_history(changed)
+  C1734_Failure_receipt_preserves_observed_source_history(unknown)
+  merge_cannot_launder_source_identity
+  C2103_project_row_requires_verified_build_source
+  validators_refuse_changed_count_tokens
+  validators_agree_on_xml_character_references
+  validators_refuse_malformed_receipt_encoding
+  validation_requires_complete_consistent_source
+  command_only_selection_beside_built_row_receipt_passes_both_validators
+  validate_admits_the_report_shapes_older_tool_versions_wrote
+  cleanup_refusals_disqualify_green_rows_in_both_validators
+  red_run_kept_outputs_are_not_recorded_as_cleanup_refusals
+  red_run_still_refuses_output_it_did_not_create
+  step_deadline_keeps_a_slow_starting_child_that_keeps_progressing
+  step_deadline_expires_a_stalled_step_and_names_it
+  step_deadline_expires_a_silent_startup_as_startup
+  the_executor_consults_the_guard_at_every_named_check_and_logs_through_executor_log
+  an_owner_lost_at_entry_or_admission_runs_no_row(Entry, owner-unverified, 10)
+  an_owner_lost_at_entry_or_admission_runs_no_row(Admission, owner-replaced, 11)
+  each_build_rechecks_owner_immediately_before_launch
+  an_unverified_answer_at_launch_starts_no_row
+  each_row_and_rerun_rechecks_owner_before_launch
+  ownership_loss_cancels_slot_wait_and_rejects_a_late_grant
+  settlement_cancels_two_drivers_and_skips_later_rows
+  terminal_publication_waits_for_driver_exit_and_lease_disposal
+  uncertainty_lets_the_running_row_finish_and_marks_pending_owner_unverified
+  late_settlement_after_owner_unverified_cancels_the_running_row
+  report_merge_preserves_revocation_after_the_last_green_row(False)
+  report_merge_preserves_revocation_after_the_last_green_row(True)
+  report_merge_names_the_legacy_and_dirty_runs_it_refuses
+  a_session_credential_run_without_a_launch_task_is_allowed_by_the_real_guard
+  a_failed_owner_read_reaches_executor_log_and_the_run_recovers_with_the_real_guard
+  unbound_runs_remain_allowed_and_an_unbound_crash_still_crashes
+  a_refused_start_reports_the_owner_reason_and_creates_no_run(owner-ended, 7)
+  a_refused_start_reports_the_owner_reason_and_creates_no_run(owner-unverified, 10)
+  an_admitted_start_pins_the_guard_identity_in_the_request(False)
+  an_admitted_start_pins_the_guard_identity_in_the_request(True)
+  owner_token_is_used_only_in_the_http_header
+  process_driver_cancellation_kills_each_local_tree
+  one_row_deadline_does_not_kill_its_sibling_handle
+  canceled_process_does_not_wait_forever_for_inherited_output_pipes
+  ownership_loss_prevents_new_baseline_processes
+  windows_estimate_selects_row_and_total_deadlines
+  plan_total_directive_is_the_execution_allowance_until_the_request_overrides_it
+  invalid_estimates_are_refused_before_start
+  aborted_phase_joins_execution_before_root_teardown
+  live_roots_are_skipped_without_taking_the_root_lock
+  uncertain_roots_are_skipped_without_taking_the_root_lock(Unknown)
+  uncertain_roots_are_skipped_without_taking_the_root_lock(ReusedPid)
+  young_roots_are_skipped_without_taking_the_root_lock
+  root_lock_is_still_required_for_dead_candidates
+  eligibility_is_rechecked_after_the_root_lock(live)
+  eligibility_is_rechecked_after_the_root_lock(unknown)
+  eligibility_is_rechecked_after_the_root_lock(reused)
+  eligibility_is_rechecked_after_the_root_lock(grace)
+  eligibility_is_rechecked_after_the_root_lock(marker)
+  eligibility_is_rechecked_after_the_root_lock(inventory)
+  two_hundred_concurrent_allocations_ignore_the_sweep_gate
+  grace_is_additional_to_dead_ownership
+  sweep_interval_is_shared_across_hosts
+  cursor_write_failure_does_not_fail_the_sweep
+  sweep_removes_only_stale_index_temp_files
+  root_delete_count_is_bounded
+  actual_deleted_bytes_are_bounded
+  direct_entry_scan_is_bounded
+  descendant_scan_is_bounded
+  monotonic_deadline_stops_new_operations
+  resumed_deletion_rechecks_every_veto
+  marker_survives_partial_deletion
+  cursor_prevents_new_arrival_starvation
+  absent_root_pointer_is_dropped_by_the_sweep
+  disposed_roots_do_not_consume_the_next_sweep_budget
+  eligible_backlog_drains_without_touching_exclusions
+  fifo_or_socket_root_is_reclaimed
+  teardown_clears_read_only_git_objects_before_windows_delete
+  teardown_retains_a_root_that_holds_a_nested_link_and_never_enters_it
+  teardown_retains_a_root_whose_nested_run_custody_is_invalid
+  teardown_retains_a_root_with_a_nested_folder_it_cannot_list
+  unfinished_registered_work_retains_roots
+  completed_faulted_work_reports_failure_and_deletes_roots
+  allocation_requires_an_owner
+  root_is_registered_before_return
+  sealed_scope_awaits_registered_work
+  live_child_prevents_scope_deletion
+  spawned_child_whose_pid_was_reused_is_gone_not_a_teardown_failure
+  synthetic_child_with_a_reused_pid_still_retains_the_root
+  canceled_test_gets_a_fresh_cleanup_token
+  teardown_preserves_failure_and_attempts_other_roots
+  marker_failure_rolls_back_empty_root
+  parallel_scopes_have_distinct_attempt_ownership
+  owned_disposal_does_not_require_dead_test_host
+  shallow_root_declines_opt_out_caller_temp_errors_and_other_platforms
+  shallow_root_creates_an_owner_only_folder_and_admits_it_again
+  shallow_root_refuses_inherited_or_shared_acl_file_link_and_repository
+  inspection_is_read_only
+  full_roster_excludes_explicit_cases
+  single_step_delay_never_opens_future_requests
+  single_step_delay_cancellation_does_not_advance_time
+  phase_wait_surfaces_early_execution_failure
+  phase_deadline_is_finite_and_shared
+  phase_deadline_links_test_cancellation
+  missing_phase_reports_condition_and_joins_work(owner-delay)
+  missing_phase_reports_condition_and_joins_work(driver-entered)
+  missing_phase_reports_condition_and_joins_work(slot-entered)
+  missing_phase_reports_condition_and_joins_work(slot-canceled)
+  missing_phase_reports_condition_and_joins_work(owner-unverified)
+  missing_phase_reports_condition_and_joins_work(driver-canceled)
+  missing_phase_reports_condition_and_joins_work(release-entered)
+  missing_phase_reports_condition_and_joins_work(execution-finished)
+  missing_phase_reports_condition_and_joins_work(renew-delay)
+  missing_phase_reports_condition_and_joins_work(renew-http)
+  missing_phase_reports_condition_and_joins_work(renew-next-delay)
+  missing_phase_reports_condition_and_joins_work(renew-stop)
+  missing_phase_reports_condition_and_joins_work(renew-diagnostic)
+  missing_phase_reports_condition_and_joins_work(drain-entered)
+  missing_phase_reports_condition_and_joins_work(drain-canceled)
+  missing_phase_reports_condition_and_joins_work(lease-disposed)
+  nested_live_executor_vetoes_whole_root
+  unknown_nested_custody_vetoes_whole_root
+  wait_uses_custody_not_progress_pid
+  next_start_preserves_all_pre_existing_sibling_tools
+  stop_validates_generation_before_signaling
+  stop_waits_for_confirmed_exit
+  age_clean_cannot_bypass_live_custody
+  evidence_write_has_no_raw_delete_bypass
+  automatic_recovery_preserves_all_evidence
+  sweep_never_signals_a_process
+  failed_delete_receipt_is_truthful_and_retryable
+  completed_wait_removes_only_tool(0)
+  completed_wait_removes_only_tool(1)
+  already_absent_is_idempotent
+  tiny_source_is_really_copied_to_the_launched_image
+  default_source_is_the_production_tool_directory
+  local_output_property_tampering_is_reported
+  intermediate_output_path_tampering_is_reported
+  generated_target_file_tampering_is_reported
+  imported_props_reference_tampering_is_reported
+  dirty_tracked_tree_is_refused_and_unmodified
+  clean_untracked_output_build_exits_zero
+  staged_untracked_file_is_kept_and_indexed
+  staged_ignored_file_is_kept_and_indexed
+  index_added_file_is_kept_and_indexed
+  baseline_staged_fixture_sdk_project_text_count
+  passing_script_requires_writable_source_receipt
+  writes_and_deletes_ask_once_and_take_the_fake_answer
+  a_write_under_a_deleted_tracked_file_is_refused_in_its_one_question
+  the_fake_answer_decides_and_an_unmodelled_checkout_is_refused
+  a_flow_answerer_takes_the_real_index_questions_of_this_flow_only
+  static_custody_facades_answer_from_the_flow_model
+  production_driver_keeps_the_cold_windows_build_policy
+  test_start_override_runs_after_the_production_policy
+  warm_compiler_leaves_other_dotnet_verbs_untouched(run)
+  warm_compiler_leaves_other_dotnet_verbs_untouched(msbuild)
+  warm_compiler_leaves_other_dotnet_verbs_untouched(restore)
+  tool_copy_removal_retries_while_a_file_is_still_held_open
+  red_run_writes_failures_with_message_stack_stdout_and_commands
+  generated_replay_preserves_native_property_arguments
+  rerun_text_is_reset_for_each_row
+  green_run_leaves_the_executor_image
+  non_image_remove_drops_the_tool_copy
+  host_and_git_snapshots_present
+  dotnet_version_is_probed_once_per_key_and_failures_are_not_kept
+  concurrent_dotnet_version_callers_share_one_probe
+  dotnet_version_key_follows_global_json_path_and_dotnet_variables
+  git_snapshot_no_repository_check_leaves_anything_uncertain_to_git
+  run_exit_is_the_highest_precedence_row_state(2, 1, 2)
+  run_exit_is_the_highest_precedence_row_state(6, 2, 2)
+  run_exit_is_the_highest_precedence_row_state(4, 6, 6)
+  run_exit_is_the_highest_precedence_row_state(5, 4, 4)
+  run_exit_is_the_highest_precedence_row_state(1, 5, 5)
+  run_exit_is_the_highest_precedence_row_state(3, 1, 1)
+  run_exit_is_the_highest_precedence_row_state(0, 3, 3)
+  the_token_travels_only_in_the_task_token_header(http://owner·invalid)
+  the_token_travels_only_in_the_task_token_header(http://owner·invalid/)
+  endpoint_and_credential_presence_follow_the_environment
+  assignment_bodies_parse_into_an_assignment_a_bare_state_or_invalid
+  assignment_faults_name_the_status_timeout_or_transport
+  task_bodies_parse_identity_status_and_session_in_the_guard_order
+  task_read_failures_redact_the_token_and_time_out_at_the_deadline
+  older_than_preserves_run_folders_without_a_creation_ledger
+  custody_refuses_an_entry_owned_by_another_uid
+  custody_refuses_an_entry_changed_before_the_root_was_created
+  custody_refuses_links_special_files_and_entries_after_the_build_exit
+  manual_clean_refuses_an_unrecorded_directory
+  tracked_build_stamp_is_not_deleted_or_replaced
+  refusal_report_names_the_reason_and_does_not_claim_deleted
+  parent_symlink_does_not_delete_a_tracked_stamp
+  stop_refuses_to_overwrite_tracked_state_json
+  cleanup_refusal_exits_2_without_claiming_deleted
+  run_refuses_tracked_latest_before_writing
+  execute_refuses_tracked_paths_before_rejecting_input
+  build_refuses_tracked_output_before_the_driver
+  referenced_project_tracked_output_is_refused_before_the_build
+  wrapper_refuses_a_tracked_file_under_a_csproj_output_directory
+  smoke_detach_refuses_tracked_foreign_and_linked_targets
+  stop_refuses_foreign_state_without_writing
+  cleanup_report_follows_the_directory_post_condition
+  safe_write_refuses_tracked_linked_unrecorded_and_git_failure
+  preflight_git_failure_exits_2_without_writing
+  reused_parent_id_releases_the_hold
+  unknown_parent_keeps_the_living_pid_check
+  same_parent_keeps_the_hold
+  dead_parent_releases_the_hold
+  cap_kill_prints_journal_counts_and_turns_the_phase_journal_on
+  abort_without_trx_prints_journal_counts_outside_the_receipt
+  other_project_timeout_does_not_print_a_journal_diagnostic
+  row_verb_killed_row_prints_the_same_diagnostic
+  inherited_phase_names_leave_the_row_children(tests/Antiphon·Tests, True)
+  inherited_phase_names_leave_the_row_children(tests/Antiphon·Agents·Pty·Tests, False)
+  requires_label_at_bound_assertion
+  requires_canary_in_assertion_not_setup
+  requires_members_and_collection_predicates
+  reports_unmapped_prose_and_opaque_helpers
+  tracks_literal_helper_arguments_without_executing_source
+  called_local_functions_and_params_bind_at_call_site
+  local_helper_scope_does_not_invent_evidence
+  literal_pc_filter_binds_method_without_reading_mutation_cell
+  local_helper_predecessors_keep_order_and_reachability
+  const_field_aliases_resolve_in_the_outer_class_across_sources
+  checklist_flag_accepts_true_false_and_absence
+  checklist_flag_rejects_invalid_or_conflicting_input
+  census_matches_exact_checklist_roster
+  census_reports_new_or_omitted_selected_method
+  census_rejects_unselected_or_non_test_roster_methods
+  census_compares_resolved_identities_not_counts
+  census_tracks_filter_class_namespace_and_project
+  census_unions_overlapping_filters_and_partial_declarations
+  census_resolves_project_links_at_each_row(True, True)
+  census_resolves_project_links_at_each_row(True, False)
+  census_resolves_project_links_at_each_row(False, True)
+  census_rejects_invalid_project_on_later_row(False)
+  census_rejects_invalid_project_on_later_row(True)
+  census_excludes_helpers_and_counts_parameterized_method_once
+  census_reports_unmapped_selection_without_dynamic_discovery
+  census_public_cli_is_deterministic_and_read_only
+  opt_out_preserves_legacy_reports_and_declared_counts
+  coverage_command_preserves_existing_import_contract
+  renders_stable_text_json_and_exit_codes
+  invalid_inputs_cannot_produce_clean_summary
+  coverage_never_starts_driver_or_writes_run_state
+  outside_project_fifo_is_refused_without_opening
+  existing_outside_project_is_refused_by_root_boundary
+  frozen_checklist_preserves_all_72_obligations
+  class_only_frozen_result_count_has_no_findings
+  dropped_frozen_method_is_a_checklist_count_finding
+  extra_frozen_method_is_a_checklist_count_finding
+  c780_class_only_regression_row_keeps_master_findings
+  c866_legacy_reports_v1_v4_v5
+  c866_fixed_checks_clear_same_obligations
+  c835_eight_pc_risks_are_visible
+  hardlinked_selected_file_is_refused(project)
+  hardlinked_selected_file_is_refused(source)
+  hardlinked_selected_file_is_refused(plan)
+  hardlinked_selected_file_is_refused(checklist)
+  oversized_selected_file_is_refused(project)
+  oversized_selected_file_is_refused(source)
+  oversized_selected_file_is_refused(plan)
+  oversized_selected_file_is_refused(checklist)
+  in_repo_fifo_project_is_refused_within_15_seconds
+  opened_metadata_decision_table(True, 1, inside, null)
+  opened_metadata_decision_table(False, 1, inside, selected file is not regular)
+  opened_metadata_decision_table(True, 2, inside, selected file has multiple links)
+  opened_metadata_decision_table(True, 0, inside, selected file has multiple links)
+  opened_metadata_decision_table(True, 1, outside, opened file is outside root)
+  read_uses_the_verified_handle_after_path_replacement
+  cached_plan_bytes_still_obey_the_source_limit
+  extracts_verification_obligations_with_original_lines
+  classifies_tokens_without_promoting_example_values
+  resolves_closed_test_scope_and_rejects_ambiguity
+  maps_checklist_without_erasing_legacy_requirements
+  declared_total_still_rejects_zero_bound_methods
+  declared_row_counts_reject_missing_and_extra_bound_methods
+  declared_counts_keep_class_and_requirement_bindings
+  declared_results_expand_arguments_without_inventing_dynamic_counts
+  reports_unlabelled_predecessor_including_throw_async
+  rejects_label_in_other_method
+  reports_earlier_different_label_as_unproven
+  accepts_labeled_sequence_without_claiming_dynamic_proof
+  binds_packed_prefixes_from_known_leading_text
+  unknown_operands_do_not_extend_a_packed_prefix
+  single_label_messages_follow_the_literal_segment_reading
+  c983_driver_aliases_bind_on_the_exit_assertion
+  oversized_path_list_stays_within_the_injected_budget_and_matches_one_call
+  a_failing_batch_fails_the_preflight
+  win32_start_failure_reports_the_cause_and_argument_length
+  C2269_task_storage_admission
+  children_send_no_dotnet_telemetry_unless_the_caller_chose
+  child_process_is_created_without_a_window
+  Esrch_during_the_read_is_the_missing_file
+  Another_read_failure_stays_an_error
+  Ended_during_read_is_only_esrch
+  Reaped_between_open_and_read_is_the_missing_file
+  Live_start_token_still_reads
+  A_failed_project_leaves_the_other_projects_receipt_valid(red)
+  A_failed_project_leaves_the_other_projects_receipt_valid(build-failed)
+  A_green_run_certifies_each_project
+  A_source_change_during_the_run_voids_the_project_that_had_passed
+  A_run_whose_terminal_state_is_not_published_writes_no_project_report
+  A_head_mode_run_and_a_single_project_run_write_no_project_reports
+  A_fault_of_the_whole_run_voids_every_project(source-state)
+  A_fault_of_the_whole_run_voids_every_project(dirty)
+  A_fault_of_the_whole_run_voids_every_project(cleanup)
+  A_fault_of_the_whole_run_voids_every_project(owner-exit)
+  A_fault_of_the_whole_run_voids_every_project(owner-row)
+  A_fault_of_the_whole_run_voids_every_project(reason)
+  A_fault_of_the_whole_run_voids_every_project(late-budget)
+  A_fault_of_the_whole_run_voids_every_project(verdict)
+  A_run_that_timed_out_keeps_the_projects_that_had_finished
+  The_run_report_names_only_the_green_rows_left_without_proof
+  A_project_report_uses_the_runs_folder_as_its_pack
+  observe_treats_a_vanished_proc_directory_as_dead
+  register_drops_a_child_whose_capture_lost_the_proc_directory
+  observe_keeps_an_unexplained_read_as_unknown
+  register_does_not_drop_a_child_for_an_unexplained_read
+  latest_per_cp_wins_and_earlier_attempts_count_as_reruns
+  merge_reports_the_highest_priority_owner_exit_and_its_reason(10, owner-unverified, 2)
+  merge_reports_the_highest_priority_owner_exit_and_its_reason(7, owner-ended, 10)
+  merge_reports_the_highest_priority_owner_exit_and_its_reason(11, owner-replaced, 7)
+  summary_line_and_json_carry_max_concurrent_builds
+  block_layout_matches_d10
+  unlisted_is_none
+  tool_runs_are_not_reported_as_unlisted_none
+  empty_outputs_say_none
+  json_carries_every_row_field
+  C2648_MixedStrictReportNamesUnprovedGreenRows
+  C2648_FinalFailureInvalidatesGreenWindowsRow
+  reruns_only_known_flaky_names_once
+  unlisted_failure_never_reruns
+  rerun_filter_is_method_scoped
+  rerun_invokes_once_per_class
+  row_green_only_when_rerun_passed_and_nothing_else_failed
+  rerun_lines_and_reruns_suffix
+  A_row_whose_classes_are_in_its_project_is_left_alone(/*/*/StaysTests/*)
+  A_row_whose_classes_are_in_its_project_is_left_alone(/*/Samples/(StaysTests*)|(NestedHomeTests*)/*)
+  A_row_whose_classes_are_in_its_project_is_left_alone(/*/*/Stays*/*)
+  A_row_whose_classes_are_in_its_project_is_left_alone(/*/*/*/*[Category=Unit])
+  A_project_that_links_the_class_owns_it_for_its_own_rows
+  A_row_whose_only_class_moved_keeps_its_id_filter_and_min(/*/*/MovedTests/*, MovedTests)
+  A_row_whose_only_class_moved_keeps_its_id_filter_and_min(/*/*/LeftOutTests/*, LeftOutTests)
+  A_row_over_two_projects_becomes_one_run_row_each_and_keeps_its_min_for_the_total
+  A_name_that_has_no_one_owner_keeps_its_project_and_says_why(/*/*/LinkedTests/*, is ambiguous: it is compiled by tests/Beta·Tests, tests/Gamma·Tests)
+  A_name_that_has_no_one_owner_keeps_its_project_and_says_why(/*/*/Mov*Tests/*, is a wildcard, which is not guessed; it matches classes in tests/Beta·Tests)
+  A_name_that_has_no_one_owner_keeps_its_project_and_says_why(/*/*/Moved*/*, is a wildcard, which is not guessed)
+  A_name_that_has_no_one_owner_keeps_its_project_and_says_why(/*/Samples·Other/MovedTests/*, is not declared in namespace Samples·Other, only in Samples)
+  A_name_that_has_no_one_owner_keeps_its_project_and_says_why(/*/*/LiveTests/*, lives in tests/Live·Tests, which tests/test-selection-policy·json does not list as an unattended suite)
+  A_name_that_has_no_one_owner_keeps_its_project_and_says_why(/*/*/SameNameTests/*, is declared in tests/Beta·Tests in namespace Elsewhere, which tests/Alpha·Tests does not share, so it may be a different class of the same name)
+  A_name_that_has_no_one_owner_keeps_its_project_and_says_why(/*/*/NeverWrittenTests/*, is declared nowhere under tests/: it was deleted or never written, so the row cannot pass)
+  A_name_that_has_no_one_owner_keeps_its_project_and_says_why(/*/*/RetiredTests/*, is gone: tests/checkpoint-retired-selections·json lists it as retired, so the row cannot pass)
+  A_name_that_has_no_one_owner_keeps_its_project_and_says_why(/*/*/*/Some_method*, names methods and no class, so its project is not checked)
+  A_row_that_must_run_as_written_is_not_redirected(proof)
+  A_row_that_must_run_as_written_is_not_redirected(merge)
+  A_row_that_must_run_as_written_is_not_redirected(repeat)
+  A_row_that_must_run_as_written_is_not_redirected(conditional)
+  A_manifest_that_is_already_redirected_cannot_start_a_proof_run
+  Import_reports_the_redirect_and_writes_the_plans_own_rows
+  A_split_row_builds_both_projects_and_its_receipt_answers_for_the_plans_id
+  A_split_minimum_discounts_only_other_host_skips_in_run_merge_and_validation(False, ConPTY [requires:windows], 3, 0)
+  A_split_minimum_discounts_only_other_host_skips_in_run_merge_and_validation(True, procfs [requires:linux], 3, 0)
+  A_split_minimum_discounts_only_other_host_skips_in_run_merge_and_validation(False, procfs [requires:linux], 3, 3)
+  A_split_minimum_discounts_only_other_host_skips_in_run_merge_and_validation(False, pwsh not on PATH, 3, 3)
+  A_split_minimum_discounts_only_other_host_skips_in_run_merge_and_validation(False, ConPTY [requires:windows], 4, 3)
+  A_split_row_below_its_min_in_total_fails_although_each_part_is_green
+  A_part_that_selects_nothing_fails_although_the_total_holds
+  A_deleted_class_beside_a_moved_one_never_passes
+  A_strict_run_keeps_the_plans_project_and_says_so
+  A_receipt_without_a_redirect_has_no_redirect_property
+  A_receipt_whose_redirect_does_not_hold_is_refused
+  A_merged_report_judges_the_total_again
+  Attachment_refusal_keeps_the_trx_counts_and_failure_identity
+  green_row_is_exit_0
+  red_row_is_exit_1
+  zero_executed_is_exit_3
+  Execution_floor_discounts_only_opposite_host_skips_and_never_allows_zero(False, ConPTY [requires:windows], 2, True, 0)
+  Execution_floor_discounts_only_opposite_host_skips_and_never_allows_zero(True, procfs [requires:linux], 2, True, 0)
+  Execution_floor_discounts_only_opposite_host_skips_and_never_allows_zero(True, ConPTY [requires:windows], 2, True, 3)
+  Execution_floor_discounts_only_opposite_host_skips_and_never_allows_zero(False, procfs [requires:linux], 2, True, 3)
+  Execution_floor_discounts_only_opposite_host_skips_and_never_allows_zero(False, pwsh not on PATH, 2, True, 3)
+  Execution_floor_discounts_only_opposite_host_skips_and_never_allows_zero(True, pwsh not on PATH, 2, True, 3)
+  Execution_floor_discounts_only_opposite_host_skips_and_never_allows_zero(False, ConPTY [requires:windows], 3, True, 3)
+  Execution_floor_discounts_only_opposite_host_skips_and_never_allows_zero(False, ConPTY [requires:windows], 1, False, 3)
+  Execution_floor_discounts_only_opposite_host_skips_and_never_allows_zero(False, ConPTY [requires:windows], 0, False, 3)
+  roster_miss_is_exit_3
+  skipped_class_still_meets_the_roster
+  build_failed_is_exit_2
+  no_trx_is_exit_2
+  malformed_trx_is_exit_2
+  no_build_reports_reused
+  properties_are_forwarded_to_build_and_run
+  linux_defaults_use_app_host_false
+  windows_leaves_use_app_host_unset
+  explicit_use_app_host_wins
+  C578_build_and_run_logs_are_visible_while_their_child_lives
+  C578_a_failed_build_keeps_its_output_and_exit_and_never_runs_the_tests
+  C578_a_build_cut_off_by_the_row_deadline_is_killed_and_reports_no_success
+  C2269_task_storage_admission
+  C2269_task_evidence_budget
+  A_rows_test_host_knows_that_the_row_holds_its_build_slot
+  C585_green_row_reports_the_fresh_trx_and_the_class_qualified_roster
+  C585_failures_are_exit_1_and_named_by_class_not_display_name
+  C585_zero_executed_is_exit_3_with_no_roster
+  C585_roster_miss_is_exit_3_and_a_comma_separated_expect_splits
+  C585_quoted_expect_normalizes_only_its_edges('C585SampleTests','C585OtherTests', 0, null)
+  C585_quoted_expect_normalizes_only_its_edges("C585SampleTests","C585OtherTests", 0, null)
+  C585_quoted_expect_normalizes_only_its_edges(  ' C585SampleTests ' , " C585OtherTests "  , 0, null)
+  C585_quoted_expect_normalizes_only_its_edges('C585SampleTests',"NotInRoster", 3, ROSTER MISS NotInRoster)
+  C585_quoted_expect_normalizes_only_its_edges('C585Sam'pleTests','C585OtherTests', 3, ROSTER MISS C585Sam'pleTests)
+  C585_quoted_expect_normalizes_only_its_edges('','C585SampleTests',"",'C585OtherTests', 0, null)
+  An_output_path_is_ignored_and_reported_in_one_line(bin-x\)
+  An_output_path_is_ignored_and_reported_in_one_line(bin-x/ )
+  An_output_path_is_ignored_and_reported_in_one_line(x/)
+  An_output_path_is_ignored_and_reported_in_one_line(bin-c585/)
+  A_row_without_an_output_path_builds_and_reuses_the_default_output
+  C585_failed_build_is_exit_2_and_never_runs_the_tests
+  C585_an_existing_results_directory_is_refused_and_another_stamp_runs
+  C585_no_build_reuses_a_verified_build_and_never_builds
+  C585_line_format_is_pinned_between_the_slot_line_and_the_trailer
+  C585_every_outcome_writes_its_report_and_ends_with_the_trailer
+  C671_a_property_reaches_the_build_the_run_and_a_no_build_run
+  C671_off_windows_use_app_host_false_is_the_default_unless_named
+  C671_windows_forwards_only_the_output_properties_in_order
+  C671_an_invalid_property_is_refused_before_any_dotnet_call(NotAProperty, must be Name=Value)
+  C671_an_invalid_property_is_refused_before_any_dotnet_call(OutputPath=bin-y/, default output)
+  C671_an_invalid_property_is_refused_before_any_dotnet_call(UseAppHost=false;OutDir=x/, default output)
+  C671_an_invalid_property_is_refused_before_any_dotnet_call(AntiphonCheckpointRepeat=3, reserved repeat properties)
+  Inputs_are_checked_before_the_slot_and_a_strict_reuse_checks_its_stamp_first
+  C589_a_granted_slot_caps_the_build_and_is_released_after_the_run
+  C589_a_busy_broker_is_waited_for_in_order_with_visible_lines
+  C589_no_slot_within_the_wait_is_exit_4_and_nothing_runs
+  C589_an_unreachable_runner_falls_back_to_an_unleased_build_at_four_cpus
+  C589_a_no_build_row_still_leases_around_its_run
+  C589_no_slot_asks_the_broker_nothing_and_passes_no_cpu_cap
+  A_definitive_broker_refusal_is_exit_2_before_any_driver
+  Child_output_reaches_the_console_and_the_phase_family_is_cleared
+  A_repeat_row_writes_a_schema_3_report_with_its_evidence
+  C2103_availability_is_bound_to_inputs_and_request_time
+  a_started_row_is_published_once_with_its_slot_acquiring
+  rows_wait_for_the_build_source_receipt_before_readiness
+  builds_never_overlap_even_with_free_slots_and_width_two
+  rows_of_a_finished_build_run_while_the_next_build_is_in_flight
+  serial_runs_one_activity_at_a_time_builds_included
+  an_exclusive_row_keeps_the_build_lane_idle_until_it_finishes
+  an_exclusive_row_waits_for_the_in_flight_build_of_another_row
+  builds_start_in_the_order_rows_first_need_them
+  unreferenced_builds_end_unused_and_state_records_one_concurrent_build
+  builds_each_output_once
+  rows_wait_for_their_build
+  width_two_runs_two_rows_at_once
+  pty_project_rows_run_alone
+  serial_rows_run_alone
+  failed_build_fails_only_its_rows
+  concurrent_rows_hold_distinct_leases_and_their_lines_say_granted
+  the_first_row_runs_on_its_builds_slot_and_the_second_row_queues(1)
+  the_first_row_runs_on_its_builds_slot_and_the_second_row_queues(2)
+  a_builds_slot_is_released_at_once_when_its_row_cannot_start(width)
+  a_builds_slot_is_released_at_once_when_its_row_cannot_start(exclusive)
+  a_build_without_a_row_to_run_releases_its_slot(failed)
+  a_build_without_a_row_to_run_releases_its_slot(canceled)
+  a_build_without_a_row_to_run_releases_its_slot(source)
+  a_build_without_a_row_to_run_releases_its_slot(budget)
+  a_row_whose_builds_lease_the_broker_lost_takes_its_own
+  a_state_write_that_fails_as_the_first_row_starts_still_releases_the_builds_slot
+  build_deadline_is_the_largest_dependent_row_timeout_and_the_row_override_replaces_it
+  scheduler_passes_the_derived_build_deadline_and_records_it
+  build_timer_uses_selected_row_deadlines_and_override
+  C2378_SameAfterGroup_second_row_reuses_the_first_bin
+  A_second_build_of_a_project_waits_for_the_first_builds_rows
+  C2103_observation_preserves_command_and_receipt_bytes
+  C2103_stalled_sink_does_not_hold_checkpoint_completion
+  C2103_stalled_journal_leaves_observation_batch_incomplete
+  C2103_produced_attempt_is_bound_to_the_lease
+  C2103_standalone_refusal_does_not_retain_raw_project_path
+  C2103_broker_and_custody_telemetry_gaps_are_explicit
+  C2103_observation_reaches_the_reader_after_handoff
+  readers_never_see_a_partial_file
+  copies_the_dll_set_never_the_source_tree
+  admission_pins_the_task_and_attempt_from_the_assignment_not_the_launch_identity(True)
+  admission_pins_the_task_and_attempt_from_the_assignment_not_the_launch_identity(False)
+  admission_retries_a_transient_assignment_failure(Timeout, 0, request timed out)
+  admission_retries_a_transient_assignment_failure(Transport, 0, transport failed)
+  admission_retries_a_transient_assignment_failure(Http, 500, HTTP 500)
+  admission_retries_a_transient_assignment_failure(Http, 408, HTTP 408)
+  admission_retries_a_transient_assignment_failure(Http, 429, HTTP 429)
+  admission_refuses_when_transient_failures_outlast_the_budget
+  admission_refuses_a_final_assignment_answer_at_once(Http, 403, HTTP 403)
+  admission_refuses_a_final_assignment_answer_at_once(Http, 404, HTTP 404)
+  admission_refuses_a_final_assignment_answer_at_once(Invalid, 0, invalid assignment response)
+  admission_refuses_a_final_assignment_answer_at_once(unassigned, 0, credential has no current assignment)
+  admission_of_an_ended_owner_is_a_settlement
+  a_session_credential_keeps_the_launch_task_and_checks_it_by_the_task_route(True)
+  a_session_credential_keeps_the_launch_task_and_checks_it_by_the_task_route(False)
+  admission_refuses_a_missing_endpoint_or_credential(False, True)
+  admission_refuses_a_missing_endpoint_or_credential(True, False)
+  without_any_owner_identity_the_run_is_unbound_and_never_reads
+  a_pinned_attempt_never_seen_live_is_unverified_without_retry(unassigned, credential has no current assignment)
+  a_pinned_attempt_never_seen_live_is_unverified_without_retry(not-applicable, credential has no current assignment)
+  a_pinned_attempt_never_seen_live_is_unverified_without_retry(forbidden, HTTP 403)
+  a_pinned_attempt_never_seen_live_is_unverified_without_retry(unauthorized, HTTP 401)
+  a_pinned_attempt_revoked_after_a_live_read_is_replaced(unassigned)
+  a_pinned_attempt_revoked_after_a_live_read_is_replaced(unauthorized)
+  a_successor_task_or_newer_attempt_replaces_the_owner(successor)
+  a_successor_task_or_newer_attempt_replaces_the_owner(new-attempt)
+  an_older_attempt_in_the_response_is_uncertain
+  a_pinned_attempt_reads_only_the_assignment_route_with_the_twelve_second_deadline
+  a_settled_task_ends_the_owner(Succeeded)
+  a_settled_task_ends_the_owner(Failed)
+  a_settled_task_ends_the_owner(Canceled)
+  a_stopped_bound_session_ends_an_unsettled_task(Stopped)
+  a_stopped_bound_session_ends_an_unsettled_task(Failed)
+  a_stopped_bound_session_ends_an_unsettled_task(Stopping)
+  an_active_task_on_a_live_session_is_owned_and_pins_its_session(Dispatched, Running)
+  an_active_task_on_a_live_session_is_owned_and_pins_its_session(Working, Starting)
+  an_active_task_on_a_live_session_is_owned_and_pins_its_session(Blocked, Created)
+  a_mismatched_identity_or_unknown_status_is_unverified_after_the_budget(task-identity, invalid task identity or status in response)
+  a_mismatched_identity_or_unknown_status_is_unverified_after_the_budget(session-object, invalid session identity or status in response)
+  a_mismatched_identity_or_unknown_status_is_unverified_after_the_budget(expected-session, session identity mismatch)
+  a_mismatched_identity_or_unknown_status_is_unverified_after_the_budget(missing-session, missing session identity in response)
+  a_mismatched_identity_or_unknown_status_is_unverified_after_the_budget(unknown-task, unknown task status Paused)
+  a_mismatched_identity_or_unknown_status_is_unverified_after_the_budget(unknown-session, unknown session status Hibernating)
+  a_malformed_field_after_a_settled_status_does_not_hide_the_settlement
+  slow_recovery_within_the_budget_keeps_the_owner
+  each_failed_read_is_logged_a_recovery_keeps_working_and_persistent_failure_stops
+  an_incomplete_owner_configuration_is_unverified_without_a_read(api)
+  an_incomplete_owner_configuration_is_unverified_without_a_read(credential)
+  an_incomplete_owner_configuration_is_unverified_without_a_read(task-id)
+  uncertainty_for_the_whole_budget_ends_unverified_without_settling
+  after_unverified_each_check_reads_once_and_only_a_definitive_answer_changes_the_reason
+  the_watch_keeps_polling_after_unverified_and_stops_at_settlement
+  a_borrowed_reader_outlives_the_guard
+  uncertainty_ends_without_settling_and_a_later_settlement_settles(real)
+  uncertainty_ends_without_settling_and_a_later_settlement_settles(scripted)
+  C1514T_GateAndCustody
+  C1313_WallEnvelopes
+  C1313_UnavailableMeasurements
+  C1313_DiscoveryJoin
+  C1313_ProducerReceipts
+  budget_rearms_a_timer_that_fires_before_the_monotonic_deadline
+  budget_expiry_can_join_its_timer_from_a_cancellation_continuation
+  total_deadline_skips_a_queued_build_without_starting_it
+  console_interrupt_before_the_callers_token_is_not_a_row_timeout
+  console_interrupt_waits_for_the_callers_token_within_its_grace
+  row_deadline_marks_timeout_without_global_driver_kill
+  total_deadline_kills_running_and_skips_queued
+  unit_shards_keep_their_trx_when_the_total_budget_kills_a_later_shard
+  row_deadline_is_max_15_or_3x_estimate
+  C1313_RootCustody
+  C1313_ReplayIdentity
+  C1313_RecoveryHandoffs
+  C1313_TornTail
+  C2103_replay_reports_torn_stage_with_its_filename
+  C2103_concurrent_recovery_counts_the_staged_event_once
+  C2103_replay_refuses_special_stage_files_within_budget
+  C2103_replay_reports_unpublished_batch_tail
+  C2103_replay_bounds_the_whole_task_root
+  C2103_over_budget_recovery_leaves_shards_and_stages_unchanged
+  joins_results_to_class_qualified_names
+  counts_failed_error_timeout_aborted
+  skips_not_executed
+  falls_back_when_counters_missing
+  reads_message_stack_and_stdout
+  aggregates_seconds_per_class
+  malformed_trx_is_exit_2
+  completed_wait_requires_report_receipts
+  foreign_terminal_receipts_are_refused
+  heartbeat_lists_a_queued_build_after_the_building_one
+  prints_a_heartbeat_per_interval
+  returns_75_with_progress_at_max_wait
+  prints_report_and_run_exit_when_done
+  executor_finish_leaves_the_image_and_wait_deletes_it_once_the_pid_is_gone
+  wait_leaves_the_tool_copy_while_the_finished_executor_is_still_alive
+  returns_6_when_executor_died
+  dead_exit_rereads_terminal_state_before_reporting_death
+  running_row_heartbeat_uses_started_at
+  empty_progress_does_not_print_a_blank_line
+  A_build_waits_for_a_running_row_and_says_so
+  A_row_below_a_holder_runs_under_its_hold_and_an_unrelated_row_waits(True)
+  A_row_below_a_holder_runs_under_its_hold_and_an_unrelated_row_waits(False)
+  Rows_below_one_holder_take_turns
+  A_value_for_another_worktree_or_a_wrong_token_does_not_count
+  A_holder_that_ended_or_was_killed_leaves_no_hold_and_no_files
+  Each_linked_worktree_has_its_own_lock_and_a_plain_folder_has_none
+  A_row_that_a_rows_test_host_starts_completes_and_an_unrelated_one_is_refused
+  diagnostic_reader_refuses_declarations_and_retains_literal_controls
+  project_readers_refuse_declarations_after_an_accepted_control
+  coverage_project_reader_refuses_declarations_after_an_accepted_control
+  diagnostic_reader_bounds_the_document_without_requiring_strict_structure
+  diagnostic_reader_counts_a_trx_over_the_old_cap
+  strict_reader_accepts_a_trx_over_the_old_cap_and_keeps_the_bound
+  project_readers_keep_the_16_mi_character_limit
+
+Test discovery summary: found 911 test(s) - /work/worktrees/ws-31-d3/tests/Antiphon.Tests.Checkpoints/bin/Debug/net9.0/Antiphon.Tests.Checkpoints.dll (net9.0|x64)
+  duration: 1s 926ms
+BUILD SLOT released lease=540b43eb-81f0-43f7-bb3c-0690bbab66fc held=5s

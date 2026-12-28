@@ -1,0 +1,24 @@
+
+████████╗██╗   ██╗███╗   ██╗██╗████████╗
+╚══██╔══╝██║   ██║████╗  ██║██║╚══██╔══╝
+   ██║   ██║   ██║██╔██╗ ██║██║   ██║
+   ██║   ██║   ██║██║╚██╗██║██║   ██║
+   ██║   ╚██████╔╝██║ ╚████║██║   ██║
+   ╚═╝    ╚═════╝ ╚═╝  ╚═══╝╚═╝   ╚═╝
+
+   TUnit v1.44.0.0 | 64-bit | Debian GNU/Linux 12 (bookworm) | linux-x64 | .NET 9.0.23 | Microsoft Testing Platform v2.2.2
+
+   Engine Mode: SourceGenerated
+
+HTML test report written to: /work/worktrees/ws-31-d3/.antiphon/checkpoints/20261228-075836-d26c/rows/CP-cut-RequestedModelAliasAgentIndexTests/Antiphon.Server.Persistence.Tests-linux-net9.0-report.html
+
+  In process file artifacts produced:
+    - /work/worktrees/ws-31-d3/.antiphon/checkpoints/20261228-075836-d26c/rows/CP-cut-RequestedModelAliasAgentIndexTests/Antiphon.Server.Persistence.Tests-linux-net9.0-report.html
+    - /work/worktrees/ws-31-d3/.antiphon/checkpoints/20261228-075836-d26c/rows/CP-cut-RequestedModelAliasAgentIndexTests/run.trx
+
+Test run summary: Passed! - /work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll (net9.0|x64)
+  total: 1
+  failed: 0
+  succeeded: 1
+  skipped: 0
+  duration: 35s 067ms

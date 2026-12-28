@@ -1,0 +1,1 @@
+383fc078bccd9d42f2f6af40a5d73165e80e55c39bf0a69ac6523b97e93fd77e  tests/Antiphon.Tests.Invariants/bin/Debug/net9.0/Antiphon.Tests.Invariants.dll

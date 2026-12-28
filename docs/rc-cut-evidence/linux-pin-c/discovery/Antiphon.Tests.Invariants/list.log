@@ -1,0 +1,319 @@
+BUILD SLOT waiting label=cut28c-list-Antiphon.Tests.Invariants position=6 occupied=4/4 elapsed=0m
+BUILD SLOT granted lease=4f11f348-fa15-4ba5-a909-b12dd32b4926 waited=52s maxcpucount=6
+TUnit v1.44.0.0 | 64-bit | Debian GNU/Linux 12 (bookworm) | linux-x64 | .NET 9.0.23 | Microsoft Testing Platform v2.2.2
+Diagnostic file (level 'Trace' with async flush): /work/worktrees/ws-31-d3/.antiphon/cut28c-linux-cvQ8xAN6/discovery/Antiphon.Tests.Invariants/diag/log_261228072534437.diag
+
+  project_context_links_the_single_migration_owner
+  testing_and_build_records_the_additive_migration_rule
+  owner_selector_tokens_each_name_a_real_test_call_site
+  stage_code_runs_the_downgrade_selector
+  stage_review_runs_the_downgrade_selector
+  stage_plan_requires_existing_tests_affected
+  stage_test_design_requires_existing_tests_affected
+  orchestrator_skill_requires_the_migration_blast_radius
+  the_universal_agent_context_stays_within_the_raw_utf8_byte_budget
+  every_local_owner_document_named_by_the_routing_index_exists
+  task_checkpoint_guides_use_the_assigned_worktree
+  checkpoint_context_follows_markdown_sections_lists_and_fences(␊)
+  checkpoint_context_follows_markdown_sections_lists_and_fences(␍␊)
+  checkpoint_context_carries_from_prose_into_the_introduced_block
+  checkpoint_guidance_reports_copied_runner_provisioning_command
+  checkpoint_guidance_reports_a_verbatim_provisioning_paragraph_outside_its_section
+  checkpoint_guidance_keeps_exact_release_and_deprecation_exceptions
+  checkpoint_guidance_scans_the_cli_usage_producer
+  Antiphon_Tests_builds_no_other_test_project
+  A_reference_or_staging_of_a_test_project_is_reported(<ProjectReference Include="··\Other·Tests\Other·Tests·csproj" />, ProjectReference)
+  A_reference_or_staging_of_a_test_project_is_reported(<ProjectReference Include="··/Other·Tests/Other·Tests·csproj" ReferenceOutputAssembly="false" Private="false" />, ProjectReference)
+  A_reference_or_staging_of_a_test_project_is_reported(<StagedHelper Include="$(MSBuildThisFileDirectory)··\Other·Tests\Other·Tests·csproj" Folder="other" Glob="**\*" />, StagedHelper)
+  A_reference_or_staging_of_a_test_project_is_reported(<ProjectReference Include="··/Suite·Named/Suite·Named·csproj" />, ProjectReference)
+  A_reference_or_staging_of_a_test_project_is_reported(<ProjectReference Include="··/Support/Support·csproj;··/Other·Tests/Other·Tests·csproj" />, ProjectReference)
+  A_test_project_behind_a_support_project_or_a_build_task_is_reported
+  AppHost_does_not_hardcode_a_broker_hostname_in_WithEnvironment
+  Tracked_defaults_keep_the_local_redpanda
+  C1065_OccupancyTracksProcessesNotBlockedStatus
+  C1065_DefaultOffRetainsRecoveryOfAcceptedAnswers
+  The_checkout_documents_the_bootstrap_command
+  Folded_plan_states_retained_operation_rule_and_v9_cites_only_the_retention_test
+  Cp15_expect_records_the_count_the_review_ran
+  IsMutating_doc_comment_sits_on_IsMutating_and_CreatedNoChild_keeps_its_own
+  D2_journal_timeout_reaches_the_named_assertion
+  Owner_contracts_preserve_note_read_prohibition_and_backup_ignore
+  False_terminate_job_result_still_reaches_the_tree_kill
+  repeat_budget_reaches_code_briefs_without_bundle_growth
+  Checkpoint_task_command_is_ascii
+  only_tests_move_custodys_tracked_question_to_a_flow_answerer
+  csproj_packs_as_tool_named_antiphon_checkpoints
+  csproj_references_only_isolated_libraries
+  git_adapter_references_only_the_seam_custody_and_libgit2_projects
+  driver_references_no_project_and_no_packages
+  host_cleanup_references_only_git_in_process
+  git_in_process_references_only_the_git_contracts
+  git_in_process_references_only_libgit2sharp
+  solution_lists_the_tool
+  tests_project_references_the_tool
+  no_project_name_or_directory_ends_in_dot_git
+  Codex_project_and_abstractions_never_reference_the_runner
+  Docs_name_the_flag_the_endpoint_and_the_policy
+  Docs_name_the_two_leg_recovery_search_and_every_degraded_outcome
+  Shim_sets_no_new_privs
+  Shim_clears_groups
+  Shim_validates_guid_and_empty_cgroup
+  Sudoers_names_only_the_helpers
+  Kill_helper_validates_execution_path
+  Kill_helper_never_kills_outside_tree
+  Helpers_branch_on_cgroup_version
+  Entrypoint_keeps_the_custody_root_root_owned
+  Image_installs_the_helpers_root_owned
+  PlacementStageIsInstalledInTestingImage
+  PlacementFixtureBuildStaysTestOnly
+  No_script_tool_source_project_or_live_document_asks_for_a_custom_build_output
+  Recognizes_a_custom_output(dotnet build X·csproj --property:OutputPath=bin-x/, True)
+  Recognizes_a_custom_output("build", project, "-o", output, True)
+  Recognizes_a_custom_output(dotnet build X·csproj --output out, True)
+  Recognizes_a_custom_output(dotnet run --project X --artifacts-path a, True)
+  Recognizes_a_custom_output(  <OutputPath>bin-x/</OutputPath>, True)
+  Recognizes_a_custom_output(Targets="Build" Properties="Configuration=Debug;OutDir=x/", True)
+  Recognizes_a_custom_output(dotnet publish X·csproj -c Release -o /publish, False)
+  Recognizes_a_custom_output(OutputPath = flags·Value("--output-path", "");, False)
+  Recognizes_a_custom_output(dotnet build X·csproj -c Release --nologo, False)
+  Recognizes_a_custom_output(// dotnet build --artifacts-path was used here, False)
+  Recognizes_a_custom_output(dotnet pack X·csproj -c Release -o out, False)
+  Recognizes_a_custom_output(dotnet build X·csproj -c Release && dotnet publish X·csproj -o out, False)
+  Recognizes_a_custom_output(dotnet publish X·csproj -o out && dotnet build Y·csproj -o other, True)
+  Recognizes_a_custom_output(dotnet build X·csproj --output=out, True)
+  Recognizes_a_custom_output(dotnet test X·csproj -o out, True)
+  Recognizes_a_custom_output(dotnet run --project build -- -o report, False)
+  Recognizes_a_custom_output(docker build -o out ·, False)
+  Recognizes_a_custom_output(dotnet ef migrations script 0 --no-build --output schema·sql, False)
+  Reads_a_command_over_all_its_lines(shell, run·sh, dotnet build X -c Release \␊  --no-restore \␊  -o out, 1)
+  Reads_a_command_over_all_its_lines(shell, publish, run·sh, dotnet publish X -c Release \␊  -o out, 0)
+  Reads_a_command_over_all_its_lines(shell array, run·sh, args=(build X␊  -c Release␊  -o out)␊dotnet "${args[@]}", 1)
+  Reads_a_command_over_all_its_lines(Dockerfile, docker/Dockerfile, RUN dotnet build X \␊ && dotnet publish Y \␊ -o /out, 0)
+  Reads_a_command_over_all_its_lines(PowerShell, run·ps1, dotnet build X `␊  -c Release `␊  -o out, 1)
+  Reads_a_command_over_all_its_lines(PowerShell array, run·ps1, $arguments = @('build', $project,␊  '-c', 'Release',␊  '-o', $out)␊dotnet @arguments, 1)
+  Reads_a_command_over_all_its_lines(PowerShell array without commas, run·ps1, $arguments = @(␊  'build'␊  $project␊  '-o'␊  $out␊)␊dotnet @arguments, 1)
+  Reads_a_command_over_all_its_lines(batch, run·cmd, dotnet build X ^␍␊  -c Release ^␍␊  --output out, 1)
+  Reads_a_command_over_all_its_lines(C# array, Tool·cs, string[] args =␊[␊    "build", project,␊    "-o", output,␊];, 1)
+  Reads_a_command_over_all_its_lines(YAML literal, ci·yml, jobs:␊  a:␊    steps:␊      - run: |␊          dotnet build X \␊            -o out␊          dotnet out/X·dll, 1)
+  Reads_a_command_over_all_its_lines(YAML literal, two commands, ci·yml,       - run: |␊          dotnet build X␊          dotnet pack X -o out, 0)
+  Reads_a_command_over_all_its_lines(YAML folded, ci·yml,       - run: >␊          dotnet build X␊          -c Release␊          -o out, 1)
+  Reads_a_command_over_all_its_lines(YAML folded, stripped, ci·yml,       - name: Build␊        run: >-␊          dotnet build X␊          -o out␊      - name: Next, 1)
+  Reads_a_command_over_all_its_lines(YAML plain, ci·yml,       - run: dotnet build X␊          -c Release␊          -o out, 1)
+  Reads_a_command_over_all_its_lines(YAML folded pack, ci·yml,       - run: >␊          dotnet pack X␊          -o out, 0)
+  Reads_a_command_over_all_its_lines(document, fenced, docs/x·md, Build it:␊```bash␊dotnet build X \␊  -o out␊```, 1)
+  Reads_a_command_over_all_its_lines(document, inline, docs/x·md, Run `dotnet build X -o out` first·, 1)
+  Reads_a_command_over_all_its_lines(document, prose, docs/x·md, A build with `-o` or `--output` is refused·, 0)
+  The_missed_release_workflow_build_is_reported
+  tracked_appsettings_Delegation_has_no_AllowedRoots_key
+  C475_RecognizedOwnersActuallyRegisterTheGraph
+  The_rsp_is_ascii_and_turns_node_reuse_off
+  The_rsp_carries_no_maxcpucount_because_the_sdk_outranks_it
+  C1155_RosterNamesEveryDispatchWarningE2EMethod
+  C1155_ExtraAttributeAfterTestIsDiscovered
+  C1155_CommentedOutDeclarationIsNotCounted
+  C1155_BlockCommentMethodIsNotCounted
+  C1155_RemovedAndRenamedMethodDiffersFromTheRoster
+  C1155_VerbatimEscapedQuoteDoesNotHideTheNextTest
+  C1155_CharLiteralQuoteDoesNotHideTheNextTest
+  C1155_RawStringDoesNotHideTheNextTest
+  C1155_InterpolatedStringDoesNotHideTheNextTest
+  C1155_ConditionalDirectiveFailsClosed
+  C1155_SourceWithoutConditionalDirectiveIsDiscovered
+  Distiller_command_is_ascii
+  Observer_grants_are_select_only
+  Volume_discovery_keeps_one_repository_walk
+  First_desktop_runner_restart_after_sha_activation_requires_hard(docs/apphost-runbook·md, ## Restart only the runner, ## Verify health)
+  First_desktop_runner_restart_after_sha_activation_requires_hard(docs/bootstrap·md, ## Runner restart observation, ## )
+  Recycle_census_preflight_is_documented
+  C1697_Standing_census_scope_is_documented
+  Lands_proceed_during_rollout_is_documented
+  Retired_temp_cleanup_and_retirement_gates_match
+  Main_volume_recycling_is_scripted_only
+  Temp_retirement_trusted_origins_registry_is_documented
+  Docker_stack_doc_names_the_nested_daemon
+  Docs_name_linux_cgroup_backend
+  Orchestration_loop_names_server2_producer
+  Credentials_doc_names_the_deploy_key_custody
+  Card_0590_D6_is_annotated_superseded
+  Ops_http_names_runner_status_and_runner_id
+  Testing_doc_names_the_production_enablement_steps
+  Agent_kinds_doc_names_the_raw_allow_list
+  Credentials_doc_names_the_claude_login
+  Mount_generation_protocol_is_documented
+  Ops_http_names_provider_auth
+  Fixture_gate_slot_wait_is_outside_the_arrival_window
+  Production_server_on_the_server2_host_is_documented
+  C1893_S1_Docs_name_the_hold_and_the_durable_path
+  Manifest_is_root_and_pins_dotnet_ef_exactly
+  Dotnet_ef_major_matches_server_ef_core_design_reference
+  e2e_copy_owned_ptyhost_restores_apphost_pack_before_inner_build
+  Workflow_selects_every_required_event
+  Workflow_pins_full_history_and_event_head
+  Workflow_calls_real_guard_and_propagates_failure
+  Workflow_uses_data_arguments_and_no_write_permissions
+  Every_windows_skip_a_release_reads_has_its_roster_row
+  live_grok_routing_members_name_grok_4_7
+  Herdr_project_and_abstractions_never_reference_the_runner
+  Repository_has_no_unexplained_pump_exit
+  Keep_six_command_is_ascii
+  bundle_says_the_server_does_not_dispatch_and_names_the_hold_script
+  agents_and_orchestration_loop_point_at_the_server_setting
+  bootstrap_and_ops_http_name_the_job_and_the_route
+  Solution_and_test_reference_share_one_target_framework_global_property_set
+  every_linked_antiphon_tests_file_has_its_helper_types_linked
+  differently_named_helper_file_is_reported
+  same_named_helper_file_is_still_reported
+  Linux_only_source_methods_match_the_classified_windows_set
+  refuses_each_merge_artifact_suffix
+  tracked_repository_has_no_merge_artifacts
+  C0491_InvariantNamesTheTestsAndAvoidsAbsolutes
+  Routing_cross_references_resolve_to_an_existing_owner_heading(antiphon-api·md, 2)
+  Routing_cross_references_resolve_to_an_existing_owner_heading(ops-http·md, 1)
+  The_bundle_names_the_file_route_compaction_and_precedence_and_dropped_the_swapped_sentences
+  The_policy_copies_keep_every_pinned_phrase_and_each_names_the_file
+  The_workspace_script_writes_the_rule_and_the_new_matcher
+  The_contract_doc_owns_the_generated_file
+  C1526_The_testing_doc_names_the_command
+  No_project_props_or_targets_file_uses_a_floating_package_version
+  Detector_flags_star_versions_in_attributes_overrides_and_child_elements
+  per_task_final_does_not_require_the_whole_unit_lane
+  Docs_name_the_routes_the_script_and_the_run_status_table
+  Route_map_names_each_live_handoff_and_correction_route(antiphon-api·md)
+  Route_map_names_each_live_handoff_and_correction_route(ops-http·md)
+  Docs_preserve_request_recovery_and_refusal_coordinates(antiphon-api·md)
+  Docs_preserve_request_recovery_and_refusal_coordinates(ops-http·md)
+  historical_plans_bind_without_suppression
+  historical_row_timeout_checklist_binds_the_advisory_method
+  linked_shared_sources_are_literal_compile_items
+  Raw_os_skips_must_not_grow
+  Counts_sites_including_hooks_and_early_returns_but_not_tool_checks_or_comments
+  provider_entry_points_use_the_shared_postgres_policy
+  Every_shipped_server_connection_disables_pool_reset
+  The_launcher_keeps_the_four_source_literals_the_runner_resolves_by
+  Spawning_classes_carry_a_class_timeout
+  Spawn_timeouts_do_not_exceed_ten_minutes
+  C1827_six_class_guard_subset_is_not_described_as_78
+  Settings_and_launch_agree_on_path_embedded_userinfo
+  The_checkout_documents_the_pty_host_reaper
+  Required_pair_is_published_for_both_roles(docs/orchestration-loop·md)
+  Required_pair_is_published_for_both_roles(docs/agent-kinds·md)
+  Required_pair_is_published_for_both_roles(docs/ai-agent-tui-configuration·md)
+  Current_guides_do_not_claim_codex_first_review_or_debug(docs/orchestration-loop·md)
+  Current_guides_do_not_claim_codex_first_review_or_debug(docs/agent-kinds·md)
+  Current_guides_do_not_claim_codex_first_review_or_debug(docs/ai-agent-tui-configuration·md)
+  Publication_is_landed_with_post_activation_acceptance(docs/orchestration-loop·md)
+  Publication_is_landed_with_post_activation_acceptance(docs/agent-kinds·md)
+  Publication_is_landed_with_post_activation_acceptance(docs/ai-agent-tui-configuration·md)
+  Every_tracked_project_is_in_the_category_catalog
+  C1311_ReleaseGatesNameTheLongLivedRcBranch
+  Major_upgrade_contract_lists_the_conversions_removed_in_the_next_major
+  The_repository_names_its_release_major_in_version_json
+  C1311_ReleaseBranchPointers
+  C1199_FinalClosureDocumentation
+  C603_RepairSourceFailedOwnerRecipeNamesOwnerBoundReview
+  C675_DocsNameTheStartRefRepairLandingRoute
+  C499_V31_DocsAndSkillNameTheRepairContract
+  Analyzed_projects_reference_the_repository_analyzers_as_analyzers
+  No_build_setting_turns_the_analyzers_off
+  No_source_or_config_suppresses_a_repository_analyzer_diagnostic
+  A_suppression_is_told_from_a_mention(server/A·cs, #pragma warning disable ANT1001, True)
+  A_suppression_is_told_from_a_mention(server/A·cs, [SuppressMessage("Antiphon·Boundaries", "ANT1001")], True)
+  A_suppression_is_told_from_a_mention(·editorconfig, dotnet_diagnostic·ANT1001·severity = none, True)
+  A_suppression_is_told_from_a_mention(server/·globalconfig, ANT1001 = none, True)
+  A_suppression_is_told_from_a_mention(server/Antiphon·Server·csproj, <NoWarn>$(NoWarn);ANT1001</NoWarn>, True)
+  A_suppression_is_told_from_a_mention(Directory·Build·props, <WarningsNotAsErrors>ANT1001</WarningsNotAsErrors>, True)
+  A_suppression_is_told_from_a_mention(server/A·cs, // the build reports any other (ANT1001)·, False)
+  A_suppression_is_told_from_a_mention(scripts/x·ps1, Write-Host 'ANT1002 means a renamed type', False)
+  Recovery_command_is_ascii
+  C1076_JournalReadersShareDeleteWithTheReplacingOwner
+  C1809_the_checklist_states_every_check_inside_the_section_the_review_bundle_opens
+  C1809_stage_review_opens_the_section_that_holds_the_checklist
+  C1809_review_rounds_owner_applies_the_checklist_every_round
+  C1809_orchestrator_skill_review_briefs_name_the_checklist
+  Runner_drain_command_is_ascii
+  Credentials_doc_records_the_token_custody_expiry_and_rotation
+  S2_queue_service_awaits_runner_reads
+  Runner_slots_command_is_ascii
+  Net9_smoke_reference_selects_the_image_targeting_pack(scripts/c590-remote·sh, Microsoft·NETCore·App)
+  Net9_smoke_reference_selects_the_image_targeting_pack(scripts/c590-remote·sh, Microsoft·AspNetCore·App)
+  Net9_smoke_reference_selects_the_image_targeting_pack(docker/session-runner-grok/verify-codex-image·sh, Microsoft·NETCore·App)
+  Net9_smoke_reference_selects_the_image_targeting_pack(docker/session-runner-grok/verify-codex-image·sh, Microsoft·AspNetCore·App)
+  C1313_live_scripts_are_forced_lf
+  Retired_postgres_deploy_wrapper_is_absent
+  Retired_repository_mirrors_script_is_absent
+  Session_runner_grok_shell_and_mjs_are_forced_lf
+  Shell_scripts_are_forced_lf_by_gitattributes
+  Shell_scripts_have_no_carriage_returns
+  C1629_standing_guidance_no_longer_asks_for_a_fresh_output_name(AGENTS·md)
+  C1629_standing_guidance_no_longer_asks_for_a_fresh_output_name(TESTING·md)
+  C1629_standing_guidance_no_longer_asks_for_a_fresh_output_name(docs/testing-and-build·md)
+  C1629_standing_guidance_no_longer_asks_for_a_fresh_output_name(docs/orchestration-loop·md)
+  C1629_standing_guidance_no_longer_asks_for_a_fresh_output_name(server/Bundles/delegate-basics·md)
+  C1629_standing_guidance_no_longer_asks_for_a_fresh_output_name(server/Bundles/orchestrator·md)
+  C1629_standing_guidance_no_longer_asks_for_a_fresh_output_name(server/Bundles/stage-code·md)
+  C1629_standing_guidance_no_longer_asks_for_a_fresh_output_name(server/Bundles/stage-review·md)
+  C1629_standing_guidance_no_longer_asks_for_a_fresh_output_name(server/Bundles/stage-mutation·md)
+  C1629_standing_guidance_no_longer_asks_for_a_fresh_output_name(·claude/skills/antiphon-delegate/SKILL·md)
+  C1629_standing_guidance_no_longer_asks_for_a_fresh_output_name(·claude/skills/antiphon-orchestrator/SKILL·md)
+  C1629_standing_guidance_no_longer_asks_for_a_fresh_output_name(scripts/build-slot·ps1)
+  C1629_standing_guidance_does_not_teach_a_custom_output_for_direct_builds(AGENTS·md)
+  C1629_standing_guidance_does_not_teach_a_custom_output_for_direct_builds(TESTING·md)
+  C1629_standing_guidance_does_not_teach_a_custom_output_for_direct_builds(docs/testing-and-build·md)
+  C1629_standing_guidance_does_not_teach_a_custom_output_for_direct_builds(docs/orchestration-loop·md)
+  C1629_standing_guidance_does_not_teach_a_custom_output_for_direct_builds(server/Bundles/delegate-basics·md)
+  C1629_standing_guidance_does_not_teach_a_custom_output_for_direct_builds(server/Bundles/orchestrator·md)
+  C1629_standing_guidance_does_not_teach_a_custom_output_for_direct_builds(server/Bundles/stage-code·md)
+  C1629_standing_guidance_does_not_teach_a_custom_output_for_direct_builds(server/Bundles/stage-review·md)
+  C1629_standing_guidance_does_not_teach_a_custom_output_for_direct_builds(server/Bundles/stage-mutation·md)
+  C1629_standing_guidance_does_not_teach_a_custom_output_for_direct_builds(·claude/skills/antiphon-delegate/SKILL·md)
+  C1629_standing_guidance_does_not_teach_a_custom_output_for_direct_builds(·claude/skills/antiphon-orchestrator/SKILL·md)
+  C1629_standing_guidance_does_not_teach_a_custom_output_for_direct_builds(scripts/build-slot·ps1)
+  C1629_delegate_facing_guidance_names_no_output_path_value(TESTING·md)
+  C1629_delegate_facing_guidance_names_no_output_path_value(server/Bundles/delegate-basics·md)
+  C1629_delegate_facing_guidance_names_no_output_path_value(·claude/skills/antiphon-delegate/SKILL·md)
+  C1629_delegate_facing_guidance_names_no_output_path_value(·claude/skills/antiphon-orchestrator/SKILL·md)
+  C1629_build_guidance_states_the_native_output_and_one_build_at_a_time(docs/testing-and-build·md)
+  C1629_build_guidance_states_the_native_output_and_one_build_at_a_time(server/Bundles/delegate-basics·md)
+  C1629_build_guidance_states_the_native_output_and_one_build_at_a_time(·claude/skills/antiphon-delegate/SKILL·md)
+  C1629_build_guidance_states_the_native_output_and_one_build_at_a_time(·claude/skills/antiphon-orchestrator/SKILL·md)
+  C1627_build_guidance_says_one_lease_per_build_never_around_a_loop(docs/testing-and-build·md)
+  C1627_build_guidance_says_one_lease_per_build_never_around_a_loop(server/Bundles/delegate-basics·md)
+  C1627_build_guidance_says_one_lease_per_build_never_around_a_loop(·claude/skills/antiphon-delegate/SKILL·md)
+  C1627_build_guidance_says_one_lease_per_build_never_around_a_loop(·claude/skills/antiphon-orchestrator/SKILL·md)
+  C1629_orchestrator_brief_sentence_uses_the_native_output
+  C1629_owner_states_the_hazards_and_the_cold_exceptions
+  Standing_guidance_says_a_custom_output_is_an_error(AGENTS·md)
+  Standing_guidance_says_a_custom_output_is_an_error(server/Bundles/delegate-basics·md)
+  Standing_guidance_says_a_custom_output_is_an_error(·claude/skills/antiphon-orchestrator/SKILL·md)
+  C1629_owner_recipes_build_in_the_native_output
+  No_test_project_copies_a_helper_program
+  A_project_that_builds_helpers_records_where_they_are
+  Recognizes_a_staged_copy(<Project><ItemGroup><StagedHelper Include="··/A/A·csproj" Folder="a" /></ItemGroup></Project>, True)
+  Recognizes_a_staged_copy(<Project><Target Name="T"><Copy SourceFiles="@(X)" DestinationFolder="$(OutDir)x/" /></Target></Project>, True)
+  Recognizes_a_staged_copy(<Project><Target Name="T"><Exec Command="cp -r a b" /></Target></Project>, True)
+  Recognizes_a_staged_copy(<Project><ItemGroup><ProjectReference Include="··/A/A·csproj" ReferenceOutputAssembly="false" /></ItemGroup></Project>, False)
+  the_policy_phrases_are_pinned_in_every_copy(AGENTS·md)
+  the_policy_phrases_are_pinned_in_every_copy(docs/orchestration-loop·md)
+  the_policy_phrases_are_pinned_in_every_copy(server/Bundles/orchestrator·md)
+  the_policy_phrases_are_pinned_in_every_copy(·claude/skills/antiphon-orchestrator/SKILL·md)
+  the_effective_settings_route_is_documented
+  the_doc_owns_the_section_and_the_old_wip_reading_is_gone
+  the_bundle_no_longer_states_the_old_override_rule
+  the_agents_index_points_at_the_owner
+  operational_autonomy_owner_pins_authority_checks_and_human_only_steps
+  operational_autonomy_pointers_reach_the_owner
+  operational_autonomy_short_copies_pin_the_runner_restart_boundary
+  standing_rule_six_never_replies_to_a_sync_blocked_complete_report
+  Test_data_prune_command_is_ascii
+  Git_fixtures_use_read_only_safe_directory_cleanup
+  Every_test_project_matches_the_execution_policy
+  Every_test_project_is_in_the_solution_or_excluded
+  Every_exclusion_is_a_test_project_outside_the_solution_with_a_reason
+  Collision_rules_flag_case_only_differences_and_nothing_else
+  No_tracked_paths_or_module_specifiers_differ_only_by_case
+  The_checkout_documents_the_watched_test_command
+  rc_failure_loop_names_the_five_why_missed_items
+
+Test discovery summary: found 310 test(s) - /work/worktrees/ws-31-d3/tests/Antiphon.Tests.Invariants/bin/Debug/net9.0/Antiphon.Tests.Invariants.dll (net9.0|x64)
+  duration: 754ms
+BUILD SLOT released lease=4f11f348-fa15-4ba5-a909-b12dd32b4926 held=3s

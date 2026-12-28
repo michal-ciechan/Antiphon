@@ -1,0 +1,728 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="0a22a4e4-928d-4dec-9e05-8f6f7d1df49f" name="@6434b33729aa 2026-12-28 08:16:45.6530588" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-28T08:15:45.5333368Z" queuing="2026-12-28T08:15:45.5333368Z" start="2026-12-28T08:15:45.5333368Z" finish="2026-12-28T08:16:45.6551469Z" />
+  <TestSettings name="default" id="48e3bf35-524c-4bac-804e-909f5de7ba3b">
+    <Deployment runDeploymentRoot="_6434b33729aa_2026-12-28_08_16_45.6530588" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="e355f3c6-9300-4a33-969e-071e4c72c935" testId="aa3a48c3-e5c0-6763-2bf2-bd463f86791c" testName="Frozen_chain_matches_the_fixture_ledger" computerName="6434b33729aa" duration="00:00:00.3548288" startTime="2026-12-28T08:15:46.2803903+00:00" endTime="2026-12-28T08:15:46.6352191+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e355f3c6-9300-4a33-969e-071e4c72c935" />
+    <UnitTestResult executionId="63f01279-9c9d-43bd-93c1-a363499fb47c" testId="eabd6852-366d-8cfb-4d2f-0eb04a9565de" testName="Migration_provides_storage_without_claiming_a_release_has_started" computerName="6434b33729aa" duration="00:00:24.2838698" startTime="2026-12-28T08:15:46.6748504+00:00" endTime="2026-12-28T08:16:10.9587202+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="63f01279-9c9d-43bd-93c1-a363499fb47c" />
+    <UnitTestResult executionId="63168175-aa49-406f-931b-f29281a2539f" testId="1e75aed1-9ae3-8a53-d61d-1c21bac13436" testName="C2309_Down_drops_only_the_claim_column_and_keeps_every_row" computerName="6434b33729aa" duration="00:00:25.4810213" startTime="2026-12-28T08:15:46.2803683+00:00" endTime="2026-12-28T08:16:11.7613896+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="63168175-aa49-406f-931b-f29281a2539f">
+      <Output>
+        <StdOut>[testcontainers.org 00:00:00.63] Connected to Docker:
+  Host: unix:///var/run/docker.sock
+  Server Version: 27.5.1
+  Kernel Version: 4.15.0-213-generic
+  API Version: 1.47
+  Operating System: Debian GNU/Linux 12 (bookworm) (containerized)
+  Total Memory: 125.90 GB
+[testcontainers.org 00:00:01.83] Docker container 17230aac0095 created
+[testcontainers.org 00:00:01.97] Start Docker container 17230aac0095
+[testcontainers.org 00:00:02.52] Wait for Docker container 17230aac0095 to complete readiness checks
+[testcontainers.org 00:00:02.54] Execute "pg_isready --host localhost --dbname antiphon_test --username test" at Docker container 17230aac0095
+[testcontainers.org 00:00:03.69] Execute "pg_isready --host localhost --dbname antiphon_test --username test" at Docker container 17230aac0095
+[testcontainers.org 00:00:04.77] Execute "pg_isready --host localhost --dbname antiphon_test --username test" at Docker container 17230aac0095
+[testcontainers.org 00:00:04.85] Docker container 17230aac0095 ready
+</StdOut>
+        <StdErr>[TUnit] External span cap of 100 reached; subsequent spans will be dropped. Set TUNIT_OTEL_MAX_EXTERNAL_SPANS to raise the limit.
+C1420 schema-cache off key=- ms=17403
+</StdErr>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="a35f7a28-fdc6-4806-92b6-64151ac9c9de" testId="3fec89a9-4476-ec0e-fe84-5b406f6b5534" testName="Downgrade_preserves_a_recorded_release_and_history" computerName="6434b33729aa" duration="00:00:00.8550736" startTime="2026-12-28T08:16:10.9606375+00:00" endTime="2026-12-28T08:16:11.8157111+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="a35f7a28-fdc6-4806-92b6-64151ac9c9de" />
+    <UnitTestResult executionId="ea8680cc-7adc-4b09-89d5-ec8a3ccde3ca" testId="7aa97134-9b86-0956-ab51-bdab49023481" testName="C2309_Up_adds_a_null_claim_to_existing_runs_and_keeps_every_row" computerName="6434b33729aa" duration="00:00:25.8220164" startTime="2026-12-28T08:15:46.2803795+00:00" endTime="2026-12-28T08:16:12.1023959+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ea8680cc-7adc-4b09-89d5-ec8a3ccde3ca" />
+    <UnitTestResult executionId="f2240740-c65f-466c-9c0b-d58769d14c9b" testId="01bfabd0-cd95-0644-3c74-e2fa63dfb836" testName="Up_keeps_only_unobserved_load_events_pending" computerName="6434b33729aa" duration="00:00:01.4907551" startTime="2026-12-28T08:16:11.7642635+00:00" endTime="2026-12-28T08:16:13.2550186+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f2240740-c65f-466c-9c0b-d58769d14c9b" />
+    <UnitTestResult executionId="8488746f-e62c-49f9-88a7-a681dca3c6a5" testId="15bb0dff-40ec-ea57-1957-2939384e2c5d" testName="Fresh_database_records_the_baseline_and_all_later_migrations" computerName="6434b33729aa" duration="00:00:07.4027386" startTime="2026-12-28T08:16:11.8267102+00:00" endTime="2026-12-28T08:16:19.2294488+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="8488746f-e62c-49f9-88a7-a681dca3c6a5" />
+    <UnitTestResult executionId="b56b6a70-e4ea-4b70-8550-d8a163800c34" testId="06f73a24-0a34-ef94-b460-d912e4a12f38" testName="Interrupted_first_install_can_resume_before_and_after_migrations" computerName="6434b33729aa" duration="00:00:06.8522980" startTime="2026-12-28T08:16:13.2559067+00:00" endTime="2026-12-28T08:16:20.1082047+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="b56b6a70-e4ea-4b70-8550-d8a163800c34" />
+    <UnitTestResult executionId="7a7abbd2-3234-42fb-945f-d1dc4d07ec04" testId="a3b92caa-3338-2207-593b-0ffaf5654a2e" testName="Frozen_chain_and_assembly_produce_the_same_schema_and_data" computerName="6434b33729aa" duration="00:00:35.2564224" startTime="2026-12-28T08:15:46.2804079+00:00" endTime="2026-12-28T08:16:21.5368303+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="7a7abbd2-3234-42fb-945f-d1dc4d07ec04">
+      <Output>
+        <StdOut>[testcontainers.org 00:00:22.78] Add file to tar archive: Content length: 277098 byte(s), Target file: "/tmp/legacy-chain-7240db0eb38b4caf895d2ed52c9ccc3b.sql", UID: 0, GID: 0, Mode: 0644
+[testcontainers.org 00:00:22.81] Copy tar archive to container: Content length: 277098 byte(s), Docker container: 17230aac0095
+[testcontainers.org 00:00:23.02] Execute "psql -X --quiet --set=ON_ERROR_STOP=1 --file /tmp/legacy-chain-7240db0eb38b4caf895d2ed52c9ccc3b.sql --username test --dbname test_d4e45d750eb24bea9dc697ff69ee9b9a" at Docker container 17230aac0095
+[testcontainers.org 00:00:28.67] Execute "rm -f /tmp/legacy-chain-7240db0eb38b4caf895d2ed52c9ccc3b.sql" at Docker container 17230aac0095
+[testcontainers.org 00:00:29.82] Execute "pg_dump --schema-only --username test --dbname test_e58feb300eca42cb82754d70ee169752" at Docker container 17230aac0095
+[testcontainers.org 00:00:32.88] Execute "pg_dump --schema-only --username test --dbname test_d4e45d750eb24bea9dc697ff69ee9b9a" at Docker container 17230aac0095
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="17eee61b-6456-402e-ae93-9197de7ec412" testId="5f1d3e8d-5d03-8b4e-8be7-f5e04dc93704" testName="Killed_between_baseline_tables_and_history_can_start_again(True)" computerName="6434b33729aa" duration="00:00:10.8962073" startTime="2026-12-28T08:16:12.1033587+00:00" endTime="2026-12-28T08:16:22.9995660+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="17eee61b-6456-402e-ae93-9197de7ec412" />
+    <UnitTestResult executionId="b2878d45-3871-4a97-b90b-9b7a1934fd17" testId="f828bc95-1795-8d83-5943-e37e2efd5fad" testName="Unrecognized_history_refuses_before_changing_schema_ledger_or_data(True)" computerName="6434b33729aa" duration="00:00:08.2728136" startTime="2026-12-28T08:16:20.1090108+00:00" endTime="2026-12-28T08:16:28.3818244+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="b2878d45-3871-4a97-b90b-9b7a1934fd17">
+      <Output>
+        <StdOut>[testcontainers.org 00:00:33.22] Add file to tar archive: Content length: 277098 byte(s), Target file: "/tmp/legacy-chain-c01fbd4f371149ed818108bb3e25e52d.sql", UID: 0, GID: 0, Mode: 0644
+[testcontainers.org 00:00:33.22] Copy tar archive to container: Content length: 277098 byte(s), Docker container: 17230aac0095
+[testcontainers.org 00:00:33.26] Execute "psql -X --quiet --set=ON_ERROR_STOP=1 --file /tmp/legacy-chain-c01fbd4f371149ed818108bb3e25e52d.sql --username test --dbname test_ae4e9759b5354f6f9675e27e621bd618" at Docker container 17230aac0095
+[testcontainers.org 00:00:37.22] Execute "rm -f /tmp/legacy-chain-c01fbd4f371149ed818108bb3e25e52d.sql" at Docker container 17230aac0095
+[testcontainers.org 00:00:37.84] Execute "pg_dump --schema-only --username test --dbname test_ae4e9759b5354f6f9675e27e621bd618" at Docker container 17230aac0095
+[testcontainers.org 00:00:39.96] Execute "pg_dump --schema-only --username test --dbname test_ae4e9759b5354f6f9675e27e621bd618" at Docker container 17230aac0095
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="baac992b-d71e-40ad-8032-d6e3abd5764e" testId="8646b269-1ea4-df01-b07c-6572228bfb79" testName="Comparison_reports_the_changed_object_or_row(function)" computerName="6434b33729aa" duration="00:00:42.1769334" startTime="2026-12-28T08:15:46.2803361+00:00" endTime="2026-12-28T08:16:28.4572695+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="baac992b-d71e-40ad-8032-d6e3abd5764e">
+      <Output>
+        <StdOut>[testcontainers.org 00:00:22.78] Add file to tar archive: Content length: 277098 byte(s), Target file: "/tmp/legacy-chain-459d27368daa414ca86f9c9c71630da7.sql", UID: 0, GID: 0, Mode: 0644
+[testcontainers.org 00:00:22.81] Copy tar archive to container: Content length: 277098 byte(s), Docker container: 17230aac0095
+[testcontainers.org 00:00:22.92] Execute "psql -X --quiet --set=ON_ERROR_STOP=1 --file /tmp/legacy-chain-459d27368daa414ca86f9c9c71630da7.sql --username test --dbname test_cc382bbb407248f58436909efba0da59" at Docker container 17230aac0095
+[testcontainers.org 00:00:28.66] Execute "rm -f /tmp/legacy-chain-459d27368daa414ca86f9c9c71630da7.sql" at Docker container 17230aac0095
+[testcontainers.org 00:00:33.68] Execute "pg_dump --schema-only --username test --dbname test_2c3f1282353a4756815420644088635a" at Docker container 17230aac0095
+[testcontainers.org 00:00:36.42] Execute "pg_dump --schema-only --username test --dbname test_cc382bbb407248f58436909efba0da59" at Docker container 17230aac0095
+[testcontainers.org 00:00:39.38] Execute "pg_dump --schema-only --username test --dbname test_cc382bbb407248f58436909efba0da59" at Docker container 17230aac0095
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="77048f24-1200-4c12-9317-f7d268d2caac" testId="2bc7c063-8b1c-dd9f-33e6-b6664651bcd2" testName="Comparison_reports_the_changed_object_or_row(trigger)" computerName="6434b33729aa" duration="00:00:42.4994373" startTime="2026-12-28T08:15:46.2803525+00:00" endTime="2026-12-28T08:16:28.7797898+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="77048f24-1200-4c12-9317-f7d268d2caac">
+      <Output>
+        <StdOut>[testcontainers.org 00:00:22.78] Add file to tar archive: Content length: 277098 byte(s), Target file: "/tmp/legacy-chain-201a56aaf64a4eb3a041e94d03931bcb.sql", UID: 0, GID: 0, Mode: 0644
+[testcontainers.org 00:00:22.81] Copy tar archive to container: Content length: 277098 byte(s), Docker container: 17230aac0095
+[testcontainers.org 00:00:22.89] Execute "psql -X --quiet --set=ON_ERROR_STOP=1 --file /tmp/legacy-chain-201a56aaf64a4eb3a041e94d03931bcb.sql --username test --dbname test_f631662741ea482fb7273b1fbf4ad974" at Docker container 17230aac0095
+[testcontainers.org 00:00:28.64] Execute "rm -f /tmp/legacy-chain-201a56aaf64a4eb3a041e94d03931bcb.sql" at Docker container 17230aac0095
+[testcontainers.org 00:00:33.67] Execute "pg_dump --schema-only --username test --dbname test_a3db1b2955d1488ca2eebc3219d0eec4" at Docker container 17230aac0095
+[testcontainers.org 00:00:36.43] Execute "pg_dump --schema-only --username test --dbname test_f631662741ea482fb7273b1fbf4ad974" at Docker container 17230aac0095
+[testcontainers.org 00:00:39.31] Execute "pg_dump --schema-only --username test --dbname test_f631662741ea482fb7273b1fbf4ad974" at Docker container 17230aac0095
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="d59d2e57-c928-4ab0-bb9b-ac30e80c57db" testId="cec2d21c-e589-5b18-2478-44fd08dc8fb5" testName="Comparison_reports_the_changed_object_or_row(seed)" computerName="6434b33729aa" duration="00:00:42.5917304" startTime="2026-12-28T08:15:46.2803397+00:00" endTime="2026-12-28T08:16:28.8720701+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d59d2e57-c928-4ab0-bb9b-ac30e80c57db">
+      <Output>
+        <StdOut>[testcontainers.org 00:00:22.78] Add file to tar archive: Content length: 277098 byte(s), Target file: "/tmp/legacy-chain-7defd4eb3b6346128fc6986ca745c660.sql", UID: 0, GID: 0, Mode: 0644
+[testcontainers.org 00:00:22.81] Copy tar archive to container: Content length: 277098 byte(s), Docker container: 17230aac0095
+[testcontainers.org 00:00:22.85] Execute "psql -X --quiet --set=ON_ERROR_STOP=1 --file /tmp/legacy-chain-7defd4eb3b6346128fc6986ca745c660.sql --username test --dbname test_bb0230ccdfc24f3db2b8118e5d79a7bd" at Docker container 17230aac0095
+[testcontainers.org 00:00:28.64] Execute "rm -f /tmp/legacy-chain-7defd4eb3b6346128fc6986ca745c660.sql" at Docker container 17230aac0095
+[testcontainers.org 00:00:33.61] Execute "pg_dump --schema-only --username test --dbname test_cfe43fc2516c48df9d7d2d56e8f9f35a" at Docker container 17230aac0095
+[testcontainers.org 00:00:36.40] Execute "pg_dump --schema-only --username test --dbname test_bb0230ccdfc24f3db2b8118e5d79a7bd" at Docker container 17230aac0095
+[testcontainers.org 00:00:39.37] Execute "pg_dump --schema-only --username test --dbname test_bb0230ccdfc24f3db2b8118e5d79a7bd" at Docker container 17230aac0095
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="98de22ed-955c-4f67-a628-432a99d7cf27" testId="74412f6c-db70-c46e-a882-1661eaeb10e1" testName="Comparison_reports_the_changed_object_or_row(check)" computerName="6434b33729aa" duration="00:00:42.5935069" startTime="2026-12-28T08:15:46.2803396+00:00" endTime="2026-12-28T08:16:28.8738465+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="98de22ed-955c-4f67-a628-432a99d7cf27">
+      <Output>
+        <StdOut>[testcontainers.org 00:00:22.78] Add file to tar archive: Content length: 277098 byte(s), Target file: "/tmp/legacy-chain-8c366565d5a04174bd6c3e5d660d5034.sql", UID: 0, GID: 0, Mode: 0644
+[testcontainers.org 00:00:22.81] Copy tar archive to container: Content length: 277098 byte(s), Docker container: 17230aac0095
+[testcontainers.org 00:00:22.94] Execute "psql -X --quiet --set=ON_ERROR_STOP=1 --file /tmp/legacy-chain-8c366565d5a04174bd6c3e5d660d5034.sql --username test --dbname test_a46fdb370d79415a82a19237f5582270" at Docker container 17230aac0095
+[testcontainers.org 00:00:28.66] Execute "rm -f /tmp/legacy-chain-8c366565d5a04174bd6c3e5d660d5034.sql" at Docker container 17230aac0095
+[testcontainers.org 00:00:33.62] Execute "pg_dump --schema-only --username test --dbname test_a57d2f056a504fb38ab2afcb198995ff" at Docker container 17230aac0095
+[testcontainers.org 00:00:36.37] Execute "pg_dump --schema-only --username test --dbname test_a46fdb370d79415a82a19237f5582270" at Docker container 17230aac0095
+[testcontainers.org 00:00:39.44] Execute "pg_dump --schema-only --username test --dbname test_a46fdb370d79415a82a19237f5582270" at Docker container 17230aac0095
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="19c62883-a9a0-437d-85fc-8044e7937355" testId="c16c9df0-9251-d5d4-83be-14b336cc799f" testName="Killed_between_baseline_tables_and_history_can_start_again(False)" computerName="6434b33729aa" duration="00:00:10.0975429" startTime="2026-12-28T08:16:19.2306023+00:00" endTime="2026-12-28T08:16:29.3281452+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="19c62883-a9a0-437d-85fc-8044e7937355" />
+    <UnitTestResult executionId="37c21e5b-ca9e-4b9a-903d-44c3cb57f301" testId="37d4d8ba-9806-5d5e-88d6-da540581a12c" testName="Full_chain_records_one_baseline_without_DDL_and_preserves_rollback" computerName="6434b33729aa" duration="00:00:08.2518729" startTime="2026-12-28T08:16:21.5377589+00:00" endTime="2026-12-28T08:16:29.7896318+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="37c21e5b-ca9e-4b9a-903d-44c3cb57f301">
+      <Output>
+        <StdOut>[testcontainers.org 00:00:34.69] Add file to tar archive: Content length: 277098 byte(s), Target file: "/tmp/legacy-chain-69a8bf591c314d66ad9cef1816bc76a9.sql", UID: 0, GID: 0, Mode: 0644
+[testcontainers.org 00:00:34.70] Copy tar archive to container: Content length: 277098 byte(s), Docker container: 17230aac0095
+[testcontainers.org 00:00:34.73] Execute "psql -X --quiet --set=ON_ERROR_STOP=1 --file /tmp/legacy-chain-69a8bf591c314d66ad9cef1816bc76a9.sql --username test --dbname test_e8a01badb2564aa1b0df304b907b2e74" at Docker container 17230aac0095
+[testcontainers.org 00:00:38.83] Execute "rm -f /tmp/legacy-chain-69a8bf591c314d66ad9cef1816bc76a9.sql" at Docker container 17230aac0095
+[testcontainers.org 00:00:39.51] Execute "pg_dump --schema-only --username test --dbname test_e8a01badb2564aa1b0df304b907b2e74" at Docker container 17230aac0095
+[testcontainers.org 00:00:41.31] Execute "pg_dump --schema-only --username test --dbname test_e8a01badb2564aa1b0df304b907b2e74" at Docker container 17230aac0095
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="aca24a8b-a7d4-4c84-ab23-2b3b81f3b436" testId="24cdbaf1-4344-a5db-2973-199162cda145" testName="Legacy_cutover_applies_the_review_migrations_in_order_and_preserves_existing_rows" computerName="6434b33729aa" duration="00:00:11.3252185" startTime="2026-12-28T08:16:23.0056324+00:00" endTime="2026-12-28T08:16:34.3308509+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="aca24a8b-a7d4-4c84-ab23-2b3b81f3b436">
+      <Output>
+        <StdOut>[testcontainers.org 00:00:36.16] Add file to tar archive: Content length: 277098 byte(s), Target file: "/tmp/legacy-chain-756fef6dd05c4a8db8d18532c9f64355.sql", UID: 0, GID: 0, Mode: 0644
+[testcontainers.org 00:00:36.16] Copy tar archive to container: Content length: 277098 byte(s), Docker container: 17230aac0095
+[testcontainers.org 00:00:36.21] Execute "psql -X --quiet --set=ON_ERROR_STOP=1 --file /tmp/legacy-chain-756fef6dd05c4a8db8d18532c9f64355.sql --username test --dbname test_432afc40e34b4c8591079a38814a75a7" at Docker container 17230aac0095
+[testcontainers.org 00:00:40.35] Execute "rm -f /tmp/legacy-chain-756fef6dd05c4a8db8d18532c9f64355.sql" at Docker container 17230aac0095
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="aa336c81-13f7-4a81-a7e4-51166e78ff57" testId="cb220ccb-9f96-eb4f-8e53-32436cebb94d" testName="Unrecognized_history_refuses_before_changing_schema_ledger_or_data(False)" computerName="6434b33729aa" duration="00:00:08.2216000" startTime="2026-12-28T08:16:28.3829257+00:00" endTime="2026-12-28T08:16:36.6045257+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="aa336c81-13f7-4a81-a7e4-51166e78ff57">
+      <Output>
+        <StdOut>[testcontainers.org 00:00:41.49] Add file to tar archive: Content length: 277098 byte(s), Target file: "/tmp/legacy-chain-ac1f312724f44e85b8324537969478c3.sql", UID: 0, GID: 0, Mode: 0644
+[testcontainers.org 00:00:41.49] Copy tar archive to container: Content length: 277098 byte(s), Docker container: 17230aac0095
+[testcontainers.org 00:00:41.53] Execute "psql -X --quiet --set=ON_ERROR_STOP=1 --file /tmp/legacy-chain-ac1f312724f44e85b8324537969478c3.sql --username test --dbname test_b53c6ad8fe8c4ebd97a98e6c4984f94d" at Docker container 17230aac0095
+[testcontainers.org 00:00:45.45] Execute "rm -f /tmp/legacy-chain-ac1f312724f44e85b8324537969478c3.sql" at Docker container 17230aac0095
+[testcontainers.org 00:00:46.29] Execute "pg_dump --schema-only --username test --dbname test_b53c6ad8fe8c4ebd97a98e6c4984f94d" at Docker container 17230aac0095
+[testcontainers.org 00:00:48.32] Execute "pg_dump --schema-only --username test --dbname test_b53c6ad8fe8c4ebd97a98e6c4984f94d" at Docker container 17230aac0095
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="8ce50417-c97f-4cff-83a2-a1850acd255b" testId="8ca14b52-c663-97a6-061a-bb4e65ed1402" testName="Incomplete_history_refuses_before_changing_schema_ledger_or_data(tip)" computerName="6434b33729aa" duration="00:00:09.3646762" startTime="2026-12-28T08:16:28.8747067+00:00" endTime="2026-12-28T08:16:38.2393829+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="8ce50417-c97f-4cff-83a2-a1850acd255b">
+      <Output>
+        <StdOut>[testcontainers.org 00:00:41.99] Add file to tar archive: Content length: 276868 byte(s), Target file: "/tmp/legacy-chain-88a28152634c42ae95d2fe4796efea43.sql", UID: 0, GID: 0, Mode: 0644
+[testcontainers.org 00:00:41.99] Copy tar archive to container: Content length: 276868 byte(s), Docker container: 17230aac0095
+[testcontainers.org 00:00:42.03] Execute "psql -X --quiet --set=ON_ERROR_STOP=1 --file /tmp/legacy-chain-88a28152634c42ae95d2fe4796efea43.sql --username test --dbname test_43949533b8f54823a9900b6a97ebd8ec" at Docker container 17230aac0095
+[testcontainers.org 00:00:46.38] Execute "rm -f /tmp/legacy-chain-88a28152634c42ae95d2fe4796efea43.sql" at Docker container 17230aac0095
+[testcontainers.org 00:00:47.58] Execute "pg_dump --schema-only --username test --dbname test_43949533b8f54823a9900b6a97ebd8ec" at Docker container 17230aac0095
+[testcontainers.org 00:00:49.52] Execute "pg_dump --schema-only --username test --dbname test_43949533b8f54823a9900b6a97ebd8ec" at Docker container 17230aac0095
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="2efb6a51-6971-46d5-825e-fea6df298f8d" testId="292880b2-51f1-b884-3282-66fa776203b6" testName="Window_includes_the_count_floor_and_the_inclusive_timestamp_boundary" computerName="6434b33729aa" duration="00:00:00.0056696" startTime="2026-12-28T08:16:38.2410541+00:00" endTime="2026-12-28T08:16:38.2467237+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="2efb6a51-6971-46d5-825e-fea6df298f8d" />
+    <UnitTestResult executionId="cdcf6945-0bef-4d87-9e7e-373751fb21e8" testId="a502cbd3-c810-eb34-111d-9939af489377" testName="Baseline_has_no_predecessor_template" computerName="6434b33729aa" duration="00:00:00.0371124" startTime="2026-12-28T08:16:38.2472523+00:00" endTime="2026-12-28T08:16:38.2843647+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="cdcf6945-0bef-4d87-9e7e-373751fb21e8" />
+    <UnitTestResult executionId="0e13843e-2f9d-4a82-91f8-fd7b129713b7" testId="768b0381-4984-7e00-228f-ea32ad49505b" testName="Per_migration_tests_target_only_recent_migrations" computerName="6434b33729aa" duration="00:00:00.0524258" startTime="2026-12-28T08:16:38.2848184+00:00" endTime="2026-12-28T08:16:38.3372442+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="0e13843e-2f9d-4a82-91f8-fd7b129713b7" />
+    <UnitTestResult executionId="2cb37da2-e37d-4e16-bc82-f6201521d64d" testId="5ebb0843-f85f-8834-ee3f-275a14a5de07" testName="Incomplete_history_refuses_before_changing_schema_ledger_or_data(middle)" computerName="6434b33729aa" duration="00:00:09.1570585" startTime="2026-12-28T08:16:29.3291768+00:00" endTime="2026-12-28T08:16:38.4862353+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="2cb37da2-e37d-4e16-bc82-f6201521d64d">
+      <Output>
+        <StdOut>[testcontainers.org 00:00:42.46] Add file to tar archive: Content length: 277098 byte(s), Target file: "/tmp/legacy-chain-495700ec5d064193b8b3b978e4ac6cb2.sql", UID: 0, GID: 0, Mode: 0644
+[testcontainers.org 00:00:42.46] Copy tar archive to container: Content length: 277098 byte(s), Docker container: 17230aac0095
+[testcontainers.org 00:00:42.49] Execute "psql -X --quiet --set=ON_ERROR_STOP=1 --file /tmp/legacy-chain-495700ec5d064193b8b3b978e4ac6cb2.sql --username test --dbname test_784faa6a4f24455ea5cf9a8d9b8ede31" at Docker container 17230aac0095
+[testcontainers.org 00:00:46.78] Execute "rm -f /tmp/legacy-chain-495700ec5d064193b8b3b978e4ac6cb2.sql" at Docker container 17230aac0095
+[testcontainers.org 00:00:47.52] Execute "pg_dump --schema-only --username test --dbname test_784faa6a4f24455ea5cf9a8d9b8ede31" at Docker container 17230aac0095
+[testcontainers.org 00:00:49.45] Execute "pg_dump --schema-only --username test --dbname test_784faa6a4f24455ea5cf9a8d9b8ede31" at Docker container 17230aac0095
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="726f7c25-a31a-400e-a182-16e9aa8ed4a0" testId="2d5522d6-2190-80d5-68e9-d8d04add2ca1" testName="Only_the_newest_two_and_the_migrations_next_to_data_operations_keep_a_model_copy" computerName="6434b33729aa" duration="00:00:04.5725822" startTime="2026-12-28T08:16:34.3325213+00:00" endTime="2026-12-28T08:16:38.9051035+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="726f7c25-a31a-400e-a182-16e9aa8ed4a0" />
+    <UnitTestResult executionId="127e909a-660a-4743-808d-c9f07942a6db" testId="7ca4b874-d949-7978-a493-aafdd79ecd87" testName="A_migration_with_a_model_copy_needs_it_only_for_data_operations" computerName="6434b33729aa" duration="00:00:02.7258591" startTime="2026-12-28T08:16:36.6056832+00:00" endTime="2026-12-28T08:16:39.3315423+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="127e909a-660a-4743-808d-c9f07942a6db" />
+    <UnitTestResult executionId="a20376ca-ab9b-4dbe-a961-9a213d475cc3" testId="5650cbb3-1d28-d03c-44ad-2c495da10aee" testName="Incomplete_history_refuses_before_changing_schema_ledger_or_data(empty)" computerName="6434b33729aa" duration="00:00:09.6375284" startTime="2026-12-28T08:16:29.7902787+00:00" endTime="2026-12-28T08:16:39.4278071+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="a20376ca-ab9b-4dbe-a961-9a213d475cc3">
+      <Output>
+        <StdOut>[testcontainers.org 00:00:42.93] Add file to tar archive: Content length: 277098 byte(s), Target file: "/tmp/legacy-chain-1851502c90a44246a0d7715e575ab2b2.sql", UID: 0, GID: 0, Mode: 0644
+[testcontainers.org 00:00:42.93] Copy tar archive to container: Content length: 277098 byte(s), Docker container: 17230aac0095
+[testcontainers.org 00:00:42.97] Execute "psql -X --quiet --set=ON_ERROR_STOP=1 --file /tmp/legacy-chain-1851502c90a44246a0d7715e575ab2b2.sql --username test --dbname test_fe8bd33efd64409bba3cef9758090a76" at Docker container 17230aac0095
+[testcontainers.org 00:00:47.30] Execute "rm -f /tmp/legacy-chain-1851502c90a44246a0d7715e575ab2b2.sql" at Docker container 17230aac0095
+[testcontainers.org 00:00:48.02] Execute "pg_dump --schema-only --username test --dbname test_fe8bd33efd64409bba3cef9758090a76" at Docker container 17230aac0095
+[testcontainers.org 00:00:50.34] Execute "pg_dump --schema-only --username test --dbname test_fe8bd33efd64409bba3cef9758090a76" at Docker container 17230aac0095
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="286b7567-876f-4a1d-82a2-d4d13eac4229" testId="ae50fa49-2455-77f0-3169-22801bf21d6c" testName="Standing_quota_migration_adds_only_its_ledger_and_refuses_downgrade" computerName="6434b33729aa" duration="00:00:00.0044218" startTime="2026-12-28T08:16:39.4286935+00:00" endTime="2026-12-28T08:16:39.4331153+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="286b7567-876f-4a1d-82a2-d4d13eac4229" />
+    <UnitTestResult executionId="d6f7cac4-1d7d-4844-a186-fb697e7434f0" testId="4af18358-65e1-8d42-732c-4398ae38b0e5" testName="Shared_migration_models_generate_the_scripts_of_an_unchanged_context" computerName="6434b33729aa" duration="00:00:00.9125234" startTime="2026-12-28T08:16:38.9056453+00:00" endTime="2026-12-28T08:16:39.8181687+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d6f7cac4-1d7d-4844-a186-fb697e7434f0" />
+    <UnitTestResult executionId="e98b0933-0d70-446b-8d56-75a41c285451" testId="05e3f92a-0a02-432a-e6a8-880fc4702450" testName="Empty_database_migrates_to_the_current_model_and_catalog" computerName="6434b33729aa" duration="00:00:02.7795948" startTime="2026-12-28T08:16:38.4868970+00:00" endTime="2026-12-28T08:16:41.2664918+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e98b0933-0d70-446b-8d56-75a41c285451" />
+    <UnitTestResult executionId="0a20b055-21bb-4432-b9f6-33ac181d20a5" testId="07a33cc1-487f-31f5-d643-48e96fb8dbe6" testName="Baseline_refuses_downgrade_before_changing_schema_or_history" computerName="6434b33729aa" duration="00:00:04.7572116" startTime="2026-12-28T08:16:38.3385767+00:00" endTime="2026-12-28T08:16:43.0957883+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="0a20b055-21bb-4432-b9f6-33ac181d20a5" />
+    <UnitTestResult executionId="de4b647e-2e06-4590-a230-c64be7ab640f" testId="34c1cd46-5e44-e6aa-b587-bc1f2962d1c8" testName="Migrating_tip_again_preserves_history_catalog_and_data" computerName="6434b33729aa" duration="00:00:03.8210256" startTime="2026-12-28T08:16:39.3323039+00:00" endTime="2026-12-28T08:16:43.1533295+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="de4b647e-2e06-4590-a230-c64be7ab640f" />
+    <UnitTestResult executionId="8b848ca5-4583-4c3f-8aa3-dc34b51fb687" testId="673830c4-85ce-e42d-7867-6031a5c5af05" testName="Recorded_baseline_is_trusted_and_starting_again_is_a_no_op(partial)" computerName="6434b33729aa" duration="00:00:15.0547237" startTime="2026-12-28T08:16:28.4601504+00:00" endTime="2026-12-28T08:16:43.5148741+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="8b848ca5-4583-4c3f-8aa3-dc34b51fb687">
+      <Output>
+        <StdOut>[testcontainers.org 00:00:41.57] Add file to tar archive: Content length: 277098 byte(s), Target file: "/tmp/legacy-chain-27b540b9b2b142f8a33472ba62f911ed.sql", UID: 0, GID: 0, Mode: 0644
+[testcontainers.org 00:00:41.57] Copy tar archive to container: Content length: 277098 byte(s), Docker container: 17230aac0095
+[testcontainers.org 00:00:41.65] Execute "psql -X --quiet --set=ON_ERROR_STOP=1 --file /tmp/legacy-chain-27b540b9b2b142f8a33472ba62f911ed.sql --username test --dbname test_e8b5e400849540af87f48e29b14507c5" at Docker container 17230aac0095
+[testcontainers.org 00:00:45.84] Execute "rm -f /tmp/legacy-chain-27b540b9b2b142f8a33472ba62f911ed.sql" at Docker container 17230aac0095
+[testcontainers.org 00:00:49.72] Execute "pg_dump --schema-only --username test --dbname test_e8b5e400849540af87f48e29b14507c5" at Docker container 17230aac0095
+[testcontainers.org 00:00:54.45] Execute "pg_dump --schema-only --username test --dbname test_e8b5e400849540af87f48e29b14507c5" at Docker container 17230aac0095
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="fadd41ba-4395-4190-a370-599c67974121" testId="fb244761-5ccc-3d87-5451-97d9e5ffd995" testName="Recorded_baseline_is_trusted_and_starting_again_is_a_no_op(none)" computerName="6434b33729aa" duration="00:00:14.9096189" startTime="2026-12-28T08:16:28.7806415+00:00" endTime="2026-12-28T08:16:43.6902604+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="fadd41ba-4395-4190-a370-599c67974121">
+      <Output>
+        <StdOut>[testcontainers.org 00:00:41.93] Add file to tar archive: Content length: 277098 byte(s), Target file: "/tmp/legacy-chain-cce939a873034602a754cc2a8c63eef8.sql", UID: 0, GID: 0, Mode: 0644
+[testcontainers.org 00:00:41.94] Copy tar archive to container: Content length: 277098 byte(s), Docker container: 17230aac0095
+[testcontainers.org 00:00:41.99] Execute "psql -X --quiet --set=ON_ERROR_STOP=1 --file /tmp/legacy-chain-cce939a873034602a754cc2a8c63eef8.sql --username test --dbname test_79eac88420c5404589273001317cfd31" at Docker container 17230aac0095
+[testcontainers.org 00:00:46.14] Execute "rm -f /tmp/legacy-chain-cce939a873034602a754cc2a8c63eef8.sql" at Docker container 17230aac0095
+[testcontainers.org 00:00:50.89] Execute "pg_dump --schema-only --username test --dbname test_79eac88420c5404589273001317cfd31" at Docker container 17230aac0095
+[testcontainers.org 00:00:54.55] Execute "pg_dump --schema-only --username test --dbname test_79eac88420c5404589273001317cfd31" at Docker container 17230aac0095
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="df5d77f8-cf9c-4773-84a3-e2a09c27d1e8" testId="8b8fd551-bb78-17b2-22e1-faf5b6caf3a3" testName="Recorded_baseline_is_trusted_and_starting_again_is_a_no_op(all)" computerName="6434b33729aa" duration="00:00:14.8984706" startTime="2026-12-28T08:16:28.8728990+00:00" endTime="2026-12-28T08:16:43.7713696+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="df5d77f8-cf9c-4773-84a3-e2a09c27d1e8">
+      <Output>
+        <StdOut>[testcontainers.org 00:00:41.99] Add file to tar archive: Content length: 277098 byte(s), Target file: "/tmp/legacy-chain-92a15e586f314faa853041b35b81f066.sql", UID: 0, GID: 0, Mode: 0644
+[testcontainers.org 00:00:42.00] Copy tar archive to container: Content length: 277098 byte(s), Docker container: 17230aac0095
+[testcontainers.org 00:00:42.11] Execute "psql -X --quiet --set=ON_ERROR_STOP=1 --file /tmp/legacy-chain-92a15e586f314faa853041b35b81f066.sql --username test --dbname test_5bd4e1540a7d46c5838440dbfe89d194" at Docker container 17230aac0095
+[testcontainers.org 00:00:46.32] Execute "rm -f /tmp/legacy-chain-92a15e586f314faa853041b35b81f066.sql" at Docker container 17230aac0095
+[testcontainers.org 00:00:51.51] Execute "pg_dump --schema-only --username test --dbname test_5bd4e1540a7d46c5838440dbfe89d194" at Docker container 17230aac0095
+[testcontainers.org 00:00:54.64] Execute "pg_dump --schema-only --username test --dbname test_5bd4e1540a7d46c5838440dbfe89d194" at Docker container 17230aac0095
+[testcontainers.org 00:00:56.84] Stop Docker container 17230aac0095
+</StdOut>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="Frozen_chain_matches_the_fixture_ledger" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="aa3a48c3-e5c0-6763-2bf2-bd463f86791c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="e355f3c6-9300-4a33-969e-071e4c72c935" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.BaselineEquivalenceTests" name="Frozen_chain_matches_the_fixture_ledger" />
+    </UnitTest>
+    <UnitTest name="Migration_provides_storage_without_claiming_a_release_has_started" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="eabd6852-366d-8cfb-4d2f-0eb04a9565de">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="63f01279-9c9d-43bd-93c1-a363499fb47c" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.DatabaseReleaseMigrationTests" name="Migration_provides_storage_without_claiming_a_release_has_started" />
+    </UnitTest>
+    <UnitTest name="C2309_Down_drops_only_the_claim_column_and_keeps_every_row" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="1e75aed1-9ae3-8a53-d61d-1c21bac13436">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="63168175-aa49-406f-931b-f29281a2539f" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.AddReviewRunExecutorClaimMigrationTests" name="C2309_Down_drops_only_the_claim_column_and_keeps_every_row" />
+    </UnitTest>
+    <UnitTest name="Downgrade_preserves_a_recorded_release_and_history" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="3fec89a9-4476-ec0e-fe84-5b406f6b5534">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="a35f7a28-fdc6-4806-92b6-64151ac9c9de" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.DatabaseReleaseMigrationTests" name="Downgrade_preserves_a_recorded_release_and_history" />
+    </UnitTest>
+    <UnitTest name="C2309_Up_adds_a_null_claim_to_existing_runs_and_keeps_every_row" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="7aa97134-9b86-0956-ab51-bdab49023481">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="ea8680cc-7adc-4b09-89d5-ec8a3ccde3ca" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.AddReviewRunExecutorClaimMigrationTests" name="C2309_Up_adds_a_null_claim_to_existing_runs_and_keeps_every_row" />
+    </UnitTest>
+    <UnitTest name="Up_keeps_only_unobserved_load_events_pending" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="01bfabd0-cd95-0644-3c74-e2fa63dfb836">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="f2240740-c65f-466c-9c0b-d58769d14c9b" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.HostLoadPendingEventsMigrationTests" name="Up_keeps_only_unobserved_load_events_pending" />
+    </UnitTest>
+    <UnitTest name="Fresh_database_records_the_baseline_and_all_later_migrations" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="15bb0dff-40ec-ea57-1957-2939384e2c5d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="8488746f-e62c-49f9-88a7-a681dca3c6a5" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.LegacyMigrationChainTests" name="Fresh_database_records_the_baseline_and_all_later_migrations" />
+    </UnitTest>
+    <UnitTest name="Interrupted_first_install_can_resume_before_and_after_migrations" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="06f73a24-0a34-ef94-b460-d912e4a12f38">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="b56b6a70-e4ea-4b70-8550-d8a163800c34" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.LegacyMigrationChainTests" name="Interrupted_first_install_can_resume_before_and_after_migrations" />
+    </UnitTest>
+    <UnitTest name="Frozen_chain_and_assembly_produce_the_same_schema_and_data" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="a3b92caa-3338-2207-593b-0ffaf5654a2e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="7a7abbd2-3234-42fb-945f-d1dc4d07ec04" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.BaselineEquivalenceTests" name="Frozen_chain_and_assembly_produce_the_same_schema_and_data" />
+    </UnitTest>
+    <UnitTest name="Killed_between_baseline_tables_and_history_can_start_again(True)" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="5f1d3e8d-5d03-8b4e-8be7-f5e04dc93704">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="17eee61b-6456-402e-ae93-9197de7ec412" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.LegacyMigrationChainTests" name="Killed_between_baseline_tables_and_history_can_start_again" />
+    </UnitTest>
+    <UnitTest name="Unrecognized_history_refuses_before_changing_schema_ledger_or_data(True)" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="f828bc95-1795-8d83-5943-e37e2efd5fad">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="b2878d45-3871-4a97-b90b-9b7a1934fd17" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.LegacyMigrationChainTests" name="Unrecognized_history_refuses_before_changing_schema_ledger_or_data" />
+    </UnitTest>
+    <UnitTest name="Comparison_reports_the_changed_object_or_row(function)" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="8646b269-1ea4-df01-b07c-6572228bfb79">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="baac992b-d71e-40ad-8032-d6e3abd5764e" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.BaselineEquivalenceTests" name="Comparison_reports_the_changed_object_or_row" />
+    </UnitTest>
+    <UnitTest name="Comparison_reports_the_changed_object_or_row(trigger)" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="2bc7c063-8b1c-dd9f-33e6-b6664651bcd2">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="77048f24-1200-4c12-9317-f7d268d2caac" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.BaselineEquivalenceTests" name="Comparison_reports_the_changed_object_or_row" />
+    </UnitTest>
+    <UnitTest name="Comparison_reports_the_changed_object_or_row(seed)" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="cec2d21c-e589-5b18-2478-44fd08dc8fb5">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="d59d2e57-c928-4ab0-bb9b-ac30e80c57db" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.BaselineEquivalenceTests" name="Comparison_reports_the_changed_object_or_row" />
+    </UnitTest>
+    <UnitTest name="Comparison_reports_the_changed_object_or_row(check)" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="74412f6c-db70-c46e-a882-1661eaeb10e1">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="98de22ed-955c-4f67-a628-432a99d7cf27" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.BaselineEquivalenceTests" name="Comparison_reports_the_changed_object_or_row" />
+    </UnitTest>
+    <UnitTest name="Killed_between_baseline_tables_and_history_can_start_again(False)" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="c16c9df0-9251-d5d4-83be-14b336cc799f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="19c62883-a9a0-437d-85fc-8044e7937355" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.LegacyMigrationChainTests" name="Killed_between_baseline_tables_and_history_can_start_again" />
+    </UnitTest>
+    <UnitTest name="Full_chain_records_one_baseline_without_DDL_and_preserves_rollback" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="37d4d8ba-9806-5d5e-88d6-da540581a12c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="37c21e5b-ca9e-4b9a-903d-44c3cb57f301" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.LegacyMigrationChainTests" name="Full_chain_records_one_baseline_without_DDL_and_preserves_rollback" />
+    </UnitTest>
+    <UnitTest name="Legacy_cutover_applies_the_review_migrations_in_order_and_preserves_existing_rows" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="24cdbaf1-4344-a5db-2973-199162cda145">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="aca24a8b-a7d4-4c84-ab23-2b3b81f3b436" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.LegacyMigrationChainTests" name="Legacy_cutover_applies_the_review_migrations_in_order_and_preserves_existing_rows" />
+    </UnitTest>
+    <UnitTest name="Unrecognized_history_refuses_before_changing_schema_ledger_or_data(False)" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="cb220ccb-9f96-eb4f-8e53-32436cebb94d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="aa336c81-13f7-4a81-a7e4-51166e78ff57" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.LegacyMigrationChainTests" name="Unrecognized_history_refuses_before_changing_schema_ledger_or_data" />
+    </UnitTest>
+    <UnitTest name="Incomplete_history_refuses_before_changing_schema_ledger_or_data(tip)" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="8ca14b52-c663-97a6-061a-bb4e65ed1402">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="8ce50417-c97f-4cff-83a2-a1850acd255b" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.LegacyMigrationChainTests" name="Incomplete_history_refuses_before_changing_schema_ledger_or_data" />
+    </UnitTest>
+    <UnitTest name="Window_includes_the_count_floor_and_the_inclusive_timestamp_boundary" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="292880b2-51f1-b884-3282-66fa776203b6">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="2efb6a51-6971-46d5-825e-fea6df298f8d" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.MigrationWindowGuardTests" name="Window_includes_the_count_floor_and_the_inclusive_timestamp_boundary" />
+    </UnitTest>
+    <UnitTest name="Baseline_has_no_predecessor_template" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="a502cbd3-c810-eb34-111d-9939af489377">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="cdcf6945-0bef-4d87-9e7e-373751fb21e8" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.MigrationWindowGuardTests" name="Baseline_has_no_predecessor_template" />
+    </UnitTest>
+    <UnitTest name="Per_migration_tests_target_only_recent_migrations" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="768b0381-4984-7e00-228f-ea32ad49505b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="0e13843e-2f9d-4a82-91f8-fd7b129713b7" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.MigrationWindowGuardTests" name="Per_migration_tests_target_only_recent_migrations" />
+    </UnitTest>
+    <UnitTest name="Incomplete_history_refuses_before_changing_schema_ledger_or_data(middle)" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="5ebb0843-f85f-8834-ee3f-275a14a5de07">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="2cb37da2-e37d-4e16-bc82-f6201521d64d" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.LegacyMigrationChainTests" name="Incomplete_history_refuses_before_changing_schema_ledger_or_data" />
+    </UnitTest>
+    <UnitTest name="Only_the_newest_two_and_the_migrations_next_to_data_operations_keep_a_model_copy" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="2d5522d6-2190-80d5-68e9-d8d04add2ca1">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="726f7c25-a31a-400e-a182-16e9aa8ed4a0" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.MigrationTargetModelTests" name="Only_the_newest_two_and_the_migrations_next_to_data_operations_keep_a_model_copy" />
+    </UnitTest>
+    <UnitTest name="A_migration_with_a_model_copy_needs_it_only_for_data_operations" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="7ca4b874-d949-7978-a493-aafdd79ecd87">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="127e909a-660a-4743-808d-c9f07942a6db" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.MigrationTargetModelTests" name="A_migration_with_a_model_copy_needs_it_only_for_data_operations" />
+    </UnitTest>
+    <UnitTest name="Incomplete_history_refuses_before_changing_schema_ledger_or_data(empty)" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="5650cbb3-1d28-d03c-44ad-2c495da10aee">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="a20376ca-ab9b-4dbe-a961-9a213d475cc3" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.LegacyMigrationChainTests" name="Incomplete_history_refuses_before_changing_schema_ledger_or_data" />
+    </UnitTest>
+    <UnitTest name="Standing_quota_migration_adds_only_its_ledger_and_refuses_downgrade" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="ae50fa49-2455-77f0-3169-22801bf21d6c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="286b7567-876f-4a1d-82a2-d4d13eac4229" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.WholeMigrationHistoryTests" name="Standing_quota_migration_adds_only_its_ledger_and_refuses_downgrade" />
+    </UnitTest>
+    <UnitTest name="Shared_migration_models_generate_the_scripts_of_an_unchanged_context" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="4af18358-65e1-8d42-732c-4398ae38b0e5">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="d6f7cac4-1d7d-4844-a186-fb697e7434f0" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.WholeMigrationHistoryTests" name="Shared_migration_models_generate_the_scripts_of_an_unchanged_context" />
+    </UnitTest>
+    <UnitTest name="Empty_database_migrates_to_the_current_model_and_catalog" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="05e3f92a-0a02-432a-e6a8-880fc4702450">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="e98b0933-0d70-446b-8d56-75a41c285451" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.WholeMigrationHistoryTests" name="Empty_database_migrates_to_the_current_model_and_catalog" />
+    </UnitTest>
+    <UnitTest name="Baseline_refuses_downgrade_before_changing_schema_or_history" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="07a33cc1-487f-31f5-d643-48e96fb8dbe6">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="0a20b055-21bb-4432-b9f6-33ac181d20a5" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.WholeMigrationHistoryTests" name="Baseline_refuses_downgrade_before_changing_schema_or_history" />
+    </UnitTest>
+    <UnitTest name="Migrating_tip_again_preserves_history_catalog_and_data" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="34c1cd46-5e44-e6aa-b587-bc1f2962d1c8">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="de4b647e-2e06-4590-a230-c64be7ab640f" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.WholeMigrationHistoryTests" name="Migrating_tip_again_preserves_history_catalog_and_data" />
+    </UnitTest>
+    <UnitTest name="Recorded_baseline_is_trusted_and_starting_again_is_a_no_op(partial)" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="673830c4-85ce-e42d-7867-6031a5c5af05">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="8b848ca5-4583-4c3f-8aa3-dc34b51fb687" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.LegacyMigrationChainTests" name="Recorded_baseline_is_trusted_and_starting_again_is_a_no_op" />
+    </UnitTest>
+    <UnitTest name="Recorded_baseline_is_trusted_and_starting_again_is_a_no_op(none)" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="fb244761-5ccc-3d87-5451-97d9e5ffd995">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="fadd41ba-4395-4190-a370-599c67974121" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.LegacyMigrationChainTests" name="Recorded_baseline_is_trusted_and_starting_again_is_a_no_op" />
+    </UnitTest>
+    <UnitTest name="Recorded_baseline_is_trusted_and_starting_again_is_a_no_op(all)" storage="/work/worktrees/ws-31-d3/tests/antiphon.migrations.tests/bin/debug/net9.0/antiphon.migrations.tests.dll" id="8b8fd551-bb78-17b2-22e1-faf5b6caf3a3">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="df5d77f8-cf9c-4773-84a3-e2a09c27d1e8" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Migrations.Tests.LegacyMigrationChainTests" name="Recorded_baseline_is_trusted_and_starting_again_is_a_no_op" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="aa3a48c3-e5c0-6763-2bf2-bd463f86791c" executionId="e355f3c6-9300-4a33-969e-071e4c72c935" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="eabd6852-366d-8cfb-4d2f-0eb04a9565de" executionId="63f01279-9c9d-43bd-93c1-a363499fb47c" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="1e75aed1-9ae3-8a53-d61d-1c21bac13436" executionId="63168175-aa49-406f-931b-f29281a2539f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3fec89a9-4476-ec0e-fe84-5b406f6b5534" executionId="a35f7a28-fdc6-4806-92b6-64151ac9c9de" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="7aa97134-9b86-0956-ab51-bdab49023481" executionId="ea8680cc-7adc-4b09-89d5-ec8a3ccde3ca" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="01bfabd0-cd95-0644-3c74-e2fa63dfb836" executionId="f2240740-c65f-466c-9c0b-d58769d14c9b" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="15bb0dff-40ec-ea57-1957-2939384e2c5d" executionId="8488746f-e62c-49f9-88a7-a681dca3c6a5" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="06f73a24-0a34-ef94-b460-d912e4a12f38" executionId="b56b6a70-e4ea-4b70-8550-d8a163800c34" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a3b92caa-3338-2207-593b-0ffaf5654a2e" executionId="7a7abbd2-3234-42fb-945f-d1dc4d07ec04" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5f1d3e8d-5d03-8b4e-8be7-f5e04dc93704" executionId="17eee61b-6456-402e-ae93-9197de7ec412" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f828bc95-1795-8d83-5943-e37e2efd5fad" executionId="b2878d45-3871-4a97-b90b-9b7a1934fd17" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="8646b269-1ea4-df01-b07c-6572228bfb79" executionId="baac992b-d71e-40ad-8032-d6e3abd5764e" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="2bc7c063-8b1c-dd9f-33e6-b6664651bcd2" executionId="77048f24-1200-4c12-9317-f7d268d2caac" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="cec2d21c-e589-5b18-2478-44fd08dc8fb5" executionId="d59d2e57-c928-4ab0-bb9b-ac30e80c57db" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="74412f6c-db70-c46e-a882-1661eaeb10e1" executionId="98de22ed-955c-4f67-a628-432a99d7cf27" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c16c9df0-9251-d5d4-83be-14b336cc799f" executionId="19c62883-a9a0-437d-85fc-8044e7937355" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="37d4d8ba-9806-5d5e-88d6-da540581a12c" executionId="37c21e5b-ca9e-4b9a-903d-44c3cb57f301" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="24cdbaf1-4344-a5db-2973-199162cda145" executionId="aca24a8b-a7d4-4c84-ab23-2b3b81f3b436" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="cb220ccb-9f96-eb4f-8e53-32436cebb94d" executionId="aa336c81-13f7-4a81-a7e4-51166e78ff57" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="8ca14b52-c663-97a6-061a-bb4e65ed1402" executionId="8ce50417-c97f-4cff-83a2-a1850acd255b" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="292880b2-51f1-b884-3282-66fa776203b6" executionId="2efb6a51-6971-46d5-825e-fea6df298f8d" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a502cbd3-c810-eb34-111d-9939af489377" executionId="cdcf6945-0bef-4d87-9e7e-373751fb21e8" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="768b0381-4984-7e00-228f-ea32ad49505b" executionId="0e13843e-2f9d-4a82-91f8-fd7b129713b7" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5ebb0843-f85f-8834-ee3f-275a14a5de07" executionId="2cb37da2-e37d-4e16-bc82-f6201521d64d" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="2d5522d6-2190-80d5-68e9-d8d04add2ca1" executionId="726f7c25-a31a-400e-a182-16e9aa8ed4a0" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="7ca4b874-d949-7978-a493-aafdd79ecd87" executionId="127e909a-660a-4743-808d-c9f07942a6db" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5650cbb3-1d28-d03c-44ad-2c495da10aee" executionId="a20376ca-ab9b-4dbe-a961-9a213d475cc3" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ae50fa49-2455-77f0-3169-22801bf21d6c" executionId="286b7567-876f-4a1d-82a2-d4d13eac4229" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4af18358-65e1-8d42-732c-4398ae38b0e5" executionId="d6f7cac4-1d7d-4844-a186-fb697e7434f0" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="05e3f92a-0a02-432a-e6a8-880fc4702450" executionId="e98b0933-0d70-446b-8d56-75a41c285451" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="07a33cc1-487f-31f5-d643-48e96fb8dbe6" executionId="0a20b055-21bb-4432-b9f6-33ac181d20a5" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="34c1cd46-5e44-e6aa-b587-bc1f2962d1c8" executionId="de4b647e-2e06-4590-a230-c64be7ab640f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="673830c4-85ce-e42d-7867-6031a5c5af05" executionId="8b848ca5-4583-4c3f-8aa3-dc34b51fb687" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="fb244761-5ccc-3d87-5451-97d9e5ffd995" executionId="fadd41ba-4395-4190-a370-599c67974121" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="8b8fd551-bb78-17b2-22e1-faf5b6caf3a3" executionId="df5d77f8-cf9c-4773-84a3-e2a09c27d1e8" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="35" executed="35" passed="35" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="6434b33729aa" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="6434b33729aa/Antiphon.Migrations.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

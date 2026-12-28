@@ -1,0 +1,298 @@
+BUILD SLOT waiting label=cut28c-list-Antiphon.Server.LandDelivery.Tests position=4 occupied=3/4 elapsed=0m
+BUILD SLOT granted lease=fe8f072c-c63c-4661-9b14-09e63e7778d0 waited=11s maxcpucount=6
+TUnit v1.44.0.0 | 64-bit | Debian GNU/Linux 12 (bookworm) | linux-x64 | .NET 9.0.23 | Microsoft Testing Platform v2.2.2
+Diagnostic file (level 'Trace' with async flush): /work/worktrees/ws-31-d3/.antiphon/cut28c-linux-cvQ8xAN6/discovery/Antiphon.Server.LandDelivery.Tests/diag/log_261228072718654.diag
+
+  C488_ApprovalRoundTrip
+  C488_ExpectedShaPersists
+  C488_LegacyRowHasNoApproval
+  C488_MigrationLegacyAndV2Constraints
+  C488_V2DatabaseRequiresApprovalFields
+  C488_V2DatabaseRequiresFullOids
+  C488_V2DatabaseRequiresApprovalEquality
+  C498_DiagnosticColumnsRoundTrip
+  C498_LegacyRowHasNoDiagnostics
+  C498_ColumnBoundsEnforcedByDatabase
+  C672_a_waiting_dispatch_holds_the_land_at_admission_until_it_clears(dispatch)
+  C672_a_waiting_dispatch_holds_the_land_at_admission_until_it_clears(worktree-settlement)
+  C672_yield_budget_exhausted_lands_with_one_warning
+  C672_admission_ends_an_exhausted_yield_budget_so_a_retry_yields_again
+  C672_a_terminal_return_ends_the_request_yield_entry(protocol-unavailable)
+  C672_a_terminal_return_ends_the_request_yield_entry(already-terminal)
+  C672_a_terminal_return_ends_the_request_yield_entry(no-longer-eligible)
+  C672_land_monitor_ages_a_yield_from_its_own_start
+  C672_no_yield_when_disabled_or_waiting_on_another_repository(disabled)
+  C672_no_yield_when_disabled_or_waiting_on_another_repository(other-repository)
+  C641_Outcome_enqueues_and_reaches_an_idle_caller_while_lease_is_busy
+  C641_Conflict_enqueues_and_reaches_a_busy_caller_after_turn_end
+  C641_Recovered_commit_and_lost_insert_ack_use_one_notification_and_queue_row(before-enqueue)
+  C641_Recovered_commit_and_lost_insert_ack_use_one_notification_and_queue_row(queue-inserted)
+  C641_Unavailable_destination_records_a_due_retry
+  C641_Concurrent_reconcilers_keep_one_key_and_complete_receipt
+  C641_Reason_flips_for_same_owner_emit_one_note_across_restart
+  C641_Unknown_observations_do_not_change_owner_or_reemit(unknown-first)
+  C641_Unknown_observations_do_not_change_owner_or_reemit(known-first)
+  C641_Different_known_owner_emits_one_additional_note
+  C641_New_request_gets_its_own_first_note
+  C641_Concurrent_holds_commit_one_note_and_dedupe_anchor
+  C641_Upgrade_adopts_debt_on_unchanged_first_evaluation
+  C641_Tagged_owner_without_task_row_notes_takeover
+  C641_Rollback_does_not_consume_first_note
+  C641_Held_note_reaches_busy_and_idle_caller(True)
+  C641_Held_note_reaches_busy_and_idle_caller(False)
+  C467_V03_RealWriterLeaseAndEpisodeMatrix(shared, Dispatched)
+  C467_V03_RealWriterLeaseAndEpisodeMatrix(shared, Working)
+  C467_V03_RealWriterLeaseAndEpisodeMatrix(shared, Blocked)
+  C467_V03_RealWriterLeaseAndEpisodeMatrix(source, Blocked)
+  C467_V03_RealWriterLeaseAndEpisodeMatrix(lease, Blocked)
+  C467_V03_RealWriterLeaseAndEpisodeMatrix(unrelated, Blocked)
+  C467_V03_RealWriterLeaseAndEpisodeMatrix(shared-alias, Blocked)
+  C467_V03_RealWriterLeaseAndEpisodeMatrix(source-alias, Blocked)
+  C467_V03_RealWriterLeaseAndEpisodeMatrix(inaccessible, Blocked)
+  C467_V03_RealWriterLeaseAndEpisodeMatrix(changing-writer, Blocked)
+  C467_V04_HoldAndAgeAreAtomicBeforePublish
+  C467_V04_HoldAndAgeFaultCuts(Held, before-save)
+  C467_V04_HoldAndAgeFaultCuts(Held, after-save)
+  C467_V04_HoldAndAgeFaultCuts(Held, commit)
+  C467_V04_HoldAndAgeFaultCuts(Held, after-commit)
+  C467_V04_HoldAndAgeFaultCuts(LandAged, before-save)
+  C467_V04_HoldAndAgeFaultCuts(LandAged, after-save)
+  C467_V04_HoldAndAgeFaultCuts(LandAged, commit)
+  C467_V04_HoldAndAgeFaultCuts(LandAged, after-commit)
+  Protocol_transition_holds_the_task_fence_until_the_caller_rolls_back
+  C448_V31_ConcurrentOperationsAreFenced
+  C448_V31_LegacyEventsHaveNoLandingOperation
+  C467_V15_ThresholdConfiguration(0, 900, False)
+  C467_V15_ThresholdConfiguration(300, 300, False)
+  C467_V15_ThresholdConfiguration(900, 300, False)
+  C467_V15_ThresholdConfiguration(300, 900, True)
+  C467_V16_AttentionSurvivesRecencyAndDeduplicates(Held)
+  C467_V16_AttentionSurvivesRecencyAndDeduplicates(Queued)
+  C467_V16_AttentionSurvivesRecencyAndDeduplicates(Running)
+  C467_V16_AttentionSurvivesRecencyAndDeduplicates(NeedsResolution)
+  C467_V15_AgedPayloadPreservesLandingEvidence(False, Landed, Complete)
+  C467_V15_AgedPayloadPreservesLandingEvidence(False, AlreadyPresent, Pending)
+  C467_V15_AgedPayloadPreservesLandingEvidence(True, Landed, Refused)
+  C467_V15_AgedPayloadPreservesLandingEvidence(True, AlreadyPresent, Pending)
+  C467_V15_ThresholdsUseMeaningfulProgress(Queued)
+  C467_V15_ThresholdsUseMeaningfulProgress(Held)
+  C467_V15_ThresholdsUseMeaningfulProgress(Running)
+  C467_V15_ThresholdsUseMeaningfulProgress(NeedsResolution)
+  C498_MonitorRotatesTokenEveryPass
+  C1467_a_memory_floor_wait_replaces_no_progress_on_the_aged_warning_and_attention
+  C508_RequestlessDispatchNotes
+  C508_PendingIntentAttention(299.999, null, False, null)
+  C508_PendingIntentAttention(300, null, True, Warning)
+  C508_PendingIntentAttention(899.999, null, True, Warning)
+  C508_PendingIntentAttention(900, null, True, Error)
+  C508_PendingIntentAttention(10, intent_materialize_failed:TimeoutException, True, Error)
+  C508_IntentAttentionHandoff(True)
+  C508_IntentAttentionHandoff(False)
+  Aged_payload_preserves_landing_evidence(False, Landed, Complete)
+  Aged_payload_preserves_landing_evidence(False, AlreadyPresent, Pending)
+  Aged_payload_preserves_landing_evidence(True, Landed, Refused)
+  Aged_payload_preserves_landing_evidence(True, AlreadyPresent, Pending)
+  C1773_BackoffDoublesAndCapsAtFiveMinutes
+  C1773_ExternalConfirmDropsTheParkEntry
+  C1773_CanceledNoteDoesNotLateConfirm
+  C1773_OneTranscriptPullPerSessionPerPass
+  C1773_PromptStampIndexIncludesKind
+  C1773_MissingQueueParksAfterThreeMisses
+  C488_ApprovalOutcomeTransactionAtomic
+  C508_AfterSaveRollsBackOutcome
+  C467_V07_ConcurrentSettlementAndExplicitCleanup
+  C467_V05_OutcomeObligationMatrix(landed)
+  C467_V05_OutcomeObligationMatrix(already-present)
+  C467_V05_OutcomeObligationMatrix(residue-cleanup)
+  C467_V05_OutcomeObligationMatrix(preoperation-refusal)
+  C498_FailureOutcomeBodyCarriesDiagnostic
+  Legacy_capture_key_is_unique_in_postgres
+  Legacy_interpretation_link_is_unique_in_postgres
+  Legacy_publication_state_constraints_preserve_capture_lifecycle
+  C1759_FreshContextLoadsTheNoteOnceThroughACompiledQuery
+  C1759_MissingDestinationSessionLookupIsCompiled
+  C1759_TrackedStaleTokenRefreshesInPlace
+  C1759_HostedScanSkipsUndueUnlinkedNotes
+  C1769_BoundRescanOfAwaitingReceiptNotes
+  C641_Queued_aged_note_names_running_holder_and_first_position
+  C641_Queued_position_counts_predecessors_and_advances_after_release
+  C641_Different_repository_predecessor_is_queue_blocker_not_lease_owner
+  C641_Unreplayed_request_reports_unknown_position_without_blank_holder
+  C641_Unreplayed_request_does_not_name_unrelated_executing_entry(False)
+  C641_Unreplayed_request_does_not_name_unrelated_executing_entry(True)
+  C641_Queue_observation_does_not_reset_age_or_attempts
+  C641_Queue_aged_note_reaches_busy_and_idle_caller(False)
+  C641_Queue_aged_note_reaches_busy_and_idle_caller(True)
+  C641_Submitted_queued_prompt_confirms_land_lifecycle_note(Held)
+  C641_Submitted_queued_prompt_confirms_land_lifecycle_note(Aged)
+  C641_Submitted_queued_prompt_confirms_land_lifecycle_note(Conflict)
+  C641_Submitted_queued_prompt_confirms_land_lifecycle_note(Outcome)
+  C641_Historical_1cef_shape_confirms_without_retyping_and_stops_escalation
+  C641_Receipt_rejects_non_submission_or_incomplete_evidence(enqueue)
+  C641_Receipt_rejects_non_submission_or_incomplete_evidence(dequeue)
+  C641_Receipt_rejects_non_submission_or_incomplete_evidence(remove)
+  C641_Receipt_rejects_non_submission_or_incomplete_evidence(head-only)
+  C641_Receipt_rejects_non_submission_or_incomplete_evidence(head-tail-splice)
+  C641_Receipt_rejects_non_submission_or_incomplete_evidence(wrong-session)
+  C641_Receipt_rejects_non_submission_or_incomplete_evidence(wrong-identity)
+  C641_Receipt_rejects_non_submission_or_incomplete_evidence(unattempted)
+  C641_Receipt_keeps_sequence_and_timestamp_floors(old-sequence)
+  C641_Receipt_keeps_sequence_and_timestamp_floors(equal-sequence)
+  C641_Receipt_keeps_sequence_and_timestamp_floors(old-time)
+  C641_Receipt_keeps_sequence_and_timestamp_floors(no-floor)
+  C641_Other_notification_kinds_keep_UserPrompt_contract(DispatchBase)
+  C641_Other_notification_kinds_keep_UserPrompt_contract(DeliveryFailure)
+  C641_Other_notification_kinds_keep_UserPrompt_contract(TaskCompletion)
+  C641_Other_notification_kinds_keep_UserPrompt_contract(LegacyCheckNote)
+  C641_Other_notification_kinds_keep_UserPrompt_contract(legacy-Outcome)
+  C641_Snapshot_matches_channel_order_and_running_owner
+  C641_Duplicate_enqueue_and_release_preserve_positions
+  C641_Old_entry_completion_cannot_release_new_requeue_claim
+  C641_Concurrent_enqueue_snapshot_is_consistent
+  C641_Restart_has_no_invented_running_owner
+  C467_V12_CatchUpAndRecoverReceiptWithoutRetyping(catch-up)
+  C467_V12_CatchUpAndRecoverReceiptWithoutRetyping(receipt-save)
+  C467_V12_CatchUpAndRecoverReceiptWithoutRetyping(missing-verdict)
+  C467_V12_CatchUpAndRecoverReceiptWithoutRetyping(spilled)
+  C467_V13_RetentionCancellationAndSupersession(attempted)
+  C467_V13_RetentionCancellationAndSupersession(parked)
+  C467_V13_RetentionCancellationAndSupersession(truncated)
+  C467_V13_RetentionCancellationAndSupersession(canceled)
+  C467_V13_RetentionCancellationAndSupersession(confirmed)
+  C467_V11_RejectFalseReceipts(complete)
+  C467_V11_RejectFalseReceipts(flattened)
+  C467_V11_RejectFalseReceipts(queue-enqueue)
+  C467_V11_RejectFalseReceipts(queued-prompt)
+  C467_V11_RejectFalseReceipts(sent)
+  C467_V11_RejectFalseReceipts(screen-delivered)
+  C467_V11_RejectFalseReceipts(late-confirmed)
+  C467_V11_RejectFalseReceipts(wrong-session)
+  C467_V11_RejectFalseReceipts(wrong-identity)
+  C467_V11_RejectFalseReceipts(old-sequence)
+  C467_V11_RejectFalseReceipts(old-time)
+  C467_V11_RejectFalseReceipts(clock-tolerance)
+  C467_V11_RejectFalseReceipts(head-only)
+  C467_V11_RejectFalseReceipts(head-tail-splice)
+  C467_V11_RejectFalseReceipts(unrelated)
+  C488_ApprovalReceiptNeedsUserPrompt
+  C488_ApprovalReceiptNeedsDestination
+  C488_ApprovalReceiptNeedsIdentity
+  C488_ApprovalReceiptNeedsCompleteBody
+  C488_ApprovalReceiptNeedsSequenceFloor
+  C488_ApprovalReceiptNeedsTimeFloor
+  C1073_ReceiptDecisionMatchesTheInMemoryScan(none)
+  C1073_ReceiptDecisionMatchesTheInMemoryScan(below-floor)
+  C1073_ReceiptDecisionMatchesTheInMemoryScan(different-text)
+  C1073_ReceiptDecisionMatchesTheInMemoryScan(exact)
+  C1073_ReceiptDecisionMatchesTheInMemoryScan(queued-only-two-kind)
+  C1073_ReceiptDecisionMatchesTheInMemoryScan(user-only-one-kind)
+  C1073_ReceiptDecisionMatchesTheInMemoryScan(queued-only-one-kind)
+  C1073_ReceiptDecisionMatchesTheInMemoryScan(null-text)
+  C1073_ReceiptDecisionMatchesTheInMemoryScan(duplicate)
+  C1073_ReceiptDecisionMatchesTheInMemoryScan(match-last)
+  C1073_ReceiptDecisionMatchesTheInMemoryScan(match-first)
+  C1073_LowFloorScanProjectsSequenceAndTextAndStopsAtTheFirstMatch
+  C1121_RacingCommitCannotPublishOrReuseStaleMiss(commit-between-exhaustion-and-after-stamp)
+  C1121_RacingCommitCannotPublishOrReuseStaleMiss(writer-holds-gate-during-reuse-observation)
+  C1121_RacingCommitCannotPublishOrReuseStaleMiss(reader-throws-after-one-row)
+  C1121_RacingCommitCannotPublishOrReuseStaleMiss(reader-cancelled-after-one-row)
+  C1121_RacingCommitCannotPublishOrReuseStaleMiss(commit-before-before-stamp)
+  C1121_RacingCommitCannotPublishOrReuseStaleMiss(unique-violation-reload-after-cached-miss)
+  C1121_MatchedButUncommittedReceiptIsNeverCached(receipt-before-save-fails)
+  C1121_MatchedButUncommittedReceiptIsNeverCached(final-save-fails-after-match)
+  C1121_MatchedButUncommittedReceiptIsNeverCached(profiled-pointer-hash-mismatch-then-repair)
+  C1121_MatchedButUncommittedReceiptIsNeverCached(negative-save-fails)
+  C1121_ReconcilePinsStatementAndRowBudgets(two-kind-48)
+  C1121_ReconcilePinsStatementAndRowBudgets(one-kind-852)
+  C1121_ReconcilePinsStatementAndRowBudgets(two-kind-1506)
+  C1121_ReconcilePinsStatementAndRowBudgets(changed-transcript-two-kind-48)
+  C1121_ReconcilePinsStatementAndRowBudgets(live-committed-row-9-8)
+  C1121_BusyOrCrashedDestinationRecoversThroughQueueAndRunnerPull(busy-turn-end-and-prompt-only-via-runner-pull)
+  C1121_BusyOrCrashedDestinationRecoversThroughQueueAndRunnerPull(crashed-after-typing-then-resumed)
+  C1121_BusyOrCrashedDestinationRecoversThroughQueueAndRunnerPull(proof-before-crash-then-resumed)
+  C1121_UnchangedTranscriptSkipsOnlyReceiptSelect(two-kind-outcome-404)
+  C1121_UnchangedTranscriptSkipsOnlyReceiptSelect(two-kind-outcome-cold-store)
+  C1121_UnchangedTranscriptSkipsOnlyReceiptSelect(one-kind-legacy-outcome-null-verdict-404)
+  C1121_UnchangedTranscriptSkipsOnlyReceiptSelect(dispatch-base-canceled-row)
+  C1121_UnchangedTranscriptSkipsOnlyReceiptSelect(task-completion-unprofiled-404)
+  C1121_UnchangedTranscriptSkipsOnlyReceiptSelect(two-kind-outcome-live-committed-row)
+  C1121_AnyCommittedChangeReopensFullScan(matching-user-prompt)
+  C1121_AnyCommittedChangeReopensFullScan(matching-queued-user-prompt)
+  C1121_AnyCommittedChangeReopensFullScan(rebased-low-sequence-old-timestamp)
+  C1121_AnyCommittedChangeReopensFullScan(unrelated-assistant-text)
+  C1121_AnyCommittedChangeReopensFullScan(fence-prune-reseed)
+  C1121_AnyCommittedChangeReopensFullScan(ingest-lower-runner-sequence-after-reseed)
+  C1121_AttemptAndPayloadChangesReopenOriginalFloor(lower-baseline-includes-existing-match)
+  C1121_AttemptAndPayloadChangesReopenOriginalFloor(attempts-increment)
+  C1121_AttemptAndPayloadChangesReopenOriginalFloor(expected-body-changed-to-existing-prompt)
+  C1121_AttemptAndPayloadChangesReopenOriginalFloor(queue-identity-changed)
+  C1121_AttemptAndPayloadChangesReopenOriginalFloor(legacy-flag-flip-widens-acceptance)
+  C1121_AttemptAndPayloadChangesReopenOriginalFloor(kind-flip)
+  C1121_UnknownEvidenceUsesExistingScan(store-absent)
+  C1121_UnknownEvidenceUsesExistingScan(store-disabled)
+  C1121_UnknownEvidenceUsesExistingScan(destination-running)
+  C1121_UnknownEvidenceUsesExistingScan(destination-starting)
+  C1121_UnknownEvidenceUsesExistingScan(runner-404-with-retained-persist-failure)
+  C1121_UnknownEvidenceUsesExistingScan(runner-pull-persist-fails)
+  C1121_UnknownEvidenceUsesExistingScan(timestamp-only-baseline)
+  C1121_UnknownEvidenceUsesExistingScan(profiled-completion)
+  C1121_UnknownEvidenceUsesExistingScan(pointer-headline-row)
+  C1121_UnknownEvidenceUsesExistingScan(legacy-check-note)
+  C1121_UnknownEvidenceUsesExistingScan(oversized-body)
+  C1121_UnknownEvidenceUsesExistingScan(cache-clock-fault)
+  C1121_UnknownEvidenceUsesExistingScan(fallback-confirms-with-unavailable-runner)
+  C1121_ForeignDestinationFollowsKeyedRow(row-destination-confirms)
+  C1121_ForeignDestinationFollowsKeyedRow(parent-equals-row-destination)
+  C1121_ForeignDestinationFollowsKeyedRow(row-equals-parent-miss)
+  C1121_RealQueueDeliveryIsNeverHiddenByTheCache(running-destination-real-delivery)
+  C1121_RealQueueDeliveryIsNeverHiddenByTheCache(relaunch-after-cached-miss)
+  Carrier_tree_at_publication_decides_closure(picked-reverted)
+  Carrier_tree_at_publication_decides_closure(whitespace)
+  Carrier_tree_at_publication_decides_closure(same-line-twice)
+  Carrier_tree_at_publication_decides_closure(x-revert-x)
+  Carrier_tree_at_publication_decides_closure(fully-picked)
+  Carrier_tree_at_publication_decides_closure(many-missing)
+  Carrier_publication_closes_only_the_proven_pending_recovery(first-parent)
+  Carrier_publication_closes_only_the_proven_pending_recovery(merge)
+  Carrier_publication_closes_only_the_proven_pending_recovery(all-picked)
+  Carrier_publication_closes_only_the_proven_pending_recovery(partial-pick)
+  Carrier_publication_closes_only_the_proven_pending_recovery(unrelated-reset)
+  Carrier_publication_closes_only_the_proven_pending_recovery(edited)
+  Carrier_publication_closes_only_the_proven_pending_recovery(reviewed-merge)
+  Carrier_publication_closes_only_the_proven_pending_recovery(bad-cherry)
+  Carrier_publication_closes_only_the_proven_pending_recovery(short-cherry)
+  Carrier_publication_closes_only_the_proven_pending_recovery(failed-cherry)
+  Carrier_publication_closes_only_the_proven_pending_recovery(failed-tree)
+  Carrier_publication_closes_only_the_proven_pending_recovery(unreadable-tree)
+  Carrier_publication_closes_only_the_proven_pending_recovery(new-carrier)
+  Carrier_publication_closes_only_the_proven_pending_recovery(different-owner-tip)
+  Carrier_publication_closes_only_the_proven_pending_recovery(not-ancestor)
+  Carrier_publication_closes_only_the_proven_pending_recovery(indirect-ancestor)
+  Carrier_publication_closes_only_the_proven_pending_recovery(missing-patch)
+  Carrier_publication_closes_only_the_proven_pending_recovery(unknown-patches)
+  Carrier_publication_closes_only_the_proven_pending_recovery(unreadable)
+  Carrier_publication_closes_only_the_proven_pending_recovery(wrong-target)
+  Carrier_publication_closes_only_the_proven_pending_recovery(invalid-receipt)
+  Carrier_publication_closes_only_the_proven_pending_recovery(replacement)
+  Carrier_publication_closes_only_the_proven_pending_recovery(another-attempt)
+  a_pending_row_that_is_not_active_is_enqueued_with_no_event
+  an_interrupted_attempt_warns_once_nulls_started_at_and_enqueues_once_across_two_passes
+  a_pending_hint_is_replaced_by_the_durable_request
+  a_blocked_pending_row_is_skipped
+  three_interrupted_attempts_refuse_and_do_not_enqueue
+  a_canceled_row_with_the_column_set_is_cleared_and_not_enqueued
+  drain_keeps_replay_closed_when_the_scoped_service_throws
+  C448_V34_CountersNeedExecutedPassingTests(1, 1, 0, True)
+  C448_V34_CountersNeedExecutedPassingTests(7, 7, 0, True)
+  C448_V34_CountersNeedExecutedPassingTests(0, 0, 0, False)
+  C448_V34_CountersNeedExecutedPassingTests(2, 1, 0, False)
+  C448_V34_CountersNeedExecutedPassingTests(2, 2, 1, False)
+  C448_V34_CountersNeedExecutedPassingTests(invalid, 1, 0, False)
+  C448_V34_CountersNeedExecutedPassingTests(null, 1, 0, False)
+  C448_V34_CountersNeedExecutedPassingTests(1, null, 0, False)
+  C448_V34_CountersNeedExecutedPassingTests(1, 1, null, False)
+  Stamp_is_the_newest_prompt_and_reads_one_entry_per_kind
+
+Test discovery summary: found 289 test(s) - /work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll (net9.0|x64)
+  duration: 817ms
+BUILD SLOT released lease=fe8f072c-c63c-4661-9b14-09e63e7778d0 held=3s

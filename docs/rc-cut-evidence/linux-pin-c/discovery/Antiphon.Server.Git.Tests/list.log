@@ -1,0 +1,299 @@
+BUILD SLOT waiting label=cut28c-list-Antiphon.Server.Git.Tests position=5 occupied=4/4 elapsed=0m
+BUILD SLOT granted lease=50fc5cdf-1804-4d83-af1c-6f5b0db099ec waited=12s maxcpucount=6
+TUnit v1.44.0.0 | 64-bit | Debian GNU/Linux 12 (bookworm) | linux-x64 | .NET 9.0.23 | Microsoft Testing Platform v2.2.2
+Diagnostic file (level 'Trace' with async flush): /work/worktrees/ws-31-d3/.antiphon/cut28c-linux-cvQ8xAN6/discovery/Antiphon.Server.Git.Tests/diag/log_261228072712075.diag
+
+  Caps_concurrent_process_spawning_tests_at_one
+  Process_spawning_classes_carry_the_limiter
+  Git_only_classes_carry_the_git_lane_limiter
+  C1446_copies_and_verifies
+  C1446_refusals(bytes)
+  C1446_refusals(files)
+  C1446_refusals(conflict)
+  A_repointed_junction_changes_the_stamp
+  PathFilteredDiff_BetweenStageTags_CapturesOnlyArtifactChanges
+  PathFilteredDiff_OutputIsStandardUnifiedFormat
+  PathFilteredDiff_CompletesWithinFiveSeconds
+  PathFilteredDiff_HandlesMultipleArtifactFiles
+  PathFilteredDiff_ProvidesContextForAiCascade
+  One_local_url_is_read_in_process_and_anything_git_could_read_differently_asks_git
+  Repeated_reads_replay_gits_answer_without_starting_git
+  A_changed_push_url_is_asked_again
+  A_same_size_rewrite_is_still_a_change
+  A_rewrite_rule_added_to_the_childs_global_config_is_asked_again
+  Worktree_config_created_after_the_fill_is_asked_again
+  A_removed_worktree_is_not_replayed
+  Legacy_remote_files_are_stamped
+  A_one_byte_change_that_is_not_valid_utf8_is_still_a_change
+  An_include_is_never_cached
+  Land_ref_names_are_valid_without_git_and_others_still_ask_it
+  GetWorkflowMasterBranch_ReturnsCorrectFormat
+  GetStageBranch_ReturnsCorrectFormat
+  GetStageTag_ReturnsCorrectFormat
+  GetStageTag_VersionIncrements
+  GetArtifactDirectory_ReturnsCorrectFormat
+  GetStageBranch_WithSpacesInName_IncludesSpaces
+  InitializeWorkflowBranchesAsync_CreatesWorkflowMasterBranch
+  CreateStageBranchAsync_CreatesBranchFromWorkflowMaster
+  CommitArtifactAsync_CreatesFileAndCommitsWithAntiphonTrailer
+  TagStageAsync_CreatesVersionedTag
+  MergeStageBranchAsync_MergesIntoWorkflowMaster
+  GetDiffBetweenTagsAsync_ReturnsDiff
+  Pin_written_in_process_matches_the_ref_git_writes
+  Refusals_and_unusual_cases_run_git
+  Common_dir_is_gits_answer_and_is_reused_while_the_layout_holds
+  A_repointed_worktree_asks_git_again
+  Paths_without_a_dot_git_entry_are_never_cached
+  Ref_format_verdicts_are_memoised_per_instance_and_failures_are_not
+  C448_V03_IndependentIdentityDecisionsRefuse(common)
+  C448_V03_IndependentIdentityDecisionsRefuse(registration-head)
+  C448_V03_IndependentIdentityDecisionsRefuse(registration-path)
+  C448_V03_IndependentIdentityDecisionsRefuse(ambiguous)
+  C448_V03_IndependentIdentityDecisionsRefuse(registration-error)
+  C448_V03_IndependentIdentityDecisionsRefuse(branch-head)
+  C448_V03_IndependentIdentityDecisionsRefuse(ref-result-head)
+  C448_V03_IndependentIdentityDecisionsRefuse(registration-branch)
+  C448_V03_IndependentIdentityDecisionsRefuse(symbolic-branch)
+  C448_V03_IndependentIdentityDecisionsRefuse(locked)
+  C448_V03_IndependentIdentityDecisionsRefuse(prunable)
+  C448_V03_IndependentIdentityDecisionsRefuse(ref-error)
+  C448_V03_IndependentIdentityDecisionsRefuse(status-error)
+  C448_V03_IndependentIdentityDecisionsRefuse(ignored-error)
+  C448_V03_IndependentIdentityDecisionsRefuse(second-reading)
+  C448_V04_EachStatusClassRefuses(M  keep·txt␀)
+  C448_V04_EachStatusClassRefuses( M keep·txt␀)
+  C448_V04_EachStatusClassRefuses(?? new·txt␀)
+  C448_V04_EachStatusClassRefuses( m nested␀)
+  C448_V04_EachStatusClassRefuses(?? nested/␀)
+  C448_V04_EachSequencerStateRefuses(MERGE_HEAD)
+  C448_V04_EachSequencerStateRefuses(CHERRY_PICK_HEAD)
+  C448_V04_EachSequencerStateRefuses(REVERT_HEAD)
+  C448_V04_EachSequencerStateRefuses(rebase-merge)
+  C448_V04_EachSequencerStateRefuses(rebase-apply)
+  C448_V04_EachSequencerStateRefuses(sequencer)
+  C1453_PostWindowSourceStatusCreatesNoIndexLock
+  C1453_WindowsSystemAutocrlfStillAnswersInProcess
+  C688_V01a_EnsureCreatesALockedDetachedWorktreeUnderTheManagedRoot
+  C688_V01b_SecondEnsureResetsInPlace
+  C688_V01c_LeftoverRebaseAndEditsAreCleared
+  C688_V01d_DeletedDirectoryHealsWithoutPrune
+  C688_V01e_ManagerListingScanAndPruneIgnoreTheLandWorktree
+  C688_V01f_LiveIndexLockRefusesWithTheLockCode
+  C688_Repair_WindowsOpenFilePreventsResetOrCleanUntilReleased(reset)
+  C688_Repair_WindowsOpenFilePreventsResetOrCleanUntilReleased(clean)
+  C443_ProbeRequestsDeleteAccess
+  C443_ProbeSharesReadWriteDelete
+  C443_ProbeNeverCreates
+  C443_ProbeOpensDirectories
+  C443_ProbeOpensReparsePointItself
+  C443_ProbeCannotDeleteOrAlter
+  C443_ProbeHandlesNotInherited
+  C443_ProbeClosesEachHandle
+  C443_ProbeCapturesLastErrorImmediately
+  C443_ProbeRootFirst
+  C443_ProbeCandidateCap(63)
+  C443_ProbeCandidateCap(64)
+  C443_ProbeCandidateCap(65)
+  C443_ProbeEnumerationCap
+  C443_ProbeTwoSecondDeadline(1999)
+  C443_ProbeTwoSecondDeadline(2000)
+  C443_ProbeTwoSecondDeadline(2001)
+  C443_ProbeUsesRemainingBudget
+  C443_ProbeDoesNotReadContents
+  C443_ProbeDoesNotTraverseReparse
+  C443_ProbeRootIdentityRequired
+  C443_ProbeValidatesBeforeOpen
+  C443_ProbeValidatesAfterFailure
+  C443_ProbeValidatesFinalHandlePath
+  C443_ProbeSkipsGitAdmin
+  C443_ProbeValidatesOwnerCandidates
+  C443_PartialProbeKeepsPositive
+  C443_NativeUnsupportedPlatform
+  C443_NativeLimitationsArePartial
+  C443_NativeOuterCancellation
+  C443_IdentityExpiryPreventsDeleteOpen(1)
+  C443_IdentityExpiryPreventsDeleteOpen(2)
+  C443_IdentityExpiryPreventsDeleteOpen(3)
+  C443_IdentityCancellationPreventsDeleteOpen(1)
+  C443_IdentityCancellationPreventsDeleteOpen(2)
+  C443_IdentityCancellationPreventsDeleteOpen(3)
+  C443_IdentityWalkStopsBetweenNativeOpens(False)
+  C443_IdentityWalkStopsBetweenNativeOpens(True)
+  C443_UnsupportedPlatform
+  C443_RejectUntrustedToolPath
+  C443_InsufficientPrivileges
+  C443_UnpreparedLicenseNeverLaunches
+  C443_ReadOnlyArgumentVector
+  C443_DiagnosticsNeverUseShell
+  C443_DiagnosticLocationsOutsideTarget
+  C443_TargetQueryPrecedesControls
+  C443_MissingFileControl
+  C443_MissingDirectoryControl
+  C443_ControlPidMustMatch
+  C443_ControlResourcesDisposed
+  C443_PropagateOuterCancellation(0)
+  C443_PropagateOuterCancellation(1)
+  C443_PropagateOuterCancellation(2)
+  C443_SharedDiagnosticBudget
+  C443_CombinedOutputBound(262143)
+  C443_CombinedOutputBound(262144)
+  C443_CombinedOutputBound(262145)
+  C443_OwnerCountBound(31)
+  C443_OwnerCountBound(32)
+  C443_OwnerCountBound(33)
+  C443_StructuredEvidenceBound
+  C443_ValidateCsvSchema
+  C443_ExactRootAndDescendants
+  C443_UnresolvedAliasIsPartial
+  C443_EmptyRequiresCompleteCoverage
+  C443_PartialRetainsOwners
+  C443_MalformedTailRetainsOwners("unterminated)
+  C443_MalformedTailRetainsOwners(bad,pid,File,42,path␊)
+  C443_ReusedPidDoesNotEnrichOldOwner
+  C443_UnknownAncestryStaysUnknown
+  C443_PathGone
+  C443_SanitizedStructuredEvidence
+  C443_UnknownCsvSchema
+  C443_ControlDirectoryOutsideWorktrees
+  C443_EvidencePathsOutsideTarget
+  Residue_status_distinguishes_clean_tracked_and_protected_files(, False, False)
+  Residue_status_distinguishes_clean_tracked_and_protected_files( M tracked·txt␀, True, False)
+  Residue_status_distinguishes_clean_tracked_and_protected_files(?? new·txt␀, False, True)
+  Residue_status_distinguishes_clean_tracked_and_protected_files(!! bin-private/data·txt␀, False, True)
+  Residue_status_distinguishes_clean_tracked_and_protected_files(R  new·txt␀old·txt␀?? new·bin␀, True, True)
+  Residue_status_distinguishes_clean_tracked_and_protected_files(malformed␀, True, True)
+  ParseWorktreeList_captures_locked_reason_and_prunable_reason
+  TryParseDelegateTaskBranch_accepts_feat_card_task_short_ids_only
+  ParseWorktreeList_captures_a_bare_locked_line
+  IsAlreadyUnregisteredWorktreeError_matches_only_the_not_a_working_tree_fatal
+  C1502_ForwardSlashDriveLetterGitPathIsOsCanonical
+  Sanitise_rejects_path_traversal_and_special_chars
+  Sanitise_accepts_safe_identifier_and_builds_expected_names
+  Worktree_path_confinement_rejects_resolved_escape
+  Windows_registration_assertions_use_git_separators
+  C1213_ExplicitBranchKeepsDirectoryIdentity
+  C1213_ScanBothFormsAndExcludeCardSpawn
+  C2137_Create_recognizes_and_preserves_a_branch_made_after_a_cached_miss
+  C2137_Interrupted_creation_reads_the_restored_registration_despite_a_cached_miss
+  C1448_ListMarksAnInterruptedCreationIncomplete
+  C1448_InterruptedCreationIsRecreatedFresh
+  C1448_InterruptedCreationWithoutDirectoryIsRecreated
+  C648_Packed_refs_lock_preserves_interrupted_creation_until_operator_recovery
+  C1448_OtherLockReasonRemovesNothing
+  C1448_MovedBranchRemovesNothing
+  C1502_CompleteCheckoutStillMarkedIncompleteIsHealed
+  C1502_HealRefusesWithoutAnIndex
+  C1502_HealRefusesABranchNotDescendedFromItsStart
+  C1502_CompleteRecordStillLockedInitializingRemovesNothing
+  C1502_NoDirectoryRecoveryLeavesSiblingRegistrationsAlone
+  C1502_BranchCheckedOutElsewhereRemovesNothing
+  WorktreeManager_create_produces_worktree_under_root
+  WorktreeManager_list_returns_only_worktrees_under_root
+  WorktreeManager_raw_remove_refuses_without_authority
+  WorktreeManager_raw_remove_preserves_unregistered_leftover_directory
+  ScanDelegateWorktrees_names_a_locked_registration_whose_directory_is_gone
+  ScanDelegateWorktrees_names_a_dangling_task_branch_and_ignores_card_spawn
+  WorktreeManager_remove_still_throws_when_the_worktree_is_locked
+  WorktreeManager_raw_remove_preserves_unmerged_directory_and_branch
+  WorktreeManager_try_remove_reports_directory_residue_when_a_file_is_held
+  WorktreeManager_create_throws_when_branch_or_path_exists
+  WorktreeJanitor_preserves_stale_worktrees_without_receipt
+  WorktreeJanitor_does_not_convert_raw_refusal_into_authority
+  WorktreeJanitor_preserves_stale_unregistered_leftover_directory
+  WorktreeManager_touch_updates_last_touched_metadata
+  C1502_RollbackWarnsWhenItSkipsALockedRegistration
+  WorktreeManager_raw_remove_cannot_use_local_ancestry_as_authority
+  Shared_owner_contract_lives_in_the_git_assembly
+  Lifecycle_rejects_use_before_start_and_a_second_launch
+  Marker_is_set_before_launch_only_on_child_environment(absent)
+  Marker_is_set_before_launch_only_on_child_environment(empty)
+  Marker_is_set_before_launch_only_on_child_environment(value)
+  Invocations_have_distinct_markers_and_immutable_root_identity
+  Streams_exit_code_and_root_wait_come_from_the_same_owner
+  Known_no_child_is_safe_without_signaling_or_observation
+  Unsupported_options_refuse_before_any_creation(shell)
+  Unsupported_options_refuse_before_any_creation(verb)
+  Unsupported_options_refuse_before_any_creation(credential)
+  Ambiguous_creation_is_never_known_no_child_even_with_empty_members
+  Unexpected_launch_exception_is_ambiguous_and_cannot_start_again
+  Ambiguous_cleanup_never_returns_the_lifecycle_to_terminating
+  Missing_root_or_contradictory_no_child_are_ambiguous
+  Root_exit_requires_a_complete_empty_membership(1, True)
+  Root_exit_requires_a_complete_empty_membership(2, False)
+  Root_exit_requires_a_complete_empty_membership(0, False)
+  Unexpected_cleanup_exception_leaves_unconfirmed_and_disposes_once
+  Empty_membership_does_not_replace_root_exit
+  Concurrent_termination_shares_task_and_ignores_request_cancellation
+  Dispose_during_cleanup_defers_exactly_one_close_without_signaling_again
+  Completed_termination_and_repeated_disposal_close_once
+  Dispose_preserves_crash_fencing_and_never_implies_termination(False)
+  Dispose_preserves_crash_fencing_and_never_implies_termination(True)
+  One_deadline_covers_signals_wait_and_probe_and_rejects_late_empty
+  Bounded_cleanup_cancels_a_cooperative_blocked_operation
+  A_later_empty_pass_is_required_after_a_live_observation
+  Observation_failures_keep_an_unknown_verdict_and_sanitized_reason(signal)
+  Observation_failures_keep_an_unknown_verdict_and_sanitized_reason(wait)
+  Observation_failures_keep_an_unknown_verdict_and_sanitized_reason(probe)
+  Windows_arguments_preserve_empty_quotes_backslashes_and_unicode(, "")
+  Windows_arguments_preserve_empty_quotes_backslashes_and_unicode(plain, "plain")
+  Windows_arguments_preserve_empty_quotes_backslashes_and_unicode(two words, "two words")
+  Windows_arguments_preserve_empty_quotes_backslashes_and_unicode(λ雪, "λ雪")
+  Windows_arguments_preserve_empty_quotes_backslashes_and_unicode(a"b, "a\"b")
+  Windows_arguments_preserve_empty_quotes_backslashes_and_unicode(tail\, "tail\\")
+  Windows_arguments_preserve_empty_quotes_backslashes_and_unicode(a\"b, "a\\\"b")
+  Windows_arguments_preserve_empty_quotes_backslashes_and_unicode(a␉b, "a␉b")
+  Windows_environment_is_sorted_unicode_double_nul_and_distinguishes_removed_from_empty
+  Windows_invalid_transport_is_rejected_before_native_allocation(nul-arg)
+  Windows_invalid_transport_is_rejected_before_native_allocation(nul-key)
+  Windows_invalid_transport_is_rejected_before_native_allocation(nul-value)
+  Windows_invalid_transport_is_rejected_before_native_allocation(equals-key)
+  Windows_invalid_transport_is_rejected_before_native_allocation(empty-key)
+  Windows_invalid_transport_is_rejected_before_native_allocation(conflict)
+  Windows_invalid_transport_is_rejected_before_native_allocation(too-long)
+  Windows_unsupported_launch_options_do_not_allocate(shell)
+  Windows_unsupported_launch_options_do_not_allocate(verb)
+  Windows_unsupported_launch_options_do_not_allocate(credential)
+  Windows_unsupported_launch_options_do_not_allocate(input)
+  Windows_unsupported_launch_options_do_not_allocate(output)
+  Windows_unsupported_launch_options_do_not_allocate(error)
+  Windows_unsupported_launch_options_do_not_allocate(window)
+  Windows_preparation_failure_closes_every_acquired_resource(1)
+  Windows_preparation_failure_closes_every_acquired_resource(2)
+  Windows_preparation_failure_closes_every_acquired_resource(3)
+  Windows_preparation_failure_closes_every_acquired_resource(4)
+  Windows_preparation_failure_closes_every_acquired_resource(5)
+  Windows_preparation_failure_closes_every_acquired_resource(6)
+  Windows_prepared_transport_uses_explicit_cwd_argv_and_exact_text_and_binary_streams
+  Windows_raw_arguments_remain_raw_and_stream_cleanup_survives_broken_input
+  Declaring_assembly_is_Antiphon_Server_Git
+  Project_does_not_reference_the_server
+  Test_project_does_not_reference_the_server
+  C1213_BuildCardStage
+  C1213_ParseBothForms
+  C1213_RejectEnvelopeJunk
+  C1213_NumberBounds
+  C1213_StageBounds
+  C1213_HexBounds
+  C1213_CaseAndUnicode
+  C1213_PathInjection
+  C1213_FormsAreDisjoint
+  Status_never_takes_the_optional_index_lock
+  Timeout_kill_does_not_delete_index_lock
+  Timeout_kill_does_not_delete_a_foreign_lock_created_during_fsmonitor_stall
+  Windows_stall_hooks_keep_the_native_shell_commands
+  Timed_out_git_child_is_killed_with_its_tree
+  Classify_matrix(False, 0, none, None)
+  Classify_matrix(True, 10, none, Held)
+  Classify_matrix(True, 600, before, Held)
+  Classify_matrix(True, 600, after, Stale)
+  Classify_matrix(True, 600, unreadable, Held)
+  Classify_matrix(True, 300, none, Stale)
+  Classify_matrix(True, 299, none, Held)
+  C1436_census_drops_git_that_exits_mid_census
+  C1436_census_keeps_live_holders
+  Evaluate_path_error_is_held
+  TryReclaimAfterKill_is_gone
+
+Test discovery summary: found 290 test(s) - /work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/bin/Debug/net9.0/Antiphon.Server.Git.Tests.dll (net9.0|x64)
+  duration: 646ms
+BUILD SLOT released lease=50fc5cdf-1804-4d83-af1c-6f5b0db099ec held=3s

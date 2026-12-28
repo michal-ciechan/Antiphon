@@ -1,0 +1,587 @@
+=== running-recovery-existing-brief statements=69
+--- 1
+SELECT a."Id", a."AgentKind", a."BootPromptSequence", a."BootReplyDueAt", a."CapacityLaunchReceipt", a."CapacityRecoveryActionKey", a."CapacityWaitId", a."CardId", a."CodexTokenCountAt", a."Cols", a."CompactionRecoveryWatermark", a."ComposedBundleStamp", a."CreatedAt", a."Cwd", a."DefinitionName", a."DelegationTokenHash", a."EffectiveModelId", a."EndedAt", a."ExitCode", a."ExitSignal", a."ExitStopIntentJson", a."FailureReason", a."GrokRulesExpectedByteCount", a."GrokRulesExpectedSha256", a."GrokRulesFailure", a."GrokRulesGeneration", a."GrokRulesLaunchTranscriptFloor", a."GrokRulesReadyAt", a."GrokRulesReceiptJson", a."GrokRulesState", a."HerdrSupervisionFailureKind", a."InstructionFileStamp", a."InteractiveLaunchCompletedAt", a."LastSeenAt", a."LaunchBlock", a."LaunchResumedAt", a."OrchestratorInstructionsVersion", a."PinLastNotifiedHash", a."PinLastNotifiedLocationGeneration", a."PinLastNotifiedRevision", a."PinLaunchAbsolutePath", a."PinLaunchHash", a."PinLaunchLocationGeneration", a."PinLaunchRevision", a."PinProjectionId", a."PolicyNotifiedStamp", a."RestartFailureKind", a."Rows", a."RunnerCwd", a."RunnerId", a."RunnerStoreId", a."SessionBackend", a."SpecialistLaunchEvidenceJson", a."StandingAgentId", a."StartedAt", a."Status", a."TerminationSource", a."TuiProfileRevisionId", a."WorktreeId"
+FROM "AgentSessions" AS a
+WHERE (a."Status" <> 2 OR NOT EXISTS (
+    SELECT 1
+    FROM "GitHubReviewPickups" AS g
+    INNER JOIN "AgentTasks" AS a0 ON g."TaskId" = a0."Id"
+    WHERE g."Disposition" = 2 AND a0."Status" IN (1, 2, 3) AND a0."AgentSessionId" = a."Id")) AND a."Status" = ANY (@__liveStatuses_0) AND a."RunnerId" IS NULL
+--- 2
+SELECT 1 AS "Value" FROM "AgentSessions" WHERE "Id" = @p0 FOR UPDATE
+
+--- 3
+SELECT a."Id", a."AgentKind", a."BootPromptSequence", a."BootReplyDueAt", a."CapacityLaunchReceipt", a."CapacityRecoveryActionKey", a."CapacityWaitId", a."CardId", a."CodexTokenCountAt", a."Cols", a."CompactionRecoveryWatermark", a."ComposedBundleStamp", a."CreatedAt", a."Cwd", a."DefinitionName", a."DelegationTokenHash", a."EffectiveModelId", a."EndedAt", a."ExitCode", a."ExitSignal", a."ExitStopIntentJson", a."FailureReason", a."GrokRulesExpectedByteCount", a."GrokRulesExpectedSha256", a."GrokRulesFailure", a."GrokRulesGeneration", a."GrokRulesLaunchTranscriptFloor", a."GrokRulesReadyAt", a."GrokRulesReceiptJson", a."GrokRulesState", a."HerdrSupervisionFailureKind", a."InstructionFileStamp", a."InteractiveLaunchCompletedAt", a."LastSeenAt", a."LaunchBlock", a."LaunchResumedAt", a."OrchestratorInstructionsVersion", a."PinLastNotifiedHash", a."PinLastNotifiedLocationGeneration", a."PinLastNotifiedRevision", a."PinLaunchAbsolutePath", a."PinLaunchHash", a."PinLaunchLocationGeneration", a."PinLaunchRevision", a."PinProjectionId", a."PolicyNotifiedStamp", a."RestartFailureKind", a."Rows", a."RunnerCwd", a."RunnerId", a."RunnerStoreId", a."SessionBackend", a."SpecialistLaunchEvidenceJson", a."StandingAgentId", a."StartedAt", a."Status", a."TerminationSource", a."TuiProfileRevisionId", a."WorktreeId"
+FROM "AgentSessions" AS a
+WHERE a."Id" = @__p_0
+LIMIT 1
+--- 4
+SELECT a."Id", a."AgentKind", a."BootPromptSequence", a."BootReplyDueAt", a."CapacityLaunchReceipt", a."CapacityRecoveryActionKey", a."CapacityWaitId", a."CardId", a."CodexTokenCountAt", a."Cols", a."CompactionRecoveryWatermark", a."ComposedBundleStamp", a."CreatedAt", a."Cwd", a."DefinitionName", a."DelegationTokenHash", a."EffectiveModelId", a."EndedAt", a."ExitCode", a."ExitSignal", a."ExitStopIntentJson", a."FailureReason", a."GrokRulesExpectedByteCount", a."GrokRulesExpectedSha256", a."GrokRulesFailure", a."GrokRulesGeneration", a."GrokRulesLaunchTranscriptFloor", a."GrokRulesReadyAt", a."GrokRulesReceiptJson", a."GrokRulesState", a."HerdrSupervisionFailureKind", a."InstructionFileStamp", a."InteractiveLaunchCompletedAt", a."LastSeenAt", a."LaunchBlock", a."LaunchResumedAt", a."OrchestratorInstructionsVersion", a."PinLastNotifiedHash", a."PinLastNotifiedLocationGeneration", a."PinLastNotifiedRevision", a."PinLaunchAbsolutePath", a."PinLaunchHash", a."PinLaunchLocationGeneration", a."PinLaunchRevision", a."PinProjectionId", a."PolicyNotifiedStamp", a."RestartFailureKind", a."Rows", a."RunnerCwd", a."RunnerId", a."RunnerStoreId", a."SessionBackend", a."SpecialistLaunchEvidenceJson", a."StandingAgentId", a."StartedAt", a."Status", a."TerminationSource", a."TuiProfileRevisionId", a."WorktreeId", EXISTS (
+    SELECT 1
+    FROM "AgentTasks" AS a2
+    WHERE a2."AgentSessionId" = a."Id" AND a2."Status" = 1 AND a2."Role" = 11)
+FROM "AgentSessions" AS a
+WHERE (a."Status" <> 2 OR NOT EXISTS (
+    SELECT 1
+    FROM "GitHubReviewPickups" AS g
+    INNER JOIN "AgentTasks" AS a0 ON g."TaskId" = a0."Id"
+    WHERE g."Disposition" = 2 AND a0."Status" IN (1, 2, 3) AND a0."AgentSessionId" = a."Id")) AND (a."Status" = 1 OR (a."Status" = 2 AND EXISTS (
+    SELECT 1
+    FROM "AgentTasks" AS a1
+    WHERE a1."AgentSessionId" = a."Id" AND a1."Status" = 1 AND a1."DispatchedAt" IS NOT NULL AND NOT EXISTS (
+        SELECT 1
+        FROM "TranscriptEntries" AS t
+        WHERE t."AgentSessionId" = a."Id" AND t."Kind" = 'UserPrompt' AND COALESCE(t."Timestamp", t."CreatedAt") > a1."DispatchedAt") AND (NOT EXISTS (
+        SELECT 1
+        FROM "SessionQueuedMessages" AS s
+        WHERE s."AgentSessionId" = a."Id" AND s."Origin" = 3 AND (s."ExecutionTaskId" = a1."Id" OR s."SourceTaskId" = a1."Id") AND s."CreatedAt" >= a1."DispatchedAt") OR EXISTS (
+        SELECT 1
+        FROM "SessionQueuedMessages" AS s0
+        WHERE s0."AgentSessionId" = a."Id" AND s0."Origin" = 3 AND s0."ExecutionTaskId" = a1."Id" AND s0."Status" = 0 AND s0."DeliveryAttempts" = 0 AND s0."SentAt" IS NULL AND s0."CanceledAt" IS NULL AND s0."LastDeliveryStartedAt" IS NULL AND s0."DeliveryVerdict" IS NULL AND s0."CreatedAt" >= a1."DispatchedAt"))))) AND a."RunnerId" IS NULL
+--- 5
+SELECT c."State", c."ResumeAcceptedStartedAt"
+FROM "CheckCompactionRecoveries" AS c
+WHERE (c."SessionId" = @__sessionId_0 OR c."ResumeSessionId" = @__sessionId_1) AND EXISTS (
+    SELECT 1
+    FROM "AgentSupervisionStates" AS a
+    WHERE a."ActiveCompactionRecoveryId" = c."Id")
+LIMIT 1
+--- 6
+SELECT a."Id", a."AlwaysOn", a."AssignmentPolicy", a."AutoCompactContextPercent", a."AutoCompactEnabled", a."AutoCompactIdleMinutes", a."BoardId", a."CreatedAt", a."CurrentCardId", a."DefaultWorkflowTemplateId", a."Details", a."HerdrLabelFollowSequence", a."HerdrLabelFollowSessionId", a."HerdrLabelFollowStartedAt", a."HerdrPlacementEditToken", a."HerdrTabLabel", a."HerdrWorkspaceLabel", a."IsPoolDelegate", a."Kind", a."LaunchEnvJson", a."ModelId", a."ModelLevel", a."Name", a."OwnerLogin", a."PersistentSessionId", a."PinClaudeImportMode", a."PolicyRefreshMode", a."PoolClaudeEffort", a."PoolIdleSince", a."PoolKillRetries", a."PoolProjectId", a."PoolProviderProjectionJson", a."PoolReservedForRootTaskId", a."ProviderEndpointJson", a."ProviderEndpointMode", a."RemoteControlEnabled", a."ReplyStyle", a."RunnerId", a."SessionBackend", a."Slug", a."StandingSpecialistOwnerId", a."StandingSpecialistRole", a."Status", a."SystemPromptAppend", a."TuiProfileId", a."UpdatedAt", a."WorkingDirectory"
+FROM "Agents" AS a
+WHERE a."PersistentSessionId" = @__ToString_0
+LIMIT 1
+--- 7
+SELECT a."Id", a."AgentKind", a."BootPromptSequence", a."BootReplyDueAt", a."CapacityLaunchReceipt", a."CapacityRecoveryActionKey", a."CapacityWaitId", a."CardId", a."CodexTokenCountAt", a."Cols", a."CompactionRecoveryWatermark", a."ComposedBundleStamp", a."CreatedAt", a."Cwd", a."DefinitionName", a."DelegationTokenHash", a."EffectiveModelId", a."EndedAt", a."ExitCode", a."ExitSignal", a."ExitStopIntentJson", a."FailureReason", a."GrokRulesExpectedByteCount", a."GrokRulesExpectedSha256", a."GrokRulesFailure", a."GrokRulesGeneration", a."GrokRulesLaunchTranscriptFloor", a."GrokRulesReadyAt", a."GrokRulesReceiptJson", a."GrokRulesState", a."HerdrSupervisionFailureKind", a."InstructionFileStamp", a."InteractiveLaunchCompletedAt", a."LastSeenAt", a."LaunchBlock", a."LaunchResumedAt", a."OrchestratorInstructionsVersion", a."PinLastNotifiedHash", a."PinLastNotifiedLocationGeneration", a."PinLastNotifiedRevision", a."PinLaunchAbsolutePath", a."PinLaunchHash", a."PinLaunchLocationGeneration", a."PinLaunchRevision", a."PinProjectionId", a."PolicyNotifiedStamp", a."RestartFailureKind", a."Rows", a."RunnerCwd", a."RunnerId", a."RunnerStoreId", a."SessionBackend", a."SpecialistLaunchEvidenceJson", a."StandingAgentId", a."StartedAt", a."Status", a."TerminationSource", a."TuiProfileRevisionId", a."WorktreeId"
+FROM "AgentSessions" AS a
+WHERE a."Id" = ANY (@__ids_0)
+--- 8
+SELECT a."Id", a."AlwaysOn", a."AssignmentPolicy", a."AutoCompactContextPercent", a."AutoCompactEnabled", a."AutoCompactIdleMinutes", a."BoardId", a."CreatedAt", a."CurrentCardId", a."DefaultWorkflowTemplateId", a."Details", a."HerdrLabelFollowSequence", a."HerdrLabelFollowSessionId", a."HerdrLabelFollowStartedAt", a."HerdrPlacementEditToken", a."HerdrTabLabel", a."HerdrWorkspaceLabel", a."IsPoolDelegate", a."Kind", a."LaunchEnvJson", a."ModelId", a."ModelLevel", a."Name", a."OwnerLogin", a."PersistentSessionId", a."PinClaudeImportMode", a."PolicyRefreshMode", a."PoolClaudeEffort", a."PoolIdleSince", a."PoolKillRetries", a."PoolProjectId", a."PoolProviderProjectionJson", a."PoolReservedForRootTaskId", a."ProviderEndpointJson", a."ProviderEndpointMode", a."RemoteControlEnabled", a."ReplyStyle", a."RunnerId", a."SessionBackend", a."Slug", a."StandingSpecialistOwnerId", a."StandingSpecialistRole", a."Status", a."SystemPromptAppend", a."TuiProfileId", a."UpdatedAt", a."WorkingDirectory"
+FROM "Agents" AS a
+WHERE a."Status" = 2
+--- 9
+SELECT a."Id", a."AgentKind", a."BootPromptSequence", a."BootReplyDueAt", a."CapacityLaunchReceipt", a."CapacityRecoveryActionKey", a."CapacityWaitId", a."CardId", a."CodexTokenCountAt", a."Cols", a."CompactionRecoveryWatermark", a."ComposedBundleStamp", a."CreatedAt", a."Cwd", a."DefinitionName", a."DelegationTokenHash", a."EffectiveModelId", a."EndedAt", a."ExitCode", a."ExitSignal", a."ExitStopIntentJson", a."FailureReason", a."GrokRulesExpectedByteCount", a."GrokRulesExpectedSha256", a."GrokRulesFailure", a."GrokRulesGeneration", a."GrokRulesLaunchTranscriptFloor", a."GrokRulesReadyAt", a."GrokRulesReceiptJson", a."GrokRulesState", a."HerdrSupervisionFailureKind", a."InstructionFileStamp", a."InteractiveLaunchCompletedAt", a."LastSeenAt", a."LaunchBlock", a."LaunchResumedAt", a."OrchestratorInstructionsVersion", a."PinLastNotifiedHash", a."PinLastNotifiedLocationGeneration", a."PinLastNotifiedRevision", a."PinLaunchAbsolutePath", a."PinLaunchHash", a."PinLaunchLocationGeneration", a."PinLaunchRevision", a."PinProjectionId", a."PolicyNotifiedStamp", a."RestartFailureKind", a."Rows", a."RunnerCwd", a."RunnerId", a."RunnerStoreId", a."SessionBackend", a."SpecialistLaunchEvidenceJson", a."StandingAgentId", a."StartedAt", a."Status", a."TerminationSource", a."TuiProfileRevisionId", a."WorktreeId"
+FROM "AgentSessions" AS a
+WHERE a."Id" = @__sessionId_0
+LIMIT 1
+--- 10
+SELECT a."Id", a."ActiveLandingId", a."AgentId", a."AgentKind", a."AgentName", a."AgentSessionId", a."Attempt", a."AutoContinueOnWait", a."AutoContinuedAt", a."BootWedgeRelaunchCount", a."CacheCreationTokens", a."CacheReadTokens", a."CapacityWaitId", a."CapacityWaitReason", a."CapacityWaitRetained", a."CardId", a."CardWorkflowStageId", a."CeilingAcknowledgedAt", a."CeilingHeldAt", a."CeilingHoldAttempt", a."CeilingHoldDispatchedAt", a."CeilingHoldEpisodeId", a."CeilingHoldSessionId", a."CeilingHoldSessionStartedAt", a."CeilingOperatorExtended", a."CheckCount", a."CheckFactsSnapshotJson", a."CommitBaselineSha", a."CommitOnSettle", a."CommitUpstreamBaselineJson", a."CompletedAt", a."CompletionNoteDigest", a."CompletionNoteQueuedAt", a."CompletionProgressEvidenceJson", a."Complexity", a."ConcurrencyToken", a."CostPricingVersion", a."CostUsd", a."CreatedAt", a."CurrentLandRequestId", a."DeliverableBundleDir", a."DeliverableDeliveredAt", a."DeliverableFileCount", a."DeliverablePath", a."DeliverablePdfPath", a."DeliverableRef", a."DeliverableRenderError", a."DenyDirectEdits", a."Depth", a."DesktopWorkspaceKind", a."DispatchNotBeforeAt", a."DispatchedAt", a."DistilledResult", a."Ephemeral", a."EscalatedFrom", a."ExecutionDeadlineAt", a."ExpectedDurationMinutes", a."ExplicitAgentKind", a."ExplicitModelLevel", a."FailureCode", a."FailureReason", a."FollowUpOfTaskId", a."Goal", a."InheritedLaunchEnvJson", a."InternalDecisionAuditBaselineJson", a."InternalDecisionPolicyHash", a."InternalDecisionPolicyJson", a."Kind", a."LandAttempt", a."LandRequestedAt", a."LandStartedAt", a."LandVerifyFilter", a."LastPolledResultAt", a."LastPolledResultHash", a."LaunchEnvOverrideJson", a."MaxAttempts", a."MergeTargetRef", a."ModelLevel", a."NextCeilingMinutes", a."NextCheckAt", a."NextHandoff", a."NextStage", a."ObservedPlatform", a."ObservedScope", a."OutboundDeliveryId", a."OwnWorktree", a."OwnerLogin", a."ParentSessionId", a."ParentTaskId", a."PlacementReason", a."ProgressBaselineJson", a."ProjectId", a."ReadAt", a."ReceivedReportCompletedAt", a."ReceivedReportPromptSequence", a."ReceivedReportSessionId", a."RecoveredAt", a."ReleasedSeatAnswer", a."ReleasedSeatAnswerAcceptedAt", a."ReleasedSeatAnswerId", a."ReleasedSeatAnswerReleaseId", a."ReleasedSeatAnswerRoundId", a."ReleasedSeatAnswerTargetAttempt", a."RemotePrepFailures", a."RemoteWorkspaceSlotGeneration", a."RemoteWorkspaceSlotId", a."RemoteWorkspaceSlotReleasedAt", a."RemoteWorktreePath", a."RemoteWorktreeResidue", a."RepairSourceTaskId", a."RepliedAt", a."RepliedAtSequence", a."ReplyTo", a."RepoPath", a."ReportEvidence", a."ReportNudgeMessageId", a."ReportNudgedAt", a."ReportNudgedSequence", a."RequestedCeilingMinutes", a."RequestedCeilingReason", a."RequestedModelAlias", a."RequestedWorktreeBaseMode", a."RequestedWorktreeBaseTaskId", a."RequiredPlatform", a."RequirementSource", a."RequiresFinalVerificationReview", a."ResolvedCeilingMinutes", a."ResolvedCeilingSource", a."Result", a."ResultFilePath", a."ReviewSubjectTaskId", a."ReviewerAttempt", a."ReviewerNodeId", a."ReviewerRunId", a."Role", a."RootTaskId", a."RoutingPinId", a."RunnerDefaultsRevision", a."RunnerId", a."RunnerSelectionSource", a."Scope", a."SourceLandingOperationId", a."SourceLandingSha", a."SpecialistEffectiveModelId", a."SpecialistInputPolicyJson", a."SpecialistModelAlias", a."SpecialistModelId", a."SpecialistProfileRevisionId", a."SpecialistSessionId", a."SpecialistSessionStartedAt", a."Stage", a."StandingAuthority", a."Status", a."TaskRefWorkspaceBindingId", a."Title", a."TokenHash", a."TokensIn", a."TokensOut", a."VerificationAdmissionJson", a."VerificationBaselineOutcomeId", a."VerificationBranchRemoved", a."VerificationCleanupResidue", a."VerificationCleanupSealJson", a."VerificationCleanupStartedAt", a."VerificationCreationJson", a."VerificationCustodyContractVersion", a."VerificationDirectoryRemoved", a."VerificationExecutionRevision", a."VerificationProfileVersion", a."VerificationRegistrationRemoved", a."VerificationRound", a."VerificationSubjectTaskId", a."WorkingDirectory", a."Workspace", a."WorkspaceColdReset", a."WorkspaceSource", a."WorktreeBaseBranch", a."WorktreeBasePreviewJson", a."WorktreeBaseRef", a."WorktreeBaseRequestedRef", a."WorktreeBaseSha", a."WorktreeBaseSource", a."WorktreeBaseTaskId", a."WorktreeBranch", a."WorktreeId", a."WorktreePath"
+FROM "AgentTasks" AS a
+WHERE a."AgentSessionId" = @__sessionId_0 AND a."Status" = 1
+ORDER BY a."DispatchedAt" DESC
+LIMIT 1
+--- 11
+SELECT EXISTS (
+    SELECT 1
+    FROM "TranscriptEntries" AS t
+    WHERE t."AgentSessionId" = @__sessionId_0)
+--- 12
+-- session-state.fallback.agentsessionservice.recoverrunningdispat
+
+SELECT s."SessionId",
+    CASE WHEN end_seq."Sequence" IS NULL THEN EXISTS (
+        SELECT 1 FROM "TranscriptEntries" AS a
+        WHERE a."AgentSessionId" = s."SessionId" AND a."Kind" NOT IN ('TurnEnd', 'TurnTitle', 'SessionRestartBoundary', 'QueuedUserPrompt',
+                'QueueEnqueue', 'QueueDequeue', 'QueueRemove', 'CompactBoundary')
+AND (a."Kind" <> 'UserPrompt' OR a."Text" IS NULL OR
+    (a."Text" NOT LIKE '<command-name>%'
+     AND a."Text" NOT LIKE '<local-command-stdout>%'
+     AND a."Text" NOT LIKE 'This session is being continued from a previous conversation%'
+     AND a."Text" NOT LIKE '[Request interrupted%'
+     AND NOT ((a."Text" LIKE '<system-reminder>%'
+               OR a."Text" LIKE '<artifact-content-authored-by-others/>%')
+              AND strpos(a."Text", 'This session is being continued from a previous conversation') BETWEEN 2 AND 513)))
+    ) ELSE EXISTS (
+        SELECT 1 FROM "TranscriptEntries" AS a
+        WHERE a."AgentSessionId" = s."SessionId"
+          AND a."Sequence" > end_seq."Sequence"
+          AND (a."Timestamp" IS NULL OR end_ts."Timestamp" IS NULL
+               OR a."Timestamp" >= end_ts."Timestamp")
+          AND a."Kind" NOT IN ('TurnEnd', 'TurnTitle', 'SessionRestartBoundary', 'QueuedUserPrompt',
+                'QueueEnqueue', 'QueueDequeue', 'QueueRemove', 'CompactBoundary')
+AND (a."Kind" <> 'UserPrompt' OR a."Text" IS NULL OR
+    (a."Text" NOT LIKE '<command-name>%'
+     AND a."Text" NOT LIKE '<local-command-stdout>%'
+     AND a."Text" NOT LIKE 'This session is being continued from a previous conversation%'
+     AND a."Text" NOT LIKE '[Request interrupted%'
+     AND NOT ((a."Text" LIKE '<system-reminder>%'
+               OR a."Text" LIKE '<artifact-content-authored-by-others/>%')
+              AND strpos(a."Text", 'This session is being continued from a previous conversation') BETWEEN 2 AND 513)))
+    ) END AS "Working"
+FROM unnest(@sessionIds) AS s("SessionId")
+LEFT JOIN LATERAL (
+    SELECT t."Sequence" FROM "TranscriptEntries" AS t
+    WHERE t."AgentSessionId" = s."SessionId" AND ("Kind" IN ('TurnEnd', 'SessionRestartBoundary')
+OR ("Kind" = 'CompactBoundary' AND "Text" IS NOT NULL AND strpos("Text", '(manual)') > 0)
+OR ("Kind" = 'UserPrompt' AND "Text" IS NOT NULL AND "Text" LIKE '[Request interrupted%'))
+    ORDER BY t."Sequence" DESC LIMIT 1
+) AS end_seq ON true
+LEFT JOIN LATERAL (
+    SELECT t."Timestamp" FROM "TranscriptEntries" AS t
+    WHERE t."AgentSessionId" = s."SessionId" AND ("Kind" IN ('TurnEnd', 'SessionRestartBoundary')
+OR ("Kind" = 'CompactBoundary' AND "Text" IS NOT NULL AND strpos("Text", '(manual)') > 0)
+OR ("Kind" = 'UserPrompt' AND "Text" IS NOT NULL AND "Text" LIKE '[Request interrupted%'))
+        AND t."Timestamp" IS NOT NULL
+    ORDER BY t."Timestamp" DESC LIMIT 1
+) AS end_ts ON true
+
+--- 13
+SELECT c."State", c."ResumeAcceptedStartedAt"
+FROM "CheckCompactionRecoveries" AS c
+WHERE (c."SessionId" = @__sessionId_0 OR c."ResumeSessionId" = @__sessionId_1) AND EXISTS (
+    SELECT 1
+    FROM "AgentSupervisionStates" AS a
+    WHERE a."ActiveCompactionRecoveryId" = c."Id")
+LIMIT 1
+--- 14
+SELECT a."Id", a."AgentKind", a."BootPromptSequence", a."BootReplyDueAt", a."CapacityLaunchReceipt", a."CapacityRecoveryActionKey", a."CapacityWaitId", a."CardId", a."CodexTokenCountAt", a."Cols", a."CompactionRecoveryWatermark", a."ComposedBundleStamp", a."CreatedAt", a."Cwd", a."DefinitionName", a."DelegationTokenHash", a."EffectiveModelId", a."EndedAt", a."ExitCode", a."ExitSignal", a."ExitStopIntentJson", a."FailureReason", a."GrokRulesExpectedByteCount", a."GrokRulesExpectedSha256", a."GrokRulesFailure", a."GrokRulesGeneration", a."GrokRulesLaunchTranscriptFloor", a."GrokRulesReadyAt", a."GrokRulesReceiptJson", a."GrokRulesState", a."HerdrSupervisionFailureKind", a."InstructionFileStamp", a."InteractiveLaunchCompletedAt", a."LastSeenAt", a."LaunchBlock", a."LaunchResumedAt", a."OrchestratorInstructionsVersion", a."PinLastNotifiedHash", a."PinLastNotifiedLocationGeneration", a."PinLastNotifiedRevision", a."PinLaunchAbsolutePath", a."PinLaunchHash", a."PinLaunchLocationGeneration", a."PinLaunchRevision", a."PinProjectionId", a."PolicyNotifiedStamp", a."RestartFailureKind", a."Rows", a."RunnerCwd", a."RunnerId", a."RunnerStoreId", a."SessionBackend", a."SpecialistLaunchEvidenceJson", a."StandingAgentId", a."StartedAt", a."Status", a."TerminationSource", a."TuiProfileRevisionId", a."WorktreeId"
+FROM "AgentSessions" AS a
+WHERE a."Id" = @__p_0
+LIMIT 1
+--- 15
+SELECT a."Id", a."ActiveLandingId", a."AgentId", a."AgentKind", a."AgentName", a."AgentSessionId", a."Attempt", a."AutoContinueOnWait", a."AutoContinuedAt", a."BootWedgeRelaunchCount", a."CacheCreationTokens", a."CacheReadTokens", a."CapacityWaitId", a."CapacityWaitReason", a."CapacityWaitRetained", a."CardId", a."CardWorkflowStageId", a."CeilingAcknowledgedAt", a."CeilingHeldAt", a."CeilingHoldAttempt", a."CeilingHoldDispatchedAt", a."CeilingHoldEpisodeId", a."CeilingHoldSessionId", a."CeilingHoldSessionStartedAt", a."CeilingOperatorExtended", a."CheckCount", a."CheckFactsSnapshotJson", a."CommitBaselineSha", a."CommitOnSettle", a."CommitUpstreamBaselineJson", a."CompletedAt", a."CompletionNoteDigest", a."CompletionNoteQueuedAt", a."CompletionProgressEvidenceJson", a."Complexity", a."ConcurrencyToken", a."CostPricingVersion", a."CostUsd", a."CreatedAt", a."CurrentLandRequestId", a."DeliverableBundleDir", a."DeliverableDeliveredAt", a."DeliverableFileCount", a."DeliverablePath", a."DeliverablePdfPath", a."DeliverableRef", a."DeliverableRenderError", a."DenyDirectEdits", a."Depth", a."DesktopWorkspaceKind", a."DispatchNotBeforeAt", a."DispatchedAt", a."DistilledResult", a."Ephemeral", a."EscalatedFrom", a."ExecutionDeadlineAt", a."ExpectedDurationMinutes", a."ExplicitAgentKind", a."ExplicitModelLevel", a."FailureCode", a."FailureReason", a."FollowUpOfTaskId", a."Goal", a."InheritedLaunchEnvJson", a."InternalDecisionAuditBaselineJson", a."InternalDecisionPolicyHash", a."InternalDecisionPolicyJson", a."Kind", a."LandAttempt", a."LandRequestedAt", a."LandStartedAt", a."LandVerifyFilter", a."LastPolledResultAt", a."LastPolledResultHash", a."LaunchEnvOverrideJson", a."MaxAttempts", a."MergeTargetRef", a."ModelLevel", a."NextCeilingMinutes", a."NextCheckAt", a."NextHandoff", a."NextStage", a."ObservedPlatform", a."ObservedScope", a."OutboundDeliveryId", a."OwnWorktree", a."OwnerLogin", a."ParentSessionId", a."ParentTaskId", a."PlacementReason", a."ProgressBaselineJson", a."ProjectId", a."ReadAt", a."ReceivedReportCompletedAt", a."ReceivedReportPromptSequence", a."ReceivedReportSessionId", a."RecoveredAt", a."ReleasedSeatAnswer", a."ReleasedSeatAnswerAcceptedAt", a."ReleasedSeatAnswerId", a."ReleasedSeatAnswerReleaseId", a."ReleasedSeatAnswerRoundId", a."ReleasedSeatAnswerTargetAttempt", a."RemotePrepFailures", a."RemoteWorkspaceSlotGeneration", a."RemoteWorkspaceSlotId", a."RemoteWorkspaceSlotReleasedAt", a."RemoteWorktreePath", a."RemoteWorktreeResidue", a."RepairSourceTaskId", a."RepliedAt", a."RepliedAtSequence", a."ReplyTo", a."RepoPath", a."ReportEvidence", a."ReportNudgeMessageId", a."ReportNudgedAt", a."ReportNudgedSequence", a."RequestedCeilingMinutes", a."RequestedCeilingReason", a."RequestedModelAlias", a."RequestedWorktreeBaseMode", a."RequestedWorktreeBaseTaskId", a."RequiredPlatform", a."RequirementSource", a."RequiresFinalVerificationReview", a."ResolvedCeilingMinutes", a."ResolvedCeilingSource", a."Result", a."ResultFilePath", a."ReviewSubjectTaskId", a."ReviewerAttempt", a."ReviewerNodeId", a."ReviewerRunId", a."Role", a."RootTaskId", a."RoutingPinId", a."RunnerDefaultsRevision", a."RunnerId", a."RunnerSelectionSource", a."Scope", a."SourceLandingOperationId", a."SourceLandingSha", a."SpecialistEffectiveModelId", a."SpecialistInputPolicyJson", a."SpecialistModelAlias", a."SpecialistModelId", a."SpecialistProfileRevisionId", a."SpecialistSessionId", a."SpecialistSessionStartedAt", a."Stage", a."StandingAuthority", a."Status", a."TaskRefWorkspaceBindingId", a."Title", a."TokenHash", a."TokensIn", a."TokensOut", a."VerificationAdmissionJson", a."VerificationBaselineOutcomeId", a."VerificationBranchRemoved", a."VerificationCleanupResidue", a."VerificationCleanupSealJson", a."VerificationCleanupStartedAt", a."VerificationCreationJson", a."VerificationCustodyContractVersion", a."VerificationDirectoryRemoved", a."VerificationExecutionRevision", a."VerificationProfileVersion", a."VerificationRegistrationRemoved", a."VerificationRound", a."VerificationSubjectTaskId", a."WorkingDirectory", a."Workspace", a."WorkspaceColdReset", a."WorkspaceSource", a."WorktreeBaseBranch", a."WorktreeBasePreviewJson", a."WorktreeBaseRef", a."WorktreeBaseRequestedRef", a."WorktreeBaseSha", a."WorktreeBaseSource", a."WorktreeBaseTaskId", a."WorktreeBranch", a."WorktreeId", a."WorktreePath"
+FROM "AgentTasks" AS a
+WHERE a."Id" = @__p_0
+LIMIT 1
+--- 16
+-- session-state.fallback.agentsessionservice.recoverrunningdispat
+
+SELECT s."SessionId",
+    CASE WHEN end_seq."Sequence" IS NULL THEN EXISTS (
+        SELECT 1 FROM "TranscriptEntries" AS a
+        WHERE a."AgentSessionId" = s."SessionId" AND a."Kind" NOT IN ('TurnEnd', 'TurnTitle', 'SessionRestartBoundary', 'QueuedUserPrompt',
+                'QueueEnqueue', 'QueueDequeue', 'QueueRemove', 'CompactBoundary')
+AND (a."Kind" <> 'UserPrompt' OR a."Text" IS NULL OR
+    (a."Text" NOT LIKE '<command-name>%'
+     AND a."Text" NOT LIKE '<local-command-stdout>%'
+     AND a."Text" NOT LIKE 'This session is being continued from a previous conversation%'
+     AND a."Text" NOT LIKE '[Request interrupted%'
+     AND NOT ((a."Text" LIKE '<system-reminder>%'
+               OR a."Text" LIKE '<artifact-content-authored-by-others/>%')
+              AND strpos(a."Text", 'This session is being continued from a previous conversation') BETWEEN 2 AND 513)))
+    ) ELSE EXISTS (
+        SELECT 1 FROM "TranscriptEntries" AS a
+        WHERE a."AgentSessionId" = s."SessionId"
+          AND a."Sequence" > end_seq."Sequence"
+          AND (a."Timestamp" IS NULL OR end_ts."Timestamp" IS NULL
+               OR a."Timestamp" >= end_ts."Timestamp")
+          AND a."Kind" NOT IN ('TurnEnd', 'TurnTitle', 'SessionRestartBoundary', 'QueuedUserPrompt',
+                'QueueEnqueue', 'QueueDequeue', 'QueueRemove', 'CompactBoundary')
+AND (a."Kind" <> 'UserPrompt' OR a."Text" IS NULL OR
+    (a."Text" NOT LIKE '<command-name>%'
+     AND a."Text" NOT LIKE '<local-command-stdout>%'
+     AND a."Text" NOT LIKE 'This session is being continued from a previous conversation%'
+     AND a."Text" NOT LIKE '[Request interrupted%'
+     AND NOT ((a."Text" LIKE '<system-reminder>%'
+               OR a."Text" LIKE '<artifact-content-authored-by-others/>%')
+              AND strpos(a."Text", 'This session is being continued from a previous conversation') BETWEEN 2 AND 513)))
+    ) END AS "Working"
+FROM unnest(@sessionIds) AS s("SessionId")
+LEFT JOIN LATERAL (
+    SELECT t."Sequence" FROM "TranscriptEntries" AS t
+    WHERE t."AgentSessionId" = s."SessionId" AND ("Kind" IN ('TurnEnd', 'SessionRestartBoundary')
+OR ("Kind" = 'CompactBoundary' AND "Text" IS NOT NULL AND strpos("Text", '(manual)') > 0)
+OR ("Kind" = 'UserPrompt' AND "Text" IS NOT NULL AND "Text" LIKE '[Request interrupted%'))
+    ORDER BY t."Sequence" DESC LIMIT 1
+) AS end_seq ON true
+LEFT JOIN LATERAL (
+    SELECT t."Timestamp" FROM "TranscriptEntries" AS t
+    WHERE t."AgentSessionId" = s."SessionId" AND ("Kind" IN ('TurnEnd', 'SessionRestartBoundary')
+OR ("Kind" = 'CompactBoundary' AND "Text" IS NOT NULL AND strpos("Text", '(manual)') > 0)
+OR ("Kind" = 'UserPrompt' AND "Text" IS NOT NULL AND "Text" LIKE '[Request interrupted%'))
+        AND t."Timestamp" IS NOT NULL
+    ORDER BY t."Timestamp" DESC LIMIT 1
+) AS end_ts ON true
+
+--- 17
+SELECT EXISTS (
+    SELECT 1
+    FROM "TranscriptEntries" AS t
+    WHERE t."AgentSessionId" = @__sessionId_0 AND t."Kind" IN ('UserPrompt', 'QueuedUserPrompt'))
+--- 18
+SELECT s."Id", s."AgentSessionId", s."Body", s."CanceledAt", s."CapacityRecoveryActionKey", s."CapacityWaitId", s."CapacityWaitVersion", s."ChannelOutboundDeliveryId", s."ChannelReplyDiscoveryClosedAt", s."ChannelReplySettledAt", s."ContentDigest", s."ConversationKey", s."CreatedAt", s."DeferredFromRunAttemptId", s."DeliveryAttempts", s."DeliveryVerdict", s."DeliveryVerdictAt", s."DirectReplyConversationId", s."DirectReplyHandle", s."DirectReplyPendingThroughSequence", s."DirectReplyPromptSequence", s."DirectReplyProvider", s."DirectReplyTailClosedAt", s."DirectReplyThroughSequence", s."ExecutionDeadlineAt", s."ExecutionTaskId", s."FirstWithheldAt", s."HoldUntil", s."LastDeliveryBaselineSequence", s."LastDeliveryGeneration", s."LastDeliveryStartedAt", s."LastWithheldAt", s."LastWithholdReason", s."MaintenanceAcceptedStartedAt", s."MaintenanceEvidence", s."MaintenanceKind", s."MaintenanceResult", s."MaintenanceResultAt", s."MaintenanceSlotActive", s."NoteHeader", s."Origin", s."PinRefreshKey", s."PinRequestedHash", s."PinRequestedLocationGeneration", s."PinRequestedRevision", s."RemoteSpillBody", s."RemoteSpillRelativePath", s."ResumesPromptSequence", s."ReviewReplyConsumedAt", s."ReviewThreadId", s."RulesAcknowledgedAt", s."RulesBoundarySequence", s."RulesChainId", s."RulesCoveredByMessageId", s."RulesDeadlineAt", s."RulesFailure", s."RulesFollowOnCount", s."RulesPromptSequence", s."RulesReceiptJson", s."RulesRefreshKey", s."RulesTurnEndSequence", s."RuntimeActionKey", s."SentAt", s."Sequence", s."SourceChannelInboundId", s."SourceLandNotificationId", s."SourceScheduleId", s."SourceTaskId", s."SourceTaskSupervisionNoticeId", s."SpecialistInputPolicyJson", s."Status", s."SubmissionStartedAt", s."WithholdCount"
+FROM "SessionQueuedMessages" AS s
+WHERE s."AgentSessionId" = @__sessionId_0 AND s."Origin" = 3 AND (s."ExecutionTaskId" = @__taskId_1 OR s."SourceTaskId" = @__taskId_1) AND s."CreatedAt" >= @__since_2
+--- 19
+SELECT a."Id", a."AgentKind", a."BootPromptSequence", a."BootReplyDueAt", a."CapacityLaunchReceipt", a."CapacityRecoveryActionKey", a."CapacityWaitId", a."CardId", a."CodexTokenCountAt", a."Cols", a."CompactionRecoveryWatermark", a."ComposedBundleStamp", a."CreatedAt", a."Cwd", a."DefinitionName", a."DelegationTokenHash", a."EffectiveModelId", a."EndedAt", a."ExitCode", a."ExitSignal", a."ExitStopIntentJson", a."FailureReason", a."GrokRulesExpectedByteCount", a."GrokRulesExpectedSha256", a."GrokRulesFailure", a."GrokRulesGeneration", a."GrokRulesLaunchTranscriptFloor", a."GrokRulesReadyAt", a."GrokRulesReceiptJson", a."GrokRulesState", a."HerdrSupervisionFailureKind", a."InstructionFileStamp", a."InteractiveLaunchCompletedAt", a."LastSeenAt", a."LaunchBlock", a."LaunchResumedAt", a."OrchestratorInstructionsVersion", a."PinLastNotifiedHash", a."PinLastNotifiedLocationGeneration", a."PinLastNotifiedRevision", a."PinLaunchAbsolutePath", a."PinLaunchHash", a."PinLaunchLocationGeneration", a."PinLaunchRevision", a."PinProjectionId", a."PolicyNotifiedStamp", a."RestartFailureKind", a."Rows", a."RunnerCwd", a."RunnerId", a."RunnerStoreId", a."SessionBackend", a."SpecialistLaunchEvidenceJson", a."StandingAgentId", a."StartedAt", a."Status", a."TerminationSource", a."TuiProfileRevisionId", a."WorktreeId"
+FROM "AgentSessions" AS a
+WHERE a."Id" = @__p_0
+LIMIT 1
+--- 20
+SELECT a."Id", a."ActiveLandingId", a."AgentId", a."AgentKind", a."AgentName", a."AgentSessionId", a."Attempt", a."AutoContinueOnWait", a."AutoContinuedAt", a."BootWedgeRelaunchCount", a."CacheCreationTokens", a."CacheReadTokens", a."CapacityWaitId", a."CapacityWaitReason", a."CapacityWaitRetained", a."CardId", a."CardWorkflowStageId", a."CeilingAcknowledgedAt", a."CeilingHeldAt", a."CeilingHoldAttempt", a."CeilingHoldDispatchedAt", a."CeilingHoldEpisodeId", a."CeilingHoldSessionId", a."CeilingHoldSessionStartedAt", a."CeilingOperatorExtended", a."CheckCount", a."CheckFactsSnapshotJson", a."CommitBaselineSha", a."CommitOnSettle", a."CommitUpstreamBaselineJson", a."CompletedAt", a."CompletionNoteDigest", a."CompletionNoteQueuedAt", a."CompletionProgressEvidenceJson", a."Complexity", a."ConcurrencyToken", a."CostPricingVersion", a."CostUsd", a."CreatedAt", a."CurrentLandRequestId", a."DeliverableBundleDir", a."DeliverableDeliveredAt", a."DeliverableFileCount", a."DeliverablePath", a."DeliverablePdfPath", a."DeliverableRef", a."DeliverableRenderError", a."DenyDirectEdits", a."Depth", a."DesktopWorkspaceKind", a."DispatchNotBeforeAt", a."DispatchedAt", a."DistilledResult", a."Ephemeral", a."EscalatedFrom", a."ExecutionDeadlineAt", a."ExpectedDurationMinutes", a."ExplicitAgentKind", a."ExplicitModelLevel", a."FailureCode", a."FailureReason", a."FollowUpOfTaskId", a."Goal", a."InheritedLaunchEnvJson", a."InternalDecisionAuditBaselineJson", a."InternalDecisionPolicyHash", a."InternalDecisionPolicyJson", a."Kind", a."LandAttempt", a."LandRequestedAt", a."LandStartedAt", a."LandVerifyFilter", a."LastPolledResultAt", a."LastPolledResultHash", a."LaunchEnvOverrideJson", a."MaxAttempts", a."MergeTargetRef", a."ModelLevel", a."NextCeilingMinutes", a."NextCheckAt", a."NextHandoff", a."NextStage", a."ObservedPlatform", a."ObservedScope", a."OutboundDeliveryId", a."OwnWorktree", a."OwnerLogin", a."ParentSessionId", a."ParentTaskId", a."PlacementReason", a."ProgressBaselineJson", a."ProjectId", a."ReadAt", a."ReceivedReportCompletedAt", a."ReceivedReportPromptSequence", a."ReceivedReportSessionId", a."RecoveredAt", a."ReleasedSeatAnswer", a."ReleasedSeatAnswerAcceptedAt", a."ReleasedSeatAnswerId", a."ReleasedSeatAnswerReleaseId", a."ReleasedSeatAnswerRoundId", a."ReleasedSeatAnswerTargetAttempt", a."RemotePrepFailures", a."RemoteWorkspaceSlotGeneration", a."RemoteWorkspaceSlotId", a."RemoteWorkspaceSlotReleasedAt", a."RemoteWorktreePath", a."RemoteWorktreeResidue", a."RepairSourceTaskId", a."RepliedAt", a."RepliedAtSequence", a."ReplyTo", a."RepoPath", a."ReportEvidence", a."ReportNudgeMessageId", a."ReportNudgedAt", a."ReportNudgedSequence", a."RequestedCeilingMinutes", a."RequestedCeilingReason", a."RequestedModelAlias", a."RequestedWorktreeBaseMode", a."RequestedWorktreeBaseTaskId", a."RequiredPlatform", a."RequirementSource", a."RequiresFinalVerificationReview", a."ResolvedCeilingMinutes", a."ResolvedCeilingSource", a."Result", a."ResultFilePath", a."ReviewSubjectTaskId", a."ReviewerAttempt", a."ReviewerNodeId", a."ReviewerRunId", a."Role", a."RootTaskId", a."RoutingPinId", a."RunnerDefaultsRevision", a."RunnerId", a."RunnerSelectionSource", a."Scope", a."SourceLandingOperationId", a."SourceLandingSha", a."SpecialistEffectiveModelId", a."SpecialistInputPolicyJson", a."SpecialistModelAlias", a."SpecialistModelId", a."SpecialistProfileRevisionId", a."SpecialistSessionId", a."SpecialistSessionStartedAt", a."Stage", a."StandingAuthority", a."Status", a."TaskRefWorkspaceBindingId", a."Title", a."TokenHash", a."TokensIn", a."TokensOut", a."VerificationAdmissionJson", a."VerificationBaselineOutcomeId", a."VerificationBranchRemoved", a."VerificationCleanupResidue", a."VerificationCleanupSealJson", a."VerificationCleanupStartedAt", a."VerificationCreationJson", a."VerificationCustodyContractVersion", a."VerificationDirectoryRemoved", a."VerificationExecutionRevision", a."VerificationProfileVersion", a."VerificationRegistrationRemoved", a."VerificationRound", a."VerificationSubjectTaskId", a."WorkingDirectory", a."Workspace", a."WorkspaceColdReset", a."WorkspaceSource", a."WorktreeBaseBranch", a."WorktreeBasePreviewJson", a."WorktreeBaseRef", a."WorktreeBaseRequestedRef", a."WorktreeBaseSha", a."WorktreeBaseSource", a."WorktreeBaseTaskId", a."WorktreeBranch", a."WorktreeId", a."WorktreePath"
+FROM "AgentTasks" AS a
+WHERE a."Id" = @__p_0
+LIMIT 1
+--- 21
+SELECT 1 FROM "AgentTasks" WHERE "Id" = @p0 FOR UPDATE
+--- 22
+SELECT a."Id", a."ActiveLandingId", a."AgentId", a."AgentKind", a."AgentName", a."AgentSessionId", a."Attempt", a."AutoContinueOnWait", a."AutoContinuedAt", a."BootWedgeRelaunchCount", a."CacheCreationTokens", a."CacheReadTokens", a."CapacityWaitId", a."CapacityWaitReason", a."CapacityWaitRetained", a."CardId", a."CardWorkflowStageId", a."CeilingAcknowledgedAt", a."CeilingHeldAt", a."CeilingHoldAttempt", a."CeilingHoldDispatchedAt", a."CeilingHoldEpisodeId", a."CeilingHoldSessionId", a."CeilingHoldSessionStartedAt", a."CeilingOperatorExtended", a."CheckCount", a."CheckFactsSnapshotJson", a."CommitBaselineSha", a."CommitOnSettle", a."CommitUpstreamBaselineJson", a."CompletedAt", a."CompletionNoteDigest", a."CompletionNoteQueuedAt", a."CompletionProgressEvidenceJson", a."Complexity", a."ConcurrencyToken", a."CostPricingVersion", a."CostUsd", a."CreatedAt", a."CurrentLandRequestId", a."DeliverableBundleDir", a."DeliverableDeliveredAt", a."DeliverableFileCount", a."DeliverablePath", a."DeliverablePdfPath", a."DeliverableRef", a."DeliverableRenderError", a."DenyDirectEdits", a."Depth", a."DesktopWorkspaceKind", a."DispatchNotBeforeAt", a."DispatchedAt", a."DistilledResult", a."Ephemeral", a."EscalatedFrom", a."ExecutionDeadlineAt", a."ExpectedDurationMinutes", a."ExplicitAgentKind", a."ExplicitModelLevel", a."FailureCode", a."FailureReason", a."FollowUpOfTaskId", a."Goal", a."InheritedLaunchEnvJson", a."InternalDecisionAuditBaselineJson", a."InternalDecisionPolicyHash", a."InternalDecisionPolicyJson", a."Kind", a."LandAttempt", a."LandRequestedAt", a."LandStartedAt", a."LandVerifyFilter", a."LastPolledResultAt", a."LastPolledResultHash", a."LaunchEnvOverrideJson", a."MaxAttempts", a."MergeTargetRef", a."ModelLevel", a."NextCeilingMinutes", a."NextCheckAt", a."NextHandoff", a."NextStage", a."ObservedPlatform", a."ObservedScope", a."OutboundDeliveryId", a."OwnWorktree", a."OwnerLogin", a."ParentSessionId", a."ParentTaskId", a."PlacementReason", a."ProgressBaselineJson", a."ProjectId", a."ReadAt", a."ReceivedReportCompletedAt", a."ReceivedReportPromptSequence", a."ReceivedReportSessionId", a."RecoveredAt", a."ReleasedSeatAnswer", a."ReleasedSeatAnswerAcceptedAt", a."ReleasedSeatAnswerId", a."ReleasedSeatAnswerReleaseId", a."ReleasedSeatAnswerRoundId", a."ReleasedSeatAnswerTargetAttempt", a."RemotePrepFailures", a."RemoteWorkspaceSlotGeneration", a."RemoteWorkspaceSlotId", a."RemoteWorkspaceSlotReleasedAt", a."RemoteWorktreePath", a."RemoteWorktreeResidue", a."RepairSourceTaskId", a."RepliedAt", a."RepliedAtSequence", a."ReplyTo", a."RepoPath", a."ReportEvidence", a."ReportNudgeMessageId", a."ReportNudgedAt", a."ReportNudgedSequence", a."RequestedCeilingMinutes", a."RequestedCeilingReason", a."RequestedModelAlias", a."RequestedWorktreeBaseMode", a."RequestedWorktreeBaseTaskId", a."RequiredPlatform", a."RequirementSource", a."RequiresFinalVerificationReview", a."ResolvedCeilingMinutes", a."ResolvedCeilingSource", a."Result", a."ResultFilePath", a."ReviewSubjectTaskId", a."ReviewerAttempt", a."ReviewerNodeId", a."ReviewerRunId", a."Role", a."RootTaskId", a."RoutingPinId", a."RunnerDefaultsRevision", a."RunnerId", a."RunnerSelectionSource", a."Scope", a."SourceLandingOperationId", a."SourceLandingSha", a."SpecialistEffectiveModelId", a."SpecialistInputPolicyJson", a."SpecialistModelAlias", a."SpecialistModelId", a."SpecialistProfileRevisionId", a."SpecialistSessionId", a."SpecialistSessionStartedAt", a."Stage", a."StandingAuthority", a."Status", a."TaskRefWorkspaceBindingId", a."Title", a."TokenHash", a."TokensIn", a."TokensOut", a."VerificationAdmissionJson", a."VerificationBaselineOutcomeId", a."VerificationBranchRemoved", a."VerificationCleanupResidue", a."VerificationCleanupSealJson", a."VerificationCleanupStartedAt", a."VerificationCreationJson", a."VerificationCustodyContractVersion", a."VerificationDirectoryRemoved", a."VerificationExecutionRevision", a."VerificationProfileVersion", a."VerificationRegistrationRemoved", a."VerificationRound", a."VerificationSubjectTaskId", a."WorkingDirectory", a."Workspace", a."WorkspaceColdReset", a."WorkspaceSource", a."WorktreeBaseBranch", a."WorktreeBasePreviewJson", a."WorktreeBaseRef", a."WorktreeBaseRequestedRef", a."WorktreeBaseSha", a."WorktreeBaseSource", a."WorktreeBaseTaskId", a."WorktreeBranch", a."WorktreeId", a."WorktreePath"
+FROM "AgentTasks" AS a
+WHERE a."Id" = @__id_0
+LIMIT 1
+--- 23
+SELECT a."Id", a."AgentKind", a."BootPromptSequence", a."BootReplyDueAt", a."CapacityLaunchReceipt", a."CapacityRecoveryActionKey", a."CapacityWaitId", a."CardId", a."CodexTokenCountAt", a."Cols", a."CompactionRecoveryWatermark", a."ComposedBundleStamp", a."CreatedAt", a."Cwd", a."DefinitionName", a."DelegationTokenHash", a."EffectiveModelId", a."EndedAt", a."ExitCode", a."ExitSignal", a."ExitStopIntentJson", a."FailureReason", a."GrokRulesExpectedByteCount", a."GrokRulesExpectedSha256", a."GrokRulesFailure", a."GrokRulesGeneration", a."GrokRulesLaunchTranscriptFloor", a."GrokRulesReadyAt", a."GrokRulesReceiptJson", a."GrokRulesState", a."HerdrSupervisionFailureKind", a."InstructionFileStamp", a."InteractiveLaunchCompletedAt", a."LastSeenAt", a."LaunchBlock", a."LaunchResumedAt", a."OrchestratorInstructionsVersion", a."PinLastNotifiedHash", a."PinLastNotifiedLocationGeneration", a."PinLastNotifiedRevision", a."PinLaunchAbsolutePath", a."PinLaunchHash", a."PinLaunchLocationGeneration", a."PinLaunchRevision", a."PinProjectionId", a."PolicyNotifiedStamp", a."RestartFailureKind", a."Rows", a."RunnerCwd", a."RunnerId", a."RunnerStoreId", a."SessionBackend", a."SpecialistLaunchEvidenceJson", a."StandingAgentId", a."StartedAt", a."Status", a."TerminationSource", a."TuiProfileRevisionId", a."WorktreeId"
+FROM "AgentSessions" AS a
+WHERE a."Id" = @__id_0
+LIMIT 2
+--- 24
+SELECT s."Id", s."AgentSessionId", s."Body", s."CanceledAt", s."CapacityRecoveryActionKey", s."CapacityWaitId", s."CapacityWaitVersion", s."ChannelOutboundDeliveryId", s."ChannelReplyDiscoveryClosedAt", s."ChannelReplySettledAt", s."ContentDigest", s."ConversationKey", s."CreatedAt", s."DeferredFromRunAttemptId", s."DeliveryAttempts", s."DeliveryVerdict", s."DeliveryVerdictAt", s."DirectReplyConversationId", s."DirectReplyHandle", s."DirectReplyPendingThroughSequence", s."DirectReplyPromptSequence", s."DirectReplyProvider", s."DirectReplyTailClosedAt", s."DirectReplyThroughSequence", s."ExecutionDeadlineAt", s."ExecutionTaskId", s."FirstWithheldAt", s."HoldUntil", s."LastDeliveryBaselineSequence", s."LastDeliveryGeneration", s."LastDeliveryStartedAt", s."LastWithheldAt", s."LastWithholdReason", s."MaintenanceAcceptedStartedAt", s."MaintenanceEvidence", s."MaintenanceKind", s."MaintenanceResult", s."MaintenanceResultAt", s."MaintenanceSlotActive", s."NoteHeader", s."Origin", s."PinRefreshKey", s."PinRequestedHash", s."PinRequestedLocationGeneration", s."PinRequestedRevision", s."RemoteSpillBody", s."RemoteSpillRelativePath", s."ResumesPromptSequence", s."ReviewReplyConsumedAt", s."ReviewThreadId", s."RulesAcknowledgedAt", s."RulesBoundarySequence", s."RulesChainId", s."RulesCoveredByMessageId", s."RulesDeadlineAt", s."RulesFailure", s."RulesFollowOnCount", s."RulesPromptSequence", s."RulesReceiptJson", s."RulesRefreshKey", s."RulesTurnEndSequence", s."RuntimeActionKey", s."SentAt", s."Sequence", s."SourceChannelInboundId", s."SourceLandNotificationId", s."SourceScheduleId", s."SourceTaskId", s."SourceTaskSupervisionNoticeId", s."SpecialistInputPolicyJson", s."Status", s."SubmissionStartedAt", s."WithholdCount"
+FROM "SessionQueuedMessages" AS s
+WHERE s."AgentSessionId" = @__sessionId_0 AND (s."ExecutionTaskId" = @__taskId_1 OR s."SourceTaskId" = @__taskId_1 OR (s."ConversationKey" IS NOT NULL AND s."ConversationKey" LIKE @__correlationPrefix_2_startswith) OR s."Body" LIKE @__marker_3_contains OR (s."RemoteSpillBody" IS NOT NULL AND s."RemoteSpillBody" LIKE @__marker_3_contains))
+--- 25
+SELECT s."Id", s."AgentSessionId", s."Body", s."CanceledAt", s."CapacityRecoveryActionKey", s."CapacityWaitId", s."CapacityWaitVersion", s."ChannelOutboundDeliveryId", s."ChannelReplyDiscoveryClosedAt", s."ChannelReplySettledAt", s."ContentDigest", s."ConversationKey", s."CreatedAt", s."DeferredFromRunAttemptId", s."DeliveryAttempts", s."DeliveryVerdict", s."DeliveryVerdictAt", s."DirectReplyConversationId", s."DirectReplyHandle", s."DirectReplyPendingThroughSequence", s."DirectReplyPromptSequence", s."DirectReplyProvider", s."DirectReplyTailClosedAt", s."DirectReplyThroughSequence", s."ExecutionDeadlineAt", s."ExecutionTaskId", s."FirstWithheldAt", s."HoldUntil", s."LastDeliveryBaselineSequence", s."LastDeliveryGeneration", s."LastDeliveryStartedAt", s."LastWithheldAt", s."LastWithholdReason", s."MaintenanceAcceptedStartedAt", s."MaintenanceEvidence", s."MaintenanceKind", s."MaintenanceResult", s."MaintenanceResultAt", s."MaintenanceSlotActive", s."NoteHeader", s."Origin", s."PinRefreshKey", s."PinRequestedHash", s."PinRequestedLocationGeneration", s."PinRequestedRevision", s."RemoteSpillBody", s."RemoteSpillRelativePath", s."ResumesPromptSequence", s."ReviewReplyConsumedAt", s."ReviewThreadId", s."RulesAcknowledgedAt", s."RulesBoundarySequence", s."RulesChainId", s."RulesCoveredByMessageId", s."RulesDeadlineAt", s."RulesFailure", s."RulesFollowOnCount", s."RulesPromptSequence", s."RulesReceiptJson", s."RulesRefreshKey", s."RulesTurnEndSequence", s."RuntimeActionKey", s."SentAt", s."Sequence", s."SourceChannelInboundId", s."SourceLandNotificationId", s."SourceScheduleId", s."SourceTaskId", s."SourceTaskSupervisionNoticeId", s."SpecialistInputPolicyJson", s."Status", s."SubmissionStartedAt", s."WithholdCount"
+FROM "SessionQueuedMessages" AS s
+WHERE s."AgentSessionId" = @__sessionId_0 AND s."RulesCoveredByMessageId" IS NOT NULL AND s."RulesCoveredByMessageId" = ANY (@__relatedIds_1)
+--- 26
+SELECT t."AgentSessionId", t."Kind", t."Text", t."Timestamp", t."Sequence"
+FROM "TranscriptEntries" AS t
+WHERE t."AgentSessionId" = @__sessionId_0 AND t."Text" IS NOT NULL AND t."Text" LIKE @__marker_1_contains AND t."Kind" IN ('UserPrompt', 'QueuedUserPrompt')
+--- 27
+SELECT s."Id", s."AgentSessionId", s."Body", s."CanceledAt", s."CapacityRecoveryActionKey", s."CapacityWaitId", s."CapacityWaitVersion", s."ChannelOutboundDeliveryId", s."ChannelReplyDiscoveryClosedAt", s."ChannelReplySettledAt", s."ContentDigest", s."ConversationKey", s."CreatedAt", s."DeferredFromRunAttemptId", s."DeliveryAttempts", s."DeliveryVerdict", s."DeliveryVerdictAt", s."DirectReplyConversationId", s."DirectReplyHandle", s."DirectReplyPendingThroughSequence", s."DirectReplyPromptSequence", s."DirectReplyProvider", s."DirectReplyTailClosedAt", s."DirectReplyThroughSequence", s."ExecutionDeadlineAt", s."ExecutionTaskId", s."FirstWithheldAt", s."HoldUntil", s."LastDeliveryBaselineSequence", s."LastDeliveryGeneration", s."LastDeliveryStartedAt", s."LastWithheldAt", s."LastWithholdReason", s."MaintenanceAcceptedStartedAt", s."MaintenanceEvidence", s."MaintenanceKind", s."MaintenanceResult", s."MaintenanceResultAt", s."MaintenanceSlotActive", s."NoteHeader", s."Origin", s."PinRefreshKey", s."PinRequestedHash", s."PinRequestedLocationGeneration", s."PinRequestedRevision", s."RemoteSpillBody", s."RemoteSpillRelativePath", s."ResumesPromptSequence", s."ReviewReplyConsumedAt", s."ReviewThreadId", s."RulesAcknowledgedAt", s."RulesBoundarySequence", s."RulesChainId", s."RulesCoveredByMessageId", s."RulesDeadlineAt", s."RulesFailure", s."RulesFollowOnCount", s."RulesPromptSequence", s."RulesReceiptJson", s."RulesRefreshKey", s."RulesTurnEndSequence", s."RuntimeActionKey", s."SentAt", s."Sequence", s."SourceChannelInboundId", s."SourceLandNotificationId", s."SourceScheduleId", s."SourceTaskId", s."SourceTaskSupervisionNoticeId", s."SpecialistInputPolicyJson", s."Status", s."SubmissionStartedAt", s."WithholdCount"
+FROM "SessionQueuedMessages" AS s
+WHERE s."AgentSessionId" = @__sessionId_0 AND s."Status" = 1 AND s."DeliveryVerdict" = 0 AND s."RemoteSpillBody" IS NOT NULL AND s."DeliveryAttempts" > 0
+--- 28
+SELECT a."Id", a."AgentKind", a."BootPromptSequence", a."BootReplyDueAt", a."CapacityLaunchReceipt", a."CapacityRecoveryActionKey", a."CapacityWaitId", a."CardId", a."CodexTokenCountAt", a."Cols", a."CompactionRecoveryWatermark", a."ComposedBundleStamp", a."CreatedAt", a."Cwd", a."DefinitionName", a."DelegationTokenHash", a."EffectiveModelId", a."EndedAt", a."ExitCode", a."ExitSignal", a."ExitStopIntentJson", a."FailureReason", a."GrokRulesExpectedByteCount", a."GrokRulesExpectedSha256", a."GrokRulesFailure", a."GrokRulesGeneration", a."GrokRulesLaunchTranscriptFloor", a."GrokRulesReadyAt", a."GrokRulesReceiptJson", a."GrokRulesState", a."HerdrSupervisionFailureKind", a."InstructionFileStamp", a."InteractiveLaunchCompletedAt", a."LastSeenAt", a."LaunchBlock", a."LaunchResumedAt", a."OrchestratorInstructionsVersion", a."PinLastNotifiedHash", a."PinLastNotifiedLocationGeneration", a."PinLastNotifiedRevision", a."PinLaunchAbsolutePath", a."PinLaunchHash", a."PinLaunchLocationGeneration", a."PinLaunchRevision", a."PinProjectionId", a."PolicyNotifiedStamp", a."RestartFailureKind", a."Rows", a."RunnerCwd", a."RunnerId", a."RunnerStoreId", a."SessionBackend", a."SpecialistLaunchEvidenceJson", a."StandingAgentId", a."StartedAt", a."Status", a."TerminationSource", a."TuiProfileRevisionId", a."WorktreeId"
+FROM "AgentSessions" AS a
+WHERE a."Id" = @__id_0
+LIMIT 2
+--- 29
+-- session-state.seed
+
+WITH open_tasks AS MATERIALIZED (
+    SELECT "AgentSessionId", "ParentSessionId" FROM "AgentTasks"
+    WHERE "Status" IN (0, 1, 2, 3)
+), task_pins AS MATERIALIZED (
+    SELECT "AgentSessionId" AS id FROM open_tasks WHERE "AgentSessionId" IS NOT NULL
+    UNION
+    SELECT "ParentSessionId" FROM open_tasks WHERE "ParentSessionId" IS NOT NULL
+)
+SELECT requested."SessionId", s."Id" IS NOT NULL AS "Exists",
+    COALESCE((s."Status" IN (1, 2, 3)
+ OR s."Id" IN (SELECT id FROM task_pins)
+ OR EXISTS (SELECT 1 FROM "SessionQueuedMessages" q WHERE q."AgentSessionId" = s."Id"
+     AND (q."Status" = 0 OR (q."Status" = 1 AND (q."DeliveryVerdict" IS NULL
+         OR (q."Origin" = 1 AND q."ChannelReplySettledAt" IS NULL)))))
+ OR EXISTS (SELECT 1 FROM "AgentTaskLandNotifications" n WHERE n."ParentSessionId" = s."Id"
+     AND n."ConfirmedAt" IS NULL AND n."State" NOT IN (4, 6, 7))
+ OR EXISTS (SELECT 1 FROM "AgentTaskDispatchWarningIntents" i WHERE i."ParentSessionId" = s."Id"
+     AND i."MaterializedAt" IS NULL AND i."InitialState" <> 4)), false) AS "Pinned", s."StartedAt" AS "AcceptedGeneration",
+    totals."Count", newest."NewestEffectiveTimestamp",
+    COALESCE(last_row."Sequence", 0) AS "LastSequence", last_row."Id" AS "LastEntryId",
+    last_row."Kind" AS "LastKind", last_row."Timestamp" AS "LastTimestamp", last_row."CreatedAt" AS "LastCreatedAt",
+    end_seq."Sequence" AS "EndSequence", end_ts."Timestamp" AS "EndTimestamp",
+    activity."HasActivity", activity."HasNullTimestampActivity", activity."ActivityTimestamp",
+    turn_end."Sequence" AS "LastTurnEndSequence", title."Sequence" AS "LastTurnTitleSequence",
+    prompt."Sequence" AS "LastUserPromptSequence"
+FROM unnest(@sessionIds) AS requested("SessionId")
+LEFT JOIN "AgentSessions" s ON s."Id" = requested."SessionId"
+LEFT JOIN LATERAL (
+    SELECT count(*) AS "Count" FROM (
+        SELECT 1 FROM "TranscriptEntries" t WHERE t."AgentSessionId" = requested."SessionId" LIMIT 100000
+    ) counted
+) totals ON true
+LEFT JOIN LATERAL (
+    SELECT COALESCE(t."Timestamp", t."CreatedAt") AS "NewestEffectiveTimestamp"
+    FROM "TranscriptEntries" t WHERE t."AgentSessionId" = requested."SessionId"
+    ORDER BY "NewestEffectiveTimestamp" DESC LIMIT 1
+) newest ON true
+LEFT JOIN LATERAL (
+    SELECT t."Id", t."Sequence", t."Kind", t."Timestamp", t."CreatedAt" FROM "TranscriptEntries" t
+    WHERE t."AgentSessionId" = requested."SessionId" ORDER BY t."Sequence" DESC LIMIT 1
+) last_row ON true
+LEFT JOIN LATERAL (
+    SELECT t."Sequence" FROM "TranscriptEntries" t WHERE t."AgentSessionId" = requested."SessionId"
+        AND ("Kind" IN ('TurnEnd', 'SessionRestartBoundary')
+OR ("Kind" = 'CompactBoundary' AND "Text" IS NOT NULL AND strpos("Text", '(manual)') > 0)
+OR ("Kind" = 'UserPrompt' AND "Text" IS NOT NULL AND "Text" LIKE '[Request interrupted%')) ORDER BY t."Sequence" DESC LIMIT 1
+) end_seq ON true
+LEFT JOIN LATERAL (
+    SELECT t."Timestamp" FROM "TranscriptEntries" t WHERE t."AgentSessionId" = requested."SessionId"
+        AND ("Kind" IN ('TurnEnd', 'SessionRestartBoundary')
+OR ("Kind" = 'CompactBoundary' AND "Text" IS NOT NULL AND strpos("Text", '(manual)') > 0)
+OR ("Kind" = 'UserPrompt' AND "Text" IS NOT NULL AND "Text" LIKE '[Request interrupted%')) AND t."Timestamp" IS NOT NULL
+    ORDER BY t."Timestamp" DESC LIMIT 1
+) end_ts ON true
+LEFT JOIN LATERAL (
+    SELECT count(*) > 0 AS "HasActivity", count(*) FILTER (WHERE a."Timestamp" IS NULL) > 0 AS "HasNullTimestampActivity",
+        max(a."Timestamp") AS "ActivityTimestamp"
+    FROM "TranscriptEntries" a WHERE a."AgentSessionId" = requested."SessionId"
+        AND a."Sequence" >= COALESCE(end_seq."Sequence" + 1, '-9223372036854775808'::bigint)
+        AND a."Kind" NOT IN ('TurnEnd', 'TurnTitle', 'SessionRestartBoundary', 'QueuedUserPrompt',
+                'QueueEnqueue', 'QueueDequeue', 'QueueRemove', 'CompactBoundary')
+AND (a."Kind" <> 'UserPrompt' OR a."Text" IS NULL OR
+    (a."Text" NOT LIKE '<command-name>%'
+     AND a."Text" NOT LIKE '<local-command-stdout>%'
+     AND a."Text" NOT LIKE 'This session is being continued from a previous conversation%'
+     AND a."Text" NOT LIKE '[Request interrupted%'
+     AND NOT ((a."Text" LIKE '<system-reminder>%'
+               OR a."Text" LIKE '<artifact-content-authored-by-others/>%')
+              AND strpos(a."Text", 'This session is being continued from a previous conversation') BETWEEN 2 AND 513)))
+) activity ON true
+LEFT JOIN LATERAL (
+    SELECT t."Sequence" FROM "TranscriptEntries" t WHERE t."AgentSessionId" = requested."SessionId"
+        AND t."Kind" = 'TurnEnd' ORDER BY t."Sequence" DESC LIMIT 1
+) turn_end ON true
+LEFT JOIN LATERAL (
+    SELECT t."Sequence" FROM "TranscriptEntries" t WHERE t."AgentSessionId" = requested."SessionId"
+        AND t."Kind" = 'TurnTitle' ORDER BY t."Sequence" DESC LIMIT 1
+) title ON true
+LEFT JOIN LATERAL (
+    SELECT t."Sequence" FROM "TranscriptEntries" t WHERE t."AgentSessionId" = requested."SessionId"
+        AND t."Kind" = 'UserPrompt' ORDER BY t."Sequence" DESC LIMIT 1
+) prompt ON true
+
+--- 30
+SELECT s."Id", s."AgentSessionId", s."Body", s."CanceledAt", s."CapacityRecoveryActionKey", s."CapacityWaitId", s."CapacityWaitVersion", s."ChannelOutboundDeliveryId", s."ChannelReplyDiscoveryClosedAt", s."ChannelReplySettledAt", s."ContentDigest", s."ConversationKey", s."CreatedAt", s."DeferredFromRunAttemptId", s."DeliveryAttempts", s."DeliveryVerdict", s."DeliveryVerdictAt", s."DirectReplyConversationId", s."DirectReplyHandle", s."DirectReplyPendingThroughSequence", s."DirectReplyPromptSequence", s."DirectReplyProvider", s."DirectReplyTailClosedAt", s."DirectReplyThroughSequence", s."ExecutionDeadlineAt", s."ExecutionTaskId", s."FirstWithheldAt", s."HoldUntil", s."LastDeliveryBaselineSequence", s."LastDeliveryGeneration", s."LastDeliveryStartedAt", s."LastWithheldAt", s."LastWithholdReason", s."MaintenanceAcceptedStartedAt", s."MaintenanceEvidence", s."MaintenanceKind", s."MaintenanceResult", s."MaintenanceResultAt", s."MaintenanceSlotActive", s."NoteHeader", s."Origin", s."PinRefreshKey", s."PinRequestedHash", s."PinRequestedLocationGeneration", s."PinRequestedRevision", s."RemoteSpillBody", s."RemoteSpillRelativePath", s."ResumesPromptSequence", s."ReviewReplyConsumedAt", s."ReviewThreadId", s."RulesAcknowledgedAt", s."RulesBoundarySequence", s."RulesChainId", s."RulesCoveredByMessageId", s."RulesDeadlineAt", s."RulesFailure", s."RulesFollowOnCount", s."RulesPromptSequence", s."RulesReceiptJson", s."RulesRefreshKey", s."RulesTurnEndSequence", s."RuntimeActionKey", s."SentAt", s."Sequence", s."SourceChannelInboundId", s."SourceLandNotificationId", s."SourceScheduleId", s."SourceTaskId", s."SourceTaskSupervisionNoticeId", s."SpecialistInputPolicyJson", s."Status", s."SubmissionStartedAt", s."WithholdCount"
+FROM "SessionQueuedMessages" AS s
+WHERE s."AgentSessionId" = @__sessionId_0 AND s."Status" = 0 AND s."Origin" = 5 AND s."SourceTaskSupervisionNoticeId" IS NULL
+--- 31
+SELECT a."Id", a."AgentKind", a."BootPromptSequence", a."BootReplyDueAt", a."CapacityLaunchReceipt", a."CapacityRecoveryActionKey", a."CapacityWaitId", a."CardId", a."CodexTokenCountAt", a."Cols", a."CompactionRecoveryWatermark", a."ComposedBundleStamp", a."CreatedAt", a."Cwd", a."DefinitionName", a."DelegationTokenHash", a."EffectiveModelId", a."EndedAt", a."ExitCode", a."ExitSignal", a."ExitStopIntentJson", a."FailureReason", a."GrokRulesExpectedByteCount", a."GrokRulesExpectedSha256", a."GrokRulesFailure", a."GrokRulesGeneration", a."GrokRulesLaunchTranscriptFloor", a."GrokRulesReadyAt", a."GrokRulesReceiptJson", a."GrokRulesState", a."HerdrSupervisionFailureKind", a."InstructionFileStamp", a."InteractiveLaunchCompletedAt", a."LastSeenAt", a."LaunchBlock", a."LaunchResumedAt", a."OrchestratorInstructionsVersion", a."PinLastNotifiedHash", a."PinLastNotifiedLocationGeneration", a."PinLastNotifiedRevision", a."PinLaunchAbsolutePath", a."PinLaunchHash", a."PinLaunchLocationGeneration", a."PinLaunchRevision", a."PinProjectionId", a."PolicyNotifiedStamp", a."RestartFailureKind", a."Rows", a."RunnerCwd", a."RunnerId", a."RunnerStoreId", a."SessionBackend", a."SpecialistLaunchEvidenceJson", a."StandingAgentId", a."StartedAt", a."Status", a."TerminationSource", a."TuiProfileRevisionId", a."WorktreeId"
+FROM "AgentSessions" AS a
+WHERE a."Id" = @__id_0
+LIMIT 2
+--- 32
+SELECT a."Id", a."AgentKind", a."BootPromptSequence", a."BootReplyDueAt", a."CapacityLaunchReceipt", a."CapacityRecoveryActionKey", a."CapacityWaitId", a."CardId", a."CodexTokenCountAt", a."Cols", a."CompactionRecoveryWatermark", a."ComposedBundleStamp", a."CreatedAt", a."Cwd", a."DefinitionName", a."DelegationTokenHash", a."EffectiveModelId", a."EndedAt", a."ExitCode", a."ExitSignal", a."ExitStopIntentJson", a."FailureReason", a."GrokRulesExpectedByteCount", a."GrokRulesExpectedSha256", a."GrokRulesFailure", a."GrokRulesGeneration", a."GrokRulesLaunchTranscriptFloor", a."GrokRulesReadyAt", a."GrokRulesReceiptJson", a."GrokRulesState", a."HerdrSupervisionFailureKind", a."InstructionFileStamp", a."InteractiveLaunchCompletedAt", a."LastSeenAt", a."LaunchBlock", a."LaunchResumedAt", a."OrchestratorInstructionsVersion", a."PinLastNotifiedHash", a."PinLastNotifiedLocationGeneration", a."PinLastNotifiedRevision", a."PinLaunchAbsolutePath", a."PinLaunchHash", a."PinLaunchLocationGeneration", a."PinLaunchRevision", a."PinProjectionId", a."PolicyNotifiedStamp", a."RestartFailureKind", a."Rows", a."RunnerCwd", a."RunnerId", a."RunnerStoreId", a."SessionBackend", a."SpecialistLaunchEvidenceJson", a."StandingAgentId", a."StartedAt", a."Status", a."TerminationSource", a."TuiProfileRevisionId", a."WorktreeId"
+FROM "AgentSessions" AS a
+WHERE a."Id" = @__id_0
+LIMIT 2
+--- 33
+SELECT a."Id", a."AgentKind", a."BootPromptSequence", a."BootReplyDueAt", a."CapacityLaunchReceipt", a."CapacityRecoveryActionKey", a."CapacityWaitId", a."CardId", a."CodexTokenCountAt", a."Cols", a."CompactionRecoveryWatermark", a."ComposedBundleStamp", a."CreatedAt", a."Cwd", a."DefinitionName", a."DelegationTokenHash", a."EffectiveModelId", a."EndedAt", a."ExitCode", a."ExitSignal", a."ExitStopIntentJson", a."FailureReason", a."GrokRulesExpectedByteCount", a."GrokRulesExpectedSha256", a."GrokRulesFailure", a."GrokRulesGeneration", a."GrokRulesLaunchTranscriptFloor", a."GrokRulesReadyAt", a."GrokRulesReceiptJson", a."GrokRulesState", a."HerdrSupervisionFailureKind", a."InstructionFileStamp", a."InteractiveLaunchCompletedAt", a."LastSeenAt", a."LaunchBlock", a."LaunchResumedAt", a."OrchestratorInstructionsVersion", a."PinLastNotifiedHash", a."PinLastNotifiedLocationGeneration", a."PinLastNotifiedRevision", a."PinLaunchAbsolutePath", a."PinLaunchHash", a."PinLaunchLocationGeneration", a."PinLaunchRevision", a."PinProjectionId", a."PolicyNotifiedStamp", a."RestartFailureKind", a."Rows", a."RunnerCwd", a."RunnerId", a."RunnerStoreId", a."SessionBackend", a."SpecialistLaunchEvidenceJson", a."StandingAgentId", a."StartedAt", a."Status", a."TerminationSource", a."TuiProfileRevisionId", a."WorktreeId"
+FROM "AgentSessions" AS a
+WHERE a."Id" = @__sessionId_0
+LIMIT 2
+--- 34
+SELECT a."Id", a."AgentKind", a."BootPromptSequence", a."BootReplyDueAt", a."CapacityLaunchReceipt", a."CapacityRecoveryActionKey", a."CapacityWaitId", a."CardId", a."CodexTokenCountAt", a."Cols", a."CompactionRecoveryWatermark", a."ComposedBundleStamp", a."CreatedAt", a."Cwd", a."DefinitionName", a."DelegationTokenHash", a."EffectiveModelId", a."EndedAt", a."ExitCode", a."ExitSignal", a."ExitStopIntentJson", a."FailureReason", a."GrokRulesExpectedByteCount", a."GrokRulesExpectedSha256", a."GrokRulesFailure", a."GrokRulesGeneration", a."GrokRulesLaunchTranscriptFloor", a."GrokRulesReadyAt", a."GrokRulesReceiptJson", a."GrokRulesState", a."HerdrSupervisionFailureKind", a."InstructionFileStamp", a."InteractiveLaunchCompletedAt", a."LastSeenAt", a."LaunchBlock", a."LaunchResumedAt", a."OrchestratorInstructionsVersion", a."PinLastNotifiedHash", a."PinLastNotifiedLocationGeneration", a."PinLastNotifiedRevision", a."PinLaunchAbsolutePath", a."PinLaunchHash", a."PinLaunchLocationGeneration", a."PinLaunchRevision", a."PinProjectionId", a."PolicyNotifiedStamp", a."RestartFailureKind", a."Rows", a."RunnerCwd", a."RunnerId", a."RunnerStoreId", a."SessionBackend", a."SpecialistLaunchEvidenceJson", a."StandingAgentId", a."StartedAt", a."Status", a."TerminationSource", a."TuiProfileRevisionId", a."WorktreeId"
+FROM "AgentSessions" AS a
+WHERE a."Id" = @__id_0
+LIMIT 2
+--- 35
+SELECT a."Id", a."AgentKind", a."BootPromptSequence", a."BootReplyDueAt", a."CapacityLaunchReceipt", a."CapacityRecoveryActionKey", a."CapacityWaitId", a."CardId", a."CodexTokenCountAt", a."Cols", a."CompactionRecoveryWatermark", a."ComposedBundleStamp", a."CreatedAt", a."Cwd", a."DefinitionName", a."DelegationTokenHash", a."EffectiveModelId", a."EndedAt", a."ExitCode", a."ExitSignal", a."ExitStopIntentJson", a."FailureReason", a."GrokRulesExpectedByteCount", a."GrokRulesExpectedSha256", a."GrokRulesFailure", a."GrokRulesGeneration", a."GrokRulesLaunchTranscriptFloor", a."GrokRulesReadyAt", a."GrokRulesReceiptJson", a."GrokRulesState", a."HerdrSupervisionFailureKind", a."InstructionFileStamp", a."InteractiveLaunchCompletedAt", a."LastSeenAt", a."LaunchBlock", a."LaunchResumedAt", a."OrchestratorInstructionsVersion", a."PinLastNotifiedHash", a."PinLastNotifiedLocationGeneration", a."PinLastNotifiedRevision", a."PinLaunchAbsolutePath", a."PinLaunchHash", a."PinLaunchLocationGeneration", a."PinLaunchRevision", a."PinProjectionId", a."PolicyNotifiedStamp", a."RestartFailureKind", a."Rows", a."RunnerCwd", a."RunnerId", a."RunnerStoreId", a."SessionBackend", a."SpecialistLaunchEvidenceJson", a."StandingAgentId", a."StartedAt", a."Status", a."TerminationSource", a."TuiProfileRevisionId", a."WorktreeId"
+FROM "AgentSessions" AS a
+WHERE a."Id" = @__id_0
+LIMIT 2
+--- 36
+SELECT EXISTS (
+    SELECT 1
+    FROM "RemoteControlModalEpisodes" AS r
+    WHERE r."SessionId" = @__sessionId_0 AND r."AcceptedStartedAt" = @__generation_1 AND r."ResolvedAt" IS NULL)
+--- 37
+SELECT s."Id", s."AgentSessionId", s."Body", s."CanceledAt", s."CapacityRecoveryActionKey", s."CapacityWaitId", s."CapacityWaitVersion", s."ChannelOutboundDeliveryId", s."ChannelReplyDiscoveryClosedAt", s."ChannelReplySettledAt", s."ContentDigest", s."ConversationKey", s."CreatedAt", s."DeferredFromRunAttemptId", s."DeliveryAttempts", s."DeliveryVerdict", s."DeliveryVerdictAt", s."DirectReplyConversationId", s."DirectReplyHandle", s."DirectReplyPendingThroughSequence", s."DirectReplyPromptSequence", s."DirectReplyProvider", s."DirectReplyTailClosedAt", s."DirectReplyThroughSequence", s."ExecutionDeadlineAt", s."ExecutionTaskId", s."FirstWithheldAt", s."HoldUntil", s."LastDeliveryBaselineSequence", s."LastDeliveryGeneration", s."LastDeliveryStartedAt", s."LastWithheldAt", s."LastWithholdReason", s."MaintenanceAcceptedStartedAt", s."MaintenanceEvidence", s."MaintenanceKind", s."MaintenanceResult", s."MaintenanceResultAt", s."MaintenanceSlotActive", s."NoteHeader", s."Origin", s."PinRefreshKey", s."PinRequestedHash", s."PinRequestedLocationGeneration", s."PinRequestedRevision", s."RemoteSpillBody", s."RemoteSpillRelativePath", s."ResumesPromptSequence", s."ReviewReplyConsumedAt", s."ReviewThreadId", s."RulesAcknowledgedAt", s."RulesBoundarySequence", s."RulesChainId", s."RulesCoveredByMessageId", s."RulesDeadlineAt", s."RulesFailure", s."RulesFollowOnCount", s."RulesPromptSequence", s."RulesReceiptJson", s."RulesRefreshKey", s."RulesTurnEndSequence", s."RuntimeActionKey", s."SentAt", s."Sequence", s."SourceChannelInboundId", s."SourceLandNotificationId", s."SourceScheduleId", s."SourceTaskId", s."SourceTaskSupervisionNoticeId", s."SpecialistInputPolicyJson", s."Status", s."SubmissionStartedAt", s."WithholdCount"
+FROM "SessionQueuedMessages" AS s
+WHERE s."Status" = 1 AND s."DeliveryVerdict" IS NULL AND s."DeliveryAttempts" > 0 AND s."MaintenanceKind" = 0 AND EXISTS (
+    SELECT 1
+    FROM "AgentSessions" AS a
+    WHERE a."Id" = s."AgentSessionId" AND a."Status" = 2 AND a."AgentKind" <> 1 AND a."AgentKind" <> 2) AND s."AgentSessionId" = @__sessionId_0
+ORDER BY s."Sequence"
+--- 38
+SELECT s."Id", s."AgentSessionId", s."Body", s."CanceledAt", s."CapacityRecoveryActionKey", s."CapacityWaitId", s."CapacityWaitVersion", s."ChannelOutboundDeliveryId", s."ChannelReplyDiscoveryClosedAt", s."ChannelReplySettledAt", s."ContentDigest", s."ConversationKey", s."CreatedAt", s."DeferredFromRunAttemptId", s."DeliveryAttempts", s."DeliveryVerdict", s."DeliveryVerdictAt", s."DirectReplyConversationId", s."DirectReplyHandle", s."DirectReplyPendingThroughSequence", s."DirectReplyPromptSequence", s."DirectReplyProvider", s."DirectReplyTailClosedAt", s."DirectReplyThroughSequence", s."ExecutionDeadlineAt", s."ExecutionTaskId", s."FirstWithheldAt", s."HoldUntil", s."LastDeliveryBaselineSequence", s."LastDeliveryGeneration", s."LastDeliveryStartedAt", s."LastWithheldAt", s."LastWithholdReason", s."MaintenanceAcceptedStartedAt", s."MaintenanceEvidence", s."MaintenanceKind", s."MaintenanceResult", s."MaintenanceResultAt", s."MaintenanceSlotActive", s."NoteHeader", s."Origin", s."PinRefreshKey", s."PinRequestedHash", s."PinRequestedLocationGeneration", s."PinRequestedRevision", s."RemoteSpillBody", s."RemoteSpillRelativePath", s."ResumesPromptSequence", s."ReviewReplyConsumedAt", s."ReviewThreadId", s."RulesAcknowledgedAt", s."RulesBoundarySequence", s."RulesChainId", s."RulesCoveredByMessageId", s."RulesDeadlineAt", s."RulesFailure", s."RulesFollowOnCount", s."RulesPromptSequence", s."RulesReceiptJson", s."RulesRefreshKey", s."RulesTurnEndSequence", s."RuntimeActionKey", s."SentAt", s."Sequence", s."SourceChannelInboundId", s."SourceLandNotificationId", s."SourceScheduleId", s."SourceTaskId", s."SourceTaskSupervisionNoticeId", s."SpecialistInputPolicyJson", s."Status", s."SubmissionStartedAt", s."WithholdCount"
+FROM "SessionQueuedMessages" AS s
+WHERE s."AgentSessionId" = @__sessionId_0 AND s."Status" = 1 AND s."DeliveryVerdict" IS NULL AND s."LastDeliveryStartedAt" > @__freshFloor_1
+ORDER BY s."Sequence"
+--- 39
+SELECT s."Id", s."AgentSessionId", s."Body", s."CanceledAt", s."CapacityRecoveryActionKey", s."CapacityWaitId", s."CapacityWaitVersion", s."ChannelOutboundDeliveryId", s."ChannelReplyDiscoveryClosedAt", s."ChannelReplySettledAt", s."ContentDigest", s."ConversationKey", s."CreatedAt", s."DeferredFromRunAttemptId", s."DeliveryAttempts", s."DeliveryVerdict", s."DeliveryVerdictAt", s."DirectReplyConversationId", s."DirectReplyHandle", s."DirectReplyPendingThroughSequence", s."DirectReplyPromptSequence", s."DirectReplyProvider", s."DirectReplyTailClosedAt", s."DirectReplyThroughSequence", s."ExecutionDeadlineAt", s."ExecutionTaskId", s."FirstWithheldAt", s."HoldUntil", s."LastDeliveryBaselineSequence", s."LastDeliveryGeneration", s."LastDeliveryStartedAt", s."LastWithheldAt", s."LastWithholdReason", s."MaintenanceAcceptedStartedAt", s."MaintenanceEvidence", s."MaintenanceKind", s."MaintenanceResult", s."MaintenanceResultAt", s."MaintenanceSlotActive", s."NoteHeader", s."Origin", s."PinRefreshKey", s."PinRequestedHash", s."PinRequestedLocationGeneration", s."PinRequestedRevision", s."RemoteSpillBody", s."RemoteSpillRelativePath", s."ResumesPromptSequence", s."ReviewReplyConsumedAt", s."ReviewThreadId", s."RulesAcknowledgedAt", s."RulesBoundarySequence", s."RulesChainId", s."RulesCoveredByMessageId", s."RulesDeadlineAt", s."RulesFailure", s."RulesFollowOnCount", s."RulesPromptSequence", s."RulesReceiptJson", s."RulesRefreshKey", s."RulesTurnEndSequence", s."RuntimeActionKey", s."SentAt", s."Sequence", s."SourceChannelInboundId", s."SourceLandNotificationId", s."SourceScheduleId", s."SourceTaskId", s."SourceTaskSupervisionNoticeId", s."SpecialistInputPolicyJson", s."Status", s."SubmissionStartedAt", s."WithholdCount"
+FROM "SessionQueuedMessages" AS s
+WHERE s."AgentSessionId" = @__sessionId_0 AND s."Status" = 1 AND s."DeliveryVerdict" IS NULL AND s."LastDeliveryStartedAt" IS NOT NULL AND s."LastDeliveryStartedAt" <= @__ageFloor_1 AND s."LastDeliveryStartedAt" >= @__windowFloor_2
+ORDER BY s."Sequence"
+--- 40
+SELECT s."Id", s."AgentSessionId", s."Body", s."CanceledAt", s."CapacityRecoveryActionKey", s."CapacityWaitId", s."CapacityWaitVersion", s."ChannelOutboundDeliveryId", s."ChannelReplyDiscoveryClosedAt", s."ChannelReplySettledAt", s."ContentDigest", s."ConversationKey", s."CreatedAt", s."DeferredFromRunAttemptId", s."DeliveryAttempts", s."DeliveryVerdict", s."DeliveryVerdictAt", s."DirectReplyConversationId", s."DirectReplyHandle", s."DirectReplyPendingThroughSequence", s."DirectReplyPromptSequence", s."DirectReplyProvider", s."DirectReplyTailClosedAt", s."DirectReplyThroughSequence", s."ExecutionDeadlineAt", s."ExecutionTaskId", s."FirstWithheldAt", s."HoldUntil", s."LastDeliveryBaselineSequence", s."LastDeliveryGeneration", s."LastDeliveryStartedAt", s."LastWithheldAt", s."LastWithholdReason", s."MaintenanceAcceptedStartedAt", s."MaintenanceEvidence", s."MaintenanceKind", s."MaintenanceResult", s."MaintenanceResultAt", s."MaintenanceSlotActive", s."NoteHeader", s."Origin", s."PinRefreshKey", s."PinRequestedHash", s."PinRequestedLocationGeneration", s."PinRequestedRevision", s."RemoteSpillBody", s."RemoteSpillRelativePath", s."ResumesPromptSequence", s."ReviewReplyConsumedAt", s."ReviewThreadId", s."RulesAcknowledgedAt", s."RulesBoundarySequence", s."RulesChainId", s."RulesCoveredByMessageId", s."RulesDeadlineAt", s."RulesFailure", s."RulesFollowOnCount", s."RulesPromptSequence", s."RulesReceiptJson", s."RulesRefreshKey", s."RulesTurnEndSequence", s."RuntimeActionKey", s."SentAt", s."Sequence", s."SourceChannelInboundId", s."SourceLandNotificationId", s."SourceScheduleId", s."SourceTaskId", s."SourceTaskSupervisionNoticeId", s."SpecialistInputPolicyJson", s."Status", s."SubmissionStartedAt", s."WithholdCount"
+FROM "SessionQueuedMessages" AS s
+WHERE s."AgentSessionId" = @__sessionId_0 AND s."Status" = 0
+ORDER BY s."RulesRefreshKey" IS NOT NULL DESC, s."Sequence"
+--- 41
+SELECT a."StartedAt", a."AgentKind"
+FROM "AgentSessions" AS a
+WHERE a."Id" = @__sessionId_0
+LIMIT 1
+--- 42
+SELECT a."Id", a."Status"
+FROM "AgentTasks" AS a
+WHERE a."Id" = ANY (@__ids_0)
+--- 43
+SELECT s."Id", s."AgentSessionId", s."Body", s."CanceledAt", s."CapacityRecoveryActionKey", s."CapacityWaitId", s."CapacityWaitVersion", s."ChannelOutboundDeliveryId", s."ChannelReplyDiscoveryClosedAt", s."ChannelReplySettledAt", s."ContentDigest", s."ConversationKey", s."CreatedAt", s."DeferredFromRunAttemptId", s."DeliveryAttempts", s."DeliveryVerdict", s."DeliveryVerdictAt", s."DirectReplyConversationId", s."DirectReplyHandle", s."DirectReplyPendingThroughSequence", s."DirectReplyPromptSequence", s."DirectReplyProvider", s."DirectReplyTailClosedAt", s."DirectReplyThroughSequence", s."ExecutionDeadlineAt", s."ExecutionTaskId", s."FirstWithheldAt", s."HoldUntil", s."LastDeliveryBaselineSequence", s."LastDeliveryGeneration", s."LastDeliveryStartedAt", s."LastWithheldAt", s."LastWithholdReason", s."MaintenanceAcceptedStartedAt", s."MaintenanceEvidence", s."MaintenanceKind", s."MaintenanceResult", s."MaintenanceResultAt", s."MaintenanceSlotActive", s."NoteHeader", s."Origin", s."PinRefreshKey", s."PinRequestedHash", s."PinRequestedLocationGeneration", s."PinRequestedRevision", s."RemoteSpillBody", s."RemoteSpillRelativePath", s."ResumesPromptSequence", s."ReviewReplyConsumedAt", s."ReviewThreadId", s."RulesAcknowledgedAt", s."RulesBoundarySequence", s."RulesChainId", s."RulesCoveredByMessageId", s."RulesDeadlineAt", s."RulesFailure", s."RulesFollowOnCount", s."RulesPromptSequence", s."RulesReceiptJson", s."RulesRefreshKey", s."RulesTurnEndSequence", s."RuntimeActionKey", s."SentAt", s."Sequence", s."SourceChannelInboundId", s."SourceLandNotificationId", s."SourceScheduleId", s."SourceTaskId", s."SourceTaskSupervisionNoticeId", s."SpecialistInputPolicyJson", s."Status", s."SubmissionStartedAt", s."WithholdCount"
+FROM "SessionQueuedMessages" AS s
+WHERE s."AgentSessionId" = @__sessionId_0 AND s."Status" = 2 AND (s."DeliveryAttempts" > 0 OR s."LastDeliveryStartedAt" IS NOT NULL) AND s."SentAt" IS NULL AND (s."LastDeliveryGeneration" = @__generation_1 OR (s."LastDeliveryGeneration" IS NULL AND (s."LastDeliveryStartedAt" IS NULL OR s."LastDeliveryStartedAt" >= @__generation_1)))
+--- 44
+SELECT e."Id", e."AnswerDueAt", e."AnsweredAt", e."AnsweredSequence", e."AttemptStartedAt", e."AttemptState", e."AuditCommentId", e."BaselineSequence", e."Body", e."BodyDigest", e."CheckEventIdsJson", e."ConcurrencyToken", e."ConfigDigest", e."CreatedAt", e."DestinationGeneration", e."DestinationSessionId", e."DirectiveId", e."EpisodeIdsJson", e."EvidenceSnapshot", e."OperatorAttemptCount", e."OperatorChannelId", e."OperatorClaimExpiresAt", e."OperatorClaimToken", e."OperatorFirstDueAt", e."OperatorLastAttemptAt", e."OperatorLastError", e."OperatorNextAttemptAt", e."OperatorOutboxState", e."OperatorPageBody", e."OperatorPageConversationId", e."OperatorPageDigest", e."OperatorPageProvider", e."OperatorPublicationOrdinal", e."OperatorPublishedAt", e."Ordinal", e."ReceiptAt", e."ReceiptSequence"
+FROM "ExpectationNudges" AS e
+WHERE e."DestinationSessionId" = @__sessionId_0 AND e."AttemptState" IN (1, 3, 4)
+--- 45
+SELECT max(t."Sequence")
+FROM "TranscriptEntries" AS t
+WHERE t."AgentSessionId" = @__sessionId_0
+--- 46
+SELECT a."Id", a."AgentKind", a."BootPromptSequence", a."BootReplyDueAt", a."CapacityLaunchReceipt", a."CapacityRecoveryActionKey", a."CapacityWaitId", a."CardId", a."CodexTokenCountAt", a."Cols", a."CompactionRecoveryWatermark", a."ComposedBundleStamp", a."CreatedAt", a."Cwd", a."DefinitionName", a."DelegationTokenHash", a."EffectiveModelId", a."EndedAt", a."ExitCode", a."ExitSignal", a."ExitStopIntentJson", a."FailureReason", a."GrokRulesExpectedByteCount", a."GrokRulesExpectedSha256", a."GrokRulesFailure", a."GrokRulesGeneration", a."GrokRulesLaunchTranscriptFloor", a."GrokRulesReadyAt", a."GrokRulesReceiptJson", a."GrokRulesState", a."HerdrSupervisionFailureKind", a."InstructionFileStamp", a."InteractiveLaunchCompletedAt", a."LastSeenAt", a."LaunchBlock", a."LaunchResumedAt", a."OrchestratorInstructionsVersion", a."PinLastNotifiedHash", a."PinLastNotifiedLocationGeneration", a."PinLastNotifiedRevision", a."PinLaunchAbsolutePath", a."PinLaunchHash", a."PinLaunchLocationGeneration", a."PinLaunchRevision", a."PinProjectionId", a."PolicyNotifiedStamp", a."RestartFailureKind", a."Rows", a."RunnerCwd", a."RunnerId", a."RunnerStoreId", a."SessionBackend", a."SpecialistLaunchEvidenceJson", a."StandingAgentId", a."StartedAt", a."Status", a."TerminationSource", a."TuiProfileRevisionId", a."WorktreeId"
+FROM "AgentSessions" AS a
+WHERE a."Id" = @__sessionId_0
+LIMIT 2
+--- 47
+INSERT INTO "AuditRecords" ("Id", "ClientIp", "CostUsd", "CreatedAt", "DurationMs", "EventType", "FullContent", "GitTagName", "ModelName", "StageExecutionId", "StageId", "Summary", "TokensIn", "TokensOut", "UserId", "WorkflowId")
+VALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, @p15);
+UPDATE "SessionQueuedMessages" SET "DeliveryAttempts" = @p16, "LastDeliveryGeneration" = @p17, "LastDeliveryStartedAt" = @p18, "SentAt" = @p19, "Status" = @p20
+WHERE "Id" = @p21;
+
+--- 48
+SELECT a0."StartedAt", (
+    SELECT a1."Attempt"
+    FROM "AgentTasks" AS a1
+    WHERE a1."Id" = @__taskId_1 AND a1."AgentSessionId" = @__sessionId_2
+    LIMIT 1)
+FROM (
+    SELECT 1
+) AS e
+LEFT JOIN (
+    SELECT a."StartedAt"
+    FROM "AgentSessions" AS a
+    WHERE a."Id" = @__sessionId_0
+) AS a0 ON TRUE
+LIMIT 2
+--- 49
+SELECT a."Id", a."AgentKind", a."BootPromptSequence", a."BootReplyDueAt", a."CapacityLaunchReceipt", a."CapacityRecoveryActionKey", a."CapacityWaitId", a."CardId", a."CodexTokenCountAt", a."Cols", a."CompactionRecoveryWatermark", a."ComposedBundleStamp", a."CreatedAt", a."Cwd", a."DefinitionName", a."DelegationTokenHash", a."EffectiveModelId", a."EndedAt", a."ExitCode", a."ExitSignal", a."ExitStopIntentJson", a."FailureReason", a."GrokRulesExpectedByteCount", a."GrokRulesExpectedSha256", a."GrokRulesFailure", a."GrokRulesGeneration", a."GrokRulesLaunchTranscriptFloor", a."GrokRulesReadyAt", a."GrokRulesReceiptJson", a."GrokRulesState", a."HerdrSupervisionFailureKind", a."InstructionFileStamp", a."InteractiveLaunchCompletedAt", a."LastSeenAt", a."LaunchBlock", a."LaunchResumedAt", a."OrchestratorInstructionsVersion", a."PinLastNotifiedHash", a."PinLastNotifiedLocationGeneration", a."PinLastNotifiedRevision", a."PinLaunchAbsolutePath", a."PinLaunchHash", a."PinLaunchLocationGeneration", a."PinLaunchRevision", a."PinProjectionId", a."PolicyNotifiedStamp", a."RestartFailureKind", a."Rows", a."RunnerCwd", a."RunnerId", a."RunnerStoreId", a."SessionBackend", a."SpecialistLaunchEvidenceJson", a."StandingAgentId", a."StartedAt", a."Status", a."TerminationSource", a."TuiProfileRevisionId", a."WorktreeId"
+FROM "AgentSessions" AS a
+WHERE a."Id" = @__id_0
+LIMIT 2
+--- 50
+SELECT EXISTS (
+    SELECT 1
+    FROM "RemoteControlModalEpisodes" AS r
+    WHERE r."SessionId" = @__sessionId_0 AND r."AcceptedStartedAt" = @__generation_1 AND r."ResolvedAt" IS NULL)
+--- 51
+SELECT a."AgentKind"
+FROM "AgentSessions" AS a
+WHERE a."Id" = @__sessionId_0
+LIMIT 1
+--- 52
+SELECT s."SpecialistInputPolicyJson"
+FROM "SessionQueuedMessages" AS s
+WHERE s."AgentSessionId" = @__sessionId_0 AND s."Body" = @__body_1 AND s."SpecialistInputPolicyJson" IS NOT NULL
+LIMIT 1
+--- 53
+SELECT a."AgentKind"
+FROM "AgentSessions" AS a
+WHERE a."Id" = @__sessionId_0
+LIMIT 1
+--- 54
+SELECT EXISTS (
+    SELECT 1
+    FROM "SessionQueuedMessages" AS s
+    WHERE s."AgentSessionId" = @__sessionId_0 AND s."Body" = @__body_1 AND s."SpecialistInputPolicyJson" IS NOT NULL)
+--- 55
+SELECT a."Id", a."AgentKind", a."BootPromptSequence", a."BootReplyDueAt", a."CapacityLaunchReceipt", a."CapacityRecoveryActionKey", a."CapacityWaitId", a."CardId", a."CodexTokenCountAt", a."Cols", a."CompactionRecoveryWatermark", a."ComposedBundleStamp", a."CreatedAt", a."Cwd", a."DefinitionName", a."DelegationTokenHash", a."EffectiveModelId", a."EndedAt", a."ExitCode", a."ExitSignal", a."ExitStopIntentJson", a."FailureReason", a."GrokRulesExpectedByteCount", a."GrokRulesExpectedSha256", a."GrokRulesFailure", a."GrokRulesGeneration", a."GrokRulesLaunchTranscriptFloor", a."GrokRulesReadyAt", a."GrokRulesReceiptJson", a."GrokRulesState", a."HerdrSupervisionFailureKind", a."InstructionFileStamp", a."InteractiveLaunchCompletedAt", a."LastSeenAt", a."LaunchBlock", a."LaunchResumedAt", a."OrchestratorInstructionsVersion", a."PinLastNotifiedHash", a."PinLastNotifiedLocationGeneration", a."PinLastNotifiedRevision", a."PinLaunchAbsolutePath", a."PinLaunchHash", a."PinLaunchLocationGeneration", a."PinLaunchRevision", a."PinProjectionId", a."PolicyNotifiedStamp", a."RestartFailureKind", a."Rows", a."RunnerCwd", a."RunnerId", a."RunnerStoreId", a."SessionBackend", a."SpecialistLaunchEvidenceJson", a."StandingAgentId", a."StartedAt", a."Status", a."TerminationSource", a."TuiProfileRevisionId", a."WorktreeId"
+FROM "AgentSessions" AS a
+WHERE a."Id" = @__sessionId_0
+LIMIT 2
+--- 56
+SELECT a."Id", a."AgentKind", a."BootPromptSequence", a."BootReplyDueAt", a."CapacityLaunchReceipt", a."CapacityRecoveryActionKey", a."CapacityWaitId", a."CardId", a."CodexTokenCountAt", a."Cols", a."CompactionRecoveryWatermark", a."ComposedBundleStamp", a."CreatedAt", a."Cwd", a."DefinitionName", a."DelegationTokenHash", a."EffectiveModelId", a."EndedAt", a."ExitCode", a."ExitSignal", a."ExitStopIntentJson", a."FailureReason", a."GrokRulesExpectedByteCount", a."GrokRulesExpectedSha256", a."GrokRulesFailure", a."GrokRulesGeneration", a."GrokRulesLaunchTranscriptFloor", a."GrokRulesReadyAt", a."GrokRulesReceiptJson", a."GrokRulesState", a."HerdrSupervisionFailureKind", a."InstructionFileStamp", a."InteractiveLaunchCompletedAt", a."LastSeenAt", a."LaunchBlock", a."LaunchResumedAt", a."OrchestratorInstructionsVersion", a."PinLastNotifiedHash", a."PinLastNotifiedLocationGeneration", a."PinLastNotifiedRevision", a."PinLaunchAbsolutePath", a."PinLaunchHash", a."PinLaunchLocationGeneration", a."PinLaunchRevision", a."PinProjectionId", a."PolicyNotifiedStamp", a."RestartFailureKind", a."Rows", a."RunnerCwd", a."RunnerId", a."RunnerStoreId", a."SessionBackend", a."SpecialistLaunchEvidenceJson", a."StandingAgentId", a."StartedAt", a."Status", a."TerminationSource", a."TuiProfileRevisionId", a."WorktreeId"
+FROM "AgentSessions" AS a
+WHERE a."Id" = @__sessionId_0
+LIMIT 2
+--- 57
+-- rt.activity.write
+WITH target AS (
+    SELECT "Id" FROM "RunAttempts"
+    WHERE "AgentSessionId" = @p0
+      AND "Phase" = @p1
+      AND "CompletedAt" IS NULL
+    ORDER BY "AttemptNumber" DESC
+    LIMIT 1
+),
+touch_attempt AS (
+    UPDATE "RunAttempts" AS attempt
+    SET "LastEventAt" = @p2
+    FROM target
+    WHERE attempt."Id" = target."Id"
+)
+UPDATE "AgentSessions"
+SET "LastSeenAt" = @p3
+WHERE "Id" = @p4
+--- 58
+SELECT EXISTS (
+    SELECT 1
+    FROM "SessionQueuedMessages" AS s
+    WHERE s."AgentSessionId" = @__sessionId_0 AND s."Body" = @__body_1 AND s."SpecialistInputPolicyJson" IS NOT NULL)
+--- 59
+SELECT EXISTS (
+    SELECT 1
+    FROM "SessionQueuedMessages" AS s
+    WHERE s."AgentSessionId" = @__sessionId_0 AND s."Body" = @__body_1 AND s."SpecialistInputPolicyJson" IS NOT NULL)
+--- 60
+SELECT EXISTS (
+    SELECT 1
+    FROM "SessionQueuedMessages" AS s
+    WHERE s."AgentSessionId" = @__sessionId_0 AND s."Body" = @__body_1 AND s."Origin" = 1)
+--- 61
+SELECT t."Text", t."Kind"
+FROM "TranscriptEntries" AS t
+WHERE t."AgentSessionId" = @__sessionId_0 AND (t."Kind" IN ('UserPrompt', 'QueuedUserPrompt') OR (t."Kind" = 'ToolResult' AND (t."ToolName" = 'ask_user_question' OR (t."Text" IS NOT NULL AND t."Text" LIKE 'User has answered your questions:%')))) AND t."Timestamp" IS NOT NULL AND t."Timestamp" >= @__confirmFrom_1
+ORDER BY t."Sequence"
+--- 62
+SELECT a."Id", a."AgentKind", a."BootPromptSequence", a."BootReplyDueAt", a."CapacityLaunchReceipt", a."CapacityRecoveryActionKey", a."CapacityWaitId", a."CardId", a."CodexTokenCountAt", a."Cols", a."CompactionRecoveryWatermark", a."ComposedBundleStamp", a."CreatedAt", a."Cwd", a."DefinitionName", a."DelegationTokenHash", a."EffectiveModelId", a."EndedAt", a."ExitCode", a."ExitSignal", a."ExitStopIntentJson", a."FailureReason", a."GrokRulesExpectedByteCount", a."GrokRulesExpectedSha256", a."GrokRulesFailure", a."GrokRulesGeneration", a."GrokRulesLaunchTranscriptFloor", a."GrokRulesReadyAt", a."GrokRulesReceiptJson", a."GrokRulesState", a."HerdrSupervisionFailureKind", a."InstructionFileStamp", a."InteractiveLaunchCompletedAt", a."LastSeenAt", a."LaunchBlock", a."LaunchResumedAt", a."OrchestratorInstructionsVersion", a."PinLastNotifiedHash", a."PinLastNotifiedLocationGeneration", a."PinLastNotifiedRevision", a."PinLaunchAbsolutePath", a."PinLaunchHash", a."PinLaunchLocationGeneration", a."PinLaunchRevision", a."PinProjectionId", a."PolicyNotifiedStamp", a."RestartFailureKind", a."Rows", a."RunnerCwd", a."RunnerId", a."RunnerStoreId", a."SessionBackend", a."SpecialistLaunchEvidenceJson", a."StandingAgentId", a."StartedAt", a."Status", a."TerminationSource", a."TuiProfileRevisionId", a."WorktreeId"
+FROM "AgentSessions" AS a
+WHERE a."Id" = @__sessionId_0
+LIMIT 1
+--- 63
+SELECT a."Id", a."AgentKind", a."BootPromptSequence", a."BootReplyDueAt", a."CapacityLaunchReceipt", a."CapacityRecoveryActionKey", a."CapacityWaitId", a."CardId", a."CodexTokenCountAt", a."Cols", a."CompactionRecoveryWatermark", a."ComposedBundleStamp", a."CreatedAt", a."Cwd", a."DefinitionName", a."DelegationTokenHash", a."EffectiveModelId", a."EndedAt", a."ExitCode", a."ExitSignal", a."ExitStopIntentJson", a."FailureReason", a."GrokRulesExpectedByteCount", a."GrokRulesExpectedSha256", a."GrokRulesFailure", a."GrokRulesGeneration", a."GrokRulesLaunchTranscriptFloor", a."GrokRulesReadyAt", a."GrokRulesReceiptJson", a."GrokRulesState", a."HerdrSupervisionFailureKind", a."InstructionFileStamp", a."InteractiveLaunchCompletedAt", a."LastSeenAt", a."LaunchBlock", a."LaunchResumedAt", a."OrchestratorInstructionsVersion", a."PinLastNotifiedHash", a."PinLastNotifiedLocationGeneration", a."PinLastNotifiedRevision", a."PinLaunchAbsolutePath", a."PinLaunchHash", a."PinLaunchLocationGeneration", a."PinLaunchRevision", a."PinProjectionId", a."PolicyNotifiedStamp", a."RestartFailureKind", a."Rows", a."RunnerCwd", a."RunnerId", a."RunnerStoreId", a."SessionBackend", a."SpecialistLaunchEvidenceJson", a."StandingAgentId", a."StartedAt", a."Status", a."TerminationSource", a."TuiProfileRevisionId", a."WorktreeId", c."Id", c."ActiveWorkflowRunId", c."AgentQueuePosition", c."Alias", c."ArchivedAt", c."ArchivedBy", c."ArchivedReason", c."AssignedAgentId", c."AutoDispatchHeldAt", c."BoardColumnId", c."BoardId", c."CardFileVisibility", c."CodeVerificationPolicy", c."CompletedAt", c."ConcurrencyToken", c."CreatedAt", c."CreatedByLogin", c."CurrentWorktreeId", c."DecisionNotifiedAt", c."Description", c."DueAt", c."EstimateDays", c."Identifier", c."Importance", c."ImportanceProvenance", c."LabelsJson", c."OwnerLogin", c."OwnerSessionId", c."Position", c."PrivateNotes", c."RequiredPlatform", c."ReviewVerificationPolicy", c."RevisionCount", c."StartedAt", c."Status", c."TerminalReason", c."Title", c."UpdatedAt", c."Urgency", c."UrgentSince"
+FROM "AgentSessions" AS a
+LEFT JOIN "Cards" AS c ON a."CardId" = c."Id"
+WHERE a."Id" = @__sessionId_0
+LIMIT 1
+--- 64
+SELECT EXISTS (
+    SELECT 1
+    FROM "AgentSessions" AS a
+    WHERE a."Id" = @__sessionId_0 AND a."GrokRulesState" IN (1, 3))
+--- 65
+-- rt.boot-reply.exists
+
+SELECT p."SessionId" AS "Value"
+FROM unnest(@sessionIds, @clocks) AS p("SessionId", "Clock")
+CROSS JOIN LATERAL (
+    SELECT 1
+    FROM "TranscriptEntries" AS t
+    WHERE t."AgentSessionId" = p."SessionId"
+      AND COALESCE(t."Timestamp", t."CreatedAt") >= p."Clock"
+      AND t."Kind" IN ('AssistantText', 'Thinking',
+          'ToolCall', 'ToolResult', 'TurnEnd')
+      AND NOT EXISTS (
+          SELECT 1 FROM "SessionQueuedMessages" AS m
+          WHERE m."AgentSessionId" = p."SessionId" AND m."RulesRefreshKey" IS NOT NULL
+            AND m."RulesPromptSequence" IS NOT NULL AND t."Sequence" > m."RulesPromptSequence"
+            AND (m."RulesTurnEndSequence" IS NULL OR t."Sequence" <= m."RulesTurnEndSequence"))
+    LIMIT 1
+) AS reply
+
+--- 66
+UPDATE "SessionQueuedMessages" SET "DeliveryVerdict" = @p0, "DeliveryVerdictAt" = @p1
+WHERE "Id" = @p2;
+
+--- 67
+SELECT s."Id", s."Sequence", s."Body", CASE s."Status"
+    WHEN 0 THEN 'Pending'
+    WHEN 1 THEN 'Sent'
+    WHEN 2 THEN 'Canceled'
+    ELSE s."Status"::text
+END, s."CreatedAt", s."DeliveryAttempts", CASE s."Origin"
+    WHEN 0 THEN 'Ui'
+    WHEN 1 THEN 'Channel'
+    WHEN 2 THEN 'System'
+    WHEN 3 THEN 'Delegation'
+    WHEN 4 THEN 'Check'
+    WHEN 5 THEN 'Supervision'
+    WHEN 6 THEN 'Scheduled'
+    WHEN 7 THEN 'Mention'
+    ELSE s."Origin"::text
+END, s."Status" = 0 AND s."DeliveryAttempts" >= @__maxAttempts_3, s."NoteHeader", s."Status" = 1, s."LastDeliveryStartedAt"
+FROM "SessionQueuedMessages" AS s
+WHERE s."AgentSessionId" = @__sessionId_0 AND s."Sequence" > @__since_1 AND (s."Status" = 0 OR (s."Status" = 1 AND s."DeliveryVerdict" IS NULL AND s."DeliveryAttempts" > 0))
+ORDER BY s."Sequence"
+LIMIT @__p_2
+--- 68
+SELECT a."Id", a."AgentKind", a."BootPromptSequence", a."BootReplyDueAt", a."CapacityLaunchReceipt", a."CapacityRecoveryActionKey", a."CapacityWaitId", a."CardId", a."CodexTokenCountAt", a."Cols", a."CompactionRecoveryWatermark", a."ComposedBundleStamp", a."CreatedAt", a."Cwd", a."DefinitionName", a."DelegationTokenHash", a."EffectiveModelId", a."EndedAt", a."ExitCode", a."ExitSignal", a."ExitStopIntentJson", a."FailureReason", a."GrokRulesExpectedByteCount", a."GrokRulesExpectedSha256", a."GrokRulesFailure", a."GrokRulesGeneration", a."GrokRulesLaunchTranscriptFloor", a."GrokRulesReadyAt", a."GrokRulesReceiptJson", a."GrokRulesState", a."HerdrSupervisionFailureKind", a."InstructionFileStamp", a."InteractiveLaunchCompletedAt", a."LastSeenAt", a."LaunchBlock", a."LaunchResumedAt", a."OrchestratorInstructionsVersion", a."PinLastNotifiedHash", a."PinLastNotifiedLocationGeneration", a."PinLastNotifiedRevision", a."PinLaunchAbsolutePath", a."PinLaunchHash", a."PinLaunchLocationGeneration", a."PinLaunchRevision", a."PinProjectionId", a."PolicyNotifiedStamp", a."RestartFailureKind", a."Rows", a."RunnerCwd", a."RunnerId", a."RunnerStoreId", a."SessionBackend", a."SpecialistLaunchEvidenceJson", a."StandingAgentId", a."StartedAt", a."Status", a."TerminationSource", a."TuiProfileRevisionId", a."WorktreeId"
+FROM "AgentSessions" AS a
+WHERE a."Id" = @__id_0
+LIMIT 2
+--- 69
+SELECT EXISTS (
+    SELECT 1
+    FROM "RemoteControlModalEpisodes" AS r
+    WHERE r."SessionId" = @__sessionId_0 AND r."AcceptedStartedAt" = @__generation_1 AND r."ResolvedAt" IS NULL)

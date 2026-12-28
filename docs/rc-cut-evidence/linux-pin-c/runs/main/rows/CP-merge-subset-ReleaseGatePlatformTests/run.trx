@@ -1,0 +1,165 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="ed694765-9acc-4e8e-8516-7441c04f2aa2" name="@6434b33729aa 2026-12-28 07:48:02.5119291" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-28T07:47:53.181325Z" queuing="2026-12-28T07:47:53.181325Z" start="2026-12-28T07:47:53.181325Z" finish="2026-12-28T07:48:02.5149098Z" />
+  <TestSettings name="default" id="2ab97ec0-8316-4dc0-8206-531dccaae431">
+    <Deployment runDeploymentRoot="_6434b33729aa_2026-12-28_07_48_02.5119291" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="507b3ccf-50ed-4d45-b42e-656ec017a58d" testId="ca11c530-f87d-fe50-16a0-a0bdabfe2ce4" testName="LinuxOnlyWindowsExclusionPolicy_uses_CLR_nested_and_generic_roster_identities" computerName="6434b33729aa" duration="00:00:00.5970889" startTime="2026-12-28T07:47:56.8997226+00:00" endTime="2026-12-28T07:47:57.4968115+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="507b3ccf-50ed-4d45-b42e-656ec017a58d">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.ReleaseGatePlatformTests.1.1.LinuxOnlyWindowsExclusionPolicy_uses_CLR_nested_and_generic_roster_identities.1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="e37d026f-e26a-489c-8178-f8e4f96c5674" testId="d9156d61-17e4-91e3-8bf7-ee47c3e5fc71" testName="C1686_LinuxOnlyCensus" computerName="6434b33729aa" duration="00:00:01.0057940" startTime="2026-12-28T07:47:56.8998254+00:00" endTime="2026-12-28T07:47:57.9056194+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e37d026f-e26a-489c-8178-f8e4f96c5674">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.ReleaseGatePlatformTests.1.1.C1686_LinuxOnlyCensus.1.1.0
+PASS C1323 c1686-consistent-census-passes - antiphon|AlphaTests|; session-runner|BetaTests|First,Second
+PASS C1323 c1686-class-marker-without-row-fails - marker-without-row:checkpoints|GammaTests|
+PASS C1323 c1686-method-marker-without-row-fails - marker-without-row:session-runner|BetaTests|Third
+PASS C1323 c1686-split-method-rows-cover-all-markers
+PASS C1323 c1686-split-row-without-marker-fails - row-without-marker:session-runner|BetaTests|Portable
+PASS C1323 c1686-row-without-marker-fails - row-without-marker:antiphon|PortableTests|Runs; row-without-marker:pty-host|DeltaTests|
+PASS C1323 c1686-row-attribution-fails - row-platform:antiphon|AlphaTests|; row-owner:antiphon|AlphaTests|
+PASS C1323 c1686-marker-outside-suite-fails - marker-outside-suite:tests/New.Fixture/EpsilonTests.cs
+PASS C1323 c1686-routes-name-the-census-set - marker-file-unrouted:tests/Antiphon.Tests/Scripts/AlphaTests.cs; marker-file-unrouted:tests/test-execution-policy.json
+PASS C1323 c1686-noncanonical-stacked-method-fails - marker-noncanonical:tests/Antiphon.SessionRunner.Tests/BetaTests.cs:15
+PASS C1323 c1686-noncanonical-stacked-class-fails - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:3
+PASS C1323 c1686-noncanonical-suffix-fails - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:3
+PASS C1323 c1686-noncanonical-qualified-fails - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:3
+PASS C1323 c1686-noncanonical-global-fails - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:3
+PASS C1323 c1686-noncanonical-leading-space-fails - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:3
+PASS C1323 c1686-noncanonical-paren-space-fails - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:3
+PASS C1323 c1686-fail-closed-verbatim-interpolated-glob - marker-without-row:antiphon|ZTests|M
+PASS C1323 c1686-fail-closed-split-line - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:3
+PASS C1323 c1686-fail-closed-split-line-comment - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:3
+PASS C1323 c1686-fail-closed-using-alias - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:1
+PASS C1323 c1686-fail-closed-string-literal - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:5
+PASS C1323 c1686-fail-closed-trailing-comment - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:5
+PASS C1323 c1686-fail-closed-second-use-on-marker-line - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:3; marker-without-row:antiphon|ZetaTests|
+PASS C1323 c1686-fail-closed-block-comment-interior - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:6; marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:8
+PASS C1323 c1686-fail-closed-block-comment-star-interior - marker-without-row:antiphon|ZetaTests|M
+PASS C1323 c1686-fail-closed-block-comment-star-close
+PASS C1323 c1686-fail-closed-block-comment-canonical-close - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:6
+PASS C1323 c1686-fail-closed-block-comment-mid-line-open - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:6
+PASS C1323 c1686-fail-closed-split-multiplication - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:6
+PASS C1323 c1686-fail-closed-nested-block-comment - lexer-failure:tests/Antiphon.Tests/ZetaTests.cs:6:CS1519
+PASS C1323 c1686-fail-closed-string-literal-opener - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:6; marker-without-row:antiphon|ZetaTests|M
+PASS C1323 c1686-fail-closed-char-literal-quote - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:6; marker-without-row:antiphon|ZetaTests|M
+PASS C1323 c1686-fail-closed-char-literal-quote-before-string - marker-without-row:antiphon|ZetaTests|M
+PASS C1323 c1686-fail-closed-verbatim-multi-line-opener - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:7
+PASS C1323 c1686-fail-closed-verbatim-string-marker-line - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:6
+PASS C1323 c1686-fail-closed-raw-string-opener - marker-without-row:antiphon|ZetaTests|M
+PASS C1323 c1686-fail-closed-interpolation-hole-opener - marker-without-row:antiphon|ZetaTests|M
+PASS C1323 c1686-fail-closed-verbatim-interpolation-hole-quote - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:7
+PASS C1323 c1686-fail-closed-interpolation-hole-unlexable - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:7; marker-without-row:antiphon|ZetaTests|N
+PASS C1323 c1686-fail-closed-raw-interpolation-hole-close - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:8
+PASS C1323 c1686-fail-closed-interpolation-hole-quotes-in-sync - marker-without-row:antiphon|ZetaTests|M
+PASS C1323 c1686-fail-closed-interpolation-format-escaped-quote - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:7
+PASS C1323 c1686-fail-closed-interpolation-format-escaped-quote-verbatim-interpolated - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:7
+PASS C1323 c1686-fail-closed-interpolation-format-escaped-quote-pair - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:7
+PASS C1323 c1686-fail-closed-line-comment-ends-at-u2028 - marker-without-row:antiphon|ZetaTests|
+PASS C1323 c1686-fail-closed-line-comment-ends-at-u2029 - marker-without-row:antiphon|ZetaTests|
+PASS C1323 c1686-fail-closed-line-comment-ends-at-u0085 - marker-without-row:antiphon|ZetaTests|
+PASS C1323 c1686-fail-closed-line-comment-ends-at-lone-cr - marker-without-row:antiphon|ZetaTests|
+PASS C1323 c1686-fail-closed-line-separator-opens-string - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:10
+PASS C1323 c1686-fail-closed-inactive-if - marker-without-row:antiphon|ZetaTests|
+PASS C1323 c1686-fail-closed-block-comment-prefix - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:3
+PASS C1323 c1686-fail-closed-empty-block-comment-prefix - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:3
+PASS C1323 c1686-fail-closed-block-comment-close-prefix - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:5
+PASS C1323 c1686-fail-closed-indented-block-comment-prefix - marker-noncanonical:tests/Antiphon.Tests/ZetaTests.cs:5
+PASS C1323 c1686-fail-closed-exempt-file-stacked-marker - marker-noncanonical:tests/Antiphon.Tests/Scripts/WindowsUnitPlatformAdmissionTests.cs:5
+PASS C1323 c1686-fail-closed-exempt-file-attribute-list-line - marker-noncanonical:tests/Shared/NativeLinuxPolicyWitness.cs:7
+PASS C1323 c1686-fail-closed-exempt-file-string-before-marker - marker-noncanonical:tests/Shared/NativeLinuxOnlyAttribute.cs:5
+PASS C1323 c1686-fail-closed-exempt-file-block-comment-prefix - marker-noncanonical:tests/Shared/NativeLinuxPolicyWitnessTests.cs:5
+PASS C1323 c1686-fail-closed-exempt-file-block-close-reference
+PASS C1323 c1686-fail-closed-exempt-file-multi-line-string-reference
+PASS C1323 c1686-fail-closed-reflection-outside-exempt-file - marker-noncanonical:tests/Shared/OtherWitness.cs:3; marker-noncanonical:tests/Shared/OtherWitness.cs:4
+PASS C1323 c1686-dollar-run-is-linear - seconds=0.01; lexer-failure:tests/Antiphon.Tests/ZetaTests.cs:5:CS9009
+PASS C1323 c1686-comments-are-not-markers - antiphon|AlphaTests|; session-runner|BetaTests|First,Second
+PASS C1323 c1686-exempt-file-references-pass - antiphon|AlphaTests|; session-runner|BetaTests|First,Second
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="8810bd65-a167-4e17-bdac-46246d87eff9" testId="43342bec-b649-bfb9-ea4f-bff6c06f186e" testName="LinuxOnlyWindowsExclusionPolicy" computerName="6434b33729aa" duration="00:00:04.7430953" startTime="2026-12-28T07:47:56.8997612+00:00" endTime="2026-12-28T07:48:01.6428565+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="8810bd65-a167-4e17-bdac-46246d87eff9">
+      <Output>
+        <StdOut>[CARD-0204] SessionRunner__BaseUrl=http://127.0.0.1:1, Delegation__CheckInterpreterEnabled=false, Delegation__DiagnoseEnabled=false and Delegation__OutputDistillerEnabled=false for every Program boot in this assembly (inherited SessionRunner__BaseUrl='&lt;unset&gt;') - test hosts never launch on the production session-runner.
+[CARD-0298] Hangfire__ServerEnabled=false for every Program boot in this assembly - test hosts never start a Hangfire worker (no WMI census, no production-runner list).
+[CARD-1222] ZombieCensus__Enabled=false for every Program boot in this assembly - ZombieCensus:Enabled true off Windows fails startup validation.
+[CARD-2711] RepositoryGitMaintenance__Enabled=false for every Program boot in this assembly - its repository list defaults to the operator's C:\src\Antiphon checkout on Windows.
+[CARD-2816] Delegation__OrchestratorInstructions__Path=/tmp/aslot-43afba0c/antiphon-test-data/dff2806cbde04bad9b73c9c3c1c1d1b3/orchestrator/ANTIPHON_ORCHESTRATOR_INSTRUCTIONS.md for every Program boot in this assembly - test hosts never write the operator's orchestrator instructions file.
+[CARD-0045] cleared inherited ANTIPHON_PTY_BACKEND='inbox' — pty tests declare their backend; the suite means the same thing whoever launched it.
+ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Scripts.ReleaseGatePlatformTests.1.1.LinuxOnlyWindowsExclusionPolicy.1.1.0
+PASS C1323 every-new-row-has-linux-gate - rows=124
+PASS C1323 markers-and-rows-agree - decision-marked=; markers=120
+PASS C1323 decision-classes-are-not-class-excluded
+PASS C1323 linux-only-rows-leave-census-complete - launched=0 
+PASS C1323 decision-gaps-stay-incomplete - unexecuted-outcome:ClaudeDialogWatchdogCanaryTests.C680_LiveNudgeRefusesPermissionAndQuestionDialogs,OutputCleanupTests.parent_symlink_does_not_delete_a_tracked_stamp,CheckpointOwnedOutputTests.changed_inventory_is_refused,CheckpointLargeStampTests.C1532_content_and_receipt_limits_are_distinct,CompletedCardWorkspaceRemovalTests.C1032_InspectionHoldShapes,CheckpointShapeConflictTests.shape_directory_on_file,CheckpointTrackedBaselineTests.local_output_property_tampering_is_reported,RunnerWorkspaceBindingTests.C1032_StoreIdentityRefused
+PASS C1323 linux-still-requires-the-rows - linux=320 inventory=320
+</StdOut>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="LinuxOnlyWindowsExclusionPolicy_uses_CLR_nested_and_generic_roster_identities" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="ca11c530-f87d-fe50-16a0-a0bdabfe2ce4">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="507b3ccf-50ed-4d45-b42e-656ec017a58d" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.ReleaseGatePlatformTests" name="LinuxOnlyWindowsExclusionPolicy_uses_CLR_nested_and_generic_roster_identities" />
+    </UnitTest>
+    <UnitTest name="C1686_LinuxOnlyCensus" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="d9156d61-17e4-91e3-8bf7-ee47c3e5fc71">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="e37d026f-e26a-489c-8178-f8e4f96c5674" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.ReleaseGatePlatformTests" name="C1686_LinuxOnlyCensus" />
+    </UnitTest>
+    <UnitTest name="LinuxOnlyWindowsExclusionPolicy" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="43342bec-b649-bfb9-ea4f-bff6c06f186e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="8810bd65-a167-4e17-bdac-46246d87eff9" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.ReleaseGatePlatformTests" name="LinuxOnlyWindowsExclusionPolicy" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="ca11c530-f87d-fe50-16a0-a0bdabfe2ce4" executionId="507b3ccf-50ed-4d45-b42e-656ec017a58d" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="d9156d61-17e4-91e3-8bf7-ee47c3e5fc71" executionId="e37d026f-e26a-489c-8178-f8e4f96c5674" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="43342bec-b649-bfb9-ea4f-bff6c06f186e" executionId="8810bd65-a167-4e17-bdac-46246d87eff9" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="3" executed="3" passed="3" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="6434b33729aa" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="6434b33729aa/Antiphon.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

@@ -1,0 +1,25 @@
+VALIDATE CP-merge-subset-tests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-invariants-tests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-merge-subset-DelegationDispatchRecoveryBoundaryTests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-merge-subset-ReleaseGatePlatformTests
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-cut-companion-C2368_CheckpointOutputReleasesAndReusesSlot
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-cut-companion-C2368_ReferenceFolderIsATrackedLinuxDefault
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-cut-companion-C2368_TrackedReferenceFolderReachesSdk
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE CP-cut-companion-C495_VersionAdvertisesLandV2
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+CHECKPOINT SOURCE VALID source=7501a3243271c5f54ef7e415ed87eef1f628a957 rows=1 sourceMode=strict
+VALIDATE_GROUP main fail=0

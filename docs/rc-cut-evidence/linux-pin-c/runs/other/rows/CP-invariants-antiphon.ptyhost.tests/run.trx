@@ -1,0 +1,114 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="6b5eeb99-6ac2-4080-af2d-b7eece1fb634" name="@6434b33729aa 2026-12-28 09:00:46.7926506" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-28T09:00:45.1491105Z" queuing="2026-12-28T09:00:45.1491105Z" start="2026-12-28T09:00:45.1491105Z" finish="2026-12-28T09:00:46.7937955Z" />
+  <TestSettings name="default" id="83010e67-12b8-494b-a4a6-c65ff8901363">
+    <Deployment runDeploymentRoot="_6434b33729aa_2026-12-28_09_00_46.7926506" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="558dd81f-ac32-433e-9f26-485f8cea2847" testId="3c0bf7d2-cdd8-455e-9d7b-188e6bff432b" testName="Registry_matches_compiled_metadata" computerName="6434b33729aa" duration="00:00:00.1678151" startTime="2026-12-28T09:00:46.0237721+00:00" endTime="2026-12-28T09:00:46.1915872+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="558dd81f-ac32-433e-9f26-485f8cea2847" />
+    <UnitTestResult executionId="2804d4c2-4f5f-4cb2-8238-2bcc01746eda" testId="0d0ea09f-56a4-fd3d-cc88-a22fd206d90c" testName="Markers_do_not_expand_policy_exclusions" computerName="6434b33729aa" duration="00:00:00.2872697" startTime="2026-12-28T09:00:46.0236929+00:00" endTime="2026-12-28T09:00:46.3109626+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="2804d4c2-4f5f-4cb2-8238-2bcc01746eda" />
+    <UnitTestResult executionId="d2baff55-4d71-4298-a44f-ae57e705b910" testId="6e3d1014-f73c-8972-cd70-ff4afe9b49f6" testName="Policy_rows_require_pinned_attribute" computerName="6434b33729aa" duration="00:00:00.3145288" startTime="2026-12-28T09:00:46.0236928+00:00" endTime="2026-12-28T09:00:46.3382216+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d2baff55-4d71-4298-a44f-ae57e705b910">
+      <Output>
+        <StdOut>[CARD-0045] cleared inherited ANTIPHON_PTY_BACKEND='inbox' — pty tests declare their backend; the suite means the same thing whoever launched it.
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="437ba61e-6d58-46cd-81a3-14cc4c9c77d3" testId="55a943bb-2c1a-ba93-211a-56bc0b53b6de" testName="Pinned_attribute_contract_matches_native_platform" computerName="6434b33729aa" duration="00:00:00.5261141" startTime="2026-12-28T09:00:46.0227103+00:00" endTime="2026-12-28T09:00:46.5488244+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="437ba61e-6d58-46cd-81a3-14cc4c9c77d3" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="Registry_matches_compiled_metadata" storage="/work/worktrees/ws-31-d3/tests/antiphon.ptyhost.tests/bin/debug/net9.0/antiphon.ptyhost.tests.dll" id="3c0bf7d2-cdd8-455e-9d7b-188e6bff432b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="558dd81f-ac32-433e-9f26-485f8cea2847" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.PtyHost.Tests/bin/Debug/net9.0/Antiphon.PtyHost.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.TestSupport.Invariants.TestClassificationGuardTests" name="Registry_matches_compiled_metadata" />
+    </UnitTest>
+    <UnitTest name="Markers_do_not_expand_policy_exclusions" storage="/work/worktrees/ws-31-d3/tests/antiphon.ptyhost.tests/bin/debug/net9.0/antiphon.ptyhost.tests.dll" id="0d0ea09f-56a4-fd3d-cc88-a22fd206d90c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="2804d4c2-4f5f-4cb2-8238-2bcc01746eda" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.PtyHost.Tests/bin/Debug/net9.0/Antiphon.PtyHost.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.TestSupport.Invariants.NativeLinuxPolicyWitnessTests" name="Markers_do_not_expand_policy_exclusions" />
+    </UnitTest>
+    <UnitTest name="Policy_rows_require_pinned_attribute" storage="/work/worktrees/ws-31-d3/tests/antiphon.ptyhost.tests/bin/debug/net9.0/antiphon.ptyhost.tests.dll" id="6e3d1014-f73c-8972-cd70-ff4afe9b49f6">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="d2baff55-4d71-4298-a44f-ae57e705b910" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.PtyHost.Tests/bin/Debug/net9.0/Antiphon.PtyHost.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.TestSupport.Invariants.NativeLinuxPolicyWitnessTests" name="Policy_rows_require_pinned_attribute" />
+    </UnitTest>
+    <UnitTest name="Pinned_attribute_contract_matches_native_platform" storage="/work/worktrees/ws-31-d3/tests/antiphon.ptyhost.tests/bin/debug/net9.0/antiphon.ptyhost.tests.dll" id="55a943bb-2c1a-ba93-211a-56bc0b53b6de">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="437ba61e-6d58-46cd-81a3-14cc4c9c77d3" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.PtyHost.Tests/bin/Debug/net9.0/Antiphon.PtyHost.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.TestSupport.Invariants.NativeLinuxPolicyWitnessTests" name="Pinned_attribute_contract_matches_native_platform" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="3c0bf7d2-cdd8-455e-9d7b-188e6bff432b" executionId="558dd81f-ac32-433e-9f26-485f8cea2847" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="0d0ea09f-56a4-fd3d-cc88-a22fd206d90c" executionId="2804d4c2-4f5f-4cb2-8238-2bcc01746eda" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="6e3d1014-f73c-8972-cd70-ff4afe9b49f6" executionId="d2baff55-4d71-4298-a44f-ae57e705b910" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="55a943bb-2c1a-ba93-211a-56bc0b53b6de" executionId="437ba61e-6d58-46cd-81a3-14cc4c9c77d3" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="4" executed="4" passed="4" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="6434b33729aa" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="6434b33729aa/Antiphon.PtyHost.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

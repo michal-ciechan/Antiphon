@@ -1,0 +1,6 @@
+os=Debian GNU/Linux 12 (bookworm)
+cores=24
+memAvailableMb=106928
+loadAvg=29.66 31.94 27.46 29/4053 23181
+dotnet=10.0.405
+buildSlots=http://build-slots:8080/build-slots

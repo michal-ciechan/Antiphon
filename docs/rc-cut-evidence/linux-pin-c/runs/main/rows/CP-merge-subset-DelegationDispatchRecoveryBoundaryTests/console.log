@@ -1,0 +1,27 @@
+
+████████╗██╗   ██╗███╗   ██╗██╗████████╗
+╚══██╔══╝██║   ██║████╗  ██║██║╚══██╔══╝
+   ██║   ██║   ██║██╔██╗ ██║██║   ██║
+   ██║   ██║   ██║██║╚██╗██║██║   ██║
+   ██║   ╚██████╔╝██║ ╚████║██║   ██║
+   ╚═╝    ╚═════╝ ╚═╝  ╚═══╝╚═╝   ╚═╝
+
+   TUnit v1.44.0.0 | 64-bit | Debian GNU/Linux 12 (bookworm) | linux-x64 | .NET 9.0.23 | Microsoft Testing Platform v2.2.2
+
+   Engine Mode: SourceGenerated
+
+HTML test report written to: /work/worktrees/ws-31-d3/.antiphon/checkpoints/20261228-073642-82fd/rows/CP-merge-subset-DelegationDispatchRecoveryBoundaryTests/Antiphon.Tests-linux-net9.0-report.html
+
+  In process file artifacts produced:
+    - For test 'C1149_C1150_Statement_budgets(running-recovery-missing-brief, 64)': /work/worktrees/ws-31-d3/.antiphon/checkpoints/20261228-073642-82fd/rows/CP-merge-subset-DelegationDispatchRecoveryBoundaryTests/c1529-running-recovery-missing-brief-20261228T074420579Z-18147.sql.txt
+    - For test 'C1149_C1150_Statement_budgets(running-recovery-existing-brief, 69)': /work/worktrees/ws-31-d3/.antiphon/checkpoints/20261228-073642-82fd/rows/CP-merge-subset-DelegationDispatchRecoveryBoundaryTests/c1529-running-recovery-existing-brief-20261228T074420634Z-18147.sql.txt
+    - For test 'C1149_C1150_Statement_budgets(watchdog-first-recovery, 64)': /work/worktrees/ws-31-d3/.antiphon/checkpoints/20261228-073642-82fd/rows/CP-merge-subset-DelegationDispatchRecoveryBoundaryTests/c1529-watchdog-first-recovery-20261228T074421228Z-18147.sql.txt
+    - /work/worktrees/ws-31-d3/.antiphon/checkpoints/20261228-073642-82fd/rows/CP-merge-subset-DelegationDispatchRecoveryBoundaryTests/Antiphon.Tests-linux-net9.0-report.html
+    - /work/worktrees/ws-31-d3/.antiphon/checkpoints/20261228-073642-82fd/rows/CP-merge-subset-DelegationDispatchRecoveryBoundaryTests/run.trx
+
+Test run summary: Passed! - /work/worktrees/ws-31-d3/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll (net9.0|x64)
+  total: 14
+  failed: 0
+  succeeded: 14
+  skipped: 0
+  duration: 38s 346ms

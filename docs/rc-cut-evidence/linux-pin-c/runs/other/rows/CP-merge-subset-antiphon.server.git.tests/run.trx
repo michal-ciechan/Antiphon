@@ -1,0 +1,194 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="ef849ac6-5edb-46b9-8dc5-d813da7903a9" name="@6434b33729aa 2026-12-28 08:39:48.1048014" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-28T08:39:46.0381576Z" queuing="2026-12-28T08:39:46.0381576Z" start="2026-12-28T08:39:46.0381576Z" finish="2026-12-28T08:39:48.1069486Z" />
+  <TestSettings name="default" id="398867bb-f393-4bcc-9a22-23797d4284d2">
+    <Deployment runDeploymentRoot="_6434b33729aa_2026-12-28_08_39_48.1048014" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="2e8968c9-72b0-49d8-a4dc-1dbf3fd84102" testId="3c2f1887-c81f-19bd-b72b-e74174772133" testName="Classify_matrix(True, 10, none, Held)" computerName="6434b33729aa" duration="00:00:00.0371359" startTime="2026-12-28T08:39:47.5949908+00:00" endTime="2026-12-28T08:39:47.6321267+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="2e8968c9-72b0-49d8-a4dc-1dbf3fd84102" />
+    <UnitTestResult executionId="90f870b7-3c3d-4760-a355-8475a6129fdc" testId="89e5227c-adae-8538-48a6-00e7e22da468" testName="Classify_matrix(True, 600, after, Stale)" computerName="6434b33729aa" duration="00:00:00.0370926" startTime="2026-12-28T08:39:47.5950431+00:00" endTime="2026-12-28T08:39:47.6321357+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="90f870b7-3c3d-4760-a355-8475a6129fdc" />
+    <UnitTestResult executionId="7335e706-9808-47b9-af54-01160a39a272" testId="9e4dcdd0-427e-5a35-c434-e36a34dfcdb8" testName="Classify_matrix(False, 0, none, None)" computerName="6434b33729aa" duration="00:00:00.0370047" startTime="2026-12-28T08:39:47.5950854+00:00" endTime="2026-12-28T08:39:47.6320901+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="7335e706-9808-47b9-af54-01160a39a272" />
+    <UnitTestResult executionId="029ca72b-75f6-4e67-aad0-3dedf66511d5" testId="f2a5f0fb-7f56-5f6c-b306-774b213cc185" testName="Classify_matrix(True, 600, unreadable, Held)" computerName="6434b33729aa" duration="00:00:00.0371251" startTime="2026-12-28T08:39:47.5949906+00:00" endTime="2026-12-28T08:39:47.6321157+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="029ca72b-75f6-4e67-aad0-3dedf66511d5" />
+    <UnitTestResult executionId="b6dd0181-6cb9-491f-a91e-a23e9b2fe4ce" testId="26edf1e6-7918-8e2d-5c62-b9d44524f283" testName="Classify_matrix(True, 300, none, Stale)" computerName="6434b33729aa" duration="00:00:00.0370752" startTime="2026-12-28T08:39:47.5950684+00:00" endTime="2026-12-28T08:39:47.6321436+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="b6dd0181-6cb9-491f-a91e-a23e9b2fe4ce" />
+    <UnitTestResult executionId="0903d221-9147-4a00-aac4-9e480d34fa36" testId="677b27a8-322e-d10a-6a57-3d9e85f00e99" testName="Classify_matrix(True, 600, before, Held)" computerName="6434b33729aa" duration="00:00:00.0370079" startTime="2026-12-28T08:39:47.5950487+00:00" endTime="2026-12-28T08:39:47.6320566+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="0903d221-9147-4a00-aac4-9e480d34fa36" />
+    <UnitTestResult executionId="a5586083-90e7-4649-acdb-3e4080039bf7" testId="3e8614d9-5ae4-f846-67dd-4b6331839f96" testName="Classify_matrix(True, 299, none, Held)" computerName="6434b33729aa" duration="00:00:00.0370069" startTime="2026-12-28T08:39:47.5950712+00:00" endTime="2026-12-28T08:39:47.6320781+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="a5586083-90e7-4649-acdb-3e4080039bf7" />
+    <UnitTestResult executionId="4b4dc939-141e-4434-b277-6e3d358ce68e" testId="c632143a-7e8a-fb29-46c1-ce831b0edd1a" testName="C1436_census_drops_git_that_exits_mid_census" computerName="6434b33729aa" duration="00:00:00.0371085" startTime="2026-12-28T08:39:47.5949929+00:00" endTime="2026-12-28T08:39:47.6321014+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="4b4dc939-141e-4434-b277-6e3d358ce68e" />
+    <UnitTestResult executionId="365af527-ec60-4eab-8080-7f8dc6217281" testId="d92871fc-8895-2ba6-ff85-920911f99d7e" testName="TryReclaimAfterKill_is_gone" computerName="6434b33729aa" duration="00:00:00.0007600" startTime="2026-12-28T08:39:47.6814809+00:00" endTime="2026-12-28T08:39:47.6822409+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="365af527-ec60-4eab-8080-7f8dc6217281" />
+    <UnitTestResult executionId="39f04662-7b97-4b06-9603-9532c04911fd" testId="8754d5aa-4257-afa7-fc72-530e1aa5210b" testName="Evaluate_path_error_is_held" computerName="6434b33729aa" duration="00:00:00.0045007" startTime="2026-12-28T08:39:47.6821149+00:00" endTime="2026-12-28T08:39:47.6866156+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="39f04662-7b97-4b06-9603-9532c04911fd" />
+    <UnitTestResult executionId="67af7f9e-db1a-43fd-934f-2aaba82fb2b9" testId="0464afae-e6d2-25fd-8726-0affe75a9246" testName="C1436_census_keeps_live_holders" computerName="6434b33729aa" duration="00:00:00.0120193" startTime="2026-12-28T08:39:47.6814843+00:00" endTime="2026-12-28T08:39:47.6935036+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="67af7f9e-db1a-43fd-934f-2aaba82fb2b9" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="Classify_matrix(True, 10, none, Held)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.git.tests/bin/debug/net9.0/antiphon.server.git.tests.dll" id="3c2f1887-c81f-19bd-b72b-e74174772133">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="2e8968c9-72b0-49d8-a4dc-1dbf3fd84102" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/bin/Debug/net9.0/Antiphon.Server.Git.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.GitIndexLockTests" name="Classify_matrix" />
+    </UnitTest>
+    <UnitTest name="Classify_matrix(True, 600, after, Stale)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.git.tests/bin/debug/net9.0/antiphon.server.git.tests.dll" id="89e5227c-adae-8538-48a6-00e7e22da468">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="90f870b7-3c3d-4760-a355-8475a6129fdc" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/bin/Debug/net9.0/Antiphon.Server.Git.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.GitIndexLockTests" name="Classify_matrix" />
+    </UnitTest>
+    <UnitTest name="Classify_matrix(False, 0, none, None)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.git.tests/bin/debug/net9.0/antiphon.server.git.tests.dll" id="9e4dcdd0-427e-5a35-c434-e36a34dfcdb8">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="7335e706-9808-47b9-af54-01160a39a272" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/bin/Debug/net9.0/Antiphon.Server.Git.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.GitIndexLockTests" name="Classify_matrix" />
+    </UnitTest>
+    <UnitTest name="Classify_matrix(True, 600, unreadable, Held)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.git.tests/bin/debug/net9.0/antiphon.server.git.tests.dll" id="f2a5f0fb-7f56-5f6c-b306-774b213cc185">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="029ca72b-75f6-4e67-aad0-3dedf66511d5" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/bin/Debug/net9.0/Antiphon.Server.Git.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.GitIndexLockTests" name="Classify_matrix" />
+    </UnitTest>
+    <UnitTest name="Classify_matrix(True, 300, none, Stale)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.git.tests/bin/debug/net9.0/antiphon.server.git.tests.dll" id="26edf1e6-7918-8e2d-5c62-b9d44524f283">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="b6dd0181-6cb9-491f-a91e-a23e9b2fe4ce" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/bin/Debug/net9.0/Antiphon.Server.Git.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.GitIndexLockTests" name="Classify_matrix" />
+    </UnitTest>
+    <UnitTest name="Classify_matrix(True, 600, before, Held)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.git.tests/bin/debug/net9.0/antiphon.server.git.tests.dll" id="677b27a8-322e-d10a-6a57-3d9e85f00e99">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="0903d221-9147-4a00-aac4-9e480d34fa36" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/bin/Debug/net9.0/Antiphon.Server.Git.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.GitIndexLockTests" name="Classify_matrix" />
+    </UnitTest>
+    <UnitTest name="Classify_matrix(True, 299, none, Held)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.git.tests/bin/debug/net9.0/antiphon.server.git.tests.dll" id="3e8614d9-5ae4-f846-67dd-4b6331839f96">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="a5586083-90e7-4649-acdb-3e4080039bf7" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/bin/Debug/net9.0/Antiphon.Server.Git.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.GitIndexLockTests" name="Classify_matrix" />
+    </UnitTest>
+    <UnitTest name="C1436_census_drops_git_that_exits_mid_census" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.git.tests/bin/debug/net9.0/antiphon.server.git.tests.dll" id="c632143a-7e8a-fb29-46c1-ce831b0edd1a">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="4b4dc939-141e-4434-b277-6e3d358ce68e" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/bin/Debug/net9.0/Antiphon.Server.Git.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.GitIndexLockTests" name="C1436_census_drops_git_that_exits_mid_census" />
+    </UnitTest>
+    <UnitTest name="TryReclaimAfterKill_is_gone" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.git.tests/bin/debug/net9.0/antiphon.server.git.tests.dll" id="d92871fc-8895-2ba6-ff85-920911f99d7e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="365af527-ec60-4eab-8080-7f8dc6217281" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/bin/Debug/net9.0/Antiphon.Server.Git.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.GitIndexLockTests" name="TryReclaimAfterKill_is_gone" />
+    </UnitTest>
+    <UnitTest name="Evaluate_path_error_is_held" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.git.tests/bin/debug/net9.0/antiphon.server.git.tests.dll" id="8754d5aa-4257-afa7-fc72-530e1aa5210b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="39f04662-7b97-4b06-9603-9532c04911fd" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/bin/Debug/net9.0/Antiphon.Server.Git.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.GitIndexLockTests" name="Evaluate_path_error_is_held" />
+    </UnitTest>
+    <UnitTest name="C1436_census_keeps_live_holders" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.git.tests/bin/debug/net9.0/antiphon.server.git.tests.dll" id="0464afae-e6d2-25fd-8726-0affe75a9246">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="67af7f9e-db1a-43fd-934f-2aaba82fb2b9" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Git.Tests/bin/Debug/net9.0/Antiphon.Server.Git.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.GitIndexLockTests" name="C1436_census_keeps_live_holders" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="3c2f1887-c81f-19bd-b72b-e74174772133" executionId="2e8968c9-72b0-49d8-a4dc-1dbf3fd84102" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="89e5227c-adae-8538-48a6-00e7e22da468" executionId="90f870b7-3c3d-4760-a355-8475a6129fdc" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="9e4dcdd0-427e-5a35-c434-e36a34dfcdb8" executionId="7335e706-9808-47b9-af54-01160a39a272" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f2a5f0fb-7f56-5f6c-b306-774b213cc185" executionId="029ca72b-75f6-4e67-aad0-3dedf66511d5" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="26edf1e6-7918-8e2d-5c62-b9d44524f283" executionId="b6dd0181-6cb9-491f-a91e-a23e9b2fe4ce" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="677b27a8-322e-d10a-6a57-3d9e85f00e99" executionId="0903d221-9147-4a00-aac4-9e480d34fa36" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3e8614d9-5ae4-f846-67dd-4b6331839f96" executionId="a5586083-90e7-4649-acdb-3e4080039bf7" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c632143a-7e8a-fb29-46c1-ce831b0edd1a" executionId="4b4dc939-141e-4434-b277-6e3d358ce68e" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="d92871fc-8895-2ba6-ff85-920911f99d7e" executionId="365af527-ec60-4eab-8080-7f8dc6217281" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="8754d5aa-4257-afa7-fc72-530e1aa5210b" executionId="39f04662-7b97-4b06-9603-9532c04911fd" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="0464afae-e6d2-25fd-8726-0affe75a9246" executionId="67af7f9e-db1a-43fd-934f-2aaba82fb2b9" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="11" executed="11" passed="11" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="6434b33729aa" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="6434b33729aa/Antiphon.Server.Git.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

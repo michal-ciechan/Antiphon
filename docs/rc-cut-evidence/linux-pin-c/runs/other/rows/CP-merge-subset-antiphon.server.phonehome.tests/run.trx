@@ -1,0 +1,180 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="a6138b96-fc85-476a-a3fa-5776c9f8123d" name="@6434b33729aa 2026-12-28 08:25:40.6735993" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-28T08:24:57.7026253Z" queuing="2026-12-28T08:24:57.7026253Z" start="2026-12-28T08:24:57.7026253Z" finish="2026-12-28T08:25:40.6750188Z" />
+  <TestSettings name="default" id="612676d5-b2a1-4acb-b745-b3a4faa39834">
+    <Deployment runDeploymentRoot="_6434b33729aa_2026-12-28_08_25_40.6735993" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="40d2fb07-c1c8-411e-a1d1-08b29129c8f8" testId="f07d73cc-519e-6e69-080b-ba3e05caa6b5" testName="C696Red_Mention_before_first_List_is_persisted" computerName="6434b33729aa" duration="00:00:07.8903026" startTime="2026-12-28T08:25:09.5497035+00:00" endTime="2026-12-28T08:25:17.4400061+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="40d2fb07-c1c8-411e-a1d1-08b29129c8f8">
+      <Output>
+        <StdOut>[CARD-0204] SessionRunner__BaseUrl=http://127.0.0.1:1, Delegation__CheckInterpreterEnabled=false, Delegation__DiagnoseEnabled=false and Delegation__OutputDistillerEnabled=false for every Program boot in this assembly (inherited SessionRunner__BaseUrl='&lt;unset&gt;') - test hosts never launch on the production session-runner.
+[CARD-0298] Hangfire__ServerEnabled=false for every Program boot in this assembly - test hosts never start a Hangfire worker (no WMI census, no production-runner list).
+[CARD-1222] ZombieCensus__Enabled=false for every Program boot in this assembly - ZombieCensus:Enabled true off Windows fails startup validation.
+[CARD-2711] RepositoryGitMaintenance__Enabled=false for every Program boot in this assembly - its repository list defaults to the operator's C:\src\Antiphon checkout on Windows.
+[CARD-2816] Delegation__OrchestratorInstructions__Path=/tmp/aslot-8b0ebc38/antiphon-test-data/6e47fccd56fd4636bf3b1f6f6917deb3/orchestrator/ANTIPHON_ORCHESTRATOR_INSTRUCTIONS.md for every Program boot in this assembly - test hosts never write the operator's orchestrator instructions file.
+[CARD-0045] cleared inherited ANTIPHON_PTY_BACKEND='inbox' — pty tests declare their backend; the suite means the same thing whoever launched it.
+[testcontainers.org 00:00:00.49] Connected to Docker:
+  Host: unix:///var/run/docker.sock
+  Server Version: 27.5.1
+  Kernel Version: 4.15.0-213-generic
+  API Version: 1.47
+  Operating System: Debian GNU/Linux 12 (bookworm) (containerized)
+  Total Memory: 125.90 GB
+[testcontainers.org 00:00:00.83] Docker container d16c98bdbfad created
+[testcontainers.org 00:00:00.99] Start Docker container d16c98bdbfad
+[testcontainers.org 00:00:01.97] Wait for Docker container d16c98bdbfad to complete readiness checks
+[testcontainers.org 00:00:02.00] Execute "pg_isready --host localhost --dbname antiphon_test --username test" at Docker container d16c98bdbfad
+[testcontainers.org 00:00:03.23] Execute "pg_isready --host localhost --dbname antiphon_test --username test" at Docker container d16c98bdbfad
+[testcontainers.org 00:00:03.63] Docker container d16c98bdbfad ready
+</StdOut>
+        <StdErr>C1420 schema-cache image key=67eb459444611c74a3b421fbe491bd42 ms=5582
+[TUnit] External span cap of 100 reached; subsequent spans will be dropped. Set TUNIT_OTEL_MAX_EXTERNAL_SPANS to raise the limit.
+</StdErr>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="a19d453e-e640-4e49-a5b4-f6a6d62fabc5" testId="a1eb3a37-4054-dbfc-d8b4-ed04391cbb33" testName="C696Red_Mention_in_reconnect_gap_survives_restart" computerName="6434b33729aa" duration="00:00:01.0765042" startTime="2026-12-28T08:25:17.4616964+00:00" endTime="2026-12-28T08:25:18.5382006+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="a19d453e-e640-4e49-a5b4-f6a6d62fabc5" />
+    <UnitTestResult executionId="21306a14-7791-4539-a086-ba330e71624e" testId="5f577d3f-2e69-5233-be7a-6f4a4332f6bd" testName="Busy_local_and_remote_mentions_wait_for_idle" computerName="6434b33729aa" duration="00:00:01.3027475" startTime="2026-12-28T08:25:18.5390308+00:00" endTime="2026-12-28T08:25:19.8417783+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="21306a14-7791-4539-a086-ba330e71624e" />
+    <UnitTestResult executionId="7496067e-bfd8-4826-953f-90fd5bd0fc23" testId="da77e624-4d0b-e637-051a-55679db56daf" testName="Occurrence_replay_is_idempotent_but_identical_new_mentions_are_distinct" computerName="6434b33729aa" duration="00:00:06.2599301" startTime="2026-12-28T08:25:19.8479606+00:00" endTime="2026-12-28T08:25:26.1078907+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="7496067e-bfd8-4826-953f-90fd5bd0fc23" />
+    <UnitTestResult executionId="5b9a8ebb-c197-4d60-bb88-a4a325e18458" testId="3161f6fd-8620-6faa-87ae-d81cd9d6a36b" testName="Split_line_and_completed_newline_accept_one_occurrence" computerName="6434b33729aa" duration="00:00:01.3440278" startTime="2026-12-28T08:25:26.1091583+00:00" endTime="2026-12-28T08:25:27.4531861+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="5b9a8ebb-c197-4d60-bb88-a4a325e18458" />
+    <UnitTestResult executionId="d71644fa-4083-4a7b-af8a-8fa045e12251" testId="b6523468-2528-fc78-1609-d7b985507dd1" testName="Accepted_mention_keeps_original_target_after_source_ends" computerName="6434b33729aa" duration="00:00:02.0306069" startTime="2026-12-28T08:25:27.4537617+00:00" endTime="2026-12-28T08:25:29.4843686+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d71644fa-4083-4a7b-af8a-8fa045e12251" />
+    <UnitTestResult executionId="c202e215-ead8-44a3-8dde-7714091edbcc" testId="37c5fb66-7302-84bc-2bd7-2932bc49847b" testName="In_flight_mention_Enter_late_confirms_without_retyping" computerName="6434b33729aa" duration="00:00:02.1233107" startTime="2026-12-28T08:25:29.4852707+00:00" endTime="2026-12-28T08:25:31.6085814+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c202e215-ead8-44a3-8dde-7714091edbcc" />
+    <UnitTestResult executionId="eb865caa-cb4d-49de-a650-91246f018eca" testId="a5368466-b8b9-448f-39ce-d3b6e47f7102" testName="Queued_activity_failure_does_not_duplicate_or_block_recovery" computerName="6434b33729aa" duration="00:00:03.1606072" startTime="2026-12-28T08:25:31.6096057+00:00" endTime="2026-12-28T08:25:34.7702129+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="eb865caa-cb4d-49de-a650-91246f018eca">
+      <Output>
+        <StdOut>[testcontainers.org 00:00:34.27] Stop Docker container d16c98bdbfad
+</StdOut>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="C696Red_Mention_before_first_List_is_persisted" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.phonehome.tests/bin/debug/net9.0/antiphon.server.phonehome.tests.dll" id="f07d73cc-519e-6e69-080b-ba3e05caa6b5">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="40d2fb07-c1c8-411e-a1d1-08b29129c8f8" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.PhoneHome.Tests/bin/Debug/net9.0/Antiphon.Server.PhoneHome.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.PhoneHomeOutageMentionTests" name="C696Red_Mention_before_first_List_is_persisted" />
+    </UnitTest>
+    <UnitTest name="C696Red_Mention_in_reconnect_gap_survives_restart" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.phonehome.tests/bin/debug/net9.0/antiphon.server.phonehome.tests.dll" id="a1eb3a37-4054-dbfc-d8b4-ed04391cbb33">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="a19d453e-e640-4e49-a5b4-f6a6d62fabc5" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.PhoneHome.Tests/bin/Debug/net9.0/Antiphon.Server.PhoneHome.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.PhoneHomeOutageMentionTests" name="C696Red_Mention_in_reconnect_gap_survives_restart" />
+    </UnitTest>
+    <UnitTest name="Busy_local_and_remote_mentions_wait_for_idle" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.phonehome.tests/bin/debug/net9.0/antiphon.server.phonehome.tests.dll" id="5f577d3f-2e69-5233-be7a-6f4a4332f6bd">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="21306a14-7791-4539-a086-ba330e71624e" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.PhoneHome.Tests/bin/Debug/net9.0/Antiphon.Server.PhoneHome.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.PhoneHomeOutageMentionTests" name="Busy_local_and_remote_mentions_wait_for_idle" />
+    </UnitTest>
+    <UnitTest name="Occurrence_replay_is_idempotent_but_identical_new_mentions_are_distinct" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.phonehome.tests/bin/debug/net9.0/antiphon.server.phonehome.tests.dll" id="da77e624-4d0b-e637-051a-55679db56daf">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="7496067e-bfd8-4826-953f-90fd5bd0fc23" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.PhoneHome.Tests/bin/Debug/net9.0/Antiphon.Server.PhoneHome.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.PhoneHomeOutageMentionTests" name="Occurrence_replay_is_idempotent_but_identical_new_mentions_are_distinct" />
+    </UnitTest>
+    <UnitTest name="Split_line_and_completed_newline_accept_one_occurrence" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.phonehome.tests/bin/debug/net9.0/antiphon.server.phonehome.tests.dll" id="3161f6fd-8620-6faa-87ae-d81cd9d6a36b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="5b9a8ebb-c197-4d60-bb88-a4a325e18458" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.PhoneHome.Tests/bin/Debug/net9.0/Antiphon.Server.PhoneHome.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.PhoneHomeOutageMentionTests" name="Split_line_and_completed_newline_accept_one_occurrence" />
+    </UnitTest>
+    <UnitTest name="Accepted_mention_keeps_original_target_after_source_ends" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.phonehome.tests/bin/debug/net9.0/antiphon.server.phonehome.tests.dll" id="b6523468-2528-fc78-1609-d7b985507dd1">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="d71644fa-4083-4a7b-af8a-8fa045e12251" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.PhoneHome.Tests/bin/Debug/net9.0/Antiphon.Server.PhoneHome.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.PhoneHomeOutageMentionTests" name="Accepted_mention_keeps_original_target_after_source_ends" />
+    </UnitTest>
+    <UnitTest name="In_flight_mention_Enter_late_confirms_without_retyping" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.phonehome.tests/bin/debug/net9.0/antiphon.server.phonehome.tests.dll" id="37c5fb66-7302-84bc-2bd7-2932bc49847b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="c202e215-ead8-44a3-8dde-7714091edbcc" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.PhoneHome.Tests/bin/Debug/net9.0/Antiphon.Server.PhoneHome.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.PhoneHomeOutageMentionTests" name="In_flight_mention_Enter_late_confirms_without_retyping" />
+    </UnitTest>
+    <UnitTest name="Queued_activity_failure_does_not_duplicate_or_block_recovery" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.phonehome.tests/bin/debug/net9.0/antiphon.server.phonehome.tests.dll" id="a5368466-b8b9-448f-39ce-d3b6e47f7102">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="eb865caa-cb4d-49de-a650-91246f018eca" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.PhoneHome.Tests/bin/Debug/net9.0/Antiphon.Server.PhoneHome.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.PhoneHomeOutageMentionTests" name="Queued_activity_failure_does_not_duplicate_or_block_recovery" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="f07d73cc-519e-6e69-080b-ba3e05caa6b5" executionId="40d2fb07-c1c8-411e-a1d1-08b29129c8f8" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a1eb3a37-4054-dbfc-d8b4-ed04391cbb33" executionId="a19d453e-e640-4e49-a5b4-f6a6d62fabc5" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5f577d3f-2e69-5233-be7a-6f4a4332f6bd" executionId="21306a14-7791-4539-a086-ba330e71624e" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="da77e624-4d0b-e637-051a-55679db56daf" executionId="7496067e-bfd8-4826-953f-90fd5bd0fc23" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3161f6fd-8620-6faa-87ae-d81cd9d6a36b" executionId="5b9a8ebb-c197-4d60-bb88-a4a325e18458" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="b6523468-2528-fc78-1609-d7b985507dd1" executionId="d71644fa-4083-4a7b-af8a-8fa045e12251" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="37c5fb66-7302-84bc-2bd7-2932bc49847b" executionId="c202e215-ead8-44a3-8dde-7714091edbcc" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a5368466-b8b9-448f-39ce-d3b6e47f7102" executionId="eb865caa-cb4d-49de-a650-91246f018eca" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="8" executed="8" passed="8" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="6434b33729aa" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="6434b33729aa/Antiphon.Server.PhoneHome.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

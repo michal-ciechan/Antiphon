@@ -1,0 +1,57 @@
+
+  Determining projects to restore...
+/work/worktrees/ws-31-d3/src/Antiphon.RepoCommands/Antiphon.RepoCommands.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h [/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj]
+/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-4625-4j76-fww9
+/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-mr8r-92fq-pj8p
+/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-q834-8qmm-v933
+  Restored /work/worktrees/ws-31-d3/src/Antiphon.SessionRunner.Contracts/Antiphon.SessionRunner.Contracts.csproj (in 389 ms).
+  Restored /work/worktrees/ws-31-d3/src/Antiphon.PtyHost.Protocol/Antiphon.PtyHost.Protocol.csproj (in 398 ms).
+  Restored /work/worktrees/ws-31-d3/src/Antiphon.Agents.Pty/Antiphon.Agents.Pty.csproj (in 411 ms).
+  Restored /work/worktrees/ws-31-d3/src/Antiphon.PtyHost/Antiphon.PtyHost.csproj (in 411 ms).
+  Restored /work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj (in 465 ms).
+  12 of 17 projects are up-to-date for restore.
+/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-4625-4j76-fww9
+/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-mr8r-92fq-pj8p
+/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-q834-8qmm-v933
+  Antiphon.GitApi -> /work/worktrees/ws-31-d3/src/Antiphon.GitApi/bin/Debug/net9.0/Antiphon.GitApi.dll
+  Antiphon.FakeLlmApi -> /work/worktrees/ws-31-d3/src/Antiphon.FakeLlmApi/bin/Debug/net9.0/Antiphon.FakeLlmApi.dll
+/work/worktrees/ws-31-d3/src/Antiphon.RepoCommands/Antiphon.RepoCommands.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h
+  Antiphon.RepoCommands -> /work/worktrees/ws-31-d3/src/Antiphon.RepoCommands/bin/Debug/net9.0/Antiphon.RepoCommands.dll
+  Antiphon.Observability -> /work/worktrees/ws-31-d3/src/Antiphon.Observability/bin/Debug/net9.0/Antiphon.Observability.dll
+  Antiphon.SessionRunner.Contracts -> /work/worktrees/ws-31-d3/src/Antiphon.SessionRunner.Contracts/bin/Debug/net9.0/Antiphon.SessionRunner.Contracts.dll
+  Antiphon.GitInProcess -> /work/worktrees/ws-31-d3/src/Antiphon.GitInProcess/bin/Debug/net9.0/Antiphon.GitInProcess.dll
+  Antiphon.PtyHost.Protocol -> /work/worktrees/ws-31-d3/src/Antiphon.PtyHost.Protocol/bin/Debug/net9.0/Antiphon.PtyHost.Protocol.dll
+  Antiphon.Agents.Pty -> /work/worktrees/ws-31-d3/src/Antiphon.Agents.Pty/bin/Debug/net9.0/Antiphon.Agents.Pty.dll
+  Antiphon.Analyzers -> /work/worktrees/ws-31-d3/src/Antiphon.Analyzers/bin/Debug/netstandard2.0/Antiphon.Analyzers.dll
+  Antiphon.PtyHost.Client -> /work/worktrees/ws-31-d3/src/Antiphon.PtyHost.Client/bin/Debug/net9.0/Antiphon.PtyHost.Client.dll
+  Antiphon.PtyHost -> /work/worktrees/ws-31-d3/src/Antiphon.PtyHost/bin/Debug/net9.0/Antiphon.PtyHost.dll
+  Antiphon.CustodyTestChild -> /work/worktrees/ws-31-d3/tests/Antiphon.CustodyTestChild/bin/Debug/net9.0/Antiphon.CustodyTestChild.dll
+  Antiphon.SessionRunner.Abstractions -> /work/worktrees/ws-31-d3/src/Antiphon.SessionRunner.Abstractions/bin/Debug/net9.0/Antiphon.SessionRunner.Abstractions.dll
+  Antiphon.SessionRunner.Herdr -> /work/worktrees/ws-31-d3/src/Antiphon.SessionRunner.Herdr/bin/Debug/net9.0/Antiphon.SessionRunner.Herdr.dll
+  Antiphon.SessionRunner.Codex -> /work/worktrees/ws-31-d3/src/Antiphon.SessionRunner.Codex/bin/Debug/net9.0/Antiphon.SessionRunner.Codex.dll
+  Antiphon.SessionRunner -> /work/worktrees/ws-31-d3/src/Antiphon.SessionRunner/bin/Debug/net9.0/Antiphon.SessionRunner.dll
+  Antiphon.SessionRunner.Tests -> /work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/Antiphon.SessionRunner.Tests.dll
+  Determining projects to restore...
+  Restored /work/worktrees/ws-31-d3/src/Antiphon.SessionRunner.Contracts/Antiphon.SessionRunner.Contracts.csproj (in 502 ms).
+  Restored /work/worktrees/ws-31-d3/src/Antiphon.PtyHost.Protocol/Antiphon.PtyHost.Protocol.csproj (in 517 ms).
+  Restored /work/worktrees/ws-31-d3/src/Antiphon.Agents.Pty/Antiphon.Agents.Pty.csproj (in 537 ms).
+  Restored /work/worktrees/ws-31-d3/src/Antiphon.PtyHost/Antiphon.PtyHost.csproj (in 537 ms).
+  Antiphon.SessionRunner.Contracts -> /work/worktrees/ws-31-d3/src/Antiphon.SessionRunner.Contracts/bin/Debug/net9.0/Antiphon.SessionRunner.Contracts.dll
+  Antiphon.PtyHost.Protocol -> /work/worktrees/ws-31-d3/src/Antiphon.PtyHost.Protocol/bin/Debug/net9.0/Antiphon.PtyHost.Protocol.dll
+  Antiphon.Agents.Pty -> /work/worktrees/ws-31-d3/src/Antiphon.Agents.Pty/bin/Debug/net9.0/Antiphon.Agents.Pty.dll
+  Antiphon.PtyHost -> /work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/bin/Debug/net9.0/ptyhost-native/Antiphon.PtyHost.dll
+
+Build succeeded.
+
+/work/worktrees/ws-31-d3/src/Antiphon.RepoCommands/Antiphon.RepoCommands.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h [/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj]
+/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-4625-4j76-fww9
+/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-mr8r-92fq-pj8p
+/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-q834-8qmm-v933
+/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-4625-4j76-fww9
+/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-mr8r-92fq-pj8p
+/work/worktrees/ws-31-d3/tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-q834-8qmm-v933
+/work/worktrees/ws-31-d3/src/Antiphon.RepoCommands/Antiphon.RepoCommands.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h
+    8 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:10.67

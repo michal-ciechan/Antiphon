@@ -1,0 +1,329 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="0dde7352-a27d-44c4-b66f-fbcb294d5e00" name="@6434b33729aa 2026-12-28 09:04:38.4481986" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-28T09:03:52.2227252Z" queuing="2026-12-28T09:03:52.2227252Z" start="2026-12-28T09:03:52.2227252Z" finish="2026-12-28T09:04:38.4510369Z" />
+  <TestSettings name="default" id="2ec423a2-71b9-4035-860a-5d2e8d749cd9">
+    <Deployment runDeploymentRoot="_6434b33729aa_2026-12-28_09_04_38.4481986" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="74cc59a0-5f47-49e5-86b9-cb20bb117834" testId="cbdc1f22-9f9a-bba3-f850-92b61f81bcff" testName="Every_listed_project_is_built_by_this_project" computerName="6434b33729aa" duration="00:00:00.0633106" startTime="2026-12-28T09:03:53.8892723+00:00" endTime="2026-12-28T09:03:53.9525829+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="74cc59a0-5f47-49e5-86b9-cb20bb117834" />
+    <UnitTestResult executionId="9e292f19-5cc0-402a-a1be-cb869d8860bc" testId="3392769d-6e45-d603-ed3a-9f19e7218a70" testName="Listing_checks_stay_on_the_reader_lane" computerName="6434b33729aa" duration="00:00:00.0490598" startTime="2026-12-28T09:03:53.8891370+00:00" endTime="2026-12-28T09:03:53.9381968+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="9e292f19-5cc0-402a-a1be-cb869d8860bc" />
+    <UnitTestResult executionId="7e8e8664-7dfa-4de3-a135-167e4cd74241" testId="4058b7f3-d7c3-d606-64ce-d398688104e6" testName="Registry_matches_compiled_metadata(Antiphon·Tests·Checkpoints·Contracts)" computerName="6434b33729aa" duration="00:00:00.1392824" startTime="2026-12-28T09:03:53.8891074+00:00" endTime="2026-12-28T09:03:54.0283898+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="7e8e8664-7dfa-4de3-a135-167e4cd74241" />
+    <UnitTestResult executionId="26a41a26-1e05-4353-b697-eea908e35999" testId="154f66b9-0feb-93dd-fe97-7d764a41b32f" testName="Registry_matches_compiled_metadata(Antiphon·Tests·Checkpoints)" computerName="6434b33729aa" duration="00:00:00.6594947" startTime="2026-12-28T09:03:53.8892217+00:00" endTime="2026-12-28T09:03:54.5487164+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="26a41a26-1e05-4353-b697-eea908e35999" />
+    <UnitTestResult executionId="da55067c-19d7-4ec7-b72b-3e4d81f214ea" testId="e6812ab1-8707-17be-cd34-024bf7b55853" testName="No_checkpoint_class_carries_two_lanes" computerName="6434b33729aa" duration="00:00:00.6361674" startTime="2026-12-28T09:03:53.9901918+00:00" endTime="2026-12-28T09:03:54.6263592+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="da55067c-19d7-4ec7-b72b-3e4d81f214ea" />
+    <UnitTestResult executionId="328eee15-d792-4d99-a2ef-4ac2ec100eb2" testId="82f2916e-2638-cb02-a82e-9bda3e140bdc" testName="C1199_compiled_roster_is_the_required_one" computerName="6434b33729aa" duration="00:00:00.8067472" startTime="2026-12-28T09:03:53.8891189+00:00" endTime="2026-12-28T09:03:54.6958661+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="328eee15-d792-4d99-a2ef-4ac2ec100eb2" />
+    <UnitTestResult executionId="4e00620c-d5ef-4d8b-adec-4ae05911aaa1" testId="9dc387de-8ec9-6dad-a680-3b6984d953db" testName="Policy_rows_require_pinned_attribute(Antiphon·Tests·Checkpoints·Contracts)" computerName="6434b33729aa" duration="00:00:00.8337013" startTime="2026-12-28T09:03:53.8891637+00:00" endTime="2026-12-28T09:03:54.7228650+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="4e00620c-d5ef-4d8b-adec-4ae05911aaa1" />
+    <UnitTestResult executionId="0badbe99-63a0-439e-a386-fb1634b013c6" testId="df2839ef-410d-4706-e829-fca3d13070e8" testName="Checkpoint_tool_classes_carry_their_own_limiter" computerName="6434b33729aa" duration="00:00:00.9583866" startTime="2026-12-28T09:03:53.8892102+00:00" endTime="2026-12-28T09:03:54.8475968+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="0badbe99-63a0-439e-a386-fb1634b013c6" />
+    <UnitTestResult executionId="e14e1fb5-7fab-494d-99b1-1164b3c6e0ca" testId="d2619771-6ed8-c40a-59bc-439029864a9d" testName="Policy_rows_require_pinned_attribute(Antiphon·Tests·Checkpoints)" computerName="6434b33729aa" duration="00:00:00.9927543" startTime="2026-12-28T09:03:53.8891427+00:00" endTime="2026-12-28T09:03:54.8818970+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e14e1fb5-7fab-494d-99b1-1164b3c6e0ca" />
+    <UnitTestResult executionId="86e05e9b-25bf-40da-a136-1782353fae76" testId="6d33ba9b-f444-bfcc-5c26-b71706d5c65e" testName="Split_destinations_keep_the_retained_methods_execution_metadata" computerName="6434b33729aa" duration="00:00:01.3109494" startTime="2026-12-28T09:03:54.6278762+00:00" endTime="2026-12-28T09:03:55.9388256+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="86e05e9b-25bf-40da-a136-1782353fae76" />
+    <UnitTestResult executionId="e6d98637-9a66-4d4f-9db0-74479688bf39" testId="ca3c7ed3-238f-ea48-266f-036723b04a94" testName="Deferred_roster_entries_require_compiled_owners_in_their_assembly" computerName="6434b33729aa" duration="00:00:01.5160786" startTime="2026-12-28T09:03:54.6977442+00:00" endTime="2026-12-28T09:03:56.2138228+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e6d98637-9a66-4d4f-9db0-74479688bf39" />
+    <UnitTestResult executionId="277c8b71-100f-4788-bd98-240a0a50afde" testId="40d2068e-1a46-cc8b-1967-eaa8a8064a65" testName="ExactCoreRoster" computerName="6434b33729aa" duration="00:00:03.0547547" startTime="2026-12-28T09:03:54.5501574+00:00" endTime="2026-12-28T09:03:57.6049121+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="277c8b71-100f-4788-bd98-240a0a50afde" />
+    <UnitTestResult executionId="7d30a9e5-0ffd-4a25-aa36-686e96388645" testId="e8789451-0e15-f729-d840-f6da50aab9f0" testName="C1810_shared_checkout_source_keeps_marker_and_strict_limiter" computerName="6434b33729aa" duration="00:00:07.2259089" startTime="2026-12-28T09:03:53.9902122+00:00" endTime="2026-12-28T09:04:01.2161211+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="7d30a9e5-0ffd-4a25-aa36-686e96388645" />
+    <UnitTestResult executionId="71554ef8-1887-488d-a2d7-ef2de274b4e5" testId="7e02fef0-e8f6-d4c9-3fbc-79722c781cdc" testName="C2082_Historical_rows_keep_their_expanded_cases" computerName="6434b33729aa" duration="00:00:31.2796042" startTime="2026-12-28T09:03:54.0352997+00:00" endTime="2026-12-28T09:04:25.3149039+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="71554ef8-1887-488d-a2d7-ef2de274b4e5" />
+    <UnitTestResult executionId="6e0a9c98-c85f-45f7-9390-f937c4ae84c7" testId="50db4673-9fcd-321b-a045-ca5488ddbe1d" testName="C2082_Compiled_cases_match_the_roster" computerName="6434b33729aa" duration="00:00:43.2347120" startTime="2026-12-28T09:03:54.7237307+00:00" endTime="2026-12-28T09:04:37.9584427+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="6e0a9c98-c85f-45f7-9390-f937c4ae84c7" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="Every_listed_project_is_built_by_this_project" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.assemblycensus/bin/debug/net9.0/antiphon.tests.assemblycensus.dll" id="cbdc1f22-9f9a-bba3-f850-92b61f81bcff">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="74cc59a0-5f47-49e5-86b9-cb20bb117834" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.AssemblyCensus/bin/Debug/net9.0/Antiphon.Tests.AssemblyCensus.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.CensusAssembliesTests" name="Every_listed_project_is_built_by_this_project" />
+    </UnitTest>
+    <UnitTest name="Listing_checks_stay_on_the_reader_lane" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.assemblycensus/bin/debug/net9.0/antiphon.tests.assemblycensus.dll" id="3392769d-6e45-d603-ed3a-9f19e7218a70">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="9e292f19-5cc0-402a-a1be-cb869d8860bc" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.AssemblyCensus/bin/Debug/net9.0/Antiphon.Tests.AssemblyCensus.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.CensusAssembliesTests" name="Listing_checks_stay_on_the_reader_lane" />
+    </UnitTest>
+    <UnitTest name="Registry_matches_compiled_metadata(Antiphon·Tests·Checkpoints·Contracts)" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.assemblycensus/bin/debug/net9.0/antiphon.tests.assemblycensus.dll" id="4058b7f3-d7c3-d606-64ce-d398688104e6">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="7e8e8664-7dfa-4de3-a135-167e4cd74241" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.AssemblyCensus/bin/Debug/net9.0/Antiphon.Tests.AssemblyCensus.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.CheckpointAssemblyGuardTests" name="Registry_matches_compiled_metadata" />
+    </UnitTest>
+    <UnitTest name="Registry_matches_compiled_metadata(Antiphon·Tests·Checkpoints)" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.assemblycensus/bin/debug/net9.0/antiphon.tests.assemblycensus.dll" id="154f66b9-0feb-93dd-fe97-7d764a41b32f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="26a41a26-1e05-4353-b697-eea908e35999" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.AssemblyCensus/bin/Debug/net9.0/Antiphon.Tests.AssemblyCensus.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.CheckpointAssemblyGuardTests" name="Registry_matches_compiled_metadata" />
+    </UnitTest>
+    <UnitTest name="No_checkpoint_class_carries_two_lanes" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.assemblycensus/bin/debug/net9.0/antiphon.tests.assemblycensus.dll" id="e6812ab1-8707-17be-cd34-024bf7b55853">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="da55067c-19d7-4ec7-b72b-3e4d81f214ea" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.AssemblyCensus/bin/Debug/net9.0/Antiphon.Tests.AssemblyCensus.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.CheckpointLaneCensusTests" name="No_checkpoint_class_carries_two_lanes" />
+    </UnitTest>
+    <UnitTest name="C1199_compiled_roster_is_the_required_one" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.assemblycensus/bin/debug/net9.0/antiphon.tests.assemblycensus.dll" id="82f2916e-2638-cb02-a82e-9bda3e140bdc">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="328eee15-d792-4d99-a2ef-4ac2ec100eb2" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.AssemblyCensus/bin/Debug/net9.0/Antiphon.Tests.AssemblyCensus.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.CheckpointAssemblyGuardTests" name="C1199_compiled_roster_is_the_required_one" />
+    </UnitTest>
+    <UnitTest name="Policy_rows_require_pinned_attribute(Antiphon·Tests·Checkpoints·Contracts)" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.assemblycensus/bin/debug/net9.0/antiphon.tests.assemblycensus.dll" id="9dc387de-8ec9-6dad-a680-3b6984d953db">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="4e00620c-d5ef-4d8b-adec-4ae05911aaa1" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.AssemblyCensus/bin/Debug/net9.0/Antiphon.Tests.AssemblyCensus.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.CheckpointAssemblyGuardTests" name="Policy_rows_require_pinned_attribute" />
+    </UnitTest>
+    <UnitTest name="Checkpoint_tool_classes_carry_their_own_limiter" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.assemblycensus/bin/debug/net9.0/antiphon.tests.assemblycensus.dll" id="df2839ef-410d-4706-e829-fca3d13070e8">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="0badbe99-63a0-439e-a386-fb1634b013c6" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.AssemblyCensus/bin/Debug/net9.0/Antiphon.Tests.AssemblyCensus.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.CheckpointLaneCensusTests" name="Checkpoint_tool_classes_carry_their_own_limiter" />
+    </UnitTest>
+    <UnitTest name="Policy_rows_require_pinned_attribute(Antiphon·Tests·Checkpoints)" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.assemblycensus/bin/debug/net9.0/antiphon.tests.assemblycensus.dll" id="d2619771-6ed8-c40a-59bc-439029864a9d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="e14e1fb5-7fab-494d-99b1-1164b3c6e0ca" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.AssemblyCensus/bin/Debug/net9.0/Antiphon.Tests.AssemblyCensus.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.CheckpointAssemblyGuardTests" name="Policy_rows_require_pinned_attribute" />
+    </UnitTest>
+    <UnitTest name="Split_destinations_keep_the_retained_methods_execution_metadata" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.assemblycensus/bin/debug/net9.0/antiphon.tests.assemblycensus.dll" id="6d33ba9b-f444-bfcc-5c26-b71706d5c65e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="86e05e9b-25bf-40da-a136-1782353fae76" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.AssemblyCensus/bin/Debug/net9.0/Antiphon.Tests.AssemblyCensus.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.RepositoryInvariantRosterTests" name="Split_destinations_keep_the_retained_methods_execution_metadata" />
+    </UnitTest>
+    <UnitTest name="Deferred_roster_entries_require_compiled_owners_in_their_assembly" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.assemblycensus/bin/debug/net9.0/antiphon.tests.assemblycensus.dll" id="ca3c7ed3-238f-ea48-266f-036723b04a94">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="e6d98637-9a66-4d4f-9db0-74479688bf39" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.AssemblyCensus/bin/Debug/net9.0/Antiphon.Tests.AssemblyCensus.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.RepositoryInvariantRosterTests" name="Deferred_roster_entries_require_compiled_owners_in_their_assembly" />
+    </UnitTest>
+    <UnitTest name="ExactCoreRoster" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.assemblycensus/bin/debug/net9.0/antiphon.tests.assemblycensus.dll" id="40d2068e-1a46-cc8b-1967-eaa8a8064a65">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="277c8b71-100f-4788-bd98-240a0a50afde" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.AssemblyCensus/bin/Debug/net9.0/Antiphon.Tests.AssemblyCensus.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.LiveClaudeCoreRosterTests" name="ExactCoreRoster" />
+    </UnitTest>
+    <UnitTest name="C1810_shared_checkout_source_keeps_marker_and_strict_limiter" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.assemblycensus/bin/debug/net9.0/antiphon.tests.assemblycensus.dll" id="e8789451-0e15-f729-d840-f6da50aab9f0">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="7d30a9e5-0ffd-4a25-aa36-686e96388645" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.AssemblyCensus/bin/Debug/net9.0/Antiphon.Tests.AssemblyCensus.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.CheckpointLaneCensusTests" name="C1810_shared_checkout_source_keeps_marker_and_strict_limiter" />
+    </UnitTest>
+    <UnitTest name="C2082_Historical_rows_keep_their_expanded_cases" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.assemblycensus/bin/debug/net9.0/antiphon.tests.assemblycensus.dll" id="7e02fef0-e8f6-d4c9-3fbc-79722c781cdc">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+      </TestCategory>
+      <Execution id="71554ef8-1887-488d-a2d7-ef2de274b4e5" />
+      <Properties>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.AssemblyCensus/bin/Debug/net9.0/Antiphon.Tests.AssemblyCensus.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.HistoricalCheckpointCaseSelectionTests" name="C2082_Historical_rows_keep_their_expanded_cases" />
+    </UnitTest>
+    <UnitTest name="C2082_Compiled_cases_match_the_roster" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests.assemblycensus/bin/debug/net9.0/antiphon.tests.assemblycensus.dll" id="50db4673-9fcd-321b-a045-ca5488ddbe1d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="RepositoryInvariant" />
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="6e0a9c98-c85f-45f7-9390-f937c4ae84c7" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>RepositoryInvariant</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests.AssemblyCensus/bin/Debug/net9.0/Antiphon.Tests.AssemblyCensus.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Invariants.RepositoryInvariantRosterTests" name="C2082_Compiled_cases_match_the_roster" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="cbdc1f22-9f9a-bba3-f850-92b61f81bcff" executionId="74cc59a0-5f47-49e5-86b9-cb20bb117834" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3392769d-6e45-d603-ed3a-9f19e7218a70" executionId="9e292f19-5cc0-402a-a1be-cb869d8860bc" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4058b7f3-d7c3-d606-64ce-d398688104e6" executionId="7e8e8664-7dfa-4de3-a135-167e4cd74241" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="154f66b9-0feb-93dd-fe97-7d764a41b32f" executionId="26a41a26-1e05-4353-b697-eea908e35999" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="e6812ab1-8707-17be-cd34-024bf7b55853" executionId="da55067c-19d7-4ec7-b72b-3e4d81f214ea" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="82f2916e-2638-cb02-a82e-9bda3e140bdc" executionId="328eee15-d792-4d99-a2ef-4ac2ec100eb2" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="9dc387de-8ec9-6dad-a680-3b6984d953db" executionId="4e00620c-d5ef-4d8b-adec-4ae05911aaa1" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="df2839ef-410d-4706-e829-fca3d13070e8" executionId="0badbe99-63a0-439e-a386-fb1634b013c6" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="d2619771-6ed8-c40a-59bc-439029864a9d" executionId="e14e1fb5-7fab-494d-99b1-1164b3c6e0ca" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="6d33ba9b-f444-bfcc-5c26-b71706d5c65e" executionId="86e05e9b-25bf-40da-a136-1782353fae76" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ca3c7ed3-238f-ea48-266f-036723b04a94" executionId="e6d98637-9a66-4d4f-9db0-74479688bf39" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="40d2068e-1a46-cc8b-1967-eaa8a8064a65" executionId="277c8b71-100f-4788-bd98-240a0a50afde" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="e8789451-0e15-f729-d840-f6da50aab9f0" executionId="7d30a9e5-0ffd-4a25-aa36-686e96388645" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="7e02fef0-e8f6-d4c9-3fbc-79722c781cdc" executionId="71554ef8-1887-488d-a2d7-ef2de274b4e5" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="50db4673-9fcd-321b-a045-ca5488ddbe1d" executionId="6e0a9c98-c85f-45f7-9390-f937c4ae84c7" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="15" executed="15" passed="15" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="6434b33729aa" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="6434b33729aa/Antiphon.Tests.AssemblyCensus-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

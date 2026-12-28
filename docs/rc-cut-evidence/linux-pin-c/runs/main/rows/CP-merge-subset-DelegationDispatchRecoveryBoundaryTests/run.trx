@@ -1,0 +1,342 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="3cd9bb66-c502-44f5-ba5b-9f9bfcc58a33" name="@6434b33729aa 2026-12-28 07:44:28.3748116" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-28T07:43:50.1504092Z" queuing="2026-12-28T07:43:50.1504092Z" start="2026-12-28T07:43:50.1504092Z" finish="2026-12-28T07:44:28.3762691Z" />
+  <TestSettings name="default" id="981bd67e-f168-4354-b72c-e23f3196ca0e">
+    <Deployment runDeploymentRoot="_6434b33729aa_2026-12-28_07_44_28.3748116" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="d85d4700-cc7b-44bc-a428-d6065e0c6225" testId="43677219-9491-4cd6-bbc6-0f240f53f2a5" testName="C1149_C1150_Statement_budgets(runner-unknown-close-scan, 5)" computerName="6434b33729aa" duration="00:00:00.5733323" startTime="2026-12-28T07:44:15.0852498+00:00" endTime="2026-12-28T07:44:15.6585821+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d85d4700-cc7b-44bc-a428-d6065e0c6225">
+      <Output>
+        <StdOut>[CARD-0204] SessionRunner__BaseUrl=http://127.0.0.1:1, Delegation__CheckInterpreterEnabled=false, Delegation__DiagnoseEnabled=false and Delegation__OutputDistillerEnabled=false for every Program boot in this assembly (inherited SessionRunner__BaseUrl='&lt;unset&gt;') - test hosts never launch on the production session-runner.
+[CARD-0298] Hangfire__ServerEnabled=false for every Program boot in this assembly - test hosts never start a Hangfire worker (no WMI census, no production-runner list).
+[CARD-1222] ZombieCensus__Enabled=false for every Program boot in this assembly - ZombieCensus:Enabled true off Windows fails startup validation.
+[CARD-2711] RepositoryGitMaintenance__Enabled=false for every Program boot in this assembly - its repository list defaults to the operator's C:\src\Antiphon checkout on Windows.
+[CARD-2816] Delegation__OrchestratorInstructions__Path=/tmp/aslot-84a5e2a6/antiphon-test-data/aa74929bc92b482cb7027b82506cc678/orchestrator/ANTIPHON_ORCHESTRATOR_INSTRUCTIONS.md for every Program boot in this assembly - test hosts never write the operator's orchestrator instructions file.
+[CARD-0045] cleared inherited ANTIPHON_PTY_BACKEND='inbox' — pty tests declare their backend; the suite means the same thing whoever launched it.
+[testcontainers.org 00:00:00.38] Connected to Docker:
+  Host: unix:///var/run/docker.sock
+  Server Version: 27.5.1
+  Kernel Version: 4.15.0-213-generic
+  API Version: 1.47
+  Operating System: Debian GNU/Linux 12 (bookworm) (containerized)
+  Total Memory: 125.90 GB
+[testcontainers.org 00:00:01.54] Docker container e76b14338fa7 created
+[testcontainers.org 00:00:01.76] Start Docker container e76b14338fa7
+[testcontainers.org 00:00:02.38] Wait for Docker container e76b14338fa7 to complete readiness checks
+[testcontainers.org 00:00:02.41] Execute "pg_isready --host localhost --dbname antiphon_test --username test" at Docker container e76b14338fa7
+[testcontainers.org 00:00:03.60] Execute "pg_isready --host localhost --dbname antiphon_test --username test" at Docker container e76b14338fa7
+[testcontainers.org 00:00:03.71] Docker container e76b14338fa7 ready
+ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests.1.1.C1149_C1150_Statement_budgets(System.String, System.Int32).6.1.0
+</StdOut>
+        <StdErr>C1420 schema-cache image key=67eb459444611c74a3b421fbe491bd42 ms=6170
+</StdErr>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="e9ba5b99-72d6-45f2-9336-abfc81aa5622" testId="feeae4f8-121f-d766-08dd-3368ec45dbaa" testName="C1149_C1150_Statement_budgets(due-absent-hold, 19)" computerName="6434b33729aa" duration="00:00:00.7435380" startTime="2026-12-28T07:44:15.0852763+00:00" endTime="2026-12-28T07:44:15.8288143+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e9ba5b99-72d6-45f2-9336-abfc81aa5622">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests.1.1.C1149_C1150_Statement_budgets(System.String, System.Int32).7.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="b53d58ab-8a47-409d-a662-8c8b3504d554" testId="f7126756-dcae-0263-1460-feed8942aefd" testName="C1149_C1150_Statement_budgets(held-dispatched-tick, 19)" computerName="6434b33729aa" duration="00:00:01.8835255" startTime="2026-12-28T07:44:15.0851974+00:00" endTime="2026-12-28T07:44:16.9687229+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="b53d58ab-8a47-409d-a662-8c8b3504d554">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests.1.1.C1149_C1150_Statement_budgets(System.String, System.Int32).1.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="f19bfdad-dcdc-4889-9781-116e27f0073c" testId="68275101-6076-6421-e5e9-1d08ade6eadc" testName="C1149_C1150_Statement_budgets(working-live-tick, 19)" computerName="6434b33729aa" duration="00:00:01.1652439" startTime="2026-12-28T07:44:15.8464692+00:00" endTime="2026-12-28T07:44:17.0117131+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f19bfdad-dcdc-4889-9781-116e27f0073c">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests.1.1.C1149_C1150_Statement_budgets(System.String, System.Int32).2.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="7f931807-1080-46ae-81fd-618697986b08" testId="49119b87-8aea-e22f-e9fa-d5f408a8d26c" testName="C1149_C1150_Statement_budgets(repeated-blocked-tick, 17)" computerName="6434b33729aa" duration="00:00:01.9322567" startTime="2026-12-28T07:44:15.0852209+00:00" endTime="2026-12-28T07:44:17.0174776+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="7f931807-1080-46ae-81fd-618697986b08">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests.1.1.C1149_C1150_Statement_budgets(System.String, System.Int32).8.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="0c424502-0561-4974-a6a8-dce0c4c88f21" testId="5b422ff1-d9fc-b4fa-bb9c-bea0f0ee9294" testName="C1149_C1150_Statement_budgets(inside-grace-absent-scan, 4)" computerName="6434b33729aa" duration="00:00:00.1666755" startTime="2026-12-28T07:44:16.9698793+00:00" endTime="2026-12-28T07:44:17.1365548+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="0c424502-0561-4974-a6a8-dce0c4c88f21">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests.1.1.C1149_C1150_Statement_budgets(System.String, System.Int32).3.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="2700249a-6f2f-46a2-bb34-0f0249a8213a" testId="b93ecf16-d8c8-7537-133a-df87a7dead24" testName="C1149_C1150_Statement_budgets(first-dead-session-observation, 19)" computerName="6434b33729aa" duration="00:00:00.1831321" startTime="2026-12-28T07:44:17.0122255+00:00" endTime="2026-12-28T07:44:17.1953576+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="2700249a-6f2f-46a2-bb34-0f0249a8213a">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests.1.1.C1149_C1150_Statement_budgets(System.String, System.Int32).4.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="17678e55-0c97-4523-87a4-38273e5a062c" testId="54bb0f41-0c6f-92ee-d22d-2d22666605ee" testName="C1149_C1150_Statement_budgets(initial-refused-dispatch, 46)" computerName="6434b33729aa" duration="00:00:03.6464163" startTime="2026-12-28T07:44:15.8464694+00:00" endTime="2026-12-28T07:44:19.4928857+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="17678e55-0c97-4523-87a4-38273e5a062c">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests.1.1.C1149_C1150_Statement_budgets(System.String, System.Int32).5.1.0
+</StdOut>
+        <StdErr>[TUnit] External span cap of 100 reached; subsequent spans will be dropped. Set TUNIT_OTEL_MAX_EXTERNAL_SPANS to raise the limit.
+</StdErr>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="39cff2e8-52ee-4a96-9978-fc2a9bd161a9" testId="3374d782-67f4-5e0d-2065-900453afb990" testName="C1149_C1150_Statement_budgets(running-recovery-readiness-hold, 12)" computerName="6434b33729aa" duration="00:00:00.5307979" startTime="2026-12-28T07:44:19.4937138+00:00" endTime="2026-12-28T07:44:20.0245117+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="39cff2e8-52ee-4a96-9978-fc2a9bd161a9">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests.1.1.C1149_C1150_Statement_budgets(System.String, System.Int32).12.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="9b897a26-e7cd-462e-bc58-640480e37430" testId="666abf45-f1d5-4d45-ece7-8a79bea0b2ae" testName="C1149_C1150_Statement_budgets(running-recovery-missing-brief, 64)" computerName="6434b33729aa" duration="00:00:03.5236425" startTime="2026-12-28T07:44:17.1370505+00:00" endTime="2026-12-28T07:44:20.6606930+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="9b897a26-e7cd-462e-bc58-640480e37430">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests.1.1.C1149_C1150_Statement_budgets(System.String, System.Int32).10.1.0
+</StdOut>
+      </Output>
+      <ResultFiles>
+        <ResultFile path="6434b33729aa/c1529-running-recovery-missing-brief-20261228T074420579Z-18147.sql.txt" />
+      </ResultFiles>
+    </UnitTestResult>
+    <UnitTestResult executionId="5fc3083a-3091-4882-9579-3b54b0e136ab" testId="d9e71fc9-92bb-c6a9-61c0-638fa40ccdf5" testName="C1149_C1150_Statement_budgets(running-recovery-existing-brief, 69)" computerName="6434b33729aa" duration="00:00:03.7080628" startTime="2026-12-28T07:44:17.0181605+00:00" endTime="2026-12-28T07:44:20.7262233+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="5fc3083a-3091-4882-9579-3b54b0e136ab">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests.1.1.C1149_C1150_Statement_budgets(System.String, System.Int32).9.1.0
+</StdOut>
+      </Output>
+      <ResultFiles>
+        <ResultFile path="6434b33729aa/c1529-running-recovery-existing-brief-20261228T074420634Z-18147.sql.txt" />
+      </ResultFiles>
+    </UnitTestResult>
+    <UnitTestResult executionId="20baef06-9753-412b-8e2e-cf2a6177ad05" testId="a5269e10-8039-f6c2-2a6c-dab445ebe343" testName="C1149_C1150_Statement_budgets(repeated-discovery-after-delivery, 6)" computerName="6434b33729aa" duration="00:00:03.7447463" startTime="2026-12-28T07:44:17.1958368+00:00" endTime="2026-12-28T07:44:20.9405831+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="20baef06-9753-412b-8e2e-cf2a6177ad05">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests.1.1.C1149_C1150_Statement_budgets(System.String, System.Int32).11.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="a990ab0d-d179-4eb6-bec2-e6afa73087b3" testId="73e89093-af83-af58-179a-d1dbdb81969e" testName="C1149_C1150_Statement_budgets(empty-healthy-scan, 5)" computerName="6434b33729aa" duration="00:00:00.3269428" startTime="2026-12-28T07:44:20.6622690+00:00" endTime="2026-12-28T07:44:20.9892118+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="a990ab0d-d179-4eb6-bec2-e6afa73087b3">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests.1.1.C1149_C1150_Statement_budgets(System.String, System.Int32).14.1.0
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="9e4efdd2-d17d-434f-8658-2c604ce9cb00" testId="4e23bb35-03c5-bb50-b1fe-310bd1ffaa20" testName="C1149_C1150_Statement_budgets(watchdog-first-recovery, 64)" computerName="6434b33729aa" duration="00:00:01.2474494" startTime="2026-12-28T07:44:20.0257643+00:00" endTime="2026-12-28T07:44:21.2732137+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="9e4efdd2-d17d-434f-8658-2c604ce9cb00">
+      <Output>
+        <StdOut>ANTIPHON_TEST_PHASE_ID Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests.1.1.C1149_C1150_Statement_budgets(System.String, System.Int32).13.1.0
+[testcontainers.org 00:00:26.15] Stop Docker container e76b14338fa7
+</StdOut>
+      </Output>
+      <ResultFiles>
+        <ResultFile path="6434b33729aa/c1529-watchdog-first-recovery-20261228T074421228Z-18147.sql.txt" />
+      </ResultFiles>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="C1149_C1150_Statement_budgets(runner-unknown-close-scan, 5)" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="43677219-9491-4cd6-bbc6-0f240f53f2a5">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="d85d4700-cc7b-44bc-a428-d6065e0c6225" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests" name="C1149_C1150_Statement_budgets" />
+    </UnitTest>
+    <UnitTest name="C1149_C1150_Statement_budgets(due-absent-hold, 19)" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="feeae4f8-121f-d766-08dd-3368ec45dbaa">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="e9ba5b99-72d6-45f2-9336-abfc81aa5622" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests" name="C1149_C1150_Statement_budgets" />
+    </UnitTest>
+    <UnitTest name="C1149_C1150_Statement_budgets(held-dispatched-tick, 19)" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="f7126756-dcae-0263-1460-feed8942aefd">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="b53d58ab-8a47-409d-a662-8c8b3504d554" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests" name="C1149_C1150_Statement_budgets" />
+    </UnitTest>
+    <UnitTest name="C1149_C1150_Statement_budgets(working-live-tick, 19)" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="68275101-6076-6421-e5e9-1d08ade6eadc">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="f19bfdad-dcdc-4889-9781-116e27f0073c" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests" name="C1149_C1150_Statement_budgets" />
+    </UnitTest>
+    <UnitTest name="C1149_C1150_Statement_budgets(repeated-blocked-tick, 17)" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="49119b87-8aea-e22f-e9fa-d5f408a8d26c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="7f931807-1080-46ae-81fd-618697986b08" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests" name="C1149_C1150_Statement_budgets" />
+    </UnitTest>
+    <UnitTest name="C1149_C1150_Statement_budgets(inside-grace-absent-scan, 4)" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="5b422ff1-d9fc-b4fa-bb9c-bea0f0ee9294">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="0c424502-0561-4974-a6a8-dce0c4c88f21" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests" name="C1149_C1150_Statement_budgets" />
+    </UnitTest>
+    <UnitTest name="C1149_C1150_Statement_budgets(first-dead-session-observation, 19)" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="b93ecf16-d8c8-7537-133a-df87a7dead24">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="2700249a-6f2f-46a2-bb34-0f0249a8213a" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests" name="C1149_C1150_Statement_budgets" />
+    </UnitTest>
+    <UnitTest name="C1149_C1150_Statement_budgets(initial-refused-dispatch, 46)" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="54bb0f41-0c6f-92ee-d22d-2d22666605ee">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="17678e55-0c97-4523-87a4-38273e5a062c" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests" name="C1149_C1150_Statement_budgets" />
+    </UnitTest>
+    <UnitTest name="C1149_C1150_Statement_budgets(running-recovery-readiness-hold, 12)" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="3374d782-67f4-5e0d-2065-900453afb990">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="39cff2e8-52ee-4a96-9978-fc2a9bd161a9" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests" name="C1149_C1150_Statement_budgets" />
+    </UnitTest>
+    <UnitTest name="C1149_C1150_Statement_budgets(running-recovery-missing-brief, 64)" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="666abf45-f1d5-4d45-ece7-8a79bea0b2ae">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="9b897a26-e7cd-462e-bc58-640480e37430" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests" name="C1149_C1150_Statement_budgets" />
+    </UnitTest>
+    <UnitTest name="C1149_C1150_Statement_budgets(running-recovery-existing-brief, 69)" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="d9e71fc9-92bb-c6a9-61c0-638fa40ccdf5">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="5fc3083a-3091-4882-9579-3b54b0e136ab" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests" name="C1149_C1150_Statement_budgets" />
+    </UnitTest>
+    <UnitTest name="C1149_C1150_Statement_budgets(repeated-discovery-after-delivery, 6)" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="a5269e10-8039-f6c2-2a6c-dab445ebe343">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="20baef06-9753-412b-8e2e-cf2a6177ad05" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests" name="C1149_C1150_Statement_budgets" />
+    </UnitTest>
+    <UnitTest name="C1149_C1150_Statement_budgets(empty-healthy-scan, 5)" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="73e89093-af83-af58-179a-d1dbdb81969e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="a990ab0d-d179-4eb6-bec2-e6afa73087b3" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests" name="C1149_C1150_Statement_budgets" />
+    </UnitTest>
+    <UnitTest name="C1149_C1150_Statement_budgets(watchdog-first-recovery, 64)" storage="/work/worktrees/ws-31-d3/tests/antiphon.tests/bin/debug/net9.0/antiphon.tests.dll" id="4e23bb35-03c5-bb50-b1fe-310bd1ffaa20">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="9e4efdd2-d17d-434f-8658-2c604ce9cb00" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Tests/bin/Debug/net9.0/Antiphon.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.DelegationDispatchRecoveryBoundaryTests" name="C1149_C1150_Statement_budgets" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="43677219-9491-4cd6-bbc6-0f240f53f2a5" executionId="d85d4700-cc7b-44bc-a428-d6065e0c6225" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="feeae4f8-121f-d766-08dd-3368ec45dbaa" executionId="e9ba5b99-72d6-45f2-9336-abfc81aa5622" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f7126756-dcae-0263-1460-feed8942aefd" executionId="b53d58ab-8a47-409d-a662-8c8b3504d554" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="68275101-6076-6421-e5e9-1d08ade6eadc" executionId="f19bfdad-dcdc-4889-9781-116e27f0073c" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="49119b87-8aea-e22f-e9fa-d5f408a8d26c" executionId="7f931807-1080-46ae-81fd-618697986b08" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5b422ff1-d9fc-b4fa-bb9c-bea0f0ee9294" executionId="0c424502-0561-4974-a6a8-dce0c4c88f21" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="b93ecf16-d8c8-7537-133a-df87a7dead24" executionId="2700249a-6f2f-46a2-bb34-0f0249a8213a" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="54bb0f41-0c6f-92ee-d22d-2d22666605ee" executionId="17678e55-0c97-4523-87a4-38273e5a062c" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3374d782-67f4-5e0d-2065-900453afb990" executionId="39cff2e8-52ee-4a96-9978-fc2a9bd161a9" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="666abf45-f1d5-4d45-ece7-8a79bea0b2ae" executionId="9b897a26-e7cd-462e-bc58-640480e37430" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="d9e71fc9-92bb-c6a9-61c0-638fa40ccdf5" executionId="5fc3083a-3091-4882-9579-3b54b0e136ab" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a5269e10-8039-f6c2-2a6c-dab445ebe343" executionId="20baef06-9753-412b-8e2e-cf2a6177ad05" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="73e89093-af83-af58-179a-d1dbdb81969e" executionId="a990ab0d-d179-4eb6-bec2-e6afa73087b3" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4e23bb35-03c5-bb50-b1fe-310bd1ffaa20" executionId="9e4efdd2-d17d-434f-8658-2c604ce9cb00" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="14" executed="14" passed="14" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="6434b33729aa" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="6434b33729aa/Antiphon.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

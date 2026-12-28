@@ -1,0 +1,689 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="d8d39518-d341-4b19-b188-4dd99bdb539d" name="@6434b33729aa 2026-12-28 08:45:29.0365737" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-28T08:44:54.7505023Z" queuing="2026-12-28T08:44:54.7505023Z" start="2026-12-28T08:44:54.7505023Z" finish="2026-12-28T08:45:29.0377229Z" />
+  <TestSettings name="default" id="a691901e-1947-43be-9dc3-7cc5b567b6ca">
+    <Deployment runDeploymentRoot="_6434b33729aa_2026-12-28_08_45_29.0365737" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="f95d7880-b3bc-4e7b-88e4-4f02078d1c36" testId="86234541-ba2f-99b4-8e26-74aec73f3bfc" testName="C488_ApprovalReceiptNeedsCompleteBody" computerName="6434b33729aa" duration="00:00:10.8148735" startTime="2026-12-28T08:45:03.7550485+00:00" endTime="2026-12-28T08:45:14.5699220+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f95d7880-b3bc-4e7b-88e4-4f02078d1c36" />
+    <UnitTestResult executionId="e704991e-dfd5-4f62-9483-648dbfd73bec" testId="8af7a69b-4f94-dd99-3f48-4d1386adf687" testName="C488_ApprovalReceiptNeedsUserPrompt" computerName="6434b33729aa" duration="00:00:10.8160498" startTime="2026-12-28T08:45:03.7551027+00:00" endTime="2026-12-28T08:45:14.5711525+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e704991e-dfd5-4f62-9483-648dbfd73bec" />
+    <UnitTestResult executionId="73298fab-008d-4abc-bae8-f816822fe47c" testId="19b3e9f9-6115-b103-e1e1-372bc5de3cc5" testName="C488_ApprovalReceiptNeedsDestination" computerName="6434b33729aa" duration="00:00:10.8181404" startTime="2026-12-28T08:45:03.7551119+00:00" endTime="2026-12-28T08:45:14.5732523+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="73298fab-008d-4abc-bae8-f816822fe47c">
+      <Output>
+        <StdOut>[CARD-0204] SessionRunner__BaseUrl=http://127.0.0.1:1, Delegation__CheckInterpreterEnabled=false, Delegation__DiagnoseEnabled=false and Delegation__OutputDistillerEnabled=false for every Program boot in this assembly (inherited SessionRunner__BaseUrl='&lt;unset&gt;') - test hosts never launch on the production session-runner.
+[CARD-0298] Hangfire__ServerEnabled=false for every Program boot in this assembly - test hosts never start a Hangfire worker (no WMI census, no production-runner list).
+[CARD-1222] ZombieCensus__Enabled=false for every Program boot in this assembly - ZombieCensus:Enabled true off Windows fails startup validation.
+[CARD-2711] RepositoryGitMaintenance__Enabled=false for every Program boot in this assembly - its repository list defaults to the operator's C:\src\Antiphon checkout on Windows.
+[CARD-2816] Delegation__OrchestratorInstructions__Path=/tmp/aslot-03c5e112/antiphon-test-data/b954d6258be24c96bb59cd90aa89d294/orchestrator/ANTIPHON_ORCHESTRATOR_INSTRUCTIONS.md for every Program boot in this assembly - test hosts never write the operator's orchestrator instructions file.
+[CARD-0045] cleared inherited ANTIPHON_PTY_BACKEND='inbox' — pty tests declare their backend; the suite means the same thing whoever launched it.
+[testcontainers.org 00:00:00.23] Connected to Docker:
+  Host: unix:///var/run/docker.sock
+  Server Version: 27.5.1
+  Kernel Version: 4.15.0-213-generic
+  API Version: 1.47
+  Operating System: Debian GNU/Linux 12 (bookworm) (containerized)
+  Total Memory: 125.90 GB
+[testcontainers.org 00:00:00.59] Docker container fbd14b78dbdc created
+[testcontainers.org 00:00:00.77] Start Docker container fbd14b78dbdc
+[testcontainers.org 00:00:01.33] Wait for Docker container fbd14b78dbdc to complete readiness checks
+[testcontainers.org 00:00:01.34] Execute "pg_isready --host localhost --dbname antiphon_test --username test" at Docker container fbd14b78dbdc
+[testcontainers.org 00:00:02.51] Execute "pg_isready --host localhost --dbname antiphon_test --username test" at Docker container fbd14b78dbdc
+[testcontainers.org 00:00:02.58] Docker container fbd14b78dbdc ready
+</StdOut>
+        <StdErr>C1420 schema-cache image key=67eb459444611c74a3b421fbe491bd42 ms=4252
+</StdErr>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="4c08d6c8-e6f7-468e-88eb-2f91ed837b81" testId="22914db7-fbda-75b3-2c11-376eee892627" testName="C488_ApprovalReceiptNeedsIdentity" computerName="6434b33729aa" duration="00:00:10.7828424" startTime="2026-12-28T08:45:03.7551249+00:00" endTime="2026-12-28T08:45:14.5379673+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="4c08d6c8-e6f7-468e-88eb-2f91ed837b81" />
+    <UnitTestResult executionId="92ce121f-73cd-4ea6-900f-c1c9f5211d71" testId="650f873a-5ca4-1b2a-014f-e8d7ac8b075b" testName="C488_ApprovalReceiptNeedsSequenceFloor" computerName="6434b33729aa" duration="00:00:10.7898935" startTime="2026-12-28T08:45:03.7550381+00:00" endTime="2026-12-28T08:45:14.5449316+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="92ce121f-73cd-4ea6-900f-c1c9f5211d71" />
+    <UnitTestResult executionId="6a771bc7-230a-49ac-aa51-cd699408f8f4" testId="ecd3de8d-9e0c-b2fa-3d8e-1326e4719259" testName="C488_ApprovalReceiptNeedsTimeFloor" computerName="6434b33729aa" duration="00:00:10.8904160" startTime="2026-12-28T08:45:03.7551678+00:00" endTime="2026-12-28T08:45:14.6455838+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="6a771bc7-230a-49ac-aa51-cd699408f8f4" />
+    <UnitTestResult executionId="74fe40d0-a3e1-445f-a7e9-87e4b24f31fc" testId="d72119bd-9a7a-c447-2026-78da71c6a21c" testName="C467_V11_RejectFalseReceipts(unrelated)" computerName="6434b33729aa" duration="00:00:10.8825089" startTime="2026-12-28T08:45:03.7551566+00:00" endTime="2026-12-28T08:45:14.6376655+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="74fe40d0-a3e1-445f-a7e9-87e4b24f31fc" />
+    <UnitTestResult executionId="96329941-2751-4d73-b99f-bd4acfd59793" testId="baee0c1c-b00d-98bb-684e-2872b7839d1e" testName="C467_V12_CatchUpAndRecoverReceiptWithoutRetyping(catch-up)" computerName="6434b33729aa" duration="00:00:11.8094193" startTime="2026-12-28T08:45:03.7550609+00:00" endTime="2026-12-28T08:45:15.5644802+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="96329941-2751-4d73-b99f-bd4acfd59793" />
+    <UnitTestResult executionId="af78c848-4b6c-406a-83cf-0d048fc1ef15" testId="c9e6b698-6cd4-00ee-0ddf-7b0f30dc436b" testName="C1073_ReceiptDecisionMatchesTheInMemoryScan(below-floor)" computerName="6434b33729aa" duration="00:00:01.0485557" startTime="2026-12-28T08:45:14.5969102+00:00" endTime="2026-12-28T08:45:15.6454659+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="af78c848-4b6c-406a-83cf-0d048fc1ef15" />
+    <UnitTestResult executionId="ee9b18be-ccf0-41c6-bfaf-351cad5dd190" testId="7a430a13-093e-607e-9160-9658b8c0a2e3" testName="C1073_ReceiptDecisionMatchesTheInMemoryScan(different-text)" computerName="6434b33729aa" duration="00:00:01.0701338" startTime="2026-12-28T08:45:14.5968865+00:00" endTime="2026-12-28T08:45:15.6670203+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ee9b18be-ccf0-41c6-bfaf-351cad5dd190" />
+    <UnitTestResult executionId="3bef1ace-66e3-469e-aa5b-cf166ac16402" testId="02822324-f8a5-1934-786a-3468e592bc8b" testName="C1073_ReceiptDecisionMatchesTheInMemoryScan(queued-only-two-kind)" computerName="6434b33729aa" duration="00:00:01.0991007" startTime="2026-12-28T08:45:14.5968917+00:00" endTime="2026-12-28T08:45:15.6959924+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="3bef1ace-66e3-469e-aa5b-cf166ac16402" />
+    <UnitTestResult executionId="c87628ec-0cec-4342-a875-5aaae8d768c9" testId="778914c7-23ea-9075-05cb-7d3af4418f4e" testName="C1073_ReceiptDecisionMatchesTheInMemoryScan(user-only-one-kind)" computerName="6434b33729aa" duration="00:00:01.1697119" startTime="2026-12-28T08:45:14.6468166+00:00" endTime="2026-12-28T08:45:15.8165285+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c87628ec-0cec-4342-a875-5aaae8d768c9" />
+    <UnitTestResult executionId="7e85ce43-d906-4531-b014-f80fa9aa4908" testId="33a9c00e-fa77-72d7-391b-caf92cc0c846" testName="C1073_ReceiptDecisionMatchesTheInMemoryScan(none)" computerName="6434b33729aa" duration="00:00:01.2833949" startTime="2026-12-28T08:45:14.5968783+00:00" endTime="2026-12-28T08:45:15.8802732+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="7e85ce43-d906-4531-b014-f80fa9aa4908" />
+    <UnitTestResult executionId="c4db6cac-80ae-435b-9a53-1031b81cc1c7" testId="094146f2-2261-250c-6c2f-9eb0f06e80c9" testName="C1073_ReceiptDecisionMatchesTheInMemoryScan(queued-only-one-kind)" computerName="6434b33729aa" duration="00:00:01.2440848" startTime="2026-12-28T08:45:14.6540303+00:00" endTime="2026-12-28T08:45:15.8981151+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c4db6cac-80ae-435b-9a53-1031b81cc1c7" />
+    <UnitTestResult executionId="61c49eaf-a2bd-4014-b335-67b8a8e7d2c9" testId="0dfd3566-413f-85e6-f1e0-2ec3df102d2a" testName="C1073_ReceiptDecisionMatchesTheInMemoryScan(exact)" computerName="6434b33729aa" duration="00:00:01.3218154" startTime="2026-12-28T08:45:14.5969240+00:00" endTime="2026-12-28T08:45:15.9187394+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="61c49eaf-a2bd-4014-b335-67b8a8e7d2c9" />
+    <UnitTestResult executionId="3b79e0b9-f7ec-4060-872b-0ca08826138a" testId="656c2713-e039-1372-eead-9620b3ac3466" testName="C1073_ReceiptDecisionMatchesTheInMemoryScan(duplicate)" computerName="6434b33729aa" duration="00:00:02.2656733" startTime="2026-12-28T08:45:15.6476639+00:00" endTime="2026-12-28T08:45:17.9133372+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="3b79e0b9-f7ec-4060-872b-0ca08826138a" />
+    <UnitTestResult executionId="7d92a61d-8d97-4663-baeb-a16eb3e10da3" testId="8d0086ab-8d59-4422-3f6c-534a8bb71a34" testName="C467_V11_RejectFalseReceipts(head-tail-splice)" computerName="6434b33729aa" duration="00:00:02.3593208" startTime="2026-12-28T08:45:15.6973328+00:00" endTime="2026-12-28T08:45:18.0566536+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="7d92a61d-8d97-4663-baeb-a16eb3e10da3" />
+    <UnitTestResult executionId="368ada03-e630-4ca8-a50f-4bf215955252" testId="46a9beb9-21f6-0faf-eca3-2c0173ccba18" testName="C1073_ReceiptDecisionMatchesTheInMemoryScan(match-last)" computerName="6434b33729aa" duration="00:00:02.4094600" startTime="2026-12-28T08:45:15.6683113+00:00" endTime="2026-12-28T08:45:18.0777713+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="368ada03-e630-4ca8-a50f-4bf215955252" />
+    <UnitTestResult executionId="106af6a9-1093-42d6-bf32-cce46ea30bc9" testId="a1ac0b7b-ae61-7927-884a-ed4551d8837b" testName="C1073_ReceiptDecisionMatchesTheInMemoryScan(null-text)" computerName="6434b33729aa" duration="00:00:02.9671405" startTime="2026-12-28T08:45:15.5656571+00:00" endTime="2026-12-28T08:45:18.5327976+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="106af6a9-1093-42d6-bf32-cce46ea30bc9" />
+    <UnitTestResult executionId="7aca55b1-71a5-40fc-babd-8602a1bfae89" testId="7c1a678d-dd86-f733-e1c4-a49e576713f5" testName="C467_V11_RejectFalseReceipts(clock-tolerance)" computerName="6434b33729aa" duration="00:00:03.4993684" startTime="2026-12-28T08:45:15.8823857+00:00" endTime="2026-12-28T08:45:19.3817541+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="7aca55b1-71a5-40fc-babd-8602a1bfae89" />
+    <UnitTestResult executionId="911aec1f-4f90-4e47-a9b9-fdfbea766239" testId="8eb57a74-bca4-8faf-4707-f3c592d190dd" testName="C467_V11_RejectFalseReceipts(old-time)" computerName="6434b33729aa" duration="00:00:03.5050018" startTime="2026-12-28T08:45:15.8994845+00:00" endTime="2026-12-28T08:45:19.4044863+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="911aec1f-4f90-4e47-a9b9-fdfbea766239" />
+    <UnitTestResult executionId="3896659f-b738-4685-853b-181471e130c7" testId="fc433a98-4e1d-387a-9f14-1951473c8d66" testName="C467_V12_CatchUpAndRecoverReceiptWithoutRetyping(receipt-save)" computerName="6434b33729aa" duration="00:00:03.5229984" startTime="2026-12-28T08:45:15.9198238+00:00" endTime="2026-12-28T08:45:19.4428222+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="3896659f-b738-4685-853b-181471e130c7" />
+    <UnitTestResult executionId="fab33870-18a0-4f28-9e92-a7465feb7a9c" testId="4b81ef1b-0100-3275-7374-c99f30b1e5ff" testName="C467_V11_RejectFalseReceipts(head-only)" computerName="6434b33729aa" duration="00:00:03.6914100" startTime="2026-12-28T08:45:15.8187673+00:00" endTime="2026-12-28T08:45:19.5101773+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="fab33870-18a0-4f28-9e92-a7465feb7a9c" />
+    <UnitTestResult executionId="22f1c182-a7c8-4cad-882d-11febd499d89" testId="b809b3a8-668f-9f72-062f-4c9dab210f25" testName="C467_V12_CatchUpAndRecoverReceiptWithoutRetyping(missing-verdict)" computerName="6434b33729aa" duration="00:00:02.9254545" startTime="2026-12-28T08:45:17.9152553+00:00" endTime="2026-12-28T08:45:20.8407098+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="22f1c182-a7c8-4cad-882d-11febd499d89" />
+    <UnitTestResult executionId="e8ae8cfb-a7ff-43dc-acb4-10521a945b9e" testId="8a7ea93d-e223-1f02-45db-826138e41a73" testName="C467_V12_CatchUpAndRecoverReceiptWithoutRetyping(spilled)" computerName="6434b33729aa" duration="00:00:03.0870578" startTime="2026-12-28T08:45:18.0581703+00:00" endTime="2026-12-28T08:45:21.1452281+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e8ae8cfb-a7ff-43dc-acb4-10521a945b9e" />
+    <UnitTestResult executionId="52258be5-7d0d-4c91-a18f-02b7efad8f25" testId="63c47226-ddb8-62b5-5c9c-3906e88882ca" testName="C467_V13_RetentionCancellationAndSupersession(parked)" computerName="6434b33729aa" duration="00:00:02.6469284" startTime="2026-12-28T08:45:18.5340843+00:00" endTime="2026-12-28T08:45:21.1810127+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="52258be5-7d0d-4c91-a18f-02b7efad8f25" />
+    <UnitTestResult executionId="f7633aad-9373-4e0a-b9e7-f26b95dd860a" testId="26fb9e7b-275f-8e0c-b33c-3f1315413c98" testName="C467_V13_RetentionCancellationAndSupersession(attempted)" computerName="6434b33729aa" duration="00:00:03.2702940" startTime="2026-12-28T08:45:18.0792824+00:00" endTime="2026-12-28T08:45:21.3495764+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f7633aad-9373-4e0a-b9e7-f26b95dd860a" />
+    <UnitTestResult executionId="ea93829b-4d7f-4fe1-b67b-de2f1d6ddb09" testId="b16ea854-a09f-e24d-1b28-45d292b10095" testName="C467_V13_RetentionCancellationAndSupersession(truncated)" computerName="6434b33729aa" duration="00:00:02.2824078" startTime="2026-12-28T08:45:19.3841506+00:00" endTime="2026-12-28T08:45:21.6665584+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ea93829b-4d7f-4fe1-b67b-de2f1d6ddb09" />
+    <UnitTestResult executionId="28b87ca4-51e6-43e9-8423-ce377fac6d5c" testId="04e82a90-f656-ecbe-1f0f-7af58c79314e" testName="C1073_ReceiptDecisionMatchesTheInMemoryScan(match-first)" computerName="6434b33729aa" duration="00:00:02.2457928" startTime="2026-12-28T08:45:19.5114908+00:00" endTime="2026-12-28T08:45:21.7572836+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="28b87ca4-51e6-43e9-8423-ce377fac6d5c" />
+    <UnitTestResult executionId="c98a6fff-e04c-45e1-843e-8dee2b3a4755" testId="fc9bed6c-b70d-71a0-ea56-d70a2aa9545d" testName="C467_V13_RetentionCancellationAndSupersession(confirmed)" computerName="6434b33729aa" duration="00:00:02.3129275" startTime="2026-12-28T08:45:19.4443389+00:00" endTime="2026-12-28T08:45:21.7572664+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c98a6fff-e04c-45e1-843e-8dee2b3a4755" />
+    <UnitTestResult executionId="fcf08095-64c9-41c5-8eac-994d2c905296" testId="4f0fc861-24f9-c41f-e9af-1c9979e3c76a" testName="C467_V13_RetentionCancellationAndSupersession(canceled)" computerName="6434b33729aa" duration="00:00:02.3719788" startTime="2026-12-28T08:45:19.4062313+00:00" endTime="2026-12-28T08:45:21.7782101+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="fcf08095-64c9-41c5-8eac-994d2c905296" />
+    <UnitTestResult executionId="8bfa96e9-a032-4d4b-9287-d5489fc7e4e5" testId="f9a9f659-2b97-71ec-2955-ce74d5a61dcd" testName="C467_V11_RejectFalseReceipts(complete)" computerName="6434b33729aa" duration="00:00:01.0359727" startTime="2026-12-28T08:45:20.8429813+00:00" endTime="2026-12-28T08:45:21.8789540+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="8bfa96e9-a032-4d4b-9287-d5489fc7e4e5" />
+    <UnitTestResult executionId="458c2eda-461f-4a29-aa86-7d423aa775a0" testId="1a1a8b1a-11c8-8541-c120-ba7a4c2ef54f" testName="C467_V11_RejectFalseReceipts(queue-enqueue)" computerName="6434b33729aa" duration="00:00:00.9775441" startTime="2026-12-28T08:45:21.1465815+00:00" endTime="2026-12-28T08:45:22.1241256+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="458c2eda-461f-4a29-aa86-7d423aa775a0" />
+    <UnitTestResult executionId="93823196-5918-467f-9115-ec6128dd14ae" testId="59567392-6f76-a6e4-11df-f83f4a193d88" testName="C467_V11_RejectFalseReceipts(sent)" computerName="6434b33729aa" duration="00:00:01.0129661" startTime="2026-12-28T08:45:21.3507077+00:00" endTime="2026-12-28T08:45:22.3636738+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="93823196-5918-467f-9115-ec6128dd14ae" />
+    <UnitTestResult executionId="c5d46fad-5e5c-4b73-ae34-7288316bdbf9" testId="cecbcea7-174c-2402-5987-6e2509936e14" testName="C467_V11_RejectFalseReceipts(wrong-session)" computerName="6434b33729aa" duration="00:00:00.6581528" startTime="2026-12-28T08:45:21.7582466+00:00" endTime="2026-12-28T08:45:22.4163994+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c5d46fad-5e5c-4b73-ae34-7288316bdbf9" />
+    <UnitTestResult executionId="6e5cf22d-fa11-4117-a88a-8e461001cb21" testId="a5895a0b-b7d6-7ee8-d18d-2e068e442bd0" testName="C467_V11_RejectFalseReceipts(screen-delivered)" computerName="6434b33729aa" duration="00:00:00.7503861" startTime="2026-12-28T08:45:21.6676253+00:00" endTime="2026-12-28T08:45:22.4180114+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="6e5cf22d-fa11-4117-a88a-8e461001cb21" />
+    <UnitTestResult executionId="f91577e8-0150-4d7f-8be9-ea646db2c6ce" testId="78b7a859-5af6-617b-7358-a79053f1d915" testName="C467_V11_RejectFalseReceipts(queued-prompt)" computerName="6434b33729aa" duration="00:00:01.2889901" startTime="2026-12-28T08:45:21.1819389+00:00" endTime="2026-12-28T08:45:22.4709290+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f91577e8-0150-4d7f-8be9-ea646db2c6ce" />
+    <UnitTestResult executionId="c9303ce6-746c-43d7-a98a-6414871b7fc3" testId="b914e261-98fc-ecf2-f36a-d9f7a82f5aba" testName="C467_V11_RejectFalseReceipts(late-confirmed)" computerName="6434b33729aa" duration="00:00:00.7176683" startTime="2026-12-28T08:45:21.7582631+00:00" endTime="2026-12-28T08:45:22.4759314+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c9303ce6-746c-43d7-a98a-6414871b7fc3" />
+    <UnitTestResult executionId="9116aed5-9fef-4fe2-b0b7-1021d01450c2" testId="0a23b77c-b146-9886-7ad3-3f82b3f148aa" testName="C467_V11_RejectFalseReceipts(wrong-identity)" computerName="6434b33729aa" duration="00:00:00.7013021" startTime="2026-12-28T08:45:21.7792579+00:00" endTime="2026-12-28T08:45:22.4805600+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="9116aed5-9fef-4fe2-b0b7-1021d01450c2" />
+    <UnitTestResult executionId="dea6a73d-00fe-4725-acc5-0d5db6055ab2" testId="43e45c50-5d7c-95b1-2832-759e47479742" testName="C467_V11_RejectFalseReceipts(old-sequence)" computerName="6434b33729aa" duration="00:00:00.6704694" startTime="2026-12-28T08:45:21.8798426+00:00" endTime="2026-12-28T08:45:22.5503120+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="dea6a73d-00fe-4725-acc5-0d5db6055ab2" />
+    <UnitTestResult executionId="fab82f47-177a-444f-8682-6fd88f9bf7bd" testId="68c3d4d6-21a6-f739-66fc-4d23713e892c" testName="C467_V11_RejectFalseReceipts(flattened)" computerName="6434b33729aa" duration="00:00:00.6266849" startTime="2026-12-28T08:45:22.1248288+00:00" endTime="2026-12-28T08:45:22.7515137+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="fab82f47-177a-444f-8682-6fd88f9bf7bd" />
+    <UnitTestResult executionId="1836d6ec-8ecb-4665-938a-c1be84a8b80c" testId="d8a64bfc-9185-5f10-c30d-700b07926332" testName="C1073_LowFloorScanProjectsSequenceAndTextAndStopsAtTheFirstMatch" computerName="6434b33729aa" duration="00:00:01.7369490" startTime="2026-12-28T08:45:22.3646640+00:00" endTime="2026-12-28T08:45:24.1016130+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="1836d6ec-8ecb-4665-938a-c1be84a8b80c">
+      <Output>
+        <StdOut>[testcontainers.org 00:00:26.99] Stop Docker container fbd14b78dbdc
+</StdOut>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="C488_ApprovalReceiptNeedsCompleteBody" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="86234541-ba2f-99b4-8e26-74aec73f3bfc">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="f95d7880-b3bc-4e7b-88e4-4f02078d1c36" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C488_ApprovalReceiptNeedsCompleteBody" />
+    </UnitTest>
+    <UnitTest name="C488_ApprovalReceiptNeedsUserPrompt" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="8af7a69b-4f94-dd99-3f48-4d1386adf687">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="e704991e-dfd5-4f62-9483-648dbfd73bec" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C488_ApprovalReceiptNeedsUserPrompt" />
+    </UnitTest>
+    <UnitTest name="C488_ApprovalReceiptNeedsDestination" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="19b3e9f9-6115-b103-e1e1-372bc5de3cc5">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="73298fab-008d-4abc-bae8-f816822fe47c" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C488_ApprovalReceiptNeedsDestination" />
+    </UnitTest>
+    <UnitTest name="C488_ApprovalReceiptNeedsIdentity" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="22914db7-fbda-75b3-2c11-376eee892627">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="4c08d6c8-e6f7-468e-88eb-2f91ed837b81" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C488_ApprovalReceiptNeedsIdentity" />
+    </UnitTest>
+    <UnitTest name="C488_ApprovalReceiptNeedsSequenceFloor" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="650f873a-5ca4-1b2a-014f-e8d7ac8b075b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="92ce121f-73cd-4ea6-900f-c1c9f5211d71" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C488_ApprovalReceiptNeedsSequenceFloor" />
+    </UnitTest>
+    <UnitTest name="C488_ApprovalReceiptNeedsTimeFloor" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="ecd3de8d-9e0c-b2fa-3d8e-1326e4719259">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="6a771bc7-230a-49ac-aa51-cd699408f8f4" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C488_ApprovalReceiptNeedsTimeFloor" />
+    </UnitTest>
+    <UnitTest name="C467_V11_RejectFalseReceipts(unrelated)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="d72119bd-9a7a-c447-2026-78da71c6a21c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="74fe40d0-a3e1-445f-a7e9-87e4b24f31fc" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C467_V11_RejectFalseReceipts" />
+    </UnitTest>
+    <UnitTest name="C467_V12_CatchUpAndRecoverReceiptWithoutRetyping(catch-up)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="baee0c1c-b00d-98bb-684e-2872b7839d1e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="96329941-2751-4d73-b99f-bd4acfd59793" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C467_V12_CatchUpAndRecoverReceiptWithoutRetyping" />
+    </UnitTest>
+    <UnitTest name="C1073_ReceiptDecisionMatchesTheInMemoryScan(below-floor)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="c9e6b698-6cd4-00ee-0ddf-7b0f30dc436b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="af78c848-4b6c-406a-83cf-0d048fc1ef15" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C1073_ReceiptDecisionMatchesTheInMemoryScan" />
+    </UnitTest>
+    <UnitTest name="C1073_ReceiptDecisionMatchesTheInMemoryScan(different-text)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="7a430a13-093e-607e-9160-9658b8c0a2e3">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="ee9b18be-ccf0-41c6-bfaf-351cad5dd190" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C1073_ReceiptDecisionMatchesTheInMemoryScan" />
+    </UnitTest>
+    <UnitTest name="C1073_ReceiptDecisionMatchesTheInMemoryScan(queued-only-two-kind)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="02822324-f8a5-1934-786a-3468e592bc8b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="3bef1ace-66e3-469e-aa5b-cf166ac16402" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C1073_ReceiptDecisionMatchesTheInMemoryScan" />
+    </UnitTest>
+    <UnitTest name="C1073_ReceiptDecisionMatchesTheInMemoryScan(user-only-one-kind)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="778914c7-23ea-9075-05cb-7d3af4418f4e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="c87628ec-0cec-4342-a875-5aaae8d768c9" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C1073_ReceiptDecisionMatchesTheInMemoryScan" />
+    </UnitTest>
+    <UnitTest name="C1073_ReceiptDecisionMatchesTheInMemoryScan(none)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="33a9c00e-fa77-72d7-391b-caf92cc0c846">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="7e85ce43-d906-4531-b014-f80fa9aa4908" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C1073_ReceiptDecisionMatchesTheInMemoryScan" />
+    </UnitTest>
+    <UnitTest name="C1073_ReceiptDecisionMatchesTheInMemoryScan(queued-only-one-kind)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="094146f2-2261-250c-6c2f-9eb0f06e80c9">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="c4db6cac-80ae-435b-9a53-1031b81cc1c7" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C1073_ReceiptDecisionMatchesTheInMemoryScan" />
+    </UnitTest>
+    <UnitTest name="C1073_ReceiptDecisionMatchesTheInMemoryScan(exact)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="0dfd3566-413f-85e6-f1e0-2ec3df102d2a">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="61c49eaf-a2bd-4014-b335-67b8a8e7d2c9" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C1073_ReceiptDecisionMatchesTheInMemoryScan" />
+    </UnitTest>
+    <UnitTest name="C1073_ReceiptDecisionMatchesTheInMemoryScan(duplicate)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="656c2713-e039-1372-eead-9620b3ac3466">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="3b79e0b9-f7ec-4060-872b-0ca08826138a" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C1073_ReceiptDecisionMatchesTheInMemoryScan" />
+    </UnitTest>
+    <UnitTest name="C467_V11_RejectFalseReceipts(head-tail-splice)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="8d0086ab-8d59-4422-3f6c-534a8bb71a34">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="7d92a61d-8d97-4663-baeb-a16eb3e10da3" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C467_V11_RejectFalseReceipts" />
+    </UnitTest>
+    <UnitTest name="C1073_ReceiptDecisionMatchesTheInMemoryScan(match-last)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="46a9beb9-21f6-0faf-eca3-2c0173ccba18">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="368ada03-e630-4ca8-a50f-4bf215955252" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C1073_ReceiptDecisionMatchesTheInMemoryScan" />
+    </UnitTest>
+    <UnitTest name="C1073_ReceiptDecisionMatchesTheInMemoryScan(null-text)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="a1ac0b7b-ae61-7927-884a-ed4551d8837b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="106af6a9-1093-42d6-bf32-cce46ea30bc9" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C1073_ReceiptDecisionMatchesTheInMemoryScan" />
+    </UnitTest>
+    <UnitTest name="C467_V11_RejectFalseReceipts(clock-tolerance)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="7c1a678d-dd86-f733-e1c4-a49e576713f5">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="7aca55b1-71a5-40fc-babd-8602a1bfae89" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C467_V11_RejectFalseReceipts" />
+    </UnitTest>
+    <UnitTest name="C467_V11_RejectFalseReceipts(old-time)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="8eb57a74-bca4-8faf-4707-f3c592d190dd">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="911aec1f-4f90-4e47-a9b9-fdfbea766239" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C467_V11_RejectFalseReceipts" />
+    </UnitTest>
+    <UnitTest name="C467_V12_CatchUpAndRecoverReceiptWithoutRetyping(receipt-save)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="fc433a98-4e1d-387a-9f14-1951473c8d66">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="3896659f-b738-4685-853b-181471e130c7" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C467_V12_CatchUpAndRecoverReceiptWithoutRetyping" />
+    </UnitTest>
+    <UnitTest name="C467_V11_RejectFalseReceipts(head-only)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="4b81ef1b-0100-3275-7374-c99f30b1e5ff">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="fab33870-18a0-4f28-9e92-a7465feb7a9c" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C467_V11_RejectFalseReceipts" />
+    </UnitTest>
+    <UnitTest name="C467_V12_CatchUpAndRecoverReceiptWithoutRetyping(missing-verdict)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="b809b3a8-668f-9f72-062f-4c9dab210f25">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="22f1c182-a7c8-4cad-882d-11febd499d89" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C467_V12_CatchUpAndRecoverReceiptWithoutRetyping" />
+    </UnitTest>
+    <UnitTest name="C467_V12_CatchUpAndRecoverReceiptWithoutRetyping(spilled)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="8a7ea93d-e223-1f02-45db-826138e41a73">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="e8ae8cfb-a7ff-43dc-acb4-10521a945b9e" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C467_V12_CatchUpAndRecoverReceiptWithoutRetyping" />
+    </UnitTest>
+    <UnitTest name="C467_V13_RetentionCancellationAndSupersession(parked)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="63c47226-ddb8-62b5-5c9c-3906e88882ca">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="52258be5-7d0d-4c91-a18f-02b7efad8f25" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C467_V13_RetentionCancellationAndSupersession" />
+    </UnitTest>
+    <UnitTest name="C467_V13_RetentionCancellationAndSupersession(attempted)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="26fb9e7b-275f-8e0c-b33c-3f1315413c98">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="f7633aad-9373-4e0a-b9e7-f26b95dd860a" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C467_V13_RetentionCancellationAndSupersession" />
+    </UnitTest>
+    <UnitTest name="C467_V13_RetentionCancellationAndSupersession(truncated)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="b16ea854-a09f-e24d-1b28-45d292b10095">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="ea93829b-4d7f-4fe1-b67b-de2f1d6ddb09" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C467_V13_RetentionCancellationAndSupersession" />
+    </UnitTest>
+    <UnitTest name="C1073_ReceiptDecisionMatchesTheInMemoryScan(match-first)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="04e82a90-f656-ecbe-1f0f-7af58c79314e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="28b87ca4-51e6-43e9-8423-ce377fac6d5c" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C1073_ReceiptDecisionMatchesTheInMemoryScan" />
+    </UnitTest>
+    <UnitTest name="C467_V13_RetentionCancellationAndSupersession(confirmed)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="fc9bed6c-b70d-71a0-ea56-d70a2aa9545d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="c98a6fff-e04c-45e1-843e-8dee2b3a4755" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C467_V13_RetentionCancellationAndSupersession" />
+    </UnitTest>
+    <UnitTest name="C467_V13_RetentionCancellationAndSupersession(canceled)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="4f0fc861-24f9-c41f-e9af-1c9979e3c76a">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="fcf08095-64c9-41c5-8eac-994d2c905296" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C467_V13_RetentionCancellationAndSupersession" />
+    </UnitTest>
+    <UnitTest name="C467_V11_RejectFalseReceipts(complete)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="f9a9f659-2b97-71ec-2955-ce74d5a61dcd">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="8bfa96e9-a032-4d4b-9287-d5489fc7e4e5" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C467_V11_RejectFalseReceipts" />
+    </UnitTest>
+    <UnitTest name="C467_V11_RejectFalseReceipts(queue-enqueue)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="1a1a8b1a-11c8-8541-c120-ba7a4c2ef54f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="458c2eda-461f-4a29-aa86-7d423aa775a0" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C467_V11_RejectFalseReceipts" />
+    </UnitTest>
+    <UnitTest name="C467_V11_RejectFalseReceipts(sent)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="59567392-6f76-a6e4-11df-f83f4a193d88">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="93823196-5918-467f-9115-ec6128dd14ae" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C467_V11_RejectFalseReceipts" />
+    </UnitTest>
+    <UnitTest name="C467_V11_RejectFalseReceipts(wrong-session)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="cecbcea7-174c-2402-5987-6e2509936e14">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="c5d46fad-5e5c-4b73-ae34-7288316bdbf9" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C467_V11_RejectFalseReceipts" />
+    </UnitTest>
+    <UnitTest name="C467_V11_RejectFalseReceipts(screen-delivered)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="a5895a0b-b7d6-7ee8-d18d-2e068e442bd0">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="6e5cf22d-fa11-4117-a88a-8e461001cb21" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C467_V11_RejectFalseReceipts" />
+    </UnitTest>
+    <UnitTest name="C467_V11_RejectFalseReceipts(queued-prompt)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="78b7a859-5af6-617b-7358-a79053f1d915">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="f91577e8-0150-4d7f-8be9-ea646db2c6ce" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C467_V11_RejectFalseReceipts" />
+    </UnitTest>
+    <UnitTest name="C467_V11_RejectFalseReceipts(late-confirmed)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="b914e261-98fc-ecf2-f36a-d9f7a82f5aba">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="c9303ce6-746c-43d7-a98a-6414871b7fc3" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C467_V11_RejectFalseReceipts" />
+    </UnitTest>
+    <UnitTest name="C467_V11_RejectFalseReceipts(wrong-identity)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="0a23b77c-b146-9886-7ad3-3f82b3f148aa">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="9116aed5-9fef-4fe2-b0b7-1021d01450c2" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C467_V11_RejectFalseReceipts" />
+    </UnitTest>
+    <UnitTest name="C467_V11_RejectFalseReceipts(old-sequence)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="43e45c50-5d7c-95b1-2832-759e47479742">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="dea6a73d-00fe-4725-acc5-0d5db6055ab2" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C467_V11_RejectFalseReceipts" />
+    </UnitTest>
+    <UnitTest name="C467_V11_RejectFalseReceipts(flattened)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="68c3d4d6-21a6-f739-66fc-4d23713e892c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="fab82f47-177a-444f-8682-6fd88f9bf7bd" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C467_V11_RejectFalseReceipts" />
+    </UnitTest>
+    <UnitTest name="C1073_LowFloorScanProjectsSequenceAndTextAndStopsAtTheFirstMatch" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.landdelivery.tests/bin/debug/net9.0/antiphon.server.landdelivery.tests.dll" id="d8a64bfc-9185-5f10-c30d-700b07926332">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="1836d6ec-8ecb-4665-938a-c1be84a8b80c" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.LandDelivery.Tests/bin/Debug/net9.0/Antiphon.Server.LandDelivery.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.AgentTaskLandReceiptTests" name="C1073_LowFloorScanProjectsSequenceAndTextAndStopsAtTheFirstMatch" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="86234541-ba2f-99b4-8e26-74aec73f3bfc" executionId="f95d7880-b3bc-4e7b-88e4-4f02078d1c36" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="8af7a69b-4f94-dd99-3f48-4d1386adf687" executionId="e704991e-dfd5-4f62-9483-648dbfd73bec" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="19b3e9f9-6115-b103-e1e1-372bc5de3cc5" executionId="73298fab-008d-4abc-bae8-f816822fe47c" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="22914db7-fbda-75b3-2c11-376eee892627" executionId="4c08d6c8-e6f7-468e-88eb-2f91ed837b81" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="650f873a-5ca4-1b2a-014f-e8d7ac8b075b" executionId="92ce121f-73cd-4ea6-900f-c1c9f5211d71" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ecd3de8d-9e0c-b2fa-3d8e-1326e4719259" executionId="6a771bc7-230a-49ac-aa51-cd699408f8f4" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="d72119bd-9a7a-c447-2026-78da71c6a21c" executionId="74fe40d0-a3e1-445f-a7e9-87e4b24f31fc" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="baee0c1c-b00d-98bb-684e-2872b7839d1e" executionId="96329941-2751-4d73-b99f-bd4acfd59793" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c9e6b698-6cd4-00ee-0ddf-7b0f30dc436b" executionId="af78c848-4b6c-406a-83cf-0d048fc1ef15" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="7a430a13-093e-607e-9160-9658b8c0a2e3" executionId="ee9b18be-ccf0-41c6-bfaf-351cad5dd190" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="02822324-f8a5-1934-786a-3468e592bc8b" executionId="3bef1ace-66e3-469e-aa5b-cf166ac16402" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="778914c7-23ea-9075-05cb-7d3af4418f4e" executionId="c87628ec-0cec-4342-a875-5aaae8d768c9" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="33a9c00e-fa77-72d7-391b-caf92cc0c846" executionId="7e85ce43-d906-4531-b014-f80fa9aa4908" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="094146f2-2261-250c-6c2f-9eb0f06e80c9" executionId="c4db6cac-80ae-435b-9a53-1031b81cc1c7" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="0dfd3566-413f-85e6-f1e0-2ec3df102d2a" executionId="61c49eaf-a2bd-4014-b335-67b8a8e7d2c9" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="656c2713-e039-1372-eead-9620b3ac3466" executionId="3b79e0b9-f7ec-4060-872b-0ca08826138a" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="8d0086ab-8d59-4422-3f6c-534a8bb71a34" executionId="7d92a61d-8d97-4663-baeb-a16eb3e10da3" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="46a9beb9-21f6-0faf-eca3-2c0173ccba18" executionId="368ada03-e630-4ca8-a50f-4bf215955252" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a1ac0b7b-ae61-7927-884a-ed4551d8837b" executionId="106af6a9-1093-42d6-bf32-cce46ea30bc9" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="7c1a678d-dd86-f733-e1c4-a49e576713f5" executionId="7aca55b1-71a5-40fc-babd-8602a1bfae89" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="8eb57a74-bca4-8faf-4707-f3c592d190dd" executionId="911aec1f-4f90-4e47-a9b9-fdfbea766239" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="fc433a98-4e1d-387a-9f14-1951473c8d66" executionId="3896659f-b738-4685-853b-181471e130c7" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4b81ef1b-0100-3275-7374-c99f30b1e5ff" executionId="fab33870-18a0-4f28-9e92-a7465feb7a9c" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="b809b3a8-668f-9f72-062f-4c9dab210f25" executionId="22f1c182-a7c8-4cad-882d-11febd499d89" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="8a7ea93d-e223-1f02-45db-826138e41a73" executionId="e8ae8cfb-a7ff-43dc-acb4-10521a945b9e" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="63c47226-ddb8-62b5-5c9c-3906e88882ca" executionId="52258be5-7d0d-4c91-a18f-02b7efad8f25" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="26fb9e7b-275f-8e0c-b33c-3f1315413c98" executionId="f7633aad-9373-4e0a-b9e7-f26b95dd860a" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="b16ea854-a09f-e24d-1b28-45d292b10095" executionId="ea93829b-4d7f-4fe1-b67b-de2f1d6ddb09" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="04e82a90-f656-ecbe-1f0f-7af58c79314e" executionId="28b87ca4-51e6-43e9-8423-ce377fac6d5c" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="fc9bed6c-b70d-71a0-ea56-d70a2aa9545d" executionId="c98a6fff-e04c-45e1-843e-8dee2b3a4755" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4f0fc861-24f9-c41f-e9af-1c9979e3c76a" executionId="fcf08095-64c9-41c5-8eac-994d2c905296" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f9a9f659-2b97-71ec-2955-ce74d5a61dcd" executionId="8bfa96e9-a032-4d4b-9287-d5489fc7e4e5" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="1a1a8b1a-11c8-8541-c120-ba7a4c2ef54f" executionId="458c2eda-461f-4a29-aa86-7d423aa775a0" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="59567392-6f76-a6e4-11df-f83f4a193d88" executionId="93823196-5918-467f-9115-ec6128dd14ae" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="cecbcea7-174c-2402-5987-6e2509936e14" executionId="c5d46fad-5e5c-4b73-ae34-7288316bdbf9" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a5895a0b-b7d6-7ee8-d18d-2e068e442bd0" executionId="6e5cf22d-fa11-4117-a88a-8e461001cb21" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="78b7a859-5af6-617b-7358-a79053f1d915" executionId="f91577e8-0150-4d7f-8be9-ea646db2c6ce" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="b914e261-98fc-ecf2-f36a-d9f7a82f5aba" executionId="c9303ce6-746c-43d7-a98a-6414871b7fc3" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="0a23b77c-b146-9886-7ad3-3f82b3f148aa" executionId="9116aed5-9fef-4fe2-b0b7-1021d01450c2" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="43e45c50-5d7c-95b1-2832-759e47479742" executionId="dea6a73d-00fe-4725-acc5-0d5db6055ab2" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="68c3d4d6-21a6-f739-66fc-4d23713e892c" executionId="fab82f47-177a-444f-8682-6fd88f9bf7bd" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="d8a64bfc-9185-5f10-c30d-700b07926332" executionId="1836d6ec-8ecb-4665-938a-c1be84a8b80c" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="42" executed="42" passed="42" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="6434b33729aa" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="6434b33729aa/Antiphon.Server.LandDelivery.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

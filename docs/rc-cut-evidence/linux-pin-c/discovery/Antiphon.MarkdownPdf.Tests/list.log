@@ -1,0 +1,31 @@
+BUILD SLOT waiting label=cut28c-list-Antiphon.MarkdownPdf.Tests position=3 occupied=4/4 elapsed=0m
+BUILD SLOT granted lease=fcf9aafb-e28f-489c-ad2e-8491b7195f31 waited=7s maxcpucount=6
+TUnit v1.44.0.0 | 64-bit | Debian GNU/Linux 12 (bookworm) | linux-x64 | .NET 9.0.23 | Microsoft Testing Platform v2.2.2
+Diagnostic file (level 'Trace' with async flush): /work/worktrees/ws-31-d3/.antiphon/cut28c-linux-cvQ8xAN6/discovery/Antiphon.MarkdownPdf.Tests/diag/log_261228072727927.diag
+
+  Invalid_requests_never_invoke_a_browser_or_claim_a_pdf(malformed_json)
+  Invalid_requests_never_invoke_a_browser_or_claim_a_pdf(unknown_version)
+  Invalid_requests_never_invoke_a_browser_or_claim_a_pdf(empty_documents)
+  Invalid_requests_never_invoke_a_browser_or_claim_a_pdf(missing_source)
+  Invalid_requests_never_invoke_a_browser_or_claim_a_pdf(traversal)
+  Invalid_requests_never_invoke_a_browser_or_claim_a_pdf(unknown_argument)
+  Symlinked_staged_document_is_refused_before_browser_launch
+  Invalid_manifest_is_rejected_without_creating_output
+  Valid_manifest_with_missing_browser_reports_failure_without_pdf
+  Markdig_renders_a_gfm_table_fenced_code_and_task_list
+  ToHtml_wraps_each_document_as_a_section_with_its_path_as_h1
+  Cover_and_document_paths_are_html_escaped_without_losing_unicode
+  BuildArguments_match_the_headless_print_to_pdf_contract
+  A_missing_browser_returns_failure_and_does_not_throw
+  A_timeout_returns_failure_and_does_not_throw
+  A_real_browser_timeout_stops_its_child_process
+  Caller_cancellation_stops_the_real_browser_process_tree
+  Real_browser_exit_zero_requires_a_fresh_nonempty_pdf
+  Browser_nonzero_exit_cannot_reuse_a_stale_pdf
+  Four_documents_produce_readable_combined_pdf
+  Release_solution_builds_the_fake_browser_producer
+  The_release_solution_builds_the_fake_browser_dependency
+
+Test discovery summary: found 22 test(s) - /work/worktrees/ws-31-d3/tests/Antiphon.MarkdownPdf.Tests/bin/Debug/net9.0/Antiphon.MarkdownPdf.Tests.dll (net9.0|x64)
+  duration: 262ms
+BUILD SLOT released lease=fcf9aafb-e28f-489c-ad2e-8491b7195f31 held=5s

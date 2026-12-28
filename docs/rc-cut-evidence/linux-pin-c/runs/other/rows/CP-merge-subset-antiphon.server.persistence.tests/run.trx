@@ -1,0 +1,603 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="819ef7c2-6900-4d9f-b1c2-5741c3381457" name="@6434b33729aa 2026-12-28 08:15:37.5103766" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-28T08:14:16.5738241Z" queuing="2026-12-28T08:14:16.5738241Z" start="2026-12-28T08:14:16.5738241Z" finish="2026-12-28T08:15:37.5117477Z" />
+  <TestSettings name="default" id="292b0f30-21ee-4c32-ae5a-f05f0a3e406b">
+    <Deployment runDeploymentRoot="_6434b33729aa_2026-12-28_08_15_37.5103766" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="2590298a-70f3-45cb-856f-e1325ccf8019" testId="a54bc5c3-4cc0-422a-5d56-65b604258c3d" testName="Exit_evidence_columns_are_nullable" computerName="6434b33729aa" duration="00:00:02.6935789" startTime="2026-12-28T08:15:07.5989117+00:00" endTime="2026-12-28T08:15:10.2924906+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="2590298a-70f3-45cb-856f-e1325ccf8019" />
+    <UnitTestResult executionId="7dea139f-e839-43d8-a862-c2da79bfff3e" testId="72d06fe9-746c-4441-ca90-7e00187c76cd" testName="Herdr_model_has_nullable_evidence_and_state_columns" computerName="6434b33729aa" duration="00:00:02.7158859" startTime="2026-12-28T08:15:07.5989530+00:00" endTime="2026-12-28T08:15:10.3148389+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="7dea139f-e839-43d8-a862-c2da79bfff3e" />
+    <UnitTestResult executionId="2cf76112-dc72-466c-ba97-c67fa04bc75a" testId="f4a363d3-3dca-24d4-f00f-73a8eac38f2f" testName="Ref_only_mode_and_binding_are_declared" computerName="6434b33729aa" duration="00:00:02.7266694" startTime="2026-12-28T08:15:07.5995540+00:00" endTime="2026-12-28T08:15:10.3262234+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="2cf76112-dc72-466c-ba97-c67fa04bc75a">
+      <Output>
+        <StdOut>[CARD-0204] SessionRunner__BaseUrl=http://127.0.0.1:1, Delegation__CheckInterpreterEnabled=false, Delegation__DiagnoseEnabled=false and Delegation__OutputDistillerEnabled=false for every Program boot in this assembly (inherited SessionRunner__BaseUrl='&lt;unset&gt;') - test hosts never launch on the production session-runner.
+[CARD-0298] Hangfire__ServerEnabled=false for every Program boot in this assembly - test hosts never start a Hangfire worker (no WMI census, no production-runner list).
+[CARD-1222] ZombieCensus__Enabled=false for every Program boot in this assembly - ZombieCensus:Enabled true off Windows fails startup validation.
+[CARD-2711] RepositoryGitMaintenance__Enabled=false for every Program boot in this assembly - its repository list defaults to the operator's C:\src\Antiphon checkout on Windows.
+[CARD-2816] Delegation__OrchestratorInstructions__Path=/tmp/aslot-c37824f1/antiphon-test-data/c2b7c11e793247c78506d1d3d93f5802/orchestrator/ANTIPHON_ORCHESTRATOR_INSTRUCTIONS.md for every Program boot in this assembly - test hosts never write the operator's orchestrator instructions file.
+[testcontainers.org 00:00:00.17] Connected to Docker:
+  Host: unix:///var/run/docker.sock
+  Server Version: 27.5.1
+  Kernel Version: 4.15.0-213-generic
+  API Version: 1.47
+  Operating System: Debian GNU/Linux 12 (bookworm) (containerized)
+  Total Memory: 125.90 GB
+[testcontainers.org 00:00:31.22] Docker container caa2255be84c created
+[testcontainers.org 00:00:31.27] Start Docker container caa2255be84c
+[testcontainers.org 00:00:33.61] Wait for Docker container caa2255be84c to complete readiness checks
+[testcontainers.org 00:00:33.62] Execute "pg_isready --host localhost --dbname antiphon_test --username test" at Docker container caa2255be84c
+[testcontainers.org 00:00:34.79] Execute "pg_isready --host localhost --dbname antiphon_test --username test" at Docker container caa2255be84c
+[testcontainers.org 00:00:34.90] Docker container caa2255be84c ready
+</StdOut>
+        <StdErr>C1420 schema-cache image key=67eb459444611c74a3b421fbe491bd42 ms=45281
+</StdErr>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="41ac3488-b3f3-4b6a-8e84-45fb429ff389" testId="1afc7a2e-d1d6-7910-1324-00d518b62f40" testName="Legacy_optional_columns_remain_nullable(Antiphon.Server.Domain.Entities.ReviewNodeExecution, Warnings, text[])" computerName="6434b33729aa" duration="00:00:02.7033465" startTime="2026-12-28T08:15:07.5989124+00:00" endTime="2026-12-28T08:15:10.3022589+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="41ac3488-b3f3-4b6a-8e84-45fb429ff389" />
+    <UnitTestResult executionId="7a2109df-8d29-4d46-9742-7240cbc0562b" testId="ee9775a2-bf48-55b5-4c4f-57c9e76b446a" testName="Orchestrator_instructions_state_table_and_session_column_are_declared" computerName="6434b33729aa" duration="00:00:02.7156470" startTime="2026-12-28T08:15:07.5995636+00:00" endTime="2026-12-28T08:15:10.3152106+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="7a2109df-8d29-4d46-9742-7240cbc0562b" />
+    <UnitTestResult executionId="afbfaed3-b990-4b4e-b19b-9f0cfd021184" testId="65e18097-9395-3c34-0e53-462212855b5e" testName="Agent_model_has_two_label_columns_and_no_herdr_id_columns" computerName="6434b33729aa" duration="00:00:02.7232178" startTime="2026-12-28T08:15:07.5989301+00:00" endTime="2026-12-28T08:15:10.3221479+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="afbfaed3-b990-4b4e-b19b-9f0cfd021184" />
+    <UnitTestResult executionId="f2524978-e220-4a1f-aa34-952305e21f2a" testId="a2d9f433-617d-15e5-0d9f-9e0ded3aa943" testName="Review_finding_host_anchor_is_nullable_jsonb" computerName="6434b33729aa" duration="00:00:02.7034180" startTime="2026-12-28T08:15:07.5989222+00:00" endTime="2026-12-28T08:15:10.3023402+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f2524978-e220-4a1f-aa34-952305e21f2a" />
+    <UnitTestResult executionId="2b9db639-0963-4eae-8409-8ca0b1248d5b" testId="f485503d-9f63-ff6d-9018-7aa7bafd6e53" testName="Legacy_optional_columns_remain_nullable(Antiphon.Server.Domain.Entities.AgentTaskLanding, VerificationFailingProjects, null)" computerName="6434b33729aa" duration="00:00:00.1487784" startTime="2026-12-28T08:15:10.3389765+00:00" endTime="2026-12-28T08:15:10.4877549+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="2b9db639-0963-4eae-8409-8ca0b1248d5b" />
+    <UnitTestResult executionId="44ecdb76-ad09-49e2-b77b-f9cf1b134986" testId="f5dd4c8f-86d0-2f14-9394-094c4cc08a71" testName="Legacy_optional_columns_remain_nullable(Antiphon.Server.Domain.Entities.AgentTaskLanding, VerificationFailureOutput, null)" computerName="6434b33729aa" duration="00:00:00.1491269" startTime="2026-12-28T08:15:10.3386186+00:00" endTime="2026-12-28T08:15:10.4877455+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="44ecdb76-ad09-49e2-b77b-f9cf1b134986" />
+    <UnitTestResult executionId="e71922f9-a189-44a6-8461-ca244e4bea5d" testId="400884a9-36a5-1035-fc83-7461a1da420f" testName="Legacy_optional_columns_remain_nullable(Antiphon.Server.Domain.Entities.Project, CommitOnSettle, null)" computerName="6434b33729aa" duration="00:00:00.1484549" startTime="2026-12-28T08:15:10.3392913+00:00" endTime="2026-12-28T08:15:10.4877462+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e71922f9-a189-44a6-8461-ca244e4bea5d" />
+    <UnitTestResult executionId="e59ccb28-8235-4141-bafd-820bb7bea9a1" testId="ef6fd01e-f439-4d1e-fa8e-3f2d544fcf22" testName="Legacy_optional_columns_remain_nullable(Antiphon.Server.Domain.Entities.AgentTaskLanding, VerificationFailureStep, null)" computerName="6434b33729aa" duration="00:00:00.1483423" startTime="2026-12-28T08:15:10.3394619+00:00" endTime="2026-12-28T08:15:10.4878042+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e59ccb28-8235-4141-bafd-820bb7bea9a1" />
+    <UnitTestResult executionId="6ab34a40-4af2-433e-a5e7-8bc766736c6b" testId="649497f2-4d57-59c3-e639-0a0ba5a6aa5c" testName="Legacy_optional_columns_remain_nullable(Antiphon.Server.Domain.Entities.Project, DefaultWorkerWorkspace, text)" computerName="6434b33729aa" duration="00:00:00.1495795" startTime="2026-12-28T08:15:10.3388273+00:00" endTime="2026-12-28T08:15:10.4884068+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="6ab34a40-4af2-433e-a5e7-8bc766736c6b" />
+    <UnitTestResult executionId="0e5efaec-8d70-4452-8060-b8f3ae0d1f71" testId="e0210907-3336-2fd8-479b-60b88caa72ae" testName="Legacy_optional_columns_remain_nullable(Antiphon.Server.Domain.Entities.AgentTask, WorkspaceSource, text)" computerName="6434b33729aa" duration="00:00:00.1492675" startTime="2026-12-28T08:15:10.3392956+00:00" endTime="2026-12-28T08:15:10.4885631+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="0e5efaec-8d70-4452-8060-b8f3ae0d1f71" />
+    <UnitTestResult executionId="16d3bd3a-ca03-4863-af2c-51a74458c145" testId="66803b4f-3bad-1885-f9e7-263e2200b61b" testName="Legacy_optional_columns_remain_nullable(Antiphon.Server.Domain.Entities.AgentTask, CommitOnSettle, null)" computerName="6434b33729aa" duration="00:00:00.0013934" startTime="2026-12-28T08:15:10.4895352+00:00" endTime="2026-12-28T08:15:10.4909286+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="16d3bd3a-ca03-4863-af2c-51a74458c145" />
+    <UnitTestResult executionId="c11ec36f-baf3-409c-b122-e6a1c6cc4457" testId="58b620c4-cc04-f96b-0323-5ef0c293f102" testName="Legacy_optional_columns_remain_nullable(Antiphon.Server.Domain.Entities.AgentTask, CheckFactsSnapshotJson, text)" computerName="6434b33729aa" duration="00:00:00.0014623" startTime="2026-12-28T08:15:10.4895352+00:00" endTime="2026-12-28T08:15:10.4909975+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c11ec36f-baf3-409c-b122-e6a1c6cc4457" />
+    <UnitTestResult executionId="26adc9d7-dc03-4327-a80b-a69f8d685a07" testId="01625824-67c7-f9f9-952a-71f6a55b9d9d" testName="Legacy_optional_columns_remain_nullable(Antiphon.Server.Domain.Entities.AgentTask, CommitUpstreamBaselineJson, text)" computerName="6434b33729aa" duration="00:00:00.0014432" startTime="2026-12-28T08:15:10.4895565+00:00" endTime="2026-12-28T08:15:10.4909997+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="26adc9d7-dc03-4327-a80b-a69f8d685a07" />
+    <UnitTestResult executionId="cf5e5aba-8411-4030-8b88-89403c05de52" testId="aa06b616-6835-fbc6-63ca-5af4898c3ce2" testName="Land_verification_failure_index_targets_only_build_failures" computerName="6434b33729aa" duration="00:00:00.1524602" startTime="2026-12-28T08:15:10.3386114+00:00" endTime="2026-12-28T08:15:10.4910716+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="cf5e5aba-8411-4030-8b88-89403c05de52" />
+    <UnitTestResult executionId="dff72e41-6149-4bfb-9cdc-c1292c7f0141" testId="9d001a10-d7d9-a49f-9794-d3d2b981ebb6" testName="Legacy_optional_columns_remain_nullable(Antiphon.Server.Domain.Entities.AgentTask, CommitBaselineSha, null)" computerName="6434b33729aa" duration="00:00:00.0024118" startTime="2026-12-28T08:15:10.4895188+00:00" endTime="2026-12-28T08:15:10.4919306+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="dff72e41-6149-4bfb-9cdc-c1292c7f0141" />
+    <UnitTestResult executionId="174232e7-aae8-4d30-b21d-1fb5887d38d5" testId="ba84f134-5da9-e3bd-72b4-b7e21f7c6b86" testName="Legacy_optional_columns_remain_nullable(Antiphon.Server.Domain.Entities.AgentTask, RequestedModelAlias, null)" computerName="6434b33729aa" duration="00:00:00.0009488" startTime="2026-12-28T08:15:10.4921287+00:00" endTime="2026-12-28T08:15:10.4930775+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="174232e7-aae8-4d30-b21d-1fb5887d38d5" />
+    <UnitTestResult executionId="50318df2-b94a-478d-85ca-1a7669060dfa" testId="b4d4ddd5-9e98-0bfc-8d82-a4feabde1ed0" testName="AgentTasks_has_project_id_status_index" computerName="6434b33729aa" duration="00:00:00.0111248" startTime="2026-12-28T08:15:10.4897102+00:00" endTime="2026-12-28T08:15:10.5008350+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="50318df2-b94a-478d-85ca-1a7669060dfa" />
+    <UnitTestResult executionId="6eea16af-eb11-4518-82cc-9e901de2419c" testId="6efebaee-bfc5-f2b8-6c40-191cec7a214c" testName="Model_sql_fragments_have_no_carriage_returns" computerName="6434b33729aa" duration="00:00:00.0131607" startTime="2026-12-28T08:15:10.4898459+00:00" endTime="2026-12-28T08:15:10.5030066+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="6eea16af-eb11-4518-82cc-9e901de2419c" />
+    <UnitTestResult executionId="9b7b42ef-bd26-4a04-a008-eb3165a0005b" testId="b7a1edba-8755-bc49-3dc6-c066d1c2a990" testName="Pending_host_intents_survive_pruning_and_outcome_is_idempotent" computerName="6434b33729aa" duration="00:00:02.7904941" startTime="2026-12-28T08:15:10.4937346+00:00" endTime="2026-12-28T08:15:13.2842287+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="9b7b42ef-bd26-4a04-a008-eb3165a0005b" />
+    <UnitTestResult executionId="8fdb7f2e-85d2-4d64-b2f3-73767c4a7f21" testId="0b371c85-d43a-79f9-f575-23a4c2fd85e7" testName="C269_a_status_change_saved_without_the_runs_rounds_names_the_latest_head" computerName="6434b33729aa" duration="00:00:02.8316001" startTime="2026-12-28T08:15:10.5014005+00:00" endTime="2026-12-28T08:15:13.3330006+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="8fdb7f2e-85d2-4d64-b2f3-73767c4a7f21" />
+    <UnitTestResult executionId="9dd87555-5954-40a9-b643-c07d265751d4" testId="daaa9d6d-3d64-a32c-a3e5-fb0e7e128132" testName="Migrated_outbox_round_trips_committed_changes_and_rolls_back_with_the_run" computerName="6434b33729aa" duration="00:00:02.8679861" startTime="2026-12-28T08:15:10.4920371+00:00" endTime="2026-12-28T08:15:13.3600232+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="9dd87555-5954-40a9-b643-c07d265751d4" />
+    <UnitTestResult executionId="82d91a52-acdf-4692-8036-733c2d765269" testId="750b1043-a978-6efe-f2a4-caf70e010705" testName="Bulk_node_transitions_capture_only_selected_rows_and_share_the_callers_transaction" computerName="6434b33729aa" duration="00:00:02.8784923" startTime="2026-12-28T08:15:10.4929655+00:00" endTime="2026-12-28T08:15:13.3714578+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="82d91a52-acdf-4692-8036-733c2d765269" />
+    <UnitTestResult executionId="9060c4c5-11e2-4e28-89f4-bbe2d1608ebf" testId="cda59bfd-2b32-5591-8d8f-2598625a341f" testName="Replay_requeues_only_acknowledged_events_for_the_selected_run_with_original_ids" computerName="6434b33729aa" duration="00:00:02.9642034" startTime="2026-12-28T08:15:10.4928584+00:00" endTime="2026-12-28T08:15:13.4570618+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="9060c4c5-11e2-4e28-89f4-bbe2d1608ebf" />
+    <UnitTestResult executionId="5668e239-0548-43d7-913a-9d2cc5a8bfe3" testId="189cb9a4-778c-b879-24be-fb8d77f458c9" testName="Maintenance_round_trips_config_and_dead_letters_and_prunes_only_acknowledged_events" computerName="6434b33729aa" duration="00:00:00.8218779" startTime="2026-12-28T08:15:13.2860789+00:00" endTime="2026-12-28T08:15:14.1079568+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="5668e239-0548-43d7-913a-9d2cc5a8bfe3" />
+    <UnitTestResult executionId="f9b603b1-d357-4a96-bc65-79df7e41505c" testId="b702d07d-6c20-de02-a9ca-48f9b4e200dc" testName="Current_model_matches_migration_snapshot" computerName="6434b33729aa" duration="00:00:06.8449789" startTime="2026-12-28T08:15:07.5989447+00:00" endTime="2026-12-28T08:15:14.4439236+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f9b603b1-d357-4a96-bc65-79df7e41505c" />
+    <UnitTestResult executionId="1dc85ac9-ed68-4b44-9588-41f3ae0b3160" testId="20563055-72b8-f5ce-6bf7-c6860be2547d" testName="Changes_merged_before_keep_when_and_by_whom" computerName="6434b33729aa" duration="00:00:09.7052543" startTime="2026-12-28T08:15:10.4926248+00:00" endTime="2026-12-28T08:15:20.1978791+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="1dc85ac9-ed68-4b44-9588-41f3ae0b3160" />
+    <UnitTestResult executionId="a252cd38-9225-4349-bf6a-dbdc6f109e3e" testId="64751937-1526-0fbd-476e-f828fff74dd9" testName="C273_rounds_count_once_per_head_and_spend_sums_todays_cost_per_scope" computerName="6434b33729aa" duration="00:00:07.5864608" startTime="2026-12-28T08:15:13.3727261+00:00" endTime="2026-12-28T08:15:20.9591869+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="a252cd38-9225-4349-bf6a-dbdc6f109e3e" />
+    <UnitTestResult executionId="36c94d54-1409-41d7-af7d-eaf1633f094e" testId="4a0a2be8-7a68-c1d2-5c9c-60360c6cf33c" testName="Persisted_host_thread_state_reopens_and_resolves_again_without_changing_finding_status" computerName="6434b33729aa" duration="00:00:10.6279464" startTime="2026-12-28T08:15:10.5034865+00:00" endTime="2026-12-28T08:15:21.1314329+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="36c94d54-1409-41d7-af7d-eaf1633f094e" />
+    <UnitTestResult executionId="19320900-e95e-4c15-bb6f-a12b6505d6e1" testId="9e3d01e7-75f0-36b3-edee-7fbf8b1a38e0" testName="Migration_round_trips_notes_groups_fallback_outcomes_and_prunes_old_notes" computerName="6434b33729aa" duration="00:00:07.9702054" startTime="2026-12-28T08:15:13.3342003+00:00" endTime="2026-12-28T08:15:21.3044057+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="19320900-e95e-4c15-bb6f-a12b6505d6e1">
+      <Output>
+        <StdErr>[TUnit] External span cap of 100 reached; subsequent spans will be dropped. Set TUNIT_OTEL_MAX_EXTERNAL_SPANS to raise the limit.
+</StdErr>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="893e0ea9-4de3-4add-82f9-01a3a9861dd3" testId="fe95ed33-ed55-c916-ffc4-566b84b9bbf5" testName="Migration_enrollment_rule_history_and_deduplicated_decisions_round_trip" computerName="6434b33729aa" duration="00:00:09.0174461" startTime="2026-12-28T08:15:13.4580926+00:00" endTime="2026-12-28T08:15:22.4755387+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="893e0ea9-4de3-4add-82f9-01a3a9861dd3" />
+    <UnitTestResult executionId="516c4f96-37f5-4ffa-a191-af79a657f5cf" testId="f83ce6f4-02d8-ae6f-3e57-dbffa4b639e7" testName="Phase_three_migration_preserves_enrollment_and_round_trips_metadata_file_and_budget" computerName="6434b33729aa" duration="00:00:10.4352685" startTime="2026-12-28T08:15:13.3611442+00:00" endTime="2026-12-28T08:15:23.7964127+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="516c4f96-37f5-4ffa-a191-af79a657f5cf" />
+    <UnitTestResult executionId="2724f60a-d9c5-4653-9ee8-38795c16e32e" testId="fd162898-da85-af76-c7d7-885cdb20e6d8" testName="Summary_model_is_metadata_only_and_invalid_by_default" computerName="6434b33729aa" duration="00:00:00.0046806" startTime="2026-12-28T08:15:23.7995312+00:00" endTime="2026-12-28T08:15:23.8042118+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="2724f60a-d9c5-4653-9ee8-38795c16e32e" />
+    <UnitTestResult executionId="31ba4f85-1871-4fb8-b92c-e8761c27e622" testId="cf468a55-5ba6-37de-1e40-1aa017591ff6" testName="Baseline_preserves_the_transcript_maintenance_SQL_and_refuses_downgrade" computerName="6434b33729aa" duration="00:00:00.0327321" startTime="2026-12-28T08:15:23.8046783+00:00" endTime="2026-12-28T08:15:23.8374104+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="31ba4f85-1871-4fb8-b92c-e8761c27e622">
+      <Output>
+        <StdOut>[testcontainers.org 00:00:51.83] Stop Docker container caa2255be84c
+</StdOut>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="Exit_evidence_columns_are_nullable" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="a54bc5c3-4cc0-422a-5d56-65b604258c3d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="2590298a-70f3-45cb-856f-e1325ccf8019" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.AppDbContextModelTests" name="Exit_evidence_columns_are_nullable" />
+    </UnitTest>
+    <UnitTest name="Herdr_model_has_nullable_evidence_and_state_columns" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="72d06fe9-746c-4441-ca90-7e00187c76cd">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="7dea139f-e839-43d8-a862-c2da79bfff3e" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.AppDbContextModelTests" name="Herdr_model_has_nullable_evidence_and_state_columns" />
+    </UnitTest>
+    <UnitTest name="Ref_only_mode_and_binding_are_declared" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="f4a363d3-3dca-24d4-f00f-73a8eac38f2f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="2cf76112-dc72-466c-ba97-c67fa04bc75a" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.AppDbContextModelTests" name="Ref_only_mode_and_binding_are_declared" />
+    </UnitTest>
+    <UnitTest name="Legacy_optional_columns_remain_nullable(Antiphon.Server.Domain.Entities.ReviewNodeExecution, Warnings, text[])" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="1afc7a2e-d1d6-7910-1324-00d518b62f40">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="41ac3488-b3f3-4b6a-8e84-45fb429ff389" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.AppDbContextModelTests" name="Legacy_optional_columns_remain_nullable" />
+    </UnitTest>
+    <UnitTest name="Orchestrator_instructions_state_table_and_session_column_are_declared" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="ee9775a2-bf48-55b5-4c4f-57c9e76b446a">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="7a2109df-8d29-4d46-9742-7240cbc0562b" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.AppDbContextModelTests" name="Orchestrator_instructions_state_table_and_session_column_are_declared" />
+    </UnitTest>
+    <UnitTest name="Agent_model_has_two_label_columns_and_no_herdr_id_columns" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="65e18097-9395-3c34-0e53-462212855b5e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="afbfaed3-b990-4b4e-b19b-9f0cfd021184" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.AppDbContextModelTests" name="Agent_model_has_two_label_columns_and_no_herdr_id_columns" />
+    </UnitTest>
+    <UnitTest name="Review_finding_host_anchor_is_nullable_jsonb" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="a2d9f433-617d-15e5-0d9f-9e0ded3aa943">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="f2524978-e220-4a1f-aa34-952305e21f2a" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.AppDbContextModelTests" name="Review_finding_host_anchor_is_nullable_jsonb" />
+    </UnitTest>
+    <UnitTest name="Legacy_optional_columns_remain_nullable(Antiphon.Server.Domain.Entities.AgentTaskLanding, VerificationFailingProjects, null)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="f485503d-9f63-ff6d-9018-7aa7bafd6e53">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="2b9db639-0963-4eae-8409-8ca0b1248d5b" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.AppDbContextModelTests" name="Legacy_optional_columns_remain_nullable" />
+    </UnitTest>
+    <UnitTest name="Legacy_optional_columns_remain_nullable(Antiphon.Server.Domain.Entities.AgentTaskLanding, VerificationFailureOutput, null)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="f5dd4c8f-86d0-2f14-9394-094c4cc08a71">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="44ecdb76-ad09-49e2-b77b-f9cf1b134986" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.AppDbContextModelTests" name="Legacy_optional_columns_remain_nullable" />
+    </UnitTest>
+    <UnitTest name="Legacy_optional_columns_remain_nullable(Antiphon.Server.Domain.Entities.Project, CommitOnSettle, null)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="400884a9-36a5-1035-fc83-7461a1da420f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="e71922f9-a189-44a6-8461-ca244e4bea5d" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.AppDbContextModelTests" name="Legacy_optional_columns_remain_nullable" />
+    </UnitTest>
+    <UnitTest name="Legacy_optional_columns_remain_nullable(Antiphon.Server.Domain.Entities.AgentTaskLanding, VerificationFailureStep, null)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="ef6fd01e-f439-4d1e-fa8e-3f2d544fcf22">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="e59ccb28-8235-4141-bafd-820bb7bea9a1" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.AppDbContextModelTests" name="Legacy_optional_columns_remain_nullable" />
+    </UnitTest>
+    <UnitTest name="Legacy_optional_columns_remain_nullable(Antiphon.Server.Domain.Entities.Project, DefaultWorkerWorkspace, text)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="649497f2-4d57-59c3-e639-0a0ba5a6aa5c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="6ab34a40-4af2-433e-a5e7-8bc766736c6b" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.AppDbContextModelTests" name="Legacy_optional_columns_remain_nullable" />
+    </UnitTest>
+    <UnitTest name="Legacy_optional_columns_remain_nullable(Antiphon.Server.Domain.Entities.AgentTask, WorkspaceSource, text)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="e0210907-3336-2fd8-479b-60b88caa72ae">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="0e5efaec-8d70-4452-8060-b8f3ae0d1f71" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.AppDbContextModelTests" name="Legacy_optional_columns_remain_nullable" />
+    </UnitTest>
+    <UnitTest name="Legacy_optional_columns_remain_nullable(Antiphon.Server.Domain.Entities.AgentTask, CommitOnSettle, null)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="66803b4f-3bad-1885-f9e7-263e2200b61b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="16d3bd3a-ca03-4863-af2c-51a74458c145" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.AppDbContextModelTests" name="Legacy_optional_columns_remain_nullable" />
+    </UnitTest>
+    <UnitTest name="Legacy_optional_columns_remain_nullable(Antiphon.Server.Domain.Entities.AgentTask, CheckFactsSnapshotJson, text)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="58b620c4-cc04-f96b-0323-5ef0c293f102">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="c11ec36f-baf3-409c-b122-e6a1c6cc4457" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.AppDbContextModelTests" name="Legacy_optional_columns_remain_nullable" />
+    </UnitTest>
+    <UnitTest name="Legacy_optional_columns_remain_nullable(Antiphon.Server.Domain.Entities.AgentTask, CommitUpstreamBaselineJson, text)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="01625824-67c7-f9f9-952a-71f6a55b9d9d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="26adc9d7-dc03-4327-a80b-a69f8d685a07" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.AppDbContextModelTests" name="Legacy_optional_columns_remain_nullable" />
+    </UnitTest>
+    <UnitTest name="Land_verification_failure_index_targets_only_build_failures" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="aa06b616-6835-fbc6-63ca-5af4898c3ce2">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="cf5e5aba-8411-4030-8b88-89403c05de52" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.AppDbContextModelTests" name="Land_verification_failure_index_targets_only_build_failures" />
+    </UnitTest>
+    <UnitTest name="Legacy_optional_columns_remain_nullable(Antiphon.Server.Domain.Entities.AgentTask, CommitBaselineSha, null)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="9d001a10-d7d9-a49f-9794-d3d2b981ebb6">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="dff72e41-6149-4bfb-9cdc-c1292c7f0141" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.AppDbContextModelTests" name="Legacy_optional_columns_remain_nullable" />
+    </UnitTest>
+    <UnitTest name="Legacy_optional_columns_remain_nullable(Antiphon.Server.Domain.Entities.AgentTask, RequestedModelAlias, null)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="ba84f134-5da9-e3bd-72b4-b7e21f7c6b86">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="174232e7-aae8-4d30-b21d-1fb5887d38d5" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.AppDbContextModelTests" name="Legacy_optional_columns_remain_nullable" />
+    </UnitTest>
+    <UnitTest name="AgentTasks_has_project_id_status_index" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="b4d4ddd5-9e98-0bfc-8d82-a4feabde1ed0">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="50318df2-b94a-478d-85ca-1a7669060dfa" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.AppDbContextModelTests" name="AgentTasks_has_project_id_status_index" />
+    </UnitTest>
+    <UnitTest name="Model_sql_fragments_have_no_carriage_returns" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="6efebaee-bfc5-f2b8-6c40-191cec7a214c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="6eea16af-eb11-4518-82cc-9e901de2419c" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.AppDbContextModelTests" name="Model_sql_fragments_have_no_carriage_returns" />
+    </UnitTest>
+    <UnitTest name="Pending_host_intents_survive_pruning_and_outcome_is_idempotent" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="b7a1edba-8755-bc49-3dc6-c066d1c2a990">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="9b7b42ef-bd26-4a04-a008-eb3165a0005b" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.ReviewOutboxSchemaTests" name="Pending_host_intents_survive_pruning_and_outcome_is_idempotent" />
+    </UnitTest>
+    <UnitTest name="C269_a_status_change_saved_without_the_runs_rounds_names_the_latest_head" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="0b371c85-d43a-79f9-f575-23a4c2fd85e7">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="8fdb7f2e-85d2-4d64-b2f3-73767c4a7f21" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.ReviewOutboxSchemaTests" name="C269_a_status_change_saved_without_the_runs_rounds_names_the_latest_head" />
+    </UnitTest>
+    <UnitTest name="Migrated_outbox_round_trips_committed_changes_and_rolls_back_with_the_run" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="daaa9d6d-3d64-a32c-a3e5-fb0e7e128132">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="9dd87555-5954-40a9-b643-c07d265751d4" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.ReviewOutboxSchemaTests" name="Migrated_outbox_round_trips_committed_changes_and_rolls_back_with_the_run" />
+    </UnitTest>
+    <UnitTest name="Bulk_node_transitions_capture_only_selected_rows_and_share_the_callers_transaction" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="750b1043-a978-6efe-f2a4-caf70e010705">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="82d91a52-acdf-4692-8036-733c2d765269" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.ReviewOutboxSchemaTests" name="Bulk_node_transitions_capture_only_selected_rows_and_share_the_callers_transaction" />
+    </UnitTest>
+    <UnitTest name="Replay_requeues_only_acknowledged_events_for_the_selected_run_with_original_ids" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="cda59bfd-2b32-5591-8d8f-2598625a341f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="9060c4c5-11e2-4e28-89f4-bbe2d1608ebf" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.ReviewOutboxSchemaTests" name="Replay_requeues_only_acknowledged_events_for_the_selected_run_with_original_ids" />
+    </UnitTest>
+    <UnitTest name="Maintenance_round_trips_config_and_dead_letters_and_prunes_only_acknowledged_events" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="189cb9a4-778c-b879-24be-fb8d77f458c9">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="5668e239-0548-43d7-913a-9d2cc5a8bfe3" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.ReviewOutboxSchemaTests" name="Maintenance_round_trips_config_and_dead_letters_and_prunes_only_acknowledged_events" />
+    </UnitTest>
+    <UnitTest name="Current_model_matches_migration_snapshot" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="b702d07d-6c20-de02-a9ca-48f9b4e200dc">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="f9b603b1-d357-4a96-bc65-79df7e41505c" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.AppDbContextModelTests" name="Current_model_matches_migration_snapshot" />
+    </UnitTest>
+    <UnitTest name="Changes_merged_before_keep_when_and_by_whom" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="20563055-72b8-f5ce-6bf7-c6860be2547d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="1dc85ac9-ed68-4b44-9588-41f3ae0b3160" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.ReviewLearnMergedAtMigrationTests" name="Changes_merged_before_keep_when_and_by_whom" />
+    </UnitTest>
+    <UnitTest name="C273_rounds_count_once_per_head_and_spend_sums_todays_cost_per_scope" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="64751937-1526-0fbd-476e-f828fff74dd9">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="a252cd38-9225-4349-bf6a-dbdc6f109e3e" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.ReviewTriggerStoreTests" name="C273_rounds_count_once_per_head_and_spend_sums_todays_cost_per_scope" />
+    </UnitTest>
+    <UnitTest name="Persisted_host_thread_state_reopens_and_resolves_again_without_changing_finding_status" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="4a0a2be8-7a68-c1d2-5c9c-60360c6cf33c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="36c94d54-1409-41d7-af7d-eaf1633f094e" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.ReviewOutboxSchemaTests" name="Persisted_host_thread_state_reopens_and_resolves_again_without_changing_finding_status" />
+    </UnitTest>
+    <UnitTest name="Migration_round_trips_notes_groups_fallback_outcomes_and_prunes_old_notes" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="9e3d01e7-75f0-36b3-edee-7fbf8b1a38e0">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="19320900-e95e-4c15-bb6f-a12b6505d6e1" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.ReviewTriggerCoverageStoreTests" name="Migration_round_trips_notes_groups_fallback_outcomes_and_prunes_old_notes" />
+    </UnitTest>
+    <UnitTest name="Migration_enrollment_rule_history_and_deduplicated_decisions_round_trip" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="fe95ed33-ed55-c916-ffc4-566b84b9bbf5">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="893e0ea9-4de3-4add-82f9-01a3a9861dd3" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.ReviewTriggerStoreTests" name="Migration_enrollment_rule_history_and_deduplicated_decisions_round_trip" />
+    </UnitTest>
+    <UnitTest name="Phase_three_migration_preserves_enrollment_and_round_trips_metadata_file_and_budget" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="f83ce6f4-02d8-ae6f-3e57-dbffa4b639e7">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="516c4f96-37f5-4ffa-a191-af79a657f5cf" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.ReviewTriggerStoreTests" name="Phase_three_migration_preserves_enrollment_and_round_trips_metadata_file_and_budget" />
+    </UnitTest>
+    <UnitTest name="Summary_model_is_metadata_only_and_invalid_by_default" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="fd162898-da85-af76-c7d7-885cdb20e6d8">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="2724f60a-d9c5-4653-9ee8-38795c16e32e" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.SessionTranscriptSummaryMigrationInvariantTests" name="Summary_model_is_metadata_only_and_invalid_by_default" />
+    </UnitTest>
+    <UnitTest name="Baseline_preserves_the_transcript_maintenance_SQL_and_refuses_downgrade" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.persistence.tests/bin/debug/net9.0/antiphon.server.persistence.tests.dll" id="cf468a55-5ba6-37de-1e40-1aa017591ff6">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="31ba4f85-1871-4fb8-b92c-e8761c27e622" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.Persistence.Tests/bin/Debug/net9.0/Antiphon.Server.Persistence.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Migrations.SessionTranscriptSummaryMigrationInvariantTests" name="Baseline_preserves_the_transcript_maintenance_SQL_and_refuses_downgrade" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="a54bc5c3-4cc0-422a-5d56-65b604258c3d" executionId="2590298a-70f3-45cb-856f-e1325ccf8019" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="72d06fe9-746c-4441-ca90-7e00187c76cd" executionId="7dea139f-e839-43d8-a862-c2da79bfff3e" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f4a363d3-3dca-24d4-f00f-73a8eac38f2f" executionId="2cf76112-dc72-466c-ba97-c67fa04bc75a" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="1afc7a2e-d1d6-7910-1324-00d518b62f40" executionId="41ac3488-b3f3-4b6a-8e84-45fb429ff389" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ee9775a2-bf48-55b5-4c4f-57c9e76b446a" executionId="7a2109df-8d29-4d46-9742-7240cbc0562b" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="65e18097-9395-3c34-0e53-462212855b5e" executionId="afbfaed3-b990-4b4e-b19b-9f0cfd021184" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a2d9f433-617d-15e5-0d9f-9e0ded3aa943" executionId="f2524978-e220-4a1f-aa34-952305e21f2a" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f485503d-9f63-ff6d-9018-7aa7bafd6e53" executionId="2b9db639-0963-4eae-8409-8ca0b1248d5b" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f5dd4c8f-86d0-2f14-9394-094c4cc08a71" executionId="44ecdb76-ad09-49e2-b77b-f9cf1b134986" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="400884a9-36a5-1035-fc83-7461a1da420f" executionId="e71922f9-a189-44a6-8461-ca244e4bea5d" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ef6fd01e-f439-4d1e-fa8e-3f2d544fcf22" executionId="e59ccb28-8235-4141-bafd-820bb7bea9a1" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="649497f2-4d57-59c3-e639-0a0ba5a6aa5c" executionId="6ab34a40-4af2-433e-a5e7-8bc766736c6b" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="e0210907-3336-2fd8-479b-60b88caa72ae" executionId="0e5efaec-8d70-4452-8060-b8f3ae0d1f71" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="66803b4f-3bad-1885-f9e7-263e2200b61b" executionId="16d3bd3a-ca03-4863-af2c-51a74458c145" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="58b620c4-cc04-f96b-0323-5ef0c293f102" executionId="c11ec36f-baf3-409c-b122-e6a1c6cc4457" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="01625824-67c7-f9f9-952a-71f6a55b9d9d" executionId="26adc9d7-dc03-4327-a80b-a69f8d685a07" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="aa06b616-6835-fbc6-63ca-5af4898c3ce2" executionId="cf5e5aba-8411-4030-8b88-89403c05de52" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="9d001a10-d7d9-a49f-9794-d3d2b981ebb6" executionId="dff72e41-6149-4bfb-9cdc-c1292c7f0141" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ba84f134-5da9-e3bd-72b4-b7e21f7c6b86" executionId="174232e7-aae8-4d30-b21d-1fb5887d38d5" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="b4d4ddd5-9e98-0bfc-8d82-a4feabde1ed0" executionId="50318df2-b94a-478d-85ca-1a7669060dfa" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="6efebaee-bfc5-f2b8-6c40-191cec7a214c" executionId="6eea16af-eb11-4518-82cc-9e901de2419c" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="b7a1edba-8755-bc49-3dc6-c066d1c2a990" executionId="9b7b42ef-bd26-4a04-a008-eb3165a0005b" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="0b371c85-d43a-79f9-f575-23a4c2fd85e7" executionId="8fdb7f2e-85d2-4d64-b2f3-73767c4a7f21" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="daaa9d6d-3d64-a32c-a3e5-fb0e7e128132" executionId="9dd87555-5954-40a9-b643-c07d265751d4" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="750b1043-a978-6efe-f2a4-caf70e010705" executionId="82d91a52-acdf-4692-8036-733c2d765269" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="cda59bfd-2b32-5591-8d8f-2598625a341f" executionId="9060c4c5-11e2-4e28-89f4-bbe2d1608ebf" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="189cb9a4-778c-b879-24be-fb8d77f458c9" executionId="5668e239-0548-43d7-913a-9d2cc5a8bfe3" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="b702d07d-6c20-de02-a9ca-48f9b4e200dc" executionId="f9b603b1-d357-4a96-bc65-79df7e41505c" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="20563055-72b8-f5ce-6bf7-c6860be2547d" executionId="1dc85ac9-ed68-4b44-9588-41f3ae0b3160" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="64751937-1526-0fbd-476e-f828fff74dd9" executionId="a252cd38-9225-4349-bf6a-dbdc6f109e3e" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4a0a2be8-7a68-c1d2-5c9c-60360c6cf33c" executionId="36c94d54-1409-41d7-af7d-eaf1633f094e" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="9e3d01e7-75f0-36b3-edee-7fbf8b1a38e0" executionId="19320900-e95e-4c15-bb6f-a12b6505d6e1" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="fe95ed33-ed55-c916-ffc4-566b84b9bbf5" executionId="893e0ea9-4de3-4add-82f9-01a3a9861dd3" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f83ce6f4-02d8-ae6f-3e57-dbffa4b639e7" executionId="516c4f96-37f5-4ffa-a191-af79a657f5cf" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="fd162898-da85-af76-c7d7-885cdb20e6d8" executionId="2724f60a-d9c5-4653-9ee8-38795c16e32e" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="cf468a55-5ba6-37de-1e40-1aa017591ff6" executionId="31ba4f85-1871-4fb8-b92c-e8761c27e622" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="36" executed="36" passed="36" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="6434b33729aa" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="6434b33729aa/Antiphon.Server.Persistence.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

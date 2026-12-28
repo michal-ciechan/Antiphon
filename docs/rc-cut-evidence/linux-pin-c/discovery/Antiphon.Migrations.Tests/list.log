@@ -1,0 +1,45 @@
+BUILD SLOT waiting label=cut28c-list-Antiphon.Migrations.Tests position=8 occupied=4/4 elapsed=0m
+BUILD SLOT waiting label=cut28c-list-Antiphon.Migrations.Tests position=2 occupied=4/4 elapsed=1m
+BUILD SLOT granted lease=66912390-600c-443b-a979-e64fc237e803 waited=69s maxcpucount=6
+TUnit v1.44.0.0 | 64-bit | Debian GNU/Linux 12 (bookworm) | linux-x64 | .NET 9.0.23 | Microsoft Testing Platform v2.2.2
+Diagnostic file (level 'Trace' with async flush): /work/worktrees/ws-31-d3/.antiphon/cut28c-linux-cvQ8xAN6/discovery/Antiphon.Migrations.Tests/diag/log_261228072454542.diag
+
+  Migration_provides_storage_without_claiming_a_release_has_started
+  Downgrade_preserves_a_recorded_release_and_history
+  Per_migration_tests_target_only_recent_migrations
+  Baseline_has_no_predecessor_template
+  Window_includes_the_count_floor_and_the_inclusive_timestamp_boundary
+  Full_chain_records_one_baseline_without_DDL_and_preserves_rollback
+  Legacy_cutover_applies_the_review_migrations_in_order_and_preserves_existing_rows
+  Recorded_baseline_is_trusted_and_starting_again_is_a_no_op(all)
+  Recorded_baseline_is_trusted_and_starting_again_is_a_no_op(partial)
+  Recorded_baseline_is_trusted_and_starting_again_is_a_no_op(none)
+  Incomplete_history_refuses_before_changing_schema_ledger_or_data(tip)
+  Incomplete_history_refuses_before_changing_schema_ledger_or_data(middle)
+  Incomplete_history_refuses_before_changing_schema_ledger_or_data(empty)
+  Unrecognized_history_refuses_before_changing_schema_ledger_or_data(True)
+  Unrecognized_history_refuses_before_changing_schema_ledger_or_data(False)
+  Interrupted_first_install_can_resume_before_and_after_migrations
+  Killed_between_baseline_tables_and_history_can_start_again(True)
+  Killed_between_baseline_tables_and_history_can_start_again(False)
+  Fresh_database_records_the_baseline_and_all_later_migrations
+  Up_keeps_only_unobserved_load_events_pending
+  Only_the_newest_two_and_the_migrations_next_to_data_operations_keep_a_model_copy
+  A_migration_with_a_model_copy_needs_it_only_for_data_operations
+  C2309_Up_adds_a_null_claim_to_existing_runs_and_keeps_every_row
+  C2309_Down_drops_only_the_claim_column_and_keeps_every_row
+  Frozen_chain_matches_the_fixture_ledger
+  Frozen_chain_and_assembly_produce_the_same_schema_and_data
+  Comparison_reports_the_changed_object_or_row(trigger)
+  Comparison_reports_the_changed_object_or_row(function)
+  Comparison_reports_the_changed_object_or_row(seed)
+  Comparison_reports_the_changed_object_or_row(check)
+  Empty_database_migrates_to_the_current_model_and_catalog
+  Shared_migration_models_generate_the_scripts_of_an_unchanged_context
+  Migrating_tip_again_preserves_history_catalog_and_data
+  Baseline_refuses_downgrade_before_changing_schema_or_history
+  Standing_quota_migration_adds_only_its_ledger_and_refuses_downgrade
+
+Test discovery summary: found 35 test(s) - /work/worktrees/ws-31-d3/tests/Antiphon.Migrations.Tests/bin/Debug/net9.0/Antiphon.Migrations.Tests.dll (net9.0|x64)
+  duration: 260ms
+BUILD SLOT released lease=66912390-600c-443b-a979-e64fc237e803 held=2s

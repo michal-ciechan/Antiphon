@@ -1,0 +1,1819 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="e076659d-a46b-4562-a7b4-7956e6b54330" name="@6434b33729aa 2026-12-28 08:46:17.0546878" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-28T08:46:12.9090547Z" queuing="2026-12-28T08:46:12.9090547Z" start="2026-12-28T08:46:12.9090547Z" finish="2026-12-28T08:46:17.0562064Z" />
+  <TestSettings name="default" id="8af33054-40d0-4db1-9554-6ba3ae60b1da">
+    <Deployment runDeploymentRoot="_6434b33729aa_2026-12-28_08_46_17.0546878" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="1bc41125-1f30-4fd3-8cf1-dd4baf060e28" testId="1d9d2fdc-ada2-d7f5-b9ac-dbc37d125e20" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-text-at-cap)" computerName="6434b33729aa" duration="00:00:00.2320684" startTime="2026-12-28T08:46:15.3604349+00:00" endTime="2026-12-28T08:46:15.5925033+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="1bc41125-1f30-4fd3-8cf1-dd4baf060e28" />
+    <UnitTestResult executionId="1a54ad54-4544-4ebe-903d-09ba8848d84d" testId="c9c992c4-7d78-ef69-b4bd-0336fbdecd70" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-destination-failed)" computerName="6434b33729aa" duration="00:00:00.2320920" startTime="2026-12-28T08:46:15.3604257+00:00" endTime="2026-12-28T08:46:15.5925177+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="1a54ad54-4544-4ebe-903d-09ba8848d84d" />
+    <UnitTestResult executionId="bf6be459-808b-4525-ac1f-3c18a05f5a0a" testId="b5af614c-c564-3a96-03f3-290d6d977b77" testName="Destination_snapshots_remain_owed(none)" computerName="6434b33729aa" duration="00:00:00.2767465" startTime="2026-12-28T08:46:15.3605055+00:00" endTime="2026-12-28T08:46:15.6372520+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="bf6be459-808b-4525-ac1f-3c18a05f5a0a" />
+    <UnitTestResult executionId="6f10737f-1a91-4111-b9ae-c32e0c8fe970" testId="e74af3ad-e451-607f-ff0d-57fd4aa509c9" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-started-at-null-bound)" computerName="6434b33729aa" duration="00:00:00.2321335" startTime="2026-12-28T08:46:15.3604240+00:00" endTime="2026-12-28T08:46:15.5925575+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="6f10737f-1a91-4111-b9ae-c32e0c8fe970" />
+    <UnitTestResult executionId="2669673f-cdc5-413c-b33d-92cdd1777cfe" testId="5e85ed24-b240-dc7d-fcec-960ce84802fa" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-generation-null-bound)" computerName="6434b33729aa" duration="00:00:00.2320459" startTime="2026-12-28T08:46:15.3604599+00:00" endTime="2026-12-28T08:46:15.5925058+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="2669673f-cdc5-413c-b33d-92cdd1777cfe" />
+    <UnitTestResult executionId="529b8853-9085-479e-b33d-d38d103e5e78" testId="250da299-5c2f-27bf-a486-8c63e807e35c" testName="Destination_snapshots_remain_owed(failed)" computerName="6434b33729aa" duration="00:00:00.2907396" startTime="2026-12-28T08:46:15.3604906+00:00" endTime="2026-12-28T08:46:15.6512302+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="529b8853-9085-479e-b33d-d38d103e5e78" />
+    <UnitTestResult executionId="22ac6f4b-7472-43d4-a9fa-2b1009df2bbb" testId="dc5f9172-3773-4a02-c6b9-75ca0cbe461d" testName="Destination_snapshots_remain_owed(missing)" computerName="6434b33729aa" duration="00:00:00.2907863" startTime="2026-12-28T08:46:15.3604440+00:00" endTime="2026-12-28T08:46:15.6512303+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="22ac6f4b-7472-43d4-a9fa-2b1009df2bbb" />
+    <UnitTestResult executionId="50fc826d-5c12-4b43-87ee-6318dc6b191d" testId="9bf30d81-cf5a-d407-5094-e70d04b0f064" testName="Destination_snapshots_remain_owed(stopped)" computerName="6434b33729aa" duration="00:00:00.2907538" startTime="2026-12-28T08:46:15.3604764+00:00" endTime="2026-12-28T08:46:15.6512302+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="50fc826d-5c12-4b43-87ee-6318dc6b191d">
+      <Output>
+        <StdOut>[CARD-0045] cleared inherited ANTIPHON_PTY_BACKEND='inbox' — pty tests declare their backend; the suite means the same thing whoever launched it.
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="8cd75626-69f0-4bf8-98a1-4c4ab1cb37ac" testId="a549b8c1-a1f9-ca84-2508-f372896aac2f" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-note-state-retry-pending)" computerName="6434b33729aa" duration="00:00:00.0005422" startTime="2026-12-28T08:46:15.6882205+00:00" endTime="2026-12-28T08:46:15.6887627+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="8cd75626-69f0-4bf8-98a1-4c4ab1cb37ac" />
+    <UnitTestResult executionId="46fef984-5952-4687-b414-e414fb1997c7" testId="aa2974d4-b6c6-2dd5-f297-5225a259968d" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-note-state-destination-unavailable)" computerName="6434b33729aa" duration="00:00:00.0004734" startTime="2026-12-28T08:46:15.6966702+00:00" endTime="2026-12-28T08:46:15.6971436+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="46fef984-5952-4687-b414-e414fb1997c7" />
+    <UnitTestResult executionId="2a22d490-ab57-4fb0-929a-a62c9462bbc7" testId="51dad430-0c45-f77a-2826-864f34853d65" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-delivery-failure)" computerName="6434b33729aa" duration="00:00:00.0005000" startTime="2026-12-28T08:46:15.6999820+00:00" endTime="2026-12-28T08:46:15.7004820+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="2a22d490-ab57-4fb0-929a-a62c9462bbc7" />
+    <UnitTestResult executionId="c9458feb-dab7-41e1-89a4-b3c5d9fc86e4" testId="a40c2f24-b18f-8976-5799-042a4f4a59b2" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-queue-status-canceled)" computerName="6434b33729aa" duration="00:00:00.0002746" startTime="2026-12-28T08:46:15.7008883+00:00" endTime="2026-12-28T08:46:15.7011629+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c9458feb-dab7-41e1-89a4-b3c5d9fc86e4" />
+    <UnitTestResult executionId="b9b19f6f-8d09-4d18-b96e-664f6be76e87" testId="de3103a6-ad89-990c-d7d7-9036a584f8d3" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-queue-status-pending-parked)" computerName="6434b33729aa" duration="00:00:00.0004277" startTime="2026-12-28T08:46:15.7026983+00:00" endTime="2026-12-28T08:46:15.7031260+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="b9b19f6f-8d09-4d18-b96e-664f6be76e87" />
+    <UnitTestResult executionId="315947db-cc79-40b2-83d3-f9a545fa1223" testId="cb7517e4-4a27-44bd-16ea-51dd36d742b9" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-note-state-queued)" computerName="6434b33729aa" duration="00:00:00.0004627" startTime="2026-12-28T08:46:15.7173875+00:00" endTime="2026-12-28T08:46:15.7178502+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="315947db-cc79-40b2-83d3-f9a545fa1223" />
+    <UnitTestResult executionId="bbb17ed2-6ce1-46d4-af9d-2749c56d98bd" testId="91991a24-af95-985a-6967-5720745a7dfe" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-task-completion-unprofiled)" computerName="6434b33729aa" duration="00:00:00.0002874" startTime="2026-12-28T08:46:15.7205139+00:00" endTime="2026-12-28T08:46:15.7208013+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="bbb17ed2-6ce1-46d4-af9d-2749c56d98bd" />
+    <UnitTestResult executionId="05d7368a-6c4a-490c-891b-334291fa2e5a" testId="1b5f657b-c14c-d3cb-c931-0a44f2fe215a" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-outcome-legacy)" computerName="6434b33729aa" duration="00:00:00.0005557" startTime="2026-12-28T08:46:15.7300607+00:00" endTime="2026-12-28T08:46:15.7306164+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="05d7368a-6c4a-490c-891b-334291fa2e5a" />
+    <UnitTestResult executionId="652d5532-db03-4868-ba6a-3389ca4582f5" testId="d4aa295e-b251-fa5b-088c-d5b68039afd3" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-note-state-canceled)" computerName="6434b33729aa" duration="00:00:00.0002852" startTime="2026-12-28T08:46:15.7307869+00:00" endTime="2026-12-28T08:46:15.7310721+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="652d5532-db03-4868-ba6a-3389ca4582f5" />
+    <UnitTestResult executionId="119ef96e-25be-4ce8-b5a6-66bcd3a30fd1" testId="1b9b7ec7-8e47-26f7-4bf9-cda3139fdab8" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-conflict)" computerName="6434b33729aa" duration="00:00:00.0003275" startTime="2026-12-28T08:46:15.7378431+00:00" endTime="2026-12-28T08:46:15.7381706+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="119ef96e-25be-4ce8-b5a6-66bcd3a30fd1" />
+    <UnitTestResult executionId="31bcdb9b-7938-495b-a08a-7495eea5531a" testId="e437d0e3-c047-472a-a26e-69ed767218ae" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-outcome)" computerName="6434b33729aa" duration="00:00:00.0006193" startTime="2026-12-28T08:46:15.7704954+00:00" endTime="2026-12-28T08:46:15.7711147+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="31bcdb9b-7938-495b-a08a-7495eea5531a" />
+    <UnitTestResult executionId="59ae9282-bb5f-4910-8568-7da226d771a4" testId="35cc3a0a-86ad-9aeb-c0e7-faf9e656bcab" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-held)" computerName="6434b33729aa" duration="00:00:00.0002935" startTime="2026-12-28T08:46:15.7708192+00:00" endTime="2026-12-28T08:46:15.7711127+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="59ae9282-bb5f-4910-8568-7da226d771a4" />
+    <UnitTestResult executionId="6c2bc69e-4836-46d9-8c6a-14f76f9eb8d3" testId="dc43a999-d3b9-f3f8-a5ad-86a3acebd12e" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(stamp-generation)" computerName="6434b33729aa" duration="00:00:00.0066952" startTime="2026-12-28T08:46:15.7779068+00:00" endTime="2026-12-28T08:46:15.7846020+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="6c2bc69e-4836-46d9-8c6a-14f76f9eb8d3" />
+    <UnitTestResult executionId="f2ac239b-84be-413b-9fd2-b7056c445130" testId="b645582a-d9dd-1687-e68e-4acb7689d018" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(stamp-last-sequence)" computerName="6434b33729aa" duration="00:00:00.0005357" startTime="2026-12-28T08:46:15.7907732+00:00" endTime="2026-12-28T08:46:15.7913089+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f2ac239b-84be-413b-9fd2-b7056c445130" />
+    <UnitTestResult executionId="c085ca92-0547-4e4d-b4ef-be7ad2c1bf5e" testId="ec86a4e1-9afa-a951-0045-3f653a95b62d" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(stamp-reset-epoch)" computerName="6434b33729aa" duration="00:00:00.0005462" startTime="2026-12-28T08:46:15.7966747+00:00" endTime="2026-12-28T08:46:15.7972209+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c085ca92-0547-4e4d-b4ef-be7ad2c1bf5e" />
+    <UnitTestResult executionId="d41fb72b-6585-48bc-ab49-6bc630837978" testId="b95a0f32-704f-0737-bdd3-13b500bc39cb" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-aged)" computerName="6434b33729aa" duration="00:00:00.0003398" startTime="2026-12-28T08:46:15.7970197+00:00" endTime="2026-12-28T08:46:15.7973595+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d41fb72b-6585-48bc-ab49-6bc630837978" />
+    <UnitTestResult executionId="c2a9338c-9f23-4953-8e78-4c284d89d3c4" testId="0f8a000d-9ad9-49a1-b688-f7b9efe1845e" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-verdict-no-submit-output)" computerName="6434b33729aa" duration="00:00:00.0008792" startTime="2026-12-28T08:46:15.8151883+00:00" endTime="2026-12-28T08:46:15.8160675+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c2a9338c-9f23-4953-8e78-4c284d89d3c4" />
+    <UnitTestResult executionId="a4db2e85-c4bd-4fe7-ae40-fd45105c1c35" testId="678d23bc-348d-c994-0ebe-dc8182b2a94e" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(stamp-session)" computerName="6434b33729aa" duration="00:00:00.0008448" startTime="2026-12-28T08:46:15.8228948+00:00" endTime="2026-12-28T08:46:15.8237396+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="a4db2e85-c4bd-4fe7-ae40-fd45105c1c35" />
+    <UnitTestResult executionId="3f8fea69-57d9-439a-abc7-0e3473d73bb9" testId="45149ea2-c884-c0a4-a1e7-9482c7b227c5" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(stamp-count)" computerName="6434b33729aa" duration="00:00:00.0006016" startTime="2026-12-28T08:46:15.8244483+00:00" endTime="2026-12-28T08:46:15.8250499+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="3f8fea69-57d9-439a-abc7-0e3473d73bb9" />
+    <UnitTestResult executionId="6f321bfa-a8a9-4998-b2a4-1fa975874242" testId="a6a8d66c-4ea6-911a-ac60-4f7bd37b4e06" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-verdict-null)" computerName="6434b33729aa" duration="00:00:00.0003870" startTime="2026-12-28T08:46:15.8265135+00:00" endTime="2026-12-28T08:46:15.8269005+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="6f321bfa-a8a9-4998-b2a4-1fa975874242" />
+    <UnitTestResult executionId="52a4646a-6fd8-4d00-9c27-b29e05d54d1d" testId="2de73243-107a-6819-add4-006a4555f40f" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-dispatch-base)" computerName="6434b33729aa" duration="00:00:00.0003227" startTime="2026-12-28T08:46:15.8286449+00:00" endTime="2026-12-28T08:46:15.8289676+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="52a4646a-6fd8-4d00-9c27-b29e05d54d1d" />
+    <UnitTestResult executionId="d716d1af-12cf-40ce-b7ee-491df037fc11" testId="d6dc62be-5e39-d6ef-d3e8-891737043938" testName="C1121_MalformedIdentityNeverReusesNegativeScan(parent-session-null)" computerName="6434b33729aa" duration="00:00:00.0011538" startTime="2026-12-28T08:46:15.8293880+00:00" endTime="2026-12-28T08:46:15.8305418+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d716d1af-12cf-40ce-b7ee-491df037fc11" />
+    <UnitTestResult executionId="3f84f99c-f164-47b1-b60c-a6a7a0ddf8fb" testId="66b5dbd3-8127-e116-5c65-e6f2b118ef53" testName="C1121_MalformedIdentityNeverReusesNegativeScan(parent-session-empty)" computerName="6434b33729aa" duration="00:00:00.0030239" startTime="2026-12-28T08:46:15.8276759+00:00" endTime="2026-12-28T08:46:15.8306998+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="3f84f99c-f164-47b1-b60c-a6a7a0ddf8fb" />
+    <UnitTestResult executionId="7cd943a9-71f9-489f-aaaa-370a2f12c4aa" testId="ad8a068b-e668-d9bb-400b-258e27defdf5" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-verdict-delivered)" computerName="6434b33729aa" duration="00:00:00.0003772" startTime="2026-12-28T08:46:15.8303396+00:00" endTime="2026-12-28T08:46:15.8307168+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="7cd943a9-71f9-489f-aaaa-370a2f12c4aa" />
+    <UnitTestResult executionId="dae839f1-b863-45bf-86ec-9661a3f4a0ce" testId="b5cb5fd4-f704-ad0f-a048-da6674d090d5" testName="C1121_MalformedIdentityNeverReusesNegativeScan(note-id-empty)" computerName="6434b33729aa" duration="00:00:00.0002708" startTime="2026-12-28T08:46:15.8313045+00:00" endTime="2026-12-28T08:46:15.8315753+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="dae839f1-b863-45bf-86ec-9661a3f4a0ce" />
+    <UnitTestResult executionId="c6fcec57-b40b-4e74-a403-0ff9c29284d9" testId="1fc26ffa-d9ca-fc3e-6288-9bfa9d4cb449" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(expired)" computerName="6434b33729aa" duration="00:00:00.0006309" startTime="2026-12-28T08:46:15.8315746+00:00" endTime="2026-12-28T08:46:15.8322055+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c6fcec57-b40b-4e74-a403-0ff9c29284d9" />
+    <UnitTestResult executionId="34af1c3b-0d79-4b34-b02f-69f0cd6fc75d" testId="8df854fb-43c4-b3b8-cb3a-3d41ecc7c122" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(stamp-revision)" computerName="6434b33729aa" duration="00:00:00.0004489" startTime="2026-12-28T08:46:15.8318650+00:00" endTime="2026-12-28T08:46:15.8323139+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="34af1c3b-0d79-4b34-b02f-69f0cd6fc75d" />
+    <UnitTestResult executionId="564544e1-a022-46ad-b022-bc7de949b6d9" testId="35f898d3-9e3e-4ae8-7e0d-d6ec2a45fdd0" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(stamp-epoch)" computerName="6434b33729aa" duration="00:00:00.0006139" startTime="2026-12-28T08:46:15.8324298+00:00" endTime="2026-12-28T08:46:15.8330437+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="564544e1-a022-46ad-b022-bc7de949b6d9" />
+    <UnitTestResult executionId="68e566fa-1be7-4883-9b51-b936665e6af1" testId="40ff111a-09f3-f165-9692-2fd6874b43f4" testName="C1121_MalformedIdentityNeverReusesNegativeScan(note-queue-message-id-other-row)" computerName="6434b33729aa" duration="00:00:00.0004257" startTime="2026-12-28T08:46:15.8424914+00:00" endTime="2026-12-28T08:46:15.8429171+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="68e566fa-1be7-4883-9b51-b936665e6af1" />
+    <UnitTestResult executionId="86072394-9f12-4fce-89d6-48d15a2792a8" testId="8d447ec0-ece9-bb27-6cf5-5c24bf3d19e6" testName="C1121_MalformedIdentityNeverReusesNegativeScan(note-queue-message-id-null)" computerName="6434b33729aa" duration="00:00:00.0003183" startTime="2026-12-28T08:46:15.8436456+00:00" endTime="2026-12-28T08:46:15.8439639+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="86072394-9f12-4fce-89d6-48d15a2792a8" />
+    <UnitTestResult executionId="b8be0d4c-a72f-430b-b45b-43e66c1ad8ab" testId="64da1c40-1db3-9618-3042-3a049ba5d435" testName="C1121_CacheLifetimeAndCapacityFailClosed(new-singleton-miss)" computerName="6434b33729aa" duration="00:00:00.0075732" startTime="2026-12-28T08:46:15.8449245+00:00" endTime="2026-12-28T08:46:15.8524977+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="b8be0d4c-a72f-430b-b45b-43e66c1ad8ab" />
+    <UnitTestResult executionId="0743dbf7-7325-4125-9a81-d79ddc75259d" testId="9462ae82-31bc-4714-1dbb-e606e97f6403" testName="C1121_CacheLifetimeAndCapacityFailClosed(text-at-cap-admitted)" computerName="6434b33729aa" duration="00:00:00.0088967" startTime="2026-12-28T08:46:15.8448893+00:00" endTime="2026-12-28T08:46:15.8537860+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="0743dbf7-7325-4125-9a81-d79ddc75259d" />
+    <UnitTestResult executionId="d10dcd31-c7d9-44ab-b0c8-9e7e6392dc62" testId="d3817b68-eeba-a379-66c0-adbe76c01b8d" testName="C1121_CacheLifetimeAndCapacityFailClosed(hit-does-not-extend)" computerName="6434b33729aa" duration="00:00:00.0003591" startTime="2026-12-28T08:46:15.8552604+00:00" endTime="2026-12-28T08:46:15.8556195+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d10dcd31-c7d9-44ab-b0c8-9e7e6392dc62" />
+    <UnitTestResult executionId="8a1d8d57-97bd-4ecf-800b-eb0b458666e8" testId="93348611-cd11-be8e-88f4-21a31ece0616" testName="C1121_CacheLifetimeAndCapacityFailClosed(lifetime-refuse-at-five-minutes)" computerName="6434b33729aa" duration="00:00:00.0001367" startTime="2026-12-28T08:46:15.8566393+00:00" endTime="2026-12-28T08:46:15.8567760+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="8a1d8d57-97bd-4ecf-800b-eb0b458666e8" />
+    <UnitTestResult executionId="1e84d6d7-a17c-4340-a16b-20650f9a3fbb" testId="56340108-b4d0-a3ea-ee3b-8c3f64f5351d" testName="C1121_CacheLifetimeAndCapacityFailClosed(lifetime-reuse-one-tick-before)" computerName="6434b33729aa" duration="00:00:00.0001193" startTime="2026-12-28T08:46:15.8577477+00:00" endTime="2026-12-28T08:46:15.8578670+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="1e84d6d7-a17c-4340-a16b-20650f9a3fbb" />
+    <UnitTestResult executionId="4ce7d964-6b9e-4325-8adf-352c9073092c" testId="99a95938-1f2a-b048-bdf2-e92fca4b73b5" testName="C1121_CacheLifetimeAndCapacityFailClosed(terminal-removal)" computerName="6434b33729aa" duration="00:00:00.0197244" startTime="2026-12-28T08:46:15.8441143+00:00" endTime="2026-12-28T08:46:15.8638387+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="4ce7d964-6b9e-4325-8adf-352c9073092c" />
+    <UnitTestResult executionId="c737b755-19e9-4886-9b13-ef3a0b568d71" testId="940d95ae-6e3f-bc44-ea93-da6877e47816" testName="C1121_CacheLifetimeAndCapacityFailClosed(eviction-keeps-exact-binding)" computerName="6434b33729aa" duration="00:00:00.0181646" startTime="2026-12-28T08:46:15.8449289+00:00" endTime="2026-12-28T08:46:15.8630935+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c737b755-19e9-4886-9b13-ef3a0b568d71" />
+    <UnitTestResult executionId="ab5185fb-cc34-43b8-9db5-0c61d29c4340" testId="c44c3a51-f373-3b7b-9eee-156052cae46c" testName="C1121_CacheLifetimeAndCapacityFailClosed(capacity-overflow-evicts-oldest)" computerName="6434b33729aa" duration="00:00:00.0091111" startTime="2026-12-28T08:46:15.8550294+00:00" endTime="2026-12-28T08:46:15.8641405+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ab5185fb-cc34-43b8-9db5-0c61d29c4340" />
+    <UnitTestResult executionId="c14f5fa8-19c8-4e3d-aa73-a77801dc52bb" testId="e08048dd-c419-d9a2-c091-24e6956b8f05" testName="C1121_CacheLifetimeAndCapacityFailClosed(invalid-elapsed-refuses)" computerName="6434b33729aa" duration="00:00:00.0230769" startTime="2026-12-28T08:46:15.8434568+00:00" endTime="2026-12-28T08:46:15.8665337+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c14f5fa8-19c8-4e3d-aa73-a77801dc52bb" />
+    <UnitTestResult executionId="8c18d48c-63a1-4268-a6da-c9388658d4cd" testId="4e496329-b714-1f22-1b98-bd09874e8b8a" testName="C1121_CacheLifetimeAndCapacityFailClosed(text-over-cap-refused)" computerName="6434b33729aa" duration="00:00:00.0226107" startTime="2026-12-28T08:46:15.8439558+00:00" endTime="2026-12-28T08:46:15.8665665+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="8c18d48c-63a1-4268-a6da-c9388658d4cd" />
+    <UnitTestResult executionId="a991d4cb-f399-46ac-b572-92eecdba3fc4" testId="86dc7052-af77-8619-4a21-073c0143a201" testName="C1121_CacheLifetimeAndCapacityFailClosed(concurrent-publications-keep-own-binding)" computerName="6434b33729aa" duration="00:00:00.0248924" startTime="2026-12-28T08:46:15.8437443+00:00" endTime="2026-12-28T08:46:15.8686367+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="a991d4cb-f399-46ac-b572-92eecdba3fc4" />
+    <UnitTestResult executionId="9a79c54e-317f-4e57-9899-757ba233135e" testId="875e8959-14d8-87a7-6349-33e697a0bc90" testName="C1121_CacheLifetimeAndCapacityFailClosed(metrics-never-throw-and-count)" computerName="6434b33729aa" duration="00:00:00.0515075" startTime="2026-12-28T08:46:15.8427116+00:00" endTime="2026-12-28T08:46:15.8942191+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="9a79c54e-317f-4e57-9899-757ba233135e" />
+    <UnitTestResult executionId="f55231db-2a8b-4b08-968f-84f0f6fbf7cb" testId="dd0e1181-35ee-b98b-08c0-a97b03c2bfa2" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-verdict-spill-body-missing)" computerName="6434b33729aa" duration="00:00:00.0006437" startTime="2026-12-28T08:46:15.9223310+00:00" endTime="2026-12-28T08:46:15.9229747+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f55231db-2a8b-4b08-968f-84f0f6fbf7cb" />
+    <UnitTestResult executionId="4f5e13b5-023c-4cb0-9e24-1d025fbb3782" testId="d979dd92-ebc3-3d92-7e49-8be04fc00328" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-verdict-modal-blocked)" computerName="6434b33729aa" duration="00:00:00.0003994" startTime="2026-12-28T08:46:15.9242337+00:00" endTime="2026-12-28T08:46:15.9246331+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="4f5e13b5-023c-4cb0-9e24-1d025fbb3782" />
+    <UnitTestResult executionId="cdea7438-cd63-4b44-ac16-78a36e78df0f" testId="0b995c23-0d98-c817-9d26-0012fdbb1380" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-verdict-late-confirmed)" computerName="6434b33729aa" duration="00:00:00.0005594" startTime="2026-12-28T08:46:15.9347780+00:00" endTime="2026-12-28T08:46:15.9353374+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="cdea7438-cd63-4b44-ac16-78a36e78df0f" />
+    <UnitTestResult executionId="39e0dbae-3ca2-4ccc-b9a0-f7ba90b75986" testId="a90efef3-54c1-7f87-3d6e-aa2cbc1f6b5b" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-verdict-truncated)" computerName="6434b33729aa" duration="00:00:00.0005124" startTime="2026-12-28T08:46:15.9389984+00:00" endTime="2026-12-28T08:46:15.9395108+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="39e0dbae-3ca2-4ccc-b9a0-f7ba90b75986" />
+    <UnitTestResult executionId="f91118dd-04ae-422d-972d-3f6c001f5434" testId="adbdd34d-1f84-a6fd-7d6b-dfa9508f44a6" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-verdict-forbidden-body)" computerName="6434b33729aa" duration="00:00:00.0003428" startTime="2026-12-28T08:46:15.9397366+00:00" endTime="2026-12-28T08:46:15.9400794+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f91118dd-04ae-422d-972d-3f6c001f5434" />
+    <UnitTestResult executionId="7ddc3689-492e-4de7-b4de-2e567896e82b" testId="456bb869-8bf6-89fa-c30e-18fca5ab88ae" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-verdict-backend-unreachable)" computerName="6434b33729aa" duration="00:00:00.0001774" startTime="2026-12-28T08:46:15.9403328+00:00" endTime="2026-12-28T08:46:15.9405102+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="7ddc3689-492e-4de7-b4de-2e567896e82b" />
+    <UnitTestResult executionId="b513344a-e940-4ac5-930a-659208325028" testId="9b727ea4-d8cd-33dd-e5c1-a2eedcb2904f" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-verdict-no-composer-evidence)" computerName="6434b33729aa" duration="00:00:00.0002377" startTime="2026-12-28T08:46:15.9411081+00:00" endTime="2026-12-28T08:46:15.9413458+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="b513344a-e940-4ac5-930a-659208325028" />
+    <UnitTestResult executionId="c30ecd9a-984a-4e0d-a699-686d922e41e3" testId="20a3ae49-9fa4-0ea9-b6c1-74be95ca2606" testName="C1121_MalformedIdentityNeverReusesNegativeScan(queue-destination-empty)" computerName="6434b33729aa" duration="00:00:00.0002651" startTime="2026-12-28T08:46:15.9411361+00:00" endTime="2026-12-28T08:46:15.9414012+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c30ecd9a-984a-4e0d-a699-686d922e41e3" />
+    <UnitTestResult executionId="c20c7840-92cd-4431-bb47-e045f013d1e1" testId="f6748f3a-ac08-7d6b-9bcc-26e53d4f60cf" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-verdict-no-transcript-record)" computerName="6434b33729aa" duration="00:00:00.0006423" startTime="2026-12-28T08:46:15.9831956+00:00" endTime="2026-12-28T08:46:15.9838379+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c20c7840-92cd-4431-bb47-e045f013d1e1" />
+    <UnitTestResult executionId="f7b28db0-9d20-44cd-8d5f-8aafd5abc7a2" testId="2476804f-7119-03b5-db36-f5133767a8c2" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(kind-legacy-check-note)" computerName="6434b33729aa" duration="00:00:00.0006697" startTime="2026-12-28T08:46:15.9849239+00:00" endTime="2026-12-28T08:46:15.9855936+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f7b28db0-9d20-44cd-8d5f-8aafd5abc7a2" />
+    <UnitTestResult executionId="4e10021a-58cd-4ea7-b503-70d0c1bdba18" testId="16e4b533-a7a5-adf8-903a-8bf968685a3e" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-verdict-local-command-not-accepted)" computerName="6434b33729aa" duration="00:00:00.0006743" startTime="2026-12-28T08:46:15.9984430+00:00" endTime="2026-12-28T08:46:15.9991173+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="4e10021a-58cd-4ea7-b503-70d0c1bdba18" />
+    <UnitTestResult executionId="19374531-a2a2-434d-b843-dd77a40427e5" testId="4e21f887-2750-6feb-2aaf-56c209697ecd" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(before-after-differ)" computerName="6434b33729aa" duration="00:00:00.0017794" startTime="2026-12-28T08:46:16.0024412+00:00" endTime="2026-12-28T08:46:16.0042206+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="19374531-a2a2-434d-b843-dd77a40427e5" />
+    <UnitTestResult executionId="2ba2546a-3e41-4b8d-bc2c-a8a608e65e2c" testId="c862f45b-c348-bad7-862d-c1ec4f7d93d4" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(attempts-zero)" computerName="6434b33729aa" duration="00:00:00.0003843" startTime="2026-12-28T08:46:16.0063843+00:00" endTime="2026-12-28T08:46:16.0067686+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="2ba2546a-3e41-4b8d-bc2c-a8a608e65e2c" />
+    <UnitTestResult executionId="5627ffa6-54a4-4134-9ec3-db3758296d79" testId="ab013b20-3e6f-30b4-5382-b46ea10c545c" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(baseline-negative)" computerName="6434b33729aa" duration="00:00:00.0003889" startTime="2026-12-28T08:46:16.0388056+00:00" endTime="2026-12-28T08:46:16.0391945+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="5627ffa6-54a4-4134-9ec3-db3758296d79" />
+    <UnitTestResult executionId="63aaae44-8ad0-43c7-bd3c-b60acc5f86d3" testId="4830a217-d99b-68a7-4969-00a54c361f95" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(kind-undefined-enum)" computerName="6434b33729aa" duration="00:00:00.0004650" startTime="2026-12-28T08:46:16.0387282+00:00" endTime="2026-12-28T08:46:16.0391932+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="63aaae44-8ad0-43c7-bd3c-b60acc5f86d3" />
+    <UnitTestResult executionId="dfaf334e-5e2f-4e2b-b944-492140579687" testId="6cddf710-5a1f-d300-f730-dc59c2f2eafe" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(save-not-completed)" computerName="6434b33729aa" duration="00:00:00.0004916" startTime="2026-12-28T08:46:16.0537013+00:00" endTime="2026-12-28T08:46:16.0541929+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="dfaf334e-5e2f-4e2b-b944-492140579687" />
+    <UnitTestResult executionId="4b018983-b2e6-47a7-9e37-c4926b81f2bb" testId="0cc364e7-842e-e68e-80b6-f9ca8053cf21" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(note-state-confirmed)" computerName="6434b33729aa" duration="00:00:00.0004140" startTime="2026-12-28T08:46:16.0592622+00:00" endTime="2026-12-28T08:46:16.0596762+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="4b018983-b2e6-47a7-9e37-c4926b81f2bb" />
+    <UnitTestResult executionId="dd9a441e-5539-4219-a05c-9ca468599431" testId="474f10d8-82b8-57b9-0cd5-04346c256052" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(kind-held-vs-aged)" computerName="6434b33729aa" duration="00:00:00.0012588" startTime="2026-12-28T08:46:16.0854012+00:00" endTime="2026-12-28T08:46:16.0866600+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="dd9a441e-5539-4219-a05c-9ca468599431" />
+    <UnitTestResult executionId="fe276b85-5fff-4205-b5af-bf8b51c77007" testId="252d0634-691e-3a16-9289-f1619c2aa710" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(is-legacy)" computerName="6434b33729aa" duration="00:00:00.0003776" startTime="2026-12-28T08:46:16.0886397+00:00" endTime="2026-12-28T08:46:16.0890173+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="fe276b85-5fff-4205-b5af-bf8b51c77007" />
+    <UnitTestResult executionId="a2d948c0-4cc1-4e7b-968a-bfcf87d1f800" testId="ad15e1dc-c809-dd91-eff7-b8e5d6937819" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(note-state-awaiting-vs-queued)" computerName="6434b33729aa" duration="00:00:00.0004159" startTime="2026-12-28T08:46:16.0967621+00:00" endTime="2026-12-28T08:46:16.0971780+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="a2d948c0-4cc1-4e7b-968a-bfcf87d1f800" />
+    <UnitTestResult executionId="04928503-6b5e-4eba-8082-7baf56c2dd66" testId="e452b822-efd8-53fb-b974-3dd785a0fe33" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(baseline-null)" computerName="6434b33729aa" duration="00:00:00.0003827" startTime="2026-12-28T08:46:16.1060198+00:00" endTime="2026-12-28T08:46:16.1064025+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="04928503-6b5e-4eba-8082-7baf56c2dd66" />
+    <UnitTestResult executionId="f8545d7b-41d4-42d9-ae5c-230f7d7a8637" testId="3c56c691-bce2-cf07-1e14-e6505d947024" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(verdict-null-vs-delivered)" computerName="6434b33729aa" duration="00:00:00.0004011" startTime="2026-12-28T08:46:16.1159752+00:00" endTime="2026-12-28T08:46:16.1163763+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f8545d7b-41d4-42d9-ae5c-230f7d7a8637" />
+    <UnitTestResult executionId="457c00ef-13d4-47b7-858b-5ae9aca63f3b" testId="25bcc20f-8022-99c8-40cf-1382f5ea4c95" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(last-delivery-generation)" computerName="6434b33729aa" duration="00:00:00.0004431" startTime="2026-12-28T08:46:16.1160656+00:00" endTime="2026-12-28T08:46:16.1165087+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="457c00ef-13d4-47b7-858b-5ae9aca63f3b" />
+    <UnitTestResult executionId="039b5d95-0b51-4a7f-9cd0-151fb11e1677" testId="4f147633-9700-bfe4-4897-cba46b79d6ae" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(verdict-delivered-vs-late-confirmed)" computerName="6434b33729aa" duration="00:00:00.0005715" startTime="2026-12-28T08:46:16.1216337+00:00" endTime="2026-12-28T08:46:16.1222052+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="039b5d95-0b51-4a7f-9cd0-151fb11e1677" />
+    <UnitTestResult executionId="cedac16a-096d-48d9-9e81-f027d55c93af" testId="5b483cc3-76be-a21d-aecf-eec0fe88e65a" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(expected-text-one-char)" computerName="6434b33729aa" duration="00:00:00.0005506" startTime="2026-12-28T08:46:16.1666741+00:00" endTime="2026-12-28T08:46:16.1672247+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="cedac16a-096d-48d9-9e81-f027d55c93af" />
+    <UnitTestResult executionId="ac862fa6-1b88-462b-870b-a1179226141c" testId="dbf5f40b-28b0-23ac-511e-54859a26918d" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(baseline-sequence)" computerName="6434b33729aa" duration="00:00:00.0003901" startTime="2026-12-28T08:46:16.1686142+00:00" endTime="2026-12-28T08:46:16.1690043+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ac862fa6-1b88-462b-870b-a1179226141c" />
+    <UnitTestResult executionId="ee3e8809-a91f-4b90-bb64-c7f85c58169f" testId="c006461e-f026-69be-7b61-5a7ac7d2305a" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(last-delivery-started-at-null)" computerName="6434b33729aa" duration="00:00:00.0004409" startTime="2026-12-28T08:46:16.1701184+00:00" endTime="2026-12-28T08:46:16.1705593+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ee3e8809-a91f-4b90-bb64-c7f85c58169f" />
+    <UnitTestResult executionId="ecbb4c7b-9a0a-4690-bea0-eef76455415b" testId="0e4e1f1c-ce2e-e9f7-3567-0d2685f0dc2d" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(queue-status-sent-vs-pending)" computerName="6434b33729aa" duration="00:00:00.0003477" startTime="2026-12-28T08:46:16.1703553+00:00" endTime="2026-12-28T08:46:16.1707030+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ecbb4c7b-9a0a-4690-bea0-eef76455415b" />
+    <UnitTestResult executionId="782d67be-0639-407f-b916-cd23fdb7dd37" testId="5cdc73f8-0c34-2b67-4941-43358a828e40" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(last-delivery-generation-null)" computerName="6434b33729aa" duration="00:00:00.0004895" startTime="2026-12-28T08:46:16.1838119+00:00" endTime="2026-12-28T08:46:16.1843014+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="782d67be-0639-407f-b916-cd23fdb7dd37" />
+    <UnitTestResult executionId="39cbdaf4-f563-478b-a246-5bf627fefb86" testId="aae89446-b902-80f1-8369-5c7548972f19" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(destination-status-stopped-vs-failed)" computerName="6434b33729aa" duration="00:00:00.0004606" startTime="2026-12-28T08:46:16.2197392+00:00" endTime="2026-12-28T08:46:16.2201998+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="39cbdaf4-f563-478b-a246-5bf627fefb86" />
+    <UnitTestResult executionId="76c7f134-356b-4fd5-bcf1-eae8dd6803f3" testId="5c440045-e772-cfcf-f18f-5c3bc2474548" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(parent-session)" computerName="6434b33729aa" duration="00:00:00.0004491" startTime="2026-12-28T08:46:16.2198314+00:00" endTime="2026-12-28T08:46:16.2202805+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="76c7f134-356b-4fd5-bcf1-eae8dd6803f3" />
+    <UnitTestResult executionId="fce71073-367f-4726-b7e1-c0f9fa201afa" testId="cc2f5c08-b93f-6c91-5dc6-67e0b5ddb641" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(delivery-attempts)" computerName="6434b33729aa" duration="00:00:00.0004055" startTime="2026-12-28T08:46:16.2299669+00:00" endTime="2026-12-28T08:46:16.2303724+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="fce71073-367f-4726-b7e1-c0f9fa201afa" />
+    <UnitTestResult executionId="586ae156-1efc-4b91-848d-a8cee1d6dcc5" testId="c44880b1-b6cc-0241-0357-fce04df1d011" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(note-id)" computerName="6434b33729aa" duration="00:00:00.0004787" startTime="2026-12-28T08:46:16.2299832+00:00" endTime="2026-12-28T08:46:16.2304619+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="586ae156-1efc-4b91-848d-a8cee1d6dcc5" />
+    <UnitTestResult executionId="9bdc47c2-8a93-43cb-9d8b-9245dfd51366" testId="94388231-1041-dea4-7b44-76edec235374" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(queue-message-id)" computerName="6434b33729aa" duration="00:00:00.0003611" startTime="2026-12-28T08:46:16.2307560+00:00" endTime="2026-12-28T08:46:16.2311171+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="9bdc47c2-8a93-43cb-9d8b-9245dfd51366" />
+    <UnitTestResult executionId="f0e89d08-3a78-4fe6-a652-66528e9d67c5" testId="467193c6-05ab-6e2d-f6c1-276ef437191c" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(source-land-notification-id)" computerName="6434b33729aa" duration="00:00:00.0006350" startTime="2026-12-28T08:46:16.2575467+00:00" endTime="2026-12-28T08:46:16.2581817+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f0e89d08-3a78-4fe6-a652-66528e9d67c5" />
+    <UnitTestResult executionId="c755e8be-065d-4adb-8a12-53a1ac944909" testId="585330d0-bd1e-1dad-2758-4c3625281d63" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(last-delivery-started-at)" computerName="6434b33729aa" duration="00:00:00.0006420" startTime="2026-12-28T08:46:16.2927016+00:00" endTime="2026-12-28T08:46:16.2933436+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c755e8be-065d-4adb-8a12-53a1ac944909" />
+    <UnitTestResult executionId="14e79b9c-6620-4055-817b-9e570706b39f" testId="02e869b7-7776-88b6-9d34-56850d5a7133" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(note-state-not-required)" computerName="6434b33729aa" duration="00:00:00.0003180" startTime="2026-12-28T08:46:16.2946611+00:00" endTime="2026-12-28T08:46:16.2949791+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="14e79b9c-6620-4055-817b-9e570706b39f" />
+    <UnitTestResult executionId="691839b8-3309-47aa-8e3c-c0218f66a06c" testId="dc74c2db-14b4-7616-501d-705602071d00" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(note-state-legacy-unverified)" computerName="6434b33729aa" duration="00:00:00.0003970" startTime="2026-12-28T08:46:16.3081722+00:00" endTime="2026-12-28T08:46:16.3085692+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="691839b8-3309-47aa-8e3c-c0218f66a06c" />
+    <UnitTestResult executionId="27e5f1e8-dab4-4327-b714-5bd73e072a31" testId="5c917e67-e26d-c56b-cfb7-3a17464dad62" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(note-state-undefined-enum)" computerName="6434b33729aa" duration="00:00:00.0002624" startTime="2026-12-28T08:46:16.3083967+00:00" endTime="2026-12-28T08:46:16.3086591+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="27e5f1e8-dab4-4327-b714-5bd73e072a31" />
+    <UnitTestResult executionId="9c0ad8d3-ec35-4a79-869c-51d85ee8e80a" testId="99b14cb4-62c8-4b37-e834-0a716e76eb6e" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(last-sequence-below-count)" computerName="6434b33729aa" duration="00:00:00.0011833" startTime="2026-12-28T08:46:16.3248983+00:00" endTime="2026-12-28T08:46:16.3260816+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="9c0ad8d3-ec35-4a79-869c-51d85ee8e80a" />
+    <UnitTestResult executionId="f9039db8-59a3-482c-b4a2-7191322bb573" testId="34b52735-88a2-f493-5600-0809df4f01f6" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(queue-destination)" computerName="6434b33729aa" duration="00:00:00.0003037" startTime="2026-12-28T08:46:16.3270860+00:00" endTime="2026-12-28T08:46:16.3273897+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f9039db8-59a3-482c-b4a2-7191322bb573" />
+    <UnitTestResult executionId="254c2d20-cf0c-4e59-98e5-671cc37d09c3" testId="5e691f39-6946-8d0f-c855-cfd997e8d541" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(no-certificate)" computerName="6434b33729aa" duration="00:00:00.0004745" startTime="2026-12-28T08:46:16.3275645+00:00" endTime="2026-12-28T08:46:16.3280390+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="254c2d20-cf0c-4e59-98e5-671cc37d09c3" />
+    <UnitTestResult executionId="a7c211a9-00ca-43b6-ac9c-33ccfdc9c71e" testId="3d0b5ee2-b6ab-f68c-11d3-716c27e6bf90" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(queue-status-undefined-enum)" computerName="6434b33729aa" duration="00:00:00.0003960" startTime="2026-12-28T08:46:16.3347707+00:00" endTime="2026-12-28T08:46:16.3351667+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="a7c211a9-00ca-43b6-ac9c-33ccfdc9c71e" />
+    <UnitTestResult executionId="dce61ce2-2133-4f6b-a711-6e255309840f" testId="445e8723-37ba-8661-c83b-647c61ef00ca" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(observation-unknown)" computerName="6434b33729aa" duration="00:00:00.0009583" startTime="2026-12-28T08:46:16.3348639+00:00" endTime="2026-12-28T08:46:16.3358222+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="dce61ce2-2133-4f6b-a711-6e255309840f" />
+    <UnitTestResult executionId="dc49c9e2-e1d4-4701-a101-080dd2c57d14" testId="dc71bd8e-e88a-f39e-7b8f-82abb578228f" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(count-negative)" computerName="6434b33729aa" duration="00:00:00.0004382" startTime="2026-12-28T08:46:16.3773955+00:00" endTime="2026-12-28T08:46:16.3778337+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="dc49c9e2-e1d4-4701-a101-080dd2c57d14" />
+    <UnitTestResult executionId="f56f1e23-e140-483c-98c3-f16df478c891" testId="eb2d13b2-efb0-1ef0-877f-22a9d95c942d" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(revision-negative)" computerName="6434b33729aa" duration="00:00:00.0002795" startTime="2026-12-28T08:46:16.3786270+00:00" endTime="2026-12-28T08:46:16.3789065+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f56f1e23-e140-483c-98c3-f16df478c891" />
+    <UnitTestResult executionId="73b97e95-1f4b-493c-ad1d-00deddc46bef" testId="d0987444-ac89-d81f-d316-f7553d44db85" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(accepted-generation-null)" computerName="6434b33729aa" duration="00:00:00.0003256" startTime="2026-12-28T08:46:16.3923345+00:00" endTime="2026-12-28T08:46:16.3926601+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="73b97e95-1f4b-493c-ad1d-00deddc46bef" />
+    <UnitTestResult executionId="56aa3ba1-5fd8-4f3b-9d5b-b027294efef7" testId="2e9cbc79-12af-3cf1-d0f6-09c24482a5de" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(server-epoch-empty)" computerName="6434b33729aa" duration="00:00:00.0002708" startTime="2026-12-28T08:46:16.3924623+00:00" endTime="2026-12-28T08:46:16.3927331+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="56aa3ba1-5fd8-4f3b-9d5b-b027294efef7" />
+    <UnitTestResult executionId="95f0c308-fc8e-450f-9669-3865bb168e67" testId="9bb5bf4e-1cbc-050d-9a15-434a5d34cbec" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(readiness-missing)" computerName="6434b33729aa" duration="00:00:00.0003317" startTime="2026-12-28T08:46:16.4152141+00:00" endTime="2026-12-28T08:46:16.4155458+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="95f0c308-fc8e-450f-9669-3865bb168e67" />
+    <UnitTestResult executionId="faf903a2-4e9b-4a83-b3c5-dab842e1d1e9" testId="efd1ecf8-0130-1b74-5b95-76963b47188c" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(accepted-generation-not-equal-started-at)" computerName="6434b33729aa" duration="00:00:00.0005870" startTime="2026-12-28T08:46:16.4149493+00:00" endTime="2026-12-28T08:46:16.4155363+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="faf903a2-4e9b-4a83-b3c5-dab842e1d1e9" />
+    <UnitTestResult executionId="cf32ffa4-ac8b-48dc-99b6-4edb68317739" testId="eb74cee5-2999-f3cb-82c0-6ab1ccb99908" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(match-observed)" computerName="6434b33729aa" duration="00:00:00.0004577" startTime="2026-12-28T08:46:16.4156977+00:00" endTime="2026-12-28T08:46:16.4161554+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="cf32ffa4-ac8b-48dc-99b6-4edb68317739" />
+    <UnitTestResult executionId="2e1f8400-7e96-452f-a2ce-382f1973539c" testId="3e1bfaed-6b92-15ae-f491-8cf303113282" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(reset-epoch-negative)" computerName="6434b33729aa" duration="00:00:00.0004371" startTime="2026-12-28T08:46:16.4393955+00:00" endTime="2026-12-28T08:46:16.4398326+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="2e1f8400-7e96-452f-a2ce-382f1973539c" />
+    <UnitTestResult executionId="26916588-c17d-41f0-98ef-0863e730d375" testId="6f3492d7-7dd1-75d8-6e97-e0cf779621bb" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(text-over-cap)" computerName="6434b33729aa" duration="00:00:00.0005082" startTime="2026-12-28T08:46:16.4474607+00:00" endTime="2026-12-28T08:46:16.4479689+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="26916588-c17d-41f0-98ef-0863e730d375" />
+    <UnitTestResult executionId="bdca134e-e6d7-48c0-a570-c303a3a264af" testId="91c3c9cc-6ebd-a1c9-5831-cb09fd5013a7" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(revision-zero)" computerName="6434b33729aa" duration="00:00:00.0003799" startTime="2026-12-28T08:46:16.4481316+00:00" endTime="2026-12-28T08:46:16.4485115+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="bdca134e-e6d7-48c0-a570-c303a3a264af" />
+    <UnitTestResult executionId="133eb3fa-3a49-4333-a5f8-9746c1d8c168" testId="e7aed731-0d94-ef29-0049-8810f75b8e61" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(readiness-faulted)" computerName="6434b33729aa" duration="00:00:00.0002460" startTime="2026-12-28T08:46:16.4485731+00:00" endTime="2026-12-28T08:46:16.4488191+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="133eb3fa-3a49-4333-a5f8-9746c1d8c168" />
+    <UnitTestResult executionId="d0572f28-64dd-4939-8556-2f8c55a7c708" testId="dfe71e3b-757e-1cf0-a318-30ebc5f17a0d" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(destination-running)" computerName="6434b33729aa" duration="00:00:00.0002205" startTime="2026-12-28T08:46:16.4487597+00:00" endTime="2026-12-28T08:46:16.4489802+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d0572f28-64dd-4939-8556-2f8c55a7c708" />
+    <UnitTestResult executionId="8255298d-0f01-465d-b934-17a5975e7f1d" testId="3b8a61c6-bd25-327d-a4d1-e78c8d0ee422" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(readiness-loading)" computerName="6434b33729aa" duration="00:00:00.0002606" startTime="2026-12-28T08:46:16.4521635+00:00" endTime="2026-12-28T08:46:16.4524241+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="8255298d-0f01-465d-b934-17a5975e7f1d" />
+    <UnitTestResult executionId="f142e6cd-09a4-4779-ae62-ff412c6c099c" testId="1ff7b3a1-20be-af51-f908-f7728d49ef7e" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(destination-status-undefined-enum)" computerName="6434b33729aa" duration="00:00:00.0003492" startTime="2026-12-28T08:46:16.4628754+00:00" endTime="2026-12-28T08:46:16.4632246+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="f142e6cd-09a4-4779-ae62-ff412c6c099c" />
+    <UnitTestResult executionId="e982c313-cbfc-478d-9fdb-20922ea57de7" testId="7931d626-236b-4005-d80f-160b44fb2e48" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(destination-starting)" computerName="6434b33729aa" duration="00:00:00.0005514" startTime="2026-12-28T08:46:16.4992264+00:00" endTime="2026-12-28T08:46:16.4997778+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e982c313-cbfc-478d-9fdb-20922ea57de7" />
+    <UnitTestResult executionId="7e004b9c-d731-4cd4-b7e3-b23e52f471b4" testId="5c47d872-56b2-b2df-db74-1a7de1b8d561" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(expected-text-not-body)" computerName="6434b33729aa" duration="00:00:00.0003598" startTime="2026-12-28T08:46:16.5064489+00:00" endTime="2026-12-28T08:46:16.5068087+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="7e004b9c-d731-4cd4-b7e3-b23e52f471b4" />
+    <UnitTestResult executionId="ffcb3d9e-f0a1-4ee2-b89f-0f3b48ecb7a0" testId="4715c6ab-9faa-a39f-81b1-ffbebf424a29" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(queue-body-case-differs)" computerName="6434b33729aa" duration="00:00:00.0004438" startTime="2026-12-28T08:46:16.5191873+00:00" endTime="2026-12-28T08:46:16.5196311+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ffcb3d9e-f0a1-4ee2-b89f-0f3b48ecb7a0" />
+    <UnitTestResult executionId="2f82c390-2a95-412f-93ab-b3ac9a29b3ab" testId="aa0dde9f-a761-61a1-1a14-b61402c0dc0f" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(queue-body-not-ordinal-equal)" computerName="6434b33729aa" duration="00:00:00.0003104" startTime="2026-12-28T08:46:16.5196692+00:00" endTime="2026-12-28T08:46:16.5199796+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="2f82c390-2a95-412f-93ab-b3ac9a29b3ab" />
+    <UnitTestResult executionId="b5c62e20-8574-4bd9-aa31-30d9ea8db465" testId="f901ca6b-8332-c414-e03a-27f879b7fff7" testName="C1121_MalformedIdentityNeverReusesNegativeScan(scan-session-incoherent)" computerName="6434b33729aa" duration="00:00:00.0003592" startTime="2026-12-28T08:46:16.5217688+00:00" endTime="2026-12-28T08:46:16.5221280+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="b5c62e20-8574-4bd9-aa31-30d9ea8db465" />
+    <UnitTestResult executionId="716ed758-d4d6-4d93-a9d6-b64069e0dd5e" testId="c595d944-cc56-f8ce-3560-c5970502adfe" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(remote-spill-body-present)" computerName="6434b33729aa" duration="00:00:00.0045712" startTime="2026-12-28T08:46:16.5225611+00:00" endTime="2026-12-28T08:46:16.5271323+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="716ed758-d4d6-4d93-a9d6-b64069e0dd5e" />
+    <UnitTestResult executionId="d39ff9ae-aa1f-4dde-a913-0d5f0cc77429" testId="48fc1d1a-6055-9aef-95dd-9a72ac7e76a9" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(completion-snapshot-present)" computerName="6434b33729aa" duration="00:00:00.0047155" startTime="2026-12-28T08:46:16.5228954+00:00" endTime="2026-12-28T08:46:16.5276109+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d39ff9ae-aa1f-4dde-a913-0d5f0cc77429" />
+    <UnitTestResult executionId="ba879a56-f882-4790-8586-cb3b4759e7ba" testId="2f4c1e4e-66a9-6f20-eda2-67a8492437f1" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(pointer-headline-body)" computerName="6434b33729aa" duration="00:00:00.0003391" startTime="2026-12-28T08:46:16.5287087+00:00" endTime="2026-12-28T08:46:16.5290478+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ba879a56-f882-4790-8586-cb3b4759e7ba" />
+    <UnitTestResult executionId="728b1b56-ca73-4907-b445-95bc0138e79f" testId="f385588c-72e3-dbb7-db3b-aa04f7a6fdba" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(readiness-cold)" computerName="6434b33729aa" duration="00:00:00.0003070" startTime="2026-12-28T08:46:16.5295926+00:00" endTime="2026-12-28T08:46:16.5298996+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="728b1b56-ca73-4907-b445-95bc0138e79f" />
+    <UnitTestResult executionId="d5c11d74-0d4c-4493-b472-51c671f111e9" testId="554ef307-4d57-a3ff-3043-76328a24dd23" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(verdict-undefined-enum)" computerName="6434b33729aa" duration="00:00:00.0003383" startTime="2026-12-28T08:46:16.5300308+00:00" endTime="2026-12-28T08:46:16.5303691+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="d5c11d74-0d4c-4493-b472-51c671f111e9" />
+    <UnitTestResult executionId="895fa50a-3fa1-4d3b-ada9-51ee3e3c6992" testId="b5d74885-78a9-d517-28b5-f706d1c9934e" testName="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(completion-delivery-present)" computerName="6434b33729aa" duration="00:00:00.0004802" startTime="2026-12-28T08:46:16.5299071+00:00" endTime="2026-12-28T08:46:16.5303873+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="895fa50a-3fa1-4d3b-ada9-51ee3e3c6992" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-text-at-cap)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="1d9d2fdc-ada2-d7f5-b9ac-dbc37d125e20">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="1bc41125-1f30-4fd3-8cf1-dd4baf060e28" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-destination-failed)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="c9c992c4-7d78-ef69-b4bd-0336fbdecd70">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="1a54ad54-4544-4ebe-903d-09ba8848d84d" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="Destination_snapshots_remain_owed(none)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="b5af614c-c564-3a96-03f3-290d6d977b77">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="bf6be459-808b-4525-ac1f-3c18a05f5a0a" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandNotificationDestinationUnitTests" name="Destination_snapshots_remain_owed" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-started-at-null-bound)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="e74af3ad-e451-607f-ff0d-57fd4aa509c9">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="6f10737f-1a91-4111-b9ae-c32e0c8fe970" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-generation-null-bound)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="5e85ed24-b240-dc7d-fcec-960ce84802fa">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="2669673f-cdc5-413c-b33d-92cdd1777cfe" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="Destination_snapshots_remain_owed(failed)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="250da299-5c2f-27bf-a486-8c63e807e35c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="529b8853-9085-479e-b33d-d38d103e5e78" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandNotificationDestinationUnitTests" name="Destination_snapshots_remain_owed" />
+    </UnitTest>
+    <UnitTest name="Destination_snapshots_remain_owed(missing)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="dc5f9172-3773-4a02-c6b9-75ca0cbe461d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="22ac6f4b-7472-43d4-a9fa-2b1009df2bbb" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandNotificationDestinationUnitTests" name="Destination_snapshots_remain_owed" />
+    </UnitTest>
+    <UnitTest name="Destination_snapshots_remain_owed(stopped)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="9bf30d81-cf5a-d407-5094-e70d04b0f064">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="50fc826d-5c12-4b43-87ee-6318dc6b191d" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandNotificationDestinationUnitTests" name="Destination_snapshots_remain_owed" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-note-state-retry-pending)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="a549b8c1-a1f9-ca84-2508-f372896aac2f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="8cd75626-69f0-4bf8-98a1-4c4ab1cb37ac" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-note-state-destination-unavailable)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="aa2974d4-b6c6-2dd5-f297-5225a259968d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="46fef984-5952-4687-b414-e414fb1997c7" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-delivery-failure)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="51dad430-0c45-f77a-2826-864f34853d65">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="2a22d490-ab57-4fb0-929a-a62c9462bbc7" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-queue-status-canceled)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="a40c2f24-b18f-8976-5799-042a4f4a59b2">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="c9458feb-dab7-41e1-89a4-b3c5d9fc86e4" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-queue-status-pending-parked)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="de3103a6-ad89-990c-d7d7-9036a584f8d3">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="b9b19f6f-8d09-4d18-b96e-664f6be76e87" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-note-state-queued)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="cb7517e4-4a27-44bd-16ea-51dd36d742b9">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="315947db-cc79-40b2-83d3-f9a545fa1223" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-task-completion-unprofiled)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="91991a24-af95-985a-6967-5720745a7dfe">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="bbb17ed2-6ce1-46d4-af9d-2749c56d98bd" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-outcome-legacy)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="1b5f657b-c14c-d3cb-c931-0a44f2fe215a">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="05d7368a-6c4a-490c-891b-334291fa2e5a" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-note-state-canceled)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="d4aa295e-b251-fa5b-088c-d5b68039afd3">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="652d5532-db03-4868-ba6a-3389ca4582f5" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-conflict)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="1b9b7ec7-8e47-26f7-4bf9-cda3139fdab8">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="119ef96e-25be-4ce8-b5a6-66bcd3a30fd1" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-outcome)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="e437d0e3-c047-472a-a26e-69ed767218ae">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="31bcdb9b-7938-495b-a08a-7495eea5531a" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-held)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="35cc3a0a-86ad-9aeb-c0e7-faf9e656bcab">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="59ae9282-bb5f-4910-8568-7da226d771a4" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(stamp-generation)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="dc43a999-d3b9-f3f8-a5ad-86a3acebd12e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="6c2bc69e-4836-46d9-8c6a-14f76f9eb8d3" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(stamp-last-sequence)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="b645582a-d9dd-1687-e68e-4acb7689d018">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="f2ac239b-84be-413b-9fd2-b7056c445130" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(stamp-reset-epoch)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="ec86a4e1-9afa-a951-0045-3f653a95b62d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="c085ca92-0547-4e4d-b4ef-be7ad2c1bf5e" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-aged)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="b95a0f32-704f-0737-bdd3-13b500bc39cb">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="d41fb72b-6585-48bc-ab49-6bc630837978" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-verdict-no-submit-output)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="0f8a000d-9ad9-49a1-b688-f7b9efe1845e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="c2a9338c-9f23-4953-8e78-4c284d89d3c4" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(stamp-session)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="678d23bc-348d-c994-0ebe-dc8182b2a94e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="a4db2e85-c4bd-4fe7-ae40-fd45105c1c35" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(stamp-count)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="45149ea2-c884-c0a4-a1e7-9482c7b227c5">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="3f8fea69-57d9-439a-abc7-0e3473d73bb9" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-verdict-null)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="a6a8d66c-4ea6-911a-ac60-4f7bd37b4e06">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="6f321bfa-a8a9-4998-b2a4-1fa975874242" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-dispatch-base)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="2de73243-107a-6819-add4-006a4555f40f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="52a4646a-6fd8-4d00-9c27-b29e05d54d1d" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_MalformedIdentityNeverReusesNegativeScan(parent-session-null)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="d6dc62be-5e39-d6ef-d3e8-891737043938">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="d716d1af-12cf-40ce-b7ee-491df037fc11" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_MalformedIdentityNeverReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_MalformedIdentityNeverReusesNegativeScan(parent-session-empty)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="66b5dbd3-8127-e116-5c65-e6f2b118ef53">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="3f84f99c-f164-47b1-b60c-a6a7a0ddf8fb" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_MalformedIdentityNeverReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-verdict-delivered)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="ad8a068b-e668-d9bb-400b-258e27defdf5">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="7cd943a9-71f9-489f-aaaa-370a2f12c4aa" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_MalformedIdentityNeverReusesNegativeScan(note-id-empty)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="b5cb5fd4-f704-ad0f-a048-da6674d090d5">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="dae839f1-b863-45bf-86ec-9661a3f4a0ce" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_MalformedIdentityNeverReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(expired)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="1fc26ffa-d9ca-fc3e-6288-9bfa9d4cb449">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="c6fcec57-b40b-4e74-a403-0ff9c29284d9" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(stamp-revision)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="8df854fb-43c4-b3b8-cb3a-3d41ecc7c122">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="34af1c3b-0d79-4b34-b02f-69f0cd6fc75d" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(stamp-epoch)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="35f898d3-9e3e-4ae8-7e0d-d6ec2a45fdd0">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="564544e1-a022-46ad-b022-bc7de949b6d9" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_MalformedIdentityNeverReusesNegativeScan(note-queue-message-id-other-row)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="40ff111a-09f3-f165-9692-2fd6874b43f4">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="68e566fa-1be7-4883-9b51-b936665e6af1" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_MalformedIdentityNeverReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_MalformedIdentityNeverReusesNegativeScan(note-queue-message-id-null)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="8d447ec0-ece9-bb27-6cf5-5c24bf3d19e6">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="86072394-9f12-4fce-89d6-48d15a2792a8" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_MalformedIdentityNeverReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_CacheLifetimeAndCapacityFailClosed(new-singleton-miss)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="64da1c40-1db3-9618-3042-3a049ba5d435">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="b8be0d4c-a72f-430b-b45b-43e66c1ad8ab" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_CacheLifetimeAndCapacityFailClosed" />
+    </UnitTest>
+    <UnitTest name="C1121_CacheLifetimeAndCapacityFailClosed(text-at-cap-admitted)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="9462ae82-31bc-4714-1dbb-e606e97f6403">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="0743dbf7-7325-4125-9a81-d79ddc75259d" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_CacheLifetimeAndCapacityFailClosed" />
+    </UnitTest>
+    <UnitTest name="C1121_CacheLifetimeAndCapacityFailClosed(hit-does-not-extend)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="d3817b68-eeba-a379-66c0-adbe76c01b8d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="d10dcd31-c7d9-44ab-b0c8-9e7e6392dc62" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_CacheLifetimeAndCapacityFailClosed" />
+    </UnitTest>
+    <UnitTest name="C1121_CacheLifetimeAndCapacityFailClosed(lifetime-refuse-at-five-minutes)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="93348611-cd11-be8e-88f4-21a31ece0616">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="8a1d8d57-97bd-4ecf-800b-eb0b458666e8" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_CacheLifetimeAndCapacityFailClosed" />
+    </UnitTest>
+    <UnitTest name="C1121_CacheLifetimeAndCapacityFailClosed(lifetime-reuse-one-tick-before)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="56340108-b4d0-a3ea-ee3b-8c3f64f5351d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="1e84d6d7-a17c-4340-a16b-20650f9a3fbb" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_CacheLifetimeAndCapacityFailClosed" />
+    </UnitTest>
+    <UnitTest name="C1121_CacheLifetimeAndCapacityFailClosed(terminal-removal)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="99a95938-1f2a-b048-bdf2-e92fca4b73b5">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="4ce7d964-6b9e-4325-8adf-352c9073092c" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_CacheLifetimeAndCapacityFailClosed" />
+    </UnitTest>
+    <UnitTest name="C1121_CacheLifetimeAndCapacityFailClosed(eviction-keeps-exact-binding)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="940d95ae-6e3f-bc44-ea93-da6877e47816">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="c737b755-19e9-4886-9b13-ef3a0b568d71" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_CacheLifetimeAndCapacityFailClosed" />
+    </UnitTest>
+    <UnitTest name="C1121_CacheLifetimeAndCapacityFailClosed(capacity-overflow-evicts-oldest)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="c44c3a51-f373-3b7b-9eee-156052cae46c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="ab5185fb-cc34-43b8-9db5-0c61d29c4340" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_CacheLifetimeAndCapacityFailClosed" />
+    </UnitTest>
+    <UnitTest name="C1121_CacheLifetimeAndCapacityFailClosed(invalid-elapsed-refuses)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="e08048dd-c419-d9a2-c091-24e6956b8f05">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="c14f5fa8-19c8-4e3d-aa73-a77801dc52bb" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_CacheLifetimeAndCapacityFailClosed" />
+    </UnitTest>
+    <UnitTest name="C1121_CacheLifetimeAndCapacityFailClosed(text-over-cap-refused)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="4e496329-b714-1f22-1b98-bd09874e8b8a">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="8c18d48c-63a1-4268-a6da-c9388658d4cd" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_CacheLifetimeAndCapacityFailClosed" />
+    </UnitTest>
+    <UnitTest name="C1121_CacheLifetimeAndCapacityFailClosed(concurrent-publications-keep-own-binding)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="86dc7052-af77-8619-4a21-073c0143a201">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="a991d4cb-f399-46ac-b572-92eecdba3fc4" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_CacheLifetimeAndCapacityFailClosed" />
+    </UnitTest>
+    <UnitTest name="C1121_CacheLifetimeAndCapacityFailClosed(metrics-never-throw-and-count)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="875e8959-14d8-87a7-6349-33e697a0bc90">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="9a79c54e-317f-4e57-9899-757ba233135e" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_CacheLifetimeAndCapacityFailClosed" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-verdict-spill-body-missing)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="dd0e1181-35ee-b98b-08c0-a97b03c2bfa2">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="f55231db-2a8b-4b08-968f-84f0f6fbf7cb" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-verdict-modal-blocked)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="d979dd92-ebc3-3d92-7e49-8be04fc00328">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="4f5e13b5-023c-4cb0-9e24-1d025fbb3782" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-verdict-late-confirmed)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="0b995c23-0d98-c817-9d26-0012fdbb1380">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="cdea7438-cd63-4b44-ac16-78a36e78df0f" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-verdict-truncated)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="a90efef3-54c1-7f87-3d6e-aa2cbc1f6b5b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="39e0dbae-3ca2-4ccc-b9a0-f7ba90b75986" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-verdict-forbidden-body)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="adbdd34d-1f84-a6fd-7d6b-dfa9508f44a6">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="f91118dd-04ae-422d-972d-3f6c001f5434" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-verdict-backend-unreachable)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="456bb869-8bf6-89fa-c30e-18fca5ab88ae">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="7ddc3689-492e-4de7-b4de-2e567896e82b" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-verdict-no-composer-evidence)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="9b727ea4-d8cd-33dd-e5c1-a2eedcb2904f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="b513344a-e940-4ac5-930a-659208325028" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_MalformedIdentityNeverReusesNegativeScan(queue-destination-empty)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="20a3ae49-9fa4-0ea9-b6c1-74be95ca2606">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="c30ecd9a-984a-4e0d-a699-686d922e41e3" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_MalformedIdentityNeverReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-verdict-no-transcript-record)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="f6748f3a-ac08-7d6b-9bcc-26e53d4f60cf">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="c20c7840-92cd-4431-bb47-e045f013d1e1" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(kind-legacy-check-note)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="2476804f-7119-03b5-db36-f5133767a8c2">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="f7b28db0-9d20-44cd-8d5f-8aafd5abc7a2" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(positive-verdict-local-command-not-accepted)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="16e4b533-a7a5-adf8-903a-8bf968685a3e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="4e10021a-58cd-4ea7-b503-70d0c1bdba18" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(before-after-differ)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="4e21f887-2750-6feb-2aaf-56c209697ecd">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="19374531-a2a2-434d-b843-dd77a40427e5" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(attempts-zero)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="c862f45b-c348-bad7-862d-c1ec4f7d93d4">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="2ba2546a-3e41-4b8d-bc2c-a8a608e65e2c" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(baseline-negative)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="ab013b20-3e6f-30b4-5382-b46ea10c545c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="5627ffa6-54a4-4134-9ec3-db3758296d79" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(kind-undefined-enum)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="4830a217-d99b-68a7-4969-00a54c361f95">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="63aaae44-8ad0-43c7-bd3c-b60acc5f86d3" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(save-not-completed)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="6cddf710-5a1f-d300-f730-dc59c2f2eafe">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="dfaf334e-5e2f-4e2b-b944-492140579687" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(note-state-confirmed)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="0cc364e7-842e-e68e-80b6-f9ca8053cf21">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="4b018983-b2e6-47a7-9e37-c4926b81f2bb" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(kind-held-vs-aged)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="474f10d8-82b8-57b9-0cd5-04346c256052">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="dd9a441e-5539-4219-a05c-9ca468599431" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(is-legacy)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="252d0634-691e-3a16-9289-f1619c2aa710">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="fe276b85-5fff-4205-b5af-bf8b51c77007" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(note-state-awaiting-vs-queued)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="ad15e1dc-c809-dd91-eff7-b8e5d6937819">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="a2d948c0-4cc1-4e7b-968a-bfcf87d1f800" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(baseline-null)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="e452b822-efd8-53fb-b974-3dd785a0fe33">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="04928503-6b5e-4eba-8082-7baf56c2dd66" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(verdict-null-vs-delivered)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="3c56c691-bce2-cf07-1e14-e6505d947024">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="f8545d7b-41d4-42d9-ae5c-230f7d7a8637" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(last-delivery-generation)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="25bcc20f-8022-99c8-40cf-1382f5ea4c95">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="457c00ef-13d4-47b7-858b-5ae9aca63f3b" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(verdict-delivered-vs-late-confirmed)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="4f147633-9700-bfe4-4897-cba46b79d6ae">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="039b5d95-0b51-4a7f-9cd0-151fb11e1677" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(expected-text-one-char)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="5b483cc3-76be-a21d-aecf-eec0fe88e65a">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="cedac16a-096d-48d9-9e81-f027d55c93af" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(baseline-sequence)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="dbf5f40b-28b0-23ac-511e-54859a26918d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="ac862fa6-1b88-462b-870b-a1179226141c" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(last-delivery-started-at-null)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="c006461e-f026-69be-7b61-5a7ac7d2305a">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="ee3e8809-a91f-4b90-bb64-c7f85c58169f" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(queue-status-sent-vs-pending)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="0e4e1f1c-ce2e-e9f7-3567-0d2685f0dc2d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="ecbb4c7b-9a0a-4690-bea0-eef76455415b" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(last-delivery-generation-null)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="5cdc73f8-0c34-2b67-4941-43358a828e40">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="782d67be-0639-407f-b916-cd23fdb7dd37" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(destination-status-stopped-vs-failed)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="aae89446-b902-80f1-8369-5c7548972f19">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="39cbdaf4-f563-478b-a246-5bf627fefb86" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(parent-session)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="5c440045-e772-cfcf-f18f-5c3bc2474548">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="76c7f134-356b-4fd5-bcf1-eae8dd6803f3" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(delivery-attempts)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="cc2f5c08-b93f-6c91-5dc6-67e0b5ddb641">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="fce71073-367f-4726-b7e1-c0f9fa201afa" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(note-id)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="c44880b1-b6cc-0241-0357-fce04df1d011">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="586ae156-1efc-4b91-848d-a8cee1d6dcc5" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(queue-message-id)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="94388231-1041-dea4-7b44-76edec235374">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="9bdc47c2-8a93-43cb-9d8b-9245dfd51366" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(source-land-notification-id)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="467193c6-05ab-6e2d-f6c1-276ef437191c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="f0e89d08-3a78-4fe6-a652-66528e9d67c5" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(last-delivery-started-at)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="585330d0-bd1e-1dad-2758-4c3625281d63">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="c755e8be-065d-4adb-8a12-53a1ac944909" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(note-state-not-required)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="02e869b7-7776-88b6-9d34-56850d5a7133">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="14e79b9c-6620-4055-817b-9e570706b39f" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(note-state-legacy-unverified)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="dc74c2db-14b4-7616-501d-705602071d00">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="691839b8-3309-47aa-8e3c-c0218f66a06c" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(note-state-undefined-enum)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="5c917e67-e26d-c56b-cfb7-3a17464dad62">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="27e5f1e8-dab4-4327-b714-5bd73e072a31" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(last-sequence-below-count)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="99b14cb4-62c8-4b37-e834-0a716e76eb6e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="9c0ad8d3-ec35-4a79-869c-51d85ee8e80a" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(queue-destination)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="34b52735-88a2-f493-5600-0809df4f01f6">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="f9039db8-59a3-482c-b4a2-7191322bb573" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(no-certificate)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="5e691f39-6946-8d0f-c855-cfd997e8d541">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="254c2d20-cf0c-4e59-98e5-671cc37d09c3" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(queue-status-undefined-enum)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="3d0b5ee2-b6ab-f68c-11d3-716c27e6bf90">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="a7c211a9-00ca-43b6-ac9c-33ccfdc9c71e" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(observation-unknown)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="445e8723-37ba-8661-c83b-647c61ef00ca">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="dce61ce2-2133-4f6b-a711-6e255309840f" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(count-negative)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="dc71bd8e-e88a-f39e-7b8f-82abb578228f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="dc49c9e2-e1d4-4701-a101-080dd2c57d14" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(revision-negative)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="eb2d13b2-efb0-1ef0-877f-22a9d95c942d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="f56f1e23-e140-483c-98c3-f16df478c891" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(accepted-generation-null)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="d0987444-ac89-d81f-d316-f7553d44db85">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="73b97e95-1f4b-493c-ad1d-00deddc46bef" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(server-epoch-empty)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="2e9cbc79-12af-3cf1-d0f6-09c24482a5de">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="56aa3ba1-5fd8-4f3b-9d5b-b027294efef7" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(readiness-missing)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="9bb5bf4e-1cbc-050d-9a15-434a5d34cbec">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="95f0c308-fc8e-450f-9669-3865bb168e67" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(accepted-generation-not-equal-started-at)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="efd1ecf8-0130-1b74-5b95-76963b47188c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="faf903a2-4e9b-4a83-b3c5-dab842e1d1e9" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(match-observed)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="eb74cee5-2999-f3cb-82c0-6ab1ccb99908">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="cf32ffa4-ac8b-48dc-99b6-4edb68317739" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(reset-epoch-negative)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="3e1bfaed-6b92-15ae-f491-8cf303113282">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="2e1f8400-7e96-452f-a2ce-382f1973539c" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(text-over-cap)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="6f3492d7-7dd1-75d8-6e97-e0cf779621bb">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="26916588-c17d-41f0-98ef-0863e730d375" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(revision-zero)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="91c3c9cc-6ebd-a1c9-5831-cb09fd5013a7">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="bdca134e-e6d7-48c0-a570-c303a3a264af" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(readiness-faulted)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="e7aed731-0d94-ef29-0049-8810f75b8e61">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="133eb3fa-3a49-4333-a5f8-9746c1d8c168" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(destination-running)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="dfe71e3b-757e-1cf0-a318-30ebc5f17a0d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="d0572f28-64dd-4939-8556-2f8c55a7c708" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(readiness-loading)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="3b8a61c6-bd25-327d-a4d1-e78c8d0ee422">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="8255298d-0f01-465d-b934-17a5975e7f1d" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(destination-status-undefined-enum)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="1ff7b3a1-20be-af51-f908-f7728d49ef7e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="f142e6cd-09a4-4779-ae62-ff412c6c099c" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(destination-starting)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="7931d626-236b-4005-d80f-160b44fb2e48">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="e982c313-cbfc-478d-9fdb-20922ea57de7" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(expected-text-not-body)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="5c47d872-56b2-b2df-db74-1a7de1b8d561">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="7e004b9c-d731-4cd4-b7e3-b23e52f471b4" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(queue-body-case-differs)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="4715c6ab-9faa-a39f-81b1-ffbebf424a29">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="ffcb3d9e-f0a1-4ee2-b89f-0f3b48ecb7a0" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(queue-body-not-ordinal-equal)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="aa0dde9f-a761-61a1-1a14-b61402c0dc0f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="2f82c390-2a95-412f-93ab-b3ac9a29b3ab" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_MalformedIdentityNeverReusesNegativeScan(scan-session-incoherent)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="f901ca6b-8332-c414-e03a-27f879b7fff7">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="b5c62e20-8574-4bd9-aa31-30d9ea8db465" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_MalformedIdentityNeverReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(remote-spill-body-present)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="c595d944-cc56-f8ce-3560-c5970502adfe">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="716ed758-d4d6-4d93-a9d6-b64069e0dd5e" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(completion-snapshot-present)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="48fc1d1a-6055-9aef-95dd-9a72ac7e76a9">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="d39ff9ae-aa1f-4dde-a913-0d5f0cc77429" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(pointer-headline-body)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="2f4c1e4e-66a9-6f20-eda2-67a8492437f1">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="ba879a56-f882-4790-8586-cb3b4759e7ba" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(readiness-cold)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="f385588c-72e3-dbb7-db3b-aa04f7a6fdba">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="728b1b56-ca73-4907-b445-95bc0138e79f" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(verdict-undefined-enum)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="554ef307-4d57-a3ff-3043-76328a24dd23">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="d5c11d74-0d4c-4493-b472-51c671f111e9" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+    <UnitTest name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan(completion-delivery-present)" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.receiptscan.tests/bin/debug/net9.0/antiphon.server.receiptscan.tests.dll" id="b5d74885-78a9-d517-28b5-f706d1c9934e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="895fa50a-3fa1-4d3b-ada9-51ee3e3c6992" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.ReceiptScan.Tests/bin/Debug/net9.0/Antiphon.Server.ReceiptScan.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.LandReceiptScanCacheTests" name="C1121_OnlyWhitelistedEvidenceReusesNegativeScan" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="1d9d2fdc-ada2-d7f5-b9ac-dbc37d125e20" executionId="1bc41125-1f30-4fd3-8cf1-dd4baf060e28" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c9c992c4-7d78-ef69-b4bd-0336fbdecd70" executionId="1a54ad54-4544-4ebe-903d-09ba8848d84d" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="b5af614c-c564-3a96-03f3-290d6d977b77" executionId="bf6be459-808b-4525-ac1f-3c18a05f5a0a" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="e74af3ad-e451-607f-ff0d-57fd4aa509c9" executionId="6f10737f-1a91-4111-b9ae-c32e0c8fe970" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5e85ed24-b240-dc7d-fcec-960ce84802fa" executionId="2669673f-cdc5-413c-b33d-92cdd1777cfe" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="250da299-5c2f-27bf-a486-8c63e807e35c" executionId="529b8853-9085-479e-b33d-d38d103e5e78" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="dc5f9172-3773-4a02-c6b9-75ca0cbe461d" executionId="22ac6f4b-7472-43d4-a9fa-2b1009df2bbb" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="9bf30d81-cf5a-d407-5094-e70d04b0f064" executionId="50fc826d-5c12-4b43-87ee-6318dc6b191d" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a549b8c1-a1f9-ca84-2508-f372896aac2f" executionId="8cd75626-69f0-4bf8-98a1-4c4ab1cb37ac" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="aa2974d4-b6c6-2dd5-f297-5225a259968d" executionId="46fef984-5952-4687-b414-e414fb1997c7" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="51dad430-0c45-f77a-2826-864f34853d65" executionId="2a22d490-ab57-4fb0-929a-a62c9462bbc7" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a40c2f24-b18f-8976-5799-042a4f4a59b2" executionId="c9458feb-dab7-41e1-89a4-b3c5d9fc86e4" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="de3103a6-ad89-990c-d7d7-9036a584f8d3" executionId="b9b19f6f-8d09-4d18-b96e-664f6be76e87" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="cb7517e4-4a27-44bd-16ea-51dd36d742b9" executionId="315947db-cc79-40b2-83d3-f9a545fa1223" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="91991a24-af95-985a-6967-5720745a7dfe" executionId="bbb17ed2-6ce1-46d4-af9d-2749c56d98bd" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="1b5f657b-c14c-d3cb-c931-0a44f2fe215a" executionId="05d7368a-6c4a-490c-891b-334291fa2e5a" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="d4aa295e-b251-fa5b-088c-d5b68039afd3" executionId="652d5532-db03-4868-ba6a-3389ca4582f5" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="1b9b7ec7-8e47-26f7-4bf9-cda3139fdab8" executionId="119ef96e-25be-4ce8-b5a6-66bcd3a30fd1" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="e437d0e3-c047-472a-a26e-69ed767218ae" executionId="31bcdb9b-7938-495b-a08a-7495eea5531a" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="35cc3a0a-86ad-9aeb-c0e7-faf9e656bcab" executionId="59ae9282-bb5f-4910-8568-7da226d771a4" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="dc43a999-d3b9-f3f8-a5ad-86a3acebd12e" executionId="6c2bc69e-4836-46d9-8c6a-14f76f9eb8d3" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="b645582a-d9dd-1687-e68e-4acb7689d018" executionId="f2ac239b-84be-413b-9fd2-b7056c445130" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ec86a4e1-9afa-a951-0045-3f653a95b62d" executionId="c085ca92-0547-4e4d-b4ef-be7ad2c1bf5e" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="b95a0f32-704f-0737-bdd3-13b500bc39cb" executionId="d41fb72b-6585-48bc-ab49-6bc630837978" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="0f8a000d-9ad9-49a1-b688-f7b9efe1845e" executionId="c2a9338c-9f23-4953-8e78-4c284d89d3c4" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="678d23bc-348d-c994-0ebe-dc8182b2a94e" executionId="a4db2e85-c4bd-4fe7-ae40-fd45105c1c35" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="45149ea2-c884-c0a4-a1e7-9482c7b227c5" executionId="3f8fea69-57d9-439a-abc7-0e3473d73bb9" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a6a8d66c-4ea6-911a-ac60-4f7bd37b4e06" executionId="6f321bfa-a8a9-4998-b2a4-1fa975874242" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="2de73243-107a-6819-add4-006a4555f40f" executionId="52a4646a-6fd8-4d00-9c27-b29e05d54d1d" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="d6dc62be-5e39-d6ef-d3e8-891737043938" executionId="d716d1af-12cf-40ce-b7ee-491df037fc11" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="66b5dbd3-8127-e116-5c65-e6f2b118ef53" executionId="3f84f99c-f164-47b1-b60c-a6a7a0ddf8fb" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ad8a068b-e668-d9bb-400b-258e27defdf5" executionId="7cd943a9-71f9-489f-aaaa-370a2f12c4aa" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="b5cb5fd4-f704-ad0f-a048-da6674d090d5" executionId="dae839f1-b863-45bf-86ec-9661a3f4a0ce" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="1fc26ffa-d9ca-fc3e-6288-9bfa9d4cb449" executionId="c6fcec57-b40b-4e74-a403-0ff9c29284d9" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="8df854fb-43c4-b3b8-cb3a-3d41ecc7c122" executionId="34af1c3b-0d79-4b34-b02f-69f0cd6fc75d" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="35f898d3-9e3e-4ae8-7e0d-d6ec2a45fdd0" executionId="564544e1-a022-46ad-b022-bc7de949b6d9" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="40ff111a-09f3-f165-9692-2fd6874b43f4" executionId="68e566fa-1be7-4883-9b51-b936665e6af1" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="8d447ec0-ece9-bb27-6cf5-5c24bf3d19e6" executionId="86072394-9f12-4fce-89d6-48d15a2792a8" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="64da1c40-1db3-9618-3042-3a049ba5d435" executionId="b8be0d4c-a72f-430b-b45b-43e66c1ad8ab" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="9462ae82-31bc-4714-1dbb-e606e97f6403" executionId="0743dbf7-7325-4125-9a81-d79ddc75259d" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="d3817b68-eeba-a379-66c0-adbe76c01b8d" executionId="d10dcd31-c7d9-44ab-b0c8-9e7e6392dc62" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="93348611-cd11-be8e-88f4-21a31ece0616" executionId="8a1d8d57-97bd-4ecf-800b-eb0b458666e8" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="56340108-b4d0-a3ea-ee3b-8c3f64f5351d" executionId="1e84d6d7-a17c-4340-a16b-20650f9a3fbb" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="99a95938-1f2a-b048-bdf2-e92fca4b73b5" executionId="4ce7d964-6b9e-4325-8adf-352c9073092c" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="940d95ae-6e3f-bc44-ea93-da6877e47816" executionId="c737b755-19e9-4886-9b13-ef3a0b568d71" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c44c3a51-f373-3b7b-9eee-156052cae46c" executionId="ab5185fb-cc34-43b8-9db5-0c61d29c4340" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="e08048dd-c419-d9a2-c091-24e6956b8f05" executionId="c14f5fa8-19c8-4e3d-aa73-a77801dc52bb" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4e496329-b714-1f22-1b98-bd09874e8b8a" executionId="8c18d48c-63a1-4268-a6da-c9388658d4cd" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="86dc7052-af77-8619-4a21-073c0143a201" executionId="a991d4cb-f399-46ac-b572-92eecdba3fc4" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="875e8959-14d8-87a7-6349-33e697a0bc90" executionId="9a79c54e-317f-4e57-9899-757ba233135e" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="dd0e1181-35ee-b98b-08c0-a97b03c2bfa2" executionId="f55231db-2a8b-4b08-968f-84f0f6fbf7cb" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="d979dd92-ebc3-3d92-7e49-8be04fc00328" executionId="4f5e13b5-023c-4cb0-9e24-1d025fbb3782" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="0b995c23-0d98-c817-9d26-0012fdbb1380" executionId="cdea7438-cd63-4b44-ac16-78a36e78df0f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a90efef3-54c1-7f87-3d6e-aa2cbc1f6b5b" executionId="39e0dbae-3ca2-4ccc-b9a0-f7ba90b75986" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="adbdd34d-1f84-a6fd-7d6b-dfa9508f44a6" executionId="f91118dd-04ae-422d-972d-3f6c001f5434" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="456bb869-8bf6-89fa-c30e-18fca5ab88ae" executionId="7ddc3689-492e-4de7-b4de-2e567896e82b" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="9b727ea4-d8cd-33dd-e5c1-a2eedcb2904f" executionId="b513344a-e940-4ac5-930a-659208325028" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="20a3ae49-9fa4-0ea9-b6c1-74be95ca2606" executionId="c30ecd9a-984a-4e0d-a699-686d922e41e3" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f6748f3a-ac08-7d6b-9bcc-26e53d4f60cf" executionId="c20c7840-92cd-4431-bb47-e045f013d1e1" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="2476804f-7119-03b5-db36-f5133767a8c2" executionId="f7b28db0-9d20-44cd-8d5f-8aafd5abc7a2" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="16e4b533-a7a5-adf8-903a-8bf968685a3e" executionId="4e10021a-58cd-4ea7-b503-70d0c1bdba18" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4e21f887-2750-6feb-2aaf-56c209697ecd" executionId="19374531-a2a2-434d-b843-dd77a40427e5" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c862f45b-c348-bad7-862d-c1ec4f7d93d4" executionId="2ba2546a-3e41-4b8d-bc2c-a8a608e65e2c" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ab013b20-3e6f-30b4-5382-b46ea10c545c" executionId="5627ffa6-54a4-4134-9ec3-db3758296d79" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4830a217-d99b-68a7-4969-00a54c361f95" executionId="63aaae44-8ad0-43c7-bd3c-b60acc5f86d3" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="6cddf710-5a1f-d300-f730-dc59c2f2eafe" executionId="dfaf334e-5e2f-4e2b-b944-492140579687" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="0cc364e7-842e-e68e-80b6-f9ca8053cf21" executionId="4b018983-b2e6-47a7-9e37-c4926b81f2bb" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="474f10d8-82b8-57b9-0cd5-04346c256052" executionId="dd9a441e-5539-4219-a05c-9ca468599431" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="252d0634-691e-3a16-9289-f1619c2aa710" executionId="fe276b85-5fff-4205-b5af-bf8b51c77007" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="ad15e1dc-c809-dd91-eff7-b8e5d6937819" executionId="a2d948c0-4cc1-4e7b-968a-bfcf87d1f800" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="e452b822-efd8-53fb-b974-3dd785a0fe33" executionId="04928503-6b5e-4eba-8082-7baf56c2dd66" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3c56c691-bce2-cf07-1e14-e6505d947024" executionId="f8545d7b-41d4-42d9-ae5c-230f7d7a8637" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="25bcc20f-8022-99c8-40cf-1382f5ea4c95" executionId="457c00ef-13d4-47b7-858b-5ae9aca63f3b" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4f147633-9700-bfe4-4897-cba46b79d6ae" executionId="039b5d95-0b51-4a7f-9cd0-151fb11e1677" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5b483cc3-76be-a21d-aecf-eec0fe88e65a" executionId="cedac16a-096d-48d9-9e81-f027d55c93af" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="dbf5f40b-28b0-23ac-511e-54859a26918d" executionId="ac862fa6-1b88-462b-870b-a1179226141c" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c006461e-f026-69be-7b61-5a7ac7d2305a" executionId="ee3e8809-a91f-4b90-bb64-c7f85c58169f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="0e4e1f1c-ce2e-e9f7-3567-0d2685f0dc2d" executionId="ecbb4c7b-9a0a-4690-bea0-eef76455415b" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5cdc73f8-0c34-2b67-4941-43358a828e40" executionId="782d67be-0639-407f-b916-cd23fdb7dd37" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="aae89446-b902-80f1-8369-5c7548972f19" executionId="39cbdaf4-f563-478b-a246-5bf627fefb86" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5c440045-e772-cfcf-f18f-5c3bc2474548" executionId="76c7f134-356b-4fd5-bcf1-eae8dd6803f3" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="cc2f5c08-b93f-6c91-5dc6-67e0b5ddb641" executionId="fce71073-367f-4726-b7e1-c0f9fa201afa" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c44880b1-b6cc-0241-0357-fce04df1d011" executionId="586ae156-1efc-4b91-848d-a8cee1d6dcc5" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="94388231-1041-dea4-7b44-76edec235374" executionId="9bdc47c2-8a93-43cb-9d8b-9245dfd51366" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="467193c6-05ab-6e2d-f6c1-276ef437191c" executionId="f0e89d08-3a78-4fe6-a652-66528e9d67c5" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="585330d0-bd1e-1dad-2758-4c3625281d63" executionId="c755e8be-065d-4adb-8a12-53a1ac944909" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="02e869b7-7776-88b6-9d34-56850d5a7133" executionId="14e79b9c-6620-4055-817b-9e570706b39f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="dc74c2db-14b4-7616-501d-705602071d00" executionId="691839b8-3309-47aa-8e3c-c0218f66a06c" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5c917e67-e26d-c56b-cfb7-3a17464dad62" executionId="27e5f1e8-dab4-4327-b714-5bd73e072a31" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="99b14cb4-62c8-4b37-e834-0a716e76eb6e" executionId="9c0ad8d3-ec35-4a79-869c-51d85ee8e80a" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="34b52735-88a2-f493-5600-0809df4f01f6" executionId="f9039db8-59a3-482c-b4a2-7191322bb573" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5e691f39-6946-8d0f-c855-cfd997e8d541" executionId="254c2d20-cf0c-4e59-98e5-671cc37d09c3" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3d0b5ee2-b6ab-f68c-11d3-716c27e6bf90" executionId="a7c211a9-00ca-43b6-ac9c-33ccfdc9c71e" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="445e8723-37ba-8661-c83b-647c61ef00ca" executionId="dce61ce2-2133-4f6b-a711-6e255309840f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="dc71bd8e-e88a-f39e-7b8f-82abb578228f" executionId="dc49c9e2-e1d4-4701-a101-080dd2c57d14" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="eb2d13b2-efb0-1ef0-877f-22a9d95c942d" executionId="f56f1e23-e140-483c-98c3-f16df478c891" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="d0987444-ac89-d81f-d316-f7553d44db85" executionId="73b97e95-1f4b-493c-ad1d-00deddc46bef" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="2e9cbc79-12af-3cf1-d0f6-09c24482a5de" executionId="56aa3ba1-5fd8-4f3b-9d5b-b027294efef7" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="9bb5bf4e-1cbc-050d-9a15-434a5d34cbec" executionId="95f0c308-fc8e-450f-9669-3865bb168e67" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="efd1ecf8-0130-1b74-5b95-76963b47188c" executionId="faf903a2-4e9b-4a83-b3c5-dab842e1d1e9" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="eb74cee5-2999-f3cb-82c0-6ab1ccb99908" executionId="cf32ffa4-ac8b-48dc-99b6-4edb68317739" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3e1bfaed-6b92-15ae-f491-8cf303113282" executionId="2e1f8400-7e96-452f-a2ce-382f1973539c" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="6f3492d7-7dd1-75d8-6e97-e0cf779621bb" executionId="26916588-c17d-41f0-98ef-0863e730d375" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="91c3c9cc-6ebd-a1c9-5831-cb09fd5013a7" executionId="bdca134e-e6d7-48c0-a570-c303a3a264af" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="e7aed731-0d94-ef29-0049-8810f75b8e61" executionId="133eb3fa-3a49-4333-a5f8-9746c1d8c168" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="dfe71e3b-757e-1cf0-a318-30ebc5f17a0d" executionId="d0572f28-64dd-4939-8556-2f8c55a7c708" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3b8a61c6-bd25-327d-a4d1-e78c8d0ee422" executionId="8255298d-0f01-465d-b934-17a5975e7f1d" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="1ff7b3a1-20be-af51-f908-f7728d49ef7e" executionId="f142e6cd-09a4-4779-ae62-ff412c6c099c" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="7931d626-236b-4005-d80f-160b44fb2e48" executionId="e982c313-cbfc-478d-9fdb-20922ea57de7" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5c47d872-56b2-b2df-db74-1a7de1b8d561" executionId="7e004b9c-d731-4cd4-b7e3-b23e52f471b4" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4715c6ab-9faa-a39f-81b1-ffbebf424a29" executionId="ffcb3d9e-f0a1-4ee2-b89f-0f3b48ecb7a0" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="aa0dde9f-a761-61a1-1a14-b61402c0dc0f" executionId="2f82c390-2a95-412f-93ab-b3ac9a29b3ab" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f901ca6b-8332-c414-e03a-27f879b7fff7" executionId="b5c62e20-8574-4bd9-aa31-30d9ea8db465" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="c595d944-cc56-f8ce-3560-c5970502adfe" executionId="716ed758-d4d6-4d93-a9d6-b64069e0dd5e" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="48fc1d1a-6055-9aef-95dd-9a72ac7e76a9" executionId="d39ff9ae-aa1f-4dde-a913-0d5f0cc77429" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="2f4c1e4e-66a9-6f20-eda2-67a8492437f1" executionId="ba879a56-f882-4790-8586-cb3b4759e7ba" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f385588c-72e3-dbb7-db3b-aa04f7a6fdba" executionId="728b1b56-ca73-4907-b445-95bc0138e79f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="554ef307-4d57-a3ff-3043-76328a24dd23" executionId="d5c11d74-0d4c-4493-b472-51c671f111e9" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="b5d74885-78a9-d517-28b5-f706d1c9934e" executionId="895fa50a-3fa1-4d3b-ada9-51ee3e3c6992" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="119" executed="119" passed="119" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="6434b33729aa" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="6434b33729aa/Antiphon.Server.ReceiptScan.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

@@ -1,0 +1,95 @@
+
+  Determining projects to restore...
+/work/worktrees/ws-31-d3/src/Antiphon.Server.Core/Antiphon.Server.Core.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h [/work/worktrees/ws-31-d3/tests/Antiphon.E2E/Antiphon.E2E.csproj]
+/work/worktrees/ws-31-d3/src/Antiphon.RepoCommands/Antiphon.RepoCommands.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h [/work/worktrees/ws-31-d3/tests/Antiphon.E2E/Antiphon.E2E.csproj]
+/work/worktrees/ws-31-d3/server/Antiphon.Server.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h [/work/worktrees/ws-31-d3/tests/Antiphon.E2E/Antiphon.E2E.csproj]
+/work/worktrees/ws-31-d3/src/Antiphon.Server.Review/Antiphon.Server.Review.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h [/work/worktrees/ws-31-d3/tests/Antiphon.E2E/Antiphon.E2E.csproj]
+/work/worktrees/ws-31-d3/tests/Antiphon.E2E/Antiphon.E2E.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-4625-4j76-fww9
+/work/worktrees/ws-31-d3/tests/Antiphon.E2E/Antiphon.E2E.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-mr8r-92fq-pj8p
+/work/worktrees/ws-31-d3/tests/Antiphon.E2E/Antiphon.E2E.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-q834-8qmm-v933
+  Restored /work/worktrees/ws-31-d3/src/Antiphon.PtyHost.Protocol/Antiphon.PtyHost.Protocol.csproj (in 740 ms).
+  Restored /work/worktrees/ws-31-d3/tools/Antiphon.MarkdownPdf/Antiphon.MarkdownPdf.csproj (in 841 ms).
+  Restored /work/worktrees/ws-31-d3/src/Antiphon.PtyHost/Antiphon.PtyHost.csproj (in 841 ms).
+  Restored /work/worktrees/ws-31-d3/tests/Antiphon.E2E/Antiphon.E2E.csproj (in 1.24 sec).
+  40 of 44 projects are up-to-date for restore.
+/work/worktrees/ws-31-d3/tests/Antiphon.E2E/Antiphon.E2E.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-4625-4j76-fww9
+/work/worktrees/ws-31-d3/tests/Antiphon.E2E/Antiphon.E2E.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-mr8r-92fq-pj8p
+/work/worktrees/ws-31-d3/tests/Antiphon.E2E/Antiphon.E2E.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-q834-8qmm-v933
+/work/worktrees/ws-31-d3/server/Antiphon.Server.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h
+/work/worktrees/ws-31-d3/src/Antiphon.Server.Core/Antiphon.Server.Core.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h
+  Antiphon.GitApi -> /work/worktrees/ws-31-d3/src/Antiphon.GitApi/bin/Debug/net9.0/Antiphon.GitApi.dll
+/work/worktrees/ws-31-d3/src/Antiphon.RepoCommands/Antiphon.RepoCommands.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h
+  Antiphon.IO.ReadThrough -> /work/worktrees/ws-31-d3/src/Antiphon.IO.ReadThrough/bin/Debug/net9.0/Antiphon.IO.ReadThrough.dll
+  Antiphon.SessionRunner.Contracts -> /work/worktrees/ws-31-d3/src/Antiphon.SessionRunner.Contracts/bin/Debug/net9.0/Antiphon.SessionRunner.Contracts.dll
+  Antiphon.RepoCommands -> /work/worktrees/ws-31-d3/src/Antiphon.RepoCommands/bin/Debug/net9.0/Antiphon.RepoCommands.dll
+  Antiphon.Postgres -> /work/worktrees/ws-31-d3/src/Antiphon.Postgres/bin/Debug/net9.0/Antiphon.Postgres.dll
+  Antiphon.FakeGrok -> /work/worktrees/ws-31-d3/src/Antiphon.FakeGrok/bin/Debug/net9.0/fakegrok.dll
+  Antiphon.Resilience -> /work/worktrees/ws-31-d3/src/Antiphon.Resilience/bin/Debug/net9.0/Antiphon.Resilience.dll
+  Antiphon.IO.WriteBehind -> /work/worktrees/ws-31-d3/src/Antiphon.IO.WriteBehind/bin/Debug/net9.0/Antiphon.IO.WriteBehind.dll
+  Antiphon.Messaging -> /work/worktrees/ws-31-d3/src/Antiphon.Messaging/bin/Debug/net9.0/Antiphon.Messaging.dll
+  Antiphon.Agents.Pty -> /work/worktrees/ws-31-d3/src/Antiphon.Agents.Pty/bin/Debug/net9.0/Antiphon.Agents.Pty.dll
+  Antiphon.CliLauncher -> /work/worktrees/ws-31-d3/scripts/lib/Antiphon.CliLauncher/bin/Debug/net9.0/Antiphon.CliLauncher.dll
+  Antiphon.Observability -> /work/worktrees/ws-31-d3/src/Antiphon.Observability/bin/Debug/net9.0/Antiphon.Observability.dll
+  Antiphon.Nightly -> /work/worktrees/ws-31-d3/scripts/lib/Antiphon.Nightly/bin/Debug/net9.0/Antiphon.Nightly.dll
+  Antiphon.GitInProcess -> /work/worktrees/ws-31-d3/src/Antiphon.GitInProcess/bin/Debug/net9.0/Antiphon.GitInProcess.dll
+  Antiphon.Agents.Pty.Codex -> /work/worktrees/ws-31-d3/src/Antiphon.Agents.Pty.Codex/bin/Debug/net9.0/Antiphon.Agents.Pty.Codex.dll
+  Antiphon.PtyHost.Protocol -> /work/worktrees/ws-31-d3/src/Antiphon.PtyHost.Protocol/bin/Debug/net9.0/Antiphon.PtyHost.Protocol.dll
+  Antiphon.Messaging.Client -> /work/worktrees/ws-31-d3/src/Antiphon.Messaging.Client/bin/Debug/net9.0/Antiphon.Messaging.Client.dll
+  Antiphon.Messaging.Slack -> /work/worktrees/ws-31-d3/src/Antiphon.Messaging.Slack/bin/Debug/net9.0/Antiphon.Messaging.Slack.dll
+  Antiphon.Messaging.Gateway -> /work/worktrees/ws-31-d3/src/Antiphon.Messaging.Gateway/bin/Debug/net9.0/Antiphon.Messaging.Gateway.dll
+/work/worktrees/ws-31-d3/src/Antiphon.Server.Review/Antiphon.Server.Review.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h
+  Antiphon.Analyzers -> /work/worktrees/ws-31-d3/src/Antiphon.Analyzers/bin/Debug/netstandard2.0/Antiphon.Analyzers.dll
+  Antiphon.Server.Core -> /work/worktrees/ws-31-d3/src/Antiphon.Server.Core/bin/Debug/net9.0/Antiphon.Server.Core.dll
+  Antiphon.Review.Artifacts.S3 -> /work/worktrees/ws-31-d3/src/Antiphon.Review.Artifacts.S3/bin/Debug/net9.0/Antiphon.Review.Artifacts.S3.dll
+  Antiphon.Review.Splitters.TreeSitter -> /work/worktrees/ws-31-d3/src/Antiphon.Review.Splitters.TreeSitter/bin/Debug/net9.0/Antiphon.Review.Splitters.TreeSitter.dll
+  Antiphon.Review.Extensions.Scripts -> /work/worktrees/ws-31-d3/src/Antiphon.Review.Extensions.Scripts/bin/Debug/net9.0/Antiphon.Review.Extensions.Scripts.dll
+  Antiphon.Review.Artifacts.Postgres -> /work/worktrees/ws-31-d3/src/Antiphon.Review.Artifacts.Postgres/bin/Debug/net9.0/Antiphon.Review.Artifacts.Postgres.dll
+  Antiphon.Review.Extensions.Mcp -> /work/worktrees/ws-31-d3/src/Antiphon.Review.Extensions.Mcp/bin/Debug/net9.0/Antiphon.Review.Extensions.Mcp.dll
+  Antiphon.Server.Integrations -> /work/worktrees/ws-31-d3/src/Antiphon.Server.Integrations/bin/Debug/net9.0/Antiphon.Server.Integrations.dll
+  Antiphon.Server.GitOperations -> /work/worktrees/ws-31-d3/src/Antiphon.Server.GitOperations/bin/Debug/net9.0/Antiphon.Server.Git.dll
+  Antiphon.MarkdownPdf -> /work/worktrees/ws-31-d3/tools/Antiphon.MarkdownPdf/bin/Debug/net9.0/Antiphon.MarkdownPdf.dll
+  Antiphon.Server.Persistence -> /work/worktrees/ws-31-d3/src/Antiphon.Server.Persistence/bin/Debug/net9.0/Antiphon.Server.Persistence.dll
+  Antiphon.Server.Runners -> /work/worktrees/ws-31-d3/src/Antiphon.Server.Runners/bin/Debug/net9.0/Antiphon.Server.Runners.dll
+  Antiphon.Server.Migrations -> /work/worktrees/ws-31-d3/src/Antiphon.Server.Migrations/bin/Debug/net9.0/Antiphon.Server.Migrations.dll
+  Antiphon.Review.Events.MessagePack -> /work/worktrees/ws-31-d3/src/Antiphon.Review.Events.MessagePack/bin/Debug/net9.0/Antiphon.Review.Events.MessagePack.dll
+  Antiphon.Server.Codex -> /work/worktrees/ws-31-d3/src/Antiphon.Server.Codex/bin/Debug/net9.0/Antiphon.Server.Codex.dll
+  Antiphon.Server.Review -> /work/worktrees/ws-31-d3/src/Antiphon.Server.Review/bin/Debug/net9.0/Antiphon.Server.Review.dll
+  Antiphon.Server.Herdr -> /work/worktrees/ws-31-d3/src/Antiphon.Server.Herdr/bin/Debug/net9.0/Antiphon.Server.Herdr.dll
+  Antiphon.PtyHost.Client -> /work/worktrees/ws-31-d3/src/Antiphon.PtyHost.Client/bin/Debug/net9.0/Antiphon.PtyHost.Client.dll
+  Antiphon.PtyHost -> /work/worktrees/ws-31-d3/src/Antiphon.PtyHost/bin/Debug/net9.0/Antiphon.PtyHost.dll
+  Antiphon.SessionRunner.Abstractions -> /work/worktrees/ws-31-d3/src/Antiphon.SessionRunner.Abstractions/bin/Debug/net9.0/Antiphon.SessionRunner.Abstractions.dll
+  Antiphon.SessionRunner.Herdr -> /work/worktrees/ws-31-d3/src/Antiphon.SessionRunner.Herdr/bin/Debug/net9.0/Antiphon.SessionRunner.Herdr.dll
+  Antiphon.SessionRunner.Codex -> /work/worktrees/ws-31-d3/src/Antiphon.SessionRunner.Codex/bin/Debug/net9.0/Antiphon.SessionRunner.Codex.dll
+  Antiphon.SessionRunner -> /work/worktrees/ws-31-d3/src/Antiphon.SessionRunner/bin/Debug/net9.0/Antiphon.SessionRunner.dll
+  Antiphon.Server -> /work/worktrees/ws-31-d3/server/bin/Debug/net9.0/Antiphon.Server.dll
+  Antiphon.E2E -> /work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/Antiphon.E2E.dll
+  Determining projects to restore...
+  Restored /work/worktrees/ws-31-d3/src/Antiphon.PtyHost.Protocol/Antiphon.PtyHost.Protocol.csproj (in 656 ms).
+  Restored /work/worktrees/ws-31-d3/src/Antiphon.SessionRunner.Contracts/Antiphon.SessionRunner.Contracts.csproj (in 648 ms).
+  Restored /work/worktrees/ws-31-d3/src/Antiphon.Agents.Pty/Antiphon.Agents.Pty.csproj (in 694 ms).
+  Restored /work/worktrees/ws-31-d3/src/Antiphon.PtyHost/Antiphon.PtyHost.csproj (in 693 ms).
+  Antiphon.SessionRunner.Contracts -> /work/worktrees/ws-31-d3/src/Antiphon.SessionRunner.Contracts/bin/Debug/net9.0/Antiphon.SessionRunner.Contracts.dll
+  Antiphon.PtyHost.Protocol -> /work/worktrees/ws-31-d3/src/Antiphon.PtyHost.Protocol/bin/Debug/net9.0/Antiphon.PtyHost.Protocol.dll
+  Antiphon.Agents.Pty -> /work/worktrees/ws-31-d3/src/Antiphon.Agents.Pty/bin/Debug/net9.0/Antiphon.Agents.Pty.dll
+  Antiphon.PtyHost -> /work/worktrees/ws-31-d3/tests/Antiphon.E2E/bin/Debug/net9.0/ptyhost-native/Antiphon.PtyHost.dll
+
+Build succeeded.
+
+/work/worktrees/ws-31-d3/src/Antiphon.Server.Core/Antiphon.Server.Core.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h [/work/worktrees/ws-31-d3/tests/Antiphon.E2E/Antiphon.E2E.csproj]
+/work/worktrees/ws-31-d3/src/Antiphon.RepoCommands/Antiphon.RepoCommands.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h [/work/worktrees/ws-31-d3/tests/Antiphon.E2E/Antiphon.E2E.csproj]
+/work/worktrees/ws-31-d3/server/Antiphon.Server.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h [/work/worktrees/ws-31-d3/tests/Antiphon.E2E/Antiphon.E2E.csproj]
+/work/worktrees/ws-31-d3/src/Antiphon.Server.Review/Antiphon.Server.Review.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h [/work/worktrees/ws-31-d3/tests/Antiphon.E2E/Antiphon.E2E.csproj]
+/work/worktrees/ws-31-d3/tests/Antiphon.E2E/Antiphon.E2E.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-4625-4j76-fww9
+/work/worktrees/ws-31-d3/tests/Antiphon.E2E/Antiphon.E2E.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-mr8r-92fq-pj8p
+/work/worktrees/ws-31-d3/tests/Antiphon.E2E/Antiphon.E2E.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-q834-8qmm-v933
+/work/worktrees/ws-31-d3/tests/Antiphon.E2E/Antiphon.E2E.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-4625-4j76-fww9
+/work/worktrees/ws-31-d3/tests/Antiphon.E2E/Antiphon.E2E.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-mr8r-92fq-pj8p
+/work/worktrees/ws-31-d3/tests/Antiphon.E2E/Antiphon.E2E.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.15.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-q834-8qmm-v933
+/work/worktrees/ws-31-d3/server/Antiphon.Server.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h
+/work/worktrees/ws-31-d3/src/Antiphon.Server.Core/Antiphon.Server.Core.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h
+/work/worktrees/ws-31-d3/src/Antiphon.RepoCommands/Antiphon.RepoCommands.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h
+/work/worktrees/ws-31-d3/src/Antiphon.Server.Review/Antiphon.Server.Review.csproj : warning NU1903: Package 'YamlDotNet' 16.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-r5w3-c3gf-w53h
+    14 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:24.87

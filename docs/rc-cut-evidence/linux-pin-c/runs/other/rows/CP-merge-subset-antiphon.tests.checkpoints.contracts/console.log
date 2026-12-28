@@ -1,0 +1,35 @@
+
+████████╗██╗   ██╗███╗   ██╗██╗████████╗
+╚══██╔══╝██║   ██║████╗  ██║██║╚══██╔══╝
+   ██║   ██║   ██║██╔██╗ ██║██║   ██║
+   ██║   ██║   ██║██║╚██╗██║██║   ██║
+   ██║   ╚██████╔╝██║ ╚████║██║   ██║
+   ╚═╝    ╚═════╝ ╚═╝  ╚═══╝╚═╝   ╚═╝
+
+   TUnit v1.44.0.0 | 64-bit | Debian GNU/Linux 12 (bookworm) | linux-x64 | .NET 9.0.23 | Microsoft Testing Platform v2.2.2
+
+   Engine Mode: SourceGenerated
+
+checkpoint executor failed: refused: unrecorded-existing
+skipped windows_sharing_violation_retries_then_adopts (8ms)
+  CARD-1318 Windows custody hardening [requires:windows]
+skipped windows_copied_old_change_time_is_adopted (34ms)
+  CARD-1318 Windows copy change time [requires:windows]
+skipped windows_set_clock_and_foreign_dacl_are_not_adopted (4ms)
+  CARD-1318 Windows custody hardening [requires:windows]
+skipped windows_seal_adopts_an_overwrite_before_exit_and_keeps_a_later_write (3ms)
+  CARD-1310 Windows output custody [requires:windows]
+canceled: caller-requested
+canceled: caller-requested
+HTML test report written to: /work/worktrees/ws-31-d3/.antiphon/checkpoints/20261228-075836-d26c/rows/CP-merge-subset-antiphon.tests.checkpoints.contracts/Antiphon.Tests.Checkpoints.Contracts-linux-net9.0-report.html
+
+  In process file artifacts produced:
+    - /work/worktrees/ws-31-d3/.antiphon/checkpoints/20261228-075836-d26c/rows/CP-merge-subset-antiphon.tests.checkpoints.contracts/Antiphon.Tests.Checkpoints.Contracts-linux-net9.0-report.html
+    - /work/worktrees/ws-31-d3/.antiphon/checkpoints/20261228-075836-d26c/rows/CP-merge-subset-antiphon.tests.checkpoints.contracts/run.trx
+
+Test run summary: Passed! - /work/worktrees/ws-31-d3/tests/Antiphon.Tests.Checkpoints.Contracts/bin/Debug/net9.0/Antiphon.Tests.Checkpoints.Contracts.dll (net9.0|x64)
+  total: 221
+  failed: 0
+  succeeded: 217
+  skipped: 4
+  duration: 2m 51s 790ms

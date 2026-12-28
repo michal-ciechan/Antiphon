@@ -1,0 +1,498 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="e18f2a73-3f2c-4cf7-ac93-f4ff257d700b" name="@6434b33729aa 2026-12-28 08:30:39.9968887" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-28T08:30:37.8583808Z" queuing="2026-12-28T08:30:37.8583808Z" start="2026-12-28T08:30:37.8583808Z" finish="2026-12-28T08:30:39.998301Z" />
+  <TestSettings name="default" id="d3b59f09-ae44-44eb-a6f1-580bcd5a54e9">
+    <Deployment runDeploymentRoot="_6434b33729aa_2026-12-28_08_30_39.9968887" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="fde7b923-98d2-4c5e-8817-af123738c34f" testId="6cc0a5e5-c60a-a1da-076b-575a9c433cee" testName="ClSessionUsesAttestedExecutable" computerName="6434b33729aa" duration="00:00:00.0209466" startTime="2026-12-28T08:30:38.3170917+00:00" endTime="2026-12-28T08:30:38.3380383+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="fde7b923-98d2-4c5e-8817-af123738c34f" />
+    <UnitTestResult executionId="4106e3fa-541f-4d03-a9d5-3713bb6ebc97" testId="58c71c68-03a2-30f0-1ca6-0fa96eca9e07" testName="CoreCallersRefuseMissingContext" computerName="6434b33729aa" duration="00:00:00.0234145" startTime="2026-12-28T08:30:38.3170490+00:00" endTime="2026-12-28T08:30:38.3404635+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="4106e3fa-541f-4d03-a9d5-3713bb6ebc97" />
+    <UnitTestResult executionId="c80c716a-a176-4b9d-b0dd-1fed99cb2574" testId="b8675f37-e714-5dd7-d2a9-56d0bd8825d6" testName="ExecutedImageMismatchRefuses" computerName="6434b33729aa" duration="00:00:00.0209230" startTime="2026-12-28T08:30:38.3171170+00:00" endTime="2026-12-28T08:30:38.3380400+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="c80c716a-a176-4b9d-b0dd-1fed99cb2574">
+      <Output>
+        <StdOut>[CARD-0045] cleared inherited ANTIPHON_PTY_BACKEND='inbox' — pty tests declare their backend; the suite means the same thing whoever launched it.
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="8e4b49a4-8c45-413a-8b79-98c5d3936de2" testId="13fde8d7-4a3d-79bd-30ec-3a5955292002" testName="DroppedBridgeCannotPass" computerName="6434b33729aa" duration="00:00:00.0974438" startTime="2026-12-28T08:30:38.3170471+00:00" endTime="2026-12-28T08:30:38.4144909+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="8e4b49a4-8c45-413a-8b79-98c5d3936de2">
+      <Output>
+        <StdOut>C1545 V-25 bodyMs=70.5 fixture=synthetic-jsonl db=N/A http=N/A native=N/A
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="ca77680f-fee0-40dc-add7-8b743b8e8de1" testId="4d9ac25a-13b9-6905-7a3e-366be1650835" testName="UnknownConfigDisablesReuse" computerName="6434b33729aa" duration="00:00:00.5395247" startTime="2026-12-28T08:30:38.3590178+00:00" endTime="2026-12-28T08:30:38.8985425+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="ca77680f-fee0-40dc-add7-8b743b8e8de1" />
+    <UnitTestResult executionId="5e463391-49af-41dd-9bca-58f9cf1e4d08" testId="33f89b64-af4f-842c-2deb-183b1e249ce5" testName="LaunchArgumentsKeepProductionSources" computerName="6434b33729aa" duration="00:00:00.5395218" startTime="2026-12-28T08:30:38.3590208+00:00" endTime="2026-12-28T08:30:38.8985426+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="5e463391-49af-41dd-9bca-58f9cf1e4d08" />
+    <UnitTestResult executionId="13ae4e74-d050-453b-8626-45d1e5a2b61e" testId="51bd2a83-df45-2c63-3393-4db03cb295fe" testName="SettingsProjectionDetectsDrift" computerName="6434b33729aa" duration="00:00:00.5176527" startTime="2026-12-28T08:30:38.4150269+00:00" endTime="2026-12-28T08:30:38.9326796+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="13ae4e74-d050-453b-8626-45d1e5a2b61e" />
+    <UnitTestResult executionId="b6d48c69-8b20-41fa-8010-b209f70a86bb" testId="925dccd9-6a6e-a2cd-2e14-f7239a8e0f44" testName="DedicatedConfigOwnsTrustAndEvidence" computerName="6434b33729aa" duration="00:00:00.5963937" startTime="2026-12-28T08:30:38.3590293+00:00" endTime="2026-12-28T08:30:38.9554230+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="b6d48c69-8b20-41fa-8010-b209f70a86bb" />
+    <UnitTestResult executionId="75a9b53f-3d77-4219-92e2-b937fdf06f37" testId="d7e83cce-464c-ea4d-3412-f3a7197b473e" testName="LiveMethodsUseTranscriptVerdicts" computerName="6434b33729aa" duration="00:00:00.5856152" startTime="2026-12-28T08:30:38.4154860+00:00" endTime="2026-12-28T08:30:39.0011012+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="75a9b53f-3d77-4219-92e2-b937fdf06f37">
+      <Output>
+        <StdOut>C1545 V-26 bodyMs=585.2 fixture=synthetic-jsonl db=N/A http=N/A native=N/A
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="408fc385-13ea-42e3-bbd0-16f64a49660c" testId="4b2831aa-a2ea-b538-432c-467c869ecac5" testName="EvidenceIsSanitized" computerName="6434b33729aa" duration="00:00:00.0078364" startTime="2026-12-28T08:30:39.0019688+00:00" endTime="2026-12-28T08:30:39.0098052+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="408fc385-13ea-42e3-bbd0-16f64a49660c">
+      <Output>
+        <StdOut>C1545-EVIDENCE case=control-success test=EvidenceIsSanitized kind=success run=portable
+link=present
+screen=present
+secret=present
+device=present
+C1545-EVIDENCE case=control-assertion test=EvidenceIsSanitized kind=assertion run=portable
+link=present
+screen=present
+secret=present
+device=present
+C1545-EVIDENCE case=control-skip test=EvidenceIsSanitized kind=skip run=portable
+link=present
+screen=present
+secret=present
+device=present
+C1545-EVIDENCE case=off-success test=EvidenceIsSanitized kind=success run=portable
+link=present
+screen=present
+secret=present
+device=present
+C1545-EVIDENCE case=off-assertion test=EvidenceIsSanitized kind=assertion run=portable
+link=present
+screen=present
+secret=present
+device=present
+C1545-EVIDENCE case=off-skip test=EvidenceIsSanitized kind=skip run=portable
+link=present
+screen=present
+secret=present
+device=present
+C1545-EVIDENCE case=slash-success test=EvidenceIsSanitized kind=success run=portable
+link=present
+screen=present
+secret=present
+device=present
+C1545-EVIDENCE case=slash-assertion test=EvidenceIsSanitized kind=assertion run=portable
+link=present
+screen=present
+secret=present
+device=present
+C1545-EVIDENCE case=slash-skip test=EvidenceIsSanitized kind=skip run=portable
+link=present
+screen=present
+secret=present
+device=present
+C1545-EVIDENCE case=submit-success test=EvidenceIsSanitized kind=success run=portable
+link=present
+screen=present
+secret=present
+device=present
+C1545-EVIDENCE case=submit-assertion test=EvidenceIsSanitized kind=assertion run=portable
+link=present
+screen=present
+secret=present
+device=present
+C1545-EVIDENCE case=submit-skip test=EvidenceIsSanitized kind=skip run=portable
+link=present
+screen=present
+secret=present
+device=present
+C1545-EVIDENCE case=c514-success test=EvidenceIsSanitized kind=success run=portable
+link=present
+screen=present
+secret=present
+device=present
+C1545-EVIDENCE case=c514-assertion test=EvidenceIsSanitized kind=assertion run=portable
+link=present
+screen=present
+secret=present
+device=present
+C1545-EVIDENCE case=c514-skip test=EvidenceIsSanitized kind=skip run=portable
+link=present
+screen=present
+secret=present
+device=present
+C1545-EVIDENCE case=enc-lf test=EvidenceIsSanitized kind=success run=portable
+link=absent
+screen=present
+secret=absent
+device=absent
+C1545-EVIDENCE case=enc-crlf test=EvidenceIsSanitized kind=success run=portable
+link=absent
+screen=present
+secret=absent
+device=absent
+C1545-EVIDENCE case=enc-ansi test=EvidenceIsSanitized kind=success run=portable
+link=absent
+screen=present
+secret=absent
+device=absent
+C1545-EVIDENCE case=enc-osc8 test=EvidenceIsSanitized kind=success run=portable
+link=absent
+screen=present
+secret=absent
+device=absent
+C1545-EVIDENCE case=enc-json test=EvidenceIsSanitized kind=success run=portable
+link=absent
+screen=present
+secret=absent
+device=absent
+C1545-EVIDENCE case=enc-xml test=EvidenceIsSanitized kind=success run=portable
+link=absent
+screen=present
+secret=absent
+device=absent
+C1545-EVIDENCE case=enc-double test=EvidenceIsSanitized kind=success run=portable
+link=absent
+screen=present
+secret=absent
+device=absent
+C1545-EVIDENCE case=enc-double test=EvidenceIsSanitized kind=success run=rejected
+link=absent
+screen=absent
+secret=absent
+device=absent
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="156cc152-e005-41b6-83ba-00414706ac33" testId="3ed203a6-fdec-ec71-b1f1-1c0f3611fb3e" testName="LostEnterCannotPass" computerName="6434b33729aa" duration="00:00:00.0097090" startTime="2026-12-28T08:30:39.0103984+00:00" endTime="2026-12-28T08:30:39.0201074+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="156cc152-e005-41b6-83ba-00414706ac33">
+      <Output>
+        <StdOut>C1545 V-24 bodyMs=9.5 fixture=synthetic-jsonl db=N/A http=N/A native=N/A
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="2484e195-5469-4931-a003-f77426a348ef" testId="3d8ffa02-2d46-98c6-c2a4-1c8ca8e51d72" testName="PromptReceiptPrecedesVerdict" computerName="6434b33729aa" duration="00:00:00.0271473" startTime="2026-12-28T08:30:39.0205356+00:00" endTime="2026-12-28T08:30:39.0476829+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="2484e195-5469-4931-a003-f77426a348ef">
+      <Output>
+        <StdOut>C1545 V-23 bodyMs=27.0 fixture=synthetic-jsonl db=N/A http=N/A native=N/A
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="2a0c8690-cb97-4bda-9781-1ced79d8914f" testId="f9766a58-eb31-24fb-a247-13157a7c52f0" testName="Caps_concurrent_process_spawning_tests_at_one" computerName="6434b33729aa" duration="00:00:00.0215945" startTime="2026-12-28T08:30:39.0483183+00:00" endTime="2026-12-28T08:30:39.0699128+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="2a0c8690-cb97-4bda-9781-1ced79d8914f" />
+    <UnitTestResult executionId="502a363f-7a68-44a5-ac4d-3be8289581d4" testId="efc92fde-d2ae-53dc-e82d-87ed0b9a2dda" testName="ControlRequiredForSettingsOff" computerName="6434b33729aa" duration="00:00:00.0294934" startTime="2026-12-28T08:30:39.0483576+00:00" endTime="2026-12-28T08:30:39.0778510+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="502a363f-7a68-44a5-ac4d-3be8289581d4">
+      <Output>
+        <StdOut>C1545 V-19 bodyMs=25.2 setup=owned-fake db=N/A http=N/A apphost=N/A native=N/A
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="00502f8c-362b-4385-8b43-4e8e304d3153" testId="b83af263-91d4-a0a3-88e8-090d13b4858c" testName="ControlWindowBoundsOffObservation" computerName="6434b33729aa" duration="00:00:00.0064562" startTime="2026-12-28T08:30:39.0789370+00:00" endTime="2026-12-28T08:30:39.0853932+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="00502f8c-362b-4385-8b43-4e8e304d3153">
+      <Output>
+        <StdOut>C1545 V-20 bodyMs=6.0 setup=owned-fake db=N/A http=N/A apphost=N/A native=N/A
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="8d9ecf03-4449-4b11-a3fd-acb5c481bc89" testId="5140eb15-59c8-af68-8965-be23191d53cc" testName="ModelSelectionComesFromContext" computerName="6434b33729aa" duration="00:00:00.2583552" startTime="2026-12-28T08:30:38.8989957+00:00" endTime="2026-12-28T08:30:39.1573509+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="8d9ecf03-4449-4b11-a3fd-acb5c481bc89" />
+    <UnitTestResult executionId="9af65642-92b9-44a8-97bb-7e8c57a2433f" testId="71be4035-82f9-e8e9-559f-b0ab88ed8580" testName="CwdInstructionsCannotLeak" computerName="6434b33729aa" duration="00:00:00.3061625" startTime="2026-12-28T08:30:38.8989870+00:00" endTime="2026-12-28T08:30:39.2051495+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="9af65642-92b9-44a8-97bb-7e8c57a2433f" />
+    <UnitTestResult executionId="eca25e22-d6bb-4301-b110-5b62cab340d2" testId="99c37813-ed1c-dfb3-79ba-3b12ae90e904" testName="StartupMethodsUseControlOracle" computerName="6434b33729aa" duration="00:00:00.3616546" startTime="2026-12-28T08:30:39.0861877+00:00" endTime="2026-12-28T08:30:39.4478423+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="eca25e22-d6bb-4301-b110-5b62cab340d2">
+      <Output>
+        <StdOut>C1545 V-21 bodyMs=361.4 setup=owned-fake db=N/A http=N/A apphost=N/A native=N/A
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="2749307b-07ac-4ee9-812f-5d98e582c2b4" testId="3a41589c-c652-0f19-89d1-8b2c4be99b15" testName="LoadedSettingsSurviveOffOverlay" computerName="6434b33729aa" duration="00:00:00.2774298" startTime="2026-12-28T08:30:39.4488175+00:00" endTime="2026-12-28T08:30:39.7262473+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="2749307b-07ac-4ee9-812f-5d98e582c2b4">
+      <Output>
+        <StdOut>C1545 V-22 bodyMs=277.0 setup=owned-fake db=N/A http=N/A apphost=N/A native=N/A
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="692e126a-cc3f-4a2e-adf0-afaf717f19c3" testId="85844f40-ade1-4c29-ed54-d74deae5b07b" testName="ExplicitBridgeSetup" computerName="6434b33729aa" duration="00:00:00.0185047" startTime="2026-12-28T08:30:39.7272485+00:00" endTime="2026-12-28T08:30:39.7457532+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="692e126a-cc3f-4a2e-adf0-afaf717f19c3">
+      <Output>
+        <StdOut>C1545 V-18 bodyMs=18.2 setup=owned-fake db=N/A http=N/A apphost=N/A native=N/A
+</StdOut>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="ClSessionUsesAttestedExecutable" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="6cc0a5e5-c60a-a1da-076b-575a9c433cee">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="fde7b923-98d2-4c5e-8817-af123738c34f" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.LiveClaudeExecutableWiringTests" name="ClSessionUsesAttestedExecutable" />
+    </UnitTest>
+    <UnitTest name="CoreCallersRefuseMissingContext" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="58c71c68-03a2-30f0-1ca6-0fa96eca9e07">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="4106e3fa-541f-4d03-a9d5-3713bb6ebc97" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.LiveClaudeExecutableWiringTests" name="CoreCallersRefuseMissingContext" />
+    </UnitTest>
+    <UnitTest name="ExecutedImageMismatchRefuses" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="b8675f37-e714-5dd7-d2a9-56d0bd8825d6">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="c80c716a-a176-4b9d-b0dd-1fed99cb2574" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.LiveClaudeExecutableWiringTests" name="ExecutedImageMismatchRefuses" />
+    </UnitTest>
+    <UnitTest name="DroppedBridgeCannotPass" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="13fde8d7-4a3d-79bd-30ec-3a5955292002">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="8e4b49a4-8c45-413a-8b79-98c5d3936de2" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.LiveClaudeDeliveryWiringTests" name="DroppedBridgeCannotPass" />
+    </UnitTest>
+    <UnitTest name="UnknownConfigDisablesReuse" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="4d9ac25a-13b9-6905-7a3e-366be1650835">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="ca77680f-fee0-40dc-add7-8b743b8e8de1" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.LiveClaudeIsolationWiringTests" name="UnknownConfigDisablesReuse" />
+    </UnitTest>
+    <UnitTest name="LaunchArgumentsKeepProductionSources" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="33f89b64-af4f-842c-2deb-183b1e249ce5">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="5e463391-49af-41dd-9bca-58f9cf1e4d08" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.LiveClaudeIsolationWiringTests" name="LaunchArgumentsKeepProductionSources" />
+    </UnitTest>
+    <UnitTest name="SettingsProjectionDetectsDrift" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="51bd2a83-df45-2c63-3393-4db03cb295fe">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="13ae4e74-d050-453b-8626-45d1e5a2b61e" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.LiveClaudeIsolationWiringTests" name="SettingsProjectionDetectsDrift" />
+    </UnitTest>
+    <UnitTest name="DedicatedConfigOwnsTrustAndEvidence" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="925dccd9-6a6e-a2cd-2e14-f7239a8e0f44">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="b6d48c69-8b20-41fa-8010-b209f70a86bb" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.LiveClaudeIsolationWiringTests" name="DedicatedConfigOwnsTrustAndEvidence" />
+    </UnitTest>
+    <UnitTest name="LiveMethodsUseTranscriptVerdicts" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="d7e83cce-464c-ea4d-3412-f3a7197b473e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="75a9b53f-3d77-4219-92e2-b937fdf06f37" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.LiveClaudeDeliveryWiringTests" name="LiveMethodsUseTranscriptVerdicts" />
+    </UnitTest>
+    <UnitTest name="EvidenceIsSanitized" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="4b2831aa-a2ea-b538-432c-467c869ecac5">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="408fc385-13ea-42e3-bbd0-16f64a49660c" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.LiveClaudeEvidenceWiringTests" name="EvidenceIsSanitized" />
+    </UnitTest>
+    <UnitTest name="LostEnterCannotPass" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="3ed203a6-fdec-ec71-b1f1-1c0f3611fb3e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="156cc152-e005-41b6-83ba-00414706ac33" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.LiveClaudeDeliveryWiringTests" name="LostEnterCannotPass" />
+    </UnitTest>
+    <UnitTest name="PromptReceiptPrecedesVerdict" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="3d8ffa02-2d46-98c6-c2a4-1c8ca8e51d72">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="2484e195-5469-4931-a003-f77426a348ef" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.LiveClaudeDeliveryWiringTests" name="PromptReceiptPrecedesVerdict" />
+    </UnitTest>
+    <UnitTest name="Caps_concurrent_process_spawning_tests_at_one" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="f9766a58-eb31-24fb-a247-13157a7c52f0">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="2a0c8690-cb97-4bda-9781-1ced79d8914f" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.ProcessSpawnLimitTests" name="Caps_concurrent_process_spawning_tests_at_one" />
+    </UnitTest>
+    <UnitTest name="ControlRequiredForSettingsOff" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="efc92fde-d2ae-53dc-e82d-87ed0b9a2dda">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="502a363f-7a68-44a5-ac4d-3be8289581d4" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.LiveClaudeStartupWiringTests" name="ControlRequiredForSettingsOff" />
+    </UnitTest>
+    <UnitTest name="ControlWindowBoundsOffObservation" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="b83af263-91d4-a0a3-88e8-090d13b4858c">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="00502f8c-362b-4385-8b43-4e8e304d3153" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.LiveClaudeStartupWiringTests" name="ControlWindowBoundsOffObservation" />
+    </UnitTest>
+    <UnitTest name="ModelSelectionComesFromContext" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="5140eb15-59c8-af68-8965-be23191d53cc">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="8d9ecf03-4449-4b11-a3fd-acb5c481bc89" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.LiveClaudeIsolationWiringTests" name="ModelSelectionComesFromContext" />
+    </UnitTest>
+    <UnitTest name="CwdInstructionsCannotLeak" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="71be4035-82f9-e8e9-559f-b0ab88ed8580">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="9af65642-92b9-44a8-97bb-7e8c57a2433f" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.LiveClaudeIsolationWiringTests" name="CwdInstructionsCannotLeak" />
+    </UnitTest>
+    <UnitTest name="StartupMethodsUseControlOracle" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="99c37813-ed1c-dfb3-79ba-3b12ae90e904">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="eca25e22-d6bb-4301-b110-5b62cab340d2" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.LiveClaudeStartupWiringTests" name="StartupMethodsUseControlOracle" />
+    </UnitTest>
+    <UnitTest name="LoadedSettingsSurviveOffOverlay" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="3a41589c-c652-0f19-89d1-8b2c4be99b15">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="2749307b-07ac-4ee9-812f-5d98e582c2b4" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.LiveClaudeStartupWiringTests" name="LoadedSettingsSurviveOffOverlay" />
+    </UnitTest>
+    <UnitTest name="ExplicitBridgeSetup" storage="/work/worktrees/ws-31-d3/tests/antiphon.agents.pty.tests/bin/debug/net9.0/antiphon.agents.pty.tests.dll" id="85844f40-ade1-4c29-ed54-d74deae5b07b">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="692e126a-cc3f-4a2e-adf0-afaf717f19c3" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Agents.Pty.Tests/bin/Debug/net9.0/Antiphon.Agents.Pty.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Agents.Pty.Tests.LiveClaudeStartupWiringTests" name="ExplicitBridgeSetup" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="6cc0a5e5-c60a-a1da-076b-575a9c433cee" executionId="fde7b923-98d2-4c5e-8817-af123738c34f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="58c71c68-03a2-30f0-1ca6-0fa96eca9e07" executionId="4106e3fa-541f-4d03-a9d5-3713bb6ebc97" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="b8675f37-e714-5dd7-d2a9-56d0bd8825d6" executionId="c80c716a-a176-4b9d-b0dd-1fed99cb2574" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="13fde8d7-4a3d-79bd-30ec-3a5955292002" executionId="8e4b49a4-8c45-413a-8b79-98c5d3936de2" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4d9ac25a-13b9-6905-7a3e-366be1650835" executionId="ca77680f-fee0-40dc-add7-8b743b8e8de1" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="33f89b64-af4f-842c-2deb-183b1e249ce5" executionId="5e463391-49af-41dd-9bca-58f9cf1e4d08" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="51bd2a83-df45-2c63-3393-4db03cb295fe" executionId="13ae4e74-d050-453b-8626-45d1e5a2b61e" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="925dccd9-6a6e-a2cd-2e14-f7239a8e0f44" executionId="b6d48c69-8b20-41fa-8010-b209f70a86bb" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="d7e83cce-464c-ea4d-3412-f3a7197b473e" executionId="75a9b53f-3d77-4219-92e2-b937fdf06f37" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4b2831aa-a2ea-b538-432c-467c869ecac5" executionId="408fc385-13ea-42e3-bbd0-16f64a49660c" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3ed203a6-fdec-ec71-b1f1-1c0f3611fb3e" executionId="156cc152-e005-41b6-83ba-00414706ac33" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3d8ffa02-2d46-98c6-c2a4-1c8ca8e51d72" executionId="2484e195-5469-4931-a003-f77426a348ef" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="f9766a58-eb31-24fb-a247-13157a7c52f0" executionId="2a0c8690-cb97-4bda-9781-1ced79d8914f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="efc92fde-d2ae-53dc-e82d-87ed0b9a2dda" executionId="502a363f-7a68-44a5-ac4d-3be8289581d4" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="b83af263-91d4-a0a3-88e8-090d13b4858c" executionId="00502f8c-362b-4385-8b43-4e8e304d3153" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5140eb15-59c8-af68-8965-be23191d53cc" executionId="8d9ecf03-4449-4b11-a3fd-acb5c481bc89" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="71be4035-82f9-e8e9-559f-b0ab88ed8580" executionId="9af65642-92b9-44a8-97bb-7e8c57a2433f" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="99c37813-ed1c-dfb3-79ba-3b12ae90e904" executionId="eca25e22-d6bb-4301-b110-5b62cab340d2" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="3a41589c-c652-0f19-89d1-8b2c4be99b15" executionId="2749307b-07ac-4ee9-812f-5d98e582c2b4" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="85844f40-ade1-4c29-ed54-d74deae5b07b" executionId="692e126a-cc3f-4a2e-adf0-afaf717f19c3" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="20" executed="20" passed="20" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="6434b33729aa" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="6434b33729aa/Antiphon.Agents.Pty.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

@@ -1,0 +1,12 @@
+BUILD SLOT waiting label=cut28c-import position=3 occupied=4/4 elapsed=0m
+BUILD SLOT granted lease=3f9eb473-3568-44e9-b10c-be0be3889866 waited=45s maxcpucount=6
+BUILD SLOT warning: maxcpucount=6 is not applied to antiphon: a dotnet build inside it runs at the default node count unless it passes -maxcpucount:$ANTIPHON_BUILD_SLOT_MAXCPUCOUNT; lease each build separately, never one lease around a loop
+checkpoints: building the checkpoint tool
+checkpoints: built in 74 s
+WARNING CP-merge-subset-tests: derived row timeout (180 minutes) exceeds the 45 minute advisory threshold; consider splitting the row (timeout is not capped)
+WARNING CP-merge-subset-antiphon.server.attention.tests: derived row timeout (90 minutes) exceeds the 45 minute advisory threshold; consider splitting the row (timeout is not capped)
+WARNING CP-merge-subset-antiphon.tests.checkpoints.contracts: derived row timeout (90 minutes) exceeds the 45 minute advisory threshold; consider splitting the row (timeout is not capped)
+WARNING CP-merge-subset-RemoteScriptContractTests: derived row timeout (90 minutes) exceeds the 45 minute advisory threshold; consider splitting the row (timeout is not capped)
+WARNING CP-merge-subset-e2e: derived row timeout (60 minutes) exceeds the 45 minute advisory threshold; consider splitting the row (timeout is not capped)
+imported 48 rows -> /work/worktrees/ws-31-d3/.antiphon/cut28c-linux-cvQ8xAN6/cut.yaml
+BUILD SLOT released lease=3f9eb473-3568-44e9-b10c-be0be3889866 held=79s

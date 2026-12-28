@@ -1,0 +1,1232 @@
+BUILD SLOT waiting label=cut28c-list-Antiphon.ServerStack.Tests position=3 occupied=4/4 elapsed=0m
+BUILD SLOT granted lease=c7db090a-40b5-4f91-b2e0-4881717dcb6c waited=29s maxcpucount=6
+TUnit v1.44.0.0 | 64-bit | Debian GNU/Linux 12 (bookworm) | linux-x64 | .NET 9.0.23 | Microsoft Testing Platform v2.2.2
+Diagnostic file (level 'Trace' with async flush): /work/worktrees/ws-31-d3/.antiphon/cut28c-linux-cvQ8xAN6/discovery/Antiphon.ServerStack.Tests/diag/log_261228072321824.diag
+
+  Policy_rows_require_pinned_attribute
+  Pinned_attribute_contract_matches_native_platform
+  Markers_do_not_expand_policy_exclusions
+  One_column_zero_trap_gets_the_setup_once_and_indented_traps_none
+  No_column_zero_trap_throws_naming_zero
+  Two_column_zero_traps_throw_naming_two
+  C1050_Guard_matches_native_platform
+  C1050_Remote_entries_guard_before_work
+  C1050_Rolling_entries_guard_before_work
+  C1050_Windows_remote_outcomes_are_exact
+  C1050_Windows_rolling_outcomes_are_exact
+  C1050_Audit_rejects_empty_or_incomplete_outcomes
+  Staged_tools_are_sealed_with_their_own_digests_in_order
+  Live_roster_is_the_bridge_roster_in_its_order
+  A_live_case_without_the_stub_runs_the_bridge(deploy-parent, True)
+  A_live_case_without_the_stub_runs_the_bridge(Custody-Containment, False)
+  A_live_case_without_the_stub_runs_the_bridge(failure-summary, False)
+  Rolling_host_case_runs_the_verifier_in_process
+  Boot_sector_is_the_scripts_table
+  Build_converts_the_padded_sector_with_the_pinned_qemu_img
+  The_default_raw_image_is_the_scripts_64_mib
+  A_missing_or_unpinned_tool_is_refused_before_anything_is_written
+  A_failed_convert_is_exit_1_and_keeps_the_raw_image
+  Smoke_boots_an_overlay_with_the_plans_arguments
+  Smoke_refuses_a_guest_that_breaks_the_contract(banner, CARD0490-DRIVEN␍␊CARD0490-HALT␍␊, 0, True, Guest never announced CARD0490-BOOT-OK·)
+  Smoke_refuses_a_guest_that_breaks_the_contract(echo, CARD0490-BOOT-OK␍␊CARD0490-HALT␍␊, 0, True, Guest did not echo driven input 'CARD0490-DRIVEN'·)
+  Smoke_refuses_a_guest_that_breaks_the_contract(halt, CARD0490-BOOT-OK␍␊CARD0490-DRIVEN␍␊, 0, True, Guest did not acknowledge the halt byte·)
+  Smoke_refuses_a_guest_that_breaks_the_contract(exit, CARD0490-BOOT-OK␍␊CARD0490-DRIVEN␍␊CARD0490-HALT␍␊, 1, True, QEMU exited 1 after guest poweroff·)
+  Smoke_refuses_a_guest_that_breaks_the_contract(hung, CARD0490-BOOT-OK␍␊CARD0490-DRIVEN␍␊CARD0490-HALT␍␊, 1, False, Guest did not power off within 60s·)
+  Smoke_refuses_an_unpinned_qemu_before_it_boots
+  Write_lock_pins_the_disk_and_keeps_the_other_entries
+  Flags_parse_in_kebab_case_and_refuse_usage_errors
+  The_committed_lock_names_the_command_as_the_disks_source
+  Default_path_does_not_call_bw_or_warn_logged_out_when_the_file_is_present
+  Locked_vault_on_an_explicit_refresh_skips_and_keeps_the_previous_file
+  Manifest_refresh_calls_bw_and_skips_when_the_item_is_unreadable
+  Verify_parent_threads_the_refresh_request_past_the_dot_source(verify-switch)
+  Verify_parent_threads_the_refresh_request_past_the_dot_source(verify-env)
+  Deploy_parent_calls_the_gate_and_the_switch_is_threaded
+  Cleanup_failure_preserves_residue
+  Interrupted_cleanup_rechecks_identity
+  Expectation_is_durable_before_post
+  Unknown_ack_never_reposts
+  Live_request_absence_is_not_refusal
+  Refused_insert_retry_requires_absence
+  Crash_requires_exported_reached_record
+  Crash_target_is_only_fixture_server
+  Crash_action_intent_is_durable
+  Server_exit_is_awaited
+  Restart_identity_change_is_refused
+  Retype_recovery_charges_once
+  Enter_only_recovery_forbids_second_body
+  Received_recovery_requires_zero_writes
+  Receipt_manifest_resume_is_read_only
+  Received_failure_summary_remains_failure
+  Missing_reached_cut_fails
+  Stock_receipts_are_independent_gates
+  Interrupted_export_is_incomplete
+  Receipt_probe_requires_when_idle
+  Enter_only_recovery_keeps_tuple
+  Retype_requires_second_committed_tuple
+  Foreign_resume_manifest_path_is_refused
+  Private_credential_is_not_exported
+  Wrong_live_revision_is_refused
+  Foreign_state_owner_refuses
+  Auto_keyring_without_protector_is_unavailable
+  Parent_as_child_is_refused
+  Manifest_precedes_create
+  Wrong_context_source_is_refused
+  Runner_local_bind_source_is_refused
+  Foreign_resource_id_is_refused
+  Foreign_resource_label_is_refused
+  Normal_down_retains_volumes
+  Global_cleanup_is_forbidden
+  Raw_challenge_is_required
+  Raw_exit_is_required
+  Session_created_run_is_required
+  Child_probe_cannot_launch_parent
+  Linux_custody_advertisement_is_refused
+  Missing_deploy_key_refuses_deploy
+  Missing_phone_home_secret_refuses_deploy
+  Non_persistent_policy_refuses_deploy
+  Sibling_daemon_refuses_deploy
+  Not_dispatch_eligible_refuses_nested_stack_case
+  Session_origin_is_required_for_nested_stack
+  Host_residue_refuses_nested_stack_case
+  Nested_residue_refuses_nested_stack_case
+  Still_running_session_is_not_a_result
+  Dead_session_without_marker_is_incomplete
+  Subordinate_failure_refuses_acceptance
+  Lost_nested_store_refuses_restart_case
+  Changed_store_id_refuses_restart_case
+  Undeleted_smoke_branch_is_refused
+  Containment_refuses_a_runner_that_does_not_advertise_the_linux_backend
+  Containment_refuses_helpers_that_are_not_root_owned
+  Containment_refuses_a_v2_reading_on_the_server2_row
+  Containment_refuses_a_surviving_cgroup
+  Containment_accepts_a_measured_v1_run
+  Unrouted_case_is_unknown_in_stub_mode_and_pending_otherwise
+  Cases_match_ignoring_case_as_the_switch_did
+  Extras_follow_the_three_fields_in_the_record
+  Without_the_stub_a_case_starts_the_commands_it_records
+  A_command_that_cannot_start_is_exit_1_without_a_record
+  A_value_that_does_not_cast_is_exit_1
+  A_subordinate_list_that_is_missing_is_one_unnamed_failure_as_at_array_made_it
+  E2e_staged_apphost_reads_the_consumer_from_the_checkout_and_needs_the_staged_apphost
+  The_committed_consumer_still_names_the_staged_apphost
+  The_head_refuses_before_any_case_in_stub_mode_too
+  Missing_case_or_manifest_is_a_usage_error
+  Socket_gid_mismatch_refuses
+  Sibling_daemon_is_refused
+  Missing_nested_daemon_is_refused
+  Missing_socket_fails_before_execution
+  Unreachable_mapped_database_fails
+  Broker_lane_is_enabled
+  Live_credentials_are_removed
+  Nonzero_test_exit_is_preserved
+  Missing_report_fails
+  Zero_execution_fails
+  Missing_class_fails
+  Unexpected_skip_fails
+  Exit_result_disagreement_fails
+  Export_precedes_container_removal
+  Wrong_artifact_digest_fails
+  Test_environment_refuses_application_runner
+  Unknown_group_is_refused
+  Sourced_task_is_refused
+  Unreadable_task_binding_is_refused
+  Verification_path_is_refused
+  Outside_checkout_root_is_refused
+  Stale_report_is_refused
+  Accepted_run_writes_the_result_after_the_export_commands
+  Nonzero_child_exit_writes_no_result
+  Without_the_stub_each_recorded_command_starts
+  Throwaway_stack_runs_the_remote_throwaway_case_on_the_inherited_environment
+  Throwaway_stack_keeps_a_reexec_marker_already_set
+  Throwaway_stack_under_the_stub_stays_the_manifest_boundary
+  Neither_container_mode_is_a_usage_error
+  Checkpoint_launch_prints_its_marker_and_records_the_child_environment
+  Unconfigured_refuses_and_restarts_nothing
+  WhatIf_match_exits_0_without_docker
+  WhatIf_mismatch_exits_5_and_leaves_lock
+  WhatIf_health_failure_is_not_verified
+  Execute_match_reports_already_at_expected_sha_without_stopping
+  Execute_mismatch_refuses_before_stopping
+  Malformed_sha_refuses_before_docker
+  Desktop_apphost_port_refuses
+  Runner_container_refuses
+  Omitted_switches_are_whatif
+  Malformed_version_exits_5_and_leaves_lock
+  Execute_health_failure_exits_5_without_docker
+  Execute_unknown_version_exits_5_without_docker
+  Execute_malformed_version_exits_5_without_docker
+  Execute_moved_image_refuses_before_stopping
+  AppHost_files_do_not_reference_the_linux_gate
+  Docker_stack_doc_names_the_inert_gate
+  Refresh_script_streams_the_token_over_stdin_and_never_prints_it
+  Refresh_script_skips_without_a_relay_session_and_reports_mode_only
+  Heredoc_fed_docker_exec_keeps_stdin_open
+  Crlf_checkout_sends_carriage_return_free_remote_commands
+  Upload_failure_surfaces_remote_stderr_without_the_token
+  Verify_failure_surfaces_remote_stderr
+  Remote_stderr_is_one_bounded_line
+  An_exception_is_a_fixed_warning_without_its_text
+  C1374_Host_census_recovers_transient_reads
+  C1361_Host_census_tolerates_open_status_changes_between_list_and_detail
+  C1361_Host_census_tolerates_open_status_changes_between_passes
+  C1697_Host_standing_census_compares_only_rows_bound_to_server2
+  C1066_Fixture_tree_fault_reaches_validator_under_nounset(host, CacheDonorPackagesEmpty)
+  C1066_Fixture_tree_fault_reaches_validator_under_nounset(metadata, CacheDonorPackagesEmpty)
+  C1066_Fixture_tree_fault_reaches_validator_under_nounset(reference, CacheDonorPackagesEmpty)
+  C1066_Fixture_tree_fault_reaches_validator_under_nounset(symlink, CacheDonorUnsafeEntry)
+  C1066_Fixture_tree_fault_reaches_validator_under_nounset(hardlink, CacheDonorUnsafeEntry)
+  C1066_Fixture_tree_fault_reaches_validator_under_nounset(special, CacheDonorUnsafeEntry)
+  C1066_Fixture_npm_install_uses_argument_log_under_nounset(False)
+  C1066_Fixture_npm_install_uses_argument_log_under_nounset(True)
+  C1066_Fixture_warm_probe_uses_argument_log_under_nounset(packages)
+  C1066_Fixture_warm_probe_uses_argument_log_under_nounset(scratch)
+  C1066_Fixture_warm_probe_uses_argument_log_under_nounset(home)
+  C1189_Fixture_package_zip_does_not_call_host_pwsh
+  C1189_Fixture_npm_integrity_does_not_call_host_pwsh
+  C1189_Fixture_escape_link_is_removed_after_pc08_and_on_exit
+  C1191_Lock_probe_is_created_before_uid_handoff
+  C1191_Fixture_exit_removes_owned_workspace_without_host_sudo
+  C1192_Fixture_has_no_host_payload_tree_or_payload_bind
+  C1192_Finalization_precedes_success_and_preserves_primary_failure
+  C1192_Evidence_export_preserves_fixture_roster_without_payloads
+  C1192_Cleanup_consumer_requires_positive_absence
+  C1192_Cleanup_helper_requires_positive_absence
+  C1192_Cleanup_masked_requires_positive_absence
+  C1192_Cleanup_work_requires_positive_absence
+  C1192_Cleanup_mask_requires_positive_absence
+  C1192_Cleanup_cache_requires_positive_absence
+  C1192_Cleanup_network_requires_positive_absence
+  C1192_Daemon_loss_after_compose_refuses_success
+  C1192_Acquisition_unknown_ownership_retains_registration_and_residue
+  C1207_Compose_teardown_requires_recorded_positive_absence(residual)
+  C1207_Compose_teardown_requires_recorded_positive_absence(daemon)
+  C1207_Compose_teardown_requires_recorded_positive_absence(absent)
+  C1207_Compose_teardown_requires_recorded_positive_absence(mixed)
+  C1207_Compose_teardown_requires_recorded_positive_absence(recording)
+  C1208_Foreign_cache_is_dropped_and_untouched
+  C1208_Legacy_container_replacement_is_untouched
+  C1208_Legacy_network_replacement_is_untouched
+  C1208_Unacquired_roster_is_untouched
+  C1208_Acquired_objects_are_removed
+  C1208_Recorded_container_id_does_not_delete_replacement
+  C1208_Legacy_owned_markers_are_migrated
+  C1208_Unknown_identity_retains_residue
+  C1208_Wrong_cidfile_preserves_foreign_container
+  C1208_Recorded_id_with_changed_labels_is_untouched
+  C1208_Recorded_container_inspect_failure_refuses_cleanup
+  C1208_Wrong_helper_id_preserves_foreign_container
+  C1208_Wrong_network_id_is_untouched
+  C1208_Recorded_network_inspect_failure_refuses_cleanup
+  C1208_Owned_packages_registration_survives_production_controls
+  C1208_Dangling_network_record_retains_residue
+  C1208_Invalid_network_record_retains_text
+  C1208_Confirmed_absent_network_record_is_cleared
+  C1208_Recorded_creation_fingerprint_is_reverified
+  C1208_Fingerprint_acquisition_refuses_unowned_paths(file-link, 2, 1)
+  C1208_Fingerprint_acquisition_refuses_unowned_paths(directory-link, 2, 1)
+  C1208_Fingerprint_acquisition_refuses_unowned_paths(dangling-link, 2, 1)
+  C1208_Fingerprint_acquisition_refuses_unowned_paths(regular, 2, 1)
+  C1208_Fingerprint_acquisition_refuses_unowned_paths(inspection-link, 2, 1)
+  C1208_Fingerprint_acquisition_refuses_unowned_paths(publication-link, 2, 1)
+  C1208_Fingerprint_acquisition_refuses_unowned_paths(inspection-fifo-link, 2, 1)
+  C1208_Fingerprint_acquisition_refuses_unowned_paths(fifo-link, 2, 1)
+  C1208_Fingerprint_acquisition_refuses_unowned_paths(fifo, 2, 1)
+  C1208_Fingerprint_acquisition_refuses_unowned_paths(hard-link, 2, 1)
+  C1208_Fingerprint_acquisition_refuses_unowned_paths(directory, 2, 1)
+  C1208_Fingerprint_acquisition_refuses_unowned_paths(fresh, 0, 0)
+  C1208_Metadata_writers_refuse_file_type_changes(cid)
+  C1208_Metadata_writers_refuse_file_type_changes(cid-acquisition)
+  C1208_Metadata_writers_refuse_file_type_changes(network)
+  C1208_Metadata_writers_refuse_file_type_changes(network-acquisition)
+  C1208_Metadata_writers_refuse_file_type_changes(helpers)
+  C1208_Metadata_writers_refuse_file_type_changes(ledger)
+  C1208_Metadata_writers_refuse_file_type_changes(residue)
+  C1208_Metadata_writers_refuse_file_type_changes(escape)
+  C1208_Metadata_writers_refuse_file_type_changes(volumes)
+  C1208_Metadata_writers_refuse_file_type_changes(diagnostic)
+  C1208_Metadata_writers_refuse_file_type_changes(control)
+  C1208_Update_publication_replaces_link_without_writing_victim(network)
+  C1208_Update_publication_replaces_link_without_writing_victim(helpers)
+  C1208_Update_publication_replaces_link_without_writing_victim(volumes)
+  C1208_Update_publication_replaces_link_without_writing_victim(ledger)
+  C1208_Update_publication_replaces_link_without_writing_victim(residue)
+  C1208_Update_publication_replaces_link_without_writing_victim(diagnostic)
+  C1208_Update_publication_replaces_link_without_writing_victim(control)
+  C1208_Update_publication_replaces_link_without_writing_victim(ledger-ensure)
+  C1208_Update_publication_replaces_link_without_writing_victim(residue-ensure)
+  C1208_Update_publication_replaces_link_without_writing_victim(ledger-reset)
+  C1208_Update_publication_replaces_link_without_writing_victim(residue-reset)
+  C1208_Create_publication_refuses_link_without_writing_victim(cid-acquisition)
+  C1208_Create_publication_refuses_link_without_writing_victim(cid-migration)
+  C1208_Create_publication_refuses_link_without_writing_victim(network-acquisition)
+  C1208_Create_publication_refuses_link_without_writing_victim(escape)
+  C1208_Model_inspection_reads_live_fields_without_external_reader_processes
+  C1208_Deadline_fixture_keeps_required_logs_and_omits_unrelated_setup
+  C1191_Fixture_failure_records_unhandled_exit_without_seed_receipt
+  C1192_Workspace_registration_is_absent_only_and_survives_prepare
+  C1192_Cleanup_releases_only_registered_current_run_resources
+  C1192_Partial_workspace_acquisition_is_cleaned
+  C1192_Toxic_probe_stays_in_work_volume
+  C1192_Summary_validator_runs_under_the_production_interpreter
+  C1192_Foreign_volume_is_refused_after_create
+  C1192_Harness_cleanup_stays_inside_its_private_directory
+  C1192_Harness_cleanup_refuses_ancestor_swap
+  C1192_Helper_argv_keeps_discarded_env_file_visible
+  C1192_Race_programs_and_feed_share_the_work_volume
+  C1192_Race_barriers_observe_volume_state
+  C1514_Late_second_slot_still_observes_volume_go
+  C849_Delayed_slot_grant_still_starts_both_restores
+  C849_Build_slot_exit_is_FixtureBuildSlotTimeout
+  C849_Refused_fixture_releases_probes_without_waiting
+  C849_Refused_launch_keeps_a_foreign_container_and_signals_release_proven_cids
+  C849_Signal_during_exit_finishes_custody_cleanup(TERM)
+  C849_Signal_during_exit_finishes_custody_cleanup(INT)
+  C849_Group_signal_contract_requires_the_handler_to_exit(False)
+  C849_Group_signal_contract_requires_the_handler_to_exit(True)
+  C849_Driver_deadline_witness_does_not_require_mount_namespaces(False)
+  C849_Driver_deadline_witness_does_not_require_mount_namespaces(True)
+  C849_Late_container_id_is_released_and_its_lease_deleted
+  C1192_Lock_probe_distinguishes_shared_and_private_scratch
+  C1192_Npm_seed_install_and_refill_use_work_volume
+  C1192_Npm_volume_sentinel_and_empty_cache_miss_are_observed
+  C1333_Npm_network_create_failure_reports_FixtureNpmNetworkFailed
+  C1192_Real_cache_cases_keep_the_host_payload_backend
+  C1192_Volume_transfer_preserves_metadata_and_refuses_partial_copy
+  C1192_Fixture_seed_and_rerun_keep_payloads_in_volume
+  C1192_Recovery_controls_validate_volume_bytes_modes_and_manifest
+  C1193_Lock_probe_passes_home_and_nuget_scratch
+  C1193_Fixture_exit_trap_copies_race_logs_before_tree_removal
+  C1193_Fixture_log_copy_skips_symlinks_and_copies_regular_files
+  C1194_Fixture_prune_scales_budget_outside_arithmetic_substitution
+  C1194_Fixture_budget_scale_refuses_empty_observation
+  C1192_Apphost_mask_is_an_empty_exact_volume_mount
+  C1195_Fixture_import_chmod_restores_volume_root
+  C1195_Seed_import_chmod_restores_volume_root
+  C1195_Retention_probe_is_app_uid_and_does_not_copy_image_content
+  C1197_Post_removal_compare_accepts_temp_churn_and_refuses_bound_work
+  C913_Seed_accepts_complete_ordinary_packages_without_framework_packs
+  C913_Full_marker_binds_verified_recovery_before_publication
+  C913_Marker_versions_keep_legacy_full_and_cold_contracts_distinct
+  C913_Prune_validates_recovery_without_refilling_image_packs
+  C913_Fixture_uses_owned_payloads_and_proven_absent_temp
+  C913_Receipts_reject_mixed_digest_types_and_false_smoke_claims
+  C1087_Host_census_filters_and_names_cause
+  C1008_Recycle_exact_default_volumes
+  C1008_Recycle_refuses_references_and_unknown_census
+  C1008_Recycle_audits_work_as_1654
+  C1008_Recycle_refuses_unpublished_and_dirty_work
+  C1008_Recycle_refuses_uninspectable_git
+  C1008_Recycle_reaps_dirty_scratch
+  C1008_Recycle_audits_promisor_checkout
+  C1105_Git_audit_recovery_tips(stash)
+  C1105_Git_audit_recovery_tips(reflog)
+  C1105_Git_audit_recovery_tips(reflog-old)
+  C1105_Git_audit_recovery_tips(reflog-symlink)
+  C1105_Git_audit_recovery_tips(recovery)
+  C1105_Git_audit_recovery_tips(secondary)
+  C1105_Git_audit_recovery_tips(worktree-ref)
+  C1105_Git_audit_recovery_tips(linked-head)
+  C1105_Git_audit_recovery_tips(linked-private)
+  C1105_Git_audit_recovery_tips(bare-head)
+  C1105_Git_audit_seed_content(seed)
+  C1105_Git_audit_seed_content(fetch-only)
+  C1105_Git_audit_seed_content(long-lived)
+  C1105_Git_audit_seed_content(empty-used)
+  C1105_Git_audit_seed_content(seed-untracked)
+  C1105_Git_audit_seed_content(seed-tracked)
+  C1105_Git_audit_seed_content(seed-ignored)
+  C1105_Git_audit_seed_content(seed-empty-ignored)
+  C1105_Git_audit_seed_content(seed-stash)
+  C1105_Git_audit_seed_content(staged)
+  C1105_Git_audit_seed_content(modified)
+  C1105_Git_audit_index_content(assume)
+  C1105_Git_audit_index_content(skip)
+  C1105_Git_audit_index_content(intent)
+  C1105_Git_audit_index_content(sparse)
+  C1105_Git_audit_index_content(racy)
+  C1105_Git_audit_object_completeness(missing-commit)
+  C1105_Git_audit_object_completeness(missing-tree)
+  C1105_Git_audit_object_completeness(missing-head-tree)
+  C1105_Git_audit_object_completeness(missing-ancestor-graph)
+  C1105_Git_audit_overall_timeout
+  C1316_Recycle_audit_cap_clears_the_standing_volume
+  C1105_Git_audit_volume_scale
+  C1105_Git_audit_resume_preserves_proof
+  C1105_Resume_extraction_is_closed
+  C1105_Git_audit_hidden_locations(head)
+  C1105_Git_audit_hidden_locations(loose-ref)
+  C1105_Git_audit_hidden_locations(packed-ref)
+  C1105_Git_audit_hidden_locations(reflog)
+  C1105_Git_audit_hidden_locations(stash)
+  C1105_Git_audit_hidden_locations(notes)
+  C1105_Git_audit_hidden_locations(index)
+  C1105_Git_audit_hidden_locations(linked-head)
+  C1105_Git_audit_hidden_locations(linked-ref)
+  C1105_Git_audit_hidden_locations(linked-reflog)
+  C1105_Git_audit_hidden_locations(linked-reset)
+  C1105_Git_audit_hidden_locations(linked-orig-head)
+  C1105_Git_audit_hidden_locations(linked-fetch-head)
+  C1105_Git_audit_hidden_locations(linked-merge-head)
+  C1105_Git_audit_hidden_locations(orig-head)
+  C1105_Git_audit_hidden_locations(orig-head-missing)
+  C1105_Git_audit_hidden_locations(fetch-head)
+  C1105_Git_audit_hidden_locations(rebase-head)
+  C1105_Git_audit_hidden_locations(bisect-head)
+  C1105_Git_audit_hidden_locations(auto-merge)
+  C1105_Git_audit_hidden_locations(auto-merge-commit)
+  C1105_Git_audit_hidden_locations(auto-merge-sequencer)
+  C1105_Git_audit_hidden_locations(auto-merge-in-progress)
+  C1105_Git_audit_hidden_locations(merge-autostash)
+  C1105_Git_audit_hidden_locations(merge-head)
+  C1105_Git_audit_hidden_locations(cherry-pick-head)
+  C1105_Git_audit_hidden_locations(revert-head)
+  C1105_Git_audit_hidden_locations(rebase-merge)
+  C1105_Git_audit_hidden_locations(rebase-apply)
+  C1105_Git_audit_hidden_locations(sequencer)
+  C1105_Git_audit_hidden_locations(bisect-state)
+  C1105_Git_audit_hidden_locations(notes-merge)
+  C1105_Git_audit_hidden_locations(ref-lock)
+  C1105_Git_audit_hidden_locations(replace)
+  C1105_Git_audit_hidden_locations(replace-packed)
+  C1105_Git_audit_hidden_locations(grafts)
+  C1105_Git_audit_hidden_locations(info-entry)
+  C1105_Git_audit_hidden_locations(unknown-entry)
+  C1105_Git_audit_hidden_locations(modules)
+  C1105_Git_audit_hidden_locations(reftable)
+  C1105_Git_audit_hidden_locations(bare-index)
+  C1105_Git_audit_hidden_locations(published-fetch-head)
+  C1105_Git_audit_hidden_locations(published-orig-head)
+  C1105_Git_audit_hidden_locations(published-linked)
+  C1105_Git_audit_hidden_locations(published-gc)
+  C1105_Git_audit_hidden_locations(origin-ahead)
+  C1105_Git_audit_hidden_locations(origin-tracking-deleted)
+  C1105_Git_audit_hidden_locations(origin-none-present)
+  C1105_Git_audit_hidden_locations(origin-none-present-fetched)
+  C1105_Git_audit_hidden_locations(origin-non-commit)
+  C1105_Git_audit_hidden_locations(stale-pointer-staged)
+  C1105_Git_audit_hidden_locations(pruned-path-staged)
+  C1105_Git_audit_hidden_locations(stale-linked-published)
+  C1105_Git_audit_hidden_locations(linked-outside)
+  C1105_Git_audit_hidden_locations(ignored-build-output)
+  C1105_Git_audit_hidden_locations(ignored-tracked-modified)
+  C1105_Git_audit_hidden_locations(antiphon-state)
+  C1105_Git_audit_hidden_locations(antiphon-children)
+  C1105_Git_audit_hidden_locations(antiphon-linked)
+  C1105_Git_audit_hidden_locations(review-evidence)
+  C1105_Git_audit_hidden_locations(review-evidence-linked)
+  C1105_Git_audit_hidden_locations(common-empty)
+  C1105_Git_audit_hidden_locations(common-content)
+  C1105_Git_audit_hidden_locations(daemon-export)
+  C1105_Git_audit_hidden_locations(editor-swap)
+  C1105_Git_audit_hidden_locations(orphan-missing-modified)
+  C1105_Git_audit_hidden_locations(orphan-missing-untracked)
+  C1105_Git_audit_hidden_locations(orphan-elsewhere-modified)
+  C1105_Git_audit_hidden_locations(orphan-missing-clean)
+  C1105_Git_audit_hidden_locations(orphan-missing-ignored)
+  C1105_Git_audit_hidden_locations(tag-annotated)
+  C1105_Git_audit_hidden_locations(tag-annotated-packed)
+  C1105_Git_audit_hidden_locations(tag-annotated-published)
+  C1105_Git_audit_hidden_locations(tag-of-tag)
+  C1105_Git_audit_hidden_locations(tag-of-tag-published)
+  C1105_Git_audit_hidden_locations(tag-lightweight)
+  C1105_Git_audit_hidden_locations(tag-tree)
+  C1105_Git_audit_hidden_locations(tree-ref-published)
+  C1105_Git_audit_hidden_locations(tree-ref-unpublished)
+  C1105_Git_audit_hidden_locations(blob-ref)
+  C1105_Git_audit_hidden_locations(tag-published-off-branch)
+  C1105_Git_audit_hidden_locations(ignored-head-equality)
+  C1105_Git_audit_hidden_locations(bare-reflog)
+  C1105_Git_audit_hidden_locations(damaged-git-dir-ignored)
+  C1105_Git_audit_hidden_locations(ignored-symlink-outside)
+  C1105_Git_audit_hidden_locations(ignored-symlink-dangling)
+  C1105_Git_audit_hidden_locations(orphan-symlink-ignored)
+  C1105_Git_audit_hidden_locations(untracked-symlink)
+  C1105_Git_audit_hidden_locations(tracked-symlink-outside)
+  C1105_Git_audit_hidden_locations(metadata-symlink-outside)
+  C1105_Git_audit_hidden_locations(loose-symlink-dangling)
+  C1105_Git_audit_hidden_locations(dot-git-content)
+  C1105_Git_audit_hidden_locations(linked-core-worktree)
+  C1105_Git_audit_hidden_locations(bare-dot-git)
+  C1105_Git_audit_hidden_locations(tmp-linked-clean)
+  C1105_Git_audit_hidden_locations(tmp-linked-untracked)
+  C1105_Git_audit_hidden_locations(tmp-linked-modified)
+  C1105_Git_audit_hidden_locations(tmp-linked-orphan-untracked)
+  C1105_Git_audit_hidden_locations(tmp-linked-absent-clean)
+  C1105_Git_audit_hidden_locations(tmp-linked-absent-staged)
+  C1105_Git_audit_hidden_locations(tmp-unmounted)
+  C1105_Git_audit_hidden_locations(tmp-mounted-outside)
+  C1105_Git_audit_hidden_locations(tmp-escape)
+  C1105_Git_audit_hidden_locations(tmp-nested-dot-git)
+  C1105_Git_audit_hidden_locations(tmp-nested-dot-git-file)
+  C1105_Git_audit_hidden_locations(tmp-nested-pointer-unregistered)
+  C1105_Git_audit_hidden_locations(tmp-nested-git-shaped)
+  C1105_Git_audit_hidden_locations(tmp-dot-git-symlink)
+  C1105_Git_audit_hidden_locations(tmp-linked-ignored)
+  C1105_Git_audit_hidden_locations(tmp-nested-registered)
+  C1105_Git_audit_hidden_locations(tmp-symlink-dotdot)
+  C1105_Git_audit_hidden_locations(tmp-symlink-relative)
+  C1105_Git_audit_hidden_locations(tmp-symlink-absolute)
+  C1105_Git_audit_hidden_locations(tmp-symlink-climb)
+  C1105_Git_audit_hidden_locations(tmp-link-target-newline)
+  C1105_Git_audit_hidden_locations(tmp-link-target-newline-last)
+  C1105_Git_audit_hidden_locations(tmp-link-target-cr)
+  C1105_Git_audit_hidden_locations(tmp-recorded-nul)
+  C1105_Git_audit_hidden_locations(tmp-recorded-cr)
+  C1105_Git_audit_hidden_locations(linked-recorded-nul-orphan)
+  C1105_Git_audit_hidden_locations(linked-link-target-newline-orphan)
+  C1105_Git_audit_hidden_locations(tmp-link-clean)
+  C1105_Git_audit_hidden_locations(tmp-space-path)
+  C1105_Git_audit_hidden_locations(tmp-space-path-untracked)
+  C1105_Git_audit_hidden_locations(origin-stale-master)
+  C1105_Git_audit_hidden_locations(origin-stale-master-fetch-failed)
+  C1105_Git_audit_hidden_locations(origin-stale-master-fetch-timeout)
+  C1105_Git_audit_hidden_locations(origin-stale-master-readonly)
+  C1105_Git_audit_hidden_locations(origin-fetched-unpublished)
+  C1105_Git_audit_hidden_locations(origin-gone-counts)
+  C1105_Git_audit_hidden_locations(origin-fetch-allowance-spent)
+  C1105_Git_audit_hidden_locations(origin-fetch-allowance-shared)
+  C1335_Mirror_owner_stamp_in_linked_admin(mirror-owner)
+  C1335_Mirror_owner_stamp_in_linked_admin(mirror-owner-bound)
+  C1335_Mirror_owner_stamp_in_linked_admin(mirror-owner-oversize)
+  C1335_Mirror_owner_stamp_in_linked_admin(mirror-owner-unknown)
+  C1335_Mirror_owner_stamp_in_linked_admin(mirror-owner-symlink)
+  C1335_Mirror_owner_stamp_in_linked_admin(mirror-owner-directory)
+  C1335_Mirror_owner_stamp_in_linked_admin(mirror-owner-hardlink)
+  C1335_Mirror_owner_stamp_in_linked_admin(mirror-owner-other-uid)
+  C1335_Mirror_owner_stamp_in_linked_admin(mirror-owner-common)
+  C1335_Mirror_owner_stamp_in_linked_admin(unknown-entry)
+  C1335_Mirror_owner_stamp_in_linked_admin(antiphon-linked)
+  C1335_Mirror_owner_stamp_in_linked_admin(review-evidence-linked)
+  C1105_Jq_argv_forms_are_absent(--arg audit "$audit")
+  C1105_Jq_argv_forms_are_absent(--argjson saved "$C1008_RECORD")
+  C1105_Jq_file_forms_are_present(--rawfile audit "$CASE_DIR/audit·txt", 1)
+  C1105_Jq_file_forms_are_present(--slurpfile saved "$CASE_DIR/saved-record·json", 3)
+  C1105_Jq_file_forms_are_present(c1008_spill_record || c1008_refuse RecycleReceiptUnavailable, 3)
+  C1105_Jq_file_forms_are_present(( umask 077; : > "$tmp" ), 1)
+  C1105_Jq_file_forms_are_present($saved[0]·owned, 3)
+  C1105_Jq_file_forms_are_present($saved[0]·stopIntents, 1)
+  C1105_Jq_file_forms_are_present(# CARD-1105-AUDIT-STORE-BEGIN, 1)
+  C1105_Jq_file_forms_are_present(# CARD-1105-AUDIT-STORE-END, 1)
+  C1105_Jq_argv_limit(rawfile, EXIT=0)
+  C1105_Jq_argv_limit(arg, EXIT=126)
+  C1105_Jq_argv_limit(store, PASS store)
+  C1008_Recycle_preserves_tmp_copyup
+  C1105_Verify_tmp_accepts_an_absent_pty_host(absent, 0, )
+  C1105_Verify_tmp_accepts_an_absent_pty_host(empty, 2, RecycleTmpAssetsMissing)
+  C1105_Verify_tmp_accepts_an_absent_pty_host(other-uid, 2, RecycleTmpAssetsMissing)
+  C1105_Verify_tmp_accepts_an_absent_pty_host(file, 2, RecycleTmpAssetsMissing)
+  C1105_Verify_tmp_accepts_an_absent_pty_host(symlink, 2, RecycleTmpAssetsMissing)
+  C1105_Verify_tmp_accepts_an_absent_pty_host(dangling, 2, RecycleTmpAssetsMissing)
+  C1105_Verify_tmp_accepts_an_absent_pty_host(unreadable, 2, RecycleTmpAssetsMissing)
+  C1105_Verify_tmp_accepts_an_absent_pty_host(mode, 2, RecycleTmpModeInvalid)
+  C1105_Verify_tmp_accepts_an_absent_pty_host(error, 2, RecycleTmpAssetsMissing)
+  C1105_Verify_tmp_accepts_an_absent_pty_host(ok, 0, )
+  C1008_Recycle_resume_requires_matching_receipt
+  C1008_Recycle_resume_requires_matching_receipt_drift
+  C1008_Recycle_resume_requires_matching_receipt_recreated
+  C1008_Recycle_receipt_records_disk_and_partial_failure
+  C1008_Retire_temp_rechecks_absence_and_retirement
+  C1008_Retire_temp_reclaims_below_cache_disk_gate
+  C1008_Recycle_dry_run_never_mutates
+  C1338_Retire_temp_dry_run_lists_exactly_the_temp_volumes
+  C1105_Redeploy_accepts_previous_generation_and_requires_new_bind
+  C1105_Dry_run_previews_a_generation_change_without_moving_the_checkout
+  C1105_V218_dry_run_reaches_the_generation_line
+  C1105_Relative_dry_run_refuses_before_removal
+  C1105_Generation_identity_refuses_mismatch
+  C1105_Main_state_init_without_session_runner_refuses
+  C1105_Deploy_parent_orders_checkout_and_boot_files_before_recycle
+  C1105_Compose_cmp_refuses_before_removal
+  C1105_Resume_identity_refusals
+  C1105_Resume_state_init_image_follows_the_journal
+  C1105_Resume_foreign_leftover_is_not_an_image_mismatch
+  C1105_Resume_digest_pins_previous_sha12(matching, 0)
+  C1105_Resume_digest_pins_previous_sha12(edited-digest, 2)
+  C1105_Resume_digest_pins_previous_sha12(missing-previous, 2)
+  C1105_Resume_digest_pins_previous_sha12(short-previous, 2)
+  C1105_Resume_post_removal_census_tracks_open_work(matching, 0, )
+  C1105_Resume_post_removal_census_tracks_open_work(terminal, 0, )
+  C1105_Resume_post_removal_census_tracks_open_work(new-temp, 0, )
+  C1105_Resume_post_removal_census_tracks_open_work(new-desktop, 0, )
+  C1105_Resume_post_removal_census_tracks_open_work_binding(new-server2, 2, RecycleBoundTasks 44444444-4444-4444-4444-444444444444 status=Blocked runner=server2)
+  C1105_Resume_post_removal_census_tracks_open_work_binding(rebound, 0, )
+  C1105_Resume_post_removal_census_tracks_open_work_binding(rebound-server2, 2, RecycleBoundTasks 22222222-2222-2222-2222-222222222222 status=Dispatched runner=server2)
+  C1105_Resume_post_removal_census_tracks_open_work_binding(preflight, 2, RecycleTaskCensusUnknown cause=Unstable)
+  C1105_Resume_post_removal_census_tracks_open_work_binding(missing-phase, 2, RecycleTaskCensusUnknown cause=Unstable)
+  C1105_Resume_post_removal_census_tracks_open_work_landing(bad-tasks, 2, RecycleTaskCensusUnknown cause=Unstable)
+  C1105_Resume_post_removal_census_tracks_open_work_landing(verified, 0, )
+  C1105_Resume_post_removal_census_tracks_open_work_landing(land, 2, RecycleLandInFlight 44444444-4444-4444-4444-444444444444)
+  C1105_Resume_post_removal_census_tracks_open_work_landing(land-other, 0, )
+  C1105_Resume_post_removal_census_tracks_open_work_landing(off-runner-churn, 0, )
+  C944_All_cache_loop_variables_are_local
+  C951_Cache_paths_refuse_symlinked_mountpoints_and_refusing_sudo(observe, symlink)
+  C951_Cache_paths_refuse_symlinked_mountpoints_and_refusing_sudo(prune, symlink)
+  C951_Cache_paths_refuse_symlinked_mountpoints_and_refusing_sudo(observe, sudo-refused)
+  C951_Cache_paths_refuse_symlinked_mountpoints_and_refusing_sudo(prune, sudo-refused)
+  C951_Cache_paths_refuse_symlinked_mountpoints_and_refusing_sudo(observe, sudo-test-refused)
+  C951_Cache_paths_refuse_symlinked_mountpoints_and_refusing_sudo(prune, sudo-test-refused)
+  C951_Cache_paths_refuse_symlinked_mountpoints_and_refusing_sudo(observe, symlink-sudo-test-refused)
+  C951_Cache_paths_refuse_symlinked_mountpoints_and_refusing_sudo(prune, symlink-sudo-test-refused)
+  C976_Missing_helper_image_preserves_final_receipt_diagnosis
+  C957_Scratch_mutation_controls_go_red_and_restore(loop)
+  C957_Scratch_mutation_controls_go_red_and_restore(observe)
+  C957_Scratch_mutation_controls_go_red_and_restore(receipt)
+  C980_Repo_root_assignment_preserves_linux_bytes
+  C980_Repo_root_assignment_converts_windows_paths
+  C980_Linux_shell_rejects_unconverted_repo_root
+  C980_Repo_root_conversion_failure_stops_before_body
+  C905_Missing_linux_pwsh_skips_the_pwsh_cases_before_a_script_block
+  C905_Linux_shell_finds_pwsh_when_installed
+  C849_front_door_passes_every_full_case_name_to_the_invoker
+  Nested_lane_never_uses_sudo_or_python
+  C1067_Nested_lane_sudo_guard_is_sensitive(undeclared-sudo)
+  C1067_Nested_lane_sudo_guard_is_sensitive(owned-mounts-guard)
+  C1067_Nested_lane_sudo_guard_is_sensitive(lookup-guard)
+  C1067_Nested_lane_sudo_guard_is_sensitive(retire-guard)
+  Testing_payload_expects_linux_backend_never_windows
+  Custody_containment_case_measures_the_v1_path_as_the_app_uid
+  Custody_residue_counts_subdirectories_only
+  Custody_containment_is_routed_to_the_remote_and_not_left_pending
+  Linux_custody_case_requires_the_linux_backend
+  Scrub_covers_github_token_prefixes
+  Smoke_deletes_its_branch
+  Child_project_is_run_scoped_and_distinct
+  Host_compose_uses_the_deployed_tag_not_this_runs_sha
+  Retirement_is_anchored_on_the_run_scoped_prefix
+  Host_daemon_is_never_pruned
+  Lane_detection_separates_a_bare_host_from_the_runner
+  Every_case_declares_a_lane
+  Deploy_parent_probes_the_phone_home_secret_as_the_app_uid
+  Deploy_parent_phone_home_grep_matches_the_runners_registration_failure_template
+  C0746_Both_deploy_gates_allow_one_drop_and_refuse_a_register_drop_loop
+  Deploy_parent_refuses_a_runner_whose_phone_home_keeps_failing
+  Deploy_parent_retires_its_own_superseded_images
+  Temp_deploy_uses_its_own_project_and_the_inspected_grok_store
+  Temp_retire_requires_the_retired_receipt_and_downs_only_temp_volumes
+  Deploy_parent_creates_the_git_identity_file_without_overwriting
+  Deploy_parent_seeds_or_verifies_runner_checkout
+  Deploy_parent_seeds_a_fresh_runner_checkout_before_starting_the_runner
+  Persistent_restart_ensures_the_identity_file_before_stopping_an_older_runner
+  Deploy_parent_refuses_a_git_identity_symlink_and_leaves_its_target_mode
+  Deploy_parent_creates_the_codex_home_directory_without_reading_it
+  Deploy_parent_creates_the_github_token_directory_without_reading_it
+  Deploy_parent_codex_home_refuses_a_symlink_or_file_and_keeps_contents
+  Host_lane_ownership_reset_never_enters_the_codex_home
+  C849_Cache_cases_use_only_the_validated_host_lane
+  C849_Cache_prepare_is_idempotent_and_preserves_payloads
+  C849_Cache_prepare_refuses_foreign_or_unsafe_roots
+  C849_Prune_refuses_stale_or_busy_authority
+  C849_Closure_preflight_names_a_missing_dependency
+  C849_Seed_publishes_complete_payloads_before_its_marker
+  C849_Seed_refuses_invalid_donors_and_partial_payloads
+  C849_Saved_donor_archive_is_checked_and_imported_without_a_container
+  C849_Saved_donor_rejects_unsafe_archives_empty_payload_and_busy_counters
+  C849_Retired_guard_refuses_docker_ps_errors
+  C0995_Deploy_temp_checks_host_absence_before_checkout
+  C0995_Cold_ready_seed_refuses_a_temp_container
+  C849_Cold_marker_reuse_writes_gate_receipts
+  C849_Deploy_temp_names_saved_import_when_seed_is_missing
+  C849_Deploy_ordering_contract_is_pinned
+  C849_Deploy_prepares_and_verifies_before_acceptance
+  C849_Deploy_temp_observes_inaccessible_docker_mountpoints_with_sudo
+  C849_Docker_volume_paths_have_no_bare_host_reads
+  C849_Prune_preview_is_read_only_and_bounded
+  C997_Cache_budget_gate_uses_controlled_disk_readings(20971519, 2, CacheDiskLow, )
+  C997_Cache_budget_gate_uses_controlled_disk_readings(20971520, 0, , 21474836480)
+  C997_Cache_budget_gate_uses_controlled_disk_readings(20971521, 0, , 21474837504)
+  C997_Cache_budget_gate_uses_controlled_disk_readings(invalid, 2, CacheDiskUnavailable, )
+  C997_Cache_budget_gate_uses_controlled_disk_readings(missing, 2, CacheDiskUnavailable, )
+  Npm_cache_budget_is_4_GiB_at_every_observation(2359095296, 0, , False)
+  Npm_cache_budget_is_4_GiB_at_every_observation(4294967296, 0, , True)
+  Npm_cache_budget_is_4_GiB_at_every_observation(4294967297, 2, CacheBudgetExceeded, False)
+  C997_Saved_donor_default_probe_remains_real
+  C849_Prune_and_rollback_retain_roots_and_recovery
+  C849_Cache_receipts_exclude_credentials_and_payloads
+  C912_Cold_seed_with_unrelated_bind_initializes_only_three_labelled_roots
+  C912_Cold_seed_refuses_when_created_volume_disappears_before_init
+  C912_Cold_volumes_seed_accepts_busy_main_without_packages
+  C912_Cold_volumes_seed_refuses_unknown_mounted_or_populated_targets
+  C912_Cold_volumes_seed_rechecks_initialization_and_probe_boundaries
+  C912_Cold_cache_probe_requires_uid_writes_cleanup_and_bounded_exit
+  C912_Cold_marker_has_distinct_validation_and_full_context_refusal
+  C912_Cold_runner_verification_uses_mounts_and_writability_not_payloads
+  C912_Cold_exception_never_weakens_maintenance_or_donor_gates
+  C973_Cold_marker_readers_accept_pruned_seed_image_and_refuse_invalid_markers(c849_seed)
+  C973_Cold_marker_readers_accept_pruned_seed_image_and_refuse_invalid_markers(case_deploy_parent)
+  C973_Cold_marker_readers_accept_pruned_seed_image_and_refuse_invalid_markers(case_deploy_temp_runner)
+  C973_Cold_marker_readers_accept_pruned_seed_image_and_refuse_invalid_markers(case_retire_temp_runner)
+  C973_Cold_marker_readers_accept_pruned_seed_image_and_refuse_invalid_markers(case_verify_runner_caches)
+  C973_Cold_marker_readers_accept_pruned_seed_image_and_refuse_invalid_markers(case_verify_runner_caches_retired)
+  C973_Cold_helper_readers_resolve_current_main_after_seed_image_prune(runner-cache-seed)
+  C973_Cold_helper_readers_resolve_current_main_after_seed_image_prune(runner-cache-inventory)
+  C973_Cold_helper_readers_resolve_current_main_after_seed_image_prune(runner-cache-fixture)
+  C973_Cold_helper_readers_resolve_current_main_after_seed_image_prune(runner-cache-prune-preview)
+  C973_Cold_helper_readers_resolve_current_main_after_seed_image_prune(runner-cache-reset)
+  C973_Prune_and_saved_donor_still_require_full_after_seed_image_prune
+  C1168_State_init_tolerates_a_file_deleted_mid_walk
+  C1168_State_init_refuses_a_persistent_chown_error
+  C1168_State_init_owns_a_dangling_symlink
+  C2803_State_init_skips_already_owned_paths
+  C1331_State_init_chowns_a_populated_tree_in_find_batches
+  C1168_Rollout_docs_keep_redeploy_while_temp_holds_the_shared_store
+  C994_Real_retired_temp_lifecycle
+  C994_Real_retired_temp_lifecycle_part_2
+  C994_Drain_waits_for_exit_and_removes_containers
+  C994_Drain_uses_one_deadline
+  C994_Retire_recovers_exited_and_absent_temp
+  C994_Wrapper_retirement_proof_is_typed
+  C994_Wrapper_main_admission_is_required
+  C994_Wrapper_task_and_land_census_is_complete
+  C994_Strict_volume_admission_remains_independent
+  C994_Host_strict_volume_admission_remains_independent
+  C994_Preview_reports_pending_volume_proof
+  C994_Resume_never_runs_container_cleanup
+  C994_Host_resume_never_runs_container_cleanup
+  C994_Cleanup_receipt_is_required_before_recycle
+  C994_Verifier_manifest_is_strict
+  C994_Bridge_transport_preserves_literal_context
+  C994_Host_bridge_transport_preserves_literal_context
+  C994_Separate_invocations_preserve_audit_identity
+  Late_poll_drains_both_completed_eof_reads
+  Reads_ready_at_the_deadline_win
+  Open_stdout_still_refuses_after_the_deadline
+  Ready_stdout_is_consumed_before_refusing_open_stderr
+  Late_eof_preserves_a_failed_ssh_exit
+  Follow_up_read_cannot_erase_an_overdue_pipe(True)
+  Follow_up_read_cannot_erase_an_overdue_pipe(False)
+  Eof_at_the_deadline_wins_with_two_buffered_chunks_on_the_other_pipe
+  Buffered_proof_request_from_exited_peer_starts_no_proof_processes
+  Shared_origin_is_queried_once_even_with_another_origin_between_repositories
+  Next_control_reads_again_and_refuses_a_ref_withdrawn_only_from_the_second_proof
+  Reuse_still_checks_the_second_repository(repo, proof-read)
+  Reuse_still_checks_the_second_repository(bundle, bundle-hash)
+  Proof_stale_late_live_read_cannot_answer_ready
+  C2614_Apply_renews_each_gate
+  C2614_Resume_starts_fresh
+  C2614_Late_proof_is_withheld
+  C2614_Failed_bundle_stops_renewal
+  C2614_Withdrawn_ref_stops_dind
+  C2614_Outer_deadline_caps_proof
+  C2614_Outer_deadline_caps_control
+  C2615_Shared_graph_fits_control
+  C2615_Changed_copy_refuses
+  C2615_Renewal_replaces_bindings
+  C2615_Late_live_read_refuses
+  C2615_Recreated_copy_refuses
+  C2776_Proof_limit_reaches_the_host_and_desktop
+  C2783_Each_gate_denies_withdrawal_from_the_second_repository(ready)
+  C2783_Each_gate_denies_withdrawal_from_the_second_repository(audit)
+  C2783_Each_gate_denies_withdrawal_from_the_second_repository(apply)
+  C2783_Each_gate_denies_withdrawal_from_the_second_repository(antiphon-runner-temp_runner-state)
+  C2783_Each_gate_denies_withdrawal_from_the_second_repository(antiphon-runner-temp_dind-data)
+  C2783_Each_gate_denies_withdrawal_from_the_second_repository(antiphon-runner-temp_runner-tmp)
+  C2783_Each_gate_denies_withdrawal_from_the_second_repository(antiphon-runner-temp_work)
+  Bridge_exports_a_parsed_manifest_timestamp_as_iso_8601_utc(2026-09-27T18:47:03·0367129Z, 2026-09-27T18:47:03·0367129Z)
+  Bridge_exports_a_parsed_manifest_timestamp_as_iso_8601_utc(2026-09-27T18:47:03·0367129+00:00, 2026-09-27T18:47:03·0367129Z)
+  Bridge_exports_a_parsed_manifest_timestamp_as_iso_8601_utc(2026-09-27T19:47:03·0367129+01:00, 2026-09-27T18:47:03·0367129Z)
+  Bridge_still_rejects_a_non_timestamp_before_any_remote_call
+  C1099_Fixture_census_skips_a_vanished_foreign_container
+  C1008_Real_docker_comparison
+  C1008_Real_docker_comparison_part_2
+  C1008_Real_docker_comparison_part_3
+  C1008_Real_docker_comparison_part_4
+  C1374_Wrapper_census_recovers_transient_reads
+  C1087_Read_failures_name_their_cause
+  C1087_Project_resolves_by_repository_identity
+  C1693_Retire_temp_census_ignores_standing_runner_churn_between_passes(finish-between-passes)
+  C1693_Retire_temp_census_ignores_standing_runner_churn_between_passes(bound-appears)
+  C1087_Census_filters_open_work_and_pending_lands
+  C1087_Check_census_phase_is_read_only
+  C1008_Present_or_unknown_temp_keeps_null_refusal
+  C1008_Busy_routed_and_land_in_flight_refuse
+  C1353_Wrapper_waits_for_a_bound_land_then_proceeds
+  C1008_Same_sha_and_partial_retries_are_safe
+  C1008_Option_manifest_is_strict
+  C1008_Wrapper_option_manifest_is_strict
+  C1008_Documentation_and_transport_pins_match
+  C1008_Transport_scripts_are_ascii
+  C1008_Refusal_receipts_do_not_leak_secrets
+  C1008_Wrapper_refusal_receipts_do_not_leak_secrets
+  C1008_Retired_absent_null_is_accepted
+  C1008_Wrapper_retired_absent_null_is_accepted
+  C1008_Dry_run_preview_binds_a_dry_run_cleanup_receipt
+  C1594_Cross_sha_cleanup_image_binds_the_retired_temp
+  C1594_Older_retirement_receipt_is_ignored
+  C1594_Disagreeing_cross_sha_images_refuse
+  C1594_Antiphon_evidence_gitdir(antiphon-evidence)
+  C1594_Antiphon_evidence_gitdir(antiphon-evidence-symlink)
+  C1594_Antiphon_evidence_gitdir(antiphon-evidence-symlink-root)
+  C1594_Antiphon_evidence_gitdir(antiphon-evidence-git)
+  C1594_Antiphon_evidence_gitdir(antiphon-evidence-refs)
+  C1594_Antiphon_evidence_gitdir(antiphon-evidence-objects)
+  C1594_Antiphon_evidence_gitdir(antiphon-evidence-head)
+  C1594_Antiphon_evidence_gitdir(antiphon-evidence-packed-refs)
+  C1594_Antiphon_evidence_gitdir(antiphon-evidence-odd)
+  C1594_Antiphon_evidence_gitdir(antiphon-evidence-unreadable)
+  C1594_Antiphon_evidence_gitdir(antiphon-evidence-hardlink)
+  C1594_Antiphon_evidence_gitdir(antiphon-evidence-dot)
+  C1594_Antiphon_evidence_gitdir(antiphon-evidence-linked)
+  C1594_Antiphon_evidence_gitdir(review-evidence-reports)
+  C1594_Antiphon_evidence_gitdir(review-evidence-repo)
+  C1594_Antiphon_evidence_gitdir(review-evidence-bare)
+  C1594_Antiphon_evidence_gitdir(review-evidence-gitfile)
+  C1594_Antiphon_evidence_gitdir(review-evidence-deep)
+  C1594_Antiphon_evidence_gitdir(review-evidence-reftable)
+  C1594_Antiphon_evidence_gitdir(review-evidence-commondir)
+  C1594_Antiphon_evidence_gitdir(review-evidence-newline)
+  C1594_Antiphon_evidence_gitdir(review-evidence-symlink)
+  C1594_Antiphon_evidence_gitdir(review-evidence-head)
+  C1594_Antiphon_evidence_gitdir(review-evidence-refs)
+  C1594_Antiphon_evidence_gitdir(review-evidence-objects)
+  C1594_Antiphon_evidence_gitdir(review-evidence-packed-refs)
+  C1594_Antiphon_evidence_gitdir(review-evidence-odd)
+  C1594_Antiphon_evidence_gitdir(review-evidence-unreadable)
+  C1594_Antiphon_evidence_gitdir(review-evidence-hardlink)
+  C1594_Antiphon_evidence_gitdir(review-evidence-dot)
+  C1594_Antiphon_evidence_gitdir(review-evidence-config)
+  C1594_Antiphon_evidence_gitdir(review-evidence-index)
+  C1594_Antiphon_evidence_gitdir(review-evidence-hooks)
+  C1594_Antiphon_evidence_gitdir(review-evidence-info)
+  C1594_Antiphon_evidence_gitdir(review-evidence-description)
+  C1594_Antiphon_evidence_gitdir(review-evidence-modules)
+  C1594_Antiphon_evidence_gitdir(review-evidence-lock)
+  C1594_Antiphon_evidence_gitdir(review-evidence-antiphon)
+  C1594_Antiphon_evidence_gitdir(review-evidence-backup)
+  C1594_Antiphon_evidence_gitdir(antiphon-symlink)
+  C1008_Preview_helper_removal_is_owned
+  C1317_Census_tolerates_a_task_that_settles_without_a_land
+  C1319_Census_tolerates_a_pass0_settled_task_that_leaves_before_pass1
+  C1324_Census_tolerates_a_no_land_task_that_appears_in_pass1
+  C1326_Census_refuses_a_land_timestamp_or_land_pending_appearance
+  C1353_Host_census_passes_off_runner_lands_and_waits_for_bound_lands
+  C1361_Wrapper_census_tolerates_open_status_changes_between_list_and_detail
+  C1361_Wrapper_census_tolerates_open_status_changes_between_passes
+  C1697_Wrapper_standing_census_compares_only_rows_bound_to_server2
+  C1371_Census_distinguishes_cross_read_count_drift_from_malformed_counts
+  C1371_Post_removal_count_drift_does_not_abort
+  C1008_Host_proof_admits_only_an_authenticated_private_origin
+  Hold_lift_clear_after_deploy_is_not_refused_for_its_own_volumes
+  Hold_lift_clear_refuses_a_retired_or_other_build_runner
+  Audit_diagnosis_crosses_only_when_safe
+  Driver_cases_keep_their_exit_codes(missing-copy, , 1, , , , False)
+  Driver_cases_keep_their_exit_codes(glob-copy, COPY scripts/lib/*·cs scripts/lib/, 0, , , , False)
+  Driver_cases_keep_their_exit_codes(directory-copy, COPY scripts/lib/ scripts/lib/, 0, , , , False)
+  Driver_cases_keep_their_exit_codes(json-copy, COPY ["scripts/lib/Server·cs", "scripts/lib/Helper·cs", "scripts/lib/"], 0, , , , False)
+  Driver_cases_keep_their_exit_codes(wrong-destination, COPY scripts/lib/*·cs other/, 1, , , , False)
+  Driver_cases_keep_their_exit_codes(wrong-stage, , 1, , FROM sdk AS other␊WORKDIR /src␊COPY scripts/lib/*·cs scripts/lib/, , False)
+  Driver_cases_keep_their_exit_codes(after-publish, , 1, , , COPY scripts/lib/*·cs scripts/lib/, False)
+  Driver_cases_keep_their_exit_codes(ignored-source, COPY scripts/lib/*·cs scripts/lib/, 1, **/*·cs, , , False)
+  Driver_cases_keep_their_exit_codes(reincluded-source, COPY scripts/lib/*·cs scripts/lib/, 0, **/*·cs␊!scripts/lib/*·cs, , , False)
+  Driver_cases_keep_their_exit_codes(excluded-parent, COPY scripts/lib/*·cs scripts/lib/, 1, scripts/␊!scripts/lib/*·cs, , , False)
+  Driver_cases_keep_their_exit_codes(missing-source, COPY scripts/lib/*·cs scripts/lib/, 1, , , , True)
+  Driver_cases_keep_their_exit_codes(unsupported-copy-option, COPY --exclude=*·cs scripts/lib/ scripts/lib/, 2, , , , False)
+  Each_missing_input_names_its_reason_in_path_order
+  Copy_forms_resolve_against_the_workdir(COPY · ·, WORKDIR /src, 0)
+  Copy_forms_resolve_against_the_workdir(COPY scripts/lib/*·cs scripts/lib/, WORKDIR /␊WORKDIR src, 0)
+  Copy_forms_resolve_against_the_workdir(COPY --chown=1000:1000 --chmod=644 scripts/lib/ scripts/lib/, WORKDIR /src, 0)
+  Copy_forms_resolve_against_the_workdir(COPY scripts/lib/Server·cs scripts/lib/Helper·cs scripts/lib, WORKDIR /src, 0)
+  Copy_forms_resolve_against_the_workdir(COPY scripts/lib/Server·cs \␊  scripts/lib/Helper·cs \␊  scripts/lib/, WORKDIR /src, 0)
+  Copy_forms_resolve_against_the_workdir(COPY "scripts/lib/Server·cs" "scripts/lib/Helper·cs" scripts/lib/, WORKDIR /src, 0)
+  Copy_forms_resolve_against_the_workdir(COPY scripts/**/*·cs scripts/lib/, WORKDIR /src, 0)
+  Copy_forms_resolve_against_the_workdir(COPY scripts/lib/?elper·cs scripts/lib/Server·cs scripts/lib/, WORKDIR /src, 0)
+  Copy_forms_resolve_against_the_workdir(COPY --from=other /x scripts/lib/, WORKDIR /src, 1)
+  Copy_forms_resolve_against_the_workdir(COPY scripts/lib/Server·cs scripts/lib/Server·cs, WORKDIR /src, 1)
+  Copy_forms_resolve_against_the_workdir(COPY $SRC scripts/lib/, WORKDIR /src, 2)
+  Copy_forms_resolve_against_the_workdir(COPY scripts/lib/, WORKDIR /src, 2)
+  Copy_forms_resolve_against_the_workdir(COPY ["scripts/lib/Server·cs", 1, "scripts/lib/"], WORKDIR /src, 2)
+  Copy_forms_resolve_against_the_workdir(COPY ["scripts/lib/Server·cs", "scripts/lib/" , WORKDIR /src, 2)
+  Stage_and_instructions_match_without_case_and_a_missing_stage_or_publish_fails_closed
+  Dockerfile_dockerignore_wins_over_dockerignore_and_no_ignore_file_fails_closed
+  Linked_includes_are_read_from_every_project(<Compile Include="$(Root)/x·cs" />, 2, DOCKER INPUT error: Dynamic Compile Include needs guard support: $(Root)/x·cs)
+  Linked_includes_are_read_from_every_project(<Compile Include="··/··/··/x·cs" />, 2, DOCKER INPUT error: Path escapes root: ··/··/x·cs)
+  Linked_includes_are_read_from_every_project(<Compile Include="··/scripts/lib/Server·cs;··/scripts/lib/Helper·cs" />, 0, DOCKER INPUT projects=2 linked=2 missing=0)
+  Linked_includes_are_read_from_every_project(<Compile Include="Local·cs" /><Compile Remove="··/scripts/lib/Other·cs" />, 0, DOCKER INPUT projects=2 linked=1 missing=0)
+  Linked_includes_are_read_from_every_project(<Compile, 2, DOCKER INPUT error: )
+  Linked_includes_are_read_from_every_project(<Compile Include="··/scripts/lib/*·cs" />, 0, DOCKER INPUT projects=2 linked=2 missing=0)
+  Linked_includes_are_read_from_every_project(<Compile Include="··\scripts\**\S*·cs" />, 0, DOCKER INPUT projects=2 linked=2 missing=0)
+  Linked_includes_are_read_from_every_project(<Compile Include="··/scripts/none/**/*·cs" />, 2, DOCKER INPUT error: Wildcard Compile Include matches no file: ··/scripts/none/**/*·cs)
+  A_repository_without_server_or_linked_inputs_fails_closed
+  Ci_runs_the_command_after_the_dotnet_setup
+  No_project_reference_leads_to_the_server
+  The_built_assembly_depends_on_no_server_project
+  Methods_that_start_a_process_carry_a_limiter
+  Rolling_families_use_the_wide_lane
+  Unlimited_rolling_methods_reach_no_process_start
+  Wide_lane_rolling_methods_write_no_executable_in_process
+  Wide_lane_rolling_methods_reach_no_checkout_writer
+  Rolling_sources_and_fixtures_name_no_fixed_temp_path
+  Usage_requires_every_parameter_and_a_known_target
+  A_qualifying_session_testing_image_grades_eleven_rows
+  A_runtime_image_grades_ten_rows_without_the_cache_volumes
+  Containers_follow_the_isolation_recipe
+  Preserve_needs_the_arm_the_second_init_and_the_check
+  Row_grade_needs_exit_zero_and_exactly_one_matching_ok_line(0, C660_ROW version ok codex-cli 0·170·0␊, ok)
+  Row_grade_needs_exit_zero_and_exactly_one_matching_ok_line(0, noise␊C660_ROW version ok detail␊more␊, ok)
+  Row_grade_needs_exit_zero_and_exactly_one_matching_ok_line(0, C660_ROW version ok detail␍␊, ok)
+  Row_grade_needs_exit_zero_and_exactly_one_matching_ok_line(1, C660_ROW version ok detail␊, fail)
+  Row_grade_needs_exit_zero_and_exactly_one_matching_ok_line(0, C660_ROW version fail detail␊, fail)
+  Row_grade_needs_exit_zero_and_exactly_one_matching_ok_line(0, C660_ROW version ok␊, fail)
+  Row_grade_needs_exit_zero_and_exactly_one_matching_ok_line(0, C660_ROW version ok ␊, fail)
+  Row_grade_needs_exit_zero_and_exactly_one_matching_ok_line(0, C660_ROW Version ok detail␊, fail)
+  Row_grade_needs_exit_zero_and_exactly_one_matching_ok_line(0, c660_row version ok detail␊, fail)
+  Row_grade_needs_exit_zero_and_exactly_one_matching_ok_line(0,  C660_ROW version ok detail␊, fail)
+  Row_grade_needs_exit_zero_and_exactly_one_matching_ok_line(0, C660_ROW versions ok detail␊, fail)
+  Row_grade_needs_exit_zero_and_exactly_one_matching_ok_line(0, C660_ROW version ok a␊C660_ROW version ok b␊, fail)
+  Row_grade_needs_exit_zero_and_exactly_one_matching_ok_line(0, C660_ROW version ok a␊C660_ROW layout ok b␊, fail)
+  Row_grade_needs_exit_zero_and_exactly_one_matching_ok_line(0, , fail)
+  Results_root_must_be_fresh_and_a_used_one_is_never_written
+  Source_gates_refuse_before_docker
+  Docker_and_image_gates_are_setup_failures_with_no_volume
+  Skip_build_checks_the_existing_image_without_building
+  Every_exit_removes_only_the_volumes_this_run_created
+  Production_port_is_refused(17202)
+  Production_port_is_refused(17203)
+  Production_port_is_refused(17204)
+  Production_port_is_refused(17205)
+  Image_is_required
+  A_healthy_image_grades_every_observation_ok
+  Harness_names_only_its_own_container
+  Compose_and_dockerfile_do_not_hardcode_a_key_path_value
+  Containment_switch_grades_the_v2_measurements
+  Containment_residue_counts_subdirectories_only(␊)
+  Containment_residue_counts_subdirectories_only(␍␊)
+  Harness_probes_claude_as_the_app_uid_and_expects_logged_out
+  Fast_http_500_does_not_grade_launch_true
+  A_setup_failure_after_the_start_still_refuses_and_cleans_up
+  No_docker_daemon_stops_before_anything_else
+  Build_uses_the_checkout_head_in_the_foreground
+  Compose_and_dockerfile_do_not_hardcode_server_origin
+  WriteConfigOnly_allocates_isolated_ports_and_refuses_production
+  WriteConfigOnly_copies_primary_auth_into_throwaway_home
+  Server2_placement_uses_desktop_tailscale_not_docker_internal
+  Configuration_naming_production_port_is_refused
+  Script_uses_isolated_local_runner_and_fresh_first_start
+  A_runner_that_never_answers_or_exits_early_fails_and_still_cleans_up
+  Server2_live_run_opens_and_removes_the_tailscale_firewall_rule
+  Options_refuse_an_unknown_placement_and_require_the_evidence_root
+  Apply_gate_is_checked_before_every_volume_removal
+  Apply_gate_crlf_copy_of_the_expected_block_matches_the_lf_script
+  Crlf_copy_of_an_already_crlf_literal_matches_the_lf_copy
+  Scripted_apply_refuses_until_the_operation_token_matches
+  Resume_refuses_until_the_operation_token_matches
+  Manual_apply_refuses_until_the_operation_token_matches
+  Refused_apply_keeps_the_ready_preview
+  State_volume_named_in_the_plan_is_refused_before_delete
+  Valid_token_refuses_protected_names_and_keeps_host_state
+  Protected_targets_refuse_postgres_volumes
+  Accept_listed_loss_still_refuses_an_unknown_audit
+  Recheck_target_refuses_a_changed_fingerprint
+  Redeploy_old_without_switch_skips_recycle
+  Redeploy_old_with_switch_requests_recycle
+  Deploy_clearable_checks_receiptless_previews(exempt, 0, null)
+  Deploy_clearable_checks_receiptless_previews(live, 1, TempRetirementOwnerActive)
+  Deploy_clearable_checks_receiptless_previews(ready, 1, TempRetirementJournalUnknown)
+  Deploy_clearable_checks_receiptless_previews(pending, 1, TempRetirementJournalUnknown)
+  Deploy_clearable_checks_receiptless_previews(symlink, 1, TempRetirementJournalUnknown)
+  Deploy_clearable_checks_receiptless_previews(bad-name, 1, TempRetirementJournalUnknown)
+  Close_exempts_receiptless_never_ready_previews
+  Close_refuses_receiptless_preview_that_published_ready
+  Close_refuses_receiptless_preview_with_live_owner
+  Close_refuses_receiptless_preview_with_close_pending
+  Close_wrapper_surfaces_remote_refusal_token
+  Close_wrapper_redacts_unrecognized_remote_refusals(password x)
+  Close_wrapper_redacts_unrecognized_remote_refusals(Daemon password-x)
+  Close_wrapper_redacts_unrecognized_remote_refusals(TempVolumesRetained password-x)
+  Close_wrapper_redacts_unrecognized_remote_refusals(TempVolumesRetained antiphon-runner-temp_work password-x)
+  Work_admin_refuses_an_unpublished_store(hooks, False)
+  Work_admin_refuses_an_unpublished_store(info, False)
+  Work_admin_refuses_an_unpublished_store(rr-cache/a/b/store, False)
+  Work_admin_refuses_an_unpublished_store(hooks/packed·git, False)
+  Work_admin_refuses_an_unpublished_store(modules/x/hooks, False)
+  Work_admin_refuses_an_unpublished_store(objects/backup/·git, False)
+  Work_admin_refuses_an_unpublished_store(hooks/split, False)
+  Work_admin_refuses_an_unpublished_store(worktrees/slot/hooks, False)
+  Work_admin_refuses_an_unpublished_store(hooks, True)
+  Work_admin_inventory_accepts_git_metadata_and_runner_slots
+  Unreadable_directory_names_the_first_folder_and_the_count(False)
+  Unreadable_directory_names_the_first_folder_and_the_count(True)
+  Symlink_head_bare_store_with_a_private_commit_is_found(work)
+  Symlink_head_bare_store_with_a_private_commit_is_found(tmp)
+  Tmp_checkout_refuses_a_split_store_under_git_hooks
+  Selector_evidence_store_under_refs_or_logs_refuses(refs/x, False)
+  Selector_evidence_store_under_refs_or_logs_refuses(logs/refs/x, False)
+  Selector_evidence_store_under_refs_or_logs_refuses(refs/x, True)
+  Selector_evidence_store_under_refs_or_logs_refuses(logs/refs/x, True)
+  V1_tmp_checkout_refuses_a_linked_head_in_an_ignored_store
+  Unreadable_parenthesized_token_directory_is_redacted(False)
+  Unreadable_parenthesized_token_directory_is_redacted(True)
+  Tmp_orphan_with_uncommitted_content_refuses_retirement
+  Tmp_repository_needs_its_own_publication_proof(published)
+  Tmp_repository_needs_its_own_publication_proof(unpublished)
+  Tmp_repository_needs_its_own_publication_proof(bare)
+  Tmp_repository_needs_its_own_publication_proof(absent-work)
+  Tmp_published_bare_repository_refuses_a_hidden_store
+  Tmp_fixture_waiver_requires_location_and_local_proof(exact)
+  Tmp_fixture_waiver_requires_location_and_local_proof(dirty)
+  Tmp_fixture_waiver_requires_location_and_local_proof(foreign)
+  Tmp_fixture_waiver_requires_location_and_local_proof(elsewhere)
+  Tmp_fixture_waiver_requires_location_and_local_proof(symlink)
+  Nested_scratch_status_failure_reports_safe_stderr(audit-helper-missing, missing-executable:audit-helper-missing)
+  Nested_scratch_status_failure_reports_safe_stderr(SENTINEL_PASSWORD, redacted)
+  Nested_scratch_audit_does_not_execute_repository_commands(fsmonitor)
+  Nested_scratch_audit_does_not_execute_repository_commands(filter)
+  Nested_scratch_requires_clean_content_and_published_recovery_tips(published, Ready)
+  Nested_scratch_requires_clean_content_and_published_recovery_tips(dirty, RecycleWorktreeDirty)
+  Nested_scratch_requires_clean_content_and_published_recovery_tips(unpublished, RecycleUnpublishedWork)
+  Nested_scratch_requires_clean_content_and_published_recovery_tips(reflog, RecycleUnpublishedWork)
+  Selector_fixture_requires_ignored_scratch_no_remote_and_safe_parent(ignored, Ready)
+  Selector_fixture_requires_ignored_scratch_no_remote_and_safe_parent(linked, Ready)
+  Selector_fixture_requires_ignored_scratch_no_remote_and_safe_parent(outside, RecycleGitAuditUnknown)
+  Selector_fixture_requires_ignored_scratch_no_remote_and_safe_parent(remote, RecycleGitAuditUnknown)
+  Selector_fixture_requires_ignored_scratch_no_remote_and_safe_parent(named-remote, RecycleGitAuditUnknown)
+  Selector_fixture_requires_ignored_scratch_no_remote_and_safe_parent(not-ignored, RecycleGitAuditUnknown)
+  Selector_fixture_requires_ignored_scratch_no_remote_and_safe_parent(dirty, RecycleWorktreeDirty)
+  Selector_fixture_requires_ignored_scratch_no_remote_and_safe_parent(unpublished, RecycleUnpublishedWork)
+  Selector_fixture_cannot_use_disposable_seed_parent_as_publication_proof
+  Current_tooling_and_missing_history_do_not_block
+  State_credentials_refuse_before_removal
+  Claude_session_keys_are_disposable_state_bound_into_the_inventory
+  Pristine_inner_docker_layout_is_disposable_and_bound_into_the_inventory
+  Private_origin_advanced_head_uses_real_host_proof
+  Every_ref_recovery_tip_and_tag_object_requires_publication
+  Worktree_content_and_admin_closure_are_complete
+  Linked_worktree_requires_exact_content_for_explicit_crlf_checkout(checkout)
+  Linked_worktree_requires_exact_content_for_explicit_crlf_checkout(edited-content)
+  Linked_worktree_requires_exact_content_for_explicit_crlf_checkout(mixed-line-endings)
+  Linked_worktree_requires_exact_content_for_explicit_crlf_checkout(trailing-byte)
+  Linked_worktree_requires_exact_content_for_explicit_crlf_checkout(truncated)
+  Linked_worktree_requires_exact_content_for_explicit_crlf_checkout(empty)
+  Linked_worktree_requires_exact_content_for_explicit_crlf_checkout(extra-cr)
+  Linked_worktree_requires_exact_content_for_explicit_crlf_checkout(symlink)
+  Linked_worktree_requires_exact_content_for_explicit_crlf_checkout(directory)
+  Linked_worktree_requires_exact_content_for_explicit_crlf_checkout(unattributed-crlf)
+  Linked_worktree_requires_exact_content_for_explicit_crlf_checkout(other-declared-crlf)
+  Linked_worktree_requires_exact_content_for_explicit_crlf_checkout(common-info-attributes)
+  Linked_worktree_requires_exact_content_for_explicit_crlf_checkout(linked-info-attributes)
+  Linked_worktree_requires_exact_content_for_explicit_crlf_checkout(staged-attributes)
+  Linked_worktree_requires_exact_content_for_explicit_crlf_checkout(oversized-crlf)
+  Evidence_names_and_filesystem_shapes_fail_closed
+  All_target_roles_are_classified
+  Read_failures_and_incomplete_inventory_refuse
+  Audit_identity_and_namespace_are_stable
+  No_content_or_credentials_are_executed_or_exported
+  Absent_work_does_not_skip_other_volumes
+  Preview_lists_every_offender_without_effects
+  Fetch_head_requires_proven_objects_not_fresh_names
+  Test_output_preserves_local_work_and_routes_origins(tmp-dirty)
+  Test_output_preserves_local_work_and_routes_origins(missing-pointer)
+  Test_output_preserves_local_work_and_routes_origins(clean-linked)
+  Test_output_preserves_local_work_and_routes_origins(bare)
+  Test_output_preserves_local_work_and_routes_origins(redirect)
+  Test_output_preserves_local_work_and_routes_origins(stray)
+  Test_output_preserves_local_work_and_routes_origins(hidden-bare)
+  Test_output_preserves_local_work_and_routes_origins(nested)
+  Test_output_preserves_local_work_and_routes_origins(sequencer)
+  Test_output_preserves_local_work_and_routes_origins(missing-parent)
+  Test_output_preserves_local_work_and_routes_origins(amended)
+  Test_output_preserves_local_work_and_routes_origins(tag)
+  Test_output_preserves_local_work_and_routes_origins(blob-tag)
+  Test_output_preserves_local_work_and_routes_origins(mailmap)
+  Test_output_preserves_local_work_and_routes_origins(pseudoref)
+  Test_output_preserves_local_work_and_routes_origins(origin)
+  Only_exact_known_seed_fixtures_are_disposable
+  Claude_bash_edit_diff_snapshots_are_disposable_tool_scratch
+  Gone_tracking_retains_original_commit_protection
+  Fixture_setup_runs_once_across_audit_traps
+  Temp_recycle_refuses_a_present_owned_container_before_any_audit
+  Temp_recycle_generation_binding_refuses_a_present_owned_container_alone
+  Temp_recycle_topology_layer_refuses_a_present_owned_container_alone
+  Real_census_read_returns_only_the_census_text
+  Exchange_inventory_refusal_names_its_check_and_detail_file
+  Exchange_registry_refusals_name_the_registry_cause
+  Exchange_proof_failure_names_its_stage
+  Exchange_registry_with_a_wrong_shape_is_invalid_before_the_exchange
+  Exchange_exports_only_this_projects_registered_origins
+  Exchange_inventory_diagnosis_skips_git_error_lines
+  Exchange_malformed_private_origin_lines_are_never_approved
+  Checkpoint_build_output_lock_is_idle_only_when_empty_and_unheld(build-output-lock)
+  Checkpoint_build_output_lock_is_idle_only_when_empty_and_unheld(build-output-lock-common)
+  Checkpoint_build_output_lock_is_idle_only_when_empty_and_unheld(build-output-lock-link)
+  Checkpoint_build_output_lock_is_idle_only_when_empty_and_unheld(build-output-lock-bytes)
+  Checkpoint_build_output_lock_is_idle_only_when_empty_and_unheld(build-output-lock-held)
+  Checkpoint_build_output_lock_is_idle_only_when_empty_and_unheld(build-output-lock-other)
+  Read_only_namespace_and_host_proof_are_real
+  Replacement_and_concurrent_reference_block_delete
+  Exact_deletion_and_crash_resume_preserve_other_volumes
+  Replacement_and_unattributed_absence_refuse_resume
+  C1986_Unrelated_origin_changes_preserve_renewal_and_live_proof(forward)
+  C1986_Unrelated_origin_changes_preserve_renewal_and_live_proof(rewrite)
+  C1986_Unrelated_origin_changes_preserve_renewal_and_live_proof(delete)
+  C1986_Unrelated_origin_changes_preserve_renewal_and_live_proof(new)
+  C1986_Depended_branch_fast_forward_preserves_proof
+  C1986_Renewal_narrows_the_initial_full_origin_graph
+  C1986_Withdrawn_dependency_reports_ref_and_tips(delete)
+  C1986_Withdrawn_dependency_reports_ref_and_tips(rewrite)
+  C1986_Withdrawn_dependency_reports_ref_and_tips(tag)
+  C1986_Result_boundary_preserves_withdrawal_diagnosis
+  Publication_fixture_disposal_leaves_no_checkout_or_temp_residue
+  Fresh_graph_renewal_fetches_again_for_unchanged_advertisement
+  Final_live_check_runs_git_outside_a_long_desktop_proof_directory
+  Live_scratch_refuses_a_bad_name_or_reparse_point
+  Coordinator_receipt_names_the_failing_source_and_reason
+  Desktop_children_start_when_the_working_directory_is_264_characters
+  Final_live_check_bounds_the_configurable_desktop_budget
+  Host_proves_complete_origin_ancestry
+  Private_and_public_origins_share_offline_gate
+  Unknown_remote_and_object_failures_refuse
+  Proof_coverage_binding_and_freshness_are_exact
+  Origins_and_git_configuration_cannot_redirect_credentials
+  Child_deadline_and_output_redaction_are_bounded
+  C1693_Desktop_length_proof_directory_keeps_every_git_path_under_max_path
+  C1693_Snapshot_retry_proves_an_origin_that_moved_during_the_full_clone
+  C1693_Origin_that_moves_in_every_attempt_still_refuses
+  Cleanup_clears_read_only_git_objects_before_windows_shaped_delete
+  Cleanup_failure_stays_secondary_to_the_assertion
+  Cleanup_deletes_only_its_exact_temp_directory
+  Metadata_records_empty_unusual_and_raced_files_as_today
+  Metadata_refuses_a_link_that_appears_before_the_digest_open
+  Metadata_refuses_a_file_or_parent_deleted_before_stat_or_digest
+  Metadata_reads_a_special_repository_path_one_file_at_a_time
+  Metadata_refuses_when_the_digest_count_does_not_match
+  Metadata_refuses_a_digest_that_is_not_64_hex_characters
+  Metadata_reads_ordinary_names_in_one_batch
+  Preview_receipt_is_required_and_consumed
+  Receipt_shape_custody_and_digest_are_strict
+  Proof_directory_custody_matches_the_applying_account
+  Volume_incarnation_and_operation_are_bound
+  Freshness_and_policy_version_are_rechecked
+  Legacy_receipts_are_history_only
+  Manual_attestation_is_exact_and_cannot_waive_findings
+  Manual_attestation_public_entry_preserves_all_guards
+  Changed_content_and_remote_proof_refuse
+  Every_delete_rechecks_full_live_guards
+  Journal_intents_and_partial_resume_are_exact
+  Journal_intents_and_partial_resume_are_exact_replacement
+  Journal_intents_and_partial_resume_are_exact_close
+  Lock_order_excludes_supported_writers
+  Ready_publication_requires_file_and_directory_durability
+  Large_ready_rendering_precedes_the_unchanged_final_fence
+  Late_ready_fence_refusal_invalidates_apply_admission
+  Failed_refused_persist_refuses_active_lifecycle_apply
+  One_repository_measured_control_fits_the_host_fence
+  Control_observation_older_than_the_host_fence_refuses
+  Sigkill_apply_resumes_through_public_entry
+  Sigkill_legacy_apply_resumes_from_its_bound_admission
+  Resume_refuses_an_unconsumed_ready_receipt
+  Resume_refuses_a_preview_lifecycle_even_with_a_consumed_receipt
+  Resume_refuses_a_live_apply_owner
+  Resume_refuses_a_different_operation_lifecycle
+  Missing_lifecycle_has_a_distinct_refusal
+  C2614_Refused_gate_preserves_intents
+  C2783_Ready_reports_binding_exchange_and_publication_time(0)
+  C2783_Ready_reports_binding_exchange_and_publication_time(11500)
+  Retire_temp_uses_current_proof_protocol
+  Retire_temp_real_wrapper_renews_each_effect
+  Manual_parameters_require_operator_attestation
+  Bridge_validates_and_preserves_receipt_fields
+  Retire_temp_ignores_missing_stack_and_historical_compose
+  Main_recycle_and_existing_deploy_contracts_are_preserved
+  Retained_volumes_block_deploy_and_completion
+  Unresolved_command_matches_resume_with_absent_targets(Applying, scripted, 3, False)
+  Unresolved_command_matches_resume_with_absent_targets(PartialRefused, scripted, 3, False)
+  Unresolved_command_matches_resume_with_absent_targets(Applying, manual, 4, False)
+  Unresolved_command_matches_resume_with_absent_targets(Applying, scripted, 4, True)
+  Unresolved_command_matches_resume_with_absent_targets(PartialRefused, scripted, 4, True)
+  Document_extractors_use_lf_on_every_platform
+  Verifier_cursor_move_preserves_the_next_character
+  Verifier_cursor_up_preserves_the_next_character
+  Verifier_cursor_down_preserves_the_next_character
+  Verifier_cursor_back_preserves_the_next_character
+  Verifier_cursor_next_line_preserves_the_next_character
+  Verifier_cursor_previous_line_preserves_the_next_character
+  Verifier_cursor_horizontal_absolute_preserves_the_next_character
+  Verifier_horizontal_vertical_position_preserves_the_next_character
+  Verifier_line_position_absolute_preserves_the_next_character
+  Verifier_finds_the_0160_trust_prompt_in_raw_cursor_positioned_text
+  Verifier_still_strips_colour_and_erase_sequences
+  In_image_verifier_pins_the_same_cli_and_the_measured_package_layout
+  Pin_integrity_and_install_are_in_runtime_base
+  Net9_packs_are_pinned_verified_before_extraction_and_available_to_session_testing
+  C913_Net9_probe_rejects_warm_caches_and_missing_packs
+  C913_Image_wrapper_isolates_mounts_and_qualifies_receipts
+  State_initializer_seeds_the_mounted_host_home_without_overwrite
+  State_initializer_seeds_an_existing_host_home_and_leaves_its_contents
+  State_initializer_runs_under_each_compose_state_init_shape
+  Compose_binds_one_host_directory_as_the_codex_home
+  Stack_env_and_docs_name_the_host_codex_home
+  Entrypoint_refuses_missing_deploy_key
+  Entrypoint_refuses_missing_phone_home_secret
+  Entrypoint_stages_the_phone_home_secret_for_the_app_uid
+  Entrypoint_proves_the_app_uid_can_read_the_staged_secret
+  Server2_compose_reads_the_staged_phone_home_secret
+  Server2_healthcheck_covers_phone_home_secret_readability
+  Temp_override_keeps_the_base_healthcheck_and_secret_path
+  Entrypoint_drops_to_app_uid
+  Entrypoint_exports_the_claude_token_from_the_mounted_file
+  Entrypoint_exits_when_either_process_exits
+  Entrypoint_checks_iptables_before_dockerd
+  Entrypoint_never_prints_the_key
+  Entrypoint_prepares_custody_root_on_both_cgroup_versions
+  Nested_daemon_uses_private_address_pools
+  Nested_daemon_socket_group_is_docker_nested
+  Ssh_config_pins_identity_and_known_hosts
+  Ssh_config_uses_port_443
+  Gitconfig_pushes_antiphon_over_ssh_and_other_repositories_over_https
+  Entrypoint_notes_github_token_presence_without_printing_it
+  Server2_compose_binds_the_github_token_directory_read_only
+  Gitconfig_sets_runner_identity_from_the_mounted_file
+  Known_hosts_carry_github_keys
+  Init_state_creates_the_claude_home
+  Entrypoint_seeds_claude_onboarding_before_dockerd
+  Seed_script_merges_onboarding_and_trust_and_keeps_credentials
+  Helper_answers_an_admitted_github_path_with_the_mounted_token
+  Helper_answers_nothing_for_another_host
+  Helper_answers_nothing_for_a_path_outside_the_allow_list
+  Helper_answers_nothing_when_the_policy_file_is_missing
+  Helper_answers_nothing_when_the_token_file_is_missing_or_empty
+  Helper_ignores_store_and_erase_and_writes_nothing
+  Only_compiling_commands_receive_toolset_properties
+  Windows_and_optout_preserve_existing_policy
+  Sparse_affinity_is_intersected_with_grant
+  Grants_do_not_both_start_on_cpu_zero
+  Cache_and_pipe_identity_are_stable_across_worktrees
+  Conflicting_toolset_is_refused
+  Untrusted_or_incomplete_cache_is_refused
+  Compiler_limits_do_not_leak_to_driver_environment
+  Heap_limit_parses_as_hex_to_at_least_six_gibibytes
+  Default_enablement_requires_qualified_policy
+  Production_compose_is_its_own_project
+  Production_joins_external_postgres_on_loopback_17400
+  Production_sidecar_shares_work_and_runner_state_with_herdr_off
+  Production_flags_specialists_and_hangfire_default
+  Production_key_protection_copies_into_the_state_volume
+  Production_phone_home_origin_is_not_hard_coded
+  Production_script_names_refusals_and_the_verify_only_gate
+  Production_doc_names_the_compose_and_states_no_cache
+  WhatIf_prints_the_plan_and_calls_no_docker
+  Execute_refusals_stop_before_docker
+  Specialist_working_directories_are_on_a_mount_both_services_share
+  State_init_chowns_work_without_walking_repos_and_worktrees
+  Execute_drains_large_compose_output_without_echoing_a_secret
+  Production_bootstrap_interpolation_has_no_live_host
+  Production_client_id_is_antiphon_server2_server
+  Sidecar_claude_config_dir_is_on_runner_state
+  Server_leaves_executable_checks_to_the_sidecar
+  Orchestrator_instructions_file_is_on_the_shared_work_volume
+  Agents_root_is_created_and_documented
+  Deploy_plan_prints_the_new_keys
+  Staging_file_is_its_own_compose_project
+  Staging_postgres_is_private_scratch_not_production
+  Staging_hangfire_is_on_and_census_legacy_bridge_and_digest_are_off
+  Staging_schedules_interpreter_diagnose_and_distiller_use_linux_paths
+  Staging_residue_is_on_for_this_projects_worktrees_only
+  Staging_key_ring_is_on_this_projects_state_volume
+  Staging_acceptance_is_loopback_health_and_version
+  Staging_phone_home_origin_vhost_apphost_and_runner_stay
+  Staging_script_plans_without_docker_and_refuses_a_foreign_daemon
+  Staging_bridge_stays_off_without_a_bootstrap_key
+
+Test discovery summary: found 1223 test(s) - /work/worktrees/ws-31-d3/tests/Antiphon.ServerStack.Tests/bin/Debug/net9.0/Antiphon.ServerStack.Tests.dll (net9.0|x64)
+  duration: 1s 297ms
+BUILD SLOT released lease=c7db090a-40b5-4f91-b2e0-4881717dcb6c held=4s

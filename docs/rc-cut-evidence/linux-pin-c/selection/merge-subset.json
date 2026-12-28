@@ -1,0 +1,509 @@
+BUILD SLOT waiting label=cut28c-selector position=3 occupied=4/4 elapsed=0m
+BUILD SLOT granted lease=1ac78f09-4182-4342-a90a-b732996587da waited=46s maxcpucount=6
+BUILD SLOT warning: maxcpucount=6 is not applied to antiphon: a dotnet build inside it runs at the default node count unless it passes -maxcpucount:$ANTIPHON_BUILD_SLOT_MAXCPUCOUNT; lease each build separately, never one lease around a loop
+{
+  "ok": true,
+  "mode": "merge-subset",
+  "migrations": true,
+  "kinds": [
+    "apphost-graceful-stop",
+    "checkpoint-build-contracts",
+    "checkpoint-custody-contracts",
+    "checkpoint-fixture-process-contracts",
+    "checkpoint-git-contracts",
+    "checkpoint-linux-process-contracts",
+    "checkpoint-output-custody-contracts",
+    "checkpoint-process-contracts",
+    "checkpoint-row-admission",
+    "checkpoint-tool",
+    "checkpoint-windows-custody-contracts",
+    "checkpoint-windows-process-contracts",
+    "codex-real-cli-boot",
+    "contracts",
+    "dispatcher-ref-only-composition",
+    "dpapi-protected-data",
+    "e2e-land-delivery",
+    "e2e-land-delivery-probe",
+    "e2e-source-roster",
+    "e2e-unknown-input-hold",
+    "gitinprocess-tests",
+    "input-delivery-uncertainty",
+    "land-graph-audit-project",
+    "land-graph-precheck",
+    "land-notification",
+    "layering-guard",
+    "linux-only-policy",
+    "linux-shared-compiler-policy",
+    "live-claude-project",
+    "live-gate-inventory",
+    "live-lane-fingerprint-adapter",
+    "migrations",
+    "native-linux-gate-roster",
+    "nightly-live-lane",
+    "persistence-model-checks",
+    "pty-host-fixture",
+    "remote-scripts",
+    "repository-lease-reflected-constructors",
+    "repository-lease-windows-boundary",
+    "resilience-tests",
+    "runner-read-poll",
+    "server-git-start-sites",
+    "solution-test-project-membership",
+    "spawn-limit-rosters",
+    "statement-budgets",
+    "task-load-window",
+    "temp-family-registry",
+    "test-fixture-cleanup",
+    "test-lane-category",
+    "test-selection",
+    "timing-labels",
+    "workspace-mutation-lock",
+    "workspace-slot-role-gate"
+  ],
+  "fixedClasses": [
+    "AgentTaskLandHeldNotificationTests",
+    "AgentTaskLandNotificationParkFollowUpTests",
+    "AgentTaskLandNotificationPersistenceTests",
+    "AgentTaskLandNotificationReconcileLoadTests",
+    "AgentTaskLandNotificationRecoveryTests",
+    "AgentTaskLandNotificationRescanTests",
+    "AgentTaskLandReceiptWatermarkSafetyTests",
+    "AgentTaskLandReceiptWatermarkTests",
+    "CheckpointReceiptSafetyTests",
+    "ContractSnapshotTests",
+    "HostCleanupCheckpointReceiptTests",
+    "ReceiptScanDestinationIntegrationTests",
+    "TestTimingOperationLabelTests"
+  ],
+  "fixedMethods": [
+    "ReleaseGatePlatformTests/C1686_LinuxOnlyCensus",
+    "ReleaseGatePlatformTests/LinuxOnlyWindowsExclusionPolicy"
+  ],
+  "classes": [
+    "AddReviewRunExecutorClaimMigrationTests",
+    "AdditiveMigrationRuleWitnessTests",
+    "AgentTaskLandHeldNotificationTests",
+    "AgentTaskLandNotificationParkFollowUpTests",
+    "AgentTaskLandNotificationPersistenceTests",
+    "AgentTaskLandNotificationReconcileLoadTests",
+    "AgentTaskLandNotificationRecoveryTests",
+    "AgentTaskLandNotificationRescanTests",
+    "AgentTaskLandReceiptTests",
+    "AgentTaskLandReceiptWatermarkSafetyTests",
+    "AgentTaskLandReceiptWatermarkTests",
+    "AgentTaskMidTurnRefineTests",
+    "AgentTuiSecretMigrationPolicyTests",
+    "AnchoredPathDeleteWitnessTests",
+    "AppDbContextModelTests",
+    "AppHostRestartTests",
+    "AttentionServiceTests",
+    "BaselineEquivalenceTests",
+    "C0824WorkspaceSlotCustodyTests",
+    "C0824WorkspaceSlotRoleGateTests",
+    "C1307CliCancellationTests",
+    "C1514LandingSplitBudgetTests",
+    "C1514TaskLoadWindowTests",
+    "C1677TempFamilyRegistryTests",
+    "C1729LayeringGuardTests",
+    "C1981LeaseTempDriverTests",
+    "Card1277PtyHostFixtureTests",
+    "Card1761RunnerReadPollTests",
+    "CheckpointAdmissionGitContractTests",
+    "CheckpointBoundedReaderTests",
+    "CheckpointCleanSourceBuildContractTests",
+    "CheckpointColdBuildTests",
+    "CheckpointCrossShaParityTests",
+    "CheckpointFixtureGitEnvironmentTests",
+    "CheckpointFixtureProcessTests",
+    "CheckpointGitExecutableTests",
+    "CheckpointGitFidelityTests",
+    "CheckpointHeadSourceInProcessTests",
+    "CheckpointHeldHandleTests",
+    "CheckpointLaneCensusTests",
+    "CheckpointLargeStampTests",
+    "CheckpointOwnedOutputTests",
+    "CheckpointReceiptSafetyTests",
+    "CheckpointRecoveryFixtureTests",
+    "CheckpointRecoveryLinuxTests",
+    "CheckpointRepeatBuildIsolationTests",
+    "CheckpointRepeatHostTests",
+    "CheckpointScriptedBuildFidelityTests",
+    "CheckpointShadowCustodyTests",
+    "CheckpointSourceGitBoundsTests",
+    "CheckpointSourceStateTests",
+    "CheckpointStatePublicationTests",
+    "CheckpointStepDeadlineProcessContractTests",
+    "CheckpointTempLifecycleTests",
+    "CheckpointTerminalReceiptTests",
+    "CheckpointTrackedBaselineBuildContractTests",
+    "CheckpointWindowsReadModeTests",
+    "CodexBootPointerCanaryTests",
+    "CodexCliObservationGapTests",
+    "ContractSnapshotTests",
+    "DatabaseReadResilienceTests",
+    "DatabaseReleaseMigrationTests",
+    "DelegationDispatchRecoveryBoundaryTests",
+    "DelegationHarnessCensusTests",
+    "DelegationTestServicesTests",
+    "DetachedLauncherTests",
+    "EvidenceFolderGitContractTests",
+    "ExpectationDebtTests",
+    "GitInProcessAssemblyTests",
+    "GitIndexLockTests",
+    "GrokRulesCompactionRecoveryTests",
+    "GrokRulesReadyOrderingTests",
+    "HostCleanupCheckpointReceiptTests",
+    "HostLoadPendingEventsMigrationTests",
+    "HttpReadResilienceTests",
+    "HttpResilienceRegistrationTests",
+    "ImpactedClassesSelectorTests",
+    "InProcessGitCommandsTests",
+    "InboxConversationMigrationTests",
+    "LandDeliveryFixtureProbeTests",
+    "LandGraphAuditProjectInstanceTests",
+    "LandGraphEvaluationTests",
+    "LandNotificationDestinationUnitTests",
+    "LandReceiptScanCacheTests",
+    "LandRefusalDeliveryWitnessTests",
+    "LandingGitBatchingTests",
+    "LegacyMigrationChainTests",
+    "LibGit2VsGitDifferentialTests",
+    "LibGit2VsGitJunctionTests",
+    "LibGit2VsGitWorkingTreeVerdictTests",
+    "LibGit2VsGitWorktreeListTests",
+    "LinuxSharedCompilerPolicyTests",
+    "LiveClaudeCoreRosterTests",
+    "LiveClaudeDeliveryWiringTests",
+    "LiveClaudeEvidenceWiringTests",
+    "LiveClaudeExecutableWiringTests",
+    "LiveClaudeInventoryTests",
+    "LiveClaudeIsolationWiringTests",
+    "LiveClaudeStartupWiringTests",
+    "LiveLaneEvidenceTests",
+    "LiveLaneExecutableTests",
+    "LiveLaneFingerprintTests",
+    "LiveLaneInventoryInvariantTests",
+    "LiveLaneInventoryTests",
+    "LiveLaneIsolationTests",
+    "LiveLaneParityTests",
+    "LiveLaneProjectIsolationTests",
+    "LiveLaneRunnerTests",
+    "LiveLaneStatusTests",
+    "MigrationTargetModelTests",
+    "MigrationWindowGuardTests",
+    "NightlyCoreGoldenTests",
+    "OperatorShutdownEndpointTests",
+    "OutputCleanupContractTests",
+    "PhoneHomeOutageMentionTests",
+    "PhoneHomeRestartResumeTests",
+    "PhoneHomeRollingRunnerTests",
+    "PreDispatchFailureDeliveryTests",
+    "ProcessSpawnLimitTests",
+    "ReceiptScanDestinationIntegrationTests",
+    "RefOnlyProductionCompositionTests",
+    "ReleaseGatePlatformTests",
+    "RemoteScriptContractTests",
+    "RepositoryMutationLeaseTests",
+    "RerunFilterHostTests",
+    "ResilienceAssemblyTests",
+    "ResilienceBudgetTests",
+    "ResilienceCircuitTests",
+    "ResilienceOptionsAndTelemetryTests",
+    "ResiliencePredicateTests",
+    "ReviewLearnMergedAtMigrationTests",
+    "ReviewOutboxSchemaTests",
+    "ReviewTriggerCoverageStoreTests",
+    "ReviewTriggerStoreTests",
+    "RunnerDefaultMigrationTests",
+    "SafeDeleteProcessBoundaryTests",
+    "SafeDeleteTrackedPathDifferentialTests",
+    "ServerGitAssemblyTests",
+    "ServerGitProcessTests",
+    "SessionMessageQueuePhoneHomeDropTests",
+    "SessionQueueAbandonTests",
+    "SessionTranscriptSummaryMigrationInvariantTests",
+    "StaleWorkingTranscriptWatchdogTests",
+    "StandingSessionSwitchConcurrencyTests",
+    "TempRootSweepAnchoredDeleteTests",
+    "TestDbFixtureLifecycleTests",
+    "TestFixtureCleanupGuardTests",
+    "TestLaneCategoryGuardTests",
+    "TestProjectSolutionMembershipTests",
+    "TestSelectionTests",
+    "TestTimingOperationLabelTests",
+    "UnsafeDeleteRecoveryTests",
+    "WholeMigrationHistoryTests",
+    "WindowsUnitPlatformAdmissionInvariantTests"
+  ],
+  "treenodeFilter": "/*/*/(AgentTaskLandNotificationRecoveryTests*)|(AgentTaskMidTurnRefineTests*)|(C0824WorkspaceSlotRoleGateTests*)|(Card1277PtyHostFixtureTests*)|(Card1761RunnerReadPollTests*)|(CodexBootPointerCanaryTests*)|(CodexCliObservationGapTests*)|(DelegationTestServicesTests*)|(GrokRulesCompactionRecoveryTests*)|(GrokRulesReadyOrderingTests*)|(HostCleanupCheckpointReceiptTests*)|(ImpactedClassesSelectorTests*)|(LandGraphEvaluationTests*)|(LandRefusalDeliveryWitnessTests*)|(LandingGitBatchingTests*)|(LiveLaneEvidenceTests*)|(LiveLaneExecutableTests*)|(LiveLaneFingerprintTests*)|(LiveLaneInventoryTests*)|(LiveLaneIsolationTests*)|(LiveLaneRunnerTests*)|(NightlyCoreGoldenTests*)|(OperatorShutdownEndpointTests*)|(PhoneHomeRestartResumeTests*)|(PhoneHomeRollingRunnerTests*)|(PreDispatchFailureDeliveryTests*)|(ProcessSpawnLimitTests*)|(ReceiptScanDestinationIntegrationTests*)|(RefOnlyProductionCompositionTests*)|(RepositoryMutationLeaseTests*)|(RunnerDefaultMigrationTests*)|(ServerGitProcessTests*)|(StaleWorkingTranscriptWatchdogTests*)|(StandingSessionSwitchConcurrencyTests*)|(TestDbFixtureLifecycleTests*)|(TestSelectionTests*)|(TestTimingOperationLabelTests*)/*",
+  "filters": [
+    {
+      "id": "CP-invariants-antiphon.agents.pty.tests",
+      "project": "tests/Antiphon.Agents.Pty.Tests",
+      "treenodeFilter": "/*/*.Invariants/*/*"
+    },
+    {
+      "id": "CP-invariants-e2e",
+      "project": "tests/Antiphon.E2E",
+      "treenodeFilter": "/*/*.Invariants/*/*"
+    },
+    {
+      "id": "CP-invariants-antiphon.gitinprocess.tests",
+      "project": "tests/Antiphon.GitInProcess.Tests",
+      "treenodeFilter": "/*/*.Invariants/*/*"
+    },
+    {
+      "id": "CP-invariants-antiphon.markdownpdf.tests",
+      "project": "tests/Antiphon.MarkdownPdf.Tests",
+      "treenodeFilter": "/*/*.Invariants/*/*"
+    },
+    {
+      "id": "CP-invariants-messaging",
+      "project": "tests/Antiphon.Messaging.Tests",
+      "treenodeFilter": "/*/*.Invariants/*/*"
+    },
+    {
+      "id": "CP-invariants-antiphon.ptyhost.tests",
+      "project": "tests/Antiphon.PtyHost.Tests",
+      "treenodeFilter": "/*/*.Invariants/*/*"
+    },
+    {
+      "id": "CP-invariants-antiphon.resilience.tests",
+      "project": "tests/Antiphon.Resilience.Tests",
+      "treenodeFilter": "/*/*.Invariants/*/*"
+    },
+    {
+      "id": "CP-invariants-antiphon.server.git.tests",
+      "project": "tests/Antiphon.Server.Git.Tests",
+      "treenodeFilter": "/*/*.Invariants/*/*"
+    },
+    {
+      "id": "CP-invariants-antiphon.serverstack.tests",
+      "project": "tests/Antiphon.ServerStack.Tests",
+      "treenodeFilter": "/*/*.Invariants/*/*"
+    },
+    {
+      "id": "CP-invariants-sessionrunner",
+      "project": "tests/Antiphon.SessionRunner.Tests",
+      "treenodeFilter": "/*/*.Invariants/*/*"
+    },
+    {
+      "id": "CP-invariants-antiphon.tests.assemblycensus",
+      "project": "tests/Antiphon.Tests.AssemblyCensus",
+      "treenodeFilter": "/*/*.Invariants/*/*"
+    },
+    {
+      "id": "CP-invariants-antiphon.tests.invariants",
+      "project": "tests/Antiphon.Tests.Invariants",
+      "treenodeFilter": "/*/*.Invariants/*/*"
+    },
+    {
+      "id": "CP-invariants-antiphon.tests.scripts",
+      "project": "tests/Antiphon.Tests.Scripts",
+      "treenodeFilter": "/*/*.Invariants/*/*"
+    },
+    {
+      "id": "CP-invariants-antiphon.tests.tui",
+      "project": "tests/Antiphon.Tests.Tui",
+      "treenodeFilter": "/*/*.Invariants/*/*"
+    },
+    {
+      "id": "CP-invariants-tests",
+      "project": "tests/Antiphon.Tests",
+      "treenodeFilter": "/*/*.Invariants/*/*"
+    },
+    {
+      "id": "CP-merge-subset-antiphon.agents.pty.tests",
+      "project": "tests/Antiphon.Agents.Pty.Tests",
+      "treenodeFilter": "/*/*/(LiveClaudeDeliveryWiringTests*)|(LiveClaudeEvidenceWiringTests*)|(LiveClaudeExecutableWiringTests*)|(LiveClaudeIsolationWiringTests*)|(LiveClaudeStartupWiringTests*)|(ProcessSpawnLimitTests*)/*"
+    },
+    {
+      "id": "CP-merge-subset-e2e",
+      "project": "tests/Antiphon.E2E",
+      "treenodeFilter": "/*/*/(ContractSnapshotTests*)|(LandDeliveryFixtureProbeTests*)/*"
+    },
+    {
+      "id": "CP-merge-subset-antiphon.gitinprocess.tests",
+      "project": "tests/Antiphon.GitInProcess.Tests",
+      "treenodeFilter": "/*/*/(InProcessGitCommandsTests*)|(LibGit2VsGitDifferentialTests*)|(LibGit2VsGitJunctionTests*)|(LibGit2VsGitWorkingTreeVerdictTests*)|(LibGit2VsGitWorktreeListTests*)/*"
+    },
+    {
+      "id": "CP-merge-subset-messaging",
+      "project": "tests/Antiphon.Messaging.Tests",
+      "treenodeFilter": "/*/*/(InboxConversationMigrationTests*)/*"
+    },
+    {
+      "id": "CP-merge-subset-antiphon.migrations.tests",
+      "project": "tests/Antiphon.Migrations.Tests",
+      "treenodeFilter": "/*/*/(AddReviewRunExecutorClaimMigrationTests*)|(BaselineEquivalenceTests*)|(DatabaseReleaseMigrationTests*)|(HostLoadPendingEventsMigrationTests*)|(LegacyMigrationChainTests*)|(MigrationTargetModelTests*)|(MigrationWindowGuardTests*)|(WholeMigrationHistoryTests*)/*"
+    },
+    {
+      "id": "CP-merge-subset-antiphon.resilience.tests",
+      "project": "tests/Antiphon.Resilience.Tests",
+      "treenodeFilter": "/*/*/(DatabaseReadResilienceTests*)|(HttpReadResilienceTests*)|(HttpResilienceRegistrationTests*)|(ResilienceBudgetTests*)|(ResilienceCircuitTests*)|(ResilienceOptionsAndTelemetryTests*)|(ResiliencePredicateTests*)/*"
+    },
+    {
+      "id": "CP-merge-subset-antiphon.server.agenttui.tests",
+      "project": "tests/Antiphon.Server.AgentTui.Tests",
+      "treenodeFilter": "/*/*/(AgentTuiSecretMigrationPolicyTests*)/*"
+    },
+    {
+      "id": "CP-merge-subset-antiphon.server.attention.tests",
+      "project": "tests/Antiphon.Server.Attention.Tests",
+      "treenodeFilter": "/*/*/(AttentionServiceTests*)/*"
+    },
+    {
+      "id": "CP-merge-subset-antiphon.server.expectations.tests",
+      "project": "tests/Antiphon.Server.Expectations.Tests",
+      "treenodeFilter": "/*/*/(ExpectationDebtTests*)/*"
+    },
+    {
+      "id": "CP-merge-subset-antiphon.server.git.tests",
+      "project": "tests/Antiphon.Server.Git.Tests",
+      "treenodeFilter": "/*/*/(GitIndexLockTests*)/*"
+    },
+    {
+      "id": "CP-merge-subset-antiphon.server.hostload.tests",
+      "project": "tests/Antiphon.Server.HostLoad.Tests",
+      "treenodeFilter": "/*/*/(C1514TaskLoadWindowTests*)/*"
+    },
+    {
+      "id": "CP-merge-subset-antiphon.server.hosting.tests",
+      "project": "tests/Antiphon.Server.Hosting.Tests",
+      "treenodeFilter": "/*/*/(SessionQueueAbandonTests*)/*"
+    },
+    {
+      "id": "CP-merge-subset-antiphon.server.landdelivery.tests-land-1",
+      "project": "tests/Antiphon.Server.LandDelivery.Tests",
+      "treenodeFilter": "/*/*/(AgentTaskLandHeldNotificationTests*)|(AgentTaskLandNotificationParkFollowUpTests*)|(AgentTaskLandNotificationPersistenceTests*)|(AgentTaskLandNotificationReconcileLoadTests*)/*"
+    },
+    {
+      "id": "CP-merge-subset-antiphon.server.landdelivery.tests-land-2",
+      "project": "tests/Antiphon.Server.LandDelivery.Tests",
+      "treenodeFilter": "/*/*/(AgentTaskLandNotificationRescanTests*)|(AgentTaskLandReceiptWatermarkSafetyTests*)|(AgentTaskLandReceiptWatermarkTests*)/*"
+    },
+    {
+      "id": "CP-merge-subset-antiphon.server.landdelivery.tests-land-3",
+      "project": "tests/Antiphon.Server.LandDelivery.Tests",
+      "treenodeFilter": "/*/*/(AgentTaskLandReceiptTests*)/*"
+    },
+    {
+      "id": "CP-merge-subset-antiphon.server.persistence.tests",
+      "project": "tests/Antiphon.Server.Persistence.Tests",
+      "treenodeFilter": "/*/*/(AppDbContextModelTests*)|(ReviewLearnMergedAtMigrationTests*)|(ReviewOutboxSchemaTests*)|(ReviewTriggerCoverageStoreTests*)|(ReviewTriggerStoreTests*)|(SessionTranscriptSummaryMigrationInvariantTests*)/*"
+    },
+    {
+      "id": "CP-merge-subset-antiphon.server.phonehome.tests",
+      "project": "tests/Antiphon.Server.PhoneHome.Tests",
+      "treenodeFilter": "/*/*/(PhoneHomeOutageMentionTests*)/*"
+    },
+    {
+      "id": "CP-merge-subset-antiphon.server.receiptscan.tests",
+      "project": "tests/Antiphon.Server.ReceiptScan.Tests",
+      "treenodeFilter": "/*/*/(LandNotificationDestinationUnitTests*)|(LandReceiptScanCacheTests*)/*"
+    },
+    {
+      "id": "CP-merge-subset-antiphon.server.sessionqueue.tests",
+      "project": "tests/Antiphon.Server.SessionQueue.Tests",
+      "treenodeFilter": "/*/*/(SessionMessageQueuePhoneHomeDropTests*)/*"
+    },
+    {
+      "id": "CP-merge-subset-antiphon.serverstack.tests",
+      "project": "tests/Antiphon.ServerStack.Tests",
+      "treenodeFilter": "/*/*/(LinuxSharedCompilerPolicyTests*)/*"
+    },
+    {
+      "id": "CP-merge-subset-sessionrunner",
+      "project": "tests/Antiphon.SessionRunner.Tests",
+      "treenodeFilter": "/*/*/(C0824WorkspaceSlotCustodyTests*)|(C1677TempFamilyRegistryTests*)|(ProcessSpawnLimitTests*)/*"
+    },
+    {
+      "id": "CP-merge-subset-tests",
+      "project": "tests/Antiphon.Tests",
+      "treenodeFilter": "/*/*/(AgentTaskLandNotificationRecoveryTests*)|(AgentTaskMidTurnRefineTests*)|(C0824WorkspaceSlotRoleGateTests*)|(Card1277PtyHostFixtureTests*)|(Card1761RunnerReadPollTests*)|(CodexBootPointerCanaryTests*)|(CodexCliObservationGapTests*)|(DelegationTestServicesTests*)|(GrokRulesCompactionRecoveryTests*)|(GrokRulesReadyOrderingTests*)|(HostCleanupCheckpointReceiptTests*)|(ImpactedClassesSelectorTests*)|(LandGraphEvaluationTests*)|(LandRefusalDeliveryWitnessTests*)|(LandingGitBatchingTests*)|(LiveLaneEvidenceTests*)|(LiveLaneExecutableTests*)|(LiveLaneFingerprintTests*)|(LiveLaneInventoryTests*)|(LiveLaneIsolationTests*)|(LiveLaneRunnerTests*)|(NightlyCoreGoldenTests*)|(OperatorShutdownEndpointTests*)|(PhoneHomeRestartResumeTests*)|(PhoneHomeRollingRunnerTests*)|(PreDispatchFailureDeliveryTests*)|(ProcessSpawnLimitTests*)|(ReceiptScanDestinationIntegrationTests*)|(RefOnlyProductionCompositionTests*)|(RepositoryMutationLeaseTests*)|(RunnerDefaultMigrationTests*)|(ServerGitProcessTests*)|(StaleWorkingTranscriptWatchdogTests*)|(StandingSessionSwitchConcurrencyTests*)|(TestDbFixtureLifecycleTests*)|(TestSelectionTests*)|(TestTimingOperationLabelTests*)/*"
+    },
+    {
+      "id": "CP-merge-subset-antiphon.tests.checkpoints",
+      "project": "tests/Antiphon.Tests.Checkpoints",
+      "treenodeFilter": "/*/*/(C1307CliCancellationTests*)|(CheckpointReceiptSafetyTests*)/*"
+    },
+    {
+      "id": "CP-merge-subset-antiphon.tests.checkpoints.contracts",
+      "project": "tests/Antiphon.Tests.Checkpoints.Contracts",
+      "treenodeFilter": "/*/*/(AnchoredPathDeleteWitnessTests*)|(C1981LeaseTempDriverTests*)|(CheckpointAdmissionGitContractTests*)|(CheckpointBoundedReaderTests*)|(CheckpointCleanSourceBuildContractTests*)|(CheckpointColdBuildTests*)|(CheckpointCrossShaParityTests*)|(CheckpointFixtureGitEnvironmentTests*)|(CheckpointFixtureProcessTests*)|(CheckpointGitExecutableTests*)|(CheckpointGitFidelityTests*)|(CheckpointHeadSourceInProcessTests*)|(CheckpointHeldHandleTests*)|(CheckpointLargeStampTests*)|(CheckpointOwnedOutputTests*)|(CheckpointRecoveryFixtureTests*)|(CheckpointRecoveryLinuxTests*)|(CheckpointRepeatBuildIsolationTests*)|(CheckpointRepeatHostTests*)|(CheckpointScriptedBuildFidelityTests*)|(CheckpointShadowCustodyTests*)|(CheckpointSourceGitBoundsTests*)|(CheckpointSourceStateTests*)|(CheckpointStatePublicationTests*)|(CheckpointStepDeadlineProcessContractTests*)|(CheckpointTempLifecycleTests*)|(CheckpointTerminalReceiptTests*)|(CheckpointTrackedBaselineBuildContractTests*)|(CheckpointWindowsReadModeTests*)|(DetachedLauncherTests*)|(EvidenceFolderGitContractTests*)|(OutputCleanupContractTests*)|(RerunFilterHostTests*)|(SafeDeleteProcessBoundaryTests*)|(SafeDeleteTrackedPathDifferentialTests*)|(TempRootSweepAnchoredDeleteTests*)|(UnsafeDeleteRecoveryTests*)/*"
+    },
+    {
+      "id": "CP-merge-subset-antiphon.tests.scripts",
+      "project": "tests/Antiphon.Tests.Scripts",
+      "treenodeFilter": "/*/*/(AppHostRestartTests*)|(LiveLaneParityTests*)|(LiveLaneProjectIsolationTests*)|(LiveLaneStatusTests*)/*"
+    },
+    {
+      "id": "CP-merge-subset-RemoteScriptContractTests",
+      "project": "tests/Antiphon.ServerStack.Tests",
+      "treenodeFilter": "/*/*/RemoteScriptContractTests/(C0995_Deploy_temp_checks_host_absence_before_checkout*)|(C1105_Deploy_parent_orders_checkout_and_boot_files_before_recycle*)|(C849_Deploy_ordering_contract_is_pinned*)|(C849_Deploy_temp_names_saved_import_when_seed_is_missing*)|(C849_Deploy_temp_observes_inaccessible_docker_mountpoints_with_sudo*)"
+    },
+    {
+      "id": "CP-merge-subset-DelegationDispatchRecoveryBoundaryTests",
+      "project": "tests/Antiphon.Tests",
+      "treenodeFilter": "/*/*/DelegationDispatchRecoveryBoundaryTests/(C1149_C1150_Statement_budgets*)"
+    },
+    {
+      "id": "CP-merge-subset-ReleaseGatePlatformTests",
+      "project": "tests/Antiphon.Tests",
+      "treenodeFilter": "/*/*/ReleaseGatePlatformTests/(C1686_LinuxOnlyCensus*)|(LinuxOnlyWindowsExclusionPolicy*)"
+    },
+    {
+      "id": "CP-cut-companion-C2368_CheckpointOutputReleasesAndReusesSlot",
+      "project": "tests/Antiphon.Tests",
+      "treenodeFilter": "/*/*/C2368CheckpointSlotLayoutTests/C2368_CheckpointOutputReleasesAndReusesSlot"
+    },
+    {
+      "id": "CP-cut-companion-C2368_ReferenceFolderIsATrackedLinuxDefault",
+      "project": "tests/Antiphon.Tests",
+      "treenodeFilter": "/*/*/C2368CheckpointSlotLayoutTests/C2368_ReferenceFolderIsATrackedLinuxDefault"
+    },
+    {
+      "id": "CP-cut-companion-C2368_TrackedReferenceFolderReachesSdk",
+      "project": "tests/Antiphon.Tests",
+      "treenodeFilter": "/*/*/C2368CheckpointSlotLayoutTests/C2368_TrackedReferenceFolderReachesSdk"
+    },
+    {
+      "id": "CP-cut-companion-C495_VersionAdvertisesLandV2",
+      "project": "tests/Antiphon.Tests",
+      "treenodeFilter": "/*/*/HealthEndpointTests/C495_VersionAdvertisesLandV2"
+    }
+  ],
+  "windowsFilters": [
+    {
+      "id": "CP-merge-windows-e2e",
+      "project": "tests/Antiphon.E2E",
+      "treenodeFilter": "/*/*/(AgentTaskLandDeliveryE2ETests*)/*"
+    },
+    {
+      "id": "CP-merge-windows-antiphon.operatorcli.tests",
+      "project": "tests/Antiphon.OperatorCli.Tests",
+      "treenodeFilter": "/*/*/(CapabilityScriptTests*)|(DelegateScriptCapabilityTests*)/*"
+    },
+    {
+      "id": "CP-merge-windows-antiphon.serverstack.tests",
+      "project": "tests/Antiphon.ServerStack.Tests",
+      "treenodeFilter": "/*/*/(LinuxSharedCompilerPolicyTests*)/*"
+    },
+    {
+      "id": "CP-merge-windows-tests",
+      "project": "tests/Antiphon.Tests",
+      "treenodeFilter": "/*/*/(C0824WorkspaceSlotRoleGateTests*)|(Card1277PtyHostFixtureTests*)|(Card1761RunnerReadPollTests*)|(RepositoryLeaseWindowsBoundaryTests*)/*"
+    },
+    {
+      "id": "CP-merge-windows-antiphon.tests.checkpoints.contracts-AnchoredPathDeleteWitnessTests",
+      "project": "tests/Antiphon.Tests.Checkpoints.Contracts",
+      "treenodeFilter": "/*/*/AnchoredPathDeleteWitnessTests/(!(ancestor_symlink_to_a_different_inode_is_refused))&(!(hard_link_sibling_survives_anchored_delete))&(!(linux_colon_in_a_file_name_stays_deletable))"
+    },
+    {
+      "id": "CP-merge-windows-antiphon.tests.checkpoints.contracts",
+      "project": "tests/Antiphon.Tests.Checkpoints.Contracts",
+      "treenodeFilter": "/*/*/(CheckpointFixtureGitEnvironmentTests*)|(CheckpointHeldHandleTests*)|(CheckpointLargeStampTests*)|(CheckpointOwnedOutputTests*)|(CheckpointRecoveryFixtureTests*)|(CheckpointRecoveryWindowsTests*)|(CheckpointRepeatHostTests*)|(CheckpointShadowCustodyTests*)|(CheckpointStatePublicationTests*)|(CheckpointStepDeadlineProcessContractTests*)|(CheckpointTempLifecycleTests*)|(CheckpointWindowsAnchoredDeleteTests*)|(CheckpointWindowsAnchoredPathDeleteWitnessTests*)|(CheckpointWindowsReadModeTests*)|(OutputCleanupContractTests*)|(RerunFilterHostTests*)|(TimeoutProcessContractTests*)|(UnsafeDeleteRecoveryTests*)/*"
+    }
+  ]
+}
+BUILD SLOT released lease=1ac78f09-4182-4342-a90a-b732996587da held=5s

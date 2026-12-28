@@ -1,0 +1,144 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="b7a7c291-fc20-4ea9-85be-39c8dd097204" name="@6434b33729aa 2026-12-28 08:06:07.5491314" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-28T08:06:05.732833Z" queuing="2026-12-28T08:06:05.732833Z" start="2026-12-28T08:06:05.732833Z" finish="2026-12-28T08:06:07.5499741Z" />
+  <TestSettings name="default" id="a72495b6-bc87-43aa-bd17-2835c6ed54dc">
+    <Deployment runDeploymentRoot="_6434b33729aa_2026-12-28_08_06_07.5491314" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="67471d59-89c2-4b8b-b9a2-c4984c5a948b" testId="1bbd8d3c-06ad-c3da-9528-80fb71ef8264" testName="C849_Deploy_ordering_contract_is_pinned" computerName="6434b33729aa" duration="00:00:00.0163717" startTime="2026-12-28T08:06:06.5820467+00:00" endTime="2026-12-28T08:06:06.5984184+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="67471d59-89c2-4b8b-b9a2-c4984c5a948b" />
+    <UnitTestResult executionId="9378f937-aa23-464c-8d5f-30c36477466d" testId="9e0167ad-86a1-d619-162c-b58c9e6ec659" testName="C1105_Deploy_parent_orders_checkout_and_boot_files_before_recycle" computerName="6434b33729aa" duration="00:00:00.0396238" startTime="2026-12-28T08:06:06.5820306+00:00" endTime="2026-12-28T08:06:06.6216544+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="9378f937-aa23-464c-8d5f-30c36477466d" />
+    <UnitTestResult executionId="3dc6e815-4f16-47dc-a219-ed597a69241b" testId="623dfa69-e90e-f607-388c-c3211b6b8e5a" testName="C849_Deploy_temp_names_saved_import_when_seed_is_missing" computerName="6434b33729aa" duration="00:00:00.0929914" startTime="2026-12-28T08:06:06.5820377+00:00" endTime="2026-12-28T08:06:06.6750291+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="3dc6e815-4f16-47dc-a219-ed597a69241b">
+      <Output>
+        <StdOut>REMOTE_SHELL_START platform=Unix; executable=bash; input-sha256=C4B82531E133FCB0A361E01293DCB9164B28F222F4E06B4389199B6DA2108C00
+REMOTE_SHELL_EXIT exit=0; elapsed-ms=50
+exit=2 verdict=deploy=CacheSeedRequired: run scripts/antiphon verify-card0849-caches --case Seed --saved-donor /home/mc/runner-cache-donor/temp-runner-cache.tar
+
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="59b94782-e1e1-406e-a737-7fbef2e9fd2a" testId="825d85b1-bb0a-d700-0257-5414874b51cb" testName="C849_Deploy_temp_observes_inaccessible_docker_mountpoints_with_sudo" computerName="6434b33729aa" duration="00:00:00.5373457" startTime="2026-12-28T08:06:06.6772795+00:00" endTime="2026-12-28T08:06:07.2146252+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="59b94782-e1e1-406e-a737-7fbef2e9fd2a">
+      <Output>
+        <StdOut>REMOTE_SHELL_START platform=Unix; executable=bash; input-sha256=224BE451843468D904EF7C6501C2CA49B8C3DBAE74EE3BE941C94C5964C165AD
+REMOTE_SHELL_EXIT exit=0; elapsed-ms=476
+C849_PRIVILEGE_ROOT=/tmp/c849-privilege-LLl9zGH4
+OBSERVE_EXIT=0
+antiphon-runner-cache-nuget-packages nuget-packages /tmp/c849-privilege-LLl9zGH4/docker/volumes/antiphon-runner-cache-nuget-packages/_data 1654:1654:700 4096 10737418240
+PRUNE_EXIT=0
+DEPLOY_EXIT=0
+DEPLOY_REACHED_BROKER
+ELEVATED_REALPATH=5
+ELEVATED_SYMLINK=6
+C997_DOCKER_ROOT=/tmp/c849-privilege-LLl9zGH4/docker
+C997_DF_LOG&lt;&lt;
+call argc=2 arg1=-Pk arg2=/tmp/c849-privilege-LLl9zGH4/docker
+
+&gt;&gt;
+
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="1568829f-6e17-44e3-bb7f-a115d0ca7716" testId="e1909ae0-f96f-cb62-155a-3c0397dc19b8" testName="C0995_Deploy_temp_checks_host_absence_before_checkout" computerName="6434b33729aa" duration="00:00:00.1606310" startTime="2026-12-28T08:06:07.2156070+00:00" endTime="2026-12-28T08:06:07.3762380+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="1568829f-6e17-44e3-bb7f-a115d0ca7716">
+      <Output>
+        <StdOut>REMOTE_SHELL_START platform=Unix; executable=bash; input-sha256=C2385E79A0FECCF54773B95702E5EE649AD0D0938FF9A94DD3B9B9602CE5C5BC
+REMOTE_SHELL_EXIT exit=0; elapsed-ms=157
+ROW mode=absent exit=0 checkout=1 compose=0 unexpected=0 verdict=accepted=true diagnosis=GuardPassed
+ROW mode=present exit=2 checkout=0 compose=0 unexpected=0 verdict=accepted=false diagnosis=CacheTempContainerExists
+ROW mode=stopped exit=2 checkout=0 compose=0 unexpected=0 verdict=accepted=false diagnosis=CacheTempContainerExists
+ROW mode=garbage exit=2 checkout=0 compose=0 unexpected=0 verdict=accepted=false diagnosis=CacheTempContainerExists
+ROW mode=ps-error exit=2 checkout=0 compose=0 unexpected=0 verdict=accepted=false diagnosis=CacheDonorLookupFailed
+
+</StdOut>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="C849_Deploy_ordering_contract_is_pinned" storage="/work/worktrees/ws-31-d3/tests/antiphon.serverstack.tests/bin/debug/net9.0/antiphon.serverstack.tests.dll" id="1bbd8d3c-06ad-c3da-9528-80fb71ef8264">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="67471d59-89c2-4b8b-b9a2-c4984c5a948b" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.ServerStack.Tests/bin/Debug/net9.0/Antiphon.ServerStack.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.RemoteScriptContractTests" name="C849_Deploy_ordering_contract_is_pinned" />
+    </UnitTest>
+    <UnitTest name="C1105_Deploy_parent_orders_checkout_and_boot_files_before_recycle" storage="/work/worktrees/ws-31-d3/tests/antiphon.serverstack.tests/bin/debug/net9.0/antiphon.serverstack.tests.dll" id="9e0167ad-86a1-d619-162c-b58c9e6ec659">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="9378f937-aa23-464c-8d5f-30c36477466d" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.ServerStack.Tests/bin/Debug/net9.0/Antiphon.ServerStack.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.RemoteScriptContractTests" name="C1105_Deploy_parent_orders_checkout_and_boot_files_before_recycle" />
+    </UnitTest>
+    <UnitTest name="C849_Deploy_temp_names_saved_import_when_seed_is_missing" storage="/work/worktrees/ws-31-d3/tests/antiphon.serverstack.tests/bin/debug/net9.0/antiphon.serverstack.tests.dll" id="623dfa69-e90e-f607-388c-c3211b6b8e5a">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="3dc6e815-4f16-47dc-a219-ed597a69241b" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.ServerStack.Tests/bin/Debug/net9.0/Antiphon.ServerStack.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.RemoteScriptContractTests" name="C849_Deploy_temp_names_saved_import_when_seed_is_missing" />
+    </UnitTest>
+    <UnitTest name="C849_Deploy_temp_observes_inaccessible_docker_mountpoints_with_sudo" storage="/work/worktrees/ws-31-d3/tests/antiphon.serverstack.tests/bin/debug/net9.0/antiphon.serverstack.tests.dll" id="825d85b1-bb0a-d700-0257-5414874b51cb">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="59b94782-e1e1-406e-a737-7fbef2e9fd2a" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.ServerStack.Tests/bin/Debug/net9.0/Antiphon.ServerStack.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.RemoteScriptContractTests" name="C849_Deploy_temp_observes_inaccessible_docker_mountpoints_with_sudo" />
+    </UnitTest>
+    <UnitTest name="C0995_Deploy_temp_checks_host_absence_before_checkout" storage="/work/worktrees/ws-31-d3/tests/antiphon.serverstack.tests/bin/debug/net9.0/antiphon.serverstack.tests.dll" id="e1909ae0-f96f-cb62-155a-3c0397dc19b8">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Unit" />
+      </TestCategory>
+      <Execution id="1568829f-6e17-44e3-bb7f-a115d0ca7716" />
+      <Properties>
+        <Property>
+          <Key>Unit</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.ServerStack.Tests/bin/Debug/net9.0/Antiphon.ServerStack.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Scripts.RemoteScriptContractTests" name="C0995_Deploy_temp_checks_host_absence_before_checkout" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="1bbd8d3c-06ad-c3da-9528-80fb71ef8264" executionId="67471d59-89c2-4b8b-b9a2-c4984c5a948b" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="9e0167ad-86a1-d619-162c-b58c9e6ec659" executionId="9378f937-aa23-464c-8d5f-30c36477466d" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="623dfa69-e90e-f607-388c-c3211b6b8e5a" executionId="3dc6e815-4f16-47dc-a219-ed597a69241b" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="825d85b1-bb0a-d700-0257-5414874b51cb" executionId="59b94782-e1e1-406e-a737-7fbef2e9fd2a" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="e1909ae0-f96f-cb62-155a-3c0397dc19b8" executionId="1568829f-6e17-44e3-bb7f-a115d0ca7716" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="5" executed="5" passed="5" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="6434b33729aa" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="6434b33729aa/Antiphon.ServerStack.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

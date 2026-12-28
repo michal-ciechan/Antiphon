@@ -1,0 +1,112 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="821ddfd9-91be-464a-aca7-f27f3053398f" name="@6434b33729aa 2026-12-28 08:34:54.2604431" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-28T08:34:36.8328545Z" queuing="2026-12-28T08:34:36.8328545Z" start="2026-12-28T08:34:36.8328545Z" finish="2026-12-28T08:34:54.2624935Z" />
+  <TestSettings name="default" id="b121326e-8b97-48b9-9e2d-1dd515be7217">
+    <Deployment runDeploymentRoot="_6434b33729aa_2026-12-28_08_34_54.2604431" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="4026ea25-5689-436a-aec9-3e2e2db4bafa" testId="063fa223-5fab-98da-6e01-49f01eb1ac3d" testName="Startup_migrates_with_multiplexing_enabled_for_runtime" computerName="6434b33729aa" duration="00:00:16.1080259" startTime="2026-12-28T08:34:37.4133335+00:00" endTime="2026-12-28T08:34:53.5213594+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="4026ea25-5689-436a-aec9-3e2e2db4bafa">
+      <Output>
+        <StdOut>[testcontainers.org 00:00:06.86] Docker container e665f6a4c634 created
+[testcontainers.org 00:00:06.86] Start Docker container e665f6a4c634
+[testcontainers.org 00:00:07.54] Wait for Docker container e665f6a4c634 to complete readiness checks
+[testcontainers.org 00:00:07.54] Execute "pg_isready --host localhost --dbname postgres --username postgres" at Docker container e665f6a4c634
+[testcontainers.org 00:00:08.66] Execute "pg_isready --host localhost --dbname postgres --username postgres" at Docker container e665f6a4c634
+[testcontainers.org 00:00:09.79] Execute "pg_isready --host localhost --dbname postgres --username postgres" at Docker container e665f6a4c634
+[testcontainers.org 00:00:10.92] Execute "pg_isready --host localhost --dbname postgres --username postgres" at Docker container e665f6a4c634
+[testcontainers.org 00:00:11.06] Docker container e665f6a4c634 ready
+[testcontainers.org 00:00:14.57] Delete Docker container e665f6a4c634
+</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="a9936315-5db1-4eab-b47c-a3f194362370" testId="563d25c4-41ff-01cf-24a0-60f635884b2f" testName="Upgrade_preserves_legacy_data_and_enforces_conversation_scoped_identity" computerName="6434b33729aa" duration="00:00:16.5688891" startTime="2026-12-28T08:34:37.4133303+00:00" endTime="2026-12-28T08:34:53.9822194+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="a9936315-5db1-4eab-b47c-a3f194362370">
+      <Output>
+        <StdOut>[testcontainers.org 00:00:00.87] Connected to Docker:
+  Host: unix:///var/run/docker.sock
+  Server Version: 27.5.1
+  Kernel Version: 4.15.0-213-generic
+  API Version: 1.47
+  Operating System: Debian GNU/Linux 12 (bookworm) (containerized)
+  Total Memory: 125.90 GB
+[testcontainers.org 00:00:04.11] Docker container 924b1b3d33fc created
+[testcontainers.org 00:00:04.30] Start Docker container 924b1b3d33fc
+[testcontainers.org 00:00:04.97] Wait for Docker container 924b1b3d33fc to complete readiness checks
+[testcontainers.org 00:00:06.03] Docker container 924b1b3d33fc ready
+[testcontainers.org 00:00:06.78] Docker container b97ccfd51e4b created
+[testcontainers.org 00:00:06.79] Start Docker container b97ccfd51e4b
+[testcontainers.org 00:00:07.44] Wait for Docker container b97ccfd51e4b to complete readiness checks
+[testcontainers.org 00:00:07.46] Execute "pg_isready --host localhost --dbname postgres --username postgres" at Docker container b97ccfd51e4b
+[testcontainers.org 00:00:08.63] Execute "pg_isready --host localhost --dbname postgres --username postgres" at Docker container b97ccfd51e4b
+[testcontainers.org 00:00:09.75] Execute "pg_isready --host localhost --dbname postgres --username postgres" at Docker container b97ccfd51e4b
+[testcontainers.org 00:00:10.87] Execute "pg_isready --host localhost --dbname postgres --username postgres" at Docker container b97ccfd51e4b
+[testcontainers.org 00:00:11.02] Docker container b97ccfd51e4b ready
+[testcontainers.org 00:00:15.36] Delete Docker container b97ccfd51e4b
+</StdOut>
+        <StdErr>info: Antiphon.Messaging.Service.MessagingDbContextFactory[0]
+      PostgreSQL source Messaging design-time migrations uses Npgsql TCP keepalive True, idle 30s, interval 5s (zero uses OS timers when enabled). Configured PostgreSQL TCP keepalive idle 30s, interval 10s, count 3. Windows PostgreSQL reports tcp_keepalives_count as zero. Session idle-in-transaction timeout 600s, lock timeout 0s
+info: Antiphon.Messaging.Service.MessagingDbContextFactory[0]
+      PostgreSQL source Messaging design-time migrations uses Npgsql TCP keepalive True, idle 30s, interval 5s (zero uses OS timers when enabled). Configured PostgreSQL TCP keepalive idle 30s, interval 10s, count 3. Windows PostgreSQL reports tcp_keepalives_count as zero. Session idle-in-transaction timeout 600s, lock timeout 0s
+[TUnit] External span cap of 100 reached; subsequent spans will be dropped. Set TUNIT_OTEL_MAX_EXTERNAL_SPANS to raise the limit.
+</StdErr>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="Startup_migrates_with_multiplexing_enabled_for_runtime" storage="/work/worktrees/ws-31-d3/tests/antiphon.messaging.tests/bin/debug/net9.0/antiphon.messaging.tests.dll" id="063fa223-5fab-98da-6e01-49f01eb1ac3d">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+        <TestCategoryItem TestCategory="Slow" />
+      </TestCategory>
+      <Execution id="4026ea25-5689-436a-aec9-3e2e2db4bafa" />
+      <Properties>
+        <Property>
+          <Key>Slow</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Messaging.Tests/bin/Debug/net9.0/Antiphon.Messaging.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Messaging.Tests.Service.InboxConversationMigrationTests" name="Startup_migrates_with_multiplexing_enabled_for_runtime" />
+    </UnitTest>
+    <UnitTest name="Upgrade_preserves_legacy_data_and_enforces_conversation_scoped_identity" storage="/work/worktrees/ws-31-d3/tests/antiphon.messaging.tests/bin/debug/net9.0/antiphon.messaging.tests.dll" id="563d25c4-41ff-01cf-24a0-60f635884b2f">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+        <TestCategoryItem TestCategory="Slow" />
+      </TestCategory>
+      <Execution id="a9936315-5db1-4eab-b47c-a3f194362370" />
+      <Properties>
+        <Property>
+          <Key>Slow</Key>
+          <Value></Value>
+        </Property>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Messaging.Tests/bin/Debug/net9.0/Antiphon.Messaging.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Messaging.Tests.Service.InboxConversationMigrationTests" name="Upgrade_preserves_legacy_data_and_enforces_conversation_scoped_identity" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="063fa223-5fab-98da-6e01-49f01eb1ac3d" executionId="4026ea25-5689-436a-aec9-3e2e2db4bafa" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="563d25c4-41ff-01cf-24a0-60f635884b2f" executionId="a9936315-5db1-4eab-b47c-a3f194362370" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="2" executed="2" passed="2" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="6434b33729aa" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="6434b33729aa/Antiphon.Messaging.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

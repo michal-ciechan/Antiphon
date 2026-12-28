@@ -1,0 +1,195 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="b1e89c09-15f6-40a2-898e-8c3dae665f1e" name="@6434b33729aa 2026-12-28 08:42:25.1251053" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-28T08:40:58.7398461Z" queuing="2026-12-28T08:40:58.7398461Z" start="2026-12-28T08:40:58.7398461Z" finish="2026-12-28T08:42:25.1272828Z" />
+  <TestSettings name="default" id="943ee07b-b660-4fab-86fd-5c53d2c71eea">
+    <Deployment runDeploymentRoot="_6434b33729aa_2026-12-28_08_42_25.1251053" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="b49cee80-d0e3-447f-9037-39e79cb88c2b" testId="a5d5e707-81a0-40c1-98fd-b8bc89c6fc3e" testName="AttemptsAndMovesKeepSeparateWindows" computerName="6434b33729aa" duration="00:00:30.3771380" startTime="2026-12-28T08:41:19.4489748+00:00" endTime="2026-12-28T08:41:49.8261128+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="b49cee80-d0e3-447f-9037-39e79cb88c2b">
+      <Output>
+        <StdOut>[CARD-0204] SessionRunner__BaseUrl=http://127.0.0.1:1, Delegation__CheckInterpreterEnabled=false, Delegation__DiagnoseEnabled=false and Delegation__OutputDistillerEnabled=false for every Program boot in this assembly (inherited SessionRunner__BaseUrl='&lt;unset&gt;') - test hosts never launch on the production session-runner.
+[CARD-0298] Hangfire__ServerEnabled=false for every Program boot in this assembly - test hosts never start a Hangfire worker (no WMI census, no production-runner list).
+[CARD-1222] ZombieCensus__Enabled=false for every Program boot in this assembly - ZombieCensus:Enabled true off Windows fails startup validation.
+[CARD-2711] RepositoryGitMaintenance__Enabled=false for every Program boot in this assembly - its repository list defaults to the operator's C:\src\Antiphon checkout on Windows.
+[CARD-2816] Delegation__OrchestratorInstructions__Path=/tmp/aslot-24765b2e/antiphon-test-data/6ac85ec25f944d34bd1c05a3d91546ef/orchestrator/ANTIPHON_ORCHESTRATOR_INSTRUCTIONS.md for every Program boot in this assembly - test hosts never write the operator's orchestrator instructions file.
+[CARD-0045] cleared inherited ANTIPHON_PTY_BACKEND='inbox' — pty tests declare their backend; the suite means the same thing whoever launched it.
+[testcontainers.org 00:00:00.36] Connected to Docker:
+  Host: unix:///var/run/docker.sock
+  Server Version: 27.5.1
+  Kernel Version: 4.15.0-213-generic
+  API Version: 1.47
+  Operating System: Debian GNU/Linux 12 (bookworm) (containerized)
+  Total Memory: 125.90 GB
+[testcontainers.org 00:00:09.18] Docker container 7e41adf82f0e created
+[testcontainers.org 00:00:09.29] Start Docker container 7e41adf82f0e
+[testcontainers.org 00:00:10.40] Wait for Docker container 7e41adf82f0e to complete readiness checks
+[testcontainers.org 00:00:10.40] Execute "pg_isready --host localhost --dbname antiphon_test --username test" at Docker container 7e41adf82f0e
+[testcontainers.org 00:00:11.50] Execute "pg_isready --host localhost --dbname antiphon_test --username test" at Docker container 7e41adf82f0e
+[testcontainers.org 00:00:12.04] Docker container 7e41adf82f0e ready
+</StdOut>
+        <StdErr>C1420 schema-cache image key=67eb459444611c74a3b421fbe491bd42 ms=18481
+[TUnit] External span cap of 100 reached; subsequent spans will be dropped. Set TUNIT_OTEL_MAX_EXTERNAL_SPANS to raise the limit.
+</StdErr>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="e15554c7-2753-4c56-8a30-c18df7a46994" testId="cb6ffe72-44f0-b582-632b-bc2bea3db379" testName="BoundarySamplesRespectFifteenSeconds" computerName="6434b33729aa" duration="00:00:07.0852465" startTime="2026-12-28T08:41:49.8724919+00:00" endTime="2026-12-28T08:41:56.9577384+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="e15554c7-2753-4c56-8a30-c18df7a46994" />
+    <UnitTestResult executionId="86f916c2-7dbb-4555-8abe-3744f5921d06" testId="5febdab9-120b-d906-ea72-743e76249343" testName="ShortAndOverlappingTasksKeepAmbientMeaning" computerName="6434b33729aa" duration="00:00:05.3100905" startTime="2026-12-28T08:41:56.9597492+00:00" endTime="2026-12-28T08:42:02.2698397+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="86f916c2-7dbb-4555-8abe-3744f5921d06" />
+    <UnitTestResult executionId="219cfd5e-9eb9-4a2a-b9a7-4441e1f869b7" testId="81f445ea-54d2-9a1b-4354-fada2dc122ce" testName="RestartReconcilesMissedEventsWithoutClosingOpenTask" computerName="6434b33729aa" duration="00:00:04.6344231" startTime="2026-12-28T08:42:02.2710738+00:00" endTime="2026-12-28T08:42:06.9054969+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="219cfd5e-9eb9-4a2a-b9a7-4441e1f869b7" />
+    <UnitTestResult executionId="1d5500ec-f7e0-4438-a9f8-b4d4d066afd6" testId="06671b33-12e1-056a-94be-46340ac6d387" testName="LongTasksKeepStatisticsAfterRawExpiry" computerName="6434b33729aa" duration="00:00:09.5096376" startTime="2026-12-28T08:42:06.9067659+00:00" endTime="2026-12-28T08:42:16.4164035+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="1d5500ec-f7e0-4438-a9f8-b4d4d066afd6" />
+    <UnitTestResult executionId="fa8f9052-8cc1-40bc-9dc1-4c224f395d80" testId="4b2b0bac-0dd1-fa5e-f363-06a38b303f67" testName="ReusedSessionOpensAtAcceptance" computerName="6434b33729aa" duration="00:00:00.7365190" startTime="2026-12-28T08:42:16.4180888+00:00" endTime="2026-12-28T08:42:17.1546078+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="fa8f9052-8cc1-40bc-9dc1-4c224f395d80" />
+    <UnitTestResult executionId="a6fdb52e-8255-4f26-96f8-aa9a7bd9bd65" testId="31e6c0a2-7033-8a40-0f7a-a07ca9d5f4ec" testName="BackwardsTerminalClosesWithoutLeavingTheWindowOpen" computerName="6434b33729aa" duration="00:00:01.2283349" startTime="2026-12-28T08:42:17.1555344+00:00" endTime="2026-12-28T08:42:18.3838693+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="a6fdb52e-8255-4f26-96f8-aa9a7bd9bd65" />
+    <UnitTestResult executionId="104b51c2-beb7-4a6a-9bfa-76508f07d379" testId="5c910dde-b02c-7274-d409-b420c6aaac80" testName="KnownBoundariesWithMissingInteriorAreIncomplete" computerName="6434b33729aa" duration="00:00:01.8780392" startTime="2026-12-28T08:42:18.3849370+00:00" endTime="2026-12-28T08:42:20.2629762+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="104b51c2-beb7-4a6a-9bfa-76508f07d379" />
+    <UnitTestResult executionId="9c093e70-6a1a-4f1a-883c-bf2846a069d1" testId="a52f19ed-4141-f3dc-6164-c4e013ba27e3" testName="Observed_events_leave_the_poll" computerName="6434b33729aa" duration="00:00:00.7203475" startTime="2026-12-28T08:42:20.2640518+00:00" endTime="2026-12-28T08:42:20.9843993+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="9c093e70-6a1a-4f1a-883c-bf2846a069d1">
+      <Output>
+        <StdOut>[testcontainers.org 00:01:14.39] Stop Docker container 7e41adf82f0e
+</StdOut>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="AttemptsAndMovesKeepSeparateWindows" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.hostload.tests/bin/debug/net9.0/antiphon.server.hostload.tests.dll" id="a5d5e707-81a0-40c1-98fd-b8bc89c6fc3e">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="b49cee80-d0e3-447f-9037-39e79cb88c2b" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.HostLoad.Tests/bin/Debug/net9.0/Antiphon.Server.HostLoad.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.C1514TaskLoadWindowTests" name="AttemptsAndMovesKeepSeparateWindows" />
+    </UnitTest>
+    <UnitTest name="BoundarySamplesRespectFifteenSeconds" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.hostload.tests/bin/debug/net9.0/antiphon.server.hostload.tests.dll" id="cb6ffe72-44f0-b582-632b-bc2bea3db379">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="e15554c7-2753-4c56-8a30-c18df7a46994" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.HostLoad.Tests/bin/Debug/net9.0/Antiphon.Server.HostLoad.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.C1514TaskLoadWindowTests" name="BoundarySamplesRespectFifteenSeconds" />
+    </UnitTest>
+    <UnitTest name="ShortAndOverlappingTasksKeepAmbientMeaning" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.hostload.tests/bin/debug/net9.0/antiphon.server.hostload.tests.dll" id="5febdab9-120b-d906-ea72-743e76249343">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="86f916c2-7dbb-4555-8abe-3744f5921d06" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.HostLoad.Tests/bin/Debug/net9.0/Antiphon.Server.HostLoad.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.C1514TaskLoadWindowTests" name="ShortAndOverlappingTasksKeepAmbientMeaning" />
+    </UnitTest>
+    <UnitTest name="RestartReconcilesMissedEventsWithoutClosingOpenTask" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.hostload.tests/bin/debug/net9.0/antiphon.server.hostload.tests.dll" id="81f445ea-54d2-9a1b-4354-fada2dc122ce">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="219cfd5e-9eb9-4a2a-b9a7-4441e1f869b7" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.HostLoad.Tests/bin/Debug/net9.0/Antiphon.Server.HostLoad.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.C1514TaskLoadWindowTests" name="RestartReconcilesMissedEventsWithoutClosingOpenTask" />
+    </UnitTest>
+    <UnitTest name="LongTasksKeepStatisticsAfterRawExpiry" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.hostload.tests/bin/debug/net9.0/antiphon.server.hostload.tests.dll" id="06671b33-12e1-056a-94be-46340ac6d387">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="1d5500ec-f7e0-4438-a9f8-b4d4d066afd6" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.HostLoad.Tests/bin/Debug/net9.0/Antiphon.Server.HostLoad.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.C1514TaskLoadWindowTests" name="LongTasksKeepStatisticsAfterRawExpiry" />
+    </UnitTest>
+    <UnitTest name="ReusedSessionOpensAtAcceptance" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.hostload.tests/bin/debug/net9.0/antiphon.server.hostload.tests.dll" id="4b2b0bac-0dd1-fa5e-f363-06a38b303f67">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="fa8f9052-8cc1-40bc-9dc1-4c224f395d80" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.HostLoad.Tests/bin/Debug/net9.0/Antiphon.Server.HostLoad.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.C1514TaskLoadWindowTests" name="ReusedSessionOpensAtAcceptance" />
+    </UnitTest>
+    <UnitTest name="BackwardsTerminalClosesWithoutLeavingTheWindowOpen" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.hostload.tests/bin/debug/net9.0/antiphon.server.hostload.tests.dll" id="31e6c0a2-7033-8a40-0f7a-a07ca9d5f4ec">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="a6fdb52e-8255-4f26-96f8-aa9a7bd9bd65" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.HostLoad.Tests/bin/Debug/net9.0/Antiphon.Server.HostLoad.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.C1514TaskLoadWindowTests" name="BackwardsTerminalClosesWithoutLeavingTheWindowOpen" />
+    </UnitTest>
+    <UnitTest name="KnownBoundariesWithMissingInteriorAreIncomplete" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.hostload.tests/bin/debug/net9.0/antiphon.server.hostload.tests.dll" id="5c910dde-b02c-7274-d409-b420c6aaac80">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="104b51c2-beb7-4a6a-9bfa-76508f07d379" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.HostLoad.Tests/bin/Debug/net9.0/Antiphon.Server.HostLoad.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.C1514TaskLoadWindowTests" name="KnownBoundariesWithMissingInteriorAreIncomplete" />
+    </UnitTest>
+    <UnitTest name="Observed_events_leave_the_poll" storage="/work/worktrees/ws-31-d3/tests/antiphon.server.hostload.tests/bin/debug/net9.0/antiphon.server.hostload.tests.dll" id="a52f19ed-4141-f3dc-6164-c4e013ba27e3">
+      <TestCategory>
+        <TestCategoryItem TestCategory="Integration" />
+      </TestCategory>
+      <Execution id="9c093e70-6a1a-4f1a-883c-bf2846a069d1" />
+      <Properties>
+        <Property>
+          <Key>Integration</Key>
+          <Value></Value>
+        </Property>
+      </Properties>
+      <TestMethod codeBase="/work/worktrees/ws-31-d3/tests/Antiphon.Server.HostLoad.Tests/bin/Debug/net9.0/Antiphon.Server.HostLoad.Tests.dll" adapterTypeName="executor://TUnitExtension/1.44.0.0" className="Antiphon.Tests.Application.C1514TaskLoadWindowTests" name="Observed_events_leave_the_poll" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="a5d5e707-81a0-40c1-98fd-b8bc89c6fc3e" executionId="b49cee80-d0e3-447f-9037-39e79cb88c2b" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="cb6ffe72-44f0-b582-632b-bc2bea3db379" executionId="e15554c7-2753-4c56-8a30-c18df7a46994" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5febdab9-120b-d906-ea72-743e76249343" executionId="86f916c2-7dbb-4555-8abe-3744f5921d06" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="81f445ea-54d2-9a1b-4354-fada2dc122ce" executionId="219cfd5e-9eb9-4a2a-b9a7-4441e1f869b7" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="06671b33-12e1-056a-94be-46340ac6d387" executionId="1d5500ec-f7e0-4438-a9f8-b4d4d066afd6" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="4b2b0bac-0dd1-fa5e-f363-06a38b303f67" executionId="fa8f9052-8cc1-40bc-9dc1-4c224f395d80" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="31e6c0a2-7033-8a40-0f7a-a07ca9d5f4ec" executionId="a6fdb52e-8255-4f26-96f8-aa9a7bd9bd65" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="5c910dde-b02c-7274-d409-b420c6aaac80" executionId="104b51c2-beb7-4a6a-9bfa-76508f07d379" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="a52f19ed-4141-f3dc-6164-c4e013ba27e3" executionId="9c093e70-6a1a-4f1a-883c-bf2846a069d1" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="9" executed="9" passed="9" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <CollectorDataEntries>
+      <Collector agentName="6434b33729aa" uri="datacollector://TUnitExtensionHtmlReporter/1.44.0.0" collectorDisplayName="TUnit">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="6434b33729aa/Antiphon.Server.HostLoad.Tests-linux-net9.0-report.html" />
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>
