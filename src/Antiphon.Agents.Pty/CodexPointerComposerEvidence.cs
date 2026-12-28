@@ -6,6 +6,9 @@ public static class CodexPointerComposerEvidence
     public static bool IsComplete(string screen, string body) =>
         TryReadComposer(screen, out var content) && ComposerDeliveryEvidence.WholeBodyEquals(body, content);
 
+    public static bool HoldsText(string screen) =>
+        TryReadComposer(screen, out var content) && !string.IsNullOrWhiteSpace(content);
+
     public static int MatchingPrefixLength(string screen, string body)
     {
         if (!TryReadComposer(screen, out var content)) return 0;

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Antiphon.Agents.Pty;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
@@ -293,13 +294,25 @@ public sealed partial class SessionMessageQueueService
         && TryReadComposerRegion(AgentKind.ClaudeCode, snapshot.RenderedScreen, out var composer)
         && ComposerDeliveryEvidence.IsVisible(body.Contains('\n') ? string.Empty : composer, composer, body);
 
-    // CARD-2822: Claude's box is readable and shows something else than this body, or something behind it.
-    private async Task<bool> ClaudeBoxHoldsOtherTextAsync(Guid sessionId, string body, CancellationToken ct) =>
+    // CARD-2822: what Claude's box shows if that is something else than this body, or something behind it. Else null.
+    // A placeholder alone counts as the body, as for CARD-1505, except for a command of one line: Claude never collapses that.
+    private async Task<string?> ReadOtherTextInClaudesBoxAsync(Guid sessionId, string body, CancellationToken ct) =>
         await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } snapshot
         && TryReadComposerRegion(AgentKind.ClaudeCode, snapshot.RenderedScreen, out var composer)
         && !ClaudeScreen.ComposerContentIsEmpty(composer)
-        && (!ComposerDeliveryEvidence.IsVisible(body.Contains('\n') ? string.Empty : composer, composer, body)
-            || ComposerDeliveryEvidence.TextFollows(composer, body));
+        && (!ComposerDeliveryEvidence.IsVisible(
+                body.StartsWith('/') && !body.Contains('\n') ? composer : string.Empty, composer, body)
+            || ComposerDeliveryEvidence.TextFollows(composer, body)) ? composer : null;
+
+    // CARD-2822: the box shows the body for certain, whatever follows it. No captured Grok frame shows a message there.
+    private bool BoxShowsBody(AgentKind? kind, string screen, string body) => kind switch
+    {
+        AgentKind.ClaudeCode => TryReadComposerRegion(AgentKind.ClaudeCode, screen, out var composer)
+            && (ComposerDeliveryEvidence.IsVisible(composer, composer, body)
+                || body.Contains('\n') && composer.Contains($" +{body.Count(c => c == '\n')} lines]", StringComparison.Ordinal)),
+        _ => DeliveryEvidenceFor(kind).PointerComposerPrefixLength(screen, body)
+            >= ComposerDeliveryEvidence.NormalizedLength(body),
+    };
 
     private bool ComposerReadsEmpty(AgentKind? kind, string screen) => kind switch
     {
@@ -309,25 +322,78 @@ public sealed partial class SessionMessageQueueService
         _ => DeliveryEvidenceFor(kind).CanAcceptCorrection(screen),
     };
 
-    // CARD-2822: a person's unfinished text stands in the terminal, as far as this server typed it. An Esc or a deleted
-    // word can end it without the record of the keys noticing. So does a box that twice reads empty or, for Claude, as
-    // the whole body and nothing else.
-    private async Task<bool> PersonsTextStandsAsync(Guid sessionId, AgentKind? kind, string body, CancellationToken ct)
+    /// <summary>
+    /// CARD-2822: how long a person's unfinished text holds a message back, from the last key. Without a limit one
+    /// forgotten letter would shut the agent off, and a terminal that hangs would never be restarted.
+    /// </summary>
+    internal static readonly TimeSpan PersonsTextLimit = TimeSpan.FromMinutes(10);
+
+    private enum PersonsText { None, Stands, Abandoned }
+
+    // Text in Claude's box that no key of the server explains: a herdr pane, or a restart of the server. The time of
+    // its last key is not known, so the limit runs from its last change that the queue saw.
+    private readonly ConcurrentDictionary<Guid, (string Text, DateTime Since)> _unexplainedText = new();
+
+    // CARD-2822: what the server knows of a person's keys, and Claude's box. An Esc or a deleted word can end a text
+    // without the record of the keys noticing. So does a box that twice reads empty or, for Claude, as the whole body
+    // and nothing else.
+    private async Task<PersonsText> ReadPersonsTextAsync(Guid sessionId, AgentKind? kind, string body, CancellationToken ct)
     {
-        if (!_runtime.HasPersonsText(sessionId))
-            return false;
+        if (_runtime.PersonsTextAge(sessionId) is not { } age)
+        {
+            if (kind != AgentKind.ClaudeCode || await ReadOtherTextInClaudesBoxAsync(sessionId, body, ct) is not { } other)
+            {
+                _unexplainedText.TryRemove(sessionId, out _);
+                return PersonsText.None;
+            }
+            var seen = _unexplainedText.AddOrUpdate(sessionId, _ => (other, UtcNow()), (_, before) =>
+                ComposerDeliveryEvidence.WholeBodyEquals(before.Text, other) ? before : (other, UtcNow()));
+            return UtcNow() - seen.Since < PersonsTextLimit ? PersonsText.Stands : PersonsText.Abandoned;
+        }
+        var ended = await ReadsTwiceAsync(sessionId, screen => ComposerReadsEmpty(kind, screen)
+            || kind == AgentKind.ClaudeCode && TryReadComposerRegion(AgentKind.ClaudeCode, screen, out var composer)
+                && ComposerDeliveryEvidence.WholeBodyEquals(body, composer), ct);
+        if (ended && !_runtime.IsPersonTyping(sessionId))
+            return PersonsText.None;
+        if (age < PersonsTextLimit)
+            return PersonsText.Stands;
+        // The Enter that now follows ends the record of the keys. If the terminal swallows it, the text is as old as before.
+        if (kind == AgentKind.ClaudeCode && await ReadOtherTextInClaudesBoxAsync(sessionId, body, ct) is { } old)
+            _unexplainedText[sessionId] = (old, UtcNow() - age);
+        return PersonsText.Abandoned;
+    }
+
+    private async Task<bool> ReadsTwiceAsync(Guid sessionId, Func<string, bool> asked, CancellationToken ct)
+    {
         for (var look = 0; look < 2; look++)
         {
             if (look > 0)
                 await Task.Delay(TimeSpan.FromMilliseconds(Math.Clamp(_verification.PostEvidenceSettleMs, 0, 3_000)), _timeProvider, ct);
-            if (await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is not { } snapshot
-                || !ComposerReadsEmpty(kind, snapshot.RenderedScreen)
-                    && !(kind == AgentKind.ClaudeCode && TryReadComposerRegion(AgentKind.ClaudeCode, snapshot.RenderedScreen,
-                        out var composer) && ComposerDeliveryEvidence.WholeBodyEquals(body, composer)))
-                return true;
+            if (await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is not { } snapshot || !asked(snapshot.RenderedScreen))
+                return false;
         }
-        return _runtime.IsPersonTyping(sessionId);
+        return true;
     }
+
+    private enum Retry { Type, EnterOnly, Wait }
+
+    // CARD-2822: Codex and Grok show a long message as a placeholder, so a box that is not empty may still hold it. Without
+    // a readable box a dialog may be open, where an Enter would choose. DeliverAsync knows what to do with an overlay.
+    private async Task<Retry> HowToRetryAsync(Guid sessionId, AgentKind kind, CancellationToken ct)
+    {
+        if (kind != AgentKind.Grok && !DeliveryEvidenceFor(kind).JudgesSubmitFromComposer)
+            return Retry.Type;
+        if (await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is not { } snapshot)
+            return Retry.Wait;
+        if (ShowsTerminalOverlay(kind, snapshot.RenderedScreen)
+            || await ReadsTwiceAsync(sessionId, screen => ComposerReadsEmpty(kind, screen), ct))
+            return Retry.Type;
+        return BoxHoldsText(kind, snapshot.RenderedScreen) ? Retry.EnterOnly : Retry.Wait;
+    }
+
+    private bool BoxHoldsText(AgentKind? kind, string screen) => kind == AgentKind.Grok
+        ? GrokComposerScreen.Classify(screen) == GrokComposerState.Draft
+        : DeliveryEvidenceFor(kind).ComposerHoldsText(screen);
 
     // Shared CARD-0650 screen judgement: Claude's box must read empty twice; a hidden or
     // unreadable box holds even when a collapsed paste has no visible body head.

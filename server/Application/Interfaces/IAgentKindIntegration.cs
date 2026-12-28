@@ -259,6 +259,9 @@ public interface IAgentKindDeliveryEvidence
     /// <summary>Positive evidence of a current, empty composer, including during a tool call.</summary>
     bool CanAcceptCorrection(string screen) => false;
 
+    /// <summary>The composer on <paramref name="screen"/> is readable for certain and holds some text (CARD-2822).</summary>
+    bool ComposerHoldsText(string screen) => false;
+
     /// <summary>True when the composer on <paramref name="screen"/> shows the whole pointer <paramref name="body"/>.</summary>
     bool PointerComposerIsComplete(string screen, string body);
 

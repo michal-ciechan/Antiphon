@@ -698,8 +698,11 @@ public sealed partial class SessionMessageQueueService
                     // CARD-2821: a screen that nobody could read says nothing about the session. As a row, the
                     // attempt gets its record or its Enter later, and a terminal that takes none is found then.
                     // CARD-2822: nor does a person's text, and the row waits for its end.
-                    unfinished = (nowBody, nowBaseline, outcome.HeldByDraft && !IsCompactCommand(kind, nowBody));
-                    throw new InputDeliveryUncertainException(sessionId);
+                    // A /compact whose Enter was sent keeps its own rule (CARD-2809).
+                    var waits = outcome.HeldByDraft
+                        && (outcome.Verdict == DeliveryVerdict.NoComposerEvidence || !IsCompactCommand(kind, nowBody));
+                    unfinished = (nowBody, nowBaseline, waits);
+                    throw new InputDeliveryUncertainException(sessionId, waits ? HeldByDraftAnswer : null);
                 }
                 if (outcome.Verdict != DeliveryVerdict.NoTranscriptRecord)
                     unfinished = null;
@@ -1350,8 +1353,8 @@ public sealed partial class SessionMessageQueueService
                     };
                 }
 
-                throw new ConflictException(
-                    "Message delivery could not be verified — the terminal did not accept it "
+                throw new ConflictException(outcome.HeldByDraft ? HeldByDraftAnswer + "."
+                    : "Message delivery could not be verified — the terminal did not accept it "
                     + $"({Describe(outcome.Verdict)}). See the agent's incidents.");
             }
         }
@@ -1861,9 +1864,9 @@ public sealed partial class SessionMessageQueueService
 
             // A manual promotion can also finish a paste left by a previous attempt.
             var typed = WasTyped(message, session.AgentKind);
-            if (typed && !correction && await PersonsTextStandsAsync(sessionId, session.AgentKind, message.Body, ct))
-                throw new ConflictException(SendNowHold(
-                    "Somebody's unfinished text is in the terminal. Submit or clear it first", message.CreatedAt));
+            if (typed && !correction
+                && await ReadPersonsTextAsync(sessionId, session.AgentKind, message.Body, ct) == PersonsText.Stands)
+                throw new ConflictException(SendNowHold(HeldByDraftAnswer, message.CreatedAt));
             if (session.AgentKind == AgentKind.ClaudeCode && (correction || typed))
             {
                 var reading = await ClassifyTypedComposerAsync(sessionId, session.AgentKind, [(message.Id, message.Body)], ct);
@@ -1879,6 +1882,15 @@ public sealed partial class SessionMessageQueueService
                 if (typed && IsCompactCommand(session.AgentKind, message.Body)
                     && !DeliveryGenerationChanged(message, session.StartedAt))
                     throw new ConflictException("This /compact was already typed in this session generation.");
+            }
+            else if (typed && !correction && !DeliveryGenerationChanged(message, SessionGeneration.Normalize(session.StartedAt))
+                && await HowToRetryAsync(sessionId, session.AgentKind, ct) is var retry and not Retry.Type)
+            {
+                if (retry == Retry.Wait)
+                    throw new ConflictException(SendNowHold("The message was typed before and may still stand in the "
+                        + "terminal, whose input box cannot be read. Look at the session first", message.CreatedAt));
+                await EnterOnlyConfirmLockedAsync(store, sessionId, [message], message.Body, ct, ceilings, boxNotEmpty: true);
+                return await ReconciledQueueAsync(sessionId, message, ct);
             }
             else if (correction)
             {
@@ -2002,8 +2014,8 @@ public sealed partial class SessionMessageQueueService
                     await PublishQueueChangedAsync(retained, ct);
                     return retained;
                 }
-                throw new ConflictException(SendNowHold(
-                    "Message delivery could not be verified — the terminal did not accept it "
+                throw new ConflictException(SendNowHold(outcome.HeldByDraft ? HeldByDraftAnswer
+                    : "Message delivery could not be verified — the terminal did not accept it "
                     + $"({Describe(outcome.Verdict)}). The message has been returned to the queue", message.CreatedAt));
             }
 
@@ -3159,10 +3171,28 @@ public sealed partial class SessionMessageQueueService
                 .All(m => !DeliveryGenerationChanged(m, sessionGeneration)))
         {
             // CARD-2822: the body may stand in front of a person's text. Neither an Enter nor a second body goes there.
-            if (await PersonsTextStandsAsync(sessionId, sessionKind, body, ct)) return FlushResult.Nothing;
+            if (await ReadPersonsTextAsync(sessionId, sessionKind, body, ct) == PersonsText.Stands)
+            {
+                await ReportHeldByDraftAsync(sessionId, head.LastDeliveryStartedAt ?? head.CreatedAt);
+                return FlushResult.Nothing;
+            }
             var retryReading = await ClassifyTypedComposerAsync(sessionId, sessionKind, [(head.Id, body)], ct);
             if (ComposerStillHoldsTypedBody(retryReading.Finding))
                 return await EnterOnlyConfirmLockedAsync(store, sessionId, run, body, ct, ceilings);
+            if (retryReading.Finding == TypedComposerFinding.Clear
+                && await HowToRetryAsync(sessionId, sessionKind, ct) is var retry and not Retry.Type)
+            {
+                if (retry == Retry.EnterOnly)
+                    return await EnterOnlyConfirmLockedAsync(store, sessionId, run, body, ct, ceilings, boxNotEmpty: true);
+                if (UtcNow() - (head.LastDeliveryStartedAt ?? head.CreatedAt) < PersonsTextLimit)
+                    return FlushResult.Nothing;
+                foreach (var message in run)
+                    message.DeliveryAttempts = MaxAttempts;
+                await store.SaveAsync(ct);
+                await HandleDeliveryFailureAsync(sessionId, run.Select(m => m.Id).ToList(), DeliveryVerdict.NoTranscriptRecord,
+                    ct, sessionGeneration, heldByDraft: true, mayHaveArrived: true);
+                return FlushResult.Failed;
+            }
             if (retryReading.Finding != TypedComposerFinding.Clear)
             {
                 _logger.LogInformation(
@@ -3928,7 +3958,7 @@ public sealed partial class SessionMessageQueueService
                 return FlushResult.Nothing;
             // CARD-2822: a person's text can stay for longer than the window in which a Sent row is looked at. A Pending
             // row waits for its end, and the transcript and the box are asked again before anything is typed.
-            personsText = await PersonsTextStandsAsync(sessionId, sessionKind, body, ct);
+            personsText = await ReadPersonsTextAsync(sessionId, sessionKind, body, ct) == PersonsText.Stands;
             var reading = personsText
                 ? new TypedComposerReading(TypedComposerFinding.Clear, remaining[0].Id)
                 : await ClassifyTypedComposerAsync(sessionId, sessionKind, [(remaining[0].Id, body)], ct);
@@ -3975,11 +4005,15 @@ public sealed partial class SessionMessageQueueService
         return FlushResult.Nothing;
     }
 
-    private static bool CanRetryEnter(AgentKind? kind, string screen, string body, bool correction, out string? draft)
+    // anyText: the limit of a person's text is over, or the box of Codex or Grok cannot be read more closely (CARD-2822).
+    private static bool CanRetryEnter(
+        AgentKind? kind, string screen, string body, bool correction, out string? draft, bool anyText = false)
     {
         draft = null;
         if (kind != AgentKind.ClaudeCode || !ClaudeScreen.TryReadComposer(screen, out draft))
-            return !correction; // Ordinary overflow has its own CARD-2742 reading.
+            return !correction || anyText && kind != AgentKind.ClaudeCode; // Ordinary overflow has its own CARD-2742 reading.
+        if (anyText)
+            return true;
         if (draft.StartsWith("[Pasted text #", StringComparison.Ordinal) && body.Contains('\n'))
             return draft.EndsWith($" +{body.Count(c => c == '\n')} lines]", StringComparison.Ordinal);
         return correction ? ComposerDeliveryEvidence.WholeBodyEquals(body, draft)
@@ -3992,7 +4026,7 @@ public sealed partial class SessionMessageQueueService
         IReadOnlyList<SessionQueuedMessage> run,
         string body,
         CancellationToken ct,
-        PtyDeliveryCeilings ceilings, bool sendingCorrectionNow = false)
+        PtyDeliveryCeilings ceilings, bool sendingCorrectionNow = false, bool boxNotEmpty = false)
     {
         foreach (var message in run)
             if (!await SupervisionInputCurrentAsync(store, message, ct)) return FlushResult.Nothing;
@@ -4015,12 +4049,16 @@ public sealed partial class SessionMessageQueueService
                 Math.Max(0, _verification.UnobservableBaselineConfirmClockToleranceSeconds));
         }
 
-        if (await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is not { } before)
+        if (await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is not { } before
+            || boxNotEmpty && !BoxHoldsText(kind, before.RenderedScreen))
             return FlushResult.Nothing;
 
         var correction = IsCorrection(head);
-        if (!CanRetryEnter(kind, before.RenderedScreen, body, correction, out var draft))
+        var abandoned = await ReadPersonsTextAsync(sessionId, kind, body, ct) == PersonsText.Abandoned;
+        if (!CanRetryEnter(kind, before.RenderedScreen, body, correction, out var draft, abandoned || boxNotEmpty))
             return FlushResult.Nothing;
+        // Then the message may have left the box long ago, without a record. It must not be typed a second time.
+        var mayHaveArrived = abandoned && !BoxShowsBody(kind, before.RenderedScreen, body);
 
         var submitBaseline = await SettlePostEvidenceAsync(sessionId, ct);
         var capturedGeneration = await CaptureSessionGenerationAsync(sessionId, ct);
@@ -4037,8 +4075,12 @@ public sealed partial class SessionMessageQueueService
             }
             PointerMilestone(sessionId, pointerAttempt, "enter-only");
         }
-        if (!correction && pointerAttempt is null && await PersonsTextStandsAsync(sessionId, kind, body, ct))
-            return FlushResult.Nothing; // CARD-2822
+        if (!correction && pointerAttempt is null
+            && await ReadPersonsTextAsync(sessionId, kind, body, ct) == PersonsText.Stands)
+        {
+            await ReportHeldByDraftAsync(sessionId, head.LastDeliveryStartedAt ?? head.CreatedAt);
+            return FlushResult.Nothing;
+        }
         try
         {
             await _runtime.SendInputAsync(sessionId, "\r", ct, taskLaunch: await TaskLaunchForAsync(store, head, ct),
@@ -4055,6 +4097,13 @@ public sealed partial class SessionMessageQueueService
                 "Enter-only recovery for session {SessionId} was withheld ({Reason}); leaving {Count} message(s) for a later sweep",
                 sessionId, ex.Reason, run.Count);
             return FlushResult.Nothing;
+        }
+
+        if (mayHaveArrived)
+        {
+            foreach (var message in run)
+                message.DeliveryAttempts = MaxAttempts;
+            await store.SaveAsync(CancellationToken.None);
         }
 
         if (sendingCorrectionNow)
@@ -4140,15 +4189,21 @@ public sealed partial class SessionMessageQueueService
         foreach (var message in run)
         {
             BootPromptDeliveryHistory.RecordAttempt(store.BootHistory, message, UtcNow());
-            message.DeliveryAttempts++;
+            // Neither does a cycle count that a person ended by typing: three of them are no reason to give up.
+            if (!mayHaveArrived && !outcome.HeldByDraft)
+                message.DeliveryAttempts++;
         }
         await store.SaveAsync(ct);
         using (var boundaryScope = _scopeFactory.CreateScope())
             if (boundaryScope.ServiceProvider.GetService<LandDeliveryBoundary>() is { } chargeBoundary)
                 await chargeBoundary.ReachedAsync(
                     "queue-enter-only-charged", head.ExecutionTaskId ?? Guid.Empty, head.Id, ct);
+        // A terminal that took the Enter does not hang.
+        var tookEnter = mayHaveArrived && await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } after
+            && ComposerReadsEmpty(kind, after.RenderedScreen);
         await HandleDeliveryFailureAsync(sessionId, ids, outcome.Verdict, ct, capturedGeneration,
-            enterOnlyRecovery: true, pointerConsumed: outcome.PointerConsumed, heldByDraft: outcome.HeldByDraft);
+            enterOnlyRecovery: true, pointerConsumed: outcome.PointerConsumed,
+            heldByDraft: outcome.HeldByDraft || tookEnter, mayHaveArrived: mayHaveArrived);
         return FlushResult.Failed;
     }
 
@@ -4523,6 +4578,7 @@ public sealed partial class SessionMessageQueueService
             LastDeliveryBaselineSequence = baseline.Observable ? baseline.MaxSequence : null,
         });
         await store.SaveAsync(ct);
+        if (waits) await ReportHeldByDraftAsync(sessionId, started);
         await PublishQueueChangedAsync(await GetQueueAsync(sessionId, ct), ct);
     }
 
@@ -4890,7 +4946,8 @@ public sealed partial class SessionMessageQueueService
         }
         catch (ProviderDialogInputRefusedException ex) when (submitting && (SubmitRefusalKeepsCustody(ex.Reason)
             // CARD-2822: a person's key overtook the Enter. The body stands in the box, in front of their text.
-            || ex.Reason == ConditionalInputOutcomes.StaleObservation && _runtime.HasPersonsText(sessionId)))
+            || ex.Reason == ConditionalInputOutcomes.StaleObservation
+                && (_runtime.IsPersonTyping(sessionId) || _runtime.PersonsTextAge(sessionId) < PersonsTextLimit)))
         {
             // CARD-2488: the submitting Enter (or a confirm-loop re-Enter) was refused because the
             // dialog could not be observed (a failed or slow runner read) or a dialog now covers
@@ -4902,7 +4959,8 @@ public sealed partial class SessionMessageQueueService
                 "Submit Enter for session {SessionId} was withheld ({Reason}) after the body was typed; "
                 + "the body keeps custody and a later pass presses Enter only",
                 sessionId, ex.Reason);
-            return new DeliveryOutcome(DeliveryVerdict.NoComposerEvidence, ex.Reason, SubmitWithheld: true);
+            var held = ex.Reason == ConditionalInputOutcomes.StaleObservation;
+            return new DeliveryOutcome(DeliveryVerdict.NoComposerEvidence, ex.Reason, SubmitWithheld: !held, HeldByDraft: held);
         }
         catch (ProviderDialogInputRefusedException ex)
         {
@@ -5179,8 +5237,7 @@ public sealed partial class SessionMessageQueueService
             // CARD-2822: an Enter now would submit what a person is typing. A correction and a pointer have their own
             // checks: they get another Enter only while the box holds the whole of them and nothing else.
             if (mayReEnter && !correction && pointerAttempt is null
-                && (await PersonsTextStandsAsync(sessionId, kind, body, ct)
-                    || kind == AgentKind.ClaudeCode && await ClaudeBoxHoldsOtherTextAsync(sessionId, body, ct)))
+                && await ReadPersonsTextAsync(sessionId, kind, body, ct) == PersonsText.Stands)
             {
                 mayReEnter = false;
                 heldByDraft = true;
@@ -5796,17 +5853,18 @@ public sealed partial class SessionMessageQueueService
     internal async Task HandleDeliveryFailureAsync(
         Guid sessionId, IReadOnlyList<Guid>? messageIds, DeliveryVerdict verdict, CancellationToken ct,
         DateTime? capturedGeneration = null, bool enterOnlyRecovery = false, bool pointerConsumed = false,
-        bool heldByDraft = false)
+        bool heldByDraft = false, bool mayHaveArrived = false)
     {
-        await HandleDeliveryFailureCoreAsync(
-            sessionId, messageIds, verdict, ct, capturedGeneration, enterOnlyRecovery, pointerConsumed, heldByDraft);
+        await HandleDeliveryFailureCoreAsync(sessionId, messageIds, verdict, ct, capturedGeneration,
+            enterOnlyRecovery, pointerConsumed, heldByDraft, mayHaveArrived);
         if (messageIds is { Count: > 0 })
             await PageLostDeliveriesAsync(sessionId, ct);
     }
 
     private async Task HandleDeliveryFailureCoreAsync(
         Guid sessionId, IReadOnlyList<Guid>? messageIds, DeliveryVerdict verdict, CancellationToken ct,
-        DateTime? capturedGeneration, bool enterOnlyRecovery, bool pointerConsumed, bool heldByDraft)
+        DateTime? capturedGeneration, bool enterOnlyRecovery, bool pointerConsumed, bool heldByDraft,
+        bool mayHaveArrived)
     {
         CompletionDeliveryFailed();
         if (messageIds is { Count: > 0 })
@@ -5951,7 +6009,8 @@ public sealed partial class SessionMessageQueueService
                 // three attempts on a session that is perfectly healthy and merely still waking.
                 // A session that DID start working and then stalled has a non-null baseline and is
                 // deliberately left to CARD-0055's original design.
-                if (verdict == DeliveryVerdict.NoComposerEvidence)
+                // CARD-2822: beside a person's text no attempt is refunded. It says that the message was typed.
+                if (verdict == DeliveryVerdict.NoComposerEvidence && !heldByDraft)
                 {
                     var grace = TimeSpan.FromMinutes(
                         Math.Max(0, _verification.PreFirstTurnNoEvidenceGraceMinutes));
@@ -5983,6 +6042,7 @@ public sealed partial class SessionMessageQueueService
                 // CARD-0103; same all-or-nothing rule for the kill.
                 var clockTolerance = TimeSpan.FromSeconds(30);
                 if (verdict == DeliveryVerdict.NoTranscriptRecord
+                    && !heldByDraft && !mayHaveArrived
                     && reverting.Count > 0
                     && _runtime.TryGetTranscriptPersistFailure(sessionId, out var failure)
                     && reverting.All(m =>
@@ -6036,7 +6096,8 @@ public sealed partial class SessionMessageQueueService
                 messages.Select(m => m.Id).ToArray(), kind, Parked: parked > 0, CompactAtCap: capReachedCompact,
                 RefundedSince: preFirstTurn || persistBlind ? refundOldestCreatedAt : null,
                 Blind: persistFailure, EnterOnly: enterOnlyRecovery, AlwaysOn: agent?.AlwaysOn == true,
-                HeldByDraft: heldByDraft);
+                HeldByDraftSince: heldByDraft ? messages.Min(m => (DateTime?)(m.LastDeliveryStartedAt ?? m.CreatedAt)) : null,
+                MayHaveArrived: mayHaveArrived);
             var auditId = await SaveVerdictAsync(store, failedRun, ct);
 
             // Asked before the kill decision AND before the incident text is written, so both tell

@@ -508,6 +508,8 @@ GET    /api/sessions/{id}/pending-notes?since={sequence}&limit={n}  pending note
 POST   /api/sessions/{id}/messages           enqueue (Now / WhenIdle). Now: 409 input_delivery_unknown as below;
                                              read the session's transcript, and its queue, which keeps
                                              a message whose Enter was withheld and finishes it (CARD-2821).
+                                             If a person's unfinished text holds the Enter back, the detail
+                                             says so, and for how long at most (CARD-2822).
                                              503 input_not_sent: nothing was sent or queued, because the
                                              runner was away or the screen held input (the detail says why).
                                              413 input_too_long: the same, and a second try does not help.
@@ -516,7 +518,9 @@ POST   /api/sessions/{id}/messages/{messageId}/abandon  { "reason": "..." }; X-A
 POST   /api/sessions/{id}/messages/{messageId}/send-now
                                              Promote this pending row. 200 includes lastDelivery
                                              when this call confirms delivery or recovers a receipt.
-                                             409 when held, unconfirmed or no longer pending.
+                                             409 when held, unconfirmed or no longer pending. Behind a
+                                             person's unfinished text the row waits for its end, at most
+                                             until 10 minutes after the last key (CARD-2822).
                                              409 input_delivery_unknown: the message may already have
                                              reached the session. Do not send it again (CARD-2797).
                                              503 input_not_sent: nothing was sent, the row stays.

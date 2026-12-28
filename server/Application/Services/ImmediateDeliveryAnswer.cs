@@ -55,6 +55,8 @@ internal static class ImmediateDeliveryAnswer
             if (!trace.MayHaveLeft && ex is not InputDeliveryUncertainException)
                 throw new ServiceUnavailableException(
                     "Nothing was sent. The runner of the session could not be reached. " + notSent, NotSentCode, ex);
+            if (ex is InputDeliveryUncertainException { Known: { } known })
+                throw new ConflictException($"{known}. Do not send it again.", ex, UnknownCode);
             throw new ConflictException(
                 "The message may already have reached the session, but nothing confirms it yet. "
                 + "Do not send it again. Check the session first." + unknown, ex, UnknownCode);

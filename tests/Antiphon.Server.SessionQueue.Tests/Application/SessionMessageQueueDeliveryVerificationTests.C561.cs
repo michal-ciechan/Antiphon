@@ -13,6 +13,31 @@ namespace Antiphon.Tests.Application;
 
 public partial class SessionMessageQueueDeliveryVerificationTests
 {
+    /// <summary>
+    /// CARD-2822: beside a person's text the attempt stays counted. For Codex and Grok the count is all that says that
+    /// the message was typed, and a refund would have it typed a second time, behind itself.
+    /// </summary>
+    [Test]
+    [Arguments(DeliveryVerdict.NoTranscriptRecord)]
+    [Arguments(DeliveryVerdict.NoComposerEvidence)]
+    public async Task C2822_an_attempt_held_by_a_persons_text_is_not_refunded(DeliveryVerdict verdict)
+    {
+        var clock = new ScaledTimeProvider(TestClockSpeed);
+        await using var h = await BlindHarnessAsync(clock);
+        await h.Runtime.ObserveTranscriptAsync(PoisonToolCall(h.SessionId, 1, clock), default);
+        var id = await h.SeedPendingMessageAsync(
+            "the brief that must persist", deliveryAttempts: 1, status: QueuedMessageStatus.Sent,
+            lastDeliveryStartedAt: clock.GetUtcNow().UtcDateTime);
+
+        await h.Queue.HandleDeliveryFailureAsync(h.SessionId, [id], verdict, default,
+            capturedGeneration: await StartedAtAsync(h), heldByDraft: true);
+
+        h.Adapter.KillGenerationCalls.ShouldBeEmpty();
+        await using var db = CreateContext();
+        var row = await db.SessionQueuedMessages.SingleAsync(m => m.Id == id);
+        (row.Status, row.DeliveryAttempts).ShouldBe((QueuedMessageStatus.Pending, 1));
+    }
+
     [Test]
     [Arguments(10, false)]
     [Arguments(30, false)]

@@ -2470,13 +2470,14 @@ public sealed partial class AgentSessionRuntime
     /// <summary>
     /// CARD-2822: a person's text has been typed since the last Enter, or a key of theirs is on its way. An automatic
     /// Enter would submit it. Only what goes through this server is known, not text typed in a herdr pane.
+    /// The answer is the time since the last key, or null without such text.
     /// </summary>
-    public bool HasPersonsText(Guid sessionId) =>
-        _pendingInputs.TryGetValue(sessionId, out var pending) && pending.HasPersonsText;
+    public TimeSpan? PersonsTextAge(Guid sessionId) =>
+        _pendingInputs.TryGetValue(sessionId, out var pending) ? pending.PersonsTextAge(UtcNow()) : null;
 
-    /// <summary>A key of a person has no answer yet, so the screen need not show it.</summary>
+    /// <summary>A person pressed a key a moment ago, so the screen need not show it yet.</summary>
     public bool IsPersonTyping(Guid sessionId) =>
-        _pendingInputs.TryGetValue(sessionId, out var pending) && pending.IsPersonTyping;
+        _pendingInputs.TryGetValue(sessionId, out var pending) && UtcNow() - pending.LastKeyAt < TimeSpan.FromSeconds(3);
 
     /// <summary>
     /// A numbered approval key is consumed by the provider modal, not by the composer. Do not
@@ -3017,6 +3018,10 @@ public sealed partial class AgentSessionRuntime
         internal sealed record Write(string Input, bool ByPerson, DateTime StartedAt)
         {
             public TerminalWrite State { get; set; }
+
+            // The browser sends the focus and the mouse as input too. Neither says that somebody is writing.
+            public bool IsKey { get; } = ByPerson && !(Input.StartsWith("\u001b[", StringComparison.Ordinal)
+                && Input.Length > 2 && Input[2] is 'I' or 'O' or '<' or 'M');
         }
 
         private readonly object _gate = new();
@@ -3030,6 +3035,7 @@ public sealed partial class AgentSessionRuntime
         // place is enough to know whether any is left. -1: the text is all from automatic steps.
         private int _personFrom = -1;
         private bool _byPerson;
+        private DateTime _lastKeyAt;
         // The part of the buffer that an Enter with an unknown result may have submitted, and when it began.
         private int _unconfirmed;
         private DateTime _unconfirmedAt;
@@ -3043,21 +3049,18 @@ public sealed partial class AgentSessionRuntime
             }
         }
 
-        public bool HasPersonsText
+        public TimeSpan? PersonsTextAge(DateTime now)
         {
-            get
-            {
-                lock (_gate)
-                    return _personFrom >= 0 || _writes.Any(w => w.ByPerson);
-            }
+            lock (_gate)
+                return _personFrom >= 0 || _writes.Any(w => w.IsKey) ? now - _lastKeyAt : null;
         }
 
-        public bool IsPersonTyping
+        public DateTime LastKeyAt
         {
             get
             {
                 lock (_gate)
-                    return _writes.Any(w => w.ByPerson);
+                    return _lastKeyAt;
             }
         }
 
@@ -3065,7 +3068,11 @@ public sealed partial class AgentSessionRuntime
         {
             var write = new Write(input, byPerson, now);
             lock (_gate)
+            {
                 _writes.Add(write);
+                if (write.IsKey)
+                    _lastKeyAt = now;
+            }
             return write;
         }
 

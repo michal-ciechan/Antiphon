@@ -19,7 +19,7 @@ public sealed partial class SessionMessageQueueService
         AgentSessionRuntime.TranscriptPersistFailure? Blind = null, bool EnterOnly = false,
         bool AlwaysOn = false, bool ConsumedPointer = false, string? BootHint = null,
         int SentLength = 0, int RecordedLength = 0, string? ForbiddenToken = null, string? ForbiddenReason = null, int? ScreenEnters = null,
-        bool HeldByDraft = false);
+        DateTime? HeldByDraftSince = null, bool MayHaveArrived = false);
 
     private async Task SaveAndReportAsync(ISessionMessageQueueStore store, ReportableDelivery failure,
         CancellationToken ct)
@@ -134,6 +134,35 @@ public sealed partial class SessionMessageQueueService
         }
     }
 
+    // CARD-2822. One incident for each attempt that waits for a person's text, whichever step noticed it.
+    private const string HeldByDraftReason = "held-by-draft";
+    private static string DraftWait => "until somebody's unfinished text in the terminal is submitted or cleared, "
+        + $"at most until {PersonsTextLimit.TotalMinutes:0} minutes after the last key";
+    private static string HeldByDraftIncident =>
+        "Somebody was typing in the terminal, so the queue did not press Enter on it and did NOT restart the session. "
+        + $"The message waits {DraftWait}. The next delivery after that presses Enter, and what stands there goes out with the message.";
+    private static string HeldByDraftAnswer => $"The message is in the queue. It waits {DraftWait}";
+
+    private async Task ReportHeldByDraftAsync(Guid sessionId, DateTime since)
+    {
+        var ct = CancellationToken.None;
+        try
+        {
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            if (await store.HasIncidentSinceAsync(sessionId, HeldByDraftReason, since, ct)) return;
+            var owner = await SessionOwnerLookup.ResolveOwningAgentIdAsync(store.Owners, sessionId, ct);
+            await scope.ServiceProvider.GetRequiredService<AgentSupervisorService>().RecordIncidentAsync(
+                owner, sessionId, AgentIncidentKind.DeliveryVerificationFailed, AlertSeverity.Error,
+                HeldByDraftIncident, failureReason: HeldByDraftReason, raiseAlert: false, ct: ct);
+            await store.SaveAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to record the wait for a person's text in session {SessionId}", sessionId);
+        }
+    }
+
     private sealed record FailureIncident(AlertSeverity Severity, string Message, string? Reason = null, bool Alert = false);
 
     private async Task<FailureIncident?> DescribeFailureAsync(ISessionMessageQueueStore store,
@@ -200,6 +229,10 @@ public sealed partial class SessionMessageQueueService
         if (f.RefundedSince is { } since && await store.HasIncidentKindSinceAsync(f.SessionId, f.Kind, since, ct))
             return null;
 
+        if (f.HeldByDraftSince is { } typed && !f.MayHaveArrived)
+            return await store.HasIncidentSinceAsync(f.SessionId, HeldByDraftReason, typed, ct)
+                ? null : new(AlertSeverity.Error, HeldByDraftIncident, HeldByDraftReason, Alert: !queued);
+
         var prefix = $"Message delivery could not be verified: {Describe(f.Verdict)}.";
         var channelBound = (f.Parked || f.Blind is not null) && f.AgentId is Guid agentId
             && await store.AgentHasChatChannelAsync(agentId, ct);
@@ -217,7 +250,10 @@ public sealed partial class SessionMessageQueueService
                 + $"Past {Math.Max(0, _verification.PreFirstTurnNoEvidenceGraceMinutes)} minutes "
                 + "from enqueue, attempts charge normally and the message parks.");
 
-        var fate = f.Parked
+        var fate = f.MayHaveArrived
+            ? " The terminal did not show the message for certain, so it may have arrived."
+              + " It is PARKED in the queue and is not typed again. Send it now only if the session does not show it."
+            : f.Parked
             ? $" It has now failed {MaxAttempts} delivery attempts and is PARKED in the queue"
               + " for a human — nothing will retry it automatically."
               + (channelBound ? " This agent is channel-bound: someone is waiting on a reply." : string.Empty)
@@ -225,11 +261,10 @@ public sealed partial class SessionMessageQueueService
                 ? " The session is mid-turn, so the submit may have succeeded unseen. The message"
                   + " stays queued and is re-checked against the transcript before any redelivery."
                 : " The message has been returned to the queue.";
-        var restart = kill
+        var restart = kill && f.MayHaveArrived
+            ? " Restarting the session: the terminal took no Enter."
+            : kill
             ? " Restarting the session; a fresh composer is what makes redelivery safe."
-            : f.HeldByDraft
-                ? " Unfinished text of a person is in the terminal, so Enter was not pressed again and the session was"
-                    + " NOT restarted. The message waits until that text is submitted or cleared."
             : f.AlwaysOn && working
                 ? " The session was NOT restarted — killing it would abort a live turn."
                 : string.Empty;

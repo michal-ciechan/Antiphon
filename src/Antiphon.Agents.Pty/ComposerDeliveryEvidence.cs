@@ -50,6 +50,9 @@ public static class ComposerDeliveryEvidence
         Normalize(expected) is { Length: > 0 } body
         && string.Equals(body, Normalize(actual), StringComparison.Ordinal);
 
+    /// <summary>The length that <see cref="Normalize"/> leaves of a body.</summary>
+    public static int NormalizedLength(string body) => Normalize(body).Length;
+
     /// <summary>
     /// CARD-2822: the composer shows the whole body, or a paste placeholder, and more text behind it. A body of which
     /// only a part is visible says nothing about what follows it.

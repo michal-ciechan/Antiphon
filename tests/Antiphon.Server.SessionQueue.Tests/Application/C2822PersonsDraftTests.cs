@@ -15,7 +15,8 @@ namespace Antiphon.Tests.Application;
 /// CARD-2822. Without a transcript record the queue presses Enter again after 7 s and 14 s. A person who types into the
 /// terminal meanwhile must not have a half sentence sent off, the message must still arrive once, and their text is no
 /// reason to end the session. The server knows what a person types through it, for every provider; Claude's box shows
-/// it also when it was typed past the server, in a herdr pane.
+/// it also when it was typed past the server, in a herdr pane. Ten minutes after the last key the draft is abandoned and
+/// the queue goes on as without it, so a forgotten letter neither shuts an agent off nor protects a hung terminal.
 /// </summary>
 [Category("Integration")]
 [NotInParallel("MessageQueue")]
@@ -24,6 +25,8 @@ public class C2822PersonsDraftTests
 {
     private const string Body = "the message that the queue delivers to the agent";
     private const string Draft = " and half a sentence of a person";
+    private const string Lines = "line one of the message\nline two\nline three";
+    private const string Limit = "10 minutes after the last key";
     private static readonly CancellationToken Ct = CancellationToken.None;
 
     /// <summary>The terminal swallowed the first Enter, so the draft stands behind the message.</summary>
@@ -46,20 +49,231 @@ public class C2822PersonsDraftTests
         AssertHeld(h, Body + Draft);
         var row = await RowAsync(h);
         (row.Status, row.DeliveryAttempts).ShouldBe((QueuedMessageStatus.Pending, 1));
-        if (mode == MessageSendMode.WhenIdle)
-            (await IncidentsAsync(h)).ShouldHaveSingleItem().ShouldContain("Unfinished text of a person is in the terminal");
-
-        // The person is away for longer than the hour in which the queue looks at interrupted attempts.
         await SweepAtAsync(h, write.AddMinutes(3));
-        await SweepAtAsync(h, write.AddMinutes(90));
         AssertHeld(h, Body + Draft);
+        (await IncidentsAsync(h)).ShouldHaveSingleItem().ShouldContain(Limit);
 
-        await ClearAsync(h);
-        await SweepAtAsync(h, write.AddMinutes(92));
+        await SweepAtAsync(h, write.AddMinutes(12));
 
-        h.Adapter.SubmittedBodies.ShouldBe([Body]);
+        h.Adapter.SubmittedBodies.ShouldBe([Body + Draft]);
         (await RowAsync(h)).DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
         h.Adapter.KillGenerationCalls.ShouldBeEmpty();
+        (await IncidentsAsync(h)).Count.ShouldBe(1);
+    }
+
+    /// <summary>The limit runs from the last key. Moving the mouse over the terminal is no key.</summary>
+    [Test]
+    [Arguments("x", true)]
+    [Arguments("\u001b[D", true)]
+    [Arguments("\u001b[<35;10;5M", false)]
+    [Arguments("\u001b[I", false)]
+    public async Task C2822_A_later_key_extends_the_wait(string keys, bool extends)
+    {
+        await using var h = await CreateAsync(AgentKind.Codex);
+        h.Adapter.SwallowSubmits = 1;
+        AfterFirstEnter(h, () => TypeAsync(h, Draft));
+        var write = h.Now;
+        await SendAsync(h, MessageSendMode.WhenIdle);
+        await SweepAtAsync(h, write.AddMinutes(8));
+        await TypeAsync(h, keys);
+        h.Adapter.PrimeComposer(Body + Draft);
+
+        await SweepAtAsync(h, write.AddMinutes(12));
+
+        h.Adapter.SubmittedBodies.Count.ShouldBe(extends ? 0 : 1);
+        await SweepAtAsync(h, write.AddMinutes(19));
+        h.Adapter.SubmittedBodies.ShouldBe([Body + Draft]);
+    }
+
+    /// <summary>A "y" that answered a dialog, or a letter removed with Ctrl-W, stays in the record of the keys.</summary>
+    [Test]
+    [Arguments(AgentKind.Codex, Body, Body)]
+    [Arguments(AgentKind.Grok, Body, Body)]
+    [Arguments(AgentKind.ClaudeCode, Lines, "[Pasted text #1 +2 lines]")]
+    public async Task C2822_A_forgotten_key_does_not_protect_a_hung_terminal(AgentKind kind, string body, string shown)
+    {
+        await using var h = await CreateAsync(kind);
+        h.Adapter.SwallowSubmits = int.MaxValue;
+        AfterFirstEnter(h, async () =>
+        {
+            await TypeAsync(h, "y");
+            h.Adapter.PrimeComposer(shown);
+        });
+        var write = h.Now;
+        await SendAsync(h, MessageSendMode.WhenIdle, body);
+        await SweepAtAsync(h, write.AddMinutes(3));
+        h.Adapter.KillGenerationCalls.ShouldBeEmpty();
+
+        await SweepAtAsync(h, write.AddMinutes(12));
+
+        h.Adapter.KillGenerationCalls.Count.ShouldBe(1);
+        h.Adapter.Inputs.Count(i => i.Contains("message")).ShouldBe(1);
+    }
+
+    /// <summary>Not always-on: nothing sends a person's message by itself, but "Send now" does after the limit.</summary>
+    [Test]
+    [Arguments(AgentKind.ClaudeCode)]
+    [Arguments(AgentKind.Codex)]
+    [Arguments(AgentKind.Grok)]
+    public async Task C2822_Send_now_works_after_the_limit(AgentKind kind)
+    {
+        await using var h = await CreateAsync(kind, alwaysOn: false);
+        h.Adapter.SwallowSubmits = 1;
+        AfterFirstEnter(h, () => TypeAsync(h, "x"));
+        await SendAsync(h, MessageSendMode.WhenIdle);
+        (await PagesAsync(h)).ShouldBe(1);
+        ((ScaledTimeProvider)h.Clock).Advance(TimeSpan.FromMinutes(11));
+
+        await h.Queue.RequireSendNowAsync(h.SessionId, (await RowAsync(h)).Id, Ct);
+
+        h.Adapter.SubmittedBodies.ShouldBe([Body + "x"]);
+        h.Adapter.Inputs.Count(i => i == Body).ShouldBe(1);
+    }
+
+    [Test]
+    public async Task C2822_The_next_message_gets_through_after_the_limit()
+    {
+        await using var h = await CreateAsync(AgentKind.ClaudeCode);
+        h.Adapter.SwallowSubmits = 1;
+        AfterFirstEnter(h, () => TypeAsync(h, "x"));
+        var write = h.Now;
+        await SendAsync(h, MessageSendMode.WhenIdle);
+        await h.SeedPendingMessageAsync("a second message for the agent", createdAtUtc: h.Now);
+
+        await SweepAtAsync(h, write.AddMinutes(12));
+        await h.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
+        await SweepAtAsync(h, write.AddMinutes(14));
+
+        h.Adapter.SubmittedBodies.ShouldBe([Body + "x", "a second message for the agent"]);
+    }
+
+    /// <summary>
+    /// The first Enter did send the message and its record never comes. Only the draft stands in the box, so after the
+    /// limit the queue sends that off, and never the message a second time, not even into a new process.
+    /// </summary>
+    [Test, MatrixDataSource]
+    public async Task C2822_A_message_that_may_have_arrived_is_parked_and_not_typed_again(
+        [Matrix(AgentKind.ClaudeCode, AgentKind.Codex, AgentKind.Grok)] AgentKind kind, [Matrix(false, true)] bool hung)
+    {
+        await using var h = await CreateAsync(kind);
+        h.Adapter.OnSubmitted = _ => Task.CompletedTask;
+        AfterFirstEnter(h, () =>
+        {
+            if (hung) h.Adapter.SwallowSubmits = int.MaxValue;
+            return TypeAsync(h, Draft);
+        });
+        var write = h.Now;
+        await SendAsync(h, MessageSendMode.WhenIdle);
+        await SweepAtAsync(h, write.AddMinutes(3));
+        AssertHeld(h, Draft, submitted: Body);
+
+        await SweepAtAsync(h, write.AddMinutes(12));
+        await SweepAtAsync(h, write.AddMinutes(16));
+
+        h.Adapter.SubmittedBodies.ShouldBe(hung ? [Body] : [Body, Draft]);
+        h.Adapter.KillGenerationCalls.Count.ShouldBe(hung ? 1 : 0, "only a terminal that takes no Enter is restarted");
+        h.Adapter.Inputs.Count(i => i.Contains(Body)).ShouldBe(1);
+        var row = await RowAsync(h);
+        (row.Status, row.DeliveryAttempts).ShouldBe((QueuedMessageStatus.Pending, 3), "nothing retries it");
+        (await PagesAsync(h)).ShouldBe(1);
+        (await IncidentsAsync(h)).ShouldContain(i => i.Contains("may have arrived"));
+    }
+
+    /// <summary>
+    /// The terminal swallowed the Enter, and the person took the own text back. Codex and Grok show no more of the
+    /// message than a placeholder, and that is no reason to type the message behind itself.
+    /// </summary>
+    [Test]
+    [Arguments(AgentKind.Codex, false)]
+    [Arguments(AgentKind.Grok, false)]
+    [Arguments(AgentKind.Codex, true)]
+    [Arguments(AgentKind.Grok, true)]
+    public async Task C2822_A_message_is_typed_again_only_into_an_empty_box(AgentKind kind, bool sendNow)
+    {
+        await using var h = await CreateAsync(kind);
+        const string shown = "[Pasted Content 1200 chars]";
+        h.Adapter.SwallowSubmits = 1;
+        h.Adapter.OnSubmitted = text => h.InsertTranscriptEntryAsync(
+            TranscriptKinds.UserPrompt, text.Replace(shown, Lines, StringComparison.Ordinal));
+        AfterFirstEnter(h, async () =>
+        {
+            await TypeAsync(h, "xy");
+            h.Adapter.PrimeComposer(shown + "xy");
+        });
+        var write = h.Now;
+        await SendAsync(h, MessageSendMode.WhenIdle, Lines);
+        await TypeAsync(h, "\u007f\u007f");
+        h.Adapter.PrimeComposer(shown);
+
+        if (sendNow)
+            await h.Queue.RequireSendNowAsync(h.SessionId, (await RowAsync(h)).Id, Ct);
+        else
+            await SweepAtAsync(h, write.AddMinutes(3));
+
+        h.Adapter.SubmittedBodies.ShouldBe([shown]);
+        h.Adapter.Inputs.Count(i => i.Contains("line two")).ShouldBe(1);
+        (await RowAsync(h)).DeliveryVerdict.ShouldBe(DeliveryVerdict.Delivered);
+    }
+
+    /// <summary>
+    /// An approval or a menu covers the box. An Enter would choose there, and the message may still stand behind it, so
+    /// the queue does nothing, and tells somebody when it stays like that.
+    /// </summary>
+    [Test]
+    [Arguments(AgentKind.Codex)]
+    [Arguments(AgentKind.Grok)]
+    public async Task C2822_No_Enter_goes_into_a_screen_without_a_readable_box(AgentKind kind)
+    {
+        await using var h = await CreateAsync(kind);
+        h.Adapter.SwallowSubmits = 1;
+        AfterFirstEnter(h, () => TypeAsync(h, "x"));
+        var write = h.Now;
+        await SendAsync(h, MessageSendMode.WhenIdle, Lines);
+        await TypeAsync(h, "\u007f");
+        h.Adapter.BeforeRenderedSnapshot = null;
+        h.Adapter.RenderedScreenIncludesComposer = true;
+        h.Adapter.RenderedScreenOverride = "  Allow the command?\n\n› 1. Yes\n  2. No\n\n  Press enter to confirm";
+        var before = h.Adapter.Inputs.Count;
+
+        await SweepAtAsync(h, write.AddMinutes(3));
+        (await PagesAsync(h)).ShouldBe(0);
+        await Should.ThrowAsync<ConflictException>(async () =>
+            await h.Queue.RequireSendNowAsync(h.SessionId, (await RowAsync(h)).Id, Ct));
+        await SweepAtAsync(h, write.AddMinutes(12));
+        await SweepAtAsync(h, write.AddMinutes(14));
+
+        h.Adapter.Inputs.Count.ShouldBe(before, "neither an Enter nor the message");
+        h.Adapter.KillGenerationCalls.ShouldBeEmpty();
+        var row = await RowAsync(h);
+        (row.Status, row.DeliveryAttempts).ShouldBe((QueuedMessageStatus.Pending, 3));
+        (await PagesAsync(h)).ShouldBe(1);
+    }
+
+    /// <summary>A key is shown a moment after it was sent. Until then an empty box says nothing.</summary>
+    [Test]
+    public async Task C2822_A_box_that_does_not_show_the_key_yet_is_not_empty()
+    {
+        await using var h = await CreateAsync(AgentKind.Codex);
+        h.Adapter.OnSubmitted = _ => Task.CompletedTask;
+        DateTime? enter = null, key = null, next = null;
+        h.Adapter.BeforeInput = (input, _) =>
+        {
+            if (input == "\r") { if (enter is null) enter = h.Now; else next ??= h.Now; }
+            return Task.CompletedTask;
+        };
+        h.Adapter.BeforeRenderedSnapshot = () =>
+        {
+            if (key is not null || enter is not { } at || h.Now < at.AddSeconds(6)) return;
+            key = h.Now;
+            TypeAsync(h, "x").GetAwaiter().GetResult();
+            h.Adapter.PrimeComposer(string.Empty);
+        };
+
+        await SendAsync(h, MessageSendMode.WhenIdle);
+
+        key.ShouldNotBeNull();
+        if (next is { } pressed)
+            (pressed - key.Value).TotalSeconds.ShouldBeGreaterThanOrEqualTo(3);
     }
 
     /// <summary>The first Enter did send the message; only its record is late. The draft stands alone in the box.</summary>
@@ -112,27 +326,41 @@ public class C2822PersonsDraftTests
         h.Adapter.KillGenerationCalls.ShouldBeEmpty();
     }
 
-    /// <summary>A key that arrives just before the first Enter makes the guarded write refuse it.</summary>
-    [Test]
-    public async Task C2822_A_key_just_before_the_first_Enter_keeps_the_session()
+    /// <summary>
+    /// A key that arrives just before the first Enter makes the guarded write refuse it. The caller heard "ok", so the
+    /// message waits visibly. On a session that is not always-on nothing sends it before the next turn end: a page says so.
+    /// </summary>
+    [Test, MatrixDataSource]
+    public async Task C2822_A_key_just_before_the_first_Enter_loses_nothing(
+        [Matrix(MessageSendMode.WhenIdle, MessageSendMode.Now)] MessageSendMode mode, [Matrix(true, false)] bool alwaysOn,
+        [Matrix(Draft, "\u001b[A")] string keys)
     {
-        await using var h = await CreateAsync(AgentKind.ClaudeCode);
+        await using var h = await CreateAsync(AgentKind.ClaudeCode, alwaysOn);
         var typed = false;
         h.Adapter.BeforeConditionalAdmission = async (request, _) =>
         {
             if (request.Input != "\r" || typed) return;
             typed = true;
-            await TypeAsync(h, Draft);
+            await TypeAsync(h, keys);
+            if (keys != Draft) h.Adapter.PrimeComposer(Body);
         };
         var write = h.Now;
 
-        await SendAsync(h, MessageSendMode.WhenIdle);
-        AssertHeld(h, Body + Draft);
-        await SweepAtAsync(h, write.AddMinutes(3));
-        AssertHeld(h, Body + Draft);
+        await SendAsync(h, mode);
+        AssertHeld(h, keys == Draft ? Body + Draft : Body);
+        var row = await RowAsync(h);
+        (row.Status, row.DeliveryAttempts).ShouldBe((QueuedMessageStatus.Pending, 1));
+        (await IncidentsAsync(h)).ShouldHaveSingleItem().ShouldContain(Limit);
+        if (keys == Draft)
+        {
+            await SweepAtAsync(h, write.AddMinutes(3));
+            AssertHeld(h, Body + Draft);
+            (await PagesAsync(h)).ShouldBe(alwaysOn ? 0 : 1);
+            await ClearAsync(h);
+        }
 
-        await ClearAsync(h);
         await SweepAtAsync(h, write.AddMinutes(5));
+        await h.Queue.FlushIfIdleAsync(h.SessionId, Ct);
         h.Adapter.SubmittedBodies.ShouldBe([Body]);
         h.Adapter.KillGenerationCalls.ShouldBeEmpty();
     }
@@ -171,7 +399,9 @@ public class C2822PersonsDraftTests
         var answer = await Should.ThrowAsync<ConflictException>(async () =>
             await h.Queue.RequireSendNowAsync(h.SessionId, (await RowAsync(h)).Id, Ct));
 
+        answer.Message.ShouldContain("The message is in the queue");
         answer.Message.ShouldContain("unfinished text");
+        answer.Message.ShouldContain(Limit);
         AssertHeld(h, Body + Draft);
     }
 
@@ -199,9 +429,11 @@ public class C2822PersonsDraftTests
     /// Claude's box shows it, behind the whole message and behind the placeholder of a longer one.
     /// </summary>
     [Test]
-    [Arguments(Body, Body)]
-    [Arguments("line one of the message\nline two\nline three", "[Pasted text #1 +2 lines]")]
-    public async Task C2822_Claudes_box_shows_a_draft_that_the_server_does_not_know(string body, string shown)
+    [Arguments(Body, Body, false)]
+    [Arguments(Body, Body, true)]
+    [Arguments(Lines, "[Pasted text #1 +2 lines]", false)]
+    [Arguments(Lines, "[Pasted text #1 +2 lines]", true)]
+    public async Task C2822_Claudes_box_shows_a_draft_that_the_server_does_not_know(string body, string shown, bool abandoned)
     {
         await using var h = await CreateAsync(AgentKind.ClaudeCode);
         h.Adapter.SwallowSubmits = 1;
@@ -216,9 +448,17 @@ public class C2822PersonsDraftTests
         await SweepAtAsync(h, write.AddMinutes(3));
         AssertHeld(h, shown + Draft);
 
-        h.Adapter.PrimeComposer(shown);
-        await SweepAtAsync(h, write.AddMinutes(5));
-        h.Adapter.SubmittedBodies.ShouldBe([shown]);
+        if (abandoned)
+        {
+            await SweepAtAsync(h, write.AddMinutes(9));
+            h.Adapter.PrimeComposer(shown + Draft + " that goes on");
+            await SweepAtAsync(h, write.AddMinutes(12));
+            AssertHeld(h, shown + Draft + " that goes on");
+        }
+        else
+            h.Adapter.PrimeComposer(shown);
+        await SweepAtAsync(h, write.AddMinutes(23));
+        h.Adapter.SubmittedBodies.ShouldBe([abandoned ? shown + Draft + " that goes on" : shown]);
     }
 
     /// <summary>The person deleted the draft with a key that the server does not count, such as Ctrl-W.</summary>
@@ -290,8 +530,14 @@ public class C2822PersonsDraftTests
         if (mode == MessageSendMode.WhenIdle)
             await h.Queue.EnqueueAsync(h.SessionId, body, mode, Ct);
         else
-            await Should.ThrowAsync<InputDeliveryUncertainException>(() =>
-                h.Queue.EnqueueAsync(h.SessionId, body, mode, Ct));
+        {
+            var answer = await Should.ThrowAsync<ConflictException>(() => ImmediateDeliveryAnswer.ForAsync(
+                ImmediateDeliveryAnswer.NoRow, () => h.Queue.EnqueueAsync(h.SessionId, body, mode, Ct)));
+            answer.Code.ShouldBe(ImmediateDeliveryAnswer.UnknownCode);
+            answer.Message.ShouldContain("Do not send it again");
+            if (!body.StartsWith('/'))
+                answer.Message.ShouldContain(Limit);
+        }
     }
 
     private static Task TypeAsync(BridgeQueueHarness h, string keys) =>
@@ -308,9 +554,11 @@ public class C2822PersonsDraftTests
     {
         var done = false;
         h.Adapter.ConditionalInputWritten = _ => Type();
+        var draw = h.Adapter.BeforeRenderedSnapshot;
         h.Adapter.BeforeRenderedSnapshot = () =>
         {
             if (!h.Adapter.DialogGuardEnabled) Type();
+            draw?.Invoke();
         };
 
         void Type()
@@ -321,11 +569,11 @@ public class C2822PersonsDraftTests
         }
     }
 
-    private static async Task<BridgeQueueHarness> CreateAsync(AgentKind kind)
+    private static async Task<BridgeQueueHarness> CreateAsync(AgentKind kind, bool alwaysOn = true)
     {
         var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
-            AlwaysOn = true,
+            AlwaysOn = alwaysOn,
             TimeProvider = QueueTestClock.Advancing(20),
             ConfigureDeliveryVerification = v =>
             {
@@ -339,6 +587,13 @@ public class C2822PersonsDraftTests
         {
             h.Adapter.DialogGuardEnabled = h.Adapter.ClaudeComposerChrome = false;
             h.Adapter.CodexComposerChrome = kind == AgentKind.Codex;
+            if (kind == AgentKind.Grok)
+            {
+                // The box of the captured frames (grok-empty-composer.txt), whose reader knows it as empty.
+                h.Adapter.RenderedScreenIncludesComposer = true;
+                h.Adapter.BeforeRenderedSnapshot = () => h.Adapter.RenderedScreenOverride =
+                    $"  ╭────╮\n  │ > {h.Adapter.ComposerText.ReplaceLineEndings(" │\n  │ ")} │\n  ╰────╯\n\n  Shift+Tab:mode  │  Ctrl+x:shortcuts";
+            }
             await using var db = BridgeQueueHarness.CreateContext();
             await db.AgentSessions.Where(s => s.Id == h.SessionId)
                 .ExecuteUpdateAsync(u => u.SetProperty(s => s.AgentKind, kind));
@@ -359,6 +614,12 @@ public class C2822PersonsDraftTests
         await using var db = BridgeQueueHarness.CreateContext();
         return await db.AgentIncidents.AsNoTracking().Where(i => i.AgentId == h.AgentId
             && i.Kind == AgentIncidentKind.DeliveryVerificationFailed).Select(i => i.Message).ToListAsync();
+    }
+
+    private static async Task<int> PagesAsync(BridgeQueueHarness h)
+    {
+        await using var db = BridgeQueueHarness.CreateContext();
+        return await db.Alerts.AsNoTracking().CountAsync(a => a.SessionId == h.SessionId);
     }
 
     private static async Task<SessionQueuedMessage> RowAsync(BridgeQueueHarness h)
