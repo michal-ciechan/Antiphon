@@ -14,10 +14,14 @@ using TUnit.Core;
 namespace Antiphon.Tests.Application;
 
 [Category("Integration")]
-[NotInParallel("MessageQueue")]
 public class C0682CorrectionTests
 {
     private const string Correction = "Stop after the first row.\nKeep its receipt.";
+
+    // Speed up the queue's settle, re-enter and transcript-confirm timers. The directory
+    // keeps its own fake clock and the HTTP and database calls still run in real time.
+    private static Task<PhoneHomeOutageHarness> CreateLocalAsync() =>
+        PhoneHomeOutageHarness.CreateAsync(remote: false, queueClockSpeed: 5);
 
     [Test]
     [Arguments(AgentKind.ClaudeCode, "empty")]
@@ -28,7 +32,7 @@ public class C0682CorrectionTests
     [Arguments(AgentKind.ClaudeCode, "stale")]
     public async Task Correction_repeats_enter_only_for_our_remaining_paste(AgentKind kind, string composer)
     {
-        await using var h = await PhoneHomeOutageHarness.CreateAsync(remote: false);
+        await using var h = await CreateLocalAsync();
         using var http = h.Http;
         var task = await WorkingAsync(h, kind);
         var adapter = h.Bridge.Adapter;
@@ -68,7 +72,7 @@ public class C0682CorrectionTests
     [Test]
     public async Task Send_now_twice_after_refused_enter_never_retypes_an_unconfirmed_correction()
     {
-        await using var h = await PhoneHomeOutageHarness.CreateAsync(remote: false);
+        await using var h = await CreateLocalAsync();
         using var http = h.Http;
         var task = await WorkingAsync(h, AgentKind.ClaudeCode);
         var adapter = h.Bridge.Adapter;
@@ -106,7 +110,7 @@ public class C0682CorrectionTests
     [Arguments("send-now")]
     public async Task Collapsed_correction_finishes_the_original_paste_with_enter_only(string recovery)
     {
-        await using var h = await PhoneHomeOutageHarness.CreateAsync(remote: false);
+        await using var h = await CreateLocalAsync();
         using var http = h.Http;
         var task = await WorkingAsync(h, AgentKind.ClaudeCode);
         var adapter = h.Bridge.Adapter;
@@ -176,7 +180,7 @@ public class C0682CorrectionTests
     [Arguments(true)]
     public async Task Foreign_paste_cannot_authorize_a_correction(bool previousGeneration)
     {
-        await using var h = await PhoneHomeOutageHarness.CreateAsync(remote: false);
+        await using var h = await CreateLocalAsync();
         using var http = h.Http;
         var task = await WorkingAsync(h, AgentKind.ClaudeCode);
         var row = await AttemptedAsync(h, http, task, previousGeneration ? 1 : 0, QueuedMessageStatus.Pending, previousGeneration);
@@ -195,7 +199,7 @@ public class C0682CorrectionTests
     [Test]
     public async Task Late_queued_prompt_clears_status_during_the_same_turn_even_after_an_hour()
     {
-        await using var h = await PhoneHomeOutageHarness.CreateAsync(remote: false);
+        await using var h = await CreateLocalAsync();
         using var http = h.Http;
         var task = await WorkingAsync(h, AgentKind.ClaudeCode);
         h.Bridge.Adapter.OnSubmitted = body => h.Bridge.InsertTranscriptEntryAsync(TranscriptKinds.QueueEnqueue, body);
@@ -223,7 +227,7 @@ public class C0682CorrectionTests
     [Arguments(AgentKind.Codex)]
     public async Task Working_delegate_gets_the_marked_row_once(AgentKind kind)
     {
-        await using var h = await PhoneHomeOutageHarness.CreateAsync(remote: false);
+        await using var h = await CreateLocalAsync();
         using var http = h.Http;
         var task = await WorkingAsync(h, kind);
         var adapter = h.Bridge.Adapter;
@@ -262,7 +266,7 @@ public class C0682CorrectionTests
     [Arguments("grok")]
     public async Task Send_now_names_a_hold_and_preserves_the_pending_row(string hold)
     {
-        await using var h = await PhoneHomeOutageHarness.CreateAsync(remote: false);
+        await using var h = await CreateLocalAsync();
         using var http = h.Http;
         var task = await WorkingAsync(h, hold switch
         {
@@ -297,7 +301,7 @@ public class C0682CorrectionTests
     [Arguments(true)]
     public async Task Enqueue_is_not_submission_but_a_late_read_releases_the_next_row_once(bool relaunch)
     {
-        await using var h = await PhoneHomeOutageHarness.CreateAsync(remote: false);
+        await using var h = await CreateLocalAsync();
         using var http = h.Http;
         var task = await WorkingAsync(h, AgentKind.ClaudeCode);
         var adapter = h.Bridge.Adapter;
@@ -334,7 +338,7 @@ public class C0682CorrectionTests
     [Arguments("no-echo")]
     public async Task An_unsent_correction_is_recovered_after_the_box_clears(string failure)
     {
-        await using var h = await PhoneHomeOutageHarness.CreateAsync(remote: false);
+        await using var h = await CreateLocalAsync();
         using var http = h.Http;
         var task = await WorkingAsync(h, AgentKind.ClaudeCode);
         var adapter = h.Bridge.Adapter;
@@ -377,7 +381,7 @@ public class C0682CorrectionTests
     [Arguments("late-read")]
     public async Task Send_now_reconciles_the_prior_attempt_before_promoting(string state)
     {
-        await using var h = await PhoneHomeOutageHarness.CreateAsync(remote: false);
+        await using var h = await CreateLocalAsync();
         using var http = h.Http;
         var task = await WorkingAsync(h, AgentKind.ClaudeCode);
         var row = await AttemptedAsync(h, http, task, state == "parked" ? 3 : 1, QueuedMessageStatus.Pending,
@@ -427,7 +431,7 @@ public class C0682CorrectionTests
     [Arguments("swallowed")]
     public async Task Claude_reobserves_each_refused_write_without_replaying_the_body(string change)
     {
-        await using var h = await PhoneHomeOutageHarness.CreateAsync(remote: false);
+        await using var h = await CreateLocalAsync();
         using var http = h.Http;
         var task = await WorkingAsync(h, AgentKind.ClaudeCode);
         var adapter = h.Bridge.Adapter;

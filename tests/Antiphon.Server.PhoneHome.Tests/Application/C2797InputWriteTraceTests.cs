@@ -16,7 +16,6 @@ namespace Antiphon.Tests.Application;
 /// forgets it would tell the caller to send a message again that is already in the session.
 /// </summary>
 [Category("Integration")]
-[NotInParallel("MessageQueue")]
 public class C2797InputWriteTraceTests
 {
     [Test]
