@@ -1201,9 +1201,9 @@
     },
     {
       "path": "README.md",
-      "classes": 169,
+      "classes": 170,
       "reason": "cap",
-      "owed": 144,
+      "owed": 145,
       "first": [
         "ReviewPollingApiTests",
         "WorktreeDefaultCallerTests",
@@ -1337,6 +1337,7 @@
         "RunnerWorkspaceBindingTests",
         "RunnerWorkspaceServiceTests",
         "ServerGitProcessSpawnLimitTests",
+        "SettlementSyncRecoveryTests",
         "SiblingToolReportBoundaryTests",
         "SlotResetHolderScanTests",
         "SpecialistExecutionIdentityTests",
@@ -13221,9 +13222,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTaskLanding.cs",
-      "classes": 76,
+      "classes": 77,
       "reason": "cap",
-      "owed": 51,
+      "owed": 52,
       "first": [
         "AgentTaskPoolTests",
         "AgentTaskReplyIntegrationTests",
@@ -13277,6 +13278,7 @@
         "PublishedCardCompletionUnitTests",
         "RepositoryMaintenanceTests",
         "RepositoryMutationLeaseTests",
+        "SettlementSyncRecoveryTests",
         "TaskSupervisionVisibilityTests",
         "TaskWorktreeRetirementTests",
         "UnclaimedWorktreeCreationTests",
@@ -25403,16 +25405,18 @@
     },
     {
       "path": "tests/Antiphon.Server.CardFiles.Tests/Application/CardFileSyncAdmissionTests.cs",
-      "classes": 29,
+      "classes": 30,
       "reason": "cap",
-      "owed": 4,
+      "owed": 5,
       "first": [
+        "LandGraphEvaluationTests",
         "LandNonCodeSkipTests",
         "ReviewLayerReviewerCountTests",
         "ReviewPackDispatchApiTests",
         "WorkspaceParkPublicationTests"
       ],
       "owedClasses": [
+        "LandGraphEvaluationTests",
         "LandNonCodeSkipTests",
         "ReviewLayerReviewerCountTests",
         "ReviewPackDispatchApiTests",
@@ -36566,6 +36570,12 @@
       "path": "server/Application/Interfaces/ISessionTranscriptTraceStore.cs",
       "classes": [
         "SessionTranscriptTraceServiceUnitTests"
+      ]
+    },
+    {
+      "path": "server/Application/Interfaces/ISettlementSyncRecoveryStore.cs",
+      "classes": [
+        "SettlementSyncRecoveryUnitTests"
       ]
     },
     {
@@ -62449,6 +62459,7 @@
         "RcProjectSelectionTests",
         "ReleaseImpactEnvelopeTests",
         "ReleaseImpactEvaluationTests",
+        "SettlementSyncRecoveryTests",
         "WorkspaceParkPublicationTests"
       ]
     },
@@ -64287,7 +64298,6 @@
         "CardFileBoardLookupTests",
         "DelegateBranchDeliveryTests",
         "LandDeliveryFixtureProbeTests",
-        "LandGraphEvaluationTests",
         "LibGit2FetchVsGitTests",
         "LibGit2PushVsGitTests",
         "LibGit2VsGitWorkingTreeVerdictTests",
@@ -64297,7 +64307,8 @@
         "RcProjectSelectionTests",
         "ReleaseImpactEnvelopeTests",
         "ReleaseImpactEvaluationTests",
-        "RepoCommandExecutorTests"
+        "RepoCommandExecutorTests",
+        "SettlementSyncRecoveryTests"
       ]
     },
     {
@@ -68258,6 +68269,7 @@
         "RcProjectSelectionTests",
         "ReleaseImpactEnvelopeTests",
         "RetirementLeaseTests",
+        "SettlementSyncRecoveryTests",
         "StaleWorkingTranscriptWatchdogTests"
       ]
     },
