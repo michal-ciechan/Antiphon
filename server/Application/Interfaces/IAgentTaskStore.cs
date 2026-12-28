@@ -146,8 +146,8 @@ public interface IAgentTaskStore
 
     Task<AgentTask?> FindTaskTrackedAsync(Guid id, CancellationToken ct);
 
-    /// <summary>Lock the task before reading the attempt and recipient. A long claim is a conflict.</summary>
-    Task<AgentTask?> LockForCancellationAsync(Guid id, CancellationToken ct);
+    /// <summary>Lock before reading the attempt and recipient. Only interactive cancellation limits the row wait.</summary>
+    Task<AgentTask?> LockForCancellationAsync(Guid id, bool interactive, CancellationToken ct);
 
     Task<bool> TryLockQueuedRevisionAsync(Guid id, Guid revision, CancellationToken ct);
 

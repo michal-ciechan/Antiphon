@@ -131,14 +131,14 @@ public sealed class AgentTaskStore(AppDbContext db) : IAgentTaskStore
     public Task<AgentTask?> FindTaskTrackedAsync(Guid id, CancellationToken ct) =>
         db.AgentTasks.FirstOrDefaultAsync(t => t.Id == id, ct);
 
-    public async Task<AgentTask?> LockForCancellationAsync(Guid id, CancellationToken ct)
+    public async Task<AgentTask?> LockForCancellationAsync(Guid id, bool interactive, CancellationToken ct)
     {
         try
         {
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
-                SET LOCAL lock_timeout = '500ms';
-                SELECT 1 FROM "AgentTasks" WHERE "Id" = {id} FOR UPDATE
-                """, ct);
+            if (interactive)
+                await db.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '500ms'", ct);
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {id} FOR UPDATE", ct);
         }
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.LockNotAvailable)
         {

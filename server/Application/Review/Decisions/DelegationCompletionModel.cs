@@ -120,12 +120,23 @@ public sealed class DelegationCompletionModel(
                 }
             }
         }
+        catch (ReviewAgentRunnerException ex)
+        {
+            throw new CompletionProviderException(DecisionFailureKind.Unavailable, ex.Message);
+        }
         catch (OperationCanceledException)
         {
             // The chain's budget ran out (or the server is stopping): the seat's work is not wanted any more.
             using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            await tasks.CancelAsync(taskId, $"The review engine stopped waiting after {timeout.TotalSeconds:0}s.", budget.Token);
-            logger.LogInformation("Completion seat task {TaskId} on {Provider} cancelled at its deadline", taskId, options.ProviderId);
+            try
+            {
+                await tasks.CancelAsync(taskId, $"The review engine stopped waiting after {timeout.TotalSeconds:0}s.", budget.Token);
+                logger.LogInformation("Completion seat task {TaskId} on {Provider} cancelled at its deadline", taskId, options.ProviderId);
+            }
+            catch (Exception ex) when (ex is ReviewAgentRunnerException or OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Completion seat task {TaskId} cancellation unconfirmed at its deadline", taskId);
+            }
             throw;
         }
     }

@@ -3240,14 +3240,18 @@ public sealed class AgentTaskService
         return await ToSummaryAsync(task, family, await LoadScopeLabelsAsync([task], scope: null, ct), ct);
     }
 
-    public async Task<AgentTaskSummaryDto> CancelAsync(Guid id, CancellationToken ct, string? reason = null)
+    internal sealed class AlreadyFinishedException(Guid id)
+        : ConflictException($"Task {DelegationReportFormatter.Short(id)} has already finished.");
+
+    public async Task<AgentTaskSummaryDto> CancelAsync(Guid id, CancellationToken ct, string? reason = null,
+        bool interactive = true)
     {
         AgentTask observed;
         await using (var claim = await _store.BeginAsync(ct))
         {
             // Dispatch may already own the row. Either keep it through the sessionless cancel,
             // or release it before taking the newly launched session's settle and queue gates.
-            observed = await _store.LockForCancellationAsync(id, ct)
+            observed = await _store.LockForCancellationAsync(id, interactive, ct)
                 ?? throw new NotFoundException(nameof(AgentTask), id);
             if (observed.AgentSessionId is null)
             {
@@ -3338,7 +3342,7 @@ public sealed class AgentTaskService
     private async Task<AgentTask> CancelCurrentAsync(AgentTask task, string? reason, CancellationToken ct, bool stopSession)
     {
         if (IsSettled(task.Status))
-            throw new ConflictException($"Task {DelegationReportFormatter.Short(task.Id)} has already finished.");
+            throw new AlreadyFinishedException(task.Id);
 
         // Stop the delegate BEFORE relabelling the row. A cancel that only changes a status leaves
         // a Claude running against the run's cost ceiling while the board says the work stopped.
