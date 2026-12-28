@@ -302,7 +302,7 @@ public sealed class NightlyScriptsTests
             options.CoordinationRoot.ShouldStartWith(chain.Root, Case.Insensitive);
         }
         foreach (var name in new[] { "NightlyRunWorld.cs", "NightlyRunHops.cs" })
-            File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "tests", "Antiphon.Tests.Scripts", "Scripts", "Nightly", name), Encoding.UTF8)
+            File.ReadAllText(Path.Combine(DelegateScriptRunner.RepoRoot, "tests", "Antiphon.Tests.Support.Scripts", "Scripts", "Nightly", name), Encoding.UTF8)
                 .ShouldNotContain(@"C:\Antiphon\verification");
     }
 
