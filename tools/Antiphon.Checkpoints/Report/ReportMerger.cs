@@ -6,23 +6,11 @@ public static class ReportMerger
     {
         if (runs.Count == 0)
             throw new InvalidOperationException("no runs to merge");
-        var ordered = runs.OrderBy(run => run.EndedAt).ToList();
+        var ordered = ByEnd(runs);
         var latest = ordered[^1];
         // Every attempt contributes to the merged run's provenance, including a row later
         // replaced by the same checkpoint ID. Validate before replacement can hide it.
-        if (ordered.Any(run => run.SchemaVersion is not (2 or 3) || run.Commit != latest.Commit ||
-            !ReportValidator.IsSourceEligible(run.Source, latest.Commit) ||
-            run.Source.Mode != latest.Source.Mode ||
-            run.Source.Start.Fingerprint != latest.Source.Start.Fingerprint ||
-            run.Source.CleanSource != latest.Source.CleanSource ||
-            run.Source.ExternalInputs?.Digest != latest.Source.ExternalInputs?.Digest ||
-            run.Rows.Any(row => !ReportValidator.IsSourceEligible(row.Source, latest.Commit) ||
-                row.Source.Mode != latest.Source.Mode ||
-                row.Source.Start.Fingerprint != latest.Source.Start.Fingerprint ||
-                row.Source.CleanSource != latest.Source.CleanSource ||
-                row.Source.ExternalInputs?.Digest != latest.Source.ExternalInputs?.Digest ||
-                (row.Command is null ? row.Source.BuildSource != latest.Source.BuildSource
-                    : row.Source.BuildSource != "notApplicable"))))
+        if (ordered.Any(run => FailsSourceEligibility(run, latest)))
             throw new InvalidOperationException("cannot merge incompatible or unknown checkpoint source evidence");
         var byId = new Dictionary<string, (ReportRow Row, int Earlier)>(StringComparer.Ordinal);
         foreach (var run in ordered)
@@ -82,6 +70,46 @@ public static class ReportMerger
         merged.Verdict = merged.ExitCode == 0 ? "GREEN" : "RED";
         return merged;
     }
+
+    internal static IEnumerable<string> RefusedRuns(IReadOnlyList<ReportModel> runs)
+    {
+        if (runs.Count == 0) yield break;
+        var latest = ByEnd(runs)[^1];
+        foreach (var run in runs)
+            if (Refusal(run, latest) is { } name) yield return name;
+    }
+
+    private static List<ReportModel> ByEnd(IReadOnlyList<ReportModel> runs) =>
+        runs.OrderBy(run => run.EndedAt).ToList();
+
+    private static string? Refusal(ReportModel run, ReportModel latest)
+    {
+        if (!FailsSourceEligibility(run, latest)) return null;
+        if (run.SchemaVersion is not (2 or 3)) return run.RunId + "=legacy";
+        if (Unclean(run)) return run.RunId + "=dirty";
+        return run.RunId + "=ineligible";
+    }
+
+    private static bool Unclean(ReportModel run) =>
+        Unclean(run.Source) || run.Rows.Any(row => Unclean(row.Source));
+
+    private static bool Unclean(SourceEvidence source) =>
+        source.State != "clean" || source.HasTrackedChanges;
+
+    private static bool FailsSourceEligibility(ReportModel run, ReportModel latest) =>
+        run.SchemaVersion is not (2 or 3) || run.Commit != latest.Commit ||
+        !ReportValidator.IsSourceEligible(run.Source, latest.Commit) ||
+        run.Source.Mode != latest.Source.Mode ||
+        run.Source.Start.Fingerprint != latest.Source.Start.Fingerprint ||
+        run.Source.CleanSource != latest.Source.CleanSource ||
+        run.Source.ExternalInputs?.Digest != latest.Source.ExternalInputs?.Digest ||
+        run.Rows.Any(row => !ReportValidator.IsSourceEligible(row.Source, latest.Commit) ||
+            row.Source.Mode != latest.Source.Mode ||
+            row.Source.Start.Fingerprint != latest.Source.Start.Fingerprint ||
+            row.Source.CleanSource != latest.Source.CleanSource ||
+            row.Source.ExternalInputs?.Digest != latest.Source.ExternalInputs?.Digest ||
+            (row.Command is null ? row.Source.BuildSource != latest.Source.BuildSource
+                : row.Source.BuildSource != "notApplicable"));
 
     private static ReportRow Clone(ReportRow row, int earlierAttempts)
     {
