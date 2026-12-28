@@ -457,6 +457,59 @@ public class AgentAttachHerdrTests
             await using var db = CreateContext();
             var row = await db.AgentSessions.SingleAsync(s => s.Id == nativeId);
             row.Status.ShouldBe(SessionStatus.Stopped);
+            var detached = await harness.Runner.GetAsync(nativeId, default);
+            detached.AcceptedStartedAt.ShouldBe(row.StartedAt);
+            detached.Status.ShouldBe("Exited");
+            harness.Runner.KillCalls.ShouldBe(0);
+        }
+        finally
+        {
+            await CleanupAsync(tempRoot);
+        }
+    }
+
+    [Test]
+    [Arguments(HerdrPaneOrigins.Attached, false)]
+    [Arguments(HerdrPaneOrigins.Launched, false)]
+    [Arguments(HerdrPaneOrigins.Attached, true)]
+    public async Task C2834_Stop_after_runner_restart_detaches_only_an_unbound_attachment(
+        string origin, bool replacement)
+    {
+        var tempRoot = NewTemp();
+        await using var fake = StartFake();
+        try
+        {
+            await using var harness = BuildHarness(tempRoot, fake);
+            var nativeId = Guid.NewGuid();
+            var cwd = Directory.CreateDirectory(Path.Combine(tempRoot, "cwd")).FullName;
+            using var grok = PinGrokHome(tempRoot, nativeId, cwd);
+            var pane = SeedGrokPane(fake, nativeId, cwd);
+            var agent = await CreateGrokHerdrAgentAsync(harness, cwd);
+            await harness.Control.AttachPaneAsync(agent.Id, new AttachHerdrPaneRequest(pane.PaneId), default);
+
+            // Restore the legacy wire state through the runner's real adoption path.
+            var path = HerdrPaneSidecar.PathFor(Path.Combine(tempRoot, "session-logs"), nativeId);
+            var saved = HerdrPaneSidecar.TryLoad(path).ShouldNotBeNull();
+            DateTime? generation = replacement ? SessionGeneration.Normalize(saved.LaunchedAtUtc.AddHours(1)) : null;
+            (saved with { Origin = origin, AcceptedStartedAt = generation }).SaveAtomic(path);
+            await harness.Runner.SimulateRunnerRestartAsync();
+            var adopted = await harness.Runner.GetAsync(nativeId, default);
+            adopted.Status.ShouldBe("Running");
+            adopted.HerdrOrigin.ShouldBe(origin);
+            adopted.AcceptedStartedAt.ShouldBe(generation);
+
+            await harness.Control.StopAsync(agent.Id, default);
+
+            var detach = origin == HerdrPaneOrigins.Attached && !replacement;
+            await using var db = CreateContext();
+            var row = await db.AgentSessions.SingleAsync(s => s.Id == nativeId);
+            row.Status.ShouldBe(detach ? SessionStatus.Stopped : SessionStatus.Stopping);
+            (await harness.Runner.GetAsync(nativeId, default)).Status.ShouldBe(detach ? "Exited" : "Running");
+            File.Exists(path).ShouldBe(!detach);
+            harness.Runner.KillCalls.ShouldBe(0);
+            fake.Requests.Any(r => r.GetProperty("method").GetString() == "pane.close").ShouldBeFalse();
+            fake.Workspaces.SelectMany(w => w.Tabs).SelectMany(t => t.Panes)
+                .ShouldContain(p => p.PaneId == pane.PaneId);
         }
         finally
         {
