@@ -49,8 +49,8 @@ public sealed class BaselineComparerTests : CheckpointTestBase
         kinds.Single(item => item.Name == "N.Kept.bad").Kind.ShouldBe("INHERITED");
         kinds.Single(item => item.Name == "N.Fresh.good").Kind.ShouldBe("UNPROVEN");
         kinds.Single(item => item.Name == "N.Missing.gone").Kind.ShouldBe("NEW");
-        driver.Calls.Count(call => CheckpointFixtures.IsRun(call)
-            && call.Arguments.Any(arg => arg.Contains("N.Fresh", StringComparison.Ordinal))).ShouldBe(1);
+        driver.Count(call => CheckpointFixtures.IsRun(call)
+            && call.Arguments.Contains("/*/*/Fresh/good")).ShouldBe(1);
         File.ReadAllLines(Path.Combine(run, "baseline", "classification.txt")).ShouldContain("N.Fresh.good UNPROVEN");
         var report = new ReportModel { Rows = rows };
         ReportWriter.JsonText(report).ShouldContain("\"baseline\": \"UNPROVEN\"");

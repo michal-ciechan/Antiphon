@@ -209,6 +209,18 @@ duration already includes its children. In one Windows trace, 547 git calls took
 12. Does the executed filter select just the intended classes and cases, including parameter
     rows and any matches introduced by wildcards?
 
+The [CARD-0770, CARD-0769 and CARD-0764 checkpoint repairs](superpowers/plans/2026-12-28-checkpoint-three-repairs.md)
+reuse the checkpoint fixtures. Each new portable case starts zero children and creates only the
+directory, console log or scripted TRX needed for its assertion. The wait cases use a zero wait
+limit and the baseline cases write their sample directly. No constructor launches expensive
+setup. The native witness uses the contracts project's process limiter and starts one cmd.exe
+and one pwsh, about 1.2 seconds of Windows start cost before workload and teardown. The witness
+asserts stdout and the exit code. Only the portable transport case inspects the raw command,
+since it exercises the launch boundary in process. The changes add one directory check at
+wait admission and no repeated scan, lock, or baseline sample. Each checkpoint group builds
+each selected project once and uses exact method rows or named class rows. The case counts and
+timings come from the run's TRX and checkpoint report.
+
 ### Review
 
 1. Does tracing one case through setup, product code and cleanup support the claimed start
