@@ -721,6 +721,21 @@ public sealed class CheckpointImportTests : CheckpointTestBase
         manifest.Timeouts.TotalOverrideReason.ShouldBe("incident kept the cap");
     }
 
+    [Test]
+    public void timeout_minutes_column_is_the_explicit_row_limit()
+    {
+        var imported = PlanTableImporter.ImportMarkdown(Table("| TimeoutMinutes",
+            FilterRow("CP-1", "`tests/Antiphon.Tests -> bin-t/`", suffix: "| 40"),
+            "| CP-2 | S1 | `tests/Antiphon.Tests -> bin-t/` | CP-2 | `/*/*/SlowTests/*` | V-1 | all listed | 1 | 8 | n/a |",
+            "| CP-3 | S1 | `tests/Antiphon.Tests -> bin-t/` | CP-3 | `/*/*/OtherTests/*` | V-1 | all listed | 1 | 8 |  |"));
+        imported.ExitCode.ShouldBe(0, imported.Error);
+        var rows = imported.Manifest.ShouldNotBeNull().Checkpoints;
+        rows[0].EstimatedMinutes.ShouldBe(1);
+        rows[0].TimeoutMinutes.ShouldBe(40);
+        rows[1].TimeoutMinutes.ShouldBe(24);
+        rows[2].TimeoutMinutes.ShouldBe(24);
+    }
+
     private static string BudgetTable(string? directive = null)
     {
         var head = string.IsNullOrWhiteSpace(directive) ? "" : directive.Trim() + "\n\n";
