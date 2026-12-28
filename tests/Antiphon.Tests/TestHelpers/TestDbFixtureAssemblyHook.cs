@@ -14,8 +14,7 @@ internal static class TestDbFixtureAssemblyHook
     private static async Task RunWorkerAsync()
     {
         // CARD-0646: worker modes run on a parent-owned connection and exit before warm-up.
-        if (TestWorkerModes.Requested() is { } worker)
-            await TestWorkerModes.RunAndExitAsync(worker.Mode, worker.Payload);
+        await TestWorkerModes.Modes.RunRequestedAsync();
     }
 
     // Run ae84478d g80: an After(Class) clone drop overtaken by this teardown. A class teardown

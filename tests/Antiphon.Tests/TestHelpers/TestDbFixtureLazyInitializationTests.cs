@@ -162,7 +162,7 @@ public sealed class TestDbFixtureLazyInitializationTests
         File.Exists(Path.Combine(root, "lifecycle.json")).ShouldBeFalse();
     }
 
-    public static IEnumerable<string> WorkerMarkers() => TestWorkerModes.All.Select(mode => mode.Marker);
+    public static IEnumerable<string> WorkerMarkers() => TestWorkerModes.Modes.All.Select(mode => mode.Marker);
 
     /// <summary>
     /// CARD-0646: a worker child selecting a store-reaching test must exit before the shared-store

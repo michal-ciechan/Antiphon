@@ -426,7 +426,7 @@ public sealed class WorktreeResidueRecoveryTests
             h.Schema.ConnectionString,
             "/*/*/WorktreeResidueRecoveryTests/C459_WorkerDeathAtEveryRetirementHandoff",
             request.Ready,
-            request.Cut));
+            request.Cut), typeof(WorktreeResidueRecoveryTests).Assembly, TestWorkerModes.Modes);
         prepared.Start.WorkingDirectory = h.Fixture.Root;
         // Each child runs one retirement and exits or is killed before it can benefit from a profile.
         prepared.Start.Environment["DOTNET_TieredPGO"] = "0";
@@ -438,7 +438,7 @@ public sealed class WorktreeResidueRecoveryTests
         // worker still enters through the TUnit before-discovery hook.
         if (!prepared.Start.Environment.TryGetValue(StartupHook.Variable, out var hooks) || string.IsNullOrEmpty(hooks))
             prepared.Start.Environment[StartupHook.Variable] = typeof(StartupHook).Assembly.Location;
-        var present = TestWorkerModes.All
+        var present = TestWorkerModes.Modes.All
             .Select(mode => mode.Marker)
             .Where(key => prepared.Start.Environment.ContainsKey(key))
             .ToArray();

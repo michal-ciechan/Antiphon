@@ -141,7 +141,7 @@ public sealed class AgentTaskLandRecoveryTests
             h.Schema.ConnectionString,
             "/*/*/AgentTaskLandRecoveryTests/C448_V15_RealWorkerDeathRecoversDurableBoundaries",
             ready,
-            cut));
+            cut), typeof(AgentTaskLandRecoveryTests).Assembly, TestWorkerModes.Modes);
         AssertChildCarriesOneMarker(prepared, LandProtocolCrashWorker.Marker);
         AssertConnectionStaysInEnvironment(prepared);
         await using var crash = CrashWorkerProcess.Start(prepared);
@@ -196,7 +196,7 @@ public sealed class AgentTaskLandRecoveryTests
             {
                 RequestJson = resumeJson,
                 RequestedCut = "resume",
-            });
+            }, typeof(AgentTaskLandRecoveryTests).Assembly, TestWorkerModes.Modes);
             await using var resumed = CrashWorkerProcess.Start(resumePrepared);
             owned.Add(resumed.Process);
             using var resumedBudget = new CancellationTokenSource(TimeSpan.FromMinutes(2));
@@ -365,7 +365,7 @@ public sealed class AgentTaskLandRecoveryTests
             h.Schema.ConnectionString,
             "/*/*/AgentTaskLandRecoveryTests/C448_V15_RealWorkerDeathRecoversDurableBoundaries",
             ready,
-            "not-a-land-cut"));
+            "not-a-land-cut"), typeof(AgentTaskLandRecoveryTests).Assembly, TestWorkerModes.Modes);
         await using var failing = CrashWorkerProcess.Start(probe);
         using var probeBudget = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         await failing.Process.WaitForExitAsync(probeBudget.Token);
@@ -375,7 +375,7 @@ public sealed class AgentTaskLandRecoveryTests
 
     private static void AssertChildCarriesOneMarker(CrashWorkerProcess.Prepared prepared, string marker)
     {
-        var present = TestWorkerModes.All
+        var present = TestWorkerModes.Modes.All
             .Select(mode => mode.Marker)
             .Where(key => prepared.Start.Environment.ContainsKey(key))
             .ToArray();

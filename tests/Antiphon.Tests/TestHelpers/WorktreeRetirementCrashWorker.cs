@@ -97,13 +97,13 @@ internal static class WorktreeRetirementCrashWorker
     {
         // These children use the parent's database and exit from the worker. They never run
         // the selected test. Enter the worker before discovering the whole test assembly.
-        if (TestWorkerModes.Requested() is not { } worker || worker.Mode.Marker != Marker)
+        if (Environment.GetEnvironmentVariable(Marker) is not { } payload)
             return;
 
         ProductionRunnerGuard.PointEveryProgramBootAwayFromTheProductionRunner();
         PtyBackendEnvGuard.ClearInheritedPtyBackend();
         LibGit2ConfigIsolation.IsolateLibGit2Config();
-        await TestWorkerModes.RunAndExitAsync(worker.Mode, worker.Payload);
+        await OwnedWorkerExit.RunAndExitAsync(Marker, RunAsync, payload);
     }
 
     internal static async Task RunAsync(string encoded)

@@ -20,10 +20,10 @@ internal static class StartupHook
             return;
         }
 
-        if (TestWorkerModes.Requested() is { } worker && worker.Mode.Marker == RepositoryJournalCrashWorker.Marker)
+        if (Environment.GetEnvironmentVariable(RepositoryJournalCrashWorker.Marker) is { } payload)
         {
             Environment.SetEnvironmentVariable(Variable, null);
-            TestWorkerModes.RunAndExitAsync(worker.Mode, worker.Payload).GetAwaiter().GetResult();
+            OwnedWorkerExit.RunAndExitAsync(RepositoryJournalCrashWorker.Marker, RepositoryJournalCrashWorker.RunAsync, payload).GetAwaiter().GetResult();
         }
     }
 }

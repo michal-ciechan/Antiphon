@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -6,7 +7,7 @@ using System.Threading.Channels;
 namespace Antiphon.Tests.TestHelpers;
 
 /// <summary>
-/// Launches one owned crash worker with <c>dotnet</c> and the test assembly's own deps file.
+/// Launches one owned crash worker with <c>dotnet</c>: the test assembly of the caller, with its own deps file.
 /// Connection text stays in the child environment. Ready observation reads after subscribe and
 /// after file and exit events. A contended open retries within the observer's cancellation budget.
 /// </summary>
@@ -63,7 +64,9 @@ internal static class CrashWorkerProcess
         _standardOutput.Flush();
     }
 
-    internal static Prepared Prepare(Spec spec)
+    /// <param name="testAssembly">The assembly that holds the worker and runs it in its assembly hook.</param>
+    /// <param name="modes">Every worker of that assembly, so that the child gets one marker only.</param>
+    internal static Prepared Prepare(Spec spec, Assembly testAssembly, WorkerModes modes)
     {
         var start = new ProcessStartInfo("dotnet")
         {
@@ -73,14 +76,14 @@ internal static class CrashWorkerProcess
             RedirectStandardError = true,
             WorkingDirectory = Environment.CurrentDirectory,
         };
-        start.ArgumentList.Add(typeof(CrashWorkerProcess).Assembly.Location);
+        start.ArgumentList.Add(testAssembly.Location);
         start.ArgumentList.Add("--treenode-filter");
         start.ArgumentList.Add(spec.TreenodeFilter);
         // Seed every owned marker into this copied environment, then clear them, so a launch
         // that stops clearing fails the single-marker check without touching the parent environment.
-        foreach (var mode in TestWorkerModes.All)
+        foreach (var mode in modes.All)
             start.Environment[mode.Marker] = "c889-inherited-probe";
-        foreach (var mode in TestWorkerModes.All)
+        foreach (var mode in modes.All)
             start.Environment.Remove(mode.Marker);
         start.Environment[spec.Marker] = spec.RequestJson;
         start.Environment[spec.ConnectionVariable] = spec.ConnectionString;
