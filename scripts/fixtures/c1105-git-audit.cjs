@@ -177,7 +177,14 @@ function audit(timeout = 45000) {
     assert.ok(result.status !== 97 && result.status !== 98, 'the work volume must be mounted read-only: ' + result.status);
     const text = fs.existsSync(trace) ? fs.readFileSync(trace, 'utf8').trim() : '';
     events = text ? text.split('\n').map(JSON.parse) : [];
-    assert.ok(events.length > 0 || mode === 'audit-timeout', 'the audit ran Git');
+    // CARD-2771 finds a hidden repository in the evidence tree before Git starts.
+    // Those refusals still have to exit 2 and name the reason and the entry.
+    const preGitEvidenceRefusal = events.length === 0 && result.status === 2 && (
+        mode === 'antiphon-evidence-git' || mode === 'antiphon-evidence-head' ||
+        mode === 'review-evidence-repo' || mode === 'review-evidence-bare' ||
+        mode === 'review-evidence-gitfile' || mode === 'review-evidence-deep' ||
+        mode === 'review-evidence-head');
+    assert.ok(events.length > 0 || mode === 'audit-timeout' || preGitEvidenceRefusal, 'the audit ran Git');
     // Repair 6: the only fetch is the origin proof into the scratch repository: whole heads,
     // blobless, never into the audited volume and never a lazy (--stdin) object fetch.
     for (const x of events.filter(x => x.event === 'start' && x.argv?.includes('fetch'))) {
