@@ -571,15 +571,21 @@ public sealed class PhoneHomeCommandDispatcher
                         // No later slice in the CARD-1032 plan removes this compatibility path.
                         workspace.BindRecipient(_settings.RunnerId, RecipientStoreId());
                     }
-                    if (body.Slot == true && workspace.SlotPool is not null && body.Binding is { } binding)
+                    Antiphon.GitInProcess.WorktreeMounts? mounts = null;
+                    if (body.Slot == true && workspace.SlotPool is { } pool && body.Binding is { } binding)
+                    {
                         await _slots.PrepareMirrorAsync(binding.TaskId, ct, outside);
+                        mounts = await pool.CaptureMountsAsync(outside);
+                    }
                     if (workspace.SlotPool?.IsCleaningBranch(body.Branch) == true)
                         throw new PhoneHomeAdmissionException(PhoneHomeProblemTypes.UnsupportedTarget,
                             WorkspaceSlotCodes.BranchCheckedOut + ": branch is being released.", 409);
                     // CARD-1677 D-2: stamped before the mirror runs, so a retain that follows it keeps the tree.
                     if (body.Slot != true && !string.IsNullOrWhiteSpace(body.Name))
                         _workspaceActivity.RecordMirror(workspace.WorktreeRoot + "/" + body.Name);
-                    return Result(request, await workspace.MirrorAsync(body, ct));
+                    return Result(request, body.Slot == true
+                        ? await workspace.MirrorSlotAsync(body, ct, mounts: mounts)
+                        : await workspace.MirrorAsync(body, ct));
                 }, ct),
                 PhoneHomeOperation.WorkspaceSlotReleaseTerminal => await ReleaseTerminalAsync(request, ct),
                 PhoneHomeOperation.WorkspaceSlotRelease => await MutateAsync(request, async outside =>
@@ -1532,7 +1538,7 @@ public sealed class PhoneHomeCommandDispatcher
         var token = deadline.Token;
         try
         {
-            return await MutateAsync(request, async () =>
+            return await MutateAsync(request, async outside =>
             {
                 var lease = request.Payload?.Deserialize<TerminalSlotRelease>(PhoneHomeFraming.Json);
                 if (lease is null || lease.RunnerId != _settings.RunnerId || !TryReadRegistrationStore(out var store)
@@ -1543,7 +1549,7 @@ public sealed class PhoneHomeCommandDispatcher
                 var check = new SlotReleaseAuthorityCheck(lease, request.Epoch, request.RequestId);
                 var answer = await Workspace().SlotPool!.ReleaseTerminalAsync(lease,
                     path => WorkspaceUse(path)?.Reason == WorkspaceRetentionCodes.WorkspaceInUse,
-                    cancellation => ReleaseAuthority!.RequireReleaseAsync(check, cancellation), token);
+                    cancellation => ReleaseAuthority!.RequireReleaseAsync(check, cancellation), token, outside);
                 return Result(request, answer);
             }, token);
         }

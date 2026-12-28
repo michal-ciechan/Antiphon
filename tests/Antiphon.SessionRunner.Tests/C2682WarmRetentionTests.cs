@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Antiphon.GitInProcess;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Antiphon.TestSupport;
@@ -17,11 +18,42 @@ namespace Antiphon.SessionRunner.Tests;
 public sealed class C2682WarmRetentionTests
 {
     [Test]
+    public void C2843_The_native_table_reports_an_existing_mount_without_touching_it()
+    {
+        Directory.Exists("/proc/self").ShouldBeTrue();
+        WorktreeMounts mounts = WorktreeMounts.Read("/");
+        mounts.Refusal("/proc").ShouldStartWith("no_follow_mount: /proc");
+        mounts.Refusal("/proc-sibling").ShouldBeNull();
+    }
+
+    [Test]
+    public async Task C2843_Idle_retirement_keeps_the_mounted_generation(CancellationToken ct)
+    {
+        using var world = new World(capacity: 1);
+        var pool = world.Pool;
+        pool.Settings.ScheduledExecute = true;
+        var active = await pool.LeaseAsync(world.A, ct);
+        var idle = await world.Lease(ct, request: world.B);
+        (await world.Settle(idle, ct, settled: false, task: TaskB)).ShouldBe("released");
+        var mount = idle.Path + "/" + Bin;
+        pool.ReadMounts = () => [mount];
+        world.Scratch.Clock.Advance(TimeSpan.FromHours(pool.Settings.IdleRetireHours + 1));
+
+        await pool.MaintainAsync(ct);
+
+        File.ReadAllText(mount).ShouldBe("x");
+        var state = pool.Ledger();
+        state.QuarantinedDirectories.Single().Reason.ShouldContain(mount);
+        state.Slot(idle.SlotId)!.State.ShouldBe(WorkspaceSlotStates.Retired);
+        state.Slot(active.SlotId)!.State.ShouldBe(WorkspaceSlotStates.Leased);
+    }
+
+    [Test]
     public async Task C2843_Late_mount_on_a_candidate_stops_the_clean_before_the_first_unlink(CancellationToken ct)
     {
-        using var scratch = Create();
-        using var pool = scratch.Pool();
-        var a = await pool.LeaseAsync(scratch.RequestA(), ct);
+        using var world = new World();
+        var pool = world.Pool;
+        var a = await pool.LeaseAsync(world.A, ct);
         Plant(a.Path, "a.log");
         Plant(a.Path, "nested/output");
         var arrived = false;
@@ -41,12 +73,14 @@ public sealed class C2682WarmRetentionTests
     [Test]
     public async Task C2843_Automatic_cleanup_preserves_a_newly_mounted_quarantine(CancellationToken ct)
     {
-        using var scratch = Create();
-        using var pool = scratch.Pool(Settings(s => s.LingerRetries = 0));
-        var a = await pool.LeaseAsync(scratch.RequestA(), ct);
-        scratch.Processes.Holders = _ => [new(1234, "fixture", "cwd")];
+        using var world = new World();
+        var pool = world.Pool;
+        pool.Settings.LingerRetries = 0;
+        pool.Settings.AutoReleaseVerifiedQuarantines = true;
+        var a = await pool.LeaseAsync(world.A, ct);
+        world.Scratch.Processes.Holders = _ => [new(1234, "fixture", "cwd")];
         (await pool.ReleaseAsync(new(a.SlotId, a.Generation, TaskA, TaskSettled: true), ct)).Outcome.ShouldBe("quarantined");
-        scratch.Processes.Holders = _ => [];
+        world.Scratch.Processes.Holders = _ => [];
         Plant(a.Path, "nested/output");
         var mount = a.Path + "/nested";
         pool.ReadMounts = () => [mount];
