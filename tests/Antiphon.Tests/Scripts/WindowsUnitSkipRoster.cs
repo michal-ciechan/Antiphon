@@ -248,6 +248,9 @@ internal static class WindowsUnitSkipRoster
         new("Antiphon.Tests.Scripts", "VolumeRetirementMetadataReadTests", "Metadata_reads_a_special_repository_path_one_file_at_a_time", 1, "Linux-only by construction: git metadata inventory proofs require native Linux (bash, GNU stat, sha256sum and POSIX links). The case remains required on Linux."),
         new("Antiphon.Tests.Scripts", "VolumeRetirementMetadataReadTests", "Metadata_refuses_when_the_digest_count_does_not_match", 1, "Linux-only by construction: git metadata inventory proofs require native Linux (bash, GNU stat, sha256sum and POSIX links). The case remains required on Linux."),
         new("Antiphon.Tests.Scripts", "VolumeRetirementMetadataReadTests", "Metadata_refuses_a_digest_that_is_not_64_hex_characters", 1, "Linux-only by construction: git metadata inventory proofs require native Linux (bash, GNU stat, sha256sum and POSIX links). The case remains required on Linux."),
+        new("Antiphon.Tests.Infrastructure", "RepositoryChildAdmissionTests", "C2784_A_helper_that_outlives_the_server_keeps_the_entry", 4, "CARD-2784: inherited flock, subreaper and detached Linux writers."),
+        new("Antiphon.Tests.Infrastructure", "RepositoryChildAdmissionTests", "C2784_A_restart_in_another_namespace_frees_every_entry", 1, "CARD-2784: automatic release after a Linux namespace change."),
+        new("Antiphon.Tests.Infrastructure", "RepositoryChildLockTests", "C2784_Closing_the_server_copy_does_not_unlock_a_running_child", 1, "CARD-2784: Linux flock survives exec and a close in the parent."),
     ];
 
     // Legacy call sites are source-closure accounting, outside the S1 child runtime roster.
