@@ -1078,8 +1078,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         {
             // Cancellation can retire the pool owner before its launch runs. A standing
             // owner still needs the refusal below to settle both session and agent.
-            if (queuedLaunch && string.IsNullOrWhiteSpace(expected.RunnerId)
-                && expected.Status is SessionStatus.Stopping or SessionStatus.Stopped)
+            if (queuedLaunch && expected.Status is SessionStatus.Stopping or SessionStatus.Stopped or SessionStatus.Failed)
                 return null;
             return agent ?? throw new NotFoundException(nameof(Agent), agentId);
         }
