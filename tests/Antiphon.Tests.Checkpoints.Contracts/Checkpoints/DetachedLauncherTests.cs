@@ -104,6 +104,27 @@ public sealed class DetachedLauncherTests : CheckpointTestBase
         (await File.ReadAllLinesAsync(streams)).ShouldBe(["/dev/null", "/dev/null", "/dev/null"]);
     }
 
+    // An executor that cannot start at all has no executor.log yet; what the shell or the runtime said must survive.
+    [Test]
+    [Arguments("/bin/sh", "no runtime")]
+    [Arguments("/nowhere/dotnet", "/nowhere/dotnet")]
+    public async Task an_executor_that_cannot_start_leaves_its_message(string file, string message)
+    {
+        var dir = TempDir();
+        var errors = Path.Combine(dir, "executor-start.log");
+        try
+        {
+            new DetachedLauncher(new FakePlatform { IsWindows = false }).Start(new LaunchRequest(file,
+                ["-c", "sleep 0.5; echo no runtime >&2; exit 131"], dir) { ErrorFile = errors });
+        }
+        // It can be gone before the launcher sees its session; then the refusal names the file.
+        catch (IOException ex) { ex.Message.ShouldContain(errors); }
+        for (var wait = Stopwatch.StartNew(); wait.Elapsed < TimeSpan.FromSeconds(20) && !(File.Exists(errors) && new FileInfo(errors).Length > 0);)
+            await Task.Delay(50);
+        File.Exists(errors).ShouldBeTrue();
+        (await File.ReadAllTextAsync(errors)).ShouldContain(message);
+    }
+
     private static async Task StopAsync(Process process)
     {
         if (!process.HasExited) process.Kill(entireProcessTree: true);

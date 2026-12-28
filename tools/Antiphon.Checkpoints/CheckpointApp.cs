@@ -663,7 +663,8 @@ public static class CheckpointApp
             throw;
         }
         var dll = Path.Combine(runDirectory, "tool", "Antiphon.Checkpoints.dll");
-        var launch = new LaunchRequest("dotnet", [dll, "execute", "--run", runDirectory], repo);
+        var launch = new LaunchRequest("dotnet", [dll, "execute", "--run", runDirectory], repo)
+        { ErrorFile = Path.Combine(runDirectory, DetachedLauncher.ErrorFileName) };
         ownership.Phase = "launch-attempted";
         try { (runtime.OwnershipWrite ?? ((run, record) => RunOwnershipStore.Write(run, record, context)))(runDirectory, ownership); }
         catch

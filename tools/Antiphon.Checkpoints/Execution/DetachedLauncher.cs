@@ -4,10 +4,17 @@ using System.Text;
 
 namespace Antiphon.Checkpoints;
 
-public sealed record LaunchRequest(string FileName, IReadOnlyList<string> Arguments, string WorkingDirectory);
+public sealed record LaunchRequest(string FileName, IReadOnlyList<string> Arguments, string WorkingDirectory)
+{
+    /// <summary>Not Windows: the file that takes the executor's stderr. Unset, it goes to /dev/null.</summary>
+    public string? ErrorFile { get; init; }
+}
 
 public sealed class DetachedLauncher
 {
+    /// <summary>The executor's stderr in its run directory: all there is when it cannot start at all.</summary>
+    internal const string ErrorFileName = "executor-start.log";
+
     private readonly IPlatform _platform;
 
     public DetachedLauncher(IPlatform platform) => _platform = platform;
@@ -29,7 +36,7 @@ public sealed class DetachedLauncher
         psi.ArgumentList.Add("--");
         // As on Windows, the executor inherits none of the starter's handles: a caller that pipes the starter's output
         // would otherwise wait for the whole detached run (CARD-0774). setsid itself still reports to the starter.
-        foreach (var argument in new[] { "/bin/sh", "-c", "exec \"$0\" \"$@\" </dev/null >/dev/null 2>&1", request.FileName })
+        foreach (var argument in new[] { "/bin/sh", "-c", "exec \"$@\" </dev/null >/dev/null 2>\"$0\"", request.ErrorFile ?? "/dev/null", request.FileName })
             psi.ArgumentList.Add(argument);
         foreach (var argument in request.Arguments)
             psi.ArgumentList.Add(argument);
@@ -45,7 +52,8 @@ public sealed class DetachedLauncher
             if (started.Elapsed < TimeSpan.FromSeconds(10))
             {
                 if (process.WaitForExit(1))
-                    throw new IOException($"setsid pid={pid} exit={process.ExitCode} before detachment was confirmed");
+                    throw new IOException($"setsid pid={pid} exit={process.ExitCode} before detachment was confirmed"
+                        + (request.ErrorFile is null ? "" : "; see " + request.ErrorFile));
                 continue;
             }
 

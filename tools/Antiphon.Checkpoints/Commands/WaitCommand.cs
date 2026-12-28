@@ -155,6 +155,9 @@ public sealed class WaitCommand
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
                 { output.WriteLine("failed report unavailable: " + ex.Message); }
                 output.WriteLine(Tail(logPath, cancellationToken));
+                var startPath = Path.Combine(runDirectory, DetachedLauncher.ErrorFileName);
+                if (Tail(startPath, cancellationToken) is { Length: > 0 } startError)
+                    output.WriteLine("executor stderr: " + startPath + "\n" + startError);
                 return ExitCodes.ExecutorCrashed;
             }
 

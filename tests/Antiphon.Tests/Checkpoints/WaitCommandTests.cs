@@ -251,6 +251,22 @@ public sealed class WaitCommandTests : CheckpointTestBase
             dir, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(60), output, CancellationToken.None);
         code.ShouldBe(6);
         output.ToString().ShouldContain("boom tail");
+        output.ToString().ShouldNotContain("executor stderr");
+    }
+
+    // CARD-0774: an executor whose runtime is missing has no executor.log; its stderr says why.
+    [Test]
+    public async Task names_the_message_of_an_executor_that_could_not_start()
+    {
+        var dir = Running(pid: 99);
+        var message = Path.Combine(dir, "executor-start.log");
+        File.WriteAllText(message, "You must install or update .NET to run this application.\n");
+        var output = new StringWriter();
+        var code = await new WaitCommand(liveness: new Alive(false), delay: Fast).WaitAsync(
+            dir, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(60), output, CancellationToken.None);
+        code.ShouldBe(6);
+        output.ToString().ShouldContain("executor stderr: " + message);
+        output.ToString().ShouldContain("You must install or update .NET");
     }
 
     [Test]
