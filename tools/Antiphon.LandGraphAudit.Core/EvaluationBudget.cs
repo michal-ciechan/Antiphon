@@ -35,8 +35,11 @@ internal static class EvaluationBudget
     public const int WindowsCopyMeasurementMultiplier = 30;
 
     // Run 28bbb58e finished one pass inside the old combined ceiling and then refused.
-    // Windows keeps that 120s as a per-pass floor until a Windows pass duration is recorded.
-    public const int WindowsPassFloorSeconds = 120;
+    // Windows pass floor. HP-Laptop on 2026-12-28 measured one pass at 113.8 s and 119.1 s
+    // and was refused once with exit 2 against the old 120 s floor. Twice that larger sample is 240 s.
+    // server2 Linux, task 13415dc5, SHA 1bc573c957d7ce666549bf60342ee89a8ccd44d7, measured
+    // pass 1 at 38.3 s and pass 2 at 28.3 s inside the 88 s Linux budget, so this floor stays Windows-only.
+    public const int WindowsPassFloorSeconds = 240;
 
     public const int Passes = 2;
 
