@@ -484,8 +484,7 @@ public sealed partial class ImpactedClassesSelectorTests
         + "|(LegacyCheckNotePublicationTests*)|(LinkedUnattemptedQueueWakeTests*)|(PendingSettlementDeliveryTests*)"
         + "|(PreDispatchFailureDeliveryTests*)"
         + "|(ReceiptScanDestinationIntegrationTests*)|(RunnerTaskSettlementTests*)"
-        + "|(SessionRuntimeActionRoutingTests*)|(VerificationRoundDeliveryTests*)"
-        + "|(WorktreeLandingCleanupRetryTests*)/*";
+        + "|(SessionRuntimeActionRoutingTests*)|(VerificationRoundDeliveryTests*)/*";
 
     private const string LandDeliveryDerivedFilter =
         "/*/*/(AgentTaskLandHeldNotificationTests*)|(AgentTaskLandMonitoringTests*)"
@@ -618,6 +617,7 @@ public sealed partial class ImpactedClassesSelectorTests
             ("tests/Antiphon.Server.PostLandMutation.Tests", "/*/*/(PostLandMutationDeliveryTests*)/*"),
             ("tests/Antiphon.Server.ReceiptScan.Tests", "/*/*/(LandNotificationDestinationUnitTests*)|(LandReceiptScanCacheTests*)/*"),
             ("tests/Antiphon.Server.TaskParking.Tests", "/*/*/(BlockedTaskParkDeliveryTests*)/*"),
+            ("tests/Antiphon.Server.WorktreeCleanup.Tests", "/*/*/(WorktreeLandingCleanupRetryTests*)/*"),
             ("tests/Antiphon.Tests", LandNotificationDerivedFilter),
         ]);
         FilterRows(json.RootElement, "windowsFilters").ShouldBe([

@@ -1133,7 +1133,7 @@
           "owner": "CARD-1814"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-worktree-cleanup",
           "class": "CardWorktreeMirrorCleanupTests",
           "methods": [
             "C1017_MirrorBehindPushedTip",

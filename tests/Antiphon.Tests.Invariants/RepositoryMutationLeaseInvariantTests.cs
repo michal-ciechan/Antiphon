@@ -25,7 +25,7 @@ public sealed class RepositoryMutationLeaseInvariantTests
                     violations.Add($"{relative}: {line.Trim()}");
         const string deserialize = "ChildRecord>(";
         const string unsharedRead = "File.ReadAllText";
-        foreach (var relative in new[] { "tests/Antiphon.Server.Git.Tests/Infrastructure/LandingGitTests.cs", "tests/Antiphon.Tests/Infrastructure/RepositoryMutationLeaseTests.cs" })
+        foreach (var relative in new[] { "tests/Antiphon.Server.Git.Tests/Infrastructure/LandingGitTests.cs", "tests/Antiphon.Server.WorktreeCleanup.Tests/Infrastructure/RepositoryMutationLeaseTests.cs" })
             foreach (var line in File.ReadAllLines(Path.Combine(dir.FullName, relative)))
                 if (line.Contains(deserialize) && line.Contains(unsharedRead))
                     violations.Add($"{relative}: {line.Trim()}");

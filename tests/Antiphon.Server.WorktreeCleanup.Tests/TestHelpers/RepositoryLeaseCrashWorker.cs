@@ -1,5 +1,6 @@
 namespace Antiphon.Tests.TestHelpers;
 
+// Not one of TestWorkerModes: pwsh runs this script and loads the server assembly, and the test assembly does not start again.
 internal static class RepositoryLeaseCrashWorker
 {
     // The workers construct server types by reflection, so a new optional constructor parameter

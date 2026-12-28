@@ -118,10 +118,6 @@ Antiphon.Tests.Application.RepairSourceRecoveryLandingTests
 Antiphon.Tests.Application.RemoteControlRecoveryPtyIntegrationTests
 # CARD-0514: named V-2/V-7 launch-failure class includes boot RC and deferred-work cases.
 Antiphon.Tests.Application.AgentSessionLaunchFailureTests
-# CARD-0443: isolated PostgreSQL journal commits/reloads; measured 36.7-38.5s including shared cold setup.
-Antiphon.Tests.Application.WorktreeCleanupJournalTests
-# CARD-0443: real receipt publication, Git authority/content checks and isolated store; measured 114-117s.
-Antiphon.Tests.Infrastructure.WorktreeGuardedCleanupTests
 # CARD-0443: real producer plus standing notification/completion workers and recipient receipt; measured 62-85s.
 Antiphon.Tests.Application.AgentTaskWorktreeLockOutcomeTests
 # CARD-0462: named migration/manual-placement database cases; measured 17.52-26.96s cold cases.
@@ -138,8 +134,6 @@ Antiphon.Tests.Application.TurnEndGapRestartDeliveryTests
 Antiphon.Tests.Application.AgentTaskScopedListTests
 # CARD-0515: factory-cloned database per HTTP case; same isolated-store inheritance as sibling endpoint tests.
 Antiphon.Tests.Application.AgentTaskScopedListEndpointTests
-# CARD-0459: real Git land plus keyed-queue recovery. C459_QueueIdentitySurvivesLostLink measured 207.548s body time.
-Antiphon.Tests.Application.WorktreeLandingCleanupRetryTests
 # CARD-0613: real dispatcher tick, real Git worktree and occupied sibling branch per start-ref case.
 Antiphon.Tests.Application.WorktreeStartRefDispatchTests
 # CARD-0613: real dispatch, real divergent Git history, settlement and a 12-row delivery-recovery matrix.
@@ -177,8 +171,6 @@ Antiphon.Tests.Application.SessionStateWarmupTests
 
 # CARD-0452: real Git and PostgreSQL source-claim/admission races across landing modes.
 Antiphon.Tests.Application.AgentTaskLandActiveSourceClaimTests
-# CARD-0452: real repository child journal recovery and crash evidence.
-Antiphon.Tests.Infrastructure.RepositoryChildRecoveryTests
 
 # CARD-0442: real Git ancestry and isolated PostgreSQL candidate selection.
 Antiphon.Tests.Application.AgentTaskWorktreeBaseResolverTests
@@ -203,9 +195,6 @@ Antiphon.Tests.Application.CompletionWarningDeliveryTests
 # CARD-0788: real land refusal outbox, busy caller, and recovery-cut delivery matrix.
 Antiphon.Tests.Application.LandEvidenceWarningDeliveryTests
 
-
-# CARD-1017: real Git, isolated PostgreSQL and worktree preservation boundary vectors.
-Antiphon.Tests.Infrastructure.CompletedCardWorktreeRemovalTests
 
 
 # CARD-1043 S2: isolated PostgreSQL, real Git runner sync, and reply resettlement races.
@@ -241,8 +230,6 @@ Antiphon.Tests.Application.PhoneHomeCompletedCardTransportTests
 # CARD-2082 completed-card transport surface check retains the parent fixture's Slow category and serialization.
 Antiphon.Tests.Invariants.PhoneHomeCompletedCardTransportInvariantTests
 
-# CARD-1032 S7: real PostgreSQL, scratch Git, phone-home recipient and receipt refusal matrices.
-Antiphon.Tests.Application.CardWorktreeMirrorCleanupTests
 # CARD-0824 S5b-1: explicit migration upgrade and isolated persisted-coordinate ownership matrices.
 Antiphon.Tests.Application.C0824RefOnlyIdentityTests
 # CARD-0824 S5b-1: real Git land, verification-window drift and recovery refusal matrices.

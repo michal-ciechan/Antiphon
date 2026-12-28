@@ -277,7 +277,8 @@
       "partition": "",
       "pattern": "^tests/Antiphon\\.Server\\.WorktreeCleanup\\.Tests/.*$",
       "sets": [
-        "server.worktree-cleanup"
+        "server.worktree-cleanup",
+        "tests.assembly-census"
       ],
       "full": false,
       "id": "P-SERVER-WORKTREE-CLEANUP"
@@ -4487,8 +4488,8 @@
         "browser": false,
         "desktopUi": false,
         "nativePty": false,
-        "postgres": false,
-        "docker": false,
+        "postgres": true,
+        "docker": true,
         "broker": false
       }
     },

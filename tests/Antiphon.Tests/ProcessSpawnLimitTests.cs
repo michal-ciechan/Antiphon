@@ -43,7 +43,6 @@ public class ProcessSpawnLimitTests
         typeof(AgentTaskLandCheckpointWorkerTests),
         // AgentTaskLandHalfResetWindowsTests moved to Antiphon.Server.LandCleanup.Tests, which checks its limiter in the assembly hook.
         typeof(DelegationWorktreeTests),
-        typeof(Antiphon.Tests.Infrastructure.RepositoryMutationLeaseTests),
         typeof(SessionRunnerRuntimeTests),
         // CARD-1729 phase 6: RawPtyAdapterTests, CodexAdapterLocalShellTests and ClaudeAdapterLocalShellTests moved to
         // Antiphon.Tests.Tui, whose TuiProcessSpawnLimitTests holds them on its floor.
@@ -103,13 +102,6 @@ public class ProcessSpawnLimitTests
         typeof(LandConflictResolverSpawnTests),
         typeof(LandRefRetentionTests),
         typeof(LandMergeBranchWitnessTests),
-        typeof(WorktreeLandingCleanupRetryTests),
-        typeof(WorktreeResiduePublicationLaneTests),
-        typeof(RepositoryMaintenanceTests),
-        typeof(Antiphon.Tests.Infrastructure.WorktreeGuardedCleanupTests),
-        typeof(Antiphon.Tests.Infrastructure.SettledWorktreeRemovalTests),
-        typeof(Antiphon.Tests.Infrastructure.WorktreeRemovalAuthorityTests),
-        typeof(Antiphon.Tests.Infrastructure.RepositoryMutationLeaseOwnerTests),
     ];
 
     // CARD-1984: a floor, not a census. The limiter is method-level. S1 is HostJq; S2 adds the Rolling trio.

@@ -113,7 +113,9 @@ public static class NativeLinuxPolicyWitness
     // Smaller builds group 1 moves the RcManifestScaleTests record from suite antiphon to suite antiphon-release with its class.
     // Record count, order and every other field are unchanged. The other records that moved with it are frozen or prefixed.
     // CARD-0769 adds the Linux exclusion for the native cmd.exe quotation witness.
-    public const string LegacyExclusionDigest = "9a02ca1b45a080861fa76a27a81beb682b41786aa0644000b523784d4bd9551c";
+    // Smaller builds group 2 moves the CardWorktreeMirrorCleanupTests record from suite antiphon to suite server-worktree-cleanup
+    // with its class. Record count, order and every other field are unchanged.
+    public const string LegacyExclusionDigest = "077257efeb67b52b492ec7f151838369fa2603e88bbe6c056db895983d4a5ceb";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
     public const string BaselineResourceName = "Antiphon.TestSupport.NativeLinuxWindowsBaseline.json";

@@ -567,7 +567,7 @@
       "globs": [
         "server/Infrastructure/Git/LandingGit.cs",
         "server/Infrastructure/Git/RepositoryMutationLease.cs",
-        "tests/Antiphon.Tests/TestHelpers/RepositoryLeaseCrashWorker.cs"
+        "tests/Antiphon.Server.WorktreeCleanup.Tests/TestHelpers/RepositoryLeaseCrashWorker.cs"
       ],
       "classes": [
         "RepositoryMutationLeaseTests"
@@ -578,7 +578,7 @@
       "globs": [
         "server/Infrastructure/Git/LandingGit.cs",
         "server/Infrastructure/Git/RepositoryMutationLease.cs",
-        "tests/Antiphon.Tests/TestHelpers/RepositoryLeaseCrashWorker.cs"
+        "tests/Antiphon.Server.WorktreeCleanup.Tests/TestHelpers/RepositoryLeaseCrashWorker.cs"
       ],
       "classes": [
         "RepositoryLeaseWindowsBoundaryTests"

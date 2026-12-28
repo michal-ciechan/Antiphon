@@ -116,7 +116,7 @@ public sealed class DescendantLeakScopeTests
             directory = directory.Parent;
         var source = File.ReadAllText(Path.Combine(
             directory.ShouldNotBeNull().FullName,
-            "tests/Antiphon.Tests/Infrastructure/RepositoryMutationLeaseTests.cs"))
+            "tests/Antiphon.Server.WorktreeCleanup.Tests/Infrastructure/RepositoryMutationLeaseTests.cs"))
             .ReplaceLineEndings("\n");
         var start = source.IndexOf("Task C448_C24_KilledWorkerLeavesLiveGitChildFenced", StringComparison.Ordinal);
         var end = source.IndexOf("private static void RecoverChildren", start, StringComparison.Ordinal);
