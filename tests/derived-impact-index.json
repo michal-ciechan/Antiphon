@@ -70520,6 +70520,13 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Tests/Infrastructure/TestMount.cs",
+      "classes": [
+        "DelegationWorktreeTests",
+        "WorktreeNoFollowDeleteUnixTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Tests/Infrastructure/WorktreeGuardedCleanupTests.cs",
       "classes": [
         "AgentTaskLandBareRepositoryCleanupTests",
