@@ -31,7 +31,7 @@ public sealed class NightlyNativeOwnershipTests
     {
         const int pid = 42;
         const string reason = "test hosts idle for 0.08 minutes";
-        var capture = $"idle-hang-capture\r\n{reason}\r\nroot pid={pid} exited=false active=2\r\n";
+        var capture = "idle-hang-capture\r\n" + reason + "\r\nroot pid=" + pid + " exited=false active=2\r\n";
 
         AssertIdleCapture(capture, pid, reason);
         AssertIdleCapture(capture.Replace("active=2", "active=1"), pid, reason);
@@ -47,7 +47,7 @@ public sealed class NightlyNativeOwnershipTests
         lines.ReadLine().ShouldBe(idleReason);
         var root = lines.ReadLine();
         root.ShouldNotBeNull();
-        root.ShouldMatch($"^root pid={pid} exited=false active=[1-9][0-9]*$");
+        root.ShouldMatch("^root pid=" + pid + " exited=false active=[1-9][0-9]*$");
     }
 
     private static void IdleCaptureAndJobTermination(NativeHarness native, CancellationToken cancellationToken)
@@ -164,8 +164,9 @@ public sealed class NightlyNativeOwnershipTests
             var custody = owner.Completion.GetAwaiter().GetResult();
             (custody.JobEmptyObserved, custody.RemainingProcessCount).ShouldBe((true, 0), "every fixture job is empty");
             var members = custody.DescendantIdentities.Zip(custody.DescendantImages, (identity, image) => image + "=" + identity);
-            Console.WriteLine(FormattableString.Invariant(
-                $"C1039_NATIVE_CUSTODY root={custody.Pid}:{custody.RootStartedAtUtc:O}; job-empty={custody.JobEmptyObserved}; remaining={custody.RemainingProcessCount}; members={string.Join(",", members)}"));
+            Console.WriteLine(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "C1039_NATIVE_CUSTODY root={0}:{1:O}; job-empty={2}; remaining={3}; members={4}",
+                custody.Pid, custody.RootStartedAtUtc, custody.JobEmptyObserved, custody.RemainingProcessCount, string.Join(",", members)));
         }
     }, cancellationToken);
 
@@ -254,7 +255,8 @@ public sealed class NightlyNativeOwnershipTests
             result.Error.ShouldContain("CreateProcess suspended");
             File.Exists(Path.Combine(root, "carrier-exit.entered")).ShouldBeTrue("the file stdin carrier must reach its delayed wait");
             File.WriteAllText(Path.Combine(root, "result.json"), JsonSerializer.Serialize(result));
-            Console.WriteLine($"C1039_CARRIER_CLEANUP wall={elapsed.Elapsed.TotalMilliseconds:F0}ms cleanup={result.CleanupMilliseconds:F0}ms budget={cleanupBudget}ms");
+            Console.WriteLine("C1039_CARRIER_CLEANUP wall={0:F0}ms cleanup={1:F0}ms budget={2}ms",
+                elapsed.Elapsed.TotalMilliseconds, result.CleanupMilliseconds, cleanupBudget);
             elapsed.ElapsedMilliseconds.ShouldBeLessThanOrEqualTo(cleanupBudget + tolerance, "failed launch and carrier cleanup share one deadline");
             result.CleanupMilliseconds.ShouldBeInRange(cleanupBudget - 50, cleanupBudget + tolerance, "the cleanup receipt includes the carrier wait");
             result.Error.ShouldContain("Suspended handle carrier did not exit within the cleanup budget");
@@ -331,15 +333,13 @@ public sealed class NightlyNativeOwnershipTests
     {
         var root = native.NewRoot("powershell descendant");
         var childScript = Path.Combine(root, "launch.ps1");
-        File.WriteAllText(childScript, """
-            param([string]$Root, [string]$Fixture)
-            $start = [Diagnostics.ProcessStartInfo]::new($Fixture)
-            $start.UseShellExecute = $false
-            $start.ArgumentList.Add($Root)
-            $start.ArgumentList.Add('child')
-            $child = [Diagnostics.Process]::Start($start)
-            while (!(Test-Path (Join-Path $Root 'child.pid'))) { Start-Sleep -Milliseconds 10 }
-            """);
+        File.WriteAllText(childScript, @"param([string]$Root, [string]$Fixture)
+$start = [Diagnostics.ProcessStartInfo]::new($Fixture)
+$start.UseShellExecute = $false
+$start.ArgumentList.Add($Root)
+$start.ArgumentList.Add('child')
+$child = [Diagnostics.Process]::Start($start)
+while (!(Test-Path (Join-Path $Root 'child.pid'))) { Start-Sleep -Milliseconds 10 }");
         var powerShell = OwnedLauncher.FindApplication("pwsh") ?? throw new InvalidOperationException("pwsh is not on PATH");
         var aliases = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps");
         var packaged = Directory.Exists(aliases)
