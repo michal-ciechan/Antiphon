@@ -286,6 +286,12 @@ public sealed partial class SessionMessageQueueService
             ? !ClaudeScreen.ComposerContentIsEmpty(composer)
             : null;
 
+    // CARD-2809: true only when Claude's box is readable and shows the head of this body.
+    private async Task<bool> ClaudeBoxHoldsAsync(Guid sessionId, string body, CancellationToken ct) =>
+        await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } snapshot
+        && TryReadComposerRegion(AgentKind.ClaudeCode, snapshot.RenderedScreen, out var composer)
+        && ComposerDeliveryEvidence.HeadFragmentIsVisibleWhole(composer, body);
+
     // Shared CARD-0650 screen judgement: Claude's box must read empty twice; a hidden or
     // unreadable box holds even when a collapsed paste has no visible body head.
     private async Task<bool> TypedBodiesBlockComposerAsync(

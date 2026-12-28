@@ -5787,10 +5787,11 @@ public sealed partial class SessionMessageQueueService
                     .Where(m => !lateConfirmed.Contains(m.Id) && !lateTruncated.Contains(m.Id))
                     .ToList();
 
-                // Keep the original Sent attempt and its clock while Claude compacts.
+                // Keep the original Sent attempt and its clock while Claude compacts. Only the command itself still
+                // in the box speaks against it: a person may type a draft meanwhile (CARD-2809).
                 if (verdict == DeliveryVerdict.NoTranscriptRecord && messages is [var command]
                     && IsCompactCommand(failureSession?.AgentKind, command.Body)
-                    && await ClaudeBoxHoldsDraftAsync(sessionId, ct) is not true) return;
+                    && !await ClaudeBoxHoldsAsync(sessionId, command.Body, ct)) return;
 
                 if (failureSession is { } pointerSession)
                 {
