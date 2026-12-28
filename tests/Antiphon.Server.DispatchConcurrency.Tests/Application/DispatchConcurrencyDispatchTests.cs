@@ -162,8 +162,8 @@ public class DispatchConcurrencyDispatchTests
         await HoldThenReleaseReuseAsync(
             world, standingAgent, standingSession, pool: false, followUpOf: standingRun, "path-follow");
 
-        await BusyRecipientAsync(world, warmAgent, warmSession);
-        await EnqueueFailureAsync(world, warmAgent, warmSession);
+        var busyBriefSequence = await BusyRecipientAsync(world, warmAgent, warmSession);
+        await EnqueueFailureAsync(world, warmAgent, warmSession, busyBriefSequence);
         await CancelPreparedClaimAsync(world);
     }
 
@@ -459,7 +459,7 @@ public class DispatchConcurrencyDispatchTests
         return candidate.Id;
     }
 
-    private static async Task BusyRecipientAsync(ConcurrencyDispatchWorld world, Guid agentId, Guid sessionId)
+    private static async Task<long> BusyRecipientAsync(ConcurrencyDispatchWorld world, Guid agentId, Guid sessionId)
     {
         await RestoreIdleAsync(world, agentId);
         await CloseTurnAsync(world, sessionId);
@@ -491,14 +491,16 @@ public class DispatchConcurrencyDispatchTests
         await world.Queue.OnTurnEndAsync(sessionId, CancellationToken.None);
         var prompt = await world.LatestPromptAsync(sessionId);
         prompt.ShouldNotBeNull("complete-recipient-prompt");
+        prompt.Text.ShouldStartWith(DelegationReportFormatter.TaskMarker(candidate.Id), Case.Sensitive, "complete-recipient-prompt");
         prompt.Text.ShouldContain("path-busy", Case.Sensitive, "complete-recipient-prompt");
-        prompt.Text.ShouldContain(DelegationReportFormatter.Short(candidate.Id), Case.Sensitive, "complete-recipient-prompt");
         (await PromptCountAsync(world, sessionId)).ShouldBe(before + 1, "complete-recipient-prompt");
         await world.SetStatusAsync(candidate.Id, AgentTaskStatus.Succeeded);
         await RestoreIdleAsync(world, agentId);
+        return prompt.Sequence;
     }
 
-    private static async Task EnqueueFailureAsync(ConcurrencyDispatchWorld world, Guid agentId, Guid sessionId)
+    private static async Task EnqueueFailureAsync(
+        ConcurrencyDispatchWorld world, Guid agentId, Guid sessionId, long busyBriefSequence)
     {
         await CloseTurnAsync(world, sessionId);
         var before = await PromptCountAsync(world, sessionId);
@@ -538,11 +540,15 @@ public class DispatchConcurrencyDispatchTests
         }
 
         await world.Queue.FlushIfIdleAsync(sessionId, CancellationToken.None);
-        (await PromptCountAsync(world, sessionId)).ShouldBe(before + 1, "complete-recipient-prompt");
-        var prompt = await world.LatestPromptAsync(sessionId);
-        prompt.ShouldNotBeNull("complete-recipient-prompt");
+        // The fake commits each submission before the flush returns. Recovery enqueues
+        // only the brief, so another compact or an intervening prompt must fail here.
+        await using var read = world.Shop.Db();
+        var prompt = await read.TranscriptEntries.SingleAsync(e =>
+            e.AgentSessionId == sessionId && e.Sequence > busyBriefSequence &&
+            (e.Kind == TranscriptKinds.UserPrompt || e.Kind == TranscriptKinds.CompactBoundary));
+        prompt.Kind.ShouldBe(TranscriptKinds.UserPrompt, "complete-recipient-prompt");
+        prompt.Text.ShouldStartWith(DelegationReportFormatter.TaskMarker(candidate.Id), Case.Sensitive, "complete-recipient-prompt");
         prompt.Text.ShouldContain("path-fault", Case.Sensitive, "complete-recipient-prompt");
-        prompt.Text.ShouldContain(DelegationReportFormatter.Short(candidate.Id), Case.Sensitive, "complete-recipient-prompt");
         await world.SetStatusAsync(candidate.Id, AgentTaskStatus.Succeeded);
         await RestoreIdleAsync(world, agentId);
     }
