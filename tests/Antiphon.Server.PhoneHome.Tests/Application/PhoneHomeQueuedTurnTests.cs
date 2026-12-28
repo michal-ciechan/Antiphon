@@ -730,6 +730,10 @@ public class PhoneHomeQueuedTurnTests
         {
             return (null, ex);
         }
+        catch (InputDeliveryUncertainException) // The screen shows no box after the Enter (CARD-2836).
+        {
+            return (null, null);
+        }
     }
 
     private static bool IsVerifiedTranscriptReceipt(DeliveryReceiptDto? receipt) =>

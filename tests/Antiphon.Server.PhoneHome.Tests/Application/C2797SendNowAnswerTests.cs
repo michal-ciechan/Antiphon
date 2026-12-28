@@ -47,6 +47,8 @@ public class C2797SendNowAnswerTests
         var task = await WorkingAsync(h);
         var adapter = h.Bridge.Adapter;
         adapter.OnSubmitted = _ => Task.CompletedTask; // No transcript record.
+        if (cause == "refused-repeat")
+            adapter.SwallowSubmits = 1; // An Enter is repeated only while the box shows the message (CARD-2836).
         var enters = 0;
         adapter.BeforeInput = (input, _) => cause == "body-timeout" || input == "\r" && ++enters >= (cause == "refused-repeat" ? 2 : 1)
             ? Task.FromException(Failure(cause)) : Task.CompletedTask;
