@@ -23,9 +23,7 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" Link="TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/BootStallAssertions.cs" Link="TestHelpers/BootStallAssertions.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/BootStallWorld.cs" Link="TestHelpers/BootStallWorld.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/ConfirmedTranscript.cs" Link="TestHelpers/ConfirmedTranscript.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LoadTimeoutParallelLimit.cs" Link="TestHelpers/LoadTimeoutParallelLimit.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/QueryBudget.cs" Link="TestHelpers/QueryBudget.cs" />
     <Compile Include="../Antiphon.Tests/ReflectionMode.cs" Link="ReflectionMode.cs" />
     <Compile Include="../Shared/TestTimingAttribute.cs" Link="Shared/TestTimingAttribute.cs" />
     <Compile Include="../Shared/TestTimingRegistration.cs" Link="Shared/TestTimingRegistration.cs" />

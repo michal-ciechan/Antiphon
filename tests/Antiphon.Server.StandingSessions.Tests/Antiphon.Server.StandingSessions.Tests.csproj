@@ -30,7 +30,6 @@
     <Compile Include="../Antiphon.Tests/Application/StandingRecoveryFixture.cs" Link="Application/StandingRecoveryFixture.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/DirectSessionRunnerClient.cs" Link="TestHelpers/DirectSessionRunnerClient.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LoadTimeoutParallelLimit.cs" Link="TestHelpers/LoadTimeoutParallelLimit.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/LocalRunnerDirectory.cs" Link="TestHelpers/LocalRunnerDirectory.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/TestOwnedPtyHost.cs" Link="TestHelpers/TestOwnedPtyHost.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/WallRerouteFixture.cs" Link="TestHelpers/WallRerouteFixture.cs" />

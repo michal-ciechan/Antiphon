@@ -23,8 +23,6 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" Link="TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/SiblingInspectionDispatch.cs" Link="TestHelpers/SiblingInspectionDispatch.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs" Link="TestHelpers/GitProcessSpawnLimit.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/SessionStateTestFixture.cs" Link="TestHelpers/SessionStateTestFixture.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/TranscriptCommandCapture.cs" Link="TestHelpers/TranscriptCommandCapture.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/WallRerouteFixture.cs" Link="TestHelpers/WallRerouteFixture.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/Ports/InMemoryApiErrorRecoveryStore.cs" Link="TestHelpers/Ports/InMemoryApiErrorRecoveryStore.cs" />
     <Compile Include="../Antiphon.Tests/ReflectionMode.cs" Link="ReflectionMode.cs" />
