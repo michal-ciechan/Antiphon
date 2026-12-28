@@ -50,6 +50,6 @@ are unsupported.
 | CP-10 | S2 | tests/Antiphon.SessionRunner.Tests | exits-10 | `/*/*/(C1677TempFamilyRegistryTests*)\|(ProcessSpawnLimitTests*)/*` | R-2 | pass after repairs | 2 | 3 |
 | CP-11 | S2 | tests/Antiphon.Agents.Pty.Tests | exits-11 | `/*/*/ProcessSpawnLimitTests/*` | R-2 | pass after repairs | 1 | 3 |
 | CP-12 | S2 | tests/Antiphon.Tests.AssemblyCensus | exits-12 | `/*/*/CheckpointLaneCensusTests/*` | R-2 | pass after repairs | 1 | 3 |
-| CP-13 | S2 | tests/Antiphon.Tests.Release | credit | `/*/*/QualificationRestartTests/*` | V-5 | pass after repair | 1 | 2 |
+| CP-13 | S2 | tests/Antiphon.Tests.Release | credit | `/*/*/(QualificationRestartTests*)\|(RcExpectedSkipHistoryTests*)\|(ReleaseGateAuthorityContractTests*)/*` | V-5 | pass after repair | 3 | 2 |
 | CP-14 | S2 | tests/Antiphon.Tests.Scripts | exact | `/*/*/(TestSelectionExecutionTests*)\|(NightlyNativeOwnershipTests*)\|(NightlyExecutionDiagnosticTests*)/*` | V-5 | pass after repair | 3 | 2 |
 | CP-15 | S2 | tests/Antiphon.Tests | live | `/*/*/ReviewEngineScriptsTests/*` | V-5 | pass after repair | 1 | 1 |

@@ -204,7 +204,7 @@ namespace Antiphon.Nightly
                     launchedRows.Add(row);
                 }
                 answer.Reconciled = true;
-                answer.AllGreen = launchedRows.All(r => r != null && PsValue.Str(r["result"]) == "pass");
+                answer.AllGreen = launchedRows.All(Passed);
                 return answer;
             }
             var owed = run.IncrementalOwed ?? new Dictionary<string, string>(StringComparer.Ordinal);
@@ -335,12 +335,16 @@ namespace Antiphon.Nightly
             var accounted = ledger.Select(r => PsValue.Str(r["chunk"])).ToArray();
             answer.Reconciled = accounted.Length == roster.Count && accounted.Distinct(StringComparer.Ordinal).Count() == accounted.Length
                 && roster.All(c => accounted.Contains(c.Id, StringComparer.Ordinal));
-            answer.AllGreen = answer.Reconciled && ledger.All(r => PsValue.Str(r["result"]) == "pass");
+            answer.AllGreen = answer.Reconciled && ledger.All(Passed);
             answer.LedgerDigest = RcChunkReceipt.Seal(ledgerPath, run.ExpectedSha, run.Attempt, ledger);
             answer.Receipts.AddRange(ledger);
             answer.CoverageScope = "Incremental";
             return answer;
         }
+
+        private static bool Passed(IDictionary row) =>
+            row != null && PsValue.Str(row["result"]) == "pass" && row["exitCode"] != null
+            && (PsOps.ToInt(row["exitCode"]) == 0 || PriorFailureHistory.IsToleratedSkipExit(row));
 
         private static string AttemptKey(NightlyRunOptions run) => run.RunId + "/" + run.Attempt.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
