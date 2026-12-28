@@ -36,6 +36,19 @@ public sealed class QualificationRestartTests
     private const string BadEscape = """{"schema":1,"entries":[""" + SkipEntry + """,{"test":"Fx.BadTests.\uD800"}]}""";
 
     [Test]
+    [Arguments(3)]
+    [Arguments(7)]
+    [Arguments(10)]
+    [Arguments(15)]
+    public void A_pass_label_cannot_override_the_exit_in_the_release_decision(int exit)
+    {
+        var outcome = RcIncrementalCut.Execute(new NightlyRunOptions(), [new RcPlannedChunk { Id = "test" }], "",
+            _ => new OrderedDictionary { ["result"] = "pass", ["exitCode"] = exit, ["processExitTolerated"] = true });
+
+        outcome.AllGreen.ShouldBeFalse();
+    }
+
+    [Test]
     [Arguments(true, null)]
     [Arguments(false, null)]
     [Arguments(true, "[]")]
@@ -313,6 +326,7 @@ public sealed class QualificationRestartTests
     [Arguments("later-launch-with-carry", "unrun", "launch-without-current-trx", null)]
     [Arguments("incremental-before-append", "unrun", "incremental-result-not-journaled", null)]
     [Arguments("incremental-stale-row", "unrun", "incremental-result-not-journaled", null)]
+    [Arguments("incremental-abnormal", "unrun", "incremental-result-not-journaled", null)]
     [Arguments("incremental-closed", "skip", "", null)]
     [Arguments("fresh-root-failure", "failed", "", "Read")]
     [Arguments("missing-discovery", "unrun", "discovery-unverified", null)]
@@ -389,6 +403,7 @@ public sealed class QualificationRestartTests
                 break;
             case "incremental-before-append":
             case "incremental-stale-row":
+            case "incremental-abnormal":
             case "incremental-closed":
                 AssertCredit(world.Incremental(run, variant), decision, reason, failure);
                 return;
@@ -1094,6 +1109,14 @@ public sealed class QualificationRestartTests
             second.AllGreen.ShouldBeTrue(second.Refusal);
             File.ReadLines(journal).Count().ShouldBe(1);
             if (variant == "incremental-before-append") return beforeAppend!;
+            if (variant == "incremental-abnormal")
+            {
+                var entry = JsonNode.Parse(File.ReadAllText(journal))!;
+                entry["exitCode"] = 7;
+                entry["processExitTolerated"] = true;
+                File.WriteAllText(journal, entry.ToJsonString() + "\n");
+                return Plan(run);
+            }
             var credited = Plan(run);
             var markerPath = Path.Combine(run, Suite + "-" + Chunk + ".chunk-attempt.json");
             var sealedBytes = File.ReadAllBytes(markerPath);

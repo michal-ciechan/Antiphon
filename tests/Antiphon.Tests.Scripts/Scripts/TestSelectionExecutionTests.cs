@@ -25,6 +25,21 @@ public sealed class TestSelectionExecutionTests
     private static string FilterHost => TestHelperOutput.PathOf("Antiphon.Checkpoints.FilterHost");
 
     [Test]
+    public void An_abnormal_exit_without_execution_artifacts_reports_the_host_failure()
+    {
+        using var fixture = NightlyFixture.Create("exact-abnormal");
+        var discovery = Discovery(fixture);
+        object[] members = [new PlainObject(("class", Offline), ("method", "One"))];
+        var host = fixture.Host(launcher: new RecordingLauncher(_ =>
+            new NightlyLaunchResult { ExitCode = 7, LogText = "host tail", ChildrenExited = true }));
+
+        var error = NightlyDiagnosticCases.Refusal(() => NightlyTests.ExactRoster(host, FilterHost, discovery, members, fixture.PathOf("execution")));
+
+        error.ShouldContain("the test host ended abnormally");
+        error.ShouldContain("host tail");
+    }
+
+    [Test]
     public void C1313_ExactExpandedExecution()
     {
         // NightlyHost.Production owns the launch through the Windows Job Object owner, which throws

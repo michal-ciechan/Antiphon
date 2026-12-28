@@ -16,6 +16,11 @@ with the existing drivers, including the parallel CARD-0774 repairs.
 - V-4 covers live evidence publication and the land verifier.
 - R-1 and R-2 cover matching impacted-classes globs and the Final guards.
   Windows-only contracts and Windows repetitions are caller-owned.
+- V-5 covers the restart and release ledger, exact execution and the live
+  GitHub command. Extend the native C1039_DescendantExit case to require a
+  heartbeat for a job whose controller has exited. The existing native harness
+  holds the child for one 5 s sample. CP-13 through CP-15 are the second
+  pre-repair group for readers found during the audit.
 - Manual audit covers credit, held pipes, progress and process ownership.
   No source mutations are assigned.
 
@@ -45,3 +50,6 @@ are unsupported.
 | CP-10 | S2 | tests/Antiphon.SessionRunner.Tests | exits-10 | `/*/*/(C1677TempFamilyRegistryTests*)\|(ProcessSpawnLimitTests*)/*` | R-2 | pass after repairs | 2 | 3 |
 | CP-11 | S2 | tests/Antiphon.Agents.Pty.Tests | exits-11 | `/*/*/ProcessSpawnLimitTests/*` | R-2 | pass after repairs | 1 | 3 |
 | CP-12 | S2 | tests/Antiphon.Tests.AssemblyCensus | exits-12 | `/*/*/CheckpointLaneCensusTests/*` | R-2 | pass after repairs | 1 | 3 |
+| CP-13 | S1b | tests/Antiphon.Tests.Release | credit | `/*/*/QualificationRestartTests/*` | V-5 | pass after repair | 1 | 2 |
+| CP-14 | S1b | tests/Antiphon.Tests.Scripts | exact | `/*/*/(TestSelectionExecutionTests*)\|(NightlyNativeOwnershipTests*)\|(NightlyExecutionDiagnosticTests*)/*` | V-5 | pass after repair | 3 | 2 |
+| CP-15 | S1b | tests/Antiphon.Tests | live | `/*/*/ReviewEngineScriptsTests/*` | V-5 | pass after repair | 1 | 1 |

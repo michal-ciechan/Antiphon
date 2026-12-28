@@ -116,12 +116,19 @@ public sealed class NightlyNativeOwnershipTests
         var witnessRoot = native.NewRoot("owner exit witness");
         native.Owners.Add(OwnerExitWitness(Fixture, witnessRoot, 30000, Path.Combine(witnessRoot, "native.log")));
 
-        var r = native.NewRun("child held", "descendant");
+        var r = native.NewRun("child held", "descendant", monitor: true);
         native.WaitFor(() => r.Owner.Observation.Pid > 0, "root identity");
         var rootHandle = native.Hold(Process.GetProcessById(r.Owner.Observation.Pid));
         var child = native.OpenHandle(r, "child");
         native.Assert(rootHandle.WaitForExit(10000), "root exits before child");
         native.AssertHeld(r, "descendant held");
+        // The controller has ended. The next heartbeat must still observe the job's live host.
+        var heartbeat = Path.Combine(r.Root, NightlyChunkIdleMonitor.HeartbeatFile);
+        var afterExit = DateTime.UtcNow;
+        native.WaitFor(() => File.GetLastWriteTimeUtc(heartbeat) > afterExit, "job heartbeat after root exit");
+        var beat = QualificationHeartbeat.Read(heartbeat);
+        beat.CpuSeconds.ShouldBeGreaterThan(0);
+        beat.HangSuspected.ShouldBeFalse();
         native.Assert(!child.HasExited && !r.Owner.Observation.ChildrenExited, "live child prevents ChildrenExited");
         native.Release(r, "child");
         var result = native.Complete(r);
@@ -634,12 +641,14 @@ public sealed class NightlyNativeOwnershipTests
             return root;
         }
 
-        public NativeRun NewRun(string name, string mode, string[]? barriers = null, bool failAssignment = false, bool zeroCount = false, string[]? tokens = null)
+        public NativeRun NewRun(string name, string mode, string[]? barriers = null, bool failAssignment = false, bool zeroCount = false, string[]? tokens = null, bool monitor = false)
         {
             var root = NewRoot(name);
             var hooks = new NativeProcessHooks
             {
                 BarrierDirectory = root, Barriers = barriers ?? [], FailAssignment = failAssignment, ZeroCountAtRootWait = zeroCount,
+                ActiveHeartbeatPath = Path.Combine(root, NightlyChunkIdleMonitor.HeartbeatFile),
+                IdleMonitor = monitor ? new NightlyChunkIdleMonitor(TimeProvider.System, Path.Combine(root, "run.trx"), root, 1, null) : null,
             };
             var log = Path.Combine(root, "native.log");
             // Control identity travels independently of argv, so a quoting defect reaches the literal-token assertion
