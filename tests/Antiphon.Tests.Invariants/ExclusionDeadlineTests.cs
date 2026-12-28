@@ -44,6 +44,43 @@ public sealed class ExclusionDeadlineTests
         Violations(json, DateOnly.FromDateTime(DateTime.UtcNow)).ShouldBeEmpty();
     }
 
+    [Test]
+    public void RunsOn_must_name_a_known_run_and_a_missing_schedule_needs_an_until()
+    {
+        var unknown = Sample("LinuxTests", "Linux-only by construction: sample. The case remains required on Linux.",
+            "nowhere, never", until: "2036-01-01", platform: "windows");
+        Violations(unknown, new DateOnly(2026, 12, 28)).ShouldBe(new[]
+        {
+            "LinuxTests (owner CARD-2810) until 2036-01-01 names an unknown run",
+        });
+
+        var unscheduled = Sample("LinuxTests", "Linux-only by construction: sample. The case remains required on Linux.",
+            "test-linux", until: null, platform: "windows");
+        Violations(unscheduled, new DateOnly(2026, 12, 28)).ShouldBe(new[]
+        {
+            "LinuxTests (owner CARD-2810) runs on test-linux, which has no schedule, and has no until date",
+        });
+    }
+
+    [Test]
+    public void Platform_decides_and_a_passed_date_names_the_owner()
+    {
+        var linuxOnly = Sample("WindowsTests", "The method remains required on Windows.", runsOn: null, until: null, platform: "linux");
+        Violations(linuxOnly, new DateOnly(2026, 12, 28)).ShouldBeEmpty();
+
+        var owed = Sample("OwedTests", "The timeout boundary is proven only off Windows.", runsOn: null, until: "2027-03-01", platform: "windows");
+        Violations(owed, new DateOnly(2026, 12, 28)).ShouldBe(new[]
+        {
+            "OwedTests (owner CARD-2810) until 2027-03-01 names no run",
+        });
+
+        var passed = Sample("ParkedTests", "manual benchmark", runsOn: null, until: "2026-12-01");
+        Violations(passed, new DateOnly(2026, 12, 28)).ShouldBe(new[]
+        {
+            "ParkedTests (owner CARD-2810) until 2026-12-01 has passed",
+        });
+    }
+
     internal static List<string> Violations(string json, DateOnly today)
     {
         var violations = new List<string>();
@@ -85,11 +122,13 @@ public sealed class ExclusionDeadlineTests
         return value.Trim().Length > 0;
     }
 
-    private static string Sample(string name, string reason, string? runsOn, string? until)
+    private static string Sample(string name, string reason, string? runsOn, string? until, string? platform = null)
     {
         var extra = runsOn is null ? "" : ", \"runsOn\": " + JsonSerializer.Serialize(runsOn);
         if (until is not null)
             extra += ", \"until\": " + JsonSerializer.Serialize(until);
+        if (platform is not null)
+            extra += ", \"platform\": " + JsonSerializer.Serialize(platform);
         return "{\"schemaVersion\":4,\"policyHash\":\"pending\",\"profiles\":{\"rc\":{\"exclusions\":[{\"suite\":\"antiphon\",\"class\":"
             + JsonSerializer.Serialize(name) + ",\"reason\":" + JsonSerializer.Serialize(reason) + ",\"owner\":\"CARD-2810\"" + extra + "}]}}}";
     }

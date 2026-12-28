@@ -68,6 +68,8 @@ namespace Antiphon.Nightly
         public string[] Methods { get; set; } = new string[0];
         public string Reason { get; set; } = "";
         public string Owner { get; set; } = "";
+        /// <summary>windows or linux when the row is platform-scoped. Not written into authority.json.</summary>
+        public string Platform { get; set; }
 
         OrderedDictionary IFieldSource.Fields() => ToMap();
 

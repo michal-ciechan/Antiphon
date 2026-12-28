@@ -19,6 +19,7 @@ namespace Antiphon.Nightly
         public const string LinuxOnly = "excluded on Windows as Linux-only";
         public const string OptInCanary = "opt-in canary";
         public const string Other = "other";
+        public const string NotSelected = "not excluded, not selected or carried";
 
         public const string Heading = "Warning: test classes with no Passed or Failed result in the last 14 days. This does not block publication.";
 
