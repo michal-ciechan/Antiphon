@@ -258,6 +258,21 @@ drains both streams concurrently under the existing 30-second limit. The cases o
 marker paths and have no new shared lock. The Final group shares the Scripts output with
 the impacted nightly row. A rolling-fixture repair rebuilt only the Scripts project.
 
+The [CARD-2865 restart cases](superpowers/plans/2026-12-29-card-2865-completion-restart.md)
+start one owned dotnet child per hard stop under the assembly's one-process limiter.
+Six starts cost an estimated 3.6 seconds on Windows before the workload. The complete
+Linux cases took 17.8 to 35.9 seconds each, with 156 seconds of test wall time for
+all eleven cases. Ordinary restart and stopped-caller tests start no children.
+They can run concurrently. Each case takes an isolated database from the shared
+fixture and seeds two sessions, one task and the necessary turns directly.
+There is no shell setup or cleanup. The process boundary needs a real kill.
+A file event signals the committed save and a fake clock advances the inspection
+deadline. Fresh hosts reuse each case's data to check queue identity, submitted
+prompt and receipt after successive restarts. Each scan observes a different
+delivery state. The updated retention case uses the same in-process scanner.
+The named classes share one analyzer build per project and source revision.
+The settlement class runs in method groups to keep TUnit traces below 25 MiB.
+
 The [five old faults pack](superpowers/plans/2026-12-29-five-old-faults.md) keeps the cache
 seed witness in the shell contract project. Each parameter row starts one Bash harness
 on Linux (WSL starts it on Windows) and about 14 filesystem and Bash executable starts
