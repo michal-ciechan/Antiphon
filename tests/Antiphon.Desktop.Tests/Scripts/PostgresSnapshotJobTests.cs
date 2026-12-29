@@ -258,6 +258,7 @@ public sealed class PostgresSnapshotJobTests
             var (exit, lines) = runner.Run(PlainOk);
             exit.ShouldBe(1);
             lines[^2..].ShouldBe(["DB backup: OK 0.7 GB +cloud src=server2", "telegram=1"]);
+            runner.Error.ToString().ShouldContain("postgres-snapshot-job: notification failed (exit 1)");
             runner.Error.ToString().ShouldContain("produce failed: broker down", Case.Sensitive, "tg-send's stderr passes through");
         }
         using var failing = new Runner("server2") { ChildExit = 5, ChildOut = "SNAPSHOT fail exit=5 reason=verify-failed\n", SendExit = 1 };
