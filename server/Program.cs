@@ -43,6 +43,12 @@ using Antiphon.Server.Infrastructure.Supervision;
 using Antiphon.Server.Infrastructure.WorkspaceHooks;
 using Antiphon.Server.Infrastructure.WorkflowDefinitions;
 
+if (args is [IndexChild.Switch, .. var command])
+{
+    Environment.ExitCode = await IndexChild.RunAsync(command);
+    return;
+}
+
 const string listReviewChains = "--list-review-chains";
 if (args.Contains(listReviewChains, StringComparer.Ordinal))
 {

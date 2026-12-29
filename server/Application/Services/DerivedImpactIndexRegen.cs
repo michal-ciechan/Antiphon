@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using Antiphon.Server.Application.Interfaces;
+using Antiphon.Server.Infrastructure.Git;
+using Antiphon.Build;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -11,7 +13,7 @@ namespace Antiphon.Server.Application.Services;
 /// </summary>
 internal interface IDerivedImpactIndexRegenerator
 {
-    Task<DerivedImpactRegenResult> RegenerateAsync(string landWorktree, CancellationToken ct);
+    Task<DerivedImpactRegenResult> RegenerateAsync(string landWorktree, LandingVerifier.IndexObserver observer, CancellationToken ct);
 }
 
 /// <summary><paramref name="Reason"/> is a short unprefixed reason.</summary>
@@ -100,9 +102,31 @@ internal sealed class DerivedImpactIndexRegenerator(IBuildSlotGate? slots, Deriv
     // A fixture may substitute the SDK payload while retaining the production process boundary.
     internal Action<ProcessStartInfo>? ConfigureChild { get; init; }
     internal TimeProvider Clock { get; init; } = TimeProvider.System;
-    private ChildRunner Run => run ?? RunAsync;
+    internal async Task<DerivedImpactRegenResult> RegenerateAsync(string landWorktree, CancellationToken ct)
+    {
+        using var observer = new LandingVerifier.IndexObserver(landWorktree);
+        return await RegenerateAsync(landWorktree, observer, ct);
+    }
 
-    public async Task<DerivedImpactRegenResult> RegenerateAsync(string landWorktree, CancellationToken ct)
+    public async Task<DerivedImpactRegenResult> RegenerateAsync(string landWorktree,
+        LandingVerifier.IndexObserver observer, CancellationToken ct)
+    {
+        if (run is not null) return await RegenerateCoreAsync(landWorktree, run, ct);
+        using var temp = LeaseTempDirectory.TryCreate();
+        var previous = LeaseTempDirectory.Ambient.Value;
+        LeaseTempDirectory.Ambient.Value = temp?.DirectoryPath;
+        try
+        {
+            return await RegenerateCoreAsync(landWorktree, (cwd, file, args, token) =>
+                observer.RunAsync(file, args, ConfigureChild, token), ct);
+        }
+        finally
+        {
+            LeaseTempDirectory.Ambient.Value = previous;
+        }
+    }
+
+    private async Task<DerivedImpactRegenResult> RegenerateCoreAsync(string landWorktree, ChildRunner runChild, CancellationToken ct)
     {
         var started = Environment.TickCount64;
         long Elapsed() => Environment.TickCount64 - started;
@@ -119,7 +143,7 @@ internal sealed class DerivedImpactIndexRegenerator(IBuildSlotGate? slots, Deriv
             probeBudget.CancelAfter(TimeSpan.FromSeconds(10));
             try
             {
-                var sdks = await ListSdksAsync(landWorktree, probeBudget.Token);
+                var sdks = await ListSdksAsync(landWorktree, runChild, probeBudget.Token);
                 if (sdks is null)
                     return new(false, false, "toolchain-check-failed", Elapsed());
                 if (string.IsNullOrWhiteSpace(sdks))
@@ -153,13 +177,13 @@ internal sealed class DerivedImpactIndexRegenerator(IBuildSlotGate? slots, Deriv
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
             try
             {
-                var build = await Run(landWorktree, "dotnet", DerivedImpactIndexRegen.BuildArguments(slot.MaxCpuCount), budget.Token);
+                var build = await runChild(landWorktree, "dotnet", DerivedImpactIndexRegen.BuildArguments(slot.MaxCpuCount), budget.Token);
                 if (budget.IsCancellationRequested && !ct.IsCancellationRequested)
                     return new(false, false, "timeout", Elapsed());
                 if (!build.Ok)
                     return new(false, false, "build-failed", Elapsed());
 
-                var result = await Run(landWorktree, "dotnet", DerivedImpactIndexRegen.RunArguments(landWorktree), budget.Token);
+                var result = await runChild(landWorktree, "dotnet", DerivedImpactIndexRegen.RunArguments(landWorktree), budget.Token);
                 if (budget.IsCancellationRequested && !ct.IsCancellationRequested)
                     return new(false, false, "timeout", Elapsed());
                 if (!result.Ok)
@@ -191,12 +215,12 @@ internal sealed class DerivedImpactIndexRegenerator(IBuildSlotGate? slots, Deriv
     }
 
     /// <summary>The `dotnet --list-sdks` output, or null when dotnet did not answer (non-zero exit, not on PATH).</summary>
-    private async Task<string?> ListSdksAsync(string cwd, CancellationToken ct)
+    private static async Task<string?> ListSdksAsync(string cwd, ChildRunner runChild, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         try
         {
-            var outcome = await Run(cwd, "dotnet", ["--list-sdks"], ct);
+            var outcome = await runChild(cwd, "dotnet", ["--list-sdks"], ct);
             ct.ThrowIfCancellationRequested();
             return outcome.Ok ? outcome.StdOut : null;
         }
@@ -206,40 +230,21 @@ internal sealed class DerivedImpactIndexRegenerator(IBuildSlotGate? slots, Deriv
             return null;
         }
     }
+}
 
-    private async Task<DerivedImpactRegenProcess> RunAsync(string cwd, string file, IReadOnlyList<string> args, CancellationToken ct)
+// The server binary doubles as a small, shell-free start barrier. EOF before approval means
+// the server died before recording us. Keep the recorded root alive for the whole SDK command.
+internal static class IndexChild
+{
+    internal const string Switch = "--land-index-child";
+
+    internal static async Task<int> RunAsync(string[] arguments)
     {
-        var start = new ProcessStartInfo
-        {
-            FileName = file,
-            WorkingDirectory = cwd,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        foreach (var arg in args)
-            start.ArgumentList.Add(arg);
-        // Policy 0 before Apply, so the shared Linux compiler path does not print LINUX COMPILER.
-        start.Environment["ANTIPHON_LINUX_COMPILER_POLICY"] = "0";
-        new Antiphon.Build.BuildDriverEnvironment().Apply(start);
-        start.Environment["ANTIPHON_LINUX_COMPILER_POLICY"] = "0";
-        ConfigureChild?.Invoke(start);
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("runner-start");
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
-        try
-        {
-            await process.WaitForExitAsync(ct);
-        }
-        catch
-        {
-            if (!process.HasExited) process.Kill(entireProcessTree: true);
-            await process.WaitForExitAsync(CancellationToken.None);
-            try { await Task.WhenAll(stdout, stderr); } catch (Exception) { }
-            throw;
-        }
-        await Task.WhenAll(stdout, stderr);
-        return new DerivedImpactRegenProcess(process.ExitCode == 0, await stdout);
+        if (Console.OpenStandardInput().ReadByte() != 1) return 1;
+        var start = new ProcessStartInfo("dotnet") { UseShellExecute = false };
+        foreach (var arg in arguments) start.ArgumentList.Add(arg);
+        using var child = Process.Start(start) ?? throw new InvalidOperationException("runner-start");
+        await child.WaitForExitAsync();
+        return child.ExitCode;
     }
 }
