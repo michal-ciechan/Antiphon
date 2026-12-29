@@ -50,3 +50,8 @@ baseline, expected red, restore record and green for each variant.
 | PC-8 | `/*/*/SettlementLockOrderTests/Wall_adoption_waits_before_taking_provider` | Remove the new-adoption row reservation. The session FK and provider create 40P01. |
 | PC-9 | `/*/*/SettlementLockOrderTests/Supersede_locks_both_task_ids_in_order` | Omit the task ID swap. NOWAIT on the larger task fails. |
 | PC-10 | `/*/*/SettlementLockOrderTests/Acknowledged_reset_retries_only_the_database_work` | Omit RetrySave after rollback. The second apply rejects the operation as unknown after the verified save failure. |
+| PC-11 | `/*/*/SettlementLockOrderTests/Reset_preserves_the_child_completion_note` | Restore FOR UPDATE only on reset's session rows. Require 40P01 on reset and on enqueue in their respective detector orders. |
+| PC-12a | `/*/*/SettlementLockOrderTests/Supersede_locks_both_task_ids_in_order` | Restore LockAsync on the second reserved task. KEY SHARE NOWAIT fails with 55P03 on AgentTasks. |
+| PC-12b | `/*/*/SettlementLockOrderTests/Supersede_locks_both_task_ids_in_order` | Restore LockAsync on the fenced session. KEY SHARE NOWAIT fails with 55P03 on AgentSessions. |
+| PC-13 | `/*/*/SettlementLockOrderTests/Failed_reset_read_leaves_the_preview_usable` | Consume before reading the drain. After the missing-table error, the second apply rejects the ticket as unknown. |
+| PC-14 | `/*/*/SettlementLockOrderTests/Acknowledged_reset_retries_only_the_database_work` | Replace the expiry in the error detail with a fresh 15-minute deadline after the failed save. The original expiry assertion fails. |

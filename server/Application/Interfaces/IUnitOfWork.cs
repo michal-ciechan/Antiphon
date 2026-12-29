@@ -62,13 +62,17 @@ public abstract record SaveOutcome
 }
 
 /// <summary>
-/// CARD-1729 Phase 9, round (d): <c>SELECT ... FOR UPDATE</c>. The lock is held until the current transaction ends, so a
+/// CARD-1729 Phase 9, round (d): row reservations. The lock is held until the current transaction ends, so a
 /// transaction is required.
 /// </summary>
 public interface IRowLocks
 {
-    /// <summary>Locks the <typeparamref name="TEntity"/> row with primary key <paramref name="key"/>; false when no such row exists.</summary>
+    /// <summary>Locks the row FOR UPDATE. Returns false when no such row exists.</summary>
     Task<bool> LockAsync<TEntity>(object key, CancellationToken ct) where TEntity : class;
+
+    /// <summary>Excludes writers but admits foreign-key checks. Stores without key-share locks use their ordinary writer lock.</summary>
+    Task<bool> LockForNoKeyUpdateAsync<TEntity>(object key, CancellationToken ct) where TEntity : class =>
+        LockAsync<TEntity>(key, ct);
 }
 
 /// <summary>

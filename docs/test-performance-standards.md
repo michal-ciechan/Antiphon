@@ -280,6 +280,19 @@ and 9.1 s teardown. The build took 202.7 s after 25 s admission. Native Windows
 timing is unknown. Final uses the named repair and caller selections, sharing one
 analyzer-enabled build per project. Check the next rc sample under CARD-1404.
 
+The final CARD-1600 repair reuses that serial group, shared template and bounded
+blocker probe. Each overlap seeds one child task and two sessions, attaches the
+in-process queue to the parent and waits for two database lock events. Both
+detector orders are necessary. No case starts a child on Linux or Windows.
+Read failures use a table rename in the private clone. Save failures use the
+existing constraint. Each retry checks a changed state. The tests verify the
+committed stamp, queue row and reset, and the original expiry without waiting
+for it. No new limiter, sleep, nested scan or repeated setup outside the clones
+is needed. CP-27's five arguments took 17.7 s against 30 s estimated on Linux
+(`20261229-071814-3410`), plus 206.1 s build, 27.1 s startup and 8.1 s teardown.
+Windows timing remains unknown. CP-16 and CP-28 share the analyzer builds of
+CP-7 and CP-12 respectively.
+
 The [five old-card repairs](superpowers/plans/2026-12-29-five-old-card-repairs.md)
 use named classes and exact red methods. The rollout and repeat guards read bounded,
 named files in process. The repeat check decodes the Code bundle once and matches the

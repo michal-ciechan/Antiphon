@@ -74,10 +74,10 @@ public sealed class RunnerRetireStore(AppDbContext db) : IRunnerRetireStore
         SessionRunnerState state, Guid[] taskIds, Guid[] sessionIds, CancellationToken ct)
     {
         var tasks = await db.AgentTasks.FromSqlInterpolated(
-                $"""SELECT * FROM "AgentTasks" WHERE "Id" = ANY({taskIds}) ORDER BY "Id" FOR UPDATE""")
+                $"""SELECT * FROM "AgentTasks" WHERE "Id" = ANY({taskIds}) ORDER BY "Id" FOR NO KEY UPDATE""")
             .ToListAsync(ct);
         var sessions = await db.AgentSessions.FromSqlInterpolated(
-                $"""SELECT * FROM "AgentSessions" WHERE "Id" = ANY({sessionIds}) ORDER BY "Id" FOR UPDATE""")
+                $"""SELECT * FROM "AgentSessions" WHERE "Id" = ANY({sessionIds}) ORDER BY "Id" FOR NO KEY UPDATE""")
             .ToListAsync(ct);
         await new EfRowLocks(db).LockAsync<SessionRunnerState>(state.RunnerId, ct);
         await db.Entry(state).ReloadAsync(ct);

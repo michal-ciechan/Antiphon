@@ -187,9 +187,9 @@ public partial class AppDbContext : DbContext
         var fence = RuntimeActionTaskFence;
         var other = fence?.TaskId ?? taskId;
         if (other.CompareTo(taskId) < 0) (taskId, other) = (other, taskId);
-        await locks.LockAsync<AgentTask>(taskId, ct);
-        if (other != taskId) await locks.LockAsync<AgentTask>(other, ct);
-        if (fence is not null) await locks.LockAsync<AgentSession>(fence.SessionId, ct);
+        await locks.LockForNoKeyUpdateAsync<AgentTask>(taskId, ct);
+        if (other != taskId) await locks.LockForNoKeyUpdateAsync<AgentTask>(other, ct);
+        if (fence is not null) await locks.LockForNoKeyUpdateAsync<AgentSession>(fence.SessionId, ct);
     }
 
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)

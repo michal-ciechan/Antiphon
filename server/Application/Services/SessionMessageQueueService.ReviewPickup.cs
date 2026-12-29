@@ -91,8 +91,8 @@ public sealed partial class SessionMessageQueueService
         {
             var tasks = services.GetRequiredService<IAgentTaskStore>();
             await using var tx = await queue.BeginAsync(ct);
-            await queue.LockAgentTaskAsync(task.Id, ct);
-            await queue.LockSessionIdAsync(session.Id, ct);
+            await queue.RowLocks.LockForNoKeyUpdateAsync<AgentTask>(task.Id, ct);
+            await queue.RowLocks.LockForNoKeyUpdateAsync<AgentSession>(session.Id, ct);
             // The worker and transcript check run outside this transaction. A settlement
             // or a replacement generation can win before we take both locks.
             if (await tasks.FindTaskUntrackedAsync(task.Id, ct) is not { Status: AgentTaskStatus.Working } owner
