@@ -66,38 +66,37 @@ public sealed class TrackerBidirectionalSyncService
 
         foreach (var listed in boards)
         {
-            // A failed board took the tracked state of the others with it: read this one again.
-            var board = forgotten
-                ? (await _store.LoadTrackedBoardsAsync(listed.Id, ct)).SingleOrDefault()
-                : listed;
-            if (board is null)
-                continue;
-            if (!RunningBoards.TryAdd(board.Id, 0))
+            if (!RunningBoards.TryAdd(listed.Id, 0))
             {
                 concurrentSkipped = true;
                 results.Add(new TrackerSyncBoardResult(
-                    board.Id, board.Name, 0, 0, 0, 0, 0, 0,
+                    listed.Id, listed.Name, 0, 0, 0, 0, 0, 0,
                     ["concurrent_run"], Error: "Sync already running for this board."));
                 continue;
             }
 
             try
             {
-                results.Add(await SyncBoardAsync(board, now, ct));
+                // A failed board took the tracked state of the others with it: read this one again.
+                var board = forgotten
+                    ? (await _store.LoadTrackedBoardsAsync(listed.Id, ct)).SingleOrDefault()
+                    : listed;
+                if (board is not null)
+                    results.Add(await SyncBoardAsync(board, now, ct));
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
-                _logger.LogWarning(ex, "Bidirectional tracker sync failed for board {BoardId}", board.Id);
+                _logger.LogWarning(ex, "Bidirectional tracker sync failed for board {BoardId}", listed.Id);
                 // CARD-2866: the next board saves through the same context. What this one left there must not be written
                 // after it was reported as failed, and a row that cannot be saved must not fail the next board too.
                 _unitOfWork.Discard();
                 forgotten = true;
                 results.Add(new TrackerSyncBoardResult(
-                    board.Id, board.Name, 0, 0, 0, 0, 0, 0, [], Error: ex.Message));
+                    listed.Id, listed.Name, 0, 0, 0, 0, 0, 0, [], Error: ex.Message));
             }
             finally
             {
-                RunningBoards.TryRemove(board.Id, out _);
+                RunningBoards.TryRemove(listed.Id, out _);
             }
         }
 
@@ -458,10 +457,15 @@ public sealed class TrackerBidirectionalSyncService
             // CARD-0198/CARD-0199: state before labels and content-edit comments. Either stamps
             // LastOutboundSyncedAt = utcNow, which makes SyncStateAsync's reopen.CreatedAt >
             // LastOutboundSyncedAt gate false for a reopen that belongs to this same pass.
+            // CARD-2866: what the pull left pending is saved before anything goes out. If it cannot be saved, the board
+            // fails while nothing is public that the next run would send again.
+            if (TrackerCardStatePushService.StateDiffers(issueRef))
+                await _unitOfWork.SaveAsync(ct);
             stateChanges += (await _cardStatePush.PushStateAsync(
                 tracker, config, issueRef, utcNow, changes, ct)).Changed;
 
-            commentsOut += await PushContentEditCommentsAsync(tracker, config, issueRef, utcNow, changes, ct);
+            commentsOut += await PushContentEditCommentsAsync(
+                tracker, config, issueRef, cardChangeWatermark, utcNow, changes, ct);
 
             if (issuesByExternalId.TryGetValue(issueRef.ExternalId, out var current))
                 labelsChanged += await _cardStatePush.SyncLabelsAsync(
@@ -525,6 +529,7 @@ public sealed class TrackerBidirectionalSyncService
         IBidirectionalIssueTracker tracker,
         IssueTrackerConfig config,
         ExternalIssueRef issueRef,
+        DateTime? cardChangeWatermark,
         DateTime utcNow,
         List<TrackerSyncChange> changes,
         CancellationToken ct)
@@ -543,6 +548,13 @@ public sealed class TrackerBidirectionalSyncService
         if (edits.Count == 0)
             return 0;
 
+        // CARD-2866: each comment is public once it is posted, so its cursor is saved before the next call can fail, even
+        // when the caller gave up meanwhile; what the pull left pending goes before the first one. The stamp waits: a label
+        // push that has to be repeated must still find the card's own move newer than the last sync.
+        var stamp = issueRef.LastOutboundSyncedAt;
+        issueRef.LastOutboundSyncedAt = cardChangeWatermark;
+        await _unitOfWork.SaveAsync(ct);
+
         var posted = 0;
         foreach (var edit in edits)
         {
@@ -556,17 +568,20 @@ public sealed class TrackerBidirectionalSyncService
             try
             {
                 await tracker.PostCommentAsync(config, issueRef.ExternalId, marked, ct);
-                posted++;
-                changes.Add(Change(TrackerSyncChangeKind.CommentOut, issueRef));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogWarning(ex, "Content-edit comment failed for {ExternalId}", issueRef.ExternalId);
+                issueRef.LastOutboundSyncedAt = stamp;
                 return posted;
             }
+
+            issueRef.LastRevisionSynced = edit.RevisionNumber;
+            await _unitOfWork.SaveAsync(CancellationToken.None);
+            posted++;
+            changes.Add(Change(TrackerSyncChangeKind.CommentOut, issueRef));
         }
 
-        issueRef.LastRevisionSynced = edits.Max(e => e.RevisionNumber);
         issueRef.LastOutboundSyncedAt = utcNow;
         return posted;
     }
@@ -665,34 +680,40 @@ public sealed class TrackerBidirectionalSyncService
 
             var body = TrackerSyncMarkers.AppendCardMarkerFooter(
                 card.Description, card.Id, card.Identifier, boardLink: null);
+            await _unitOfWork.SaveAsync(ct);
+            TrackedIssue created;
             try
             {
-                var created = await tracker.CreateIssueAsync(config, card.Title, body, labels, ct);
-                var issueRef = new ExternalIssueRef
-                {
-                    Id = Guid.NewGuid(),
-                    CardId = card.Id,
-                    TrackerKind = config.Kind,
-                    ExternalId = created.ExternalId,
-                    ExternalKey = created.ExternalKey,
-                    Url = created.Url,
-                    RawPayloadJson = string.IsNullOrWhiteSpace(created.RawPayloadJson) ? "{}" : created.RawPayloadJson,
-                    LastSyncedAt = utcNow,
-                    Origin = ExternalIssueOrigin.AntiphonExport,
-                    LastKnownExternalState = "open",
-                    LastRevisionSynced = card.RevisionCount,
-                    LastOutboundSyncedAt = utcNow,
-                    Card = card
-                };
-                card.ExternalIssueRef = issueRef;
-                _store.AddExternalIssueRef(issueRef);
-                creates++;
-                changes.Add(Change(TrackerSyncChangeKind.Created, issueRef));
+                created = await tracker.CreateIssueAsync(config, card.Title, body, labels, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogWarning(ex, "Create issue failed for card {CardId}", card.Id);
+                continue;
             }
+
+            var issueRef = new ExternalIssueRef
+            {
+                Id = Guid.NewGuid(),
+                CardId = card.Id,
+                TrackerKind = config.Kind,
+                ExternalId = created.ExternalId,
+                ExternalKey = created.ExternalKey,
+                Url = created.Url,
+                RawPayloadJson = string.IsNullOrWhiteSpace(created.RawPayloadJson) ? "{}" : created.RawPayloadJson,
+                LastSyncedAt = utcNow,
+                Origin = ExternalIssueOrigin.AntiphonExport,
+                LastKnownExternalState = "open",
+                LastRevisionSynced = card.RevisionCount,
+                LastOutboundSyncedAt = utcNow,
+                Card = card
+            };
+            card.ExternalIssueRef = issueRef;
+            _store.AddExternalIssueRef(issueRef);
+            // The issue is public: its link is saved before the next call can fail (CARD-2866).
+            await _unitOfWork.SaveAsync(CancellationToken.None);
+            creates++;
+            changes.Add(Change(TrackerSyncChangeKind.Created, issueRef));
         }
 
         return creates;

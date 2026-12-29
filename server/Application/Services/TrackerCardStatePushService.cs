@@ -130,6 +130,14 @@ public sealed class TrackerCardStatePushService : ICardStatePush
         }
     }
 
+    /// <summary>Whether card and issue differ in open or closed, so that <see cref="PushStateAsync"/> may comment.</summary>
+    internal static bool StateDiffers(ExternalIssueRef issueRef) =>
+        IsTerminal(issueRef.Card)
+        != string.Equals(issueRef.LastKnownExternalState, "closed", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsTerminal(Card card) =>
+        card.BoardColumn.IsTerminal || card.Status is CardStatus.Done or CardStatus.Canceled;
+
     public async Task<StatePushOutcome> PushStateAsync(
         IBidirectionalIssueTracker tracker,
         IssueTrackerConfig config,
@@ -140,8 +148,7 @@ public sealed class TrackerCardStatePushService : ICardStatePush
     {
         var card = issueRef.Card;
         var cursor = issueRef.LastKnownExternalState;
-        var terminal = card.BoardColumn.IsTerminal
-            || card.Status is CardStatus.Done or CardStatus.Canceled;
+        var terminal = IsTerminal(card);
 
         if (terminal && !string.Equals(cursor, "closed", StringComparison.OrdinalIgnoreCase))
         {
@@ -151,16 +158,16 @@ public sealed class TrackerCardStatePushService : ICardStatePush
             {
                 await tracker.PostCommentAsync(config, issueRef.ExternalId, closeBody, ct);
                 await tracker.SetStateAsync(config, issueRef.ExternalId, "closed", reason, ct);
-                issueRef.LastKnownExternalState = "closed";
-                issueRef.LastOutboundSyncedAt = utcNow;
-                changes.Add(Change(TrackerSyncChangeKind.ClosedOnGitHub, issueRef));
-                return new StatePushOutcome(1, null);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogWarning(ex, "Close push failed for {ExternalId}", issueRef.ExternalId);
                 return new StatePushOutcome(0, ex.Message);
             }
+
+            await SavePushedStateAsync(issueRef, "closed", utcNow);
+            changes.Add(Change(TrackerSyncChangeKind.ClosedOnGitHub, issueRef));
+            return new StatePushOutcome(1, null);
         }
 
         if (!terminal
@@ -179,20 +186,33 @@ public sealed class TrackerCardStatePushService : ICardStatePush
                 {
                     await tracker.PostCommentAsync(config, issueRef.ExternalId, body, ct);
                     await tracker.SetStateAsync(config, issueRef.ExternalId, "open", "reopened", ct);
-                    issueRef.LastKnownExternalState = "open";
-                    issueRef.LastOutboundSyncedAt = utcNow;
-                    changes.Add(Change(TrackerSyncChangeKind.ReopenedOnGitHub, issueRef));
-                    return new StatePushOutcome(1, null);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     _logger.LogWarning(ex, "Reopen push failed for {ExternalId}", issueRef.ExternalId);
                     return new StatePushOutcome(0, ex.Message);
                 }
+
+                await SavePushedStateAsync(issueRef, "open", utcNow);
+                changes.Add(Change(TrackerSyncChangeKind.ReopenedOnGitHub, issueRef));
+                return new StatePushOutcome(1, null);
             }
         }
 
         return new StatePushOutcome(0, null);
+    }
+
+    /// <summary>
+    /// CARD-2866: the comment and the state are public now. Their cursor is saved before any further call can fail, even
+    /// when the caller gave up meanwhile, or the next push posts the comment again. <c>LastOutboundSyncedAt</c> is stamped
+    /// after this save only: the label push still has to come, and must find the card's own move newer than the last sync
+    /// if it has to be repeated.
+    /// </summary>
+    private async Task SavePushedStateAsync(ExternalIssueRef issueRef, string state, DateTime utcNow)
+    {
+        issueRef.LastKnownExternalState = state;
+        await _unitOfWork.SaveAsync(CancellationToken.None);
+        issueRef.LastOutboundSyncedAt = utcNow;
     }
 
     public async Task<int> SyncLabelsAsync(

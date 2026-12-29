@@ -73,6 +73,44 @@ public class TrackerCardStatePushServiceTests
         }
     }
 
+    /// <summary>The close comment is public when the label refresh runs into the push timeout. The next push must know.</summary>
+    [Test]
+    public async Task A_close_is_not_commented_again_after_the_label_refresh_timed_out()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var tempRoot = NewTempRoot();
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 8, 24, 12, 0, 0, TimeSpan.Zero));
+        AppDbContext Open() => new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        try
+        {
+            Guid cardId;
+            await using (var seed = Open())
+            {
+                var graph = await SeedLinkedBoardAsync(seed, tempRoot, clock);
+                cardId = graph.Card.Id;
+                graph.Card.BoardColumn = graph.DoneColumn;
+                graph.Card.BoardColumnId = graph.DoneColumn.Id;
+                graph.Card.Status = CardStatus.Done;
+                await seed.SaveChangesAsync();
+            }
+
+            var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                Candidates = [Issue("acme/app#1", "open", "Title", "Body", ["status:backlog"])],
+                Fault = call => call == "label" ? new TaskCanceledException("timeout") : null,
+            };
+            for (var push = 0; push < 2; push++)
+                await using (var db = Open())
+                    await NewSut(db, fake, clock).PushForCardAsync(cardId, CancellationToken.None);
+
+            fake.PostCommentCalls.ShouldHaveSingleItem();
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, true); } catch (IOException) { }
+        }
+    }
+
     private static TrackerCardStatePushService NewSut(
         AppDbContext db,
         IIssueTracker tracker,

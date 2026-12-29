@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -8,6 +9,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.ApiKeys;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -130,6 +132,275 @@ public class TrackerBidirectionalSyncTests
         finally
         {
             try { Directory.Delete(tempRoot, true); } catch (IOException) { }
+        }
+    }
+
+    private static readonly DateTimeOffset FaultStart = new(2026, 8, 24, 12, 0, 0, TimeSpan.Zero);
+
+    /// <summary>What went out is public. A later failure of the board must not make the next run send it again.</summary>
+    [Test]
+    [Arguments("edit", false)]
+    [Arguments("edit", true)]
+    [Arguments("close", false)]
+    [Arguments("close", true)]
+    public async Task A_public_comment_is_posted_once_when_the_labels_keep_failing(string shape, bool timeout)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var tempRoot = NewTempRoot();
+        var clock = new FakeTimeProvider(FaultStart);
+        AppDbContext Open() => new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        try
+        {
+            string[] issues = ["acme/app#1", "acme/app#2"];
+            await using (var seed = Open())
+                foreach (var id in issues)
+                {
+                    var graph = await SeedLinkedBoardAsync(seed, tempRoot, clock, externalId: id);
+                    if (shape == "edit")
+                        AddEchoRevision(seed, graph.Card, clock, CardRevisionKind.ContentEdit);
+                    else
+                    {
+                        graph.Card.BoardColumn = graph.DoneColumn;
+                        graph.Card.BoardColumnId = graph.DoneColumn.Id;
+                        graph.Card.Status = CardStatus.Done;
+                        graph.Card.CompletedAt = clock.GetUtcNow().UtcDateTime;
+                    }
+
+                    await seed.SaveChangesAsync();
+                }
+
+            var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                Candidates = issues.Select(id => Issue(id, "open", "T", "B", ["bug"])).ToList(),
+                ListOpenOnly = true,
+                Fault = call => call != "label" ? null
+                    : timeout ? new TaskCanceledException("label timeout") : new HttpRequestException("label"),
+            };
+            for (var run = 0; run < 3; run++)
+            {
+                await using var db = Open();
+                var result = await NewSut(db, fake, clock).RunAsync(null, CancellationToken.None);
+                if (run == 0)
+                    result.Boards.Count(b => b.Error is not null).ShouldBe(2);
+                clock.Advance(TimeSpan.FromMinutes(1));
+            }
+
+            fake.PostCommentCalls.Select(c => c.ExternalId).Order().ShouldBe(issues);
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, true); } catch (IOException) { }
+        }
+    }
+
+    /// <summary>The first of two edits is out when the second one fails.</summary>
+    [Test]
+    public async Task An_edit_comment_is_not_posted_again_because_the_next_edit_failed()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var tempRoot = NewTempRoot();
+        var clock = new FakeTimeProvider(FaultStart);
+        AppDbContext Open() => new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        try
+        {
+            await using (var seed = Open())
+            {
+                var graph = await SeedLinkedBoardAsync(seed, tempRoot, clock);
+                AddEchoRevision(seed, graph.Card, clock, CardRevisionKind.ContentEdit).Reason = "edit one";
+                AddEchoRevision(seed, graph.Card, clock, CardRevisionKind.ContentEdit).Reason = "edit two";
+                await seed.SaveChangesAsync();
+            }
+
+            var attempts = 0;
+            var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                Fault = call => call == "comment" && ++attempts == 2 ? new HttpRequestException("second edit") : null,
+            };
+            for (var run = 0; run < 2; run++)
+                await using (var db = Open())
+                    await NewSut(db, fake, clock).RunAsync(null, CancellationToken.None);
+
+            fake.PostCommentCalls.Count(c => c.Body.Contains("edit one")).ShouldBe(1);
+            fake.PostCommentCalls.Count(c => c.Body.Contains("edit two")).ShouldBe(1);
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, true); } catch (IOException) { }
+        }
+    }
+
+    /// <summary>What the pull brought is saved before anything goes out: a row that cannot be saved fails the board while
+    /// nothing is public yet.</summary>
+    [Test]
+    [Arguments("edit")]
+    [Arguments("close")]
+    public async Task Nothing_is_posted_for_a_board_whose_pull_cannot_be_saved(string shape)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var tempRoot = NewTempRoot();
+        var clock = new FakeTimeProvider(FaultStart);
+        AppDbContext Open(params ThrowOnceSaveInterceptor[] faults) => new(new DbContextOptionsBuilder<AppDbContext>(
+            TestDbFixture.CreateDbContextOptions(schema.ConnectionString)).AddInterceptors(faults).Options);
+        try
+        {
+            await using (var seed = Open())
+            {
+                var graph = await SeedLinkedBoardAsync(seed, tempRoot, clock);
+                if (shape == "edit")
+                    AddEchoRevision(seed, graph.Card, clock, CardRevisionKind.ContentEdit);
+                else
+                {
+                    graph.Card.BoardColumn = graph.DoneColumn;
+                    graph.Card.BoardColumnId = graph.DoneColumn.Id;
+                    graph.Card.Status = CardStatus.Done;
+                }
+
+                await seed.SaveChangesAsync();
+            }
+
+            var at = clock.GetUtcNow().UtcDateTime.AddMinutes(-1);
+            var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                CommentsSince = [new("101", "acme/app#1", "alice", "one", "https://github.test/1", at, at)]
+            };
+            await using (var db = Open(new ThrowOnceSaveInterceptor(when: context =>
+                             context.ChangeTracker.Entries<CardComment>().Any(e => e.State == EntityState.Added))))
+                (await NewSut(db, fake, clock).RunAsync(null, CancellationToken.None)).Boards.Single().Error.ShouldNotBeNull();
+            fake.PostCommentCalls.ShouldBeEmpty();
+
+            await using (var db = Open())
+                (await NewSut(db, fake, clock).RunAsync(null, CancellationToken.None)).Boards.Single().Error.ShouldBeNull();
+            fake.PostCommentCalls.ShouldHaveSingleItem();
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, true); } catch (IOException) { }
+        }
+    }
+
+    /// <summary>The comment is public but the label is not. The next run still knows that the card moved: it writes the
+    /// label, and does not follow the stale one and move the card forward again.</summary>
+    [Test]
+    [Arguments(CardRevisionKind.Reopen)]
+    [Arguments(CardRevisionKind.Move)]
+    public async Task A_moved_card_wins_over_the_stale_label_after_the_label_push_failed(CardRevisionKind moved)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var tempRoot = NewTempRoot();
+        var clock = new FakeTimeProvider(FaultStart);
+        AppDbContext Open() => new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        try
+        {
+            await using (var seed = Open())
+            {
+                var graph = await SeedLinkedBoardAsync(seed, tempRoot, clock);
+                graph.Card.ExternalIssueRef!.LastKnownExternalState = moved == CardRevisionKind.Reopen ? "closed" : "open";
+                graph.Card.ExternalIssueRef.LastOutboundSyncedAt = clock.GetUtcNow().UtcDateTime.AddHours(-1);
+                AddEchoRevision(seed, graph.Card, clock, moved);
+                if (moved == CardRevisionKind.Move)
+                    AddEchoRevision(seed, graph.Card, clock, CardRevisionKind.ContentEdit);
+                await seed.SaveChangesAsync();
+            }
+
+            var fail = true;
+            var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                Candidates = [Issue("acme/app#1", moved == CardRevisionKind.Reopen ? "closed" : "open", "T", "B", ["status:in-progress"])],
+                Fault = call => call == "label" && fail ? new HttpRequestException("label") : null,
+            };
+            foreach (var labelsFail in new[] { true, false })
+            {
+                fail = labelsFail;
+                clock.Advance(TimeSpan.FromMinutes(1));
+                await using var db = Open();
+                await NewSut(db, fake, clock).RunAsync(null, CancellationToken.None);
+            }
+
+            fake.PostCommentCalls.ShouldHaveSingleItem();
+            fake.Candidates.Single().Labels.ShouldBe(["status:backlog"]);
+            await using var verify = Open();
+            (await verify.Cards.SingleAsync()).Status.ShouldBe(CardStatus.Backlog);
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, true); } catch (IOException) { }
+        }
+    }
+
+    [Test]
+    public async Task An_issue_that_was_created_keeps_its_link_when_the_next_creation_times_out()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var tempRoot = NewTempRoot();
+        var clock = new FakeTimeProvider(FaultStart);
+        AppDbContext Open() => new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        try
+        {
+            await using (var seed = Open())
+            {
+                var graph = await SeedBoardAsync(seed, tempRoot, clock, syncOutCreate: true);
+                seed.Cards.AddRange(NewCard(graph, clock.GetUtcNow().UtcDateTime.AddMinutes(1)),
+                    NewCard(graph, clock.GetUtcNow().UtcDateTime.AddMinutes(2)));
+                await seed.SaveChangesAsync();
+            }
+
+            var attempts = 0;
+            var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                Fault = call => call == "create" && ++attempts == 2 ? new TaskCanceledException("create timeout") : null,
+            };
+            await using (var db = Open())
+                (await NewSut(db, fake, clock).RunAsync(null, CancellationToken.None)).Boards.Single().Error.ShouldNotBeNull();
+
+            fake.CreateIssueCalls.ShouldHaveSingleItem();
+            await using var verify = Open();
+            (await verify.ExternalIssueRefs.CountAsync()).ShouldBe(1);
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, true); } catch (IOException) { }
+        }
+    }
+
+    /// <summary>The boards after a failed one are read again. A failure of that read is that board's own.</summary>
+    [Test]
+    public async Task A_board_that_cannot_be_read_again_does_not_cost_the_other_results()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var tempRoot = NewTempRoot();
+        var clock = new FakeTimeProvider(FaultStart);
+        AppDbContext Open(params IInterceptor[] faults) => new(new DbContextOptionsBuilder<AppDbContext>(
+            TestDbFixture.CreateDbContextOptions(schema.ConnectionString)).AddInterceptors(faults).Options);
+        try
+        {
+            await using (var seed = Open())
+                foreach (var id in new[] { "acme/app#1", "acme/app#2", "acme/app#3" })
+                    await SeedLinkedBoardAsync(seed, tempRoot, clock, externalId: id);
+            var saveFailed = false;
+            var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues);
+            await using var db = Open(new FailNextRead(() => saveFailed), new ThrowOnceSaveInterceptor(when: _ => saveFailed = true));
+
+            var result = await NewSut(db, fake, clock).RunAsync(null, CancellationToken.None);
+
+            result.Boards.Select(b => b.Error is null).ShouldBe([false, false, true]);
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, true); } catch (IOException) { }
+        }
+    }
+
+    private sealed class FailNextRead(Func<bool> armed) : DbCommandInterceptor
+    {
+        private bool _done;
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (_done || !armed())
+                return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+            _done = true;
+            throw new InvalidOperationException("board read");
         }
     }
 

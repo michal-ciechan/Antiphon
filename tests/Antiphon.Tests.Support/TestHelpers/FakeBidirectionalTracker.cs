@@ -15,6 +15,10 @@ internal sealed class FakeBidirectionalTracker(TrackerKind kind) : IBidirectiona
     public bool EchoPostedComments { get; set; }
     public bool ThrowOnPostComment { get; set; }
     public bool HangOnSetState { get; set; }
+    /// <summary>List open issues only, as the active_states filter of the real tracker does.</summary>
+    public bool ListOpenOnly { get; set; }
+    /// <summary>Asked before each write (<c>comment</c>, <c>label</c> or <c>create</c>); a returned exception fails that call.</summary>
+    public Func<string, Exception?>? Fault { get; set; }
     public List<(string ExternalId, string Body)> PostCommentCalls { get; } = [];
     public List<(string ExternalId, string State, string? StateReason)> SetStateCalls { get; } = [];
     public List<(string Title, string Body, IReadOnlyList<string> Labels)> CreateIssueCalls { get; } = [];
@@ -30,6 +34,12 @@ internal sealed class FakeBidirectionalTracker(TrackerKind kind) : IBidirectiona
     private int _nextCommentId = 1000;
     private int _nextIssueNumber = 200;
 
+    private void Fail(string call)
+    {
+        if (Fault?.Invoke(call) is { } fault)
+            throw fault;
+    }
+
     public void ClearWriteCounters()
     {
         PostCommentCalls.Clear();
@@ -42,7 +52,8 @@ internal sealed class FakeBidirectionalTracker(TrackerKind kind) : IBidirectiona
     }
 
     public Task<IReadOnlyList<TrackedIssue>> FetchCandidatesAsync(IssueTrackerConfig config, CancellationToken ct) =>
-        Task.FromResult(Candidates);
+        Task.FromResult<IReadOnlyList<TrackedIssue>>(
+            ListOpenOnly ? Candidates.Where(i => i.State == "open").ToList() : Candidates);
 
     public Task<IReadOnlyList<TrackedIssue>> FetchByStatesAsync(
         IssueTrackerConfig config, IReadOnlyList<string> states, CancellationToken ct) =>
@@ -65,6 +76,7 @@ internal sealed class FakeBidirectionalTracker(TrackerKind kind) : IBidirectiona
     {
         if (ThrowOnPostComment)
             throw new InvalidOperationException("simulated post failure");
+        Fail("comment");
 
         PostCommentCalls.Add((externalId, body));
         var id = (++_nextCommentId).ToString();
@@ -80,6 +92,7 @@ internal sealed class FakeBidirectionalTracker(TrackerKind kind) : IBidirectiona
     public Task AddLabelsAsync(
         IssueTrackerConfig config, string externalId, IReadOnlyList<string> labels, CancellationToken ct)
     {
+        Fail("label");
         AddLabelCalls++;
         Candidates = Candidates.Select(i =>
             i.ExternalId == externalId
@@ -91,6 +104,7 @@ internal sealed class FakeBidirectionalTracker(TrackerKind kind) : IBidirectiona
     public Task RemoveLabelAsync(
         IssueTrackerConfig config, string externalId, string label, CancellationToken ct)
     {
+        Fail("label");
         RemoveLabelCalls++;
         Candidates = Candidates.Select(i =>
             i.ExternalId == externalId
@@ -102,6 +116,7 @@ internal sealed class FakeBidirectionalTracker(TrackerKind kind) : IBidirectiona
     public Task ReplaceLabelsAsync(
         IssueTrackerConfig config, string externalId, IReadOnlyList<string> labels, CancellationToken ct)
     {
+        Fail("label");
         ReplaceLabelCalls++;
         Candidates = Candidates.Select(i =>
             i.ExternalId == externalId ? i with { Labels = labels } : i).ToList();
@@ -122,6 +137,7 @@ internal sealed class FakeBidirectionalTracker(TrackerKind kind) : IBidirectiona
     public Task<TrackedIssue> CreateIssueAsync(
         IssueTrackerConfig config, string title, string body, IReadOnlyList<string> labels, CancellationToken ct)
     {
+        Fail("create");
         CreateIssueCalls.Add((title, body, labels));
         var n = ++_nextIssueNumber;
         var issue = new TrackedIssue(
