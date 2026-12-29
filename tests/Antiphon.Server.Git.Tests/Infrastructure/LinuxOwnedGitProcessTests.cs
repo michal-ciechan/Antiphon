@@ -2,7 +2,12 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO.Pipes;
 using System.Text;
+using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Git;
+using Antiphon.SessionRunner;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Antiphon.Tests.TestHelpers;
 using Antiphon.TestSupport;
 using Shouldly;
@@ -14,6 +19,167 @@ namespace Antiphon.Tests.Infrastructure;
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed class LinuxOwnedGitProcessTests
 {
+    [Test]
+    [Arguments("landing", "closed")]
+    [Arguments("landing", "pipe")]
+    [Arguments("landing", "ignore-term")]
+    [Arguments("landing", "unconfirmed")]
+    [Arguments("card", "closed")]
+    [Arguments("worktree", "closed")]
+    [Timeout(30_000)]
+    [NativeLinuxOnly("Linux Git hooks can leave a reparented process with or without redirected output.")]
+    public async Task Cancelled_git_joins_the_double_forked_hook(string caller, string mode, CancellationToken ct)
+    {
+        using var repo = new ScratchGitRepo("c1852");
+        using var safety = DescendantLeakScope.Create();
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var hook = caller == "worktree" ? "post-checkout" : "pre-commit";
+        var ready = Path.Combine(repo.Path, "orphan.pid");
+        if (caller != "landing") await repo.CommitFileAsync("seed", "seed");
+        // The intermediate exits before the outer hook reports the orphan's PID.
+        // Keep the hook and the orphan independently bounded even on a failed assertion.
+        var redirect = mode == "pipe" ? "" : " >/dev/null 2>&1";
+        var trap = mode == "ignore-term" ? "trap \"\" TERM; " : "";
+        await ScratchGitRepo.WriteExecutableHookAsync(Path.Combine(repo.Path, ".git/hooks", hook),
+            $"#!/bin/sh\nexport {DescendantLeakScope.Variable}={safety.Token}\n" +
+            $"sh -c '{trap}sleep 45 </dev/null{redirect} & echo $! > \"$1.tmp\"' hook '{ready}'\n" +
+            $"mv '{ready}.tmp' '{ready}'\nexec sleep 45\n");
+
+        var settings = Options.Create(new GitSettings { WorktreeBasePath = repo.WorktreeRoot });
+        Task call;
+        if (caller == "card")
+        {
+            var cards = new CardFileRepository(new GitProcessGate(), settings, NullLogger<CardFileRepository>.Instance);
+            const string relative = "cards/card.md";
+            var directory = Directory.CreateDirectory(Path.Combine(repo.Path, "cards")).FullName;
+            await File.WriteAllTextAsync(Path.Combine(repo.Path, relative), "one", ct);
+            call = cards.CommitAsync(repo.Path, directory, new Dictionary<string, string?> { [relative] = "one" },
+                "sync", cancel.Token);
+        }
+        else if (caller == "worktree")
+        {
+            var manager = new WorktreeManager(settings, TimeProvider.System, NullLogger<WorktreeManager>.Instance);
+            call = manager.CreateAsync(repo.Path, "task-deadbeef", "HEAD", cancel.Token);
+        }
+        else if (mode == "unconfirmed")
+            call = new UnconfirmedGit(ready).RunAsync(repo.Path, ["commit", "--allow-empty", "-m", "hook"], cancel.Token);
+        else
+            call = new LandingGit().RunAsync(repo.Path, ["commit", "--allow-empty", "-m", "hook"], cancel.Token);
+
+        try
+        {
+            var text = await LiveFixtureText.WaitForTextAsync(ready, value =>
+                int.TryParse(value, out var pid) && File.Exists($"/proc/{pid}/comm")
+                && File.ReadAllText($"/proc/{pid}/comm").Trim() == "sleep",
+                TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(10), cancellationToken: ct);
+            var orphan = int.Parse(text, CultureInfo.InvariantCulture);
+            OwnedProcessContainmentFixture.IsAlive(orphan).ShouldBeTrue();
+            if (mode == "ignore-term")
+            {
+                var ignored = File.ReadLines($"/proc/{orphan}/status").Single(line => line.StartsWith("SigIgn:"));
+                (Convert.ToUInt64(ignored.Split(':')[1].Trim(), 16) & (1UL << 14)).ShouldNotBe(0UL);
+            }
+            var children = Path.Combine(repo.Path, ".git/antiphon/children");
+            if (caller != "card") Directory.GetFiles(children).Length.ShouldBe(1);
+            cancel.Cancel();
+            await Should.ThrowAsync<OperationCanceledException>(() => call);
+            if (mode == "unconfirmed")
+            {
+                OwnedProcessContainmentFixture.IsAlive(orphan).ShouldBeTrue();
+                var record = Directory.GetFiles(children).Single();
+                RepositoryChildLock.Read(record).ShouldBe(ChildLockState.Held);
+                foreach (var options in new[] { Array.Empty<string>(), new[] { "--execute" } })
+                {
+                    var result = RepositoryRecoveryCommand.Run(repo.Path, options);
+                    result.Exit.ShouldBe(3, result.Output);
+                    result.Output.ShouldContain("retained (");
+                    result.Output.ShouldNotContain("recovered (");
+                    File.Exists(record).ShouldBeTrue();
+                }
+                safety.KillAll();
+                RepositoryChildLock.Read(record).ShouldBe(ChildLockState.Free, "the parent closed its copy");
+                return;
+            }
+            OwnedProcessContainmentFixture.IsAlive(orphan).ShouldBeFalse("before fixture rescue");
+            if (caller != "card") Directory.GetFiles(children).ShouldBeEmpty();
+        }
+        finally
+        {
+            cancel.Cancel();
+            try { await call; } catch (OperationCanceledException) { }
+        }
+    }
+
+    // A member was seen and then became unreadable before it could be signalled.
+    private sealed class UnconfirmedGit(string ready) : LandingGit
+    {
+        internal override OwnedChildMarker CreateOwnedMarker(Action<string> log)
+        {
+            var marker = base.CreateOwnedMarker(log);
+            var read = marker.ReadEnviron;
+            var seen = false;
+            string? target = null;
+            marker.ReadEnviron = path =>
+            {
+                target ??= $"/proc/{File.ReadAllText(ready).Trim()}/environ";
+                if (path == target)
+                {
+                    if (seen) throw new UnauthorizedAccessException();
+                    seen = true;
+                }
+                return read(path);
+            };
+            return marker;
+        }
+    }
+
+    [Test]
+    [Arguments("git-credential-cache--daemon")]
+    [Arguments("git-fsmonitor--daemon")]
+    [Arguments("ssh")]
+    [Timeout(10_000)]
+    [NativeLinuxOnly("Marked processes with shared Git and SSH helper names outlive the Git command.")]
+    public async Task Shared_helpers_survive_cancellation(string helper, CancellationToken ct)
+    {
+        using var safety = DescendantLeakScope.Create();
+        using var marker = OwnedChildMarker.Create(_ => { });
+        var start = new ProcessStartInfo("/bin/bash") { UseShellExecute = false };
+        start.ArgumentList.Add("-c");
+        start.ArgumentList.Add($"exec -a {helper} /bin/sleep 30");
+        safety.Apply(start);
+        marker.Apply(start);
+        using var child = Process.Start(start).ShouldNotBeNull();
+        try
+        {
+            marker.Attach(child, _ => { });
+            using var ready = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            ready.CancelAfter(TimeSpan.FromSeconds(5));
+            while (File.ReadAllText($"/proc/{child.Id}/comm").Trim() != "sleep")
+                await Task.Delay(10, ready.Token);
+            var privateStart = new ProcessStartInfo("/bin/sleep", "30") { UseShellExecute = false };
+            safety.Apply(privateStart);
+            marker.Apply(privateStart);
+            using var owned = Process.Start(privateStart).ShouldNotBeNull();
+            marker.TerminateMembers(child.Id, _ => { });
+            owned.HasExited.ShouldBeTrue("the same sweep must end a private child");
+            child.HasExited.ShouldBeFalse("a shared helper may inherit the invocation marker");
+        }
+        finally
+        {
+            if (!child.HasExited) child.Kill();
+            await child.WaitForExitAsync(ct);
+        }
+    }
+
+    [Test]
+    public async Task A_readable_exact_marker_cannot_authorize_a_foreign_user()
+    {
+        var io = new FakeProc { DisjointUserIds = _ => true };
+        using var members = Census(io);
+        await members.SignalAsync(new(0, null, 50), Deadline(), default);
+        io.Signals.ShouldBeEmpty();
+    }
+
     [Test]
     [Timeout(10_000)]
     [NativeLinuxOnly("Linux managed process pipes; Windows transport belongs to S3.")]
