@@ -101,12 +101,15 @@ public partial class ReviewPollingApiTests
     }
 
     [Test]
-    public async Task Claimed_callback_cannot_spend_or_clear_a_later_admission_of_the_same_head()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Claimed_callback_cannot_spend_or_clear_a_later_admission_of_the_same_head(bool atMaximum)
     {
-        const int number = 2317;
-        await PendingRoundAsync(number, "c2317", debounce: 3600, max: null, async world =>
+        var number = atMaximum ? 23170 : 2317;
+        int? maximum = atMaximum ? 3600 : null;
+        await PendingRoundAsync(number, $"c{number}", debounce: 3600, max: maximum, async world =>
         {
-            await world.PushAsync(FixedHeadSha, "c2317-a");
+            await world.PushAsync(FixedHeadSha, $"c{number}-a");
             world.Poller.Dispose();
             world.Clock.Advance(TimeSpan.FromHours(1));
             var state = new ReviewPollingState();
@@ -122,8 +125,8 @@ public partial class ReviewPollingApiTests
                 await using var scope = world.Scopes.CreateAsyncScope();
                 var service = ActivatorUtilities.CreateInstance<ReviewService>(scope.ServiceProvider, new ReviewViewer("ops", null, []));
                 var id = Guid.Parse(world.Id);
-                await service.HoldRoundAsync(id, PendingSecondHead, now, "dana", 3600, null, default);
-                await service.HoldRoundAsync(id, FixedHeadSha, now, "dana", 3600, null, default);
+                await service.HoldRoundAsync(id, PendingSecondHead, now, "dana", 3600, maximum, default);
+                await service.HoldRoundAsync(id, FixedHeadSha, now, "dana", 3600, maximum, default);
             }
 
             // The writer joins the claimed callback, including its finally block.
@@ -131,7 +134,7 @@ public partial class ReviewPollingApiTests
             {
                 var pending = await PendingAsync(world);
                 pending.GetProperty("updatesSinceReview").GetInt32().ShouldBe(3);
-                Near(pending.GetProperty("dueAt").GetDateTime(), now.AddHours(1));
+                Near(pending.GetProperty("dueAt").GetDateTime(), atMaximum ? now : now.AddHours(1));
                 (await world.IterationsAsync()).ShouldBe(1);
             }
             await restarted.RearmPendingRoundsAsync(default);

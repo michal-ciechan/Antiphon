@@ -259,14 +259,16 @@ public class CompletionModelTests
     }
 
     [Test]
-    public async Task Billed_chat_without_choices_counts_toward_the_chain_even_after_fallback()
+    [Arguments("""{"choices":[]}""")]
+    [Arguments("[]")]
+    public async Task Billed_chat_without_choices_counts_toward_the_chain_even_after_fallback(string body)
     {
         var attempt = 0;
         var handler = new Handler(_ =>
         {
             var first = ++attempt == 1;
             var response = Json(HttpStatusCode.OK, first
-                ? """{"choices":[]}"""
+                ? body
                 : """{"choices":[{"message":{"content":"usable"}}]}""");
             response.Headers.Add(OpenAiChatCompletionModel.CostHeader, first ? "0.0042" : "0.0011");
             return response;
