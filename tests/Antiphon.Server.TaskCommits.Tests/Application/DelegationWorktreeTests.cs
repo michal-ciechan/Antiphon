@@ -666,6 +666,8 @@ public partial class DelegationWorktreeTests
     public async Task land_verify_failure_keeps_the_rebased_worktree_for_a_follow_up()
     {
         using var worktree = new TemporaryDirectory("antiphon-land-red");
+        // Reach the compiler failure path after build-target selection.
+        File.WriteAllText(Path.Combine(worktree.Path, "Broken.csproj"), "<Project>");
 
         // An owned output: without a path the verifier keeps an antiphon-land-verify-<guid> folder under the temp root.
         var output = OwnedTempRoot.CreateOwned();

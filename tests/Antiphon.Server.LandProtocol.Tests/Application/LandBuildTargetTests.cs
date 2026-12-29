@@ -49,7 +49,7 @@ public sealed class LandBuildTargetTests
                 File.WriteAllText(file, "");
             }
             var builds = new List<string?>();
-            var result = await AgentTaskLandService.VerifyWithObserverAsync(root, null, null, default,
+            var result = await AgentTaskLandService.VerifyDotNetAsync(root, null, null, default,
                 runProcess: (cwd, _, _, _, args) =>
                 {
                     var target = args.FirstOrDefault(arg => File.Exists(Path.Combine(cwd, arg)));
