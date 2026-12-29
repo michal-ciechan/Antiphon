@@ -1985,10 +1985,11 @@ the .NET 9 SDK is not installed alongside SDK 10. `scripts/antiphon verify-card0
 checks eight Codex rows, Grok, jq and, for `session-testing`, `net9-offline`:
 **11 rows**. The native row runs as uid 1654 with `--network none`, fresh task-owned
 package and scratch volumes mounted at the production cache destinations with
-`volume-nocopy`, and a private empty home. It clears sources and fallback folders,
-uses all three image packs (including a compiled ASP.NET type), and records actual
-SDK/runtime, image ID, source SHA, restore/build/native exits and the exact success
-token. With `--skip-build`, stdout and `result.txt` report `imageRevisionLabel=<sha>`
+`volume-nocopy`, and a private empty home. It uses the checkout's `global.json`, clears
+sources and fallback folders, and lets the SDK select packs for ordinary `net9.0`
+and `net10.0` projects. It records the SDK, runtimes, image ID and the successful
+restore, build and native apphost run for each framework. With `--skip-build`,
+stdout and `result.txt` report `imageRevisionLabel=<sha>`
 and `buildContext=unverified` for the matching immutable image. The label records
 what was inspected. Source-bound qualification requires a build observed by the verifier.
 The controller holds the build slot; the disconnected child acquires no lease.
@@ -1997,19 +1998,20 @@ shared cache. Qualify the image independently of volumes-only cold Seed, then de
 to the temporary runner within the approved rolling window.
 
 **The Fixture gate needs the 9.0.20 targeting-pack pin (2026-10-19).** The image builds from the
-floating `sdk:10.0` tag and has moved past 10.0.401 to 10.0.402, whose bundled
-defaults select the net9 reference packs at 9.0.21, while the image deliberately ships only the
+floating `sdk:10.0` tag. During that rollout it moved from 10.0.401 to 10.0.402, whose bundled
+defaults selected the net9 reference packs at 9.0.21, while the image shipped only the
 9.0.20 packs; `RuntimeFrameworkVersion=9.0.20` pins the runtime, not the reference packs. The
 rolling rollout's Fixture seed smoke therefore failed its offline restore (`NU1100` on both
 `*.App.Ref` 9.0.21) and surfaced as `CacheSeedSmokeFailed` / `FixtureSeedFailed` at
 `df6b422c71b0`, with the raw restore output discarded; CARD-1333, residue and disk were ruled out
 ([Fixture gate diagnosis](investigations/2026-10-19-rollout-fixture-gate.md) on
 `feat/card-task-efe949b4`). The fix landed on the rc line (`81cfb267a`, merged to master): the
-generated smoke project in `scripts/c590-remote.sh` and the image's offline probe carry
+generated smoke project in `scripts/c590-remote.sh` carries
 `<FrameworkReference Update="..." TargetingPackVersion="9.0.20" />` for both frameworks, and
-`SeedSmokeTargetingPackContractTests` holds both to the Dockerfile's `NET9_PACK_VERSION` pin. A
-Fixture retry of an unpinned SHA against the same image fails the same way; do not warm the
-deliberately empty package cache or downgrade the SDK to get past it.
+`SeedSmokeTargetingPackContractTests` holds those references to the Dockerfile's
+`NET9_PACK_VERSION` pin. The image verifier uses SDK defaults to catch pack drift before
+a rollout. When it reports missing default packs, reconcile the image's SDK and pack
+versions and qualify the rebuilt image with empty caches.
 
 The restore race does not count build-slot wait against its 30-second arrival window. Each
 restore probe writes `slot-held` only after the `build-slot` command grants the slot (unit 68: the

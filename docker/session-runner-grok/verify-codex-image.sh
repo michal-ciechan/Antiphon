@@ -241,46 +241,47 @@ case "$row" in
     done
     root=$PROBE_HOME/net9-offline
     mkdir -p "$root/home/.nuget" "$root/project" || result fail "cannot create empty restore directories"
+    cp "${BASH_SOURCE[0]%/*}/global.json" "$root/project/global.json" || result fail "cannot stage repository global.json"
+    cd "$root/project" || result fail "cannot enter restore directory"
     export HOME="$root/home" DOTNET_CLI_HOME="$root/home"
     export DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
-    sdk="$(dotnet --version)" || result fail "SDK query failed"
-    [ "$sdk" = 10.0.401 ] || result fail "default SDK is not 10.0.401"
-    dotnet --list-sdks | grep -q '^10\.0\.401 ' || result fail "SDK 10.0.401 missing"
+    sdk="$(dotnet --version)" || result fail "repository SDK query failed"
+    case "$sdk" in 10.0.*) ;; *) result fail "repository SDK is not 10.0: $sdk" ;; esac
     dotnet --list-runtimes || result fail "runtime query failed"
-    # CARD-0913: match NET9_PACK_VERSION in this directory's Dockerfile; the runtime pin does not select reference packs.
-    cat > "$root/project/Offline.csproj" <<'PROJECT'
+    printf '%s\n' '<configuration><packageSources><clear/></packageSources><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>' > NuGet.Config
+    # Let the repository-selected SDK choose the runtime, apphost and reference packs.
+    for framework in net9.0 net10.0; do
+      project="$root/project/$framework"
+      mkdir -p "$project" || result fail "$framework project directory creation failed"
+      cat > "$project/Offline.csproj" <<PROJECT
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>$framework</TargetFramework>
     <UseAppHost>true</UseAppHost>
-    <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
-    <RuntimeFrameworkVersion>9.0.20</RuntimeFrameworkVersion>
-    <TargetLatestRuntimePatch>false</TargetLatestRuntimePatch>
-    <SelfContained>false</SelfContained>
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <FrameworkReference Update="Microsoft.NETCore.App" TargetingPackVersion="9.0.20" />
-    <FrameworkReference Update="Microsoft.AspNetCore.App" TargetingPackVersion="9.0.20" />
   </ItemGroup>
 </Project>
 PROJECT
-    printf '%s\n' 'var context = new Microsoft.AspNetCore.Http.DefaultHttpContext(); System.Console.WriteLine(context.Response.StatusCode == 200 ? "net9-offline-ok" : "bad-context");' > "$root/project/Program.cs"
-    printf '%s\n' '<configuration><packageSources><clear/></packageSources><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>' > "$root/project/NuGet.Config"
-    output=$(dotnet restore "$root/project/Offline.csproj" --configfile "$root/project/NuGet.Config" --no-http-cache -p:NuGetAudit=false -nodeReuse:false -maxcpucount:1 --nologo 2>&1)
-    code=$?
-    [ "$code" -eq 0 ] || result fail "offline restore exit=$code: $(printf '%s' "$output" | tail -c 500)"
-    output=$(dotnet build "$root/project/Offline.csproj" --no-restore -p:NuGetAudit=false -nodeReuse:false -maxcpucount:1 --nologo 2>&1)
-    code=$?
-    [ "$code" -eq 0 ] || result fail "offline apphost build exit=$code: $(printf '%s' "$output" | tail -c 500)"
-    [ -x "$root/project/bin/Debug/net9.0/linux-x64/Offline" ] || result fail "native apphost missing"
-    output=$("$root/project/bin/Debug/net9.0/linux-x64/Offline")
-    code=$?
-    [ "$code" -eq 0 ] && [ "$output" = net9-offline-ok ] || result fail "native apphost exit=$code or stdout mismatch"
+      printf '%s\n' 'var context = new Microsoft.AspNetCore.Http.DefaultHttpContext(); System.Console.WriteLine(context.Response.StatusCode == 200 ? "offline-apphost-ok" : "bad-context");' > "$project/Program.cs"
+      output=$(dotnet restore "$project/Offline.csproj" --configfile "$root/project/NuGet.Config" --no-http-cache -nodeReuse:false -maxcpucount:1 --nologo 2>&1)
+      code=$?
+      [ "$code" -eq 0 ] || result fail "$framework offline restore exit=$code: $(printf '%s' "$output" | tail -c 500)"
+      output=$(dotnet build "$project/Offline.csproj" --no-restore -nodeReuse:false -maxcpucount:1 --nologo 2>&1)
+      code=$?
+      [ "$code" -eq 0 ] || result fail "$framework offline apphost build exit=$code: $(printf '%s' "$output" | tail -c 500)"
+      apphost="$project/bin/Debug/$framework/Offline"
+      [ -x "$apphost" ] || result fail "$framework native apphost missing"
+      output=$("$apphost")
+      code=$?
+      [ "$code" -eq 0 ] && [ "$output" = offline-apphost-ok ] || result fail "$framework native apphost exit=$code or stdout mismatch"
+      printf 'C913_OFFLINE %s restore=0 build=0 native-run=0 stdout=offline-apphost-ok\n' "$framework"
+    done
     [ -z "$(find "$NUGET_PACKAGES" -mindepth 1 -maxdepth 1 -iname 'microsoft.*.app.*' -print -quit)" ] || result fail "framework package appeared in empty cache"
-    result ok "SDK=$sdk uid=1654 restore=0 build=0 native-run=0 stdout=net9-offline-ok empty-mounted-pair network=none"
+    result ok "SDK=$sdk uid=1654 net9.0=ok net10.0=ok empty-mounted-pair network=none"
     ;;
   *)
     echo "usage: verify-codex-image.sh version|grok-version|jq-version|layout|install-readonly|no-baked-auth|fresh-home|trust|config-accepted|preserve-arm <nonce>|preserve-check|net9-offline" >&2
