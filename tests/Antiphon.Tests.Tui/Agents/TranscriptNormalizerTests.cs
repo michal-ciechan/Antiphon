@@ -39,6 +39,7 @@ public class TranscriptNormalizerTests
     [Arguments("quoted {0}")]
     [Arguments("{0} after")]
     [Arguments("{0}\n")]
+    [Arguments("{0}\n{0}")]
     [Arguments("<pasted_content id=\"6768\">\nliteral\n</pasted_content id=\"6769\">")]
     [Arguments("<pasted_content id=\"word\">\nliteral\n</pasted_content id=\"word\">")]
     [Arguments("<pasted_content id=\"6768\">\nliteral")]
@@ -47,6 +48,17 @@ public class TranscriptNormalizerTests
         var text = string.Format(format, "<pasted_content id=\"6768\">\nliteral\n</pasted_content id=\"6768\">");
         var line = System.Text.Json.JsonSerializer.Serialize(new { type = "attachment", attachment = new { type = "queued_command", prompt = text } });
         TranscriptNormalizer.Normalize(line).ShouldHaveSingleItem().Text.ShouldBe(text);
+    }
+
+    [Test]
+    public void C2889_Literal_user_and_inner_paste_text_are_preserved()
+    {
+        const string literal = "<pasted_content id=\"1234\">\nexample\n</pasted_content id=\"1234\">";
+        var user = System.Text.Json.JsonSerializer.Serialize(new { type = "user", message = new { content = literal } });
+        TranscriptNormalizer.Normalize(user).ShouldHaveSingleItem().Text.ShouldBe(literal);
+        var prompt = $"<pasted_content id=\"6768\">\n{literal}\n</pasted_content id=\"6768\">";
+        var queued = System.Text.Json.JsonSerializer.Serialize(new { type = "attachment", attachment = new { type = "queued_command", prompt } });
+        TranscriptNormalizer.Normalize(queued).ShouldHaveSingleItem().Text.ShouldBe(literal);
     }
 
     // The compact-boundary fixture is the single source of truth for the record shape (captured

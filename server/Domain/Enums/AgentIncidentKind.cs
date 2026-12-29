@@ -678,4 +678,7 @@ public enum AgentIncidentKind
     /// update the observation and a restart does not write another.
     /// </summary>
     PooledSessionWorkingPastTtl = 85,
+
+    /// <summary>A prompt was submitted with added or different text. A second copy is unsafe.</summary>
+    MismatchedTerminalDelivery = 86,
 }

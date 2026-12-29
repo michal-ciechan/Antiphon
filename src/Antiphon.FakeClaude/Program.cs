@@ -204,6 +204,7 @@ internal static class Program
         // which discards); Esc clears the menu and drains the queue (enqueue → dequeue → user).
         // Mirrors the measured incident shapes from session 70eb4c2d.
         var rcMenuEnabled = Environment.GetEnvironmentVariable("ANTIPHON_FAKE_RC_MENU") == "1";
+        var busy = Environment.GetEnvironmentVariable("ANTIPHON_FAKE_CLAUDE_BUSY") == "1";
         // ANTIPHON_FAKE_RC_MENU_FOOTER=close paints the Claude Code 2.1.346 footer
         // ("↑/↓ to navigate · enter to select · esc to close") instead of "Esc to continue".
         var rcMenuCloseFooter = string.Equals(
@@ -586,6 +587,25 @@ internal static class Program
                     return true;
                 }
 
+                // CARD-2889: a working Claude 2.1.354 drains the paste into the current turn.
+                // The older remote-control menu above drains into a new user turn on Esc.
+                if (busy)
+                {
+                    if (transcriptPath is not null)
+                    {
+                        var prompt = $"<pasted_content id=\"6768\">\n{text}\n</pasted_content id=\"6768\">";
+                        var timestamp = DateTime.UtcNow.ToString("o");
+                        AppendTranscript(transcriptPath, JsonQueueOperationLine("enqueue", prompt));
+                        AppendTranscript(transcriptPath, JsonQueueOperationLine("remove", prompt));
+                        AppendTranscript(transcriptPath, JsonSerializer.Serialize(new
+                        {
+                            type = "attachment", uuid = Guid.NewGuid(), timestamp, version = "2.1.354",
+                            attachment = new { type = "queued_command", prompt, timestamp, commandMode = "prompt" },
+                        }));
+                    }
+                    Write("SUBMITTED:queued\r\n");
+                    return true;
+                }
                 SubmitTurn(Write, text, transcriptPath, splitFinal);
                 turnCount++;
                 if (compactAfterTurns > 0 && turnCount == compactAfterTurns)

@@ -157,7 +157,7 @@ public sealed class LandReceiptScanCache(TimeProvider clock)
         or DeliveryVerdict.NoComposerEvidence or DeliveryVerdict.NoSubmitOutput or DeliveryVerdict.NoTranscriptRecord
         or DeliveryVerdict.Truncated or DeliveryVerdict.ForbiddenBody or DeliveryVerdict.LocalCommandNotAccepted
         or DeliveryVerdict.BackendUnreachable or DeliveryVerdict.LateConfirmed or DeliveryVerdict.ModalBlocked
-        or DeliveryVerdict.SpillBodyMissing;
+        or DeliveryVerdict.SpillBodyMissing or DeliveryVerdict.Mismatched;
 
     /// <summary>The cache clock's monotonic timestamp, or null when the clock faults.</summary>
     internal long? TryGetTimestamp()

@@ -30,6 +30,23 @@ public class ChannelPromptCorrelationUnitTests
         ChannelPromptCorrelation.Matches(row, prompt, TimeSpan.FromSeconds(30), out _);
 
     [Test]
+    public void C2889_Stored_Claude_queue_frames_preserve_short_and_machine_receipt_ownership()
+    {
+        var row = Row("done");
+        var prompt = Prompt(row, "<pasted_content id=\"6768\">\ndone\n</pasted_content id=\"6768\">");
+        Match(row, prompt).ShouldBeFalse("a literal UserPrompt");
+        prompt.Kind = TranscriptKinds.QueuedUserPrompt;
+        Match(row, prompt).ShouldBeTrue();
+        row.Origin = QueuedMessageOrigin.Delegation;
+        row.Status = QueuedMessageStatus.Sent;
+        row.Body = "Machine notice with a distinct header";
+        prompt.Text = $"<pasted_content id=\"6768\">\n{row.Body}\n</pasted_content id=\"6768\">";
+        ChannelPromptCorrelation.MatchesMachineDelivery(row, prompt, TimeSpan.Zero).ShouldBeTrue();
+        prompt.Text = "quoted " + prompt.Text;
+        ChannelPromptCorrelation.MatchesMachineDelivery(row, prompt, TimeSpan.Zero).ShouldBeFalse();
+    }
+
+    [Test]
     public void Marker_generation_parsing_and_spoofed_input()
     {
         var row = Row();

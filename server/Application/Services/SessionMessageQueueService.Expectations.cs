@@ -175,7 +175,7 @@ public sealed partial class SessionMessageQueueService
                 new ExpectationSendResult(ExpectationSendOutcome.Unconfirmed, "no_observable_baseline", true, Submitted: true),
             DeliveryVerdict.Delivered =>
                 new ExpectationSendResult(ExpectationSendOutcome.Unconfirmed, "screen_only_submit", true),
-            DeliveryVerdict.Truncated =>
+            DeliveryVerdict.Truncated or DeliveryVerdict.Mismatched =>
                 new ExpectationSendResult(ExpectationSendOutcome.Unconfirmed, Describe(outcome.Verdict), true, Submitted: true),
             DeliveryVerdict.NoTranscriptRecord or DeliveryVerdict.NoSubmitOutput =>
                 new ExpectationSendResult(ExpectationSendOutcome.Unconfirmed, Describe(outcome.Verdict), true),

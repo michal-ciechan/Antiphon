@@ -15,7 +15,8 @@ public static class SpecialistAttemptEvidence
     {
         var prompt = message is null ? null : entries.FirstOrDefault(e => e.Kind == TranscriptKinds.UserPrompt
             && e.Sequence > (message.LastDeliveryBaselineSequence ?? 0)
-            && SpecialistInputPolicy.CompletePromptEquals(message.Body, e.Text));
+            && SpecialistInputPolicy.CompletePromptEquals(message.Body,
+                task.AgentKind == AgentKind.ClaudeCode ? ClaudePaste.Unwrap(e.Text, message.Body) : e.Text));
         var turn = prompt is null ? [] : entries.Where(e => e.Sequence > prompt.Sequence
             && e.Sequence < (entries.FirstOrDefault(p => p.Sequence > prompt.Sequence
                 && p.Kind is TranscriptKinds.UserPrompt or TranscriptKinds.QueuedUserPrompt)?.Sequence ?? long.MaxValue)).ToArray();
