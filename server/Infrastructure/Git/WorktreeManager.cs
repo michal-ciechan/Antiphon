@@ -1526,7 +1526,10 @@ public sealed partial class WorktreeManager : IWorktreeManager
             workingDirectory,
             budget.TotalSeconds);
 
-        var journal = mutating ? await RepositoryChildJournal.BeginGitAsync(workingDirectory, null, psi, null, ct) : null;
+        void LogChild(string line) => _logger.LogDebug("Worktree Git {Line}", line);
+        using var owned = OperatingSystem.IsLinux() ? OwnedChildMarker.Create(LogChild) : null;
+        if (!mutating) owned?.Apply(psi);
+        using var journal = mutating ? await RepositoryChildJournal.BeginGitAsync(workingDirectory, null, psi, owned, ct) : null;
         Process process;
         try
         {
@@ -1538,9 +1541,11 @@ public sealed partial class WorktreeManager : IWorktreeManager
             throw;
         }
         using var processLifetime = process;
+        owned?.Attach(process, LogChild);
 
         var stdoutTask = process.StandardOutput.ReadToEndAsync(cts.Token);
         var stderrTask = process.StandardError.ReadToEndAsync(cts.Token);
+        string stdout, stderr;
 
         try
         {
@@ -1556,35 +1561,32 @@ public sealed partial class WorktreeManager : IWorktreeManager
                 catch (IOException) { }
             }
             await process.WaitForExitAsync(cts.Token);
+            stdout = await stdoutTask;
+            stderr = await stderrTask;
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (Exception ex)
         {
-            try { process.Kill(entireProcessTree: true); } catch { /* best-effort cleanup */ }
-            await process.WaitForExitAsync(CancellationToken.None);
-            journal?.Exited(process);
+            if (owned is not null)
+            {
+                var members = await owned.TerminateLinuxMembersAsync(process.Id, LogChild);
+                if (members.State == OwnedGitMembershipState.Empty && process.HasExited)
+                    journal?.Exited(process);
+                // Otherwise Dispose closes just this process's copy of the inherited lock.
+            }
+            else
+            {
+                try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+                catch when (ex is OperationCanceledException) { /* best-effort cleanup */ }
+                await process.WaitForExitAsync(CancellationToken.None);
+                journal?.Exited(process);
+            }
             _cardFiles?.NoteServerGit(workingDirectory, arguments);
-            throw new GitCommandTimeoutException(
-                $"git {string.Join(" ", arguments)} timed out after {budget.TotalSeconds:0}s in {workingDirectory}");
-        }
-        catch (OperationCanceledException)
-        {
-            try { process.Kill(entireProcessTree: true); } catch { /* best-effort cleanup */ }
-            await process.WaitForExitAsync(CancellationToken.None);
-            journal?.Exited(process);
-            _cardFiles?.NoteServerGit(workingDirectory, arguments);
-            throw;
-        }
-        catch
-        {
-            if (!process.HasExited) process.Kill(entireProcessTree: true);
-            await process.WaitForExitAsync(CancellationToken.None);
-            journal?.Exited(process);
-            _cardFiles?.NoteServerGit(workingDirectory, arguments);
+            if (ex is OperationCanceledException && !ct.IsCancellationRequested)
+                throw new GitCommandTimeoutException(
+                    $"git {string.Join(" ", arguments)} timed out after {budget.TotalSeconds:0}s in {workingDirectory}");
             throw;
         }
 
-        var stdout = await stdoutTask;
-        var stderr = await stderrTask;
         journal?.Exited(process);
         _cardFiles?.NoteServerGit(workingDirectory, arguments);
         var result = new GitCommandResult(process.ExitCode, stdout, stderr);

@@ -471,8 +471,10 @@ public class LandingGit : ILandingGit
             start.ArgumentList.Add("core.abbrev=no");
         }
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
-        using var owned = IsMutating(arguments) ? CreateOwnedMarker(WriteChildLog) : null;
-        var journal = owned is null ? null : await RepositoryChildJournal.BeginGitAsync(repository, options.Child, start, owned, ct);
+        var mutating = IsMutating(arguments);
+        using var owned = mutating || OperatingSystem.IsLinux() ? CreateOwnedMarker(WriteChildLog) : null;
+        if (!mutating) owned?.Apply(start);
+        var journal = mutating ? await RepositoryChildJournal.BeginGitAsync(repository, options.Child, start, owned, ct) : null;
         // CARD-0824 S4a round 3 Review B-1: writing the journal awaits. A caller's switch is read here, last before the
         // child starts; a refusal starts nothing and clears the unstarted journal.
         if (journal is not null)
@@ -516,7 +518,7 @@ public class LandingGit : ILandingGit
                 // A normal exit waits for EOF with no second deadline. The budget bounds the kill
                 // path only: a grandchild that keeps a pipe open after success must not become
                 // git_timeout, and the journal stays until those pipes close.
-                await Task.WhenAll(output, error);
+                await Task.WhenAll(output, error).WaitAsync(ct);
             }
             catch
             {
@@ -529,12 +531,13 @@ public class LandingGit : ILandingGit
                 var drained = false;
                 try
                 {
-                    handedOff = await ReleaseChildAsync(process, owned, journal is null ? null : journal.StreamsClosed, null, output, error);
+                    handedOff = await ReleaseChildAsync(process, owned, journal, null, output, error);
                     drained = !handedOff;
                 }
                 catch
                 {
                     // The drain faulted before an abandon continuation existed. Leave the journal.
+                    journal?.Dispose();
                 }
                 if (handedOff) disposeProcess = false;
                 else if (drained && process.HasExited) journal?.Exited(process);
@@ -574,20 +577,51 @@ public class LandingGit : ILandingGit
     /// <summary>Kill the root and wait at most <see cref="KillDrainGrace"/> for it and its redirected
     /// streams. Returns true when those streams were abandoned. The caller must then not dispose
     /// <paramref name="process"/> or <paramref name="keepUntilClosed"/>. After both streams close, the
-    /// continuation runs <paramref name="onStreamsClosed"/> and only then disposes the handle. The
+    /// continuation releases <paramref name="journal"/> and only then disposes the handle. The
     /// journal deleter does not touch the Process. Disposing earlier closes the read ends and looks
     /// like EOF while a grandchild still holds the pipes. A crash before the streams close leaves the file.
     /// When the killed set has exited and the pipe is still open, the drain is tried once more for
     /// <see cref="KillDrainGrace"/>. A holder that carries <paramref name="owned"/> keeps the record.
     /// When <paramref name="owned"/> proves no such holder is alive, the pipe is held by a stranger
     /// and the record is removed now (<c>pipe_open_unowned</c>); the handle still waits for EOF.</summary>
-    private async Task<bool> ReleaseChildAsync(Process process, OwnedChildMarker? owned, Action? onStreamsClosed,
+    private async Task<bool> ReleaseChildAsync(Process process, OwnedChildMarker? owned, RepositoryChildJournal? journal,
         IDisposable? keepUntilClosed, params Task[] streams)
     {
-        var report = TryKillTree(process);
-        // Windows: the job reaches a reparented holder (an msys sleep whose parent was the exited
-        // fork stub) that the parent-pid walk cannot see.
-        owned?.TerminateMembers(SafePid(process), WriteChildLog);
+        // A tree kill would bypass the Linux marker, UID and shared-helper exclusions.
+        var linux = owned?.UsesLinuxCensus == true;
+        var report = OwnedProcessTree.TreeKillReport.None;
+        if (linux)
+        {
+            var members = await owned!.TerminateLinuxMembersAsync(process.Id, WriteChildLog);
+            if (members.State != OwnedGitMembershipState.Empty)
+            {
+                // EOF proves nothing about a survivor that closed its outputs. Drop our
+                // lock copy and leave the durable entry for inherited-lock recovery.
+                var pendingPipe = members.Survivors == 0 && !StreamsCompleted(streams) && RootExited(process);
+                if (!pendingPipe) journal?.Dispose();
+                WriteChildLog(DecisionLine("repository_child_journal_handoff", process, report,
+                    StreamsCompleted(streams), pendingPipe ? "pipe_open" : "join_unconfirmed"));
+                ObserveAbandoned(streams, () =>
+                {
+                    try
+                    {
+                        // A previously unreadable pipe holder may now have exited.
+                        if (pendingPipe && owned.AnyAlive() == false) journal?.StreamsClosed();
+                    }
+                    finally
+                    {
+                        if (pendingPipe) journal?.Dispose();
+                        DisposeAbandoned(process, keepUntilClosed);
+                    }
+                });
+                return true;
+            }
+        }
+        else
+        {
+            report = TryKillTree(process);
+            owned?.TerminateMembers(SafePid(process), WriteChildLog);
+        }
         var drained = false;
         using (var grace = new CancellationTokenSource(KillDrainGrace))
         {
@@ -602,7 +636,7 @@ public class LandingGit : ILandingGit
             catch (OperationCanceledException)
             {
                 // The tree walk can miss the root when an intermediate job already reaped it.
-                TryKillRoot(process);
+                if (!linux) TryKillRoot(process);
                 try
                 {
                     if (!process.HasExited)
@@ -613,7 +647,7 @@ public class LandingGit : ILandingGit
                 }
                 catch (OperationCanceledException) { }
 
-                if (RootExited(process) && HoldersGone(report))
+                if (RootExited(process) && (linux || HoldersGone(report)))
                 {
                     if (streams.Length == 0 || StreamsCompleted(streams))
                         drained = true;
@@ -646,14 +680,14 @@ public class LandingGit : ILandingGit
         // then disposed the handle without removing the journal. The recorded root can exit
         // a moment later while a pipe holder is still alive; the fence drops only once both
         // are true. Waiting here would stretch the caller out to that holder's lifetime.
-        var closeJournal = onStreamsClosed;
+        Action? closeJournal = journal is null ? null : journal.StreamsClosed;
         var retained = keepUntilClosed;
         // The root, the sealed set and its late children are confirmed dead and only the pipe is
         // open. The fence stays for a holder proven ours; with no live owned process it would only
         // wait for a stranger's lifetime, and a stale fence blocks every land on the repository.
         bool? ownedAlive = null;
-        if (closeJournal is not null && owned is not null && RootExited(process) && HoldersGone(report))
-            ownedAlive = OwnedHolderAlive(owned);
+        if (closeJournal is not null && owned is not null && RootExited(process) && (linux || HoldersGone(report)))
+            ownedAlive = linux ? false : OwnedHolderAlive(owned);
         if (ownedAlive == false)
         {
             var removed = false;
@@ -1484,8 +1518,10 @@ public class LandingGit : ILandingGit
         // every other update-ref, so it carries the same standing journal record (begin, started,
         // exited, not-started) as ExecuteProcessAsync. A server death mid-batch then stays visible
         // to the lease fence and the recover-repository-children command.
-        using var owned = IsMutating(arguments) ? CreateOwnedMarker(WriteChildLog) : null;
-        var journal = owned is null ? null : await RepositoryChildJournal.BeginGitAsync(path, tag: null, start, owned, ct);
+        var mutating = IsMutating(arguments);
+        using var owned = mutating || OperatingSystem.IsLinux() ? CreateOwnedMarker(WriteChildLog) : null;
+        if (!mutating) owned?.Apply(start);
+        var journal = mutating ? await RepositoryChildJournal.BeginGitAsync(path, tag: null, start, owned, ct) : null;
         ServerGitProcess.SuppressOptionalLocks(start);
         var child = StartProcess(start, journal);
         owned?.Attach(child, WriteChildLog);
@@ -1527,12 +1563,13 @@ public class LandingGit : ILandingGit
                 var drained = false;
                 try
                 {
-                    handedOff = await ReleaseChildAsync(child, owned, journal is null ? null : journal.StreamsClosed, output, copy, error);
+                    handedOff = await ReleaseChildAsync(child, owned, journal, output, copy, error);
                     drained = !handedOff;
                 }
                 catch
                 {
                     // The drain faulted before an abandon continuation existed. Leave the journal.
+                    journal?.Dispose();
                 }
                 if (handedOff)
                 {

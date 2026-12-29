@@ -16,7 +16,7 @@ namespace Antiphon.Server.Infrastructure.Git;
 /// </summary>
 internal sealed class OwnedChildMarker : IDisposable
 {
-    internal const string Variable = "ANTIPHON_REPOSITORY_CHILD";
+    internal const string Variable = OwnedGitProcess.MarkerVariable;
 
     private static readonly TimeSpan LookAgainFor = TimeSpan.FromSeconds(1);
 
@@ -30,13 +30,20 @@ internal sealed class OwnedChildMarker : IDisposable
 
     public string Value { get; }
 
-    /// <summary>Test seam: reads one <c>/proc/&lt;pid&gt;/environ</c> path.</summary>
-    internal Func<string, byte[]> ReadEnviron { get; set; } = path => new LinuxProcOperations().ReadEnvironmentAsync(
-        int.Parse(Path.GetFileName(Path.GetDirectoryName(path))!, CultureInfo.InvariantCulture),
-        CancellationToken.None).AsTask().GetAwaiter().GetResult();
+    private Func<string, byte[]>? _readEnviron;
+    /// <summary>Test seam for one environ read. Production passes its cleanup token through to procfs.</summary>
+    internal Func<string, byte[]> ReadEnviron
+    {
+        get => _readEnviron ?? (path => new LinuxProcOperations().ReadEnvironmentAsync(
+            int.Parse(Path.GetFileName(Path.GetDirectoryName(path))!, CultureInfo.InvariantCulture),
+            CancellationToken.None).AsTask().GetAwaiter().GetResult());
+        set => _readEnviron = value;
+    }
 
     /// <summary>Test seam: a stand-in job's active process count, read in place of the Windows job.</summary>
     internal Func<uint?>? JobProbe { get; set; }
+
+    internal bool UsesLinuxCensus => OperatingSystem.IsLinux() && JobProbe is null;
 
     /// <summary>The job held the child before it could run or spawn. Only then does an empty job
     /// prove that no owned process lives. <see cref="Attach"/> runs after
@@ -91,6 +98,34 @@ internal sealed class OwnedChildMarker : IDisposable
         log($"repository_child_job_terminate root={rootPid} active={Format(active)} terminated={terminated} assigned={assigned}");
     }
 
+    /// <summary>One independent deadline covers the signal, join and any late forks.
+    /// Ancestry cannot authorize a signal here. A private member can outlive both
+    /// the root and all its redirected streams.</summary>
+    internal async Task<OwnedGitMembers> TerminateLinuxMembersAsync(int rootPid, Action<string> log)
+    {
+        using var members = new LinuxOwnedGitMembers(new LinuxProcOperations(_readEnviron), markerOnly: true);
+        members.SetMarker(Value);
+        var root = new OwnedGitRoot(rootPid, null, RootStartTime);
+        var deadline = new OwnedGitDeadline(TimeProvider.System, LandingGit.KillDrainGrace);
+        using var cleanup = new CancellationTokenSource(LandingGit.KillDrainGrace);
+        var result = new OwnedGitMembers(OwnedGitMembershipState.Unknown);
+        var signals = 0;
+        try
+        {
+            while (deadline.Remaining > TimeSpan.Zero)
+            {
+                signals += await members.SignalAsync(root, deadline, cleanup.Token).ConfigureAwait(false);
+                if (deadline.Remaining == TimeSpan.Zero) break;
+                result = await members.ProbeAsync(root, deadline, cleanup.Token).ConfigureAwait(false);
+                if (result.State == OwnedGitMembershipState.Empty) break;
+                await Task.Delay(25, cleanup.Token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (cleanup.IsCancellationRequested) { }
+        log($"repository_child_linux_terminate root={rootPid} signals={signals} state={result.State} survivors={result.Survivors}");
+        return result;
+    }
+
     /// <summary>True when a live process carries this marker, false when none does, null when
     /// that cannot be established. Windows reads the job; Linux reads every readable environ.</summary>
     internal bool? AnyAlive()
@@ -98,7 +133,7 @@ internal sealed class OwnedChildMarker : IDisposable
         if (JobProbe is not null) return JobVerdict(AssignedBeforeSpawn, JobProbe());
         if (OperatingSystem.IsWindows())
             return _job == IntPtr.Zero ? null : JobVerdict(AssignedBeforeSpawn, ActiveJobProcesses());
-        if (OperatingSystem.IsLinux()) return AnyEnvironCarries(Value, RootStartTime, new LinuxProcOperations(ReadEnviron));
+        if (OperatingSystem.IsLinux()) return AnyEnvironCarries(Value, RootStartTime, new LinuxProcOperations(_readEnviron));
         return null;
     }
 

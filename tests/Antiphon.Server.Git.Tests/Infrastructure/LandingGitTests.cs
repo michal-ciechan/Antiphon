@@ -1644,7 +1644,7 @@ public sealed class LandingGitTests
 
     /// <summary>A commit stand-in whose sleeper is hidden from the sealed snapshot and injected,
     /// parented to the killed root, on the read after the reap.</summary>
-    private sealed class LateHolderGit(string scriptPath, string pidFile) : LandingGit
+    private sealed class LateHolderGit(string scriptPath, string pidFile) : WindowsTreeStandIn
     {
         private readonly List<string> _lines = [];
         private int _rootPid;
@@ -1718,9 +1718,21 @@ public sealed class LandingGitTests
         }
     }
 
+    // These Windows tree/handoff witnesses supply their own kill result. Select the
+    // existing job stand-in so a second, native Linux sweep cannot mask that result.
+    private abstract class WindowsTreeStandIn : LandingGit
+    {
+        internal override OwnedChildMarker CreateOwnedMarker(Action<string> log)
+        {
+            var marker = base.CreateOwnedMarker(log);
+            marker.JobProbe = () => 0;
+            return marker;
+        }
+    }
+
     /// <summary>A commit stand-in that closes both pipes and stays alive. The tree kill is suppressed
     /// so the handoff observes a living root.</summary>
-    private sealed class LivingRootGit(string scriptPath) : LandingGit
+    private sealed class LivingRootGit(string scriptPath) : WindowsTreeStandIn
     {
         public static string Script(string pidFile)
         {
