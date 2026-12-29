@@ -80,7 +80,7 @@ public sealed class DelegateBranchDeliveryTests
             await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             await using var wire = await Wire.CreateAsync(world, old, ct);
             await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-            var card = await AgentTaskDispatchBaseGuardTests.SeedCardAsync(db, "CARD-1213");
+            var card = await DispatchBaseSeed.SeedCardAsync(db, "CARD-1213");
             var task = new AgentTask { Id = Guid.NewGuid(), CardId = card.Id, RepoPath = world.Desktop, WorkingDirectory = world.Desktop,
                 Role = AgentTaskRole.Code, Workspace = WorkspaceMode.Worktree, RunnerId = wire.Host.AllowedRunnerId, Attempt = 1, CreatedAt = DateTime.UtcNow, Goal = "delivery", Status = AgentTaskStatus.Queued };
             task.RootTaskId = task.Id; db.AgentTasks.Add(task); await db.SaveChangesAsync(ct);

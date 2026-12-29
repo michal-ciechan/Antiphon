@@ -15,6 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
+using static Antiphon.Tests.Application.DispatchBaseSeed;
 
 namespace Antiphon.Tests.Application;
 

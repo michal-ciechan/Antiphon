@@ -35,9 +35,9 @@ public class AgentTaskWorktreeBaseCreateTests
         using var repo = new ScratchGitRepo("c442-v11");
         await repo.CommitFileAsync("seed.txt", "M\n");
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = AgentTaskDispatchBaseGuardTests.CreateContext(schema);
-        var card = await AgentTaskDispatchBaseGuardTests.SeedCardAsync(db, "CARD-0442");
-        var source = await AgentTaskDispatchBaseGuardTests.SeedKeptSiblingAsync(db, repo, card.Id, "A");
+        await using var db = DispatchBaseSeed.CreateContext(schema);
+        var card = await DispatchBaseSeed.SeedCardAsync(db, "CARD-0442");
+        var source = await DispatchBaseSeed.SeedKeptSiblingAsync(db, repo, card.Id, "A");
         await db.SaveChangesAsync();
         var before = await db.AgentTasks.CountAsync();
         var shortId = DelegationReportFormatter.Short(source.Id);
@@ -74,13 +74,13 @@ public class AgentTaskWorktreeBaseCreateTests
         await repo.CommitFileAsync("seed.txt", "M\n");
         await repo.GitAsync("branch", "release");
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = AgentTaskDispatchBaseGuardTests.CreateContext(schema);
-        var card = await AgentTaskDispatchBaseGuardTests.SeedCardAsync(db, "CARD-0442");
+        await using var db = DispatchBaseSeed.CreateContext(schema);
+        var card = await DispatchBaseSeed.SeedCardAsync(db, "CARD-0442");
         var sourceCard = scenario is "cross_card" or "cross_board"
-            ? await AgentTaskDispatchBaseGuardTests.SeedCardAsync(db,
+            ? await DispatchBaseSeed.SeedCardAsync(db,
                 scenario == "cross_card" ? "CARD-0999" : "CARD-0442")
             : card;
-        var source = await AgentTaskDispatchBaseGuardTests.SeedKeptSiblingAsync(db, repo,
+        var source = await DispatchBaseSeed.SeedKeptSiblingAsync(db, repo,
             sourceCard.Id, "A");
         var sourceSha = (await repo.GitReadAsync("rev-parse", source.WorktreeBranch!)).Trim();
         if (scenario is "nested_repo" or "separate_clone")
@@ -129,9 +129,9 @@ public class AgentTaskWorktreeBaseCreateTests
         using var repo = new ScratchGitRepo("c442-v13");
         await repo.CommitFileAsync("seed.txt", "M\n");
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = AgentTaskDispatchBaseGuardTests.CreateContext(schema);
-        var card = await AgentTaskDispatchBaseGuardTests.SeedCardAsync(db, "CARD-0442");
-        var source = await AgentTaskDispatchBaseGuardTests.SeedKeptSiblingAsync(db, repo, card.Id, "A");
+        await using var db = DispatchBaseSeed.CreateContext(schema);
+        var card = await DispatchBaseSeed.SeedCardAsync(db, "CARD-0442");
+        var source = await DispatchBaseSeed.SeedKeptSiblingAsync(db, repo, card.Id, "A");
         var id = scenario == "full_guid" ? source.Id.ToString("D")
             : scenario == "unique_short" ? DelegationReportFormatter.Short(source.Id)
             : scenario == "missing" ? "deadbeef" : "aaaaaaaa";
@@ -188,17 +188,17 @@ public class AgentTaskWorktreeBaseCreateTests
         using var repo = new ScratchGitRepo("c442-v14");
         await repo.CommitFileAsync("seed.txt", "M\n");
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = AgentTaskDispatchBaseGuardTests.CreateContext(schema);
-        var card = await AgentTaskDispatchBaseGuardTests.SeedCardAsync(db, "CARD-0442");
-        var a = await AgentTaskDispatchBaseGuardTests.SeedKeptSiblingAsync(db, repo, card.Id, "A", startRef: "master");
-        var x = await AgentTaskDispatchBaseGuardTests.SeedKeptSiblingAsync(db, repo, card.Id, "X", startRef: "master");
+        await using var db = DispatchBaseSeed.CreateContext(schema);
+        var card = await DispatchBaseSeed.SeedCardAsync(db, "CARD-0442");
+        var a = await DispatchBaseSeed.SeedKeptSiblingAsync(db, repo, card.Id, "A", startRef: "master");
+        var x = await DispatchBaseSeed.SeedKeptSiblingAsync(db, repo, card.Id, "X", startRef: "master");
         AgentTask? b = null;
         AgentTask? y = null;
         if (scenario == "four_tips")
         {
-            b = await AgentTaskDispatchBaseGuardTests.SeedKeptSiblingAsync(db, repo, card.Id, "B",
+            b = await DispatchBaseSeed.SeedKeptSiblingAsync(db, repo, card.Id, "B",
                 startRef: a.WorktreeBranch);
-            y = await AgentTaskDispatchBaseGuardTests.SeedKeptSiblingAsync(db, repo, card.Id, "Y",
+            y = await DispatchBaseSeed.SeedKeptSiblingAsync(db, repo, card.Id, "Y",
                 startRef: x.WorktreeBranch);
             a.CompletedAt = DateTime.UtcNow;
             b.CompletedAt = DateTime.UtcNow.AddMinutes(-10);
@@ -252,9 +252,9 @@ public class AgentTaskWorktreeBaseCreateTests
         using var repo = new ScratchGitRepo("c442-v17");
         await repo.CommitFileAsync("seed.txt", "M\n");
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = AgentTaskDispatchBaseGuardTests.CreateContext(schema);
-        var card = await AgentTaskDispatchBaseGuardTests.SeedCardAsync(db, "CARD-0442");
-        var source = await AgentTaskDispatchBaseGuardTests.SeedKeptSiblingAsync(
+        await using var db = DispatchBaseSeed.CreateContext(schema);
+        var card = await DispatchBaseSeed.SeedCardAsync(db, "CARD-0442");
+        var source = await DispatchBaseSeed.SeedKeptSiblingAsync(
             db, repo, card.Id, "A", startRef: "master");
         var sourceSha = (await repo.GitReadAsync("rev-parse", source.WorktreeBranch!)).Trim();
         var request = Request(card.Id) with
@@ -444,9 +444,9 @@ public class AgentTaskWorktreeBaseCreateTests
         await repo.CommitFileAsync("seed.txt", "M\n");
         await repo.AddBareOriginAsync();
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = AgentTaskDispatchBaseGuardTests.CreateContext(schema);
-        var card = await AgentTaskDispatchBaseGuardTests.SeedCardAsync(db, "CARD-1640");
-        var source = await AgentTaskDispatchBaseGuardTests.SeedKeptSiblingAsync(db, repo, card.Id, "A");
+        await using var db = DispatchBaseSeed.CreateContext(schema);
+        var card = await DispatchBaseSeed.SeedCardAsync(db, "CARD-1640");
+        var source = await DispatchBaseSeed.SeedKeptSiblingAsync(db, repo, card.Id, "A");
         await db.SaveChangesAsync();
         var branch = source.WorktreeBranch!;
         var sha = (await repo.GitReadAsync("rev-parse", branch)).Trim();
