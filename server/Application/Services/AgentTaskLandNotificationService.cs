@@ -670,6 +670,10 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
         if (string.IsNullOrWhiteSpace(snapshot.ReportFilePath)
             || !snapshot.RawBody.Contains(snapshot.ReportFilePath, StringComparison.Ordinal))
             return null;
+        // Settlement can name the delegate's own file. It need not repeat the result, and no store can recreate it.
+        if (snapshot.ReportFilePath == Path.Combine(snapshot.WorkingDirectory, ".antiphon",
+                $"task-{DelegationReportFormatter.Short(snapshot.TaskId)}.md"))
+            return null;
         if (reports is null)
             return await FileHasSha256Async(snapshot.ReportFilePath, snapshot.RawSha256, ct) ? null : "completion_report_unavailable";
         if (await reports.IsUsableAsync(snapshot.ReportFilePath, snapshot.RawResult, ct))

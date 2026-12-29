@@ -519,6 +519,9 @@ public class ReceiptFailureDeliveryTests
                 _afterSave |= (cut == "note-committed" && queue.State == EntityState.Added)
                     || (cut == "attempt-committed" && queue.State == EntityState.Modified
                         && queue.Entity.Status == QueuedMessageStatus.Sent && queue.Entity.DeliveryVerdict is null);
+                // The first attempt of a task's end commits together with its task lock (CARD-2865).
+                if (_afterSave && cut == "attempt-committed" && data.Context.Database.CurrentTransaction is not null)
+                    (_afterSave, _afterCommit) = (false, true);
             }
             return ValueTask.FromResult(result);
         }

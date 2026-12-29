@@ -1551,6 +1551,7 @@ public class AgentTaskOverdueDeadlineTests
             await db.ApiErrorRecoveries.Where(r => _sessions.Contains(r.AgentSessionId)).ExecuteDeleteAsync();
             await db.TranscriptEntries.Where(e => _sessions.Contains(e.AgentSessionId)).ExecuteDeleteAsync();
             await db.SessionQueuedMessages.Where(m => _sessions.Contains(m.AgentSessionId)).ExecuteDeleteAsync();
+            await db.AgentTaskLandNotifications.Where(n => _tasks.Contains(n.TaskId)).ExecuteDeleteAsync();
             await db.AgentTaskEvents.Where(e => _tasks.Contains(e.AgentTaskId)).ExecuteDeleteAsync();
             await db.AgentIncidents.Where(i => i.AgentId != null && _agents.Contains(i.AgentId.Value)).ExecuteDeleteAsync();
             // CARD-0353 S2 writes the boot-stall incident with a NULL AgentId for a pool delegate

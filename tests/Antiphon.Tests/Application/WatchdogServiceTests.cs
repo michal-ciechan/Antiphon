@@ -871,6 +871,7 @@ public class WatchdogServiceTests
             .Select(t => t.Id).ToListAsync();
         await db.SessionQueuedMessages.Where(m => sessionIds.Contains(m.AgentSessionId) ||
             (m.SourceTaskId != null && taskIds.Contains(m.SourceTaskId.Value))).ExecuteDeleteAsync();
+        await db.AgentTaskLandNotifications.Where(n => taskIds.Contains(n.TaskId)).ExecuteDeleteAsync();
         await db.AgentTaskEvents.Where(e => taskIds.Contains(e.AgentTaskId)).ExecuteDeleteAsync();
         await db.AgentTasks.Where(t => taskIds.Contains(t.Id)).ExecuteDeleteAsync();
         await db.TranscriptEntries.Where(e => sessionIds.Contains(e.AgentSessionId)).ExecuteDeleteAsync();

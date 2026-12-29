@@ -438,7 +438,7 @@ public sealed class ReviewEvidenceDeliveryTests
                 "Full", found: false), form);
             await rig.World.SeedTurnAsync(session, created.Id, report);
             await rig.World.Services.GetRequiredService<AgentTaskReplyService>().OnTurnEndAsync(session, CancellationToken.None);
-            (await rig.NotificationAsync(created.Id)).ShouldBeNull(row + ": legacy has no completion snapshot");
+            (await rig.NotificationAsync(created.Id)).ShouldNotBeNull(row + ": an unprofiled end is stored too (CARD-2865)");
             var queued = await rig.RowAsync(created.Id);
             queued.NoteHeader.ShouldContain(Warning, Case.Sensitive, row);
             await rig.DeliverAsync(row);

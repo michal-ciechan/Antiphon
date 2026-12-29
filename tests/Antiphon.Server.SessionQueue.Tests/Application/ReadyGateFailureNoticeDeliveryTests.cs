@@ -119,6 +119,15 @@ public class ReadyGateFailureNoticeDeliveryTests
                 fault.Mode = NoticeCut.None;
                 await graph.SweepAsync(ct);
                 var recovered = (await RowsAsync(parent.SessionId)).ShouldHaveSingleItem("recovery inserts the one note");
+                // Recovery goes through the stored note: it wakes the caller's flush and types nothing itself (CARD-2865).
+                recovered.Status.ShouldBe(QueuedMessageStatus.Pending, path);
+                await using (var wakes = graph.Flushes.ReadAllAsync(ct).GetAsyncEnumerator(ct))
+                {
+                    (await wakes.MoveNextAsync()).ShouldBeTrue("recovery wakes the caller");
+                    wakes.Current.ShouldBe(parent.SessionId);
+                }
+                await parent.Queue.FlushIfIdleAsync(parent.SessionId, ct);
+                graph.Flushes.Complete(parent.SessionId);
                 await AssertDeliveredOnceAsync(parent, child.TaskId, recovered.Id, path);
                 await graph.SweepAsync(ct);
                 await parent.Queue.OnTurnEndAsync(parent.SessionId, ct);
@@ -388,6 +397,7 @@ public class ReadyGateFailureNoticeDeliveryTests
         private int _disposed;
 
         public FakeTimeProvider Clock { get; }
+        public CompletionNoteFlushQueue Flushes => _provider.GetRequiredService<CompletionNoteFlushQueue>();
 
         private Graph(ServiceProvider provider, FakeTimeProvider clock, string projectsRoot, string worktreeRoot)
         {

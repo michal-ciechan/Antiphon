@@ -42,6 +42,10 @@ public sealed class LinkedUnattemptedQueueWakeTests
         var status = shape == "one-attempt" ? QueuedMessageStatus.Sent : QueuedMessageStatus.Pending;
         var linkedThisPass = shape == "same-pass";
         var queueId = Guid.NewGuid();
+        // The note must be of the task's current end. An obsolete end is retired, not woken (CARD-2865).
+        var end = db.AgentTaskEvents.Local.Single(e => e.Id == note.SourceEventId);
+        end.Type = AgentTaskEventType.Completed;
+        db.AgentTasks.Local.Single(t => t.Id == note.TaskId).CompletedAt = end.At;
         note.Kind = LandNotificationKind.TaskCompletion;
         note.State = LandNotificationState.AwaitingReceipt;
         note.CompletionSnapshotJson = "{}";
