@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "0ae204d2aad015aa17e9749a315383f8f11872eaf38b8758b3f9d4ea14dc7791",
+  "policyHash": "59fa79155a483c40151471a6c50b3f09f1ed7049d577ad2f2e908198ef4f2b32",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -2447,6 +2447,10 @@
           "class": "LinuxOwnedGitProcessTests",
           "methods": [
             "Cancelled_git_joins_the_double_forked_hook",
+            "Cancelled_push_cannot_send_its_buffered_pack",
+            "Cancellation_distinguishes_foreground_children_from_agents",
+            "Card_gate_waits_for_the_cancelled_root",
+            "Concurrent_cancellation_stops_all_git_roots",
             "Shared_helpers_survive_cancellation",
             "Disposal_closes_all_used_streams",
             "Existing_marker_factory_observes_live_then_empty_membership",
