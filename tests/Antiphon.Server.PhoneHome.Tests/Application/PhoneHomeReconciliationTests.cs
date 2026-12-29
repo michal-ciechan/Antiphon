@@ -22,11 +22,13 @@ public class PhoneHomeReconciliationTests
     private const string FencePending = "Waiting for the session runner to fence the canceled resume generation.";
 
     [Test]
-    public async Task C2883_Repair_two_cancel_deadlines_rotate_pending_fences_and_let_refreshes_resume()
+    [Arguments(2)]
+    [Arguments(4)]
+    public async Task C2883_Repair_two_cancel_deadlines_rotate_pending_fences_and_let_refreshes_resume(int pending)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < pending; i++)
         {
             var cancel = await SeedAsync(db, "east", SessionStatus.Stopping);
             cancel.FailureReason = FencePending;
@@ -51,9 +53,10 @@ public class PhoneHomeReconciliationTests
         attempts.Count.ShouldBe(2);
         await Build(db, directory, reachability: state).ScanAsync(default);
         attempts.Count.ShouldBe(4);
-        attempts.Distinct().Count().ShouldBe(4);
+        attempts[2].ShouldNotBe(attempts[0]);
+        attempts.Distinct().Count().ShouldBe(pending);
         (await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == other.Id)).Status.ShouldBe(SessionStatus.Failed);
-        (await db.AgentSessions.AsNoTracking().CountAsync(s => s.Status == SessionStatus.Stopping)).ShouldBe(4);
+        (await db.AgentSessions.AsNoTracking().CountAsync(s => s.Status == SessionStatus.Stopping)).ShouldBe(pending);
     }
 
     [Test]
