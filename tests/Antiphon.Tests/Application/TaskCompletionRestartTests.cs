@@ -42,7 +42,8 @@ public sealed class TaskCompletionRestartTests
         var request = await SeedAsync(connection, workspace.Path, status, profiled, mirror: status != AgentTaskStatus.Succeeded);
         var prepared = CrashWorkerProcess.Prepare(new(TaskCompletionCrashWorker.Marker,
             JsonSerializer.Serialize(request), TaskCompletionCrashWorker.Database, connection,
-            "/*/*/TaskCompletionRestartTests/Ordinary_restart_keeps_one_prompt", request.Ready, status.ToString()));
+            "/*/*/TaskCompletionRestartTests/Ordinary_restart_keeps_one_prompt", request.Ready, status.ToString()),
+            typeof(TaskCompletionRestartTests).Assembly, TestWorkerModes.Modes);
         await using (var child = CrashWorkerProcess.Start(prepared))
         {
             using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(90));
