@@ -31,3 +31,15 @@ Both fixtures use one session in an isolated PostgreSQL schema cloned from the s
 | CP-11 | red | tests/Antiphon.Tests | launch-before | `/*/*/AgentSessionLaunchFailureTests/C2857_*` | V-1 | before fix | 3 | 5 |
 | CP-12 | green | CP-3 | launch | `/*/*/AgentSessionLaunchFailureTests/(C2857_*)\|(Card_effort_*)\|(Card_launch_failure_*)\|(Card_work_prompt_*)\|(Codex_prompt_failure_*)\|(Interactive_launch_failure_*)\|(Killing_an_already_reaped_*)` | V-1, R-1 | pass | 9 | 5 |
 | CP-13 | green | CP-3 | budgets | `/*/*/DelegationDispatchRecoveryBoundaryTests/C1149_C1150_Statement_budgets` | R-2 | pass | 14 | 5 |
+| CP-14 | repair-red | tests/Antiphon.Server.RunnerCapacity.Tests | incident-before | `/*/*/GhostSeatReleaseTests/(C2857_*)\|(Held_attention_*)` | V-2 | before repair | 26 | 6 |
+| CP-15 | repair-red | tests/Antiphon.Server.TaskParking.Tests | wording-before | `/*/*/AgentTaskOverdueDeadlineTests/a_task_past_its_role_ceiling_is_failed_with_the_clock_and_the_phase_named` | V-2 | before repair | 1 | 5 |
+| CP-16 | repair-red | tests/Antiphon.Tests | retry-before | `/*/*/AgentSessionServiceIntegrationTests/C2857_*` | V-1 | before repair | 4 | 10 |
+| CP-17 | green | tests/Antiphon.Server.TaskParking.Tests | wording | `/*/*/AgentTaskOverdueDeadlineTests/a_task_past_its_role_ceiling_is_failed_with_the_clock_and_the_phase_named` | V-2 | pass | 1 | 5 |
+| CP-18 | green | CP-3 | delivery | `/*/*/(AgentTaskLandNotificationRecoveryTests*)\|(PreDispatchFailureDeliveryTests*)\|(ReceiptScanDestinationIntegrationTests*)/*` | R-2 | pass | 3 | 5 |
+| CP-19 | green | tests/Antiphon.Server.LandDelivery.Tests | notices | `/*/*/(AgentTaskLandHeldNotificationTests*)\|(AgentTaskLandNotificationParkFollowUpTests*)\|(AgentTaskLandNotificationPersistenceTests*)\|(AgentTaskLandNotificationReconcileLoadTests*)\|(AgentTaskLandNotificationRescanTests*)\|(AgentTaskLandReceiptTests*)\|(AgentTaskLandReceiptWatermarkSafetyTests*)\|(AgentTaskLandReceiptWatermarkTests*)/*` | R-2 | pass | 8 | 5 |
+| CP-20 | green | tests/Antiphon.Server.ReceiptScan.Tests | receipts | `/*/*/(LandNotificationDestinationUnitTests*)\|(LandReceiptScanCacheTests*)/*` | R-2 | pass | 2 | 5 |
+| CP-21 | green | tests/Antiphon.Server.Expectations.Tests | expectations | `/*/*/ExpectationDebtTests/*` | R-2 | pass | 1 | 5 |
+
+### Round 1 repair
+
+CP-1, CP-2 and CP-11 describe the original pre-fix source. At the reviewed tip, CP-14 to CP-16 reproduce the repair findings. V-1 also checks that an immediate scan observes the desktop stop retry deadline. V-2 includes the answered Blocked report and subsequent ceiling of d48eb581, receipts for a failed report, pending supervision notices, the review's seat holds and a single caller line through the delivery outbox. CP-3 and CP-5 include the repaired cases. CP-17 checks the failure text. CP-18 through CP-21 cover the land-notification impact of editing AgentTaskDispatcher.cs. The same isolated template, fake clock and runner apply. The caller queue is exercised in process.

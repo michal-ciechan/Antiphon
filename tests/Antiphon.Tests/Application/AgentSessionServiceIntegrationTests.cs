@@ -1164,13 +1164,14 @@ public class AgentSessionServiceIntegrationTests
         };
         await using var provider = BuildProvider(schema.ConnectionString);
         var (service, _) = BuildServiceWithFakes(db, new MockEventBus(), provider, new FakeAgentProtocolAdapter(),
-            cwd, CreateSessionSettings(cwd), runner: runner);
+            cwd, CreateSessionSettings(cwd), runner: runner, directory: new LocalRunnerDirectory(runner));
         if (scenario == "legacy") runner.Features = null;
         if (scenario == "conditional")
             (await service.KillGenerationAsync(id, generation, SessionTerminationSource.SystemRequest, default)).ShouldBeFalse();
         else
             await service.KillAsync(id, SessionTerminationSource.OperatorRequest, default);
 
+        runner.KillGenerationCalls.Count.ShouldBe(scenario == "legacy" ? 0 : 1);
         await using var scan = schema.CreateDbContext();
         var intent = (await scan.AgentIncidents.AsNoTracking().Where(i => i.SessionId == id &&
             i.Kind == AgentIncidentKind.RunnerSlotReleaseIntent).ToListAsync()).ShouldHaveSingleItem();
@@ -1183,13 +1184,16 @@ public class AgentSessionServiceIntegrationTests
         stored.TerminationSource.ShouldBe(SessionTerminationSource.ProcessExit);
         stored.EndedAt.ShouldBe(SessionGeneration.Normalize(session.EndedAt!.Value));
 
-        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow.AddMinutes(3));
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
         async Task RetryAsync()
         {
             await using var tick = schema.CreateDbContext();
             await RunnerSlotService.ReconcilePendingReleasesAsync(new LocalRunnerDirectory(runner),
                 new RunnerSlotStore(tick), new EfUnitOfWork(tick), default, clock, localCustodyOnly: scenario == "legacy");
         }
+        await RetryAsync();
+        runner.KillGenerationCalls.Count.ShouldBe(scenario == "legacy" ? 0 : 1, "an immediate scan respects the retry deadline");
+        clock.Advance(TimeSpan.FromMinutes(3));
         if (scenario == "legacy")
         {
             await RetryAsync();
@@ -1841,7 +1845,8 @@ public class AgentSessionServiceIntegrationTests
         string worktreePath,
         AgentSessionSettings settings,
         IWorktreeManager? worktreeManager = null,
-        ISessionRunnerClient? runner = null)
+        ISessionRunnerClient? runner = null,
+        ISessionRunnerDirectory? directory = null)
     {
         var sessionSettings = Options.Create(settings);
         var scopes = provider.GetRequiredService<IServiceScopeFactory>();
@@ -1862,7 +1867,7 @@ public class AgentSessionServiceIntegrationTests
             sessionSettings,
             BootPromptSettings,
             TimeProvider.System,
-            NullLogger<AgentSessionService>.Instance);
+            NullLogger<AgentSessionService>.Instance, directory: directory);
 
         return (service, runtime);
     }
