@@ -486,9 +486,9 @@
     },
     {
       "path": ".gitignore",
-      "classes": 195,
+      "classes": 196,
       "reason": "cap",
-      "owed": 170,
+      "owed": 171,
       "first": [
         "DelegationWorktreeTests",
         "LibGit2VsGitInspectionTests",
@@ -599,6 +599,7 @@
         "InterimVerificationLandGitTests",
         "LandDeliveryFixtureProbeTests",
         "LandGraphLandRefreshTests",
+        "LandIndexCustodyTests",
         "LandNonCodeSkipTests",
         "LandRecoveryCheckoutTests",
         "LandRecoveryIgnoredNestedRepositoryTests",
@@ -2443,7 +2444,7 @@
     },
     {
       "path": "global.json",
-      "classes": 58,
+      "classes": 59,
       "reason": "allowlist"
     },
     {
@@ -6827,9 +6828,9 @@
     },
     {
       "path": "server/Application/Services/AgentTaskLandService.cs",
-      "classes": 44,
+      "classes": 45,
       "reason": "cap",
-      "owed": 19,
+      "owed": 20,
       "first": [
         "AgentTaskLandPublicationTests",
         "AgentTaskLandRefusedRetryTests",
@@ -6837,8 +6838,8 @@
         "C0824RefOnlyProducerLifecycleTests",
         "CheckpointSourceApprovalTests",
         "DispatchHeldAttentionTests",
-        "LandRestartReplayTests",
-        "RepositoryLeaseWaitersWiringTests"
+        "LandIndexCustodyTests",
+        "LandRestartReplayTests"
       ],
       "owedClasses": [
         "AgentTaskLandPublicationTests",
@@ -6854,6 +6855,7 @@
         "CheckpointSourceApprovalTests",
         "CustomBuildOutputGuardTests",
         "DispatchHeldAttentionTests",
+        "LandIndexCustodyTests",
         "LandRestartReplayTests",
         "RepositoryLeaseWaitersWiringTests",
         "RepositoryMutationLeaseTests",
@@ -23640,10 +23642,11 @@
     },
     {
       "path": "server/Infrastructure/Git/RepositoryMutationLease.cs",
-      "classes": 30,
+      "classes": 31,
       "reason": "cap",
-      "owed": 5,
+      "owed": 6,
       "first": [
+        "RepositoryFenceObserverTests",
         "RepositoryMutationLeaseDescribeTests",
         "WorktreeBaseSelectionTests",
         "DispatchPreparationTests",
@@ -23652,6 +23655,7 @@
       ],
       "owedClasses": [
         "DispatchPreparationTests",
+        "RepositoryFenceObserverTests",
         "RepositoryLeaseWindowsBoundaryTests",
         "RepositoryMutationLeaseDescribeTests",
         "RepositoryMutationLeaseTests",
@@ -26349,9 +26353,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support.Core/TestHelpers/ScratchGitRepo.cs",
-      "classes": 97,
+      "classes": 98,
       "reason": "cap",
-      "owed": 72,
+      "owed": 73,
       "first": [
         "CardFileGitFailureAcceptanceTests",
         "DispatcherSiblingInspectionSchedulingTests",
@@ -26401,6 +26405,7 @@
         "InterimVerificationLandGitTests",
         "InterimVerificationPolicyTests",
         "LandGeneratedArtifactTests",
+        "LandIndexCustodyTests",
         "MatrixChildReceiptTests",
         "NightlyPrerequisiteTests",
         "PreDispatchFailureDeliveryTests",
@@ -28213,9 +28218,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/LandingSafetyHarness.cs",
-      "classes": 61,
+      "classes": 62,
       "reason": "cap",
-      "owed": 36,
+      "owed": 37,
       "first": [
         "PostLandMutationDeliveryTests",
         "AgentTaskLandDispatchYieldTests",
@@ -28249,6 +28254,7 @@
         "C0824RefOnlyIdentityTests",
         "CheckpointSourceApprovalTests",
         "LandEvidenceWarningDeliveryTests",
+        "LandIndexCustodyTests",
         "LandRestartReplayTests",
         "LandingFixtureGitInProcessTests",
         "LandingGitBatchingTests",
@@ -29664,9 +29670,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandingGitFixture.cs",
-      "classes": 59,
+      "classes": 60,
       "reason": "cap",
-      "owed": 34,
+      "owed": 35,
       "first": [
         "AgentTaskLandHalfResetWindowsTests",
         "C0824WorkspaceSlotServerTests",
@@ -29701,6 +29707,7 @@
         "GitIndexLockPathTests",
         "GitPushUrlCacheTests",
         "InterimVerificationLandGitTests",
+        "LandIndexCustodyTests",
         "LandVerificationWindowTests",
         "LandWorkspaceTests",
         "LandingGitBatchingTests",
@@ -33185,7 +33192,8 @@
       "path": "scripts/regenerate-derived-impact-index/Antiphon.DerivedImpactIndex.csproj",
       "classes": [
         "AgentTaskLandPublicationTests",
-        "LandGeneratedArtifactTests"
+        "LandGeneratedArtifactTests",
+        "LandIndexCustodyTests"
       ]
     },
     {
@@ -44315,7 +44323,8 @@
       "path": "server/Application/Services/DerivedImpactIndexRegen.cs",
       "classes": [
         "AgentTaskLandPublicationTests",
-        "LandGeneratedArtifactTests"
+        "LandGeneratedArtifactTests",
+        "LandIndexCustodyTests"
       ]
     },
     {
@@ -45383,6 +45392,8 @@
         "AgentTaskLandRemoteSourceRetentionDTests",
         "AgentTaskLandSourceFreshnessRealGitTests",
         "AgentTaskLandVerifierTests",
+        "LandGeneratedArtifactTests",
+        "LandIndexCustodyTests",
         "LandVerificationBuildSlotTests",
         "LandWarmArtifactsTests",
         "RepositoryMutationLeaseTests"
@@ -56822,6 +56833,7 @@
         "AgentTaskLandRemoteSourceRetentionDTests",
         "C0824DesktopLegacyReleaseSwitchTests",
         "ExpectationObservationAdapterTests",
+        "LandIndexCustodyTests",
         "LandVerificationWindowTests",
         "LandingGitTests",
         "OwnedProcessTreeTests",
@@ -56868,6 +56880,7 @@
         "DispatcherSiblingInspectionSchedulingTests",
         "GatedCommitServiceTests",
         "LandConflictResolverSpawnTests",
+        "LandIndexCustodyTests",
         "LandVerificationWindowNativeTests",
         "LandVerificationWindowTests",
         "LandWarmArtifactsTests",
@@ -56875,7 +56888,6 @@
         "RepositoryChildJournalInspectorTests",
         "RepositoryChildLockTests",
         "RepositoryChildRecoveryTests",
-        "RepositoryFenceObserverTests",
         "RepositoryMutationLeaseOwnerTests",
         "RetirementLeaseTests",
         "ReviewEvidenceRebindingTests",
@@ -61419,6 +61431,7 @@
         "Card1619LinuxStopIntentTests",
         "HerdrAdoptionSweepTests",
         "HerdrPaneChildKillTests",
+        "LandIndexCustodyTests",
         "LinuxRunnerCustodyLifecycleTests",
         "PtyHostAdoptionStopTests",
         "RepositoryChildRecoveryTests"
@@ -65821,9 +65834,24 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.LandPublication.Tests/TestHelpers/IndexDriverFixture.cs",
+      "classes": [
+        "LandIndexCustodyTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.LandPublication.Tests/TestHelpers/IndexDriverStartupHook.cs",
+      "classes": [
+        "RepositoryChildAdmissionTests",
+        "RepositoryChildRecoveryTests",
+        "WorktreeResidueRecoveryTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.LandPublication.Tests/TestHelpers/LandProtocolCrashWorker.cs",
       "classes": [
-        "AgentTaskLandRecoveryTests"
+        "AgentTaskLandRecoveryTests",
+        "LandIndexCustodyTests"
       ]
     },
     {
@@ -65842,6 +65870,7 @@
       "path": "tests/Antiphon.Server.LandPublication.Tests/TestHelpers/TestWorkerModes.cs",
       "classes": [
         "AgentTaskLandRecoveryTests",
+        "LandIndexCustodyTests",
         "TestDbFixtureLazyInitializationTests",
         "TestDbFixtureLifecycleTests",
         "WorkerModeTests",
@@ -66817,6 +66846,7 @@
       "path": "tests/Antiphon.Server.Sessions.Tests/TestHelpers/TestWorkerModes.cs",
       "classes": [
         "AgentTaskLandRecoveryTests",
+        "LandIndexCustodyTests",
         "TestDbFixtureLazyInitializationTests",
         "TestDbFixtureLifecycleTests",
         "WorkerModeTests",
@@ -67307,6 +67337,7 @@
       "path": "tests/Antiphon.Server.WorktreeCleanup.Tests/TestHelpers/TestWorkerModes.cs",
       "classes": [
         "AgentTaskLandRecoveryTests",
+        "LandIndexCustodyTests",
         "TestDbFixtureLazyInitializationTests",
         "TestDbFixtureLifecycleTests",
         "WorkerModeTests",
@@ -70393,6 +70424,7 @@
       "path": "tests/Antiphon.Tests.Support/TestHelpers/CrashWorkerProcess.cs",
       "classes": [
         "AgentTaskLandRecoveryTests",
+        "LandIndexCustodyTests",
         "LiveFixtureTextTests",
         "PolicyRefreshServiceUnitTests",
         "WorktreeResidueRecoveryTests"
@@ -74917,6 +74949,7 @@
       "path": "tests/Antiphon.Tests/TestHelpers/TestWorkerModes.cs",
       "classes": [
         "AgentTaskLandRecoveryTests",
+        "LandIndexCustodyTests",
         "TestDbFixtureLazyInitializationTests",
         "TestDbFixtureLifecycleTests",
         "WorkerModeTests",
@@ -75506,7 +75539,8 @@
         "AgentTaskLandPublicationTests",
         "DerivedImpactIndexInvariantTests",
         "DerivedImpactIndexTests",
-        "LandGeneratedArtifactTests"
+        "LandGeneratedArtifactTests",
+        "LandIndexCustodyTests"
       ]
     },
     {
@@ -75525,6 +75559,7 @@
         "IncrementalSelectionSoundnessTests",
         "LandConflictResolverSpawnTests",
         "LandGeneratedArtifactTests",
+        "LandIndexCustodyTests",
         "QualificationRestartTests",
         "RcImpactSelectionTests",
         "RcInputManifestTests",
@@ -75597,6 +75632,7 @@
         "ImpactedClassesSelectorTests",
         "IncrementalSelectionSoundnessInvariantTests",
         "LandGeneratedArtifactTests",
+        "LandIndexCustodyTests",
         "PostLandEarlyWarningTests",
         "QualificationRestartTests",
         "RcImpactSelectionTests",
@@ -75774,7 +75810,8 @@
       "path": "tools/Antiphon.LandGraphAudit/ReleaseCompilerInputs.cs",
       "classes": [
         "AgentTaskLandPublicationTests",
-        "LandGeneratedArtifactTests"
+        "LandGeneratedArtifactTests",
+        "LandIndexCustodyTests"
       ]
     },
     {
