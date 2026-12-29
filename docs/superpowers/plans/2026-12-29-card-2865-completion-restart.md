@@ -57,15 +57,18 @@ The initial CP-3 produced a 74 MiB TUnit report over the 25 MiB evidence limit. 
 | CP-29 | Final | tests/Antiphon.Server.Expectations.Tests | expectations | `/*/*/ExpectationDebtTests/*` | R-2 | expectations regression | 1 | 4 |
 | CP-30 | Final | tests/Antiphon.Server.ReceiptScan.Tests | scans | `/*/*/(LandNotificationDestinationUnitTests*)\|(LandReceiptScanCacheTests*)\|(ReceiptScanDestinationTests*)/*` | R-2 | scans regression | 3 | 7 |
 | CP-31 | Final | tests/Antiphon.Server.DispatchConcurrency.Tests | pooled | `/*/*/DispatchConcurrencyDispatchTests/*` | R-2 | pooled regression | 1 | 4 |
-| CP-32 | Final | tests/Antiphon.Server.Attention.Tests | attention | `/*/*/AttentionServiceTests/*` | R-2 | attention regression | 1 | 4 |
+| CP-32 | Final | tests/Antiphon.Server.Attention.Tests | attention | `/*/*/AttentionServiceTests/(a_b*)\|(a_c*)\|(a_d*)\|(a_f*)\|(a_h*)\|(a_k*)\|(a_l*)\|(a_m*)\|(a_n*)\|(a_p*)` | R-2 | attention partition | 82 | 4 |
 | CP-33 | Final | tests/Antiphon.Server.Hosting.Tests | abandon | `/*/*/SessionQueueAbandonTests/*` | R-2 | abandon regression | 1 | 4 |
 | CP-34 | Final | tests/Antiphon.Server.PhoneHome.Tests | outage | `/*/*/PhoneHomeOutageMentionTests/*` | R-2 | outage regression | 1 | 4 |
 | CP-35 | Final | tests/Antiphon.Server.SessionQueue.Tests | drop | `/*/*/SessionMessageQueuePhoneHomeDropTests/*` | R-2 | drop regression | 1 | 4 |
 | CP-36 | Final | tests/Antiphon.Server.StandingSessions.Tests | switch | `/*/*/StandingSessionSwitchConcurrencyTests/*` | R-2 | switch regression | 1 | 4 |
 | CP-37 | Final | tests/Antiphon.E2E | probe | `/*/*/LandDeliveryFixtureProbeTests/*` | R-2 | probe regression | 1 | 4 |
 | CP-38 | Final | CP-27 | rescan | `/*/*/AgentTaskLandNotificationRescanTests/*` | R-2 | Rescan and backoff | 1 | 3 |
+| CP-39 | Final | CP-32 | attention-rest | `/*/*/AttentionServiceTests/(a_r*)\|(a_s*)\|(a_t*)\|(a_w*)\|(an*)\|(b*)\|(c*)\|(n*)\|(o*)\|(p*)\|(r*)\|(s*)\|(t*)\|(u*)` | R-2 | remaining attention cases | 91 | 4 |
 
-The repair runs CP-17 and CP-18 red first, then CP-2 and CP-20 include the same cases on Final. CP-19 covers the changed dead-session receipt file and the method-scoped budget. CP-21 through CP-38 cover the remaining Linux glob matches, the changed stores and receipt destination rules. The Windows-only AgentTaskLandDeliveryE2ETests row remains on its native host.
+CP-32 originally ran all 173 attention cases. Its 37 MiB trace exceeded the evidence limit. CP-32 and CP-39 partition those cases by method prefix.
+
+The repair runs CP-17 and CP-18 red first, then CP-2 and CP-20 include the same cases on Final. CP-19 covers the changed dead-session receipt file and the method-scoped budget. CP-21 through CP-39 cover the remaining Linux glob matches, the changed stores and receipt destination rules. The Windows-only AgentTaskLandDeliveryE2ETests row remains on its native host.
 
 ## Positive controls
 

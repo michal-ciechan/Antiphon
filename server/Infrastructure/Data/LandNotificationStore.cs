@@ -59,7 +59,11 @@ public sealed class LandNotificationStore(AppDbContext db) : ILandNotificationSt
                 && t.FailureCode == AgentTaskFailureCode.SubscriptionQuotaExceeded)
             && (t.Status == AgentTaskStatus.Blocked && e.Type == AgentTaskEventType.Blocked
                 || t.Status == AgentTaskStatus.Failed && e.Type == AgentTaskEventType.Failed
-                || t.Status == AgentTaskStatus.Succeeded && e.Type == AgentTaskEventType.Completed
+                // Merge-back can block a completed report in the same settlement.
+                // Resolving it later changes the status without changing CompletedAt.
+                || e.Type == AgentTaskEventType.Completed && t.Status ==
+                    (db.AgentTaskEvents.Any(c => c.AgentTaskId == t.Id && c.At == e.At
+                        && c.Type == AgentTaskEventType.Conflicted) ? AgentTaskStatus.Blocked : AgentTaskStatus.Succeeded)
                 || t.Status == AgentTaskStatus.Canceled && e.Type == AgentTaskEventType.Canceled)
         select new CurrentTaskEnd { NotificationId = n.Id, RootTaskId = t.RootTaskId, FailureReason = t.FailureReason };
 
