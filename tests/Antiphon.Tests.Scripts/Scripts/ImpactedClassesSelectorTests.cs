@@ -1635,14 +1635,19 @@ public sealed partial class ImpactedClassesSelectorTests
         }
     }
 
+    // These inputs are path labels passed to the selector. The test opens neither YAML file.
+    private const string RunnerComposeBase = "docker-compose." + "server2-runner.yml";
+    private const string RunnerComposeTemp = "docker-compose." + "server2-runner.temp.yml";
+
     [Test]
-    [Arguments("docker-compose.server2-runner.yml")]
-    [Arguments("docker-compose.server2-runner.temp.yml")]
+    [Arguments(RunnerComposeBase)]
+    [Arguments(RunnerComposeTemp)]
     public async Task C1983_runner_compose_selects_readers_and_binds_remote_methods(string compose)
     {
         var rows = await ProjectRowsAsync(Root(), false, compose);
         AssertProjectOf(rows, "DockerStackContractTests", "tests/Antiphon.Tests");
         AssertProjectOf(rows, "VolumeRetirementWrapperTests", "tests/Antiphon.ServerStack.Tests");
+        AssertProjectOf(rows, "VolumeRetirementReceiptTests", "tests/Antiphon.ServerStack.Tests");
         AssertProjectOf(rows, "VolumeRetirementPublicationTests", "tests/Antiphon.ServerStack.Tests");
         AssertProjectOf(rows, "RunnerLinuxCompilerPolicyTests", "tests/Antiphon.ServerStack.Tests");
         var remote = rows.Single(row => row.Filter.Contains("/RemoteScriptContractTests/", StringComparison.Ordinal));
@@ -1655,7 +1660,7 @@ public sealed partial class ImpactedClassesSelectorTests
     [Test]
     public async Task C1983_mixed_changes_keep_the_broad_compose_edges()
     {
-        var rows = await ProjectRowsAsync(Root(), false, "docker-compose.server2-runner.yml,scripts/lib/Antiphon.Nightly/Server2RollingDeploy.cs");
+        var rows = await ProjectRowsAsync(Root(), false, RunnerComposeBase + ",scripts/lib/Antiphon.Nightly/Server2RollingDeploy.cs");
         rows.ShouldContain(row => row.Project == "tests/Antiphon.ServerStack.Tests" &&
             row.Filter.Contains("(RemoteScriptContractTests*)", StringComparison.Ordinal));
     }

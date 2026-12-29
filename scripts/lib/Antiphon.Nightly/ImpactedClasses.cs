@@ -1421,8 +1421,17 @@ namespace Antiphon.Nightly
             return result;
         }
 
-        private static void SelectRunnerComposeReaders(ImpactedDerivedIndex index, ImpactedDerived result)
+        private void SelectRunnerComposeReaders(ImpactedDerivedIndex index, ImpactedDerived result)
         {
+            // Schedule the complete index selection for these two inputs. A new edge cannot
+            // displace another reader into an unexecuted remainder.
+            foreach (var row in result.Owed)
+            {
+                if (row.Classes == null) continue;
+                foreach (var reader in IndexedClasses(row.Path, row.Classes))
+                    AddDerivedClass(index, reader, result.Whole, result.Windows);
+            }
+
             // The index also sees literals in prose, static helper references and fixture fragments
             // that never render Compose. Retain every other derived edge, including new readers.
             result.Whole.ExceptWith(new[]
@@ -1433,7 +1442,7 @@ namespace Antiphon.Nightly
             foreach (var reader in new[]
             {
                 "RetiredTempContainerDockerTests", "RollingVolumeRecycleDockerTests", "RunnerLinuxCompilerPolicyTests",
-                "VolumeRetirementDockerTests", "VolumeRetirementPublicationTests", "VolumeRetirementWrapperTests",
+                "VolumeRetirementDockerTests", "VolumeRetirementPublicationTests",
             })
                 AddDerivedClass(index, reader, result.Whole, result.Windows);
             if (result.Whole.Remove(RemoteScriptClass))
