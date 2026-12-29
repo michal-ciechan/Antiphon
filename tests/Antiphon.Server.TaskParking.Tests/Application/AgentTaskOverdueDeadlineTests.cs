@@ -78,6 +78,8 @@ public class AgentTaskOverdueDeadlineTests
         failed.FailureReason.ShouldContain("Last transcript entry: TurnEnd", customMessage:
             "and the phase, so the failure is diagnosable without opening the session");
         failed.FailureReason.ShouldContain("not escalated and not retried");
+        failed.FailureReason.ShouldContain("idle");
+        failed.FailureReason.ShouldContain("checkout");
         stopper.Killed.ShouldBeEmpty("a deadline is not evidence that the session is broken");
         (await verify.AgentTaskEvents.AnyAsync(
             e => e.AgentTaskId == task && e.Type == AgentTaskEventType.Failed)).ShouldBeTrue();

@@ -37,6 +37,184 @@ public sealed class GhostSeatReleaseTests
     private static readonly DateTimeOffset Now = new(2026, 11, 5, 12, 0, 0, TimeSpan.Zero);
 
     [Test]
+    [Arguments("d48eb581")]
+    [Arguments("failed report")]
+    [Arguments("parent read")]
+    [Arguments("no report")]
+    public async Task C2857_Failed_worker_releases_after_delivery_and_tells_the_caller_once(string scenario, CancellationToken ct)
+    {
+        await using var world = await World.StartAsync();
+        var remote = await world.SeedRemoteAsync();
+        await using var db = world.Open();
+        var task = await db.AgentTasks.SingleAsync(ct);
+        var session = await db.AgentSessions.SingleAsync(ct);
+        var now = Now.UtcDateTime;
+        var caller = new AgentSession
+        {
+            Id = Guid.NewGuid(), Status = SessionStatus.Running, DefinitionName = "caller", Cwd = "/caller",
+            CreatedAt = now, StartedAt = now, LastSeenAt = now,
+        };
+        db.AgentSessions.Add(caller);
+        task.ParentSessionId = caller.Id;
+        task.ReplyTo = AgentTaskReplyTo.Session;
+        task.RemoteWorktreePath = session.RunnerCwd;
+        task.WorktreePath = "/desktop/checkout";
+        task.FailureReason = "Ran 1h00m against the 60-minute ceiling for role Review.";
+        var failed = new AgentTaskEvent { Id = Guid.NewGuid(), AgentTaskId = task.Id, Type = AgentTaskEventType.Failed, At = now };
+        db.AgentTaskEvents.Add(failed);
+        db.TaskSupervisionNotices.Add(new TaskSupervisionNotice
+        {
+            Id = Guid.NewGuid(), TaskId = task.Id, Attempt = task.Attempt, SourceEventId = failed.Id,
+            Purpose = TaskSupervisionNoticePurpose.FailureDelegate, RecipientSessionId = session.Id,
+            State = TaskSupervisionNoticeState.Told, ToldAt = now,
+        });
+        var reportedFailed = scenario is "failed report" or "parent read";
+        if (scenario == "d48eb581")
+        {
+            // The Blocked report and its receipt predate the Reply. The later ceiling has no new report.
+            task.Role = AgentTaskRole.Review;
+            task.Result = "I need more time from you to finish the push.";
+            task.ReportEvidence = AgentTaskReportEvidence.Marked;
+            task.RepliedAt = now.AddMinutes(-15);
+            var block = new AgentTaskEvent { Id = Guid.NewGuid(), AgentTaskId = task.Id,
+                Type = AgentTaskEventType.Blocked, At = now.AddMinutes(-18) };
+            db.AgentTaskEvents.Add(block);
+            task.ReceivedReportCompletedAt = block.At;
+            task.ReceivedReportSessionId = caller.Id;
+            task.CompletionProgressEvidenceJson = TaskProgressJson.RecordReportSettlement(null,
+                new(task.Attempt, block.Id, null, null, task.ReportEvidence));
+            db.TaskSupervisionNotices.Add(new TaskSupervisionNotice
+            {
+                Id = Guid.NewGuid(), TaskId = task.Id, Attempt = task.Attempt, SourceEventId = failed.Id,
+                Purpose = TaskSupervisionNoticePurpose.LateFailedParent, RecipientSessionId = caller.Id,
+                State = TaskSupervisionNoticeState.Pending,
+            });
+        }
+        else if (reportedFailed)
+        {
+            task.Result = task.FailureReason = "The build failed.";
+            task.ReportEvidence = AgentTaskReportEvidence.Marked;
+            task.CompletionProgressEvidenceJson = TaskProgressJson.RecordReportSettlement(null,
+                new(task.Attempt, failed.Id, null, null, task.ReportEvidence));
+            task.ReceivedReportCompletedAt = now.AddMinutes(-5);
+            task.ReceivedReportSessionId = caller.Id;
+            db.AgentTaskLandNotifications.Add(new AgentTaskLandNotification
+            {
+                Id = Guid.NewGuid(), TaskId = task.Id, SourceEventId = failed.Id, ParentSessionId = caller.Id,
+                Kind = LandNotificationKind.TaskCompletion, State = LandNotificationState.AwaitingReceipt,
+            });
+        }
+        await db.SaveChangesAsync(ct);
+        await world.RetireAsync();
+        world.Advance(TimeSpan.FromSeconds(155));
+        if (reportedFailed)
+        {
+            await world.RetireAsync();
+            remote.Stops.ShouldBe(0, "a stale receipt cannot stand for the failed report");
+            if (scenario == "parent read")
+                task.ReceivedReportCompletedAt = task.CompletedAt;
+            else
+            {
+                var completion = await db.AgentTaskLandNotifications.SingleAsync(ct);
+                completion.State = LandNotificationState.Confirmed;
+                completion.ConfirmedAt = now.AddMinutes(2);
+                completion.ConfirmingPromptSequence = 7;
+            }
+            await db.SaveChangesAsync(ct);
+            world.Advance(TimeSpan.FromSeconds(30));
+        }
+        await world.RetireAsync();
+        await world.RetireAsync();
+        remote.Stops.ShouldBe(1);
+        (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Stopped);
+        (await world.TaskStatusAsync()).ShouldBe(AgentTaskStatus.Failed);
+        var audit = await db.AgentTaskEvents.SingleAsync(e => e.Type == AgentTaskEventType.Warning, ct);
+        audit.AgentTaskId.ShouldBe(task.Id);
+        audit.Detail.ShouldContain(session.Id.ToString());
+        audit.Detail.ShouldContain(reportedFailed ? "185 seconds" : "155 seconds");
+        audit.Detail.ShouldContain(session.RunnerCwd!);
+        audit.Detail.ShouldContain("not inspected");
+        audit.Detail.ShouldNotContain("\n");
+        var note = await db.AgentTaskLandNotifications.SingleAsync(n => n.SourceEventId == audit.Id, ct);
+        note.Body.ShouldBe(audit.Detail);
+        note.ParentSessionId.ShouldBe(caller.Id);
+        await using var scope = world.CreateScope();
+        var delivery = scope.ServiceProvider.GetRequiredService<AgentTaskLandNotificationService>();
+        await delivery.ReconcileAsync(note.Id, ct);
+        await delivery.ReconcileAsync(note.Id, ct);
+        var line = await db.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == caller.Id, ct);
+        line.Body.ShouldBe(audit.Detail);
+    }
+
+    [Test]
+    [Arguments("blocked")]
+    [Arguments("child working")]
+    [Arguments("child blocked")]
+    [Arguments("parent task only")]
+    [Arguments("queued")]
+    [Arguments("unconfirmed")]
+    [Arguments("reserved")]
+    [Arguments("standing")]
+    [Arguments("requeued")]
+    [Arguments("other task")]
+    [Arguments("recent")]
+    [Arguments("future")]
+    [Arguments("store")]
+    [Arguments("restart busy")]
+    [Arguments("reply")]
+    [Arguments("notice")]
+    public async Task C2857_One_hold_protects_an_otherwise_idle_remote_worker(string scenario, CancellationToken ct)
+    {
+        await using var world = await World.StartAsync();
+        var remote = await world.SeedRemoteAsync();
+        await world.RetireAsync();
+        world.Advance(TimeSpan.FromSeconds(155));
+        await using var db = world.Open();
+        var task = await db.AgentTasks.SingleAsync(ct);
+        var session = await db.AgentSessions.SingleAsync(ct);
+        var agent = await db.Agents.SingleAsync(ct);
+        switch (scenario)
+        {
+            case "blocked": task.Status = AgentTaskStatus.Blocked; break;
+            case "child working" or "child blocked" or "parent task only":
+                db.AgentTasks.Add(new AgentTask { Id = Guid.NewGuid(), Title = "child", Goal = "reply",
+                    ParentTaskId = task.Id, ParentSessionId = scenario == "parent task only" ? null : session.Id,
+                    Status = scenario == "child blocked" ? AgentTaskStatus.Blocked : AgentTaskStatus.Working });
+                break;
+            case "queued" or "unconfirmed":
+                db.SessionQueuedMessages.Add(new SessionQueuedMessage { Id = Guid.NewGuid(), AgentSessionId = session.Id,
+                    Body = "continue", CreatedAt = Now.UtcDateTime, Origin = QueuedMessageOrigin.Ui, Sequence = 1,
+                    Status = scenario == "queued" ? QueuedMessageStatus.Pending : QueuedMessageStatus.Sent });
+                break;
+            case "reserved": agent.PoolReservedForRootTaskId = task.Id; break;
+            case "standing": session.StandingAgentId = agent.Id; break;
+            case "requeued": task.Status = AgentTaskStatus.Queued; break;
+            case "other task": await world.SeedOlderOpenOwnerAsync(task, AgentTaskStatus.Working); break;
+            case "recent": session.LastSeenAt = Now.UtcDateTime.AddMinutes(2); break;
+            case "future": session.LastSeenAt = Now.UtcDateTime.AddDays(1); break;
+            case "store": world.Directory.StoreId = Guid.NewGuid(); break;
+            case "restart busy": await world.RestartAsync(); remote.Busy = true; break;
+            case "reply": task.RepliedAt = Now.UtcDateTime.AddMinutes(2); break;
+            case "notice":
+                db.TaskSupervisionNotices.Add(new TaskSupervisionNotice
+                {
+                    Id = Guid.NewGuid(), TaskId = task.Id, Attempt = task.Attempt, SourceEventId = Guid.NewGuid(),
+                    Purpose = TaskSupervisionNoticePurpose.FailureDelegate, RecipientSessionId = session.Id,
+                    RecipientStartedAt = session.StartedAt, State = TaskSupervisionNoticeState.Pending,
+                });
+                break;
+        }
+        await db.SaveChangesAsync(ct);
+        await world.RetireAsync();
+        (await world.SessionStatusAsync()).ShouldBe(SessionStatus.Running);
+        remote.Stops.ShouldBe(scenario == "restart busy" ? 1 : 0);
+        world.Client.SlotReleases.ShouldBeEmpty();
+        world.Stopper.Killed.ShouldBeEmpty();
+        (await db.AgentTaskEvents.AnyAsync(e => e.Type == AgentTaskEventType.Warning, ct)).ShouldBeFalse();
+        (await db.AgentTaskLandNotifications.AnyAsync(ct)).ShouldBeFalse();
+    }
+
+    [Test]
     [Arguments("idle")]
     [Arguments("working")]
     [Arguments("replacement")]
@@ -475,6 +653,8 @@ public sealed class GhostSeatReleaseTests
         var row = (await world.HeldAsync()).ShouldHaveSingleItem();
         row.Evidence.ShouldContain("10 idle minutes");
         row.Evidence.ShouldContain("dirty, unpushed or unknown");
+        row.Evidence.ShouldContain("two minutes");
+        row.Evidence.ShouldContain("checkout");
         row.Evidence.ShouldNotContain("never killed");
         row.Evidence.ShouldContain("mirror=clean-equal");
     }
@@ -1242,9 +1422,20 @@ public sealed class GhostSeatReleaseTests
                 AgentExitReason.Unknown, 2, TranscriptBound: true, AcceptedStartedAt: session.StartedAt)];
         }
 
+        public async Task<DesktopRunner> SeedRemoteAsync()
+        {
+            await SeedFailedAsync(0, null, null, durationMinutes: 63);
+            await ListFreshDispatchAsync();
+            return Directory.Remote = new DesktopRunner
+            {
+                Store = Directory.StoreId!.Value, Live = Directory.Listed.Single(), Captured = true,
+            };
+        }
+
         public async Task<AgentTask> SeedFailedAsync(
             int idleMinutes, string? mirror, AgentTaskFailureCode? failure,
-            AgentTaskStatus status = AgentTaskStatus.Failed, bool alwaysOn = false, AgentKind kind = AgentKind.ClaudeCode)
+            AgentTaskStatus status = AgentTaskStatus.Failed, bool alwaysOn = false, AgentKind kind = AgentKind.ClaudeCode,
+            int durationMinutes = 1)
         {
             var now = _clock.GetUtcNow().UtcDateTime;
             SessionId = Guid.NewGuid();
@@ -1291,8 +1482,8 @@ public sealed class GhostSeatReleaseTests
                 Cwd = directory,
                 Cols = 120,
                 Rows = 30,
-                CreatedAt = now.AddMinutes(-idleMinutes - 1),
-                StartedAt = now.AddMinutes(-idleMinutes - 1),
+                CreatedAt = now.AddMinutes(-idleMinutes - durationMinutes),
+                StartedAt = now.AddMinutes(-idleMinutes - durationMinutes),
                 LastSeenAt = now.AddMinutes(-idleMinutes),
             });
             db.Agents.Add(new Agent
@@ -1336,7 +1527,7 @@ public sealed class GhostSeatReleaseTests
                 FailureReason = "runner_reported_commit_not_pushed",
                 CompletionProgressEvidenceJson = mirror,
                 Attempt = 1,
-                CreatedAt = now.AddMinutes(-idleMinutes - 1),
+                CreatedAt = now.AddMinutes(-idleMinutes - durationMinutes),
                 DispatchedAt = now.AddMinutes(-idleMinutes),
                 CompletedAt = status == AgentTaskStatus.Blocked ? null : now.AddMinutes(-idleMinutes),
             };
