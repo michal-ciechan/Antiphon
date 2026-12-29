@@ -10,10 +10,15 @@ namespace Antiphon.Tests.Scripts;
 public sealed class EvidenceGitFixtureTests
 {
     [Test]
-    public async Task Anchored_fixture_reads_the_complete_tree_from_a_cold_partial_clone()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Anchored_fixture_reads_the_complete_tree_from_a_cold_partial_clone(bool evidenceAlreadyPresent)
     {
         await using var full = await EvidenceGitFixture.CreateAsync();
-        var anchor = await full.AddCommitAsync(full.Base, ".antiphon/report.md", "report"u8.ToArray());
+        // The historical outside blob must differ from the fixture's own outside.txt.
+        await full.PutAsync("outside.txt", "historic"u8.ToArray());
+        var report = await full.PutAsync(".antiphon/report.md", "report"u8.ToArray());
+        var anchor = await full.CommitIndexAsync([full.Base]);
         await full.GitAsync("update-ref", "refs/heads/master", anchor);
         await full.GitAsync("config", "uploadpack.allowFilter", "true");
         var expected = await full.TreeAsync(anchor);
@@ -23,8 +28,11 @@ public sealed class EvidenceGitFixtureTests
             "--missing=print", "--no-walk", anchor);
         foreach (var entry in expected)
             missing.ShouldContain("?" + entry.Oid, Case.Sensitive, entry.Path);
+        if (evidenceAlreadyPresent)
+            await full.GitAsync("-C", cold, "cat-file", "-s", report);
 
         await using var borrowed = await EvidenceGitFixture.CreateAsync(anchored: true, source: cold, anchor: anchor);
+        (await borrowed.GitAsync("ls-tree", "-rl", anchor)).ShouldNotContain("BAD");
         (await borrowed.TreeAsync(anchor)).ShouldBe(expected);
     }
 
