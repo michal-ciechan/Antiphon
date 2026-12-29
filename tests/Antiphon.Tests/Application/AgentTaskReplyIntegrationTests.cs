@@ -5692,11 +5692,12 @@ public partial class AgentTaskReplyIntegrationTests
         ILogger<AgentTaskReplyService>? logger = null)
     {
         settings ??= new DelegationSettings { ReplyInlineMaxChars = 20_000 };
+        var clock = timeProvider ?? TimeProvider.System;
         return new AgentTaskReplyService(
-            factory ?? new TestScopeFactory(),
+            factory ?? new TestScopeFactory(configureServices: services => services.AddSingleton(clock)),
             Options.Create(settings),
             new MockEventBus(),
-            timeProvider ?? TimeProvider.System,
+            clock,
             logger ?? NullLogger<AgentTaskReplyService>.Instance);
     }
 

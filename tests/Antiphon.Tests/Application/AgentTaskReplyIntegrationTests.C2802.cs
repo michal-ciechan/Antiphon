@@ -231,8 +231,9 @@ public partial class AgentTaskReplyIntegrationTests
     public async Task C2802_undeliverable_answer_expires_with_a_visible_warning_and_no_late_typing(AgentKind kind, bool restart)
     {
         using var workspace = new TempWorkspace();
-        using var factory = new TestScopeFactory(freshScopes: true);
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        using var factory = new TestScopeFactory(freshScopes: true, configureServices: services =>
+            services.AddSingleton<TimeProvider>(clock));
         var settings = new DelegationSettings();
         var service = CreateService(factory, settings, clock);
         var (task, session) = await AskAsync(workspace.Path, kind, service, refine: true);
@@ -247,7 +248,10 @@ public partial class AgentTaskReplyIntegrationTests
 
         clock.Advance(TimeSpan.FromMinutes(settings.DeliveryFailTimeoutMinutes + 1));
         using var restarted = new TestScopeFactory(freshScopes: true, configureServices: services =>
-            services.AddSingleton(new ServerBootClock(clock.GetUtcNow().UtcDateTime, TimeSpan.Zero)));
+        {
+            services.AddSingleton<TimeProvider>(clock);
+            services.AddSingleton(new ServerBootClock(clock.GetUtcNow().UtcDateTime, TimeSpan.Zero));
+        });
         if (restart)
         {
             service = CreateService(restarted, settings, clock);
