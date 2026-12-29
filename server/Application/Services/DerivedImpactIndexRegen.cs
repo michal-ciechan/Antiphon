@@ -97,7 +97,10 @@ internal sealed class DerivedImpactIndexRegenerator(IBuildSlotGate? slots, Deriv
     /// <summary>Starts <paramref name="file"/> with <paramref name="args"/> in <paramref name="cwd"/> and waits for it.</summary>
     internal delegate Task<DerivedImpactRegenProcess> ChildRunner(string cwd, string file, IReadOnlyList<string> args, CancellationToken ct);
 
-    private readonly ChildRunner _run = run ?? RunAsync;
+    // A fixture may substitute the SDK payload while retaining the production process boundary.
+    internal Action<ProcessStartInfo>? ConfigureChild { get; init; }
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
+    private ChildRunner Run => run ?? RunAsync;
 
     public async Task<DerivedImpactRegenResult> RegenerateAsync(string landWorktree, CancellationToken ct)
     {
@@ -145,18 +148,18 @@ internal sealed class DerivedImpactIndexRegenerator(IBuildSlotGate? slots, Deriv
             if (slot.Outcome is not (BuildSlotHoldOutcome.Granted or BuildSlotHoldOutcome.Unlimited))
                 return new(false, false, "slot-missing", Elapsed());
 
-            using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            budget.CancelAfter(TimeSpan.FromMilliseconds(Math.Max(0,
-                DerivedImpactIndexRegen.BudgetSeconds * 1000 - probeMilliseconds)));
+            using var deadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(Math.Max(0,
+                DerivedImpactIndexRegen.BudgetSeconds * 1000 - probeMilliseconds)), Clock);
+            using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
             try
             {
-                var build = await _run(landWorktree, "dotnet", DerivedImpactIndexRegen.BuildArguments(slot.MaxCpuCount), budget.Token);
+                var build = await Run(landWorktree, "dotnet", DerivedImpactIndexRegen.BuildArguments(slot.MaxCpuCount), budget.Token);
                 if (budget.IsCancellationRequested && !ct.IsCancellationRequested)
                     return new(false, false, "timeout", Elapsed());
                 if (!build.Ok)
                     return new(false, false, "build-failed", Elapsed());
 
-                var result = await _run(landWorktree, "dotnet", DerivedImpactIndexRegen.RunArguments(landWorktree), budget.Token);
+                var result = await Run(landWorktree, "dotnet", DerivedImpactIndexRegen.RunArguments(landWorktree), budget.Token);
                 if (budget.IsCancellationRequested && !ct.IsCancellationRequested)
                     return new(false, false, "timeout", Elapsed());
                 if (!result.Ok)
@@ -193,7 +196,7 @@ internal sealed class DerivedImpactIndexRegenerator(IBuildSlotGate? slots, Deriv
         ct.ThrowIfCancellationRequested();
         try
         {
-            var outcome = await _run(cwd, "dotnet", ["--list-sdks"], ct);
+            var outcome = await Run(cwd, "dotnet", ["--list-sdks"], ct);
             ct.ThrowIfCancellationRequested();
             return outcome.Ok ? outcome.StdOut : null;
         }
@@ -204,7 +207,7 @@ internal sealed class DerivedImpactIndexRegenerator(IBuildSlotGate? slots, Deriv
         }
     }
 
-    private static async Task<DerivedImpactRegenProcess> RunAsync(string cwd, string file, IReadOnlyList<string> args, CancellationToken ct)
+    private async Task<DerivedImpactRegenProcess> RunAsync(string cwd, string file, IReadOnlyList<string> args, CancellationToken ct)
     {
         var start = new ProcessStartInfo
         {
@@ -221,6 +224,7 @@ internal sealed class DerivedImpactIndexRegenerator(IBuildSlotGate? slots, Deriv
         start.Environment["ANTIPHON_LINUX_COMPILER_POLICY"] = "0";
         new Antiphon.Build.BuildDriverEnvironment().Apply(start);
         start.Environment["ANTIPHON_LINUX_COMPILER_POLICY"] = "0";
+        ConfigureChild?.Invoke(start);
         using var process = Process.Start(start) ?? throw new InvalidOperationException("runner-start");
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();
