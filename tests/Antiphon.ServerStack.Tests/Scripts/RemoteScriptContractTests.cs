@@ -6571,6 +6571,68 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
+    [Arguments("busy", 2, "CacheConsumersBusy")]
+    [Arguments("term", 143, "UnhandledExit 143")]
+    [Arguments("hup", 129, "UnhandledExit 129")]
+    [Arguments("copy-error", 2, "CopyFailed")]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public void C875_Seed_removes_only_its_stage_on_exit(string outcome, int expectedExit, string diagnosis)
+    {
+        RequireLinuxPwsh();
+        var remote = Remote();
+        var exitTrap = remote.Split('\n').Last(line => line.Contains("UnhandledExit $ec", StringComparison.Ordinal)
+            && line.EndsWith("' EXIT", StringComparison.Ordinal));
+        var output = C849ExtractedShell(Block(remote, "c849_seed") + "\n" + Block(remote, "c849_seed_failure") + "\n" +
+            $"outcome='{outcome}'\n" + """
+            root="$(mktemp -d)"; trap 'rm -rf -- "$root"' EXIT
+            SERVER2_ROOT="$root/host cache"; CASE_DIR="$root/case"
+            RUN=owned; C849_READY="$SERVER2_ROOT/cache/seed-accepted"
+            C590_SAVED_DONOR="$root/donor"; C849_PACKAGES=packages; C849_SCRATCH=scratch; C849_NPM=npm
+            mkdir -p "$CASE_DIR" "$C590_SAVED_DONOR" "$SERVER2_ROOT/cache/stage-$RUN-sibling" "$SERVER2_ROOT/cache/recovery-old"
+            printf keep > "$SERVER2_ROOT/cache/stage-$RUN-sibling/payload"
+            printf keep > "$SERVER2_ROOT/cache/recovery-old/payload"
+            require_lane() { [ "$1" = host ]; }
+            sudo() { [ "$1" = -n ] && [ "$2" = install ] && [ "${@: -1}" = "$SERVER2_ROOT/cache" ]; }
+            c849_prepare() { :; }; c849_image() { echo image; }; c849_optional_donor() { :; }
+            c849_no_temp_containers() { :; }; c849_no_cache_attachments() { :; }; c849_empty_volume() { :; }
+            docker() { [ "$1:$2" = image:inspect ] && printf 'sha256:%064d\n' 0; }
+            write_result() { WROTE=1; printf 'diagnosis=%s\n' "$2"; exit "$3"; }
+            c849_saved_copy() {
+                printf copied > "$2/packages/payload"
+                printf '%s\n' "$2" > "$root/owned-stage"
+                if [ "$outcome" = copy-error ]; then echo CopyFailed; return 2; fi
+            }
+            c849_prune_idle() {
+                [ -f "$root/owned-stage" ] || return 0
+                case "$outcome" in
+                    busy) write_result false CacheConsumersBusy 2 ;;
+                    term) kill -TERM "$BASHPID" ;;
+                    hup) kill -HUP "$BASHPID" ;;
+                esac
+                exit 99
+            }
+            # C1210_PREFLIGHT
+            ( WROTE=0; set -e
+            """ + "\n" + exitTrap + "\n" + """
+            c849_seed ) > "$root/result" 2>&1
+            printf 'seed-exit=%s\n' "$?"
+            cat "$root/result"
+            owned="$(cat "$root/owned-stage")"
+            [ -n "$owned" ] && [ ! -e "$owned" ] && echo owned-stage-removed
+            [ "$(cat "$SERVER2_ROOT/cache/stage-$RUN-sibling/payload")" = keep ] && echo sibling-retained
+            [ "$(cat "$SERVER2_ROOT/cache/recovery-old/payload")" = keep ] && echo recovery-retained
+            [ ! -e "$C849_READY" ] && echo marker-absent
+            """);
+        output.ShouldContain($"seed-exit={expectedExit}\n");
+        if (outcome is "busy" or "copy-error")
+            output.ShouldContain("diagnosis=" + diagnosis);
+        output.ShouldContain("owned-stage-removed");
+        output.ShouldContain("sibling-retained");
+        output.ShouldContain("recovery-retained");
+        output.ShouldContain("marker-absent");
+    }
+
+    [Test]
     [ParallelLimiter<ProcessSpawnLimit>]
     public void C849_Saved_donor_archive_is_checked_and_imported_without_a_container()
     {

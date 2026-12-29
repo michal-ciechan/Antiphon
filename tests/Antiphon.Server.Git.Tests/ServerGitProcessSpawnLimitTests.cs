@@ -38,6 +38,7 @@ public class ServerGitProcessSpawnLimitTests
         Type[] expected =
         [
             typeof(Antiphon.Tests.Infrastructure.GitDiffSpikeTests),
+            typeof(Antiphon.Tests.Infrastructure.GitServiceTests),
             typeof(Antiphon.Tests.Infrastructure.WorktreeManagerGitIntegrationTests),
         ];
         foreach (var type in expected)

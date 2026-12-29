@@ -65,6 +65,19 @@ public sealed class ReportWriterTests
     }
 
     [Test]
+    public void unused_builds_do_not_count_toward_the_summary()
+    {
+        var model = Sample();
+        model.Builds.Add(new ReportBuild { Id = "unselected", State = "unused" });
+        var summary = ReportWriter.Markdown(model).Split('\n').Single(line => line.StartsWith("wall:"));
+        summary.ShouldContain("builds: 1  max-concurrent-builds:");
+
+        model.Builds.RemoveAt(0);
+        summary = ReportWriter.Markdown(model).Split('\n').Single(line => line.StartsWith("wall:"));
+        summary.ShouldContain("builds: 0  max-concurrent-builds:");
+    }
+
+    [Test]
     public void json_carries_every_row_field()
     {
         using var doc = JsonDocument.Parse(ReportWriter.JsonText(Sample()));
