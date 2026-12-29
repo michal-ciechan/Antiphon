@@ -37,3 +37,4 @@ The method-scoped [Mutation candidates](../mutations/2026-12-29-old-cards-f-cand
 | CP-20 | Final | tests/Antiphon.Server.StandingSessions.Tests | standing | `/*/*/StandingSessionSwitchConcurrencyTests/*` | R-1 | Input delivery uncertainty | 1 | 4 | |
 | CP-21 | Final | tests/Antiphon.Tests | windows-roster | `/*/*/WindowsUnitPlatformAdmissionInvariantTests/C1210_Roster_closure_matches_source_gates` | R-1 | Source gate roster | 1 | 3 | |
 | CP-22 | Final | tests/Antiphon.Tests.Invariants | cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-1 | Fixture cleanup invariant | 1 | 4 | |
+| CP-23 | CompatibilityRed | tests/Antiphon.Tests | postgres-compatibility | `/*/*/PostgresJitPolicyTests/option_argument_that_looks_like_a_terminator_keeps_startup_working` | V-1 | Compose the application and timeout policies for valid PostgreSQL options | 3 | 4 | |
