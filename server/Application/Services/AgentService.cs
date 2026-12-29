@@ -1006,7 +1006,7 @@ public sealed class AgentService
         if (!await PoolDelegateRelease.IsSessionTerminalAsync(_store.PoolRelease, sessionId, _runtime, ct))
             throw new ConflictException(
                 $"Agent '{agent.Name}' was not deleted because Antiphon could not confirm that session {sessionId} stopped. "
-                + SessionStopGuidance.Unconfirmed,
+                + SessionStopGuidance.Delete(await _store.ReadSessionRunnerIdAsync(sessionId, ct)),
                 "agent_delete_session_live");
     }
 

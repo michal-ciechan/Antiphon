@@ -1051,13 +1051,13 @@ public sealed class SessionReconciliationService
         if (runnerSession.AcceptedStartedAt is null
             || !SessionGeneration.Equal(runnerSession.AcceptedStartedAt, observedGeneration))
         {
-            await ReportKillSupersededOnceAsync(row.Id, ct);
+            await ReportKillSupersededOnceAsync(row.Id, SessionStopGuidance.Mismatch, ct);
             return 0;
         }
 
         if (!await RecheckStopRetrySelectionAsync(row, observedGeneration, now, ct))
         {
-            await ReportKillSupersededOnceAsync(row.Id, ct);
+            await ReportKillSupersededOnceAsync(row.Id, SessionStopGuidance.UnconfirmedStop, ct);
             return 0;
         }
 
@@ -1073,7 +1073,10 @@ public sealed class SessionReconciliationService
                 return 1;
             }
 
-            await ReportKillSupersededOnceAsync(row.Id, ct);
+            await ReportKillSupersededOnceAsync(row.Id,
+                result.Outcome == KillGenerationOutcomes.Mismatch
+                    ? SessionStopGuidance.Mismatch
+                    : SessionStopGuidance.UnconfirmedStop, ct);
             return 0;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1144,7 +1147,7 @@ public sealed class SessionReconciliationService
         }
     }
 
-    private async Task ReportKillSupersededOnceAsync(Guid sessionId, CancellationToken ct)
+    private async Task ReportKillSupersededOnceAsync(Guid sessionId, string guidance, CancellationToken ct)
     {
         if (!_generationCompat.TryReportKillSuperseded(sessionId))
             return;
@@ -1157,7 +1160,7 @@ public sealed class SessionReconciliationService
                 AlertSeverity.Warning,
                 Source: "reconciler",
                 Title: "Antiphon could not safely retry the stop",
-                Detail: $"Session {sessionId}. {SessionStopGuidance.Mismatch}",
+                Detail: $"Session {sessionId}. {guidance}",
                 DedupKey: $"reconciler:kill-superseded:{sessionId:D}",
                 SessionId: sessionId),
             ct);

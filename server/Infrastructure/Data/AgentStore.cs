@@ -201,6 +201,12 @@ public sealed class AgentStore : IAgentStore
             .Select(s => (DateTime?)s.StartedAt)
             .SingleOrDefaultAsync(ct);
 
+    public Task<string?> ReadSessionRunnerIdAsync(Guid sessionId, CancellationToken ct) =>
+        db.AgentSessions.AsNoTracking()
+            .Where(s => s.Id == sessionId)
+            .Select(s => s.RunnerId)
+            .SingleOrDefaultAsync(ct);
+
     public Task<List<Card>> ListCardsAssignedToAsync(Guid agentId, CancellationToken ct) =>
         db.Cards.Where(c => c.AssignedAgentId == agentId).ToListAsync(ct);
 
