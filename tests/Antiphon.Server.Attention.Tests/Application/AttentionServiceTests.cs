@@ -383,6 +383,37 @@ public partial class AttentionServiceTests
     }
 
     [Test]
+    public async Task Parked_census_includes_channel_replies_beyond_the_loaded_page()
+    {
+        await using var store = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var scenario = new Scenario(connectionString: store.ConnectionString);
+        var sessions = new[] { await scenario.AddSessionAsync(), await scenario.AddSessionAsync() }.Order().ToArray();
+        var ordinary = await scenario.AddQueuedMessageAsync(sessions[0], "ordinary parked message", attempts: 3);
+        var agent = await scenario.AddAgentAsync(persistentSession: sessions[1]);
+        await scenario.AddChannelAsync(agent);
+        var critical = await scenario.AddQueuedMessageAsync(sessions[1], "parked channel reply", attempts: 3);
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(store.ConnectionString));
+        var service = BuildService(new FakeRunnerClient(), db: db);
+
+        var first = await service.GetAsync(CancellationToken.None, parkedLimit: 1);
+        var item = first.Items.Single(i => i.Kind == AttentionKind.ParkedMessage);
+        item.MessageId.ShouldBe(ordinary);
+        item.Severity.ShouldBe(AlertSeverity.Error);
+        first.ParkedMessagesTruncated.ShouldBeTrue();
+        first.ParkedMessagesNextSkip.ShouldBe(1);
+        var census = first.KindCounts!.Single(row => row.Kind == AttentionKind.ParkedMessage);
+        census.Count.ShouldBe(2);
+        census.CriticalCount.ShouldBe(1);
+
+        var last = await service.GetAsync(CancellationToken.None, parkedSkip: first.ParkedMessagesNextSkip, parkedLimit: 1);
+        item = last.Items.Single(i => i.Kind == AttentionKind.ParkedMessage);
+        item.MessageId.ShouldBe(critical);
+        item.Severity.ShouldBe(AlertSeverity.Critical);
+        last.ParkedMessagesTruncated.ShouldBeFalse();
+        last.KindCounts!.Single(row => row.Kind == AttentionKind.ParkedMessage).ShouldBe(census);
+    }
+
+    [Test]
     public async Task a_pending_message_that_has_attempts_left_is_not_parked()
     {
         await using var scenario = new Scenario();

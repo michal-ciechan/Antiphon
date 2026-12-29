@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Antiphon.Server.Domain.Enums;
 
 namespace Antiphon.Server.Application.Dtos;
@@ -574,7 +575,8 @@ public sealed record AttentionDto(
     int ParkedMessagesNextSkip = 0);
 
 /// <summary>How many rows of one kind the sweep built, before a severity floor hid any.</summary>
-public sealed record AttentionKindCountDto(AttentionKind Kind, int Count);
+public sealed record AttentionKindCountDto(AttentionKind Kind, int Count,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? CriticalCount = null);
 
 /// <summary>Counts for the global navigation badge, without returning the attention rows.</summary>
 public sealed record AttentionSummaryDto(
