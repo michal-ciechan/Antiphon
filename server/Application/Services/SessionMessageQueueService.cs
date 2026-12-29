@@ -3826,6 +3826,17 @@ public sealed partial class SessionMessageQueueService
         return new LateConfirmCounts(confirmed, truncated, confirmedMessageIds, confirmedChannelMessageIds);
     }
 
+    internal void CloseObsoleteEnd(AgentTaskLandNotification note, DateTime now)
+    {
+        _logger.LogWarning(
+            "Retiring unsent {Kind} notification {NotificationId} for task {TaskId} because event {SourceEventId} no longer matches the task end (queue {QueueMessageId})",
+            note.Kind, note.Id, note.TaskId, note.SourceEventId, note.QueueMessageId);
+        note.State = LandNotificationState.NotRequired;
+        note.LastErrorCode = "task_end_superseded";
+        note.LastErrorAt = now;
+        note.ConcurrencyToken = Guid.NewGuid();
+    }
+
     private static bool FirstCompletionAttempt(SessionQueuedMessage row) =>
         row.DeliveryAttempts == 0 && row.SourceLandNotificationId != null && row.SourceTaskId != null
         && row.ConversationKey?.StartsWith(TaskCompletionNotification.KeyPrefix, StringComparison.Ordinal) == true;
@@ -3845,7 +3856,7 @@ public sealed partial class SessionMessageQueueService
             var row = first[note.Id];
             row.Status = QueuedMessageStatus.Canceled;
             row.CanceledAt = now;
-            AgentTaskLandNotificationService.CloseObsoleteEnd(note, now);
+            CloseObsoleteEnd(note, now);
         }
         await store.SaveAsync(ct);
         await claim.CommitAsync(ct);
