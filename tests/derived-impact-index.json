@@ -74171,6 +74171,7 @@
         "GrokSha256PinTests",
         "HostJqPrerequisiteScriptTests",
         "JqRunnerImageContractTests",
+        "NightlyHostTests",
         "NightlyProbeSupervisorTests",
         "RepositoryChildAdmissionTests",
         "RepositoryChildLockTests",
