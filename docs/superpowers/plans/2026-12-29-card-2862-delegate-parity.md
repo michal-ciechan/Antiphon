@@ -6,9 +6,9 @@ Task baseline `020c5cfd2506b2084599cdb2fa234e592fd132cc`. This follow-up address
 - V-2. An unwritable diagnostic sink leaves the wrapped child's nonzero exit, scrubbed environment and lease release observable. The healthy sink still emits one names-only diagnostic.
 - V-3. A2A logs exception type, message and stack with prompt text removed, saves the safe Failed sentence, and accepts a subsequent turn. Exercise routing and invalid CWD through the production endpoint using fake launchers.
 - V-4. Inspect fresh TRX from CP-7 and CP-8 once with the real delegate binding on the checkpoint invocation and once with all binding keys removed from that invocation. Compare the case/outcome multisets, including skips. Require the three cleanup cases to pass.
-- R-1. Run the closed Final rows and matching impact classes, including the policy and layering guards. Inspect the diagnostic's existing consumers and run evidence-diff and merge-tree.
+- R-1. Run the closed Final rows and matching impact classes, including the policy and layering guards. Inspect the diagnostic's existing consumers and run evidence-diff and merge-tree. On Linux run the CLI with stderr closed and with stderr redirected to `/dev/full`. The wrapper must return the child exit in both cases under a build slot.
 
-The only full assemblies are Checkpoints and Checkpoints.Contracts, explicitly required for environment parity. Review `cabb47d5` observed 942 and 289 cases respectively, including skips. Fixture cost includes real CLI and shell launches, owned temporary Git repositories, native deletion and process cleanup, real compiler and repeat-isolation tests, and large-file reads. On this host use the checkpoint estimates below, which are provisional against the named-class predecessor, and reuse the analyzer-enabled output across the two environments. Run the two assemblies sequentially. The broad Unit lane, including other assemblies, remains with nightly and rc. No new persistence, delivery, landing or lease qualification.
+The only full assemblies are Checkpoints and Checkpoints.Contracts, explicitly required for environment parity. Review `cabb47d5` observed 942 and 289 cases respectively, including skips. Costlier classes include `C1307CliCancellationTests`, `CheckpointSourceExecutionTests`, `CheckpointCrossShaParityTests`, `CheckpointColdBuildTests`, `CheckpointRepeatBuildIsolationTests`, and `CheckpointLargeStampTests`. The fixtures use real CLI and shell launches, owned temporary Git repositories, native deletion and process cleanup, real compiler and repeat-isolation tests, and large-file reads. The checkpoint estimates are provisional against the named-class predecessor. Run the two assemblies sequentially. Replay CP-7 and CP-8 with the same filters and analyzer properties via `checkpoints row --no-build --analyzers --expected-source-sha <head>` after removing the task/session IDs, API origin, task token, worktree binding and disk hold from the invocation. The broad Unit lane remains with nightly and rc.
 
 ## Native Windows
 
@@ -16,7 +16,7 @@ The process driver prepares environment before its native owner selects Windows 
 
 ## Positive controls
 
-SourceLanding Mutation owns the [landed candidates](../mutations/2026-12-29-card-2862-2864-candidates.md). For this follow-up, use these unbound method-scoped candidates.
+SourceLanding Mutation owns the [landed candidates](../mutations/2026-12-29-card-2862-2864-candidates.md) and the [follow-up candidates](../mutations/2026-12-29-card-2862-delegate-parity-candidates.md).
 
 - PC-4. Leave the task and session IDs in the test-host environment. Run `/*/*/ProcessDriverTests/C0825_checkpoint_children_strip_inherited_runner_configuration` and require the binding assertion to fail.
 - PC-5. Let the diagnostic failure escape. Run `/*/*/BuildSlotScriptTests/C2862_failed_diagnostic_preserves_the_child_exit` and require both failure variants to go red on the exit contract.
@@ -33,8 +33,8 @@ SourceLanding Mutation owns the [landed candidates](../mutations/2026-12-29-card
 | CP-4 | Red | tests/Antiphon.SessionRunner.Tests | turn-red | `/*/*/GrokA2AEndpointTests/An_exception_stores_failed_and_allows_the_next_turn` | V-3 | Message and stack missing | 4 | 4 | |
 | CP-5 | Final | tests/Antiphon.Tests | guards | `/*/*/(AdvisoryChangePolicyTests*)\|(C1729LayeringGuardTests*)\|(HostCleanupCheckpointReceiptTests*)\|(MechanicalPcContractTests*)\|(NativeLinuxPolicyWitnessTests*)\|(ProcessSpawnLimitTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(TaskPlatformGuidanceTests*)\|(TestClassificationGuardTests*)\|(TestClassificationPolicyTests*)\|(TestLaneCategoryGuardTests*)/*` | R-1 | Guard classes | 12 | 6 | |
 | CP-6 | Final | tests/Antiphon.Tests.Scripts | slot | `/*/*/(BuildSlotScriptTests*)\|(CheckpointLauncherTests*)\|(LiveLaneRunnerTests*)\|(NightlyCoreGoldenTests*)/*` | V-2, R-1 | Script and diagnostic callers | 4 | 4 | |
-| CP-7 | Final | tests/Antiphon.Tests.Checkpoints | driver | `/*/*/*/*` | V-1, V-4 | Delegate parity | 900 | 15 | true |
-| CP-8 | Final | tests/Antiphon.Tests.Checkpoints.Contracts | contracts | `/*/*/*/*` | V-1, V-4 | Delegate parity | 250 | 15 | true |
+| CP-7 | FinalParity | tests/Antiphon.Tests.Checkpoints | driver | `/*/*/*/*` | V-1, V-4 | Delegate parity | 900 | 15 | true |
+| CP-8 | FinalParity | tests/Antiphon.Tests.Checkpoints.Contracts | contracts | `/*/*/*/*` | V-1, V-4 | Delegate parity | 250 | 15 | true |
 | CP-9 | Final | tests/Antiphon.SessionRunner.Tests | turn | `/*/*/(GrokA2AEndpointTests*)\|(ClaudeA2AEndpointTests*)\|(ProcessSpawnLimitTests*)/*` | V-3, R-1 | Runner callers | 3 | 4 | |
 | CP-10 | Final | tests/Antiphon.Agents.Codex.Tests | codex | `/*/*/CodexA2AEndpointTests/*` | V-3, R-1 | Codex callers | 1 | 4 | |
 | CP-11 | Final | tests/Antiphon.Tests.Invariants | cleanup-guard | `/*/*/TestFixtureCleanupGuardTests/*` | R-1 | Fixture cleanup guard | 1 | 4 | |

@@ -31,7 +31,9 @@ internal static class BuildChildEnvironment
 
     internal static bool IsCheckpointBinding(string name) =>
         name.Equals(CheckpointWorktree, StringComparison.OrdinalIgnoreCase)
-        || name.Equals(CheckpointHold, StringComparison.OrdinalIgnoreCase);
+        || name.Equals(CheckpointHold, StringComparison.OrdinalIgnoreCase)
+        || name.Equals("ANTIPHON_TASK_ID", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("ANTIPHON_SESSION_ID", StringComparison.OrdinalIgnoreCase);
 
     // Apply to the inherited snapshot before the caller's explicit child settings.
     internal static IReadOnlyList<string> RemoveProductionSettings(IDictionary<string, string?> environment,

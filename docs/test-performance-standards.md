@@ -298,6 +298,20 @@ limiter census. The named checkpoint contract classes can start shells and fixtu
 The delegate and unbound smoke cases reuse the Final outputs and select one case in each
 checkpoint project per environment.
 
+The [CARD-2862 delegate parity follow-up](superpowers/plans/2026-12-29-card-2862-delegate-parity.md)
+extends the existing process-driver and command-row fixtures without starting children.
+Each broken-stderr variant starts one staged dotnet child, about 0.6 seconds of
+Windows process-start cost, with a fake broker and the existing process limiter.
+Only the synthetic environment keys need setup and restoration under isolation.
+The A2A assertions reuse the loopback host, in-memory store and fake launchers.
+They check warnings and the saved outcome without another turn, sleep, loopback request
+or rebuild. The exact red filters cover the IDs, three cleanup regressions, two
+stderr variants and four A2A arguments. The two whole checkpoint projects are
+required for binding parity. Their existing real Git, native process and compiler
+fixtures dominate the cost. Final uses one analyzer-enabled build per project and
+the unbound parity rows reuse those outputs. The checkpoint receipts record actual
+slot, build and host timings for each selection.
+
 The [CARD-0770, CARD-0769 and CARD-0764 checkpoint repairs](superpowers/plans/2026-12-28-checkpoint-three-repairs.md)
 reuse the checkpoint fixtures. Each new portable case starts zero children and creates only the
 directory, console log or scripted TRX needed for its assertion. The wait cases use a zero wait

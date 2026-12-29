@@ -51,7 +51,7 @@ public class GrokA2AEndpointTests
             warning = logs.Single(line => line.Contains("unexpected turn exception", StringComparison.Ordinal));
         warning.ShouldContain(exceptionType);
         warning.ShouldContain(routingFault ? "Synthetic routing failure." : "path");
-        warning.ShouldContain(routingFault ? nameof(ThrowingContextLookup.HasContext) : nameof(HeadlessA2AAgent.ExecuteAsync));
+        warning.ShouldContain(routingFault ? "ThrowingContextLookup.HasContext" : "HeadlessA2AAgent.ExecuteAsync");
         warning.ShouldNotContain(PrivatePrompt);
 
         host.Codex.Script(CodexTurn("ready"));
