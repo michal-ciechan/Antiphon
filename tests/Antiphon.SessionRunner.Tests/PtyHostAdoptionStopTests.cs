@@ -26,10 +26,17 @@ public sealed class PtyHostAdoptionStopTests
         (await world.AdoptAsync(ct: ct)).ShouldBe(0);
 
         AssertSpared(world, world.SessionId, world.ManifestPath);
+        var held = await world.Runtime.KillAsync(world.SessionId, TimeSpan.Zero, ct);
+        held.Status.ShouldBe("Starting");
+        var refusal = await Should.ThrowAsync<InvalidOperationException>(() =>
+            world.Runtime.ReleaseSlotAsync(world.SessionId, "missing socket", TimeSpan.Zero, ct));
+        refusal.Message.ShouldContain(world.StandIn.Id.ToString());
+        refusal.Message.ShouldContain("socket");
+        AssertSpared(world, world.SessionId, world.ManifestPath);
     }
 
     [Test]
-    public async Task Failed_adoption_stops_the_matching_host(CancellationToken ct)
+    public async Task Failed_status_holds_the_matching_host_until_generation_stop(CancellationToken ct)
     {
         await using var world = await PtyHostStrangerWorld.StartWithHostAsync();
         var manifest = PtyHostManifest.TryLoad(world.ManifestPath)!;
@@ -54,6 +61,13 @@ public sealed class PtyHostAdoptionStopTests
         (await world.AdoptAsync(ct: ct)).ShouldBe(0);
 
         world.Requests.ShouldContain(nameof(StatusRequestMessage));
+        AssertSpared(world, world.SessionId, world.ManifestPath);
+        var generation = manifest.AcceptedStartedAt.ShouldNotBeNull();
+        var stale = await world.Runtime.KillGenerationAsync(world.SessionId, generation.AddSeconds(-1), TimeSpan.Zero, ct);
+        stale.Outcome.ShouldBe(KillGenerationOutcomes.Mismatch);
+        world.StandIn.HasExited.ShouldBeFalse();
+        var stop = await world.Runtime.KillGenerationAsync(world.SessionId, generation, TimeSpan.Zero, ct);
+        stop.Outcome.ShouldBe(KillGenerationOutcomes.Killed);
         world.StandIn.WaitForExit(5_000).ShouldBeTrue(world.Logger.Text);
         world.Runtime.Get(world.SessionId).Status.ShouldBe("Exited");
         File.Exists(world.ManifestPath).ShouldBeFalse();
@@ -102,7 +116,23 @@ public sealed class PtyHostAdoptionStopTests
 
         (await world.AdoptAsync(ct: ct)).ShouldBe(0);
 
-        AssertSpared(world, id, path);
+        if (variant is "boot" or "generation" or "image" or "namespace")
+        {
+            world.StandIn.HasExited.ShouldBeFalse();
+            world.Runtime.Get(id).ExitReason.ShouldBe("ProcessVanished");
+            world.Runtime.Get(id).ExitStopIntent.ShouldBeNull();
+            world.ExitedEvents(id).ShouldBe(1);
+            world.Runtime.LiveSessionCount.ShouldBe(0);
+            File.Exists(path).ShouldBeFalse();
+            world.Connections.ShouldBe(0);
+        }
+        else
+        {
+            AssertSpared(world, id, path);
+            var stop = await world.Runtime.KillAsync(id, TimeSpan.Zero, ct);
+            stop.Status.ShouldBe("Starting");
+            AssertSpared(world, id, path);
+        }
     }
 
     [Test]
@@ -131,12 +161,7 @@ public sealed class PtyHostAdoptionStopTests
         var manifest = PtyHostManifest.TryLoad(world.ManifestPath)! with { HostIdentity = null };
         manifest.SaveAtomic(world.ManifestPath);
         (await world.AdoptAsync(ct: ct)).ShouldBe(0);
-        var request = new RunnerLaunchRequest(world.SessionId, TestShell.ShellPath, TestShell.InteractiveArgs,
-            new Dictionary<string, string>(), world.Root, 80, 24);
-        // Fail before a regressed runner could actually spawn a second agent on this id.
-        var refusal = await Should.ThrowAsync<InvalidOperationException>(() => world.Runtime.StartAsync(request,
-            () => throw new ShouldAssertException("Relaunch reached process creation with the old host alive"), ct));
-        refusal.Message.ShouldContain("already running");
+        await AssertRelaunchRefused(world, ct);
         AssertSpared(world, world.SessionId, world.ManifestPath);
         PtyHostManifest.TryLoad(world.ManifestPath).ShouldBe(manifest);
 
@@ -197,11 +222,7 @@ public sealed class PtyHostAdoptionStopTests
         var logger = new PtyHostStrangerWorld.RecordingLogger();
         var id = Guid.NewGuid();
         var path = PtyHostManifest.PathFor(settings.PtyHostManifestDir, id);
-        var request = OperatingSystem.IsWindows()
-            ? new RunnerLaunchRequest(id, Path.Combine(Environment.SystemDirectory, "ping.exe"),
-                ["-n", "120", "127.0.0.1"], new Dictionary<string, string>(), root, 80, 24)
-            : new RunnerLaunchRequest(id, TestShell.ShellPath, ["-c", "trap '' HUP; stty raw -echo && exec sleep 120"],
-                new Dictionary<string, string>(), root, 80, 24);
+        var request = Nonreader(id, root);
         RunnerSessionDto launched;
         using (TestTiming.BeginPhase(TestPhaseKind.ProcessWait, "c1653-owned-real-host-launch"))
         await using (var first = new SessionRunnerRuntime(Options.Create(settings), logger))
@@ -254,6 +275,193 @@ public sealed class PtyHostAdoptionStopTests
             TestSessionTeardown.KillHost(owned);
             TestSessionTeardown.KillHost(agent);
         }
+    }
+
+    [Test]
+    public async Task Four_resyncs_hold_the_host_until_the_next_sweep(CancellationToken ct)
+    {
+        await using var world = await PtyHostStrangerWorld.StartWithHostAsync(status: PtyHostStrangerWorld.StatusReplyMode.Resync);
+        (await world.AdoptAsync(ct: ct)).ShouldBe(0);
+        world.Requests.Count(r => r == nameof(AttachMessage)).ShouldBe(4);
+        AssertSpared(world, world.SessionId, world.ManifestPath);
+        await AssertRelaunchRefused(world, ct);
+        (await world.Runtime.SweepVanishedSessionsAsync(new SystemProcessLivenessProbe(), ct)).ShouldBeEmpty();
+        world.Runtime.Get(world.SessionId).Status.ShouldBe("Running");
+        world.Connections.ShouldBe(2);
+        world.StandIn.HasExited.ShouldBeFalse();
+        world.ExitedEvents(world.SessionId).ShouldBe(0);
+    }
+
+    [Test]
+    [Arguments("sweep")]
+    [Arguments("stop")]
+    [Arguments("release")]
+    public async Task Reused_pid_inside_the_window_frees_the_held_seat(string action, CancellationToken ct)
+    {
+        await using var world = await PtyHostStrangerWorld.StartAsync(recordHostInstance: true);
+        var probe = new SystemProcessLivenessProbe();
+        var manifest = PtyHostManifest.TryLoad(world.ManifestPath).ShouldNotBeNull();
+        var identity = PtyHostProcessIdentity.TryRead(world.StandIn.Id, world.StandIn.MainModule!.FileName).ShouldNotBeNull();
+        var stale = manifest with
+        {
+            HostStartTimeUtc = manifest.HostStartTimeUtc.AddSeconds(-1),
+            HostIdentity = OperatingSystem.IsLinux() ? identity with { LinuxStartTicks = identity.LinuxStartTicks - 1 } : identity,
+        };
+        probe.IsAlive(stale.HostPid, stale.HostStartTimeUtc).ShouldBeTrue();
+        stale.SaveAtomic(world.ManifestPath);
+        var held = SessionRunnerRuntime.RunnerSession.CreatePendingConflict(stale, world.Settings,
+            new SessionRunnerEventHub(), world.Logger, "pty_host_stop_unproven");
+        world.Runtime.Track(held);
+        world.Runtime.LiveSessionCount.ShouldBe(1);
+        if (action == "sweep")
+            (await world.Runtime.SweepVanishedSessionsAsync(probe, ct)).ShouldBe([world.SessionId]);
+        else if (action == "stop")
+            (await world.Runtime.KillAsync(world.SessionId, TimeSpan.Zero, ct)).ExitReason.ShouldBe("ProcessVanished");
+        else
+            (await world.Runtime.ReleaseSlotAsync(world.SessionId, "gone", TimeSpan.Zero, ct)).Status.ShouldBe("Exited");
+        world.Runtime.LiveSessionCount.ShouldBe(0);
+        world.StandIn.HasExited.ShouldBeFalse();
+        world.Connections.ShouldBe(0);
+        File.Exists(world.ManifestPath).ShouldBeFalse();
+        // Test admission without starting another agent.
+        var sentinel = new InvalidOperationException("reached launch");
+        (await Should.ThrowAsync<InvalidOperationException>(() => world.Runtime.StartAsync(
+            Relaunch(world), () => throw sentinel, ct))).ShouldBeSameAs(sentinel);
+        world.StandIn.HasExited.ShouldBeFalse();
+    }
+
+    [Test]
+    [Arguments("sweep")]
+    [Arguments("restart")]
+    [Arguments("release")]
+    [Arguments("stop")]
+    [Arguments("relaunch")]
+    public async Task Unreadable_record_is_recoverable(string action, CancellationToken ct)
+    {
+        await using var world = await PtyHostStrangerWorld.StartAsync(recordHostInstance: true);
+        var manifest = PtyHostManifest.TryLoad(world.ManifestPath).ShouldNotBeNull();
+        File.WriteAllText(world.ManifestPath, "");
+        var probe = new SystemProcessLivenessProbe();
+        (await world.AdoptAsync(ct: ct)).ShouldBe(0);
+        world.Runtime.LiveSessionCount.ShouldBe(1);
+        if (action == "release")
+        {
+            await world.Runtime.ReleaseSlotAsync(world.SessionId, "clear unreadable", TimeSpan.Zero, ct);
+            world.Runtime.List().ShouldBeEmpty();
+            File.Exists(world.ManifestPath).ShouldBeFalse();
+            await world.RestartAsync();
+            (await world.AdoptAsync(ct: ct)).ShouldBe(0);
+            world.Runtime.List().ShouldBeEmpty();
+        }
+        else if (action == "stop")
+        {
+            var held = await world.Runtime.KillAsync(world.SessionId, TimeSpan.Zero, ct);
+            held.Status.ShouldBe("Starting");
+            held.Pending.ShouldBe("pty_host_manifest_unreadable");
+            var error = await Should.ThrowAsync<HerdrBackendUnavailableException>(() =>
+                world.Runtime.SendInputAsync(world.SessionId, "x", ct));
+            error.Message.ShouldContain("unreadable");
+            error.Message.ShouldContain("release");
+            File.Exists(world.ManifestPath).ShouldBeTrue();
+        }
+        else if (action == "relaunch")
+        {
+            await AssertRelaunchRefused(world, ct);
+            File.ReadAllText(world.ManifestPath).ShouldBeEmpty();
+        }
+        else
+        {
+            (await world.Runtime.SweepVanishedSessionsAsync(probe, ct)).ShouldBeEmpty();
+            world.Runtime.LiveSessionCount.ShouldBe(1);
+            if (action == "restart") await world.RestartAsync();
+            world.Answer(world.SessionId, world.HostInstance);
+            manifest.SaveAtomic(world.ManifestPath);
+            if (action == "restart") (await world.AdoptAsync(ct: ct)).ShouldBe(1);
+            else (await world.Runtime.SweepVanishedSessionsAsync(probe, ct)).ShouldBeEmpty();
+            var running = world.Runtime.Get(world.SessionId);
+            running.Status.ShouldBe("Running");
+            running.AcceptedStartedAt.ShouldBe(manifest.AcceptedStartedAt);
+            running.Pid.ShouldBe(world.StandIn.Id);
+            world.ExitedEvents(world.SessionId).ShouldBe(0);
+        }
+        world.StandIn.HasExited.ShouldBeFalse();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Held_host_and_agent_end_on_an_explicit_request(bool legacy, CancellationToken ct)
+    {
+        var root = TestSessionLogRoot.Create("c1653-peer");
+        var settings = new SessionRunnerSettings { SessionLogPath = root, PtyHostLingerHours = 1 };
+        var logger = new PtyHostStrangerWorld.RecordingLogger();
+        var id = Guid.NewGuid();
+        var path = PtyHostManifest.PathFor(settings.PtyHostManifestDir, id);
+        var first = new SessionRunnerRuntime(Options.Create(settings), logger);
+        var launched = await first.StartAsync(Nonreader(id, root), ct);
+        var owned = TestSessionTeardown.CaptureHost(launched);
+        using var child = Process.GetProcessById(launched.Pid.ShouldNotBeNull());
+        var agent = (child.Id, child.StartTime.ToUniversalTime());
+        try
+        {
+            // A blocked Linux server still owns its listening socket but cannot greet another client.
+            // Windows has a single pipe instance. Force refusal before hello on a listening host there.
+            await using (first)
+            {
+                if (OperatingSystem.IsLinux())
+                    await first.SendInputAsync(id, new string('a', 20 * 1024), ct);
+            }
+            var manifest = PtyHostManifest.TryLoad(path).ShouldNotBeNull();
+            manifest.HostIdentity.ShouldNotBeNull();
+            if (legacy)
+            {
+                (manifest with { HostIdentity = null }).SaveAtomic(path);
+                if (OperatingSystem.IsLinux())
+                    File.Delete(PtyHostProcessIdentity.StopPipe(manifest.PipeName, manifest.HostInstanceId!.Value));
+            }
+            if (OperatingSystem.IsWindows())
+            {
+                settings.PtyHostPeerCheck = PtyHostPeerCheckMode.Enforce;
+                PtyHostPeerPolicy.PeerReaderOverride.Value = _ => null;
+            }
+            await using var runtime = new SessionRunnerRuntime(Options.Create(settings), logger);
+            using (TestTiming.BeginPhase(TestPhaseKind.ProcessWait, "c1653-owned-real-host-adoption"))
+                (await runtime.AdoptOrphanedHostsAsync(new SystemProcessLivenessProbe(), ct)).ShouldBe(0, logger.Text);
+            runtime.Get(id).Status.ShouldBe("Starting");
+            child.HasExited.ShouldBeFalse();
+            var stopped = legacy
+                ? await runtime.ReleaseSlotAsync(id, "blocked host", TimeSpan.Zero, ct)
+                : await runtime.KillAsync(id, TimeSpan.Zero, ct);
+            stopped.Status.ShouldBe("Exited", logger.Text);
+            await TestSessionTeardown.AssertHostGoneAsync(owned, TimeSpan.FromSeconds(2));
+            child.WaitForExit(2000).ShouldBeTrue("the agent must also end");
+            runtime.LiveSessionCount.ShouldBe(0);
+            File.Exists(path).ShouldBeFalse();
+        }
+        finally
+        {
+            PtyHostPeerPolicy.PeerReaderOverride.Value = null;
+            TestSessionTeardown.KillHost(owned);
+            TestSessionTeardown.KillHost(agent);
+        }
+    }
+
+    private static RunnerLaunchRequest Nonreader(Guid id, string root) =>
+        OperatingSystem.IsWindows()
+            ? new RunnerLaunchRequest(id, Path.Combine(Environment.SystemDirectory, "ping.exe"),
+                ["-n", "120", "127.0.0.1"], new Dictionary<string, string>(), root, 80, 24)
+            : new RunnerLaunchRequest(id, TestShell.ShellPath, ["-c", "trap '' HUP; stty raw -echo && exec sleep 120"],
+                new Dictionary<string, string>(), root, 80, 24);
+
+    private static RunnerLaunchRequest Relaunch(PtyHostStrangerWorld world) =>
+        new(world.SessionId, TestShell.ShellPath, TestShell.InteractiveArgs, new Dictionary<string, string>(),
+            world.Root, 80, 24);
+
+    private static async Task AssertRelaunchRefused(PtyHostStrangerWorld world, CancellationToken ct)
+    {
+        var refusal = await Should.ThrowAsync<InvalidOperationException>(() => world.Runtime.StartAsync(Relaunch(world),
+            () => throw new ShouldAssertException("Relaunch reached process creation with the old host alive"), ct));
+        refusal.Message.ShouldContain("already running");
     }
 
     private static void AssertSpared(PtyHostStrangerWorld world, Guid id, string path)

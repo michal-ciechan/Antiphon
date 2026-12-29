@@ -204,7 +204,7 @@ public class Card1653PeerCheckTests
     }
 
     [Test]
-    public async Task Proven_peer_failure_keeps_the_lawful_exit_path()
+    public async Task Proven_peer_failure_holds_until_explicit_release()
     {
         await using var world = await PtyHostStrangerWorld.StartWithHostAsync(PtyHostPeerCheckMode.Enforce);
         world.Answer(world.SessionId, world.HostInstance);
@@ -212,11 +212,16 @@ public class Card1653PeerCheckTests
 
         (await world.AdoptAsync()).ShouldBe(0);
 
-        var dto = world.Runtime.Get(world.SessionId);
+        world.Runtime.Get(world.SessionId).Pending.ShouldBe("pty_host_stop_unproven");
+        world.StandIn.HasExited.ShouldBeFalse();
+        File.Exists(world.ManifestPath).ShouldBeTrue();
+        var dto = await world.Runtime.ReleaseSlotAsync(world.SessionId, "explicit release",
+            TimeSpan.FromSeconds(2), CancellationToken.None);
         dto.Status.ShouldBe("Exited");
         dto.Pending.ShouldBeNull();
+        world.Runtime.List().ShouldBeEmpty();
         File.Exists(world.ManifestPath).ShouldBeFalse();
-        world.StandIn.WaitForExit(5_000).ShouldBeTrue("a proven host that fails adoption keeps today's lawful kill");
+        world.StandIn.WaitForExit(5_000).ShouldBeTrue("explicit release ends the verified host");
         world.Logger.Text.ShouldNotContain(MismatchToken);
     }
 
