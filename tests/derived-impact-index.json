@@ -946,7 +946,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 456,
+      "classes": 457,
       "reason": "allowlist"
     },
     {
@@ -60024,6 +60024,7 @@
       "path": "src/Antiphon.SessionRunner.Codex/A2A/HeadlessA2AAgent.cs",
       "classes": [
         "ClaudeA2AEndpointTests",
+        "CodexA2AEndpointTests",
         "GrokA2AEndpointTests"
       ]
     },
@@ -72231,6 +72232,7 @@
         "BlockedTaskParkDeliveryTests",
         "C1744G2PlacementTests",
         "CardPlatformTests",
+        "CodexA2AEndpointTests",
         "DefaultRunnerCreateTests",
         "DefaultRunnerEligibilityTests",
         "DefaultRunnerPinTests",
