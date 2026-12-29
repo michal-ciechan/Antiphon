@@ -211,8 +211,8 @@ duration already includes its children. In one Windows trace, 547 git calls took
 
 The [CARD-1973, CARD-1952 and CARD-1966 regressions](superpowers/plans/2026-12-29-old-cards-f-repairs.md)
 add no per-case Git, Docker CLI or .NET child. The PostgreSQL witness reuses the
-assembly's single test server. Each of the two switch forms opens the original and
-rewritten connections. The two Linux red case bodies took about 0.55 seconds each,
+assembly's single test server. Each of three switch forms opens the original and
+rewritten connections. The two initial Linux red case bodies took about 0.55 seconds each,
 and their row took 50.285 seconds including the test host and fixture. The unknown
 switch and rollout ordering run in process. The isolated rollout world writes its
 initial state directly and uses a fake clock. It asserts the refusal diagnosis,
