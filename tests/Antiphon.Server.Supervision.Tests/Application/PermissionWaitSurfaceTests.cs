@@ -81,7 +81,7 @@ public partial class PermissionWaitTests
         await f.AssertCustodyAsync(AgentTaskStatus.Failed, ct);
         var replies = f.Harness.Provider.GetRequiredService<AgentTaskReplyService>();
         await Should.ThrowAsync<ConflictException>(() => replies.RefineAsync(f.TaskId, "new input", ct));
-        (await f.TaskAsync(ct)).FailureReason!.ShouldContain("New Refine calls on this task are refused.");
+        (await f.TaskAsync(ct)).FailureReason!.ShouldContain("Refine is refused.");
         await using var scope = f.Harness.Provider.CreateAsyncScope();
         var attention = await scope.ServiceProvider.GetRequiredService<AttentionService>().GetAsync(ct, includeProgressProbe: false);
         attention.Items.ShouldNotContain(i => i.TaskId == f.TaskId && i.Kind.ToString() == "ProviderInputWait");
