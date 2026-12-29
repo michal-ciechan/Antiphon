@@ -259,8 +259,9 @@ public sealed partial class AttentionService
                 $"notice={facts.NoticeState ?? "none"}; failure=" + (task.FailureReason ?? "unknown")
                     + $"; activity={facts.Activity}; session={session.Id:D}; "
                     + $"agent={task.AgentId?.ToString("D") ?? "none"}; "
-                    + $"Eligible pooled Failed seats with a clean, origin-equal mirror are released after {GhostSeatRelease.IdleMinutes} idle minutes; "
-                    + "dirty, unpushed or unknown mirrors keep the seat. "
+                    + "Without a progress check, an eligible remote worker can release its seat after two minutes of proven idle and keep the checkout. "
+                    + $"With a recorded progress check, a clean, origin-equal mirror qualifies after {GhostSeatRelease.IdleMinutes} idle minutes. "
+                    + "A dirty, unpushed or unknown mirror prevents that release. "
                     + GhostSeatRelease.AttentionToken(GhostSeatRelease.Read(
                         TaskProgressJson.TryReadEvidence(task.CompletionProgressEvidenceJson)?.RemoteSync)),
                 task.CompletedAt ?? session.StartedAt,

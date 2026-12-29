@@ -2150,11 +2150,9 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         var session = await isolated.FindSessionAsync(sessionId, ct);
         if (session is null || !SessionGeneration.Equal(session.StartedAt, expectedGeneration))
             return false;
-        if (session.Status == SessionStatus.Failed && session.RunnerId is null)
-            return await StopFailedDesktopAsync(isolated, session, ct);
-        if (!string.IsNullOrWhiteSpace(session.RunnerId))
+        if (!string.IsNullOrWhiteSpace(session.RunnerId) || session.Status == SessionStatus.Failed && session.RunnerId is null)
         {
-            var stopped = await StopRemoteAsync(isolated, session, source, publish: false, ct);
+            var stopped = await StopWithIntentAsync(isolated, session, source, publish: false, ct);
             await SyncTrackedAfterIsolatedKillAsync(sessionId, ct);
             return stopped;
         }
@@ -2214,20 +2212,22 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             SessionGeneration.Normalize(session.StartedAt),
             "replaced while its runner could not be asked; the caller accepted that both may work until then", ct);
 
-    private async Task<bool> StopRemoteAsync(IAgentSessionStore store, AgentSession session,
+    // Remote stops and explicit stops of a Failed desktop generation share the durable
+    // intent and its retry. A terminal row keeps its original reason, source and end.
+    private async Task<bool> StopWithIntentAsync(IAgentSessionStore store, AgentSession session,
         SessionTerminationSource source, bool publish, CancellationToken ct)
     {
         var id = session.Id;
         var generation = SessionGeneration.Normalize(session.StartedAt);
-        var runner = session.RunnerId!;
+        var binding = session.RunnerId;
+        var runner = binding ?? PhoneHomeProtocol.LocalRunnerId;
         Guid? intent = null;
         bool finished;
         await using (var transaction = await store.BeginAsync(ct))
         {
-            await store.LockSessionRowAsync(id, ct);
-            if (!await store.ReloadStillTrackedAsync(session, ct) || session.RunnerId != runner
-                || DirectResumeCancellation.IsPending(session)
-                || !SessionGeneration.Equal(session.StartedAt, generation)) return false;
+            if (!await LockStopGenerationAsync(store, session, generation, ct) || session.RunnerId != binding
+                || binding is null && session.Status != SessionStatus.Failed
+                || DirectResumeCancellation.IsPending(session)) return false;
             // A remote launch can still be in provider preflight. Missing cannot
             // discharge it. Transfer the launch to the same durable owner as caller cancellation.
             var fenceLaunch = session.Status == SessionStatus.Starting
@@ -2246,7 +2246,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             }
             else
                 intent = await RunnerSlotService.RecordDeferredKillAsync(store.RunnerSlots, store.UnitOfWork,
-                    runner, id, generation, "remote session stop", ct);
+                    runner, id, generation, binding is null ? "stop requested on a Failed session" : "remote session stop", ct);
             await transaction.CommitAsync(ct);
         }
 
@@ -2284,6 +2284,13 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             if (result is null)
                 _logger.LogWarning("Stop of finished session {SessionId} generation {Generation} unconfirmed, see intent {IntentId}",
                     id, generation, killIntent);
+            else if (binding is null)
+            {
+                await using var transaction = await store.BeginAsync(ct);
+                if (await LockStopGenerationAsync(store, session, generation, ct))
+                    await _runtime.DisposeSessionAsync(id);
+                await transaction.CommitAsync(ct);
+            }
             return killed;
         }
 
@@ -2515,44 +2522,6 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         await PublishKillCompletionAsync(store, session, exited, ct);
     }
 
-    // A Failed row by itself is never permission to kill. Save the explicit request
-    // before the RPC and leave the failure, end time and original source untouched.
-    private async Task<bool> StopFailedDesktopAsync(IAgentSessionStore store, AgentSession session, CancellationToken ct)
-    {
-        var generation = SessionGeneration.Normalize(session.StartedAt);
-        Guid intent;
-        await using (var transaction = await store.BeginAsync(ct))
-        {
-            if (!await LockStopGenerationAsync(store, session, generation, ct)
-                || session.Status != SessionStatus.Failed || session.RunnerId is not null) return false;
-            intent = await RunnerSlotService.RecordDeferredKillAsync(store.RunnerSlots, store.UnitOfWork,
-                PhoneHomeProtocol.LocalRunnerId, session.Id, generation, "stop requested on a Failed session", ct);
-            await transaction.CommitAsync(ct);
-        }
-
-        try
-        {
-            var result = await _runtime.RequestFailedSessionStopAsync(session, ct);
-            if (!RunnerSlotService.ConfirmsDesktopStop(result, session.Id, generation))
-            {
-                _logger.LogWarning("Stop of Failed session {SessionId} generation {Generation} unconfirmed, see intent {IntentId}",
-                    session.Id, generation, intent);
-                return false;
-            }
-            await using var transaction = await store.BeginAsync(ct);
-            if (await LockStopGenerationAsync(store, session, generation, ct))
-                await _runtime.DisposeSessionAsync(session.Id);
-            await store.RunnerSlots.MarkPendingAsync(intent, RunnerSlotService.DesktopStopReceipt(generation), ct);
-            await transaction.CommitAsync(ct);
-            return result!.Killed;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogWarning(ex, "Stop of Failed session {SessionId} remains pending on intent {IntentId}", session.Id, intent);
-            return false;
-        }
-    }
-
     private async Task KillOnAsync(
         IAgentSessionStore store, Guid sessionId, SessionTerminationSource source, CancellationToken ct)
     {
@@ -2566,22 +2535,17 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             return;
         }
 
-        if (_directory is not null && !string.IsNullOrWhiteSpace(session.RunnerId))
+        if (_directory is not null && !string.IsNullOrWhiteSpace(session.RunnerId)
+            || session.Status == SessionStatus.Failed && session.RunnerId is null)
         {
-            await StopRemoteAsync(store, session, source, publish: true, ct);
-            return;
-        }
-
-        if (session.Status == SessionStatus.Failed && session.RunnerId is null)
-        {
-            await StopFailedDesktopAsync(store, session, ct);
+            await StopWithIntentAsync(store, session, source, publish: true, ct);
             return;
         }
 
         var generation = SessionGeneration.Normalize(session.StartedAt);
         if (session.Status is SessionStatus.Stopped or SessionStatus.Failed)
         {
-            // CARD-2438: best-effort cleanup never reopens a terminal row.
+            // CARD-2438 also covers a retired remote runner without a directory. Keep its adapter cleanup.
             try
             {
                 if (!await _runtime.RequestGenerationKillAsync(session, ct)) return;

@@ -928,13 +928,20 @@ in the existing slot intent ledger. The slot job retries that generation, includ
 on a desktop without phone-home. Pending and confirmed stops fence a late healthy
 probe. The stop leaves the Failed reason and original end intact.
 
-When a deadline fails a task without a settlement report, the pool janitor can
-release its fresh remote Worktree seat. It requires the same dispatch generation,
-a submitted capture and two stable minutes of runner-proved idle, then checks
-ownership, pending work and input under the recipient gate. Only a matching
-conditional exit receipt retires the seat. The runner retains the checkout.
-An unavailable or busy runner keeps the seat. A recorded mirror inspection
-continues to follow the CARD-1719 rules below.
+For a Failed worker without a failure code or progress evaluation, the pool janitor
+can release its fresh remote Worktree seat. A Blocked report followed by a reply
+and a deadline still qualifies. When the delegate itself reports failure to a
+caller session, release waits for that report's confirmed submission or the
+caller's authenticated read of that settlement. An earlier receipt cannot cover it.
+
+The runner must prove the dispatch generation, captured delivery and two stable
+minutes of idle. Probes are at least 30 seconds apart. Under the recipient gate,
+recent activity or replies, open children, pending supervision notices to this
+session and undelivered input hold the seat. An unavailable or busy runner keeps
+the seat. Only a matching conditional exit receipt retires it. The task stays
+Failed. The runner retains the checkout. One task event and one durable line to
+the caller record the session, idle time and checkout. Unpushed work is marked
+as not inspected. A recorded progress evaluation follows CARD-1719 below.
 
 ## Dormant terminal runner seat integration (CARD-0667 S4b)
 
@@ -1037,7 +1044,7 @@ missing local branch keeps one Attention item for the generation, adding evidenc
 Failed hold where possible. A temporary origin failure defers release without adding an item.
 External writes to the owned checkout during this check are unsupported.
 
-CARD-1719. A Failed task whose session is still Running keeps that seat while the recorded mirror is dirty, unpushed, or unknown. FailedTaskSessionHeld names the fact once (`mirror=dirty`, `mirror=unpushed`, or `mirror=unknown`) and is the same derived row, not a new alert. When the recorded relation is exactly `equal`, MirrorDirty is false, and inspection is null or `ok`, the warm-pool janitor releases the seat through RunnerSlotService.ReleaseAsync after GhostSeatRelease.IdleMinutes (10), measured from the latest of CompletedAt (otherwise PoolIdleSince), transcript activity, session LastSeenAt and CodexTokenCountAt (CARD-1721). Before release the janitor pulls transcript catch-up and re-reads current custody, generation, activity and the persisted clean/equal mirror record. Each sweep makes at most GhostSeatRelease.MaxReleaseAttemptsPerSweep (5) release attempts, including runner refusals. The delegate must be Idle with PoolIdleSince set, the session Running, the turn proved idle, and the task not standing, Blocked, mid-turn, or SourceLanding. Succeeded and Canceled warm sessions stay on the pool TTL. MirrorPushed false does not block an equal clean mirror. TerminalRunnerSeatRelease:AutomaticEnabled stays default false. Off means the qualified coordinator does not own disposition; this janitor is the fail-safe and it does not call KillAsync. When the switch is on and OwnsAutomaticPath is true, the coordinator owns the task and this pass does not force-release it.
+CARD-1719. For a Failed task with a recorded progress evaluation, a dirty, unpushed or unknown mirror prevents clean-mirror release. A fresh remote seat without that evaluation can qualify separately under CARD-2857 above. FailedTaskSessionHeld names the fact once (`mirror=dirty`, `mirror=unpushed`, or `mirror=unknown`) and is the same derived row, not a new alert. When the recorded relation is exactly `equal`, MirrorDirty is false, and inspection is null or `ok`, the warm-pool janitor releases the seat through RunnerSlotService.ReleaseAsync after GhostSeatRelease.IdleMinutes (10), measured from the latest of CompletedAt (otherwise PoolIdleSince), transcript activity, session LastSeenAt and CodexTokenCountAt (CARD-1721). Before release the janitor pulls transcript catch-up and re-reads current custody, generation, activity and the persisted clean/equal mirror record. Each sweep makes at most GhostSeatRelease.MaxReleaseAttemptsPerSweep (5) release attempts, including runner refusals. The delegate must be Idle with PoolIdleSince set, the session Running, the turn proved idle, and the task not standing, Blocked, mid-turn, or SourceLanding. Succeeded and Canceled warm sessions stay on the pool TTL. MirrorPushed false does not block an equal clean mirror. TerminalRunnerSeatRelease:AutomaticEnabled stays default false. Off means the qualified coordinator does not own disposition; this janitor is the fail-safe and it does not call KillAsync. When the switch is on and OwnsAutomaticPath is true, the coordinator owns the task and this pass does not force-release it.
 CARD-2078. The ghost sweep resolves the runner before creating an intent. For a release that
 could have reached the runner, repeat attempts reuse the open direct-release intent for that
 runner and session. Deferred kill retries reuse the open intent for the same runner, session

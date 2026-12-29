@@ -283,7 +283,8 @@ public interface IAgentTaskDispatcherStore
 
     Task<bool> GhostSeatHasOpenWorkAsync(Guid agentId, Guid sessionId, CancellationToken ct);
 
-    Task<bool> HasSeatHoldAsync(Guid agentId, Guid sessionId, Guid taskId, DateTime cutoff, CancellationToken ct);
+    Task<bool> HasSeatHoldAsync(
+        Guid agentId, Guid sessionId, AgentTask task, Guid? reportEventId, DateTime cutoff, CancellationToken ct);
 
     const string UnpublishedSeat = "idle-delegate-unpublished";
 
