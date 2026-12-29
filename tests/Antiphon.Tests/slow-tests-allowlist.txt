@@ -8,8 +8,6 @@ Antiphon.Tests.Invariants.LandNonCodeSkipInvariantTests
 
 # CARD-1065 S1: migrated PostgreSQL clones, transaction cuts and repeated DI recreation; measured 8-9s per method.
 Antiphon.Tests.Application.BlockedTaskParkStateTests
-# CARD-0701: isolated SQL classifier on a cloned PostgreSQL database; the comparison matrices run in process since unit 33.
-Antiphon.Tests.Scripts.MeasureSessionStateCacheScriptTests
 # CARD-0487: historical allowance, startup concurrency cost.
 Antiphon.Tests.ProgramStartupConcurrencyTests
 # CARD-0487: historical allowance, headed slash-command reconciliation.
@@ -42,14 +40,9 @@ Antiphon.Tests.Application.AgentTaskScopedListTests
 Antiphon.Tests.Application.AgentTaskScopedListEndpointTests
 # CARD-0613: real dispatch, real divergent Git history, settlement and a 12-row delivery-recovery matrix.
 Antiphon.Tests.Application.ContinuationSettlementTests
-# CARD-0644: real Git/schema retained-caller regressions (factories, settlement, card launch, nightly guard); 120s case budget.
-Antiphon.Tests.Application.WorktreeDefaultCallerTests
 
 # CARD-0584: real queue timeout/retry, Postgres and runtime/publication replay.
 Antiphon.Tests.Application.ChannelPromptCorrelationTests
-
-# CARD-0442: real delegate command POST and service-backed worktree preview.
-Antiphon.Tests.Application.DelegateScriptWorktreeBaseTests
 
 # CARD-1061: sequential native NTFS junction commands and bounded process/pipe timeout witnesses.
 Antiphon.Tests.Application.ChannelReplyAttachmentReaderWindowsTests
@@ -74,8 +67,6 @@ Antiphon.Tests.TestHelpers.TestTimingChokePointTests
 
 # CARD-1886: three real Program boots against one isolated PostgreSQL clone; host startup exceeds the five-second tripwire.
 Antiphon.Tests.Infrastructure.PostgresJitPolicyTestsComposition
-# CARD-2118: two owned server processes wait on one PostgreSQL migration history.
-Antiphon.Tests.Infrastructure.PostgresRollingStartupTests
 
 # CARD-2206: each start exercises the real entry point against an isolated PostgreSQL clone, including sequential upgrade and rollback.
 Antiphon.Tests.Infrastructure.DatabaseReleaseBootTests

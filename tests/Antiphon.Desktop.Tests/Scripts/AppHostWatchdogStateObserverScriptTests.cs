@@ -17,7 +17,7 @@ namespace Antiphon.Tests.Scripts;
 /// Task Scheduler itself (AppHostTasks: a missing name, and a throwaway task created from XML with schtasks.exe, read,
 /// disabled and enabled, then deleted; never run). Detection only: nothing touches the live AppHost watchdog. The installer's
 /// observer selection row is AutostartInstallTests' since the installer became the install-autostart command (unit 36).
-/// AppHostWatchdogStateDocumentContractTests in Antiphon.Tests checks that the server reads the document this command writes.
+/// AppHostWatchdogStateDocumentContractTests in Antiphon.Server.StackContracts.Tests checks that the server reads the document this command writes.
 /// </summary>
 [Category("Integration")]
 [ParallelLimiter<ProcessSpawnLimit>]

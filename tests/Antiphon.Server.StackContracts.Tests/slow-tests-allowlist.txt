@@ -1,0 +1,8 @@
+# CARD-0701: isolated SQL classifier on a cloned PostgreSQL database; the comparison matrices run in process since unit 33.
+Antiphon.Tests.Scripts.MeasureSessionStateCacheScriptTests
+# CARD-2118: two owned server processes wait on one PostgreSQL migration history.
+Antiphon.Tests.Infrastructure.PostgresRollingStartupTests
+# CARD-0644: real Git/schema retained-caller regressions (factories, settlement, card launch, nightly guard); 120s case budget.
+Antiphon.Tests.Application.WorktreeDefaultCallerTests
+# CARD-0442: real delegate command POST and service-backed worktree preview.
+Antiphon.Tests.Application.DelegateScriptWorktreeBaseTests

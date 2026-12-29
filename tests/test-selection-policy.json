@@ -590,6 +590,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.StackContracts\\.Tests/.*$",
+      "sets": [
+        "server.stack-contracts"
+      ],
+      "full": false,
+      "id": "P-SERVER-STACK-CONTRACTS"
+    },
+    {
+      "partition": "",
       "pattern": "^tests/Antiphon\\.Server\\.DispatchPipeline\\.Tests/.*$",
       "sets": [
         "server.dispatch-pipeline"
@@ -5482,6 +5491,34 @@
       "members": [],
       "prerequisites": [],
       "id": "server.task-parking",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Server.StackContracts.Tests/Antiphon.Server.StackContracts.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds group 5c selects the tests that hold the operator commands and the docker stack fixture against the server on edits of their project. Server edits stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.stack-contracts",
       "platforms": [
         "any"
       ],

@@ -91,7 +91,7 @@ public sealed class TestFixtureCleanupAnalyzer : DiagnosticAnalyzer
         new("tests/Antiphon.Tests/Application/TaskProgressGitTests.cs", "broken", 1, "Invalid repository path used to test failure reporting."),
         new("tests/Antiphon.Tests/Application/TaskProgressPolicyFileArmTests.cs", "broken", 1, "Invalid repository path used to test failure reporting."),
         new("tests/Antiphon.Server.DispatchBase.Tests/Application/WorktreeDefaultAdmissionTests.cs", "plain", 2, "Plain directories for the non-repository path."),
-        new("tests/Antiphon.Tests/Application/WorktreeDefaultCallerTests.cs", "path", 1, "Plain caller, report and state paths; ScratchGitRepo disposes the actual repositories."),
+        new("tests/Antiphon.Server.StackContracts.Tests/Application/WorktreeDefaultCallerTests.cs", "path", 1, "Plain caller, report and state paths; ScratchGitRepo disposes the actual repositories."),
         new("tests/Antiphon.Server.WorktreeCleanup.Tests/Application/WorktreeRetirementRaceTests.cs", "root", 1, "Synthetic attribute witness explicitly resets its one read-only file before fallback cleanup."),
         new("tests/Antiphon.Tests.Checkpoints.Contracts/Checkpoints/CheckpointSourceStateTests.cs", "Path.Combine(repo.Root, \"folder\")", 1, "Ordinary tracked child changed from directory to file as the test stimulus."),
         new("tests/Antiphon.Tests.Checkpoints.Contracts/Checkpoints/OutputCleanupContractTests.cs", "outside", 1, "Outside sentinel of the junction witness. Repository fixture teardown is separate."),
