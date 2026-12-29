@@ -408,6 +408,7 @@ public sealed partial class LinuxOwnedGitProcessTests
     [Arguments("git-fsmonitor--daemon")]
     [Arguments("git credential-cache--daemon")]
     [Arguments("git fsmonitor--daemon")]
+    [Arguments("ssh")]
     [Timeout(10_000)]
     [NativeLinuxOnly("Shared Git daemons outside the Git tree may outlive the command.")]
     public async Task Shared_helpers_survive_cancellation(string helper, CancellationToken ct)
@@ -417,7 +418,11 @@ public sealed partial class LinuxOwnedGitProcessTests
         var start = new ProcessStartInfo("/bin/bash") { UseShellExecute = false, RedirectStandardInput = true };
         start.ArgumentList.Add("-c");
         var parts = helper.Split(' ');
-        start.ArgumentList.Add(parts.Length == 1 ? "exec -a " + helper + " /bin/sleep 30"
+        // A real SSH client in a private session. ProxyCommand never opens a
+        // network connection and holds the client at the banner exchange.
+        start.ArgumentList.Add(helper == "ssh"
+            ? "exec setsid ssh -F /dev/null -o 'ProxyCommand=exec /bin/sleep 30' fixture.invalid"
+            : parts.Length == 1 ? "exec -a " + helper + " /bin/sleep 30"
             : "exec -a git /bin/bash -c 'read -t 30 line' " + parts[1]);
         safety.Apply(start);
         marker.Apply(start);
@@ -439,7 +444,7 @@ public sealed partial class LinuxOwnedGitProcessTests
         }
         finally
         {
-            if (!child.HasExited) child.Kill();
+            if (!child.HasExited) child.Kill(entireProcessTree: true);
             await child.WaitForExitAsync(ct);
         }
     }

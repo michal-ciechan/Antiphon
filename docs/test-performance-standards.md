@@ -237,6 +237,34 @@ The red hook arguments took 1.09 to 6.82 seconds on Linux in 20261229-164712-671
 These provisional samples include fixture teardown. The final class filters reuse
 one analyzer build per project. Inspect the parameter rows separately in fresh TRX.
 
+The CARD-1852 repair uses the same single process lane and isolates each native
+case from competing spawns. CP-10 on two CPUs started 150 Git readers on one
+template copy. They block on stdin until one cancellation. No per-reader seed,
+shell or rescue process is needed. Each cancellation can walk the whole host,
+so simultaneous cancellations can cost quadratic work. The orphan sweep now uses
+the name already in stat for ssh-agent, signals as it goes and accepts a complete
+empty pass without a second scan. The partial-pass test advances a fake clock
+between two entries and starts no processes. The gate test starts one shell
+which execs the blocking command and queues one entrant.
+
+The push adds one two-command commit to a seeded copy, a push, an SSH script
+that execs Perl, an advertisement, pack-objects and an independent receiver.
+The same saved request proves the positive outcome. Git may also resolve the
+common directory and start unpack or connectivity helpers. Each agent case
+uses one commit and hook, a launcher and daemon and a blocking exec. The
+unrelated launch adds a shell. The cleared-environment case replaces the agent
+with one child. The detached SSH test execs setsid and SSH and starts one local
+proxy plus a private control. No new Windows starts or shared services are
+needed. PID, packet and socket readiness use 10 ms polling. The tests assert
+process state, ref contents and journal ownership without matching command text.
+
+On Linux the first repair reached the unchanged 30 s stress limit with 61 busy
+workers. In 20261229-211809-bfd4 the 150-reader case took 19.19 s, including
+18.62 s cancelling. The other six took 0.06 to 1.18 s each. Use these provisional
+samples and the next rc sample for CARD-1404. Keep the 30 s ceiling. The Final
+class filters include every parameter, reuse project builds and add the exact
+caller and impact selections from the repair brief.
+
 CARD-2874 and CARD-2876 add zero process starts in setup, execution or cleanup
 for their changed witnesses on Linux and Windows. The guard fixtures write one
 small build-file tree per case and call the guard in process. The snapshot
