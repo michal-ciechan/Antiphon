@@ -97,7 +97,16 @@ internal sealed class TaskSupervisionNoticeService(ITaskSupervisionNoticeStore s
                 if (await ConfirmAsync(notice, ct)) return;
                 // Unknown/gone recipients must yield the bounded batch to newer delivery debt.
                 notice.NextAttemptAt = now.AddMinutes(1);
-                if (!await CanSendAsync(store, notice, ct)) return;
+                var unproven = notice.ReasonCode == TaskSupervisionNotice.PointerContentMismatch;
+                var canSend = await CanSendAsync(store, notice, ct);
+                if (unproven)
+                {
+                    // The queue holds one row per notice, so a new send would type nothing. A gone recipient must
+                    // not hide why the notice is still open.
+                    if (notice.State == TaskSupervisionNoticeState.Pending) notice.ReasonCode = TaskSupervisionNotice.PointerContentMismatch;
+                    return;
+                }
+                if (!canSend) return;
                 if (busySessions?.Contains(notice.RecipientSessionId!.Value) == true)
                 {
                     unitOfWork.Discard();
@@ -145,19 +154,38 @@ internal sealed class TaskSupervisionNoticeService(ITaskSupervisionNoticeStore s
         var row = await store.FindNoticeMessageAsync(notice.Id, ct);
         if (row is null) return false;
         notice.QueueMessageId = row.Id;
+        var bytesGone = row is { Status: QueuedMessageStatus.Canceled, DeliveryVerdict: DeliveryVerdict.SpillBodyMissing };
+        if (bytesGone) notice.ReasonCode = TaskSupervisionNotice.PointerContentMismatch;
         if (row.DeliveryAttempts == 0 || row.LastDeliveryStartedAt is null
             || row.LastDeliveryGeneration is not { } attempted || notice.RecipientStartedAt is not { } accepted
             || !SessionGeneration.Equal(attempted, accepted)) return false;
         var floor = Math.Max(notice.RecipientFloor, row.LastDeliveryBaselineSequence ?? 0);
         var prompts = await store.ListPromptsAsync(notice.RecipientSessionId, floor, row.LastDeliveryStartedAt!.Value, 256, ct);
-        var receipt = prompts.FirstOrDefault(t => PromptSubmissionMatch.IsConfirmedBy(notice.Body, t.Text)
-            && PromptSubmissionMatch.IsCompleteIn(notice.Body, t.Text));
-        if (receipt is null) return false;
+        var receipt = Receipt(notice.Body);
+        if (receipt is null && row.Body != notice.Body && (receipt = Receipt(row.Body)) is not null)
+        {
+            // CARD-2871: over the typing limit the queue typed a pointer, so that is what the prompt holds.
+            var session = await store.FindSessionAsync(row.AgentSessionId, ct);
+            if (row.AgentSessionId != notice.RecipientSessionId
+                || !await OwnedSpillPointer.LeadsToAsync(row, notice.Body, notice.Digest, session, ct))
+            {
+                notice.ReasonCode = TaskSupervisionNotice.PointerContentMismatch;
+                return false;
+            }
+        }
+        if (receipt is null)
+        {
+            if (!bytesGone && notice.ReasonCode == TaskSupervisionNotice.PointerContentMismatch) notice.ReasonCode = null;
+            return false;
+        }
         notice.State = TaskSupervisionNoticeState.Told;
         notice.ToldAt = receipt.Timestamp ?? receipt.CreatedAt;
         notice.ConfirmingPromptSequence = receipt.Sequence;
         notice.ReasonCode = null;
         return true;
+
+        TranscriptEntry? Receipt(string typed) => prompts.FirstOrDefault(t =>
+            PromptSubmissionMatch.IsConfirmedBy(typed, t.Text) && PromptSubmissionMatch.IsCompleteIn(typed, t.Text));
     }
 
     internal static async Task<bool> SourceCurrentAsync(ITaskSupervisionNoticeStore store, AgentTask task,

@@ -41,7 +41,28 @@ public sealed class AttentionServiceStoreUnitTests
         item.SessionId.ShouldBe(notice.RecipientSessionId);
         item.Evidence.ShouldContain($"report=/api/sessions/{notice.SessionId:D}/transcript?since=40");
         item.Evidence.ShouldContain("reason=awaiting complete UserPrompt");
-        store.Reads.ShouldBe(["late-failed-notices"]);
+        store.Reads.ShouldBe(["supervision-notices"]);
+    }
+
+    [Test]
+    public async Task An_unproven_hold_notice_becomes_a_caller_note_row_of_its_own()
+    {
+        var notice = new TaskSupervisionNotice
+        {
+            Id = Guid.NewGuid(), TaskId = Guid.NewGuid(), SessionId = Guid.NewGuid(), RecipientSessionId = Guid.NewGuid(),
+            Attempt = 1, Purpose = TaskSupervisionNoticePurpose.CeilingParent, State = TaskSupervisionNoticeState.Pending,
+            ReasonCode = "queue_pointer_content_mismatch", QueueMessageId = Guid.NewGuid(), CreatedAt = Now,
+        };
+
+        var item = (await Service(new FakeStore { Notices = [notice] }).BuildSupervisionNoticeItemsAsync(default))
+            .ShouldHaveSingleItem();
+
+        item.Kind.ShouldBe(AttentionKind.CallerNoteUndelivered);
+        item.SessionId.ShouldBe(notice.RecipientSessionId);
+        item.Title.ShouldBe("Supervision notice may not have been read");
+        item.Evidence.ShouldContain("purpose=CeilingParent");
+        item.Evidence.ShouldContain($"queue={notice.QueueMessageId:D}");
+        item.Evidence.ShouldNotContain("task remains Failed", Case.Insensitive, "a held task is still working");
     }
 
     [Test]
@@ -88,9 +109,9 @@ public sealed class AttentionServiceStoreUnitTests
 
         public IFailedTaskSessionOwnershipStore FailedOwnership => throw new NotSupportedException();
 
-        public Task<List<TaskSupervisionNotice>> ListLateFailedNoticesAsync(CancellationToken ct)
+        public Task<List<TaskSupervisionNotice>> ListOpenSupervisionNoticesAsync(CancellationToken ct)
         {
-            Reads.Add("late-failed-notices");
+            Reads.Add("supervision-notices");
             return Task.FromResult(Notices.ToList());
         }
 

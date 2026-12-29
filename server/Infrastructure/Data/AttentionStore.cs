@@ -32,10 +32,13 @@ public sealed partial class AttentionStore(AppDbContext db) : IAttentionStore
 
     // Told confirms this late report. A receipt on the task can be for the original failure
     // before the late report existed, and a superseded notice may never have reached anyone.
-    public Task<List<TaskSupervisionNotice>> ListLateFailedNoticesAsync(CancellationToken ct) =>
+    // CARD-2871: any other notice shows only while its typed pointer proves nothing; no sweep can settle it.
+    public Task<List<TaskSupervisionNotice>> ListOpenSupervisionNoticesAsync(CancellationToken ct) =>
         (from n in db.TaskSupervisionNotices.AsNoTracking()
          where n.Purpose == TaskSupervisionNoticePurpose.LateFailedParent
-             && (n.State == TaskSupervisionNoticeState.Pending || n.State == TaskSupervisionNoticeState.Superseded)
+                 && (n.State == TaskSupervisionNoticeState.Pending || n.State == TaskSupervisionNoticeState.Superseded)
+             || n.State == TaskSupervisionNoticeState.Pending
+                 && n.ReasonCode == TaskSupervisionNotice.PointerContentMismatch
          join task in db.AgentTasks on n.TaskId equals task.Id into tasks
          from t in tasks.DefaultIfEmpty()
          // Retry reuses the row. The notice was created while the failed attempt was current.

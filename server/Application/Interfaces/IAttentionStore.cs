@@ -40,8 +40,11 @@ public interface IAttentionStore
 
     // Supervision
 
-    /// <summary>Untold late reports whose failed work no later successful task on the same card replaced, by creation then id.</summary>
-    Task<List<TaskSupervisionNotice>> ListLateFailedNoticesAsync(CancellationToken ct);
+    /// <summary>
+    /// Untold late reports, and Pending notices of any purpose whose typed pointer proves nothing (CARD-2871), whose
+    /// work no later successful task on the same card replaced, by creation then id.
+    /// </summary>
+    Task<List<TaskSupervisionNotice>> ListOpenSupervisionNoticesAsync(CancellationToken ct);
 
     // Leaks
 

@@ -5,6 +5,13 @@ namespace Antiphon.Server.Domain.Entities;
 /// <summary>One immutable producer identity and independently recoverable delivery debt.</summary>
 public sealed class TaskSupervisionNotice
 {
+    /// <summary>
+    /// CARD-2871: the queue typed a pointer and nothing shows that it leads to this notice, or the queue canceled the
+    /// row because the text behind its pointer was gone. The notice stays Pending, is never typed again, and the
+    /// attention feed shows it.
+    /// </summary>
+    public const string PointerContentMismatch = "queue_pointer_content_mismatch";
+
     public Guid Id { get; set; }
     public Guid TaskId { get; set; }
     public int Attempt { get; set; }

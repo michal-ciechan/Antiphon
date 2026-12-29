@@ -40,6 +40,34 @@ public sealed class AttentionSettlementTests
         items.Select(i => i.TaskId!.Value).ShouldBe(expected);
     }
 
+    /// <summary>CARD-2871: only a Pending notice that no sweep can settle; an ordinary one is still on its way.</summary>
+    [Test]
+    [Arguments(TaskSupervisionNoticePurpose.CeilingParent)]
+    [Arguments(TaskSupervisionNoticePurpose.FailureDelegate)]
+    public async Task A_notice_of_another_purpose_shows_only_while_its_pointer_is_unproven(TaskSupervisionNoticePurpose purpose)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        TaskSupervisionNotice Notice(TaskSupervisionNoticeState state, string? reason)
+        {
+            var notice = Late(db, AddTask(db, AgentTaskStatus.Working), state);
+            notice.Purpose = purpose;
+            notice.ReasonCode = reason;
+            return notice;
+        }
+        var unproven = Notice(TaskSupervisionNoticeState.Pending, "queue_pointer_content_mismatch");
+        Notice(TaskSupervisionNoticeState.Pending, null);
+        Notice(TaskSupervisionNoticeState.Pending, "recipient_not_running");
+        Notice(TaskSupervisionNoticeState.Superseded, "queue_pointer_content_mismatch");
+        Notice(TaskSupervisionNoticeState.Told, null);
+        await db.SaveChangesAsync();
+
+        var item = (await Service(db).BuildSupervisionNoticeItemsAsync(default)).ShouldHaveSingleItem();
+
+        item.TaskId.ShouldBe(unproven.TaskId);
+        item.Evidence.ShouldContain("reason=queue_pointer_content_mismatch");
+    }
+
     [Test]
     public async Task Only_a_linked_success_after_failure_resolves_an_untold_late_report()
     {
