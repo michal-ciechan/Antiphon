@@ -209,18 +209,6 @@ duration already includes its children. In one Windows trace, 547 git calls took
 12. Does the executed filter select just the intended classes and cases, including parameter
     rows and any matches introduced by wildcards?
 
-The [CARD-0770, CARD-0769 and CARD-0764 checkpoint repairs](superpowers/plans/2026-12-28-checkpoint-three-repairs.md)
-reuse the checkpoint fixtures. Each new portable case starts zero children and creates only the
-directory, console log or scripted TRX needed for its assertion. The wait cases use a zero wait
-limit and the baseline cases write their sample directly. No constructor launches expensive
-setup. The native witness uses the contracts project's process limiter and starts one cmd.exe
-and one pwsh, about 1.2 seconds of Windows start cost before workload and teardown. The witness
-asserts stdout and the exit code. Only the portable transport case inspects the raw command,
-since it exercises the launch boundary in process. The changes add one directory check at
-wait admission and no repeated scan, lock, or baseline sample. Each checkpoint group builds
-each selected project once and uses exact method rows or named class rows. The case counts and
-timings come from the run's TRX and checkpoint report.
-
 The [five old-card repairs](superpowers/plans/2026-12-29-five-old-card-repairs.md)
 use named classes and exact red methods. The rollout and repeat guards read bounded,
 named files in process. The repeat check decodes the Code bundle once and matches the
@@ -239,8 +227,20 @@ and five reader children, which in turn run the existing shell tools. Windows ad
 Windows-facing launches in T-20 represent about 7.2 seconds of start cost at the initial
 R11 estimate, before WSL and its Linux children. Native timing stays pending. Each reader
 drains both streams concurrently under the existing 30-second limit. The cases own separate
-marker paths and have no new shared lock. Final builds each selected project once and
-shares the Scripts output with the impacted nightly row.
+marker paths and have no new shared lock. The Final group shares the Scripts output with
+the impacted nightly row. A rolling-fixture repair rebuilt only the Scripts project.
+
+The [CARD-0770, CARD-0769 and CARD-0764 checkpoint repairs](superpowers/plans/2026-12-28-checkpoint-three-repairs.md)
+reuse the checkpoint fixtures. Each new portable case starts zero children and creates only the
+directory, console log or scripted TRX needed for its assertion. The wait cases use a zero wait
+limit and the baseline cases write their sample directly. No constructor launches expensive
+setup. The native witness uses the contracts project's process limiter and starts one cmd.exe
+and one pwsh, about 1.2 seconds of Windows start cost before workload and teardown. The witness
+asserts stdout and the exit code. Only the portable transport case inspects the raw command,
+since it exercises the launch boundary in process. The changes add one directory check at
+wait admission and no repeated scan, lock, or baseline sample. Each checkpoint group builds
+each selected project once and uses exact method rows or named class rows. The case counts and
+timings come from the run's TRX and checkpoint report.
 
 ### Review
 
