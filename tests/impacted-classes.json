@@ -531,6 +531,17 @@
       ]
     },
     {
+      "id": "release-impact-replay",
+      "globs": [
+        "scripts/lib/Antiphon.Nightly/ImpactedClasses.cs",
+        "scripts/lib/Antiphon.Nightly/ImpactedClassesInputs.cs"
+      ],
+      "classes": [
+        "C2607ImpactReleaseTests",
+        "RcImpactSelectionTests"
+      ]
+    },
+    {
       "id": "spawn-limit-rosters",
       "globs": [
         "tests/Antiphon.Tests/TestHelpers/*SpawnLimit.cs",
