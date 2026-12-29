@@ -71,6 +71,7 @@ public sealed class ExpectationNoteDebtTests
     [Arguments("changed", true)]
     [Arguments("other-row", true)]
     [Arguments("path-only", true)]
+    [Arguments("rendered-completion", true)]
     public async Task C2871_Note_typed_as_a_pointer_is_received_only_with_the_note_behind_it(string arm, bool debt)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -88,6 +89,16 @@ public sealed class ExpectationNoteDebtTests
         linked.Body = TypedBodySpill.PointerHeadline + " Read it in full before you do anything else: " + path;
         linked.RemoteSpillBody = arm == "changed" ? note.Body + "x" : note.Body;
         linked.RemoteSpillRelativePath = path;
+        if (arm == "rendered-completion")
+        {
+            // A completion has a frozen wire text of its own. Only that text is its receipt.
+            const string wire = "the frozen rendering that never reached the caller";
+            note.Kind = LandNotificationKind.TaskCompletion;
+            note.CompletionSnapshotJson = "{}";
+            note.CompletionDeliveryJson = TaskCompletionNotification.SerializeDelivery(new TaskCompletionNotification.Delivery(
+                TaskCompletionNotification.SnapshotVersion, "raw", wire, wire, TaskCompletionNotification.Sha256(wire),
+                [linked.Id], null, null, world.Now));
+        }
         await using (var db = world.Db())
         {
             db.AgentTasks.Add(world.Task(task, AgentTaskStatus.Succeeded, world.Now.AddMinutes(-30)));

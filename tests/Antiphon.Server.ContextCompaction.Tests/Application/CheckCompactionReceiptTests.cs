@@ -249,6 +249,7 @@ public class CheckCompactionReceiptTests
     [Arguments("local", 1_025, true)]
     [Arguments("remote", 1_025, true)]
     [Arguments("file-changed", 1_025, false)]
+    [Arguments("other-recipient", 1_025, false)]
     public async Task Legacy_note_over_the_typing_limit_is_a_caller_receipt(string arm, int bytes, bool recovered)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -297,6 +298,19 @@ public class CheckCompactionReceiptTests
             else row.Body.ShouldContain(TypedBodySpill.PointerHeadline);
             if (arm == "file-changed")
                 await File.AppendAllTextAsync(TypedBodySpill.InboxAbsolutePath(h.TempRoot, row.Id.ToString("D")), "x");
+            if (arm == "other-recipient")
+            {
+                // The note went to another session. The caller only holds a prompt with the same pointer.
+                var stranger = Guid.NewGuid();
+                db.AgentSessions.Add(new AgentSession
+                {
+                    Id = stranger, DefinitionName = "fake", AgentKind = AgentKind.ClaudeCode, Status = SessionStatus.Running,
+                    Cwd = h.TempRoot, CreatedAt = w.Generation, StartedAt = w.Generation, LastSeenAt = DateTime.UtcNow,
+                });
+                await db.SaveChangesAsync();
+                await db.SessionQueuedMessages.ExecuteUpdateAsync(u => u
+                    .SetProperty(m => m.AgentSessionId, stranger).SetProperty(m => m.RemoteSpillBody, body));
+            }
         }
         await SweepAsync(schema.ConnectionString);
 

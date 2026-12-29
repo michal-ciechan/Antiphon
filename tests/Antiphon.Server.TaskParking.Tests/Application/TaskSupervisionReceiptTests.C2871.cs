@@ -79,12 +79,22 @@ public sealed partial class TaskSupervisionReceiptTests
     /// </summary>
     [Test]
     [Arguments("local")]
+    [Arguments("local-file-deleted")]
     [Arguments("remote")]
     public async Task C2871_Notice_left_pending_by_the_previous_server_is_told_without_typing_again(string placement)
     {
         await using var h = await TaskCeilingHarness.CreateAsync();
         await using var parent = await OpenPlacedAsync(h, placement);
         var notice = await DeliveredAndLeftPendingAsync(h, parent);
+        if (placement == "local-file-deleted")
+        {
+            // The recipient tidied its folder after reading. The queue saw the whole prompt before that.
+            await using var db = h.Context();
+            var row = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.SourceTaskSupervisionNoticeId == notice.Id);
+            var path = TypedBodySpill.InboxAbsolutePath(parent.TempRoot, row.Id.ToString("D"));
+            File.Exists(path).ShouldBeTrue();
+            File.Delete(path);
+        }
 
         await RecoverAsync(parent, h.Clock);
 
@@ -92,13 +102,11 @@ public sealed partial class TaskSupervisionReceiptTests
     }
 
     /// <summary>
-    /// CARD-2871: the inbox file no longer holds the notice, so nothing shows that the recipient could read it. The
-    /// notice is neither Told nor typed again, and the attention feed shows it.
+    /// CARD-2871: the inbox file holds another text, so nothing shows that the recipient could read the notice. It is
+    /// neither Told nor typed again, and the attention feed shows it.
     /// </summary>
     [Test]
-    [Arguments("missing")]
-    [Arguments("changed")]
-    public async Task C2871_Pointer_without_its_text_stays_open_and_visible(string file)
+    public async Task C2871_Pointer_to_another_text_stays_open_and_visible()
     {
         await using var h = await TaskCeilingHarness.CreateAsync();
         await using var parent = await OpenPlacedAsync(h, "local");
@@ -108,8 +116,7 @@ public sealed partial class TaskSupervisionReceiptTests
             var row = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.SourceTaskSupervisionNoticeId == notice.Id);
             var path = TypedBodySpill.InboxAbsolutePath(parent.TempRoot, row.Id.ToString("D"));
             (await File.ReadAllTextAsync(path)).ShouldBe(notice.Body);
-            if (file == "missing") File.Delete(path);
-            else await File.AppendAllTextAsync(path, "x");
+            await File.AppendAllTextAsync(path, "x");
         }
 
         for (var pass = 0; pass < 3; pass++)
@@ -126,6 +133,45 @@ public sealed partial class TaskSupervisionReceiptTests
         open.ConfirmingPromptSequence.ShouldBeNull();
         (await new AttentionStore(verify).ListOpenSupervisionNoticesAsync(CancellationToken.None))
             .ShouldHaveSingleItem("it must not stay open where nobody sees it").Id.ShouldBe(notice.Id);
+    }
+
+    /// <summary>
+    /// CARD-2871: somebody canceled the queue row before it was typed. The notice ends with that reason. No later pass
+    /// or turn end queues or types it again.
+    /// </summary>
+    [Test]
+    public async Task C2871_Notice_whose_queue_row_was_canceled_ends_and_is_never_sent()
+    {
+        await using var h = await TaskCeilingHarness.CreateAsync();
+        await using var parent = await OpenPlacedAsync(h, "local");
+        var notice = await SizedHoldNoticeAsync(h, TypingLimit + 500);
+        await parent.MarkWorkingAsync();
+        await RecoverAsync(parent, h.Clock);
+        Guid queued;
+        await using (var db = h.Context())
+        {
+            var row = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.SourceTaskSupervisionNoticeId == notice.Id);
+            row.Status.ShouldBe(QueuedMessageStatus.Pending);
+            row.DeliveryAttempts.ShouldBe(0);
+            queued = row.Id;
+        }
+
+        await parent.Queue.CancelAsync(parent.SessionId, queued, CancellationToken.None);
+        await parent.MarkIdleAsync();
+        for (var pass = 0; pass < 3; pass++)
+        {
+            h.Clock.Advance(TimeSpan.FromMinutes(20));
+            await RecoverAsync(parent, h.Clock);
+            await parent.Queue.OnTurnEndAsync(parent.SessionId, CancellationToken.None);
+        }
+
+        parent.Adapter.SubmittedBodies.ShouldBeEmpty();
+        await using var verify = h.Context();
+        var ended = await verify.TaskSupervisionNotices.AsNoTracking().SingleAsync(n => n.TaskId == h.TaskId);
+        ended.State.ShouldBe(TaskSupervisionNoticeState.NotApplicable);
+        ended.ReasonCode.ShouldBe("queue_message_canceled");
+        (await verify.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.SourceTaskSupervisionNoticeId != null))
+            .Status.ShouldBe(QueuedMessageStatus.Canceled, "no second row was made for it");
     }
 
     private static async Task<BridgeQueueHarness> OpenPlacedAsync(TaskCeilingHarness h, string placement)

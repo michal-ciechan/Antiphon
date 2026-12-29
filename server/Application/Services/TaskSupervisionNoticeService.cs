@@ -94,10 +94,16 @@ internal sealed class TaskSupervisionNoticeService(ITaskSupervisionNoticeStore s
             {
                 var notice = await store.LoadTrackedAsync(saved.Id, ct);
                 if (notice.State != TaskSupervisionNoticeState.Pending) return;
-                if (await ConfirmAsync(notice, ct)) return;
+                var row = await store.FindNoticeMessageAsync(notice.Id, ct);
+                if (await ConfirmAsync(notice, row, ct)) return;
                 // Unknown/gone recipients must yield the bounded batch to newer delivery debt.
                 notice.NextAttemptAt = now.AddMinutes(1);
                 var unproven = notice.ReasonCode == TaskSupervisionNotice.PointerContentMismatch;
+                if (row?.Status == QueuedMessageStatus.Canceled && !unproven)
+                {
+                    EndCanceled(notice);
+                    return;
+                }
                 var canSend = await CanSendAsync(store, notice, ct);
                 if (unproven)
                 {
@@ -107,6 +113,9 @@ internal sealed class TaskSupervisionNoticeService(ITaskSupervisionNoticeStore s
                     return;
                 }
                 if (!canSend) return;
+                // Already in the queue, which types it when it can. Another enqueue would only wait for the lock.
+                if (row is not null && row.AgentSessionId == notice.RecipientSessionId && row.ContentDigest == notice.Digest)
+                    return;
                 if (busySessions?.Contains(notice.RecipientSessionId!.Value) == true)
                 {
                     unitOfWork.Discard();
@@ -117,7 +126,7 @@ internal sealed class TaskSupervisionNoticeService(ITaskSupervisionNoticeStore s
                     await queue.EnqueueSupervisionNoticeAsync(notice, message => notice.QueueMessageId = message, ct,
                         lockWait: busySessions is null ? null : ScanQueueLockWait);
                     await unitOfWork.SaveAsync(ct);
-                    await ConfirmAsync(notice, ct);
+                    await ConfirmAsync(notice, await store.FindNoticeMessageAsync(notice.Id, ct), ct);
                     notice.NextAttemptAt = now.AddMinutes(1);
                 }
                 catch (SessionQueueBusyException busy) when (busySessions is not null)
@@ -149,9 +158,22 @@ internal sealed class TaskSupervisionNoticeService(ITaskSupervisionNoticeStore s
         notice.NextAttemptAt = DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc);
     }
 
-    private async Task<bool> ConfirmAsync(TaskSupervisionNotice notice, CancellationToken ct)
+    /// <summary>
+    /// CARD-2871: the queue row was canceled without a receipt, so this notice never reaches its recipient. It ends
+    /// here and is not queued again. A late report ends Superseded, the state the attention feed keeps showing until
+    /// other work replaces the failed task. The other purposes end NotApplicable, which leaves a failure's report
+    /// watch open.
+    /// </summary>
+    private static void EndCanceled(TaskSupervisionNotice notice)
     {
-        var row = await store.FindNoticeMessageAsync(notice.Id, ct);
+        notice.State = notice.Purpose == TaskSupervisionNoticePurpose.LateFailedParent
+            ? TaskSupervisionNoticeState.Superseded : TaskSupervisionNoticeState.NotApplicable;
+        notice.ReasonCode = "queue_message_canceled";
+        notice.NextAttemptAt = DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc);
+    }
+
+    private async Task<bool> ConfirmAsync(TaskSupervisionNotice notice, SessionQueuedMessage? row, CancellationToken ct)
+    {
         if (row is null) return false;
         notice.QueueMessageId = row.Id;
         var bytesGone = row is { Status: QueuedMessageStatus.Canceled, DeliveryVerdict: DeliveryVerdict.SpillBodyMissing };
