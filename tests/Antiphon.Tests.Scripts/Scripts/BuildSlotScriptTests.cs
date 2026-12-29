@@ -196,6 +196,7 @@ public sealed class BuildSlotScriptTests
             "ASPNETCORE_URLS", "DOTNET_URLS", "ASPNETCORE_HTTPS_PORTS", "SessionRunner__BuildSlots__MaxCpuCount",
             "phonehome__Enabled", "ConnectionStrings__DefaultConnection", "Messaging__BootstrapServers",
             "ANTIPHON_API", "ANTIPHON_TASK_TOKEN", "ANTIPHON_PHONE_HOME_SECRET_SOURCE",
+            "ANTIPHON_CHECKPOINT_WORKTREE", "ANTIPHON_CHECKPOINT_HOLD_GIB",
         ];
         const string explicitKey = "ASPNETCORE_HTTP_PORTS";
         var saved = removed.Append(explicitKey).ToDictionary(key => key, Environment.GetEnvironmentVariable);
@@ -206,7 +207,8 @@ public sealed class BuildSlotScriptTests
 
             using var world = new SlotWorld();
             using var output = new StringWriter();
-            world.RealChildren = new BuildSlotProcesses(null, output, CancellationToken.None);
+            world.RealChildren = BuildSlotHost.Production(world.Fixture.Out, world.Fixture.Error, null,
+                CancellationToken.None, output).Children;
             world.Variables["PATH"] = Environment.GetEnvironmentVariable("PATH");
             const string lease = BuildSlotBroker.LeaseVariable;
             var options = new BuildSlotOptions
@@ -228,6 +230,11 @@ public sealed class BuildSlotScriptTests
             environment.GetProperty(explicitKey).GetString().ShouldBe("0");
             environment.GetProperty(lease).GetString().ShouldBe(Lease);
             world.Order().ShouldBe("POST,DELETE");
+            var diagnostic = world.Fixture.Error.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).ShouldHaveSingleItem();
+            foreach (var key in saved.Keys)
+                diagnostic.ShouldContain(key);
+            diagnostic.ShouldNotContain("inherited-test-sentinel");
+            world.Fixture.Out.ToString().ShouldNotContain("ANTIPHON_CHECKPOINT_WORKTREE");
         }
         finally
         {
