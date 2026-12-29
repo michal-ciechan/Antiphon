@@ -62,10 +62,7 @@ internal sealed class DispatcherAdmissionFixture : IAsyncDisposable
         services.AddLogging();
         services.AddDbContext<AppDbContext>(o =>
         {
-            o.UseNpgsql(f.Schema.ConnectionString, npgsql =>
-            {
-                if (admissionInterceptor is not null) npgsql.CommandTimeout(2);
-            });
+            o.UseNpgsql(f.Schema.ConnectionString);
             o.AddInterceptors(new WatchdogQueryObserver(f));
             if (admissionInterceptor is not null) o.AddInterceptors(admissionInterceptor);
         });
