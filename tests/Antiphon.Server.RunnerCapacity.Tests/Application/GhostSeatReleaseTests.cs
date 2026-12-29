@@ -885,6 +885,52 @@ public sealed class GhostSeatReleaseTests
         (await world.AgentStatusAsync()).ShouldBe(AgentStatus.Stopped);
     }
 
+    /// <summary>CARD-2870: the process has ended but its rows could not be saved. The sweep's own last save must not write
+    /// them without the locks: it wrote a stopped agent with a fresh idle time, which holds its worktree for good.</summary>
+    [Test]
+    public async Task A_release_that_could_not_be_saved_is_not_written_with_the_rest_of_the_sweep()
+    {
+        var fault = new ReleaseSaveFault();
+        await using var world = await World.StartAsync(saves: fault);
+        await world.SeedDesktopAsync("first", AgentTaskStatus.Failed);
+        await world.SweepUntilQualifiedAsync();
+
+        world.Desktop.Stops.ShouldBe(1);
+        await using (var db = world.Open())
+        {
+            var session = await db.AgentSessions.SingleAsync();
+            (session.Status, session.EndedAt).ShouldBe((SessionStatus.Running, null), "reconciliation finds the ended process");
+            var agent = await db.Agents.SingleAsync();
+            agent.Status.ShouldBe(AgentStatus.Idle);
+            session.Status = SessionStatus.Stopped;
+            session.EndedAt = world.CurrentTime;
+            await db.SaveChangesAsync();
+        }
+
+        await world.RetireAsync();
+        await using var verify = world.Open();
+        (await verify.Agents.CountAsync(a => a.PoolIdleSince != null)).ShouldBe(0, "nothing holds the worktree any more");
+        fault.CouldBeCanceled.ShouldBe(false, "the release budget must not cut the record of an ended process");
+    }
+
+    private sealed class ReleaseSaveFault : SaveChangesInterceptor
+    {
+        public bool? CouldBeCanceled { get; private set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (CouldBeCanceled is null && eventData.Context!.ChangeTracker.Entries<AgentSession>()
+                    .Any(e => e.State == EntityState.Modified && e.Entity.Status == SessionStatus.Stopped))
+            {
+                CouldBeCanceled = cancellationToken.CanBeCanceled;
+                throw new DbUpdateException("release save");
+            }
+
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+    }
+
     [Test]
     [Arguments("blocked")]
     [Arguments("working")]
@@ -1337,7 +1383,7 @@ public sealed class GhostSeatReleaseTests
             Stopper = stopper;
         }
 
-        public static async Task<World> StartAsync(CandidateReadBoundary? boundary = null)
+        public static async Task<World> StartAsync(CandidateReadBoundary? boundary = null, IInterceptor? saves = null)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             var clock = new FakeTimeProvider(Now);
@@ -1350,6 +1396,7 @@ public sealed class GhostSeatReleaseTests
             {
                 o.UseNpgsql(schema.ConnectionString);
                 if (boundary is not null) o.AddInterceptors(boundary);
+                if (saves is not null) o.AddInterceptors(saves);
             });
             services.AddSingleton<IEventBus, MockEventBus>();
             services.AddSingleton<TimeProvider>(clock);
@@ -1401,6 +1448,8 @@ public sealed class GhostSeatReleaseTests
             var provider = services.BuildServiceProvider();
             return new World(schema, provider, schema.ConnectionString, clock, client, directory, stopper) { _services = services };
         }
+
+        public DateTime CurrentTime => _clock.GetUtcNow().UtcDateTime;
 
         public AsyncServiceScope CreateScope() => _provider.CreateAsyncScope();
 

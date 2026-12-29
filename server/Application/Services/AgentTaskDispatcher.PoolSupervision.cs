@@ -496,19 +496,33 @@ public sealed partial class AgentTaskDispatcher
             if (!result.ConfirmsExit || result.ActionId != action || result.SessionId != id
                 || !SessionGeneration.Equal(result.AcceptedStartedAt, generation)) return false;
             var ended = UtcNow();
-            if (remote is not null)
+            var addedBefore = _store.CaptureAddedEntities();
+            try
             {
-                var since = new DateTime?[] { current.CompletedAt, current.RepliedAt, last, session.LastSeenAt,
-                    session.CodexTokenCountAt }.Max()!.Value;
-                RecordSeatRelease(current, session, now - since, ended);
+                if (remote is not null)
+                {
+                    var since = new DateTime?[] { current.CompletedAt, current.RepliedAt, last, session.LastSeenAt,
+                        session.CodexTokenCountAt }.Max()!.Value;
+                    RecordSeatRelease(current, session, now - since, ended);
+                }
+                SessionTermination.Record(session, SessionTerminationSource.SystemRequest);
+                session.Status = SessionStatus.Stopped;
+                session.EndedAt = session.LastSeenAt = ended;
+                FinishPoolRetire(agent, hasIncident: true, session.LastSeenAt);
+                // The process has ended: neither the budget nor a stop of the server may cut its record.
+                await _store.SaveAsync(CancellationToken.None);
+                await tx.CommitAsync(CancellationToken.None);
+                return true;
             }
-            SessionTermination.Record(session, SessionTerminationSource.SystemRequest);
-            session.Status = SessionStatus.Stopped;
-            session.EndedAt = session.LastSeenAt = ended;
-            FinishPoolRetire(agent, hasIncident: true, session.LastSeenAt);
-            await _store.SaveAsync(ct);
-            await tx.CommitAsync(ct);
-            return true;
+            catch
+            {
+                // CARD-2870: the sweep saves once more at its end, without these locks. It would write a stopped agent with a
+                // fresh idle time, which holds its worktree for good. Session reconciliation records the ended process.
+                await tx.DisposeAsync();
+                await _store.DiscardUncommittedHoldAsync(session, addedBefore);
+                await _store.DiscardUncommittedHoldAsync(agent, addedBefore);
+                throw;
+            }
         }
         finally { gate.Release(); }
     }
