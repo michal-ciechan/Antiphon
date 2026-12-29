@@ -2178,6 +2178,77 @@ Without a price: AgentReviewCheckpointServiceUnitTests, C2441ReviewRebindAfterLe
 | Antiphon.Tests.Application.VerificationRoundSettlementTests | Antiphon.Tests | Antiphon.Server.ReviewEvidence.Tests |
 
 
+### Group 4a — The base of a dispatched worktree
+
+25 classes with 224 methods and 516 cases leave Antiphon.Tests, most of them into a new project, Antiphon.Server.DispatchBase.Tests (suite server-dispatch-base). Nothing of this is built or run yet.
+
+| New project | Classes | Methods | Cases | Seconds | What it takes |
+|---|---:|---:|---:|---:|---|
+| Antiphon.Server.DispatchBase.Tests | 22 | 210 | 485 | 2,917 | new: how the dispatcher selects, checks and reports the base of a worktree, with the kept siblings, the sync debt, the start refs and the preparation of the checkout |
+| Antiphon.Server.LandCleanup.Tests | 1 | 6 | 21 | 948 | AgentTaskWorktreeLockOutcomeTests |
+| Antiphon.Server.RunnerSettlement.Tests | 1 | 5 | 7 | 371 | DelegateBranchDeliveryTests |
+| Antiphon.Server.PostLandMutation.Tests | 1 | 3 | 3 | no price | SourceLandingCapabilityDeferTests |
+
+**Against the cut.** The cut had 28 classes for one project.
+
+- AgentTaskWorktreeLockOutcomeTests checks what the caller of a land receives when the cleanup meets a locked worktree. LandCleanup has its removal harness and only 163 seconds in the strict lane.
+- DelegateBranchDeliveryTests needs a phone-home host, a session runner and the kits of the runner sync. RunnerSettlement compiles all of them already.
+- SourceLandingCapabilityDeferTests builds PostLandMutationWorld, which PostLandMutation compiles.
+- SiblingToolReportBoundaryTests is about tool calls beside a report. All its cases use the harness of AgentTaskReplyIntegrationTests, so it goes with the replies, batch 4f.
+- PreDispatchFailureDeliveryTests is built on the harness of RolePolicyToolBundleDispatchTests. Both test a refusal before the claim and go together with batch 4c.
+- DispatchPreparationTests came to master after the cut and is about the same checkout, so it moves here.
+
+**What stays for a reference.** WorktreeDefaultCallerTests, 8 cases: one of them starts the nightly launcher and needs the built Antiphon.Scripts. DelegateScriptWorktreeBaseTests, 4 cases: it runs the delegate command in process and needs Antiphon.Nightly. Each would be the only class of the new project with that need, and every edit in the scripts would then build and select the dispatch base tests.
+
+**The lane commit.** DispatchBaseNotificationTests and WorktreeBaseSelectionTests start only git in repositories they own and take GitProcessSpawnLimit. The times are the slowest passing cases in the test runs kept on the laptop, on the process lane.
+
+| Class | Slowest case | Its limit | Lane now |
+|---|---:|---:|---|
+| DispatchBaseNotificationTests | 31.7 s | 180 s | git |
+| WorktreeBaseSelectionTests | 31.4 s | none | git |
+| AgentTaskWorktreeContinuityTests | 91.8 s | 180 s | process, because the case is above half its limit |
+| DispatcherSiblingInspectionSchedulingTests | 23.4 s | 48 s | process, because it measures how fast 32 inspections drain |
+| AgentTaskWorktreeLockOutcomeTests | 205 s | 60 s for one wait | process |
+
+C508_IntentScanIsolation(query) of the first class took 90.4 s of 120 s until 4fc41a0f7f removed a wait of 90 s. There is no later time for it on record. The 23.4 seconds are the Windows maximum that the test names itself.
+
+So the strict lane of DispatchBase has 859 seconds, about 14 minutes, and the one of LandCleanup 1,111.
+
+**The helper commits.** The card, the kept sibling and its pending land were members of AgentTaskDispatchBaseGuardTests and are DispatchBaseSeed in Antiphon.Tests.Support now. DispatchSiblingSeed, SiblingInspectionFixture, FakeRepositoryLease and SiblingInspectionDispatch move there too. RecordingGitRepository goes with the project.
+
+**What the project references.** Antiphon.SessionRunner, for one case: C1213_RemoteSourceLandingKeepsLegacyIdentity runs the runner's own workspace service. That case is excluded on Windows, and the exclusion moves to the new suite.
+
+Without a price: AgentTaskWorktreeBaseResolverUnitTests, CardSiblingInspectionQueueUnitTests, CardSiblingInspectionServiceUnitTests, CardSiblingInventoryUnitTests, DispatchBaseWarningIntentUnitTests, DispatchPreparationTests, SiblingInspectionResultsTests, SiblingWarningReducerTests, SourceLandingCapabilityDeferTests.
+
+| Class | Old project | New project |
+|---|---|---|
+| Antiphon.Tests.Application.AgentTaskDispatchBaseGuardTests | Antiphon.Tests | Antiphon.Server.DispatchBase.Tests |
+| Antiphon.Tests.Application.AgentTaskWorktreeBaseCreateTests | Antiphon.Tests | Antiphon.Server.DispatchBase.Tests |
+| Antiphon.Tests.Application.AgentTaskWorktreeBaseResolverTests | Antiphon.Tests | Antiphon.Server.DispatchBase.Tests |
+| Antiphon.Tests.Application.AgentTaskWorktreeBaseResolverUnitTests | Antiphon.Tests | Antiphon.Server.DispatchBase.Tests |
+| Antiphon.Tests.Application.AgentTaskWorktreeBaseSyncDebtTests | Antiphon.Tests | Antiphon.Server.DispatchBase.Tests |
+| Antiphon.Tests.Application.AgentTaskWorktreeContinuityTests | Antiphon.Tests | Antiphon.Server.DispatchBase.Tests |
+| Antiphon.Tests.Application.AgentTaskWorktreeLockOutcomeTests | Antiphon.Tests | Antiphon.Server.LandCleanup.Tests |
+| Antiphon.Tests.Application.CardSiblingInspectionQueueUnitTests | Antiphon.Tests | Antiphon.Server.DispatchBase.Tests |
+| Antiphon.Tests.Application.CardSiblingInspectionServiceUnitTests | Antiphon.Tests | Antiphon.Server.DispatchBase.Tests |
+| Antiphon.Tests.Application.CardSiblingInventoryUnitTests | Antiphon.Tests | Antiphon.Server.DispatchBase.Tests |
+| Antiphon.Tests.Application.DelegateBranchDeliveryTests | Antiphon.Tests | Antiphon.Server.RunnerSettlement.Tests |
+| Antiphon.Tests.Application.DispatchBaseInspectionDiagnosticsTests | Antiphon.Tests | Antiphon.Server.DispatchBase.Tests |
+| Antiphon.Tests.Application.DispatchBaseNotificationTests | Antiphon.Tests | Antiphon.Server.DispatchBase.Tests |
+| Antiphon.Tests.Application.DispatchBaseWarningIntentUnitTests | Antiphon.Tests | Antiphon.Server.DispatchBase.Tests |
+| Antiphon.Tests.Application.DispatchPreparationTests | Antiphon.Tests | Antiphon.Server.DispatchBase.Tests |
+| Antiphon.Tests.Application.DispatchSiblingInspectionTests | Antiphon.Tests | Antiphon.Server.DispatchBase.Tests |
+| Antiphon.Tests.Application.DispatcherRemotePrepStarvationTests | Antiphon.Tests | Antiphon.Server.DispatchBase.Tests |
+| Antiphon.Tests.Application.DispatcherSiblingInspectionSchedulingTests | Antiphon.Tests | Antiphon.Server.DispatchBase.Tests |
+| Antiphon.Tests.Application.SiblingInspectionResultsTests | Antiphon.Tests | Antiphon.Server.DispatchBase.Tests |
+| Antiphon.Tests.Application.SiblingWarningReducerTests | Antiphon.Tests | Antiphon.Server.DispatchBase.Tests |
+| Antiphon.Tests.Application.SourceLandingCapabilityDeferTests | Antiphon.Tests | Antiphon.Server.PostLandMutation.Tests |
+| Antiphon.Tests.Application.WorktreeBaseSelectionTests | Antiphon.Tests | Antiphon.Server.DispatchBase.Tests |
+| Antiphon.Tests.Application.WorktreeDefaultAdmissionTests | Antiphon.Tests | Antiphon.Server.DispatchBase.Tests |
+| Antiphon.Tests.Application.WorktreeDefaultContinuationTests | Antiphon.Tests | Antiphon.Server.DispatchBase.Tests |
+| Antiphon.Tests.Application.WorktreeStartRefDispatchTests | Antiphon.Tests | Antiphon.Server.DispatchBase.Tests |
+
+
 ### Groups 4 and 5 — the cut and the order
 
 Read on 90d314836b and on master 31f53d8078 of 2026-12-28. The commits are those of seven days on master that touched a test file of the area; the first number leaves out the split itself, generated files and commits that touch more than 30 test files.
@@ -2206,7 +2277,7 @@ Five linked mirror classes have no file here and are not in the table.
 | Order | Batch | What it takes | Classes | Cases | Seconds | Without a price | Commits |
 |---|---|---|---:|---:|---:|---:|---:|
 | 1 | 5a | Review evidence, verification rounds, interim verification. Prepared on refactor/split-group5a-review-evidence | 34 | 338 | 2,696 | 15 | 2 |
-| 2 | 4a | The base of a dispatched worktree: selection, siblings, notifications. Needs a lane commit first | 28 | 550 | 4,276 | 10 | 6 |
+| 2 | 4a | The base of a dispatched worktree: selection, siblings, notifications. Prepared on refactor/split-group4a-dispatch-base | 25 | 516 | 4,236 | 9 | 6 |
 | 3 | 4c | Pipeline status, speed and handoff, holds, admission, sweeps | 24 | 346 | 1,553 | 14 | 9 |
 | 4 | 5c | Scripts and the two stacks, as far as the CARD-2082 roster lets them go | 24 | 411 | 81 | 20 | 14 |
 | 5 | 4b | Channels, distillation and the outbound transport | 28 | 482 | 2,868 | 15 | 19 |
@@ -2222,7 +2293,8 @@ The replies and the dispatcher were changed 40 and 48 times in the last week. Th
 
 | Batch | Project | Classes | Cases | Seconds | One wide, seconds | Without a price (strict) |
 |---|---|---:|---:|---:|---:|---:|
-| 4a | Antiphon.Server.DispatchBase.Tests (new) | 28 | 550 | 4,276 | 2,601, after the lane change 391 | 10 (2) |
+| 4a | Antiphon.Server.DispatchBase.Tests (new) | 22 | 485 | 2,917 | 1,262, after the lane change 859 | 8 (0) |
+| 4a | Three existing projects, one class each | 3 | 31 | 1,319 | 1,319 | 1 (1) |
 | 4b | Antiphon.Server.OutboundTransport.Tests (new) | 3 | 19 | 1,281 | 1,281 | 1 (1) |
 | 4b | Antiphon.Server.OutboundDelivery.Tests | 9 | 122 | 1,057 | 1,057 | 6 (2) |
 | 4b | Antiphon.Server.Channels.Tests | 11 | 217 | 200 | 194 | 5 (0) |
@@ -2235,7 +2307,7 @@ The replies and the dispatcher were changed 40 and 48 times in the last week. Th
 | 4f | Antiphon.Server.TaskReply.Tests (new) | 32 | 747 | 1,622 | 1,402 | 18 (1) |
 | 5a | Antiphon.Server.ReviewEvidence.Tests (new) | 34 | 338 | 2,696 | 1,443 | 15 (2) |
 
-**The one lane change that is needed** is in batch 4a. Its strict lane has 2,601 seconds, 43 minutes. Five classes start only git in scratch repositories they own: AgentTaskWorktreeLockOutcomeTests (948), DispatcherSiblingInspectionSchedulingTests (576), DispatchBaseNotificationTests (336), AgentTaskWorktreeContinuityTests (283) and WorktreeBaseSelectionTests (67). The shell that the scheduling class names is only the executable of an agent definition. This is read from the code and has to be confirmed when the batch is prepared. On the git lane they leave 391 seconds: DelegateBranchDeliveryTests, which runs a session runner and a web host, and WorktreeDefaultCallerTests, which starts pwsh.
+**The one lane change** is in batch 4a. Five classes start only git in scratch repositories they own. The preparation changed the lane of two of them; the other three have a case too close to its limit or measure a speed, and one of those three went to a project with a free strict lane. The section of group 4a has the times.
 
 **What needs the assembly census.** DelegationDispatchRecoveryBoundaryTests, PipelineSpeedIntegrationTests, DispatchHoldLedgerTests and 29 other classes of the batches have a method that the CARD-2082 roster defers. The census has to load their new project, or they stay.
 
