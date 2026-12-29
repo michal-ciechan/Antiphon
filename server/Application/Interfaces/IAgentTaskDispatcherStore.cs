@@ -154,6 +154,8 @@ public interface IAgentTaskDispatcherStore
 
     IAgentTaskReplyStore Replies { get; }
 
+    ILandNotificationStore LandNotifications { get; }
+
     ISessionMessageQueueStore Queue { get; }
 
     IUnitOfWork UnitOfWork { get; }

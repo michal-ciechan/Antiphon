@@ -40,6 +40,8 @@ public sealed partial class AgentTaskDispatcherStore(
 
     public IAgentTaskReplyStore Replies { get; } = replies;
 
+    public ILandNotificationStore LandNotifications { get; } = new LandNotificationStore(db);
+
     public ISessionMessageQueueStore Queue { get; } = queue;
 
     public IUnitOfWork UnitOfWork { get; } = unitOfWork;

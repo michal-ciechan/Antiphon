@@ -273,6 +273,22 @@ delivery state. The updated retention case uses the same in-process scanner.
 The named classes share one analyzer build per project and source revision.
 The settlement class runs in method groups to keep TUnit traces below 25 MiB.
 
+The CARD-2865 repair adds eight in-process cases. Each uses a shared schema
+template with its own clone. A Fresh start adds one standing owner and a
+successor session with a fake adapter. Its real launch path queues a boot
+probe when recovery has no message to carry. An EF fault cuts the first insert.
+Two isolated hosts share a task only for each contention case. A save barrier
+and PostgreSQL blocking evidence release the writer, without a fixed sleep.
+Only deadline scans use the fake clock. The queue needs its ordinary clock
+to observe a real submitted prompt. Assertions compare events, immutable notes,
+attempts and receipts. No new child, shell, global lock or limiter is involved.
+First attempts lock the selected tasks in ID order in one query per batch.
+The original red measurements for Blocked, Failed, Succeeded and Canceled
+were 38, 42, 36 and 29 EF commands, including immediate reconciliation.
+The first repair run measured the same counts. The Final rows share one
+analyzer build per project, with exact method partitions for the large
+settlement class and the dispatcher receipt file and statement budgets.
+
 The [five old faults pack](superpowers/plans/2026-12-29-five-old-faults.md) keeps the cache
 seed witness in the shell contract project. Each parameter row starts one Bash harness
 on Linux (WSL starts it on Windows) and about 14 filesystem and Bash executable starts

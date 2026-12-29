@@ -3016,9 +3016,8 @@ public sealed partial class AgentTaskReplyService
                 if (boundary is not null)
                     await boundary.ReachedAsync("settlement-before-commit", task.Id, task.Id, ct);
                 await transaction.CommitAsync(ct);
-            }
-            if (conflict is null)
                 observation.Completed();
+            }
         }
         // CARD-2720: the owner is released and published only after this settlement saved its supersession.
         var ownerSaved = conflict is null ? resolvedOwner?.Owner : null;
