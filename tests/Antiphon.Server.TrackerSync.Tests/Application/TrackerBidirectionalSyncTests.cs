@@ -85,6 +85,54 @@ public class TrackerBidirectionalSyncTests
         }
     }
 
+    /// <summary>A board that failed is reported as failed and tried again by the next run. The save of the next board
+    /// must not write its half of the work: nobody would be told of it.</summary>
+    [Test]
+    public async Task A_board_that_could_not_be_saved_is_not_written_with_the_next_board()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var fault = new ThrowOnceSaveInterceptor(when: context =>
+            context.ChangeTracker.Entries<CardComment>().Any(e => e.State == EntityState.Added));
+        var tempRoot = NewTempRoot();
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 8, 24, 12, 0, 0, TimeSpan.Zero));
+        AppDbContext Open(params ThrowOnceSaveInterceptor[] faults) => new(new DbContextOptionsBuilder<AppDbContext>(
+            TestDbFixture.CreateDbContextOptions(schema.ConnectionString)).AddInterceptors(faults).Options);
+        try
+        {
+            Graph[] graphs;
+            await using (var seed = Open())
+                graphs = [await SeedLinkedBoardAsync(seed, tempRoot, clock),
+                    await SeedLinkedBoardAsync(seed, tempRoot, clock, externalId: "acme/app#2")];
+            var at = clock.GetUtcNow().UtcDateTime.AddMinutes(-1);
+            var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                CommentsSince = [new("101", "acme/app#1", "alice", "one", "https://github.test/1", at, at),
+                    new("102", "acme/app#2", "alice", "two", "https://github.test/2", at, at)]
+            };
+
+            TrackerSyncRunResult first;
+            await using (var db = Open(fault))
+                first = await NewSut(db, fake, clock).RunAsync(boardId: null, CancellationToken.None);
+            // The order of the boards is not stated, so the fault takes whichever comes first.
+            var failed = first.Boards.Single(b => b.Error is not null).BoardId;
+            first.Boards.Single(b => b.Error is null).CommentsIn.ShouldBe(1);
+
+            await using (var verify = Open())
+            {
+                (await verify.CardComments.CountAsync(c => c.Card.BoardId != failed)).ShouldBe(1);
+                (await verify.CardComments.CountAsync(c => c.Card.BoardId == failed)).ShouldBe(0, "its sync was reported as failed");
+            }
+
+            await using (var db = Open())
+                (await NewSut(db, fake, clock).RunAsync(boardId: null, CancellationToken.None))
+                    .Boards.Single(b => b.BoardId == failed).CommentsIn.ShouldBe(1, "the next run brings and reports it");
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, true); } catch (IOException) { }
+        }
+    }
+
     [Test]
     public async Task Loop_pin_b_Antiphon_comment_out_echo_stamps_ExternalCommentId_with_zero_new_rows()
     {
@@ -1639,7 +1687,8 @@ public class TrackerBidirectionalSyncTests
         string tempRoot,
         FakeTimeProvider clock,
         ExternalIssueOrigin origin = ExternalIssueOrigin.ExternalImport,
-        string? importColumn = null)
+        string? importColumn = null,
+        string externalId = "acme/app#1")
     {
         var graph = await SeedBoardAsync(db, tempRoot, clock, syncOutCreate: false, importColumn: importColumn);
         var card = NewCard(graph, clock.GetUtcNow().UtcDateTime);
@@ -1648,7 +1697,7 @@ public class TrackerBidirectionalSyncTests
             Id = Guid.NewGuid(),
             CardId = card.Id,
             TrackerKind = TrackerKind.GitHubIssues,
-            ExternalId = "acme/app#1",
+            ExternalId = externalId,
             ExternalKey = "#1",
             Url = "https://github.test/acme/app/issues/1",
             RawPayloadJson = "{}",

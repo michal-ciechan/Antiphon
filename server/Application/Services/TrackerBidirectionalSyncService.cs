@@ -62,9 +62,16 @@ public sealed class TrackerBidirectionalSyncService
         var boards = await _store.LoadTrackedBoardsAsync(boardId, ct);
         var results = new List<TrackerSyncBoardResult>();
         var concurrentSkipped = false;
+        var forgotten = false;
 
-        foreach (var board in boards)
+        foreach (var listed in boards)
         {
+            // A failed board took the tracked state of the others with it: read this one again.
+            var board = forgotten
+                ? (await _store.LoadTrackedBoardsAsync(listed.Id, ct)).SingleOrDefault()
+                : listed;
+            if (board is null)
+                continue;
             if (!RunningBoards.TryAdd(board.Id, 0))
             {
                 concurrentSkipped = true;
@@ -81,6 +88,10 @@ public sealed class TrackerBidirectionalSyncService
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogWarning(ex, "Bidirectional tracker sync failed for board {BoardId}", board.Id);
+                // CARD-2866: the next board saves through the same context. What this one left there must not be written
+                // after it was reported as failed, and a row that cannot be saved must not fail the next board too.
+                _unitOfWork.Discard();
+                forgotten = true;
                 results.Add(new TrackerSyncBoardResult(
                     board.Id, board.Name, 0, 0, 0, 0, 0, 0, [], Error: ex.Message));
             }
