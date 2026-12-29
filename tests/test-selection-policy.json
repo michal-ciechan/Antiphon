@@ -6455,7 +6455,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "310cadd6ed7f6994a496260b59f9bdf63b19f701c027351d0bce909e1f40616c",
+  "catalogHash": "1838b843b515ee31e5251fb8187d57248450311627417127e3b0ecfa9e3bebb2",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",
