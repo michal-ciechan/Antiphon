@@ -31,6 +31,13 @@ pins. Compare the historical pins read-only using the built projection.
 Exercise SIGINT and SIGTERM with a local Docker stand-in through the CLI.
 The historical roster under docs is an input wherever COPY includes it.
 
+For the round 2 repair, CP-9 and CP-10 exercise probe interruption and a bare
+ignore negation. The affected release class and CP-6 are the repair's Final rows.
+The same Docker stand-in models an image removal conflict while its container
+is alive. Each new case adds one archived fixture and two Git calls, without
+real Docker or an additional test project. The separate release-pin witness
+requires built images before either release run starts.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
@@ -43,3 +50,5 @@ The historical roster under docs is an input wherever COPY includes it.
 | CP-6 | S2 | tests/Antiphon.Tests.Invariants | index | `/*/*/(TestFixtureCleanupGuardTests*)\|(DerivedImpactIndexInvariantTests*)/*` | R-2 | TestFixtureCleanupGuardTests, DerivedImpactIndexInvariantTests | 4 | 5 |
 | CP-7 | S3 | tests/Antiphon.Tests.Release | git-lane | `/*/*/ReleaseImageProofTests/*` | V-1, V-2, V-3 | Refuses_before_start_and_preserves_previous_run, Builds_only_archived_inputs_and_checks_both_apphosts_in_one_disconnected_container, Reuses_a_different_pin_only_for_an_identical_build_tree, Rejects_tampering_and_incomplete_resealed_evidence, Failed_proof_removes_only_its_tags_and_cannot_launch | 11 | 3 |
 | CP-8 | S2 | tests/Antiphon.ServerStack.Tests | docker-inputs | `/*/*/(ServerDockerInputsTests*)/*` | R-2 | ServerDockerInputsTests | 1 | 4 |
+| CP-9 | R2-red | tests/Antiphon.Tests.Release | probe-red | `/*/*/ReleaseImageProofTests/Interrupted_probe_removes_its_container_before_its_images` | V-2 | Interrupted_probe_removes_its_container_before_its_images | 1 | 4 |
+| CP-10 | R2-red | CP-9 | ignore-red | `/*/*/ReleaseImageProofTests/Bare_ignore_negation_refuses_before_building` | V-3 | Bare_ignore_negation_refuses_before_building | 1 | 2 |
