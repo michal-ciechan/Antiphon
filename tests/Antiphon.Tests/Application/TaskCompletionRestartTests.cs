@@ -76,7 +76,9 @@ public sealed class TaskCompletionRestartTests
     }
 
     [Test]
-    public async Task Stopped_caller_keeps_the_obligation_without_a_submission()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Stopped_caller_keeps_the_obligation_without_a_submission(bool resumes)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         using var workspace = new TempWorkspace();
@@ -95,6 +97,13 @@ public sealed class TaskCompletionRestartTests
         pending.DeliveryAttempts.ShouldBe(0);
         note.ConfirmedAt.ShouldBeNull();
 
+        if (resumes)
+        {
+            await db.AgentSessions.Where(s => s.Id == request.Caller)
+                .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Running));
+            await AssertRecoveredAsync(request, connection);
+            return;
+        }
         await ScanAsync(connection, clock: new FakeTimeProvider(new DateTimeOffset(note.CreatedAt.AddDays(8))));
         await db.Entry(note).ReloadAsync();
         await db.Entry(pending).ReloadAsync();
@@ -106,9 +115,10 @@ public sealed class TaskCompletionRestartTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task Fresh_start_carries_the_stopped_callers_note_to_one_confirmed_prompt(bool missedInsert)
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    public async Task Fresh_start_carries_the_stopped_callers_note_to_one_confirmed_prompt(bool missedInsert, bool heldInsert)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var connection = schema.ConnectionString;
@@ -121,7 +131,6 @@ public sealed class TaskCompletionRestartTests
         await db.AgentSessions.Where(s => s.Id == caller.SessionId)
             .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Stopped)
                 .SetProperty(s => s.StandingAgentId, caller.AgentId));
-        await TaskCompletionCrashWorker.SettleAsync(request, connection, missedInsert ? new RejectQueueInsert() : null);
         SystemPromptLaunchWorld.Factory(caller).ConfigureNext.Enqueue(adapter =>
             adapter.OnSubmitted = async body =>
             {
@@ -129,11 +138,22 @@ public sealed class TaskCompletionRestartTests
                 await EntryAsync(id, TranscriptKinds.UserPrompt, body, connection);
                 await EntryAsync(id, TranscriptKinds.TurnEnd, null, connection);
             });
-        var fresh = await SystemPromptLaunchWorld.StartAsync(caller, fresh: true);
-        var successor = Guid.Parse(fresh.PersistentSessionId!);
-        successor.ShouldNotBe(caller.SessionId);
-        if (missedInsert)
+        var successor = Guid.Empty;
+        async Task StartFreshAsync()
         {
+            var fresh = await SystemPromptLaunchWorld.StartAsync(caller, fresh: true);
+            successor = Guid.Parse(fresh.PersistentSessionId!);
+        }
+        await TaskCompletionCrashWorker.SettleAsync(request, connection,
+            heldInsert ? new BeforeInsert(StartFreshAsync) : missedInsert ? new RejectQueueInsert() : null);
+        if (!heldInsert) await StartFreshAsync();
+        successor.ShouldNotBe(Guid.Empty);
+        successor.ShouldNotBe(caller.SessionId);
+        if (missedInsert || heldInsert)
+        {
+            if (heldInsert)
+                (await db.SessionQueuedMessages.SingleAsync(m => m.SourceTaskId == request.Id)).AgentSessionId
+                    .ShouldBe(caller.SessionId, "the old insert finished after Fresh committed");
             // Without pending work Fresh owes a boot probe first. Finish that separate turn.
             await caller.Queue.FlushSessionAsync(successor, default);
             SystemPromptLaunchWorld.Factory(caller).Created.Single().SubmittedBodies
@@ -143,7 +163,7 @@ public sealed class TaskCompletionRestartTests
         await ScanAsync(connection, successor);
         await ScanAsync(connection);
         var note = await db.AgentTaskLandNotifications.SingleAsync(n => n.TaskId == request.Id);
-        var row = (await db.SessionQueuedMessages.Where(m => m.SourceTaskId == request.Id).ToListAsync())
+        var row = (await db.SessionQueuedMessages.AsNoTracking().Where(m => m.SourceTaskId == request.Id).ToListAsync())
             .ShouldHaveSingleItem("Fresh must carry the pending completion");
         row.AgentSessionId.ShouldBe(successor);
         row.SourceLandNotificationId.ShouldBe(note.Id);
@@ -153,6 +173,17 @@ public sealed class TaskCompletionRestartTests
         prompt.AgentSessionId.ShouldBe(successor);
         note.ConfirmingPromptSequence.ShouldBe(prompt.Sequence);
         note.State.ShouldBe(LandNotificationState.Confirmed);
+    }
+
+    private sealed class BeforeInsert(Func<Task> startFresh) : SaveChangesInterceptor
+    {
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData data, InterceptionResult<int> result, CancellationToken ct = default)
+        {
+            if (data.Context!.ChangeTracker.Entries<SessionQueuedMessage>().Any(e => e.State == EntityState.Added))
+                await startFresh();
+            return result;
+        }
     }
 
     [Test]
@@ -302,6 +333,191 @@ public sealed class TaskCompletionRestartTests
             rows[0].Status.ShouldBe(QueuedMessageStatus.Canceled);
             rows[0].DeliveryAttempts.ShouldBe(0);
         }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Cancel_stop_allows_an_independent_task_writer(bool supersededReview)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var workspace = new TempWorkspace();
+        var connection = schema.ConnectionString;
+        var request = await SeedAsync(connection, workspace.Path, AgentTaskStatus.Canceled, false);
+        await using var db = CreateContext(connection);
+        if (supersededReview)
+        {
+            var task = await db.AgentTasks.SingleAsync(t => t.Id == request.Id);
+            var subject = new ReviewSubject { Id = Guid.NewGuid(), Host = ReviewHost.GitHub, Repo = "owner/repo", PrNumber = 1 };
+            var run = new ReviewRun { Id = Guid.NewGuid(), SubjectId = subject.Id, Subject = subject,
+                Status = ReviewRunStatus.Running, Stage = ReviewStage.Review };
+            var node = new ReviewNodeExecution { Id = Guid.NewGuid(), RunId = run.Id, NodeId = "review",
+                Iteration = 1, Kind = ReviewNodeKind.Agent, ItemKey = "group", Status = ReviewNodeStatus.Superseded };
+            run.Nodes.Add(node);
+            db.ReviewRuns.Add(run);
+            task.ReviewerRunId = run.Id;
+            task.ReviewerNodeId = node.Id;
+            task.Role = AgentTaskRole.Review;
+            task.DispatchedAt = (await db.AgentSessions.SingleAsync(s => s.Id == request.Session)).StartedAt;
+            await db.SaveChangesAsync();
+        }
+        var stopper = new BlockingStopper();
+        using var host = TaskCompletionCrashWorker.BuildHost(connection, stopper: stopper);
+        await using var scope = host.Services.CreateAsyncScope();
+        var service = scope.ServiceProvider.GetRequiredService<AgentTaskService>();
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var cancel = supersededReview
+            ? service.RetireSupersededReviewTaskAsync(request.Id, guard.Token)
+            : service.CancelAsync(request.Id, guard.Token);
+        try
+        {
+            (await Task.WhenAny(cancel, stopper.Entered.Task)).ShouldBe(stopper.Entered.Task);
+            await using var writer = await db.Database.BeginTransactionAsync(guard.Token);
+            await db.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '500ms'", guard.Token);
+            (await db.AgentTasks.Where(t => t.Id == request.Id).ExecuteUpdateAsync(u => u
+                .SetProperty(t => t.Title, "Edited during stop")
+                .SetProperty(t => t.ConcurrencyToken, Guid.NewGuid()), guard.Token)).ShouldBe(1);
+            await writer.CommitAsync(guard.Token);
+        }
+        finally
+        {
+            stopper.Release.TrySetResult();
+            await cancel;
+        }
+        var saved = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == request.Id);
+        saved.Title.ShouldBe("Edited during stop");
+        saved.Status.ShouldBe(AgentTaskStatus.Canceled);
+        (await db.AgentTaskLandNotifications.CountAsync(n => n.TaskId == request.Id)).ShouldBe(1);
+    }
+
+    private sealed class BlockingStopper : IDelegateSessionStopper
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task KillAsync(Guid sessionId, CancellationToken ct)
+        {
+            Entered.TrySetResult();
+            return Release.Task.WaitAsync(ct);
+        }
+
+        public async Task<bool> KillGenerationAsync(Guid sessionId, DateTime generation, SessionTerminationSource source, CancellationToken ct)
+        {
+            await KillAsync(sessionId, ct);
+            return true;
+        }
+    }
+
+    [Test]
+    public async Task Cancel_save_after_stop_uses_normal_lock_budget_and_can_be_repeated()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var workspace = new TempWorkspace();
+        var connection = schema.ConnectionString;
+        var request = await SeedAsync(connection, workspace.Path, AgentTaskStatus.Canceled, false);
+        var fault = new RejectCancelSave();
+        using var host = TaskCompletionCrashWorker.BuildHost(connection, fault,
+            stopper: new RecordingSessionStopper { StopsSessionsIn = connection });
+        await using var scope = host.Services.CreateAsyncScope();
+        await Should.ThrowAsync<IOException>(() =>
+            scope.ServiceProvider.GetRequiredService<AgentTaskService>().CancelAsync(request.Id, default, request.Report));
+        await using var db = CreateContext(connection);
+        (await db.AgentSessions.SingleAsync(s => s.Id == request.Session)).Status.ShouldBe(SessionStatus.Stopped);
+        (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == request.Id)).Status.ShouldBe(AgentTaskStatus.Dispatched);
+        (await db.AgentTaskLandNotifications.AnyAsync(n => n.TaskId == request.Id)).ShouldBeFalse();
+        await TaskCompletionCrashWorker.SettleAsync(request, connection);
+        (await db.AgentTaskEvents.CountAsync(e => e.AgentTaskId == request.Id && e.Type == AgentTaskEventType.Canceled)).ShouldBe(1);
+        await AssertRecoveredAsync(request, connection);
+        fault.TimeoutAtSave.ShouldBe(await db.Database.SqlQueryRaw<string>("SELECT current_setting('lock_timeout') AS \"Value\"").SingleAsync());
+    }
+
+    private sealed class RejectCancelSave : SaveChangesInterceptor
+    {
+        public string? TimeoutAtSave { get; private set; }
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData data, InterceptionResult<int> result, CancellationToken ct = default)
+        {
+            var db = data.Context!;
+            if (!db.ChangeTracker.Entries<AgentTaskLandNotification>().Any(e => e.State == EntityState.Added))
+                return result;
+            TimeoutAtSave = await db.Database.SqlQueryRaw<string>("SELECT current_setting('lock_timeout') AS \"Value\"").SingleAsync(ct);
+            throw new IOException("End save failed after stop");
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Conflict_change_preserves_the_busy_callers_report(bool resolvedByHelper)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var workspace = new TempWorkspace();
+        var connection = schema.ConnectionString;
+        var request = await SeedAsync(connection, workspace.Path, AgentTaskStatus.Succeeded, false);
+        await EntryAsync(request.Caller, TranscriptKinds.UserPrompt, "Busy", connection);
+        await using var db = CreateContext(connection);
+        if (resolvedByHelper)
+        {
+            // Seed the merge-back result without running git. The report completed, but
+            // the conflict blocked the task in that very save.
+            var owner = await db.AgentTasks.SingleAsync(t => t.Id == request.Id);
+            owner.Workspace = WorkspaceMode.Worktree;
+            owner.Status = AgentTaskStatus.Blocked;
+            owner.FailureReason = "Rebase onto master conflicted in 1 file(s).";
+            owner.CompletedAt = DateTime.UtcNow;
+            owner.Result = request.Report;
+            var completed = new AgentTaskEvent { Id = Guid.NewGuid(), AgentTaskId = owner.Id,
+                Type = AgentTaskEventType.Completed, At = owner.CompletedAt.Value };
+            db.AgentTaskEvents.AddRange(completed, new AgentTaskEvent { Id = Guid.NewGuid(), AgentTaskId = owner.Id,
+                Type = AgentTaskEventType.Conflicted, At = completed.At, Detail = "Conflicts: file" });
+            var settings = new DelegationSettings { OutputDistillerEnabled = false };
+            var body = DelegationReportFormatter.BuildCompletionNote(owner, settings, request.Report, "merge conflict");
+            db.AgentTaskLandNotifications.Add(TaskCompletionNotification.Create(owner, completed, request.Report,
+                body, settings, DateTimeOffset.UtcNow, false));
+            await db.SaveChangesAsync();
+            await ScanAsync(connection);
+        }
+        else await TaskCompletionCrashWorker.SettleAsync(request, connection);
+        var pending = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.SourceTaskId == request.Id);
+        pending.Status.ShouldBe(QueuedMessageStatus.Pending);
+        pending.DeliveryAttempts.ShouldBe(0);
+        if (resolvedByHelper)
+        {
+            var helper = await SeedAsync(connection, workspace.Path, AgentTaskStatus.Succeeded, false, parent: request.Caller);
+            await db.AgentTasks.Where(t => t.Id == helper.Id).ExecuteUpdateAsync(u => u
+                .SetProperty(t => t.Role, AgentTaskRole.Merge).SetProperty(t => t.ParentTaskId, request.Id)
+                .SetProperty(t => t.RootTaskId, request.Id));
+            await TaskCompletionCrashWorker.SettleAsync(helper, connection);
+        }
+        else
+        {
+            // Land conflicts are later than the Completed event. Land writes its own notice.
+            var owner = await db.AgentTasks.SingleAsync(t => t.Id == request.Id);
+            owner.Status = AgentTaskStatus.Blocked;
+            owner.FailureReason = "Landing rebase conflicted.";
+            var land = new AgentTaskLandRequest { Id = Guid.NewGuid(), TaskId = owner.Id, IsPending = true,
+                State = LandRequestState.NeedsResolution, ParentSessionId = request.Caller, ReplyTo = AgentTaskReplyTo.Session };
+            var conflict = new AgentTaskEvent { Id = Guid.NewGuid(), AgentTaskId = owner.Id, At = DateTime.UtcNow,
+                Type = AgentTaskEventType.Conflicted, Detail = owner.FailureReason, LandRequestId = land.Id };
+            db.AgentTaskLandRequests.Add(land);
+            db.AgentTaskEvents.Add(conflict);
+            db.AgentTaskLandNotifications.Add(LandNotificationPayload.Create(land, conflict, LandNotificationKind.Conflict));
+            await db.SaveChangesAsync();
+        }
+        (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == request.Id)).Status.ShouldBe(
+            resolvedByHelper ? AgentTaskStatus.Succeeded : AgentTaskStatus.Blocked);
+        await ScanAsync(connection);
+        await EntryAsync(request.Caller, TranscriptKinds.TurnEnd, null, connection);
+        // One flush per conversation, including the helper and the outcome.
+        for (var turn = 0; turn < (resolvedByHelper ? 3 : 2); turn++)
+            await ScanAsync(connection, request.Caller);
+        await ScanAsync(connection);
+        var note = await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == pending.SourceLandNotificationId);
+        note.State.ShouldBe(LandNotificationState.Confirmed);
+        var prompts = await db.TranscriptEntries.Where(e => e.AgentSessionId == request.Caller
+            && e.Kind == TranscriptKinds.UserPrompt).ToListAsync();
+        prompts.Single(e => e.Text!.Contains(request.Report)).Sequence.ShouldBe(note.ConfirmingPromptSequence!.Value);
+        prompts.ShouldContain(e => e.Text!.Contains(resolvedByHelper ? "Conflict resolved by merge task" : "Landing rebase conflicted."));
     }
 
     private static async Task<TaskCompletionCrashWorker.Request> SeedAsync(
@@ -464,7 +680,8 @@ internal static class TaskCompletionCrashWorker
         await host.StopAsync();
     }
 
-    internal static IHost BuildHost(string connection, IInterceptor? observer = null, TimeProvider? clock = null) =>
+    internal static IHost BuildHost(string connection, IInterceptor? observer = null, TimeProvider? clock = null,
+        IDelegateSessionStopper? stopper = null) =>
         new HostBuilder().ConfigureServices(services =>
         {
             services.AddDbContext<AppDbContext>(o =>
@@ -478,7 +695,7 @@ internal static class TaskCompletionCrashWorker
             services.AddSingleton(Options.Create(new AgentSessionSettings()));
             services.AddSingleton(Options.Create(new ChannelBridgeSettings()));
             services.AddSingleton(Options.Create(new SupervisionSettings()));
-            services.AddSingleton<IDelegateSessionStopper, RecordingSessionStopper>();
+            services.AddSingleton<IDelegateSessionStopper>(stopper ?? new RecordingSessionStopper());
             services.AddSingleton<DelegationWorkspaceResolver>();
             services.AddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
             services.AddSingleton<AgentSessionRuntime>();
