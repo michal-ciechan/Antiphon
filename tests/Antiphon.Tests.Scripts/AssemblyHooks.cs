@@ -21,7 +21,7 @@ internal static class AssemblyHooks
     {
         PtyBackendEnvGuard.ClearInheritedPtyBackend();
         // The lane rows ProcessSpawnLimitTests held while these classes were in Antiphon.Tests.
-        RequireLimiter<ProcessSpawnLimit>(typeof(BuildSlotScriptTests));
+        RequireLimiter<ProcessSpawnLimit>(typeof(BuildSlotScriptTests), typeof(LiveLaneFingerprintTests), typeof(LiveLaneFingerprintInvariantTests));
         // Its only children are git (the seeded repositories and the HEAD and restore drift), each in the case's own
         // repository; the row and validate verbs run in process (unit 20). No port, no change to this process's directory,
         // and no file this process wrote is exec'd.
