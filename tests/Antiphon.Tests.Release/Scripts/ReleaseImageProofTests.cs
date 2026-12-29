@@ -292,8 +292,6 @@ public sealed class ReleaseImageProofTests
             Put(".dockerignore", "*\n");
             Put("Dockerfile", "COPY . .\n");
             Put("src/untracked", "untracked");
-            World.RealGit = (dir, args) => args.Contains("ls-tree") || args.Contains("archive")
-                ? NightlyNativeGit.Run(dir, args) : World.Git.Run(dir, args);
             World.Behaviour = launch =>
             {
                 var args = launch.Arguments;

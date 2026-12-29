@@ -13,22 +13,32 @@ scripts/antiphon release-image-proof --sha <full-sha> --context <docker-context>
 ```
 
 On Windows use `scripts\antiphon.cmd` with the same flags. Choose a Docker context
-that builds Linux amd64 images. Each build takes a slot. The command archives
+that builds Linux amd64 images with Buildx provenance enabled. Each build takes a slot
+and uses `--pull`. The command archives
 the commit once, builds `session-testing`, `runtime`, `receipt-probe` and the root
 server in order, checks image IDs, sizes and revision labels, then runs a single
 unprivileged `session-testing` container by ID. It overrides the entrypoint,
 disables networking and uses no mounts. It checks tool versions and restores,
 builds and runs net9.0 and net10.0 apphosts using the pin's SDK policy and empty
-package sources. It removes its private tags, including on failure. It never
+package sources. Ctrl+C and SIGTERM stop the leased child and run the same tag
+and scratch cleanup as other failures. The command never
 pushes, invokes Compose, starts the stack or changes a deployment.
 
 The SHA-256 digest in `release-image-proof.json` covers the proof including the
-built SHA, Git modes and object IDs, target measurements, checks and result.
-The archive and launch comparison use the same path list in `ReleaseImageProof.Inputs`.
-It includes the client, server, src and runner Docker trees, the shared top-level
-`scripts/lib/*.cs` files, build settings, Dockerfiles, ignore rules and copied
-helpers. Keep the list aligned when adding new build inputs. Changes outside
-the archive, such as release notes, permit reuse. Give the command sole ownership
+built SHA, Git modes and object IDs, context membership, target measurements,
+checks and result. Schema 2 records the base image URIs and SHA-256 digests
+from each build's [Buildx metadata](https://docs.docker.com/reference/cli/docker/buildx/build/#metadata-file).
+Missing base evidence fails the proof. Compare receipts to see a tag move.
+Admission checks the recorded build offline. Rebuild to refresh bases or replace
+an earlier schema.
+
+`ReleaseImageInputs.Read` selects tracked blobs from the pin for both the archive
+and admission. Each Dockerfile uses its own adjacent `.dockerignore` when present,
+otherwise the root rules. Local `COPY` paths narrow the selection. The three runner
+targets share `COPY . .`, so even nested documentation and rosters can count.
+The server takes only the paths it copies. The active Dockerfile and ignore file
+are included in each context. Unsupported input syntax, links and submodules in
+the selection require a review of the projection before building. Give the command sole ownership
 of its scratch directory, tags and receipt. Concurrent outside writes are unsupported.
 
 ## Staged server2 rolling rollout (CARD-0934)
