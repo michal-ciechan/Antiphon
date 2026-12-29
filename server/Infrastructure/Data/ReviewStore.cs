@@ -48,7 +48,7 @@ public sealed class ReviewStore(AppDbContext db) : IReviewStore
             .Where(r => r.PendingRoundDueAt != null && r.PendingRoundHead != null && r.Status != ReviewRunStatus.Merged
                         && r.Status != ReviewRunStatus.Closed && r.Status != ReviewRunStatus.SkippedBudget)
             .OrderBy(r => r.PendingRoundDueAt)
-            .Select(r => new ReviewPendingRoundRow(r.Id, r.PendingRoundHead!, r.PendingRoundDueAt!.Value))
+            .Select(r => new ReviewPendingRoundRow(r.Id, r.PendingRoundHead!, r.PendingRoundDueAt!.Value, r.PendingRoundPushes))
             .ToListAsync(ct);
 
     public async Task<IReadOnlyList<Guid>> AwaitingChecksRunIdsAsync(CancellationToken ct) =>
