@@ -471,8 +471,8 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
             Interlocked.Increment(ref calls);
             using var registration = token.Register(() => cancelled.TrySetResult());
             entered.TrySetResult();
-            await Task.Delay(Timeout.InfiniteTimeSpan, token);
-            return new DriverResult(0, "finished", "");
+            await cancelled.Task;
+            throw new OperationCanceledException(token);
         });
         var run = NewBoundRun(CommandManifest(2), attempt: null, parallel: 1);
         var guard = new ScriptedOwnerGuard();
