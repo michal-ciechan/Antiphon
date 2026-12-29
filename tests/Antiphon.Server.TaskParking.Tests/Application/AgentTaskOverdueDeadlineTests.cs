@@ -119,6 +119,67 @@ public class AgentTaskOverdueDeadlineTests
         (await after.AgentTaskEvents.CountAsync(e => e.AgentTaskId == open && e.Type == AgentTaskEventType.Failed)).ShouldBe(1);
     }
 
+    /// <summary>Related tasks are read as one graph. The one whose failure was not saved must not come back with another
+    /// one as Failed in memory: the same sweep or the next one on that context would then skip it.</summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task a_failure_that_was_not_saved_does_not_come_back_with_a_related_task(bool parentsFirst)
+    {
+        await using var one = new Scenario();
+        await using var two = new Scenario();
+        await using var three = new Scenario();
+        Scenario[] scenarios = [one, two, three];
+        var ids = new List<Guid>();
+        foreach (var scenario in scenarios)
+        {
+            ids.Add(await scenario.SeedTaskAsync(dispatchedMinutesAgo: 150_000));
+            await scenario.SeedEntriesAsync((TranscriptKinds.UserPrompt, "the brief", 149_000), (TranscriptKinds.TurnEnd, null, 148_000));
+        }
+
+        await using (var db = CreateContext())
+            for (var i = 0; i < 2; i++)
+            {
+                var (child, parent) = parentsFirst ? (ids[i + 1], ids[i]) : (ids[i], ids[i + 1]);
+                await db.AgentTasks.Where(t => t.Id == child).ExecuteUpdateAsync(u => u.SetProperty(t => t.ParentTaskId, parent));
+            }
+
+        Guid faulted = default;
+        var (harness, _) = CreateHarness(saveInterceptor: new ThrowOnceSaveInterceptor(when: db =>
+        {
+            var hit = db.ChangeTracker.Entries<AgentTask>().FirstOrDefault(e => ids.Contains(e.Entity.Id)
+                && e.State == EntityState.Modified && e.Entity.Status == AgentTaskStatus.Failed);
+            if (hit is not null && faulted == default)
+                faulted = hit.Entity.Id;
+            return hit is not null;
+        }));
+        try
+        {
+            await harness.FailOverdueTasksAsync(CancellationToken.None);
+            await using (var verify = CreateContext())
+                foreach (var id in ids)
+                {
+                    (await verify.AgentTasks.SingleAsync(t => t.Id == id)).Status
+                        .ShouldBe(id == faulted ? AgentTaskStatus.Working : AgentTaskStatus.Failed);
+                    (await verify.AgentTaskEvents.CountAsync(e => e.AgentTaskId == id && e.Type == AgentTaskEventType.Failed))
+                        .ShouldBe(id == faulted ? 0 : 1);
+                }
+
+            await harness.FailOverdueTasksAsync(CancellationToken.None);
+            await using var after = CreateContext();
+            foreach (var id in ids)
+            {
+                (await after.AgentTasks.SingleAsync(t => t.Id == id)).Status.ShouldBe(AgentTaskStatus.Failed);
+                (await after.AgentTaskEvents.CountAsync(e => e.AgentTaskId == id && e.Type == AgentTaskEventType.Failed)).ShouldBe(1);
+            }
+        }
+        finally
+        {
+            await using var db = CreateContext();
+            await db.AgentTasks.Where(t => ids.Contains(t.Id)).ExecuteUpdateAsync(u => u.SetProperty(t => t.ParentTaskId, (Guid?)null));
+        }
+    }
+
     [Test]
     public async Task an_overdue_pool_delegate_keeps_its_row_idle_while_the_session_lives()
     {

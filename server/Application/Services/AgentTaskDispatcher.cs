@@ -4212,7 +4212,8 @@ public sealed partial class AgentTaskDispatcher
         var pauses = await TaskDeadlinePolicy.PausesAsync(_store.Deadlines, open, UtcNow(), ct);
 
         var failed = 0;
-        foreach (var task in open)
+        var forgotten = false;
+        foreach (var listed in open)
         {
             ct.ThrowIfCancellationRequested();
 
@@ -4223,9 +4224,15 @@ public sealed partial class AgentTaskDispatcher
             // tick. RunSweepAsync stays the outer net for anything outside the loop.
             try
             {
-                // Read before an earlier task's failure was forgotten below; the step changes it only after a reload.
-                _store.AttachIfDetached(task);
-                if (await TryFailOverdueAsync(task, pauses.GetValueOrDefault(task.Id), ct))
+                // The rows read above are detached once a failure was forgotten below, and related tasks among them would
+                // bring its Failed status back into the context: read this one again.
+                var task = forgotten ? await _store.Tasks.FindTaskTrackedAsync(listed.Id, ct) : listed;
+                if (task is null)
+                    continue;
+                var paused = task.ConcurrencyToken == listed.ConcurrencyToken
+                    ? pauses.GetValueOrDefault(task.Id)
+                    : await TaskDeadlinePolicy.PauseAsync(_store.Deadlines, task, UtcNow(), ct);
+                if (await TryFailOverdueAsync(task, paused, ct))
                     failed++;
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -4233,10 +4240,11 @@ public sealed partial class AgentTaskDispatcher
                 // CARD-2866: a Failed status, its event and its notices stay tracked after a failed save, and the next
                 // task's save would write them for a caller that is never told.
                 _store.Discard();
+                forgotten = true;
                 _logger.LogError(
                     ex, "Overdue-deadline evaluation of task {ShortId} failed; the sweep continues "
                     + "with the remaining {Count} task(s)",
-                    DelegationReportFormatter.Short(task.Id), open.Count - 1);
+                    DelegationReportFormatter.Short(listed.Id), open.Count - 1);
             }
         }
 
