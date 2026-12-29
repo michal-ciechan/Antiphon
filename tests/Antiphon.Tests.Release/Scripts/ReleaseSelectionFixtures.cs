@@ -113,6 +113,16 @@ internal static class ReleaseSelectionFixtures
 {
     public const string CardId = "e83e4f3f-7b8c-45e1-8d93-5b337e343f53";
 
+    public static string MinimalTestProject(string items = "") => $$"""
+        <Project Sdk="Microsoft.NET.Sdk">
+          <PropertyGroup>
+            <TargetFramework>net9.0</TargetFramework>
+            <IsTestProject>true</IsTestProject>
+          </PropertyGroup>
+          {{items}}
+        </Project>
+        """;
+
     /// <summary>New-RSRequest: a Full attempt of candidateSha in releaseRoot (run run-1, attempt 1), its timing root named with a non-ASCII letter.</summary>
     public static ReleaseSelectionRequest Request(string repositoryRoot, string releaseRoot, string candidateSha, Action<ReleaseSelectionRequest>? change = null)
     {

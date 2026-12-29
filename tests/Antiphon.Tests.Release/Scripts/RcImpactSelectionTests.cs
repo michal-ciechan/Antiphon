@@ -3,6 +3,7 @@ using Antiphon.Nightly;
 using Antiphon.Tests.Scripts.Nightly;
 using Shouldly;
 using TUnit.Core;
+using static Antiphon.Tests.Scripts.ReleaseSelectionFixtures;
 
 namespace Antiphon.Tests.Scripts;
 
@@ -67,12 +68,19 @@ public sealed class RcImpactSelectionTests
                  "edges":[{"path":"edge","classes":["{{name}}","SampleTests"]}],
                  "cappedPaths":[{"path":"owed","reason":"cap","owed":2,"owedClasses":["{{name}}","SampleTests"]}]}
                 """,
-            ["tests/Other/O.csproj"] = "<Project />",
-            ["tests/SharedLink/S.csproj"] = """<Project><ItemGroup><Compile Include="../Shared/XTests.cs" /></ItemGroup></Project>""",
-            ["tests/Link/L.csproj"] = """
-                <Project><ItemGroup><Compile Include="..\Other\YTests.cs" />
-                <Compile Include="../Other/First.cs" /><Compile Include="../Other/Base.cs" /></ItemGroup></Project>
-                """,
+            ["tests/Other/O.csproj"] = MinimalTestProject(),
+            ["tests/SharedLink/S.csproj"] = MinimalTestProject("""
+                <ItemGroup>
+                  <Compile Include="../Shared/XTests.cs" />
+                </ItemGroup>
+                """),
+            ["tests/Link/L.csproj"] = MinimalTestProject("""
+                <ItemGroup>
+                  <Compile Include="..\Other\YTests.cs" />
+                  <Compile Include="../Other/First.cs" />
+                  <Compile Include="../Other/Base.cs" />
+                </ItemGroup>
+                """),
             ["tests/Shared/XTests.cs"] = "class XTests { [Test] public void X() {} }",
             ["tests/Other/YTests.cs"] = "class YTests { [Test] public void Y() {} }",
             ["tests/Other/Base.cs"] = "abstract class ContractTests { [Test] public void Run() {} }",
