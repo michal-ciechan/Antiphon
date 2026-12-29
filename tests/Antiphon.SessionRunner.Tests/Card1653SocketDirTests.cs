@@ -30,6 +30,25 @@ public class Card1653SocketDirTests
     private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
 
     [Test]
+    public async Task Fake_host_refuses_launch_when_pid_publication_fails(CancellationToken cancellationToken)
+    {
+        var root = TestSessionLogRoot.Create("c2295-publish");
+        var source = PtyHostFakeHost.WriteFakeHostSource(root);
+        Directory.CreateDirectory(Path.Combine(root, "fake-host.pid"));
+        // The pre-fix launcher can start a child despite the failed write. Give that child no work.
+        File.WriteAllText(Path.Combine(source, "fakePtyHost.exe"), "#!/bin/sh\nexit 0\n");
+        using var launcher = Process.Start(new ProcessStartInfo(Path.Combine(source, PtyHostLauncher.HostExeName))
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        })!;
+        await launcher.WaitForExitAsync(cancellationToken);
+
+        launcher.ExitCode.ShouldNotBe(0);
+        (await launcher.StandardOutput.ReadToEndAsync(cancellationToken)).ShouldBeEmpty();
+    }
+
+    [Test]
     public void Ensure_safe_creates_an_absent_directory_owner_only()
     {
         var dir = Path.Combine(NewRoot(), "s", "sock");
