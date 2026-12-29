@@ -57,7 +57,8 @@ public class AgentSessionServiceIntegrationTests
             { KillGraceMs = 100, SessionLogPath = Path.Combine(scratch.FullName, "logs") });
         using var cancel = new CancellationTokenSource();
         var launch = service.StartAsync(new StartAgentSessionRequest(graph.Card.Id, "claude", AgentKind.ClaudeCode, "do not send"),
-            RunnerClaudeAdapterEffortPromptTests.Spec() with { Cwd = scratch.FullName }, cancel.Token);
+            // No generation in the spec, as in production: the service takes it from the session row.
+            RunnerClaudeAdapterEffortPromptTests.Spec() with { Cwd = scratch.FullName, AcceptedStartedAt = null }, cancel.Token);
         try
         {
             await atFloor.Task.WaitAsync(TimeSpan.FromSeconds(10));
