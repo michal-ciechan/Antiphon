@@ -209,6 +209,24 @@ duration already includes its children. In one Windows trace, 547 git calls took
 12. Does the executed filter select just the intended classes and cases, including parameter
     rows and any matches introduced by wildcards?
 
+The [runner fault tests for CARD-0872, CARD-0857 and CARD-0878](superpowers/plans/2026-12-29-runner-faults.md)
+use one local endpoint or synthetic home per case. The new Herdr request and Grok
+configuration cases start no children. A request signal gates the fake clock, and
+the assertions check cancellation, availability, event delivery and peer identity.
+The owned peer case reuses one pwsh process for two calls, about 0.6 seconds of
+Windows startup. Each connection checks the socket and its parent once. Grok
+fixtures create an empty repository in process with libgit2. Only the separate
+offline comparison needs a shell and two CLI inspections.
+
+Standing recovery keeps its isolated database state and existing process limiter.
+Each trial needs a fresh PtyHost and FakeClaude to exercise process exit, matching
+the 1.2 second Windows startup estimate before database work. Native Windows timing
+is pending. The 30 Linux trials took 76.8 seconds of test time in one host. They
+reuse the adapter's snapshot, wait for launch queue idle and advance the supervisor
+clock. No new sleeps, repeated tree scans or global locks are needed. Fresh TRX
+confirmed the selected methods and named classes. CP-6 through CP-8 reuse CP-5's
+analyzer build. After repairs only the affected projects were rebuilt.
+
 The [CARD-0825 child environment witnesses](superpowers/plans/2026-12-29-card-0825-build-child-environment.md)
 exercise two checkpoint start records in process and one real slot child under
 the existing assembly-local limiter. Windows start cost for that child is about
