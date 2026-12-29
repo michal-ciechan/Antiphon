@@ -552,6 +552,8 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
     /// <summary>
     /// Looks for an already committed prompt on the session that owns the receipt. A carried
     /// completion must use its new destination, just as it does during ordinary reconciliation.
+    /// CARD-2880: a prompt with the row's own pointer counts only when the pointer leads to the note's text. When the
+    /// file cannot be read just now, the note is kept and asked again.
     /// </summary>
     private async Task<bool> HasStoredReceiptAsync(AgentTaskLandNotification note, SessionQueuedMessage row, CancellationToken ct)
     {
@@ -562,10 +564,20 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
         if (target is not Guid session || session == Guid.Empty) return false;
         var tolerance = (supervision?.Value ?? new SupervisionSettings()).DeliveryVerification.UnobservableBaselineConfirmClockToleranceSeconds;
         var expected = new HashSet<string>(StringComparer.Ordinal) { note.Body, row.Body };
+        var ownPointer = row.Body != note.Body && OwnedSpillPointer.Is(row);
         if (TaskCompletionNotification.TryReadDelivery(note.CompletionDeliveryJson) is { } rendering)
+        {
             expected.Add(rendering.WireText);
+            ownPointer &= rendering.WireText != row.Body;
+        }
         foreach (var text in expected)
-            if (await store.FindReceiptAsync(session, note, row, text, tolerance, ct) is not null) return true;
+        {
+            if (await store.FindReceiptAsync(session, note, row, text, tolerance, ct) is null) continue;
+            if (!ownPointer || text != row.Body) return true;
+            var folder = row.RemoteSpillBody is null ? await store.SessionFolderByIdAsync(row.AgentSessionId, ct) : null;
+            if (await OwnedSpillPointer.FindContentAsync(row, note.Body, note.ContentDigest, folder, ct)
+                is OwnedSpillPointer.FileContent.Same or OwnedSpillPointer.FileContent.Unknown) return true;
+        }
         return false;
     }
 

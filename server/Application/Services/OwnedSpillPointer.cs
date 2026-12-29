@@ -37,24 +37,29 @@ internal static class OwnedSpillPointer
     /// or that cannot be read, proves nothing.
     /// </summary>
     internal static async Task<bool> LeadsToAsync(
+        SessionQueuedMessage row, string body, string? digest, AgentSession? session, CancellationToken ct) =>
+        await FindContentAsync(row, body, digest, session, ct) == FileContent.Same;
+
+    /// <summary>
+    /// The same question for a caller that must tell "not this text" from <see cref="FileContent.Unknown"/>, a file
+    /// that cannot be read just now.
+    /// </summary>
+    internal static async Task<FileContent> FindContentAsync(
         SessionQueuedMessage row, string body, string? digest, AgentSession? session, CancellationToken ct)
     {
-        if (!Is(row)) return false;
-        if (row.RemoteSpillBody is { } held) return held == body;
-        if (session is null || session.Id != row.AgentSessionId) return false;
+        if (!Is(row)) return FileContent.Different;
+        if (row.RemoteSpillBody is { } held) return held == body ? FileContent.Same : FileContent.Different;
+        if (session is null || session.Id != row.AgentSessionId) return FileContent.Missing;
         var stem = row.Id.ToString("D");
         var released = digest is not null && row.ContentDigest == digest
             && row.RemoteSpillRelativePath == TypedBodySpill.InboxRelativePath(stem)
             && row.DeliveryVerdict is DeliveryVerdict.Delivered or DeliveryVerdict.LateConfirmed;
-        if (!string.IsNullOrWhiteSpace(session.RunnerCwd)) return released;
-        if (string.IsNullOrWhiteSpace(session.Cwd)) return false;
+        var withoutFile = released ? FileContent.Same : FileContent.Missing;
+        if (!string.IsNullOrWhiteSpace(session.RunnerCwd)) return withoutFile;
+        if (string.IsNullOrWhiteSpace(session.Cwd)) return FileContent.Missing;
         var path = TypedBodySpill.InboxAbsolutePath(session.Cwd, stem);
-        return await ReadAsync(path, () => Compare(path, body), ReadWait, ct) switch
-        {
-            FileContent.Same => true,
-            FileContent.Missing => released,
-            _ => false,
-        };
+        var content = await ReadAsync(path, () => Compare(path, body), ReadWait, ct);
+        return content == FileContent.Missing ? withoutFile : content;
     }
 
     /// <summary>

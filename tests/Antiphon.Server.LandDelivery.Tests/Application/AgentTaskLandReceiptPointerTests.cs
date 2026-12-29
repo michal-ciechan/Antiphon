@@ -20,6 +20,7 @@ namespace Antiphon.Tests.Application;
 public sealed class AgentTaskLandReceiptPointerTests
 {
     private const string Mismatch = "queue_pointer_content_mismatch";
+    private const string Expired = AgentTaskLandNotificationService.ReceiptExpiredCode;
 
     [Test]
     [Arguments("local", true, null)]
@@ -44,6 +45,13 @@ public sealed class AgentTaskLandReceiptPointerTests
     [Arguments("local, moved, prompt in the old session", false, null)]
     [Arguments("remote, moved, prompt in the old session", false, null)]
     [Arguments("remote, text held, moved, prompt in the old session", false, null)]
+    [Arguments("local, another text in the file, past the expiry", false, Expired)]
+    [Arguments("local, moved, another text in the file, past the expiry", false, Expired)]
+    [Arguments("remote, another text held, past the expiry", false, Expired)]
+    [Arguments("local, the file cannot be read, past the expiry", false, Mismatch)]
+    [Arguments("local, moved, the file cannot be read, past the expiry", false, Mismatch)]
+    [Arguments("local, the file cannot be read, no prompt, past the expiry", false, Expired)]
+    [Arguments("local, file gone, past the expiry", true, null)]
     [Arguments("remote, stuck before, no prompt", false, null)]
     public async Task C2880_A_note_typed_as_a_pointer_is_confirmed_by_its_own_receipt_only(string arm, bool confirmed, string? error)
     {
@@ -97,9 +105,11 @@ public sealed class AgentTaskLandReceiptPointerTests
         await ReconcileAsync(schema.ConnectionString, h, note.Id);
 
         var after = await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == note.Id);
-        (after.State, after.LastErrorCode).ShouldBe((confirmed ? LandNotificationState.Confirmed : LandNotificationState.AwaitingReceipt, error));
+        (after.State, after.LastErrorCode).ShouldBe((confirmed ? LandNotificationState.Confirmed
+            : error == Expired ? LandNotificationState.LegacyUnverified : LandNotificationState.AwaitingReceipt, error));
         after.ConfirmingPromptSequence.ShouldBe(confirmed ? prompt.Sequence : null);
-        (await new AttentionStore(db).ListUnconfirmedLandNotesAsync(100, 100, CancellationToken.None)).Any(n => n.Id == note.Id).ShouldBe(!confirmed);
+        (await new AttentionStore(db).ListUnconfirmedLandNotesAsync(100, 100, CancellationToken.None)).Any(n => n.Id == note.Id)
+            .ShouldBe(!confirmed && error != Expired);
         h.Adapter.SubmittedBodies.Count.ShouldBe(1, "looking for a receipt types nothing");
     }
 
@@ -152,6 +162,64 @@ public sealed class AgentTaskLandReceiptPointerTests
             ? (LandNotificationState.Confirmed, null, prompt.Sequence)
             : (LandNotificationState.AwaitingReceipt, Mismatch, null));
         after.ParentSessionId.ShouldBe(h.SessionId, "the note keeps its parent");
+    }
+
+    /// <summary>
+    /// The first attempt was refunded before a byte was typed, so the file lies in the old folder (or on the runner) and
+    /// the row is carried as a pointer. The new conversation starts in another folder and must find the text there.
+    /// </summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2880_A_refunded_pointer_that_moves_brings_its_text_along(bool fromRemote)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var connection = schema.ConnectionString;
+        await using var h = await SystemPromptLaunchWorld.CreateHarnessAsync(true, new()
+        {
+            ConnectionString = connection, PreserveDatabaseOnDispose = true, ConfigureServices = s => s.AddSingleton<RemoteSpillCourier>(),
+        });
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connection));
+        var note = await SeedAsync(db, h.SessionId);
+        await ReconcileAsync(connection, h, note.Id);
+        var old = await db.AgentSessions.SingleAsync(s => s.Id == h.SessionId);
+        old.Cwd = Directory.CreateDirectory(Path.Combine(h.TempRoot, "old-folder")).FullName;
+        if (fromRemote) (old.RunnerId, old.RunnerStoreId, old.RunnerCwd) = ("c2880-runner", Guid.NewGuid(), "/runner/only/c2880");
+        await db.SaveChangesAsync();
+        h.Adapter.BeforeConditionalAdmission = (_, _) =>
+        {
+            h.Adapter.RenderedScreenOverride = ClaudeDialogFixture.CapturedPermissionFrame;
+            return Task.CompletedTask;
+        };
+        await h.MarkIdleAsync();
+        await h.Queue.OnTurnEndAsync(h.SessionId, CancellationToken.None);
+        var waiting = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.SourceLandNotificationId == note.Id);
+        (waiting.Status, waiting.DeliveryAttempts, OwnedSpillPointer.Is(waiting), waiting.RemoteSpillBody)
+            .ShouldBe((QueuedMessageStatus.Pending, 0, true, note.Body), "refunded, already a pointer");
+        h.Adapter.SubmittedBodies.ShouldBeEmpty();
+
+        (old.Status, old.StandingAgentId) = (SessionStatus.Stopped, h.AgentId);
+        // There is no runner in this test that could say the old process is gone; the start would wait for it.
+        (old.RunnerId, old.RunnerStoreId, old.RunnerCwd) = (null, null, null);
+        await db.SaveChangesAsync();
+        SystemPromptLaunchWorld.Factory(h).ConfigureNext.Enqueue(adapter => adapter.OnSubmitted = async body =>
+        {
+            var id = adapter.StartedSessionId!.Value;
+            await BridgeQueueHarness.InsertEntryAsync(id, TranscriptKinds.UserPrompt, body, timestamp: DateTime.UtcNow, connectionString: connection);
+            await BridgeQueueHarness.InsertEntryAsync(id, TranscriptKinds.TurnEnd, stopReason: "end_turn", connectionString: connection);
+        });
+        var successor = Guid.Parse((await SystemPromptLaunchWorld.StartAsync(h, fresh: true)).PersistentSessionId!);
+        await h.Queue.FlushSessionAsync(successor, CancellationToken.None);
+
+        var row = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.SourceLandNotificationId == note.Id);
+        (row.AgentSessionId, row.DeliveryVerdict, row.RemoteSpillBody).ShouldBe((successor, DeliveryVerdict.Delivered, null));
+        var folder = await db.AgentSessions.Where(s => s.Id == successor).Select(s => s.Cwd).SingleAsync();
+        folder.ShouldNotBe(old.Cwd);
+        var file = TypedBodySpill.InboxAbsolutePath(folder, row.Id.ToString("D"));
+        File.Exists(file).ShouldBeTrue("the agent is told to read it");
+        (await File.ReadAllTextAsync(file)).ShouldBe(note.Body);
+        await ReconcileAsync(connection, h, note.Id);
+        (await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == note.Id)).State.ShouldBe(LandNotificationState.Confirmed);
     }
 
     private static async Task ReconcileAsync(string connection, BridgeQueueHarness h, Guid id)
