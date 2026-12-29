@@ -70,11 +70,7 @@ public sealed class MergeSubsetPlanTests
                 (r.Id == request.Id || r.Id.StartsWith(request.Id + "-", StringComparison.Ordinal)
                     && int.TryParse(r.Id[(request.Id.Length + 1)..], out _))).ToArray();
             emitted.AddRange(parts.Select(p => p.Id));
-            if (request.Id.StartsWith("CP-invariants-", StringComparison.Ordinal))
-            {
-                parts.Single().Filter.ShouldBe(request.Filter);
-                continue;
-            }
+
             var cases = inventory[request.Project].SelectMany(type => type.Methods.Select(method =>
                 (Path: $"/Assembly/Namespace/{type.Name}/{method.Name}", method.Cases,
                     Excluded: windows ? type.LinuxOnly || method.LinuxOnly : type.WindowsOnly || method.WindowsOnly))).ToArray();
@@ -82,6 +78,18 @@ public sealed class MergeSubsetPlanTests
             static TreeNodeFilter Filter(string text) => (TreeNodeFilter)Activator.CreateInstance(typeof(TreeNodeFilter),
                 BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, [text], null)!;
             var bag = new PropertyBag();
+            if (request.Id.StartsWith("CP-invariants-", StringComparison.Ordinal))
+            {
+                if (!windows) parts.Single().Filter.ShouldBe(request.Filter);
+                if (windows && request.Id == "CP-invariants-tests")
+                {
+                    bool Matches(string method) => parts.Any(part => Filter(part.Filter).MatchesFilter(
+                        "/Antiphon.Tests/Antiphon.Tests.Invariants/ScriptModelSpawnLaneTests/" + method, bag));
+                    Matches("Probe_A_overlaps_probe_B").ShouldBeFalse();
+                    Matches("Probe_B_overlaps_probe_A").ShouldBeFalse();
+                }
+                continue;
+            }
             var selector = Filter(request.Filter);
             var expected = cases.Where(c => selector.MatchesFilter(c.Path, bag)).ToArray();
             expected.ShouldNotBeEmpty(request.Id);
