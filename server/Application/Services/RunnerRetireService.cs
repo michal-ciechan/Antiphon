@@ -108,6 +108,11 @@ public sealed class RunnerRetireService(
             logger.LogInformation("Runner {RunnerId} accepted idle retirement, boot {ProcessBootId}",
                 row.RunnerId, result.ProcessBootId);
         }
+        catch (Exception ex) when (RunnerDeadline.Expired(ex, ct))
+        {
+            logger.LogWarning("Runner {RunnerId} unavailable, idle retirement unconfirmed", row.RunnerId);
+            return false;
+        }
         catch (ConflictException ex) when (ex.Code == PhoneHomeProblemTypes.RunnerBusy)
         {
             await ClearIdleAsync(row, now, ct);

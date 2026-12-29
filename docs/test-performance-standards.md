@@ -209,6 +209,20 @@ duration already includes its children. In one Windows trace, 547 git calls took
 12. Does the executed filter select just the intended classes and cases, including parameter
     rows and any matches introduced by wildcards?
 
+CARD-2883 adds zero child starts per case in setup, execution or cleanup on
+either OS. The existing shared database fixture isolates seeded rows by schema.
+Other cases use in-process stores, HTTP handlers and a scripted WebSocket.
+Up to three owners expose whether the first blocks the rest. The silent HTTP
+List measures the real three-second limit. Other deadlines use exceptions or
+a cancellation signal without sleeps. Assertions check state, visits and
+cancellation. No CLI replay, new limiter or global lock is needed. Delivery
+retains its existing serialization. Owner state lasts one scan, so later
+sessions skip a failed probe and the next scan gets fresh evidence.
+The initial red filters build three projects. The additional probe cases
+require one changed test project build. Green class filters share a single
+analyzer build per project, with TRX inspection for wildcard and parameter
+coverage.
+
 CARD-2874 and CARD-2876 add zero process starts in setup, execution or cleanup
 for their changed witnesses on Linux and Windows. The guard fixtures write one
 small build-file tree per case and call the guard in process. The snapshot

@@ -2124,6 +2124,25 @@ public sealed partial class AgentSessionRuntime
             .Distinct()
             .ToList();
 
+    /// <summary>
+    /// Positive candidates for optional work only. A local deadline cannot hide remote sessions.
+    /// Never infer absence from this subset. Destructive callers keep the throwing list methods.
+    /// </summary>
+    internal async Task<IReadOnlyList<Guid>> ListSweepCandidatesAsync(bool includeUnknownRemote, CancellationToken ct)
+    {
+        IReadOnlyList<Guid> live;
+        try
+        {
+            live = await ListLiveSessionsAsync(ct);
+        }
+        catch (Exception ex) when (RunnerDeadline.Expired(ex, ct))
+        {
+            _logger.LogDebug("Runner {RunnerId} unavailable, polling remote sessions only", PhoneHomeProtocol.LocalRunnerId);
+            live = _directory?.LiveRemoteSessionIds().ToArray() ?? [];
+        }
+        return includeUnknownRemote ? live.Concat(_directory?.UnknownRemoteSessionIds() ?? []).Distinct().ToList() : live;
+    }
+
     internal IReadOnlySet<Guid> ListLocalLiveSessions() =>
         ListLocalLiveSessionsAsync(CancellationToken.None).GetAwaiter().GetResult();
 
