@@ -276,9 +276,8 @@ public class AgentTaskLandDeliveryE2ETests
             return await db.AgentTaskLandNotifications.AnyAsync(n => n.TaskId == f.TaskId && n.Kind == LandNotificationKind.Outcome && n.QueueMessageId != null)
                 && (state == "busy" || File.Exists(Path.Combine(f.Root, "queue-before-typing.barrier.json")));
         }, "unreceived outcome held at actual queue");
-        // rc b19a9880: the 5 s monitor sweep writes the Warning notice only if it runs while the clock
-        // reads 301. A sweep that first runs at 901 writes Warning and Error together, both too fresh
-        // to be listed, and the feed falls back to the Outcome. Wait for the Warning before 901.
+        // Wait for a separate Warning sweep so that it is old enough to compete with the
+        // Outcome at 901 s. A first sweep at 901 s would create both escalations together.
         await f.AdvanceLandClockAsync(301);
         await LandDeliveryFixture.UntilAsync(async () => {
             await using var db = f.CreateContext();
@@ -290,9 +289,8 @@ public class AgentTaskLandDeliveryE2ETests
             await using var db = f.CreateContext();
             return await db.AgentTaskLandNotifications.CountAsync(n => n.TaskId == f.TaskId && n.Kind == LandNotificationKind.Aged) == 2;
         }, "outcome warning and error obligations");
-        // rc a6410818: the hosted scan, not the monitor, enqueues the Warning, one 5 s pass later
-        // or more while the caller's queue lock is held (CARD-1705). Busy reads its headline only
-        // after that queue row exists.
+        // The hosted scan enqueues the Warning on a later pass. Exercise both a queued
+        // Warning and one still waiting for the attempted Outcome's queue lock (CARD-1705).
         if (state == "busy")
             await LandDeliveryFixture.UntilAsync(async () => {
                 await using var db = f.CreateContext();
@@ -302,21 +300,22 @@ public class AgentTaskLandDeliveryE2ETests
         var attention = await f.AttentionAsync();
         var owed = await f.PollingAttentionAsync(attention, requestId);
         owed.Severity.ShouldBe(AlertSeverity.Error);
-        // The feed shows the newest listed receipt (CARD-1085): the Warning notice, 600 s old; the
-        // Error notice is not yet listed. While the attempted Outcome holds the caller's queue lock
-        // before typing, the Warning cannot be enqueued; busy enqueues it.
-        owed.Headline.ShouldContain(state == "busy" ? "busy" : "Land Aged notification: Queued; not yet enqueued");
+        // CARD-2833: the request has ended, so its unattempted Aged notices leave the feed.
+        // The caller still owes a receipt for the original Outcome.
+        owed.Headline.ShouldBe(state == "busy"
+            ? "Land Outcome notification: AwaitingReceipt; queued; caller busy"
+            : "Land Outcome notification: AwaitingReceipt; attempted; receipt unconfirmed");
         await using (var db = f.CreateContext())
         {
             var note = await db.AgentTaskLandNotifications.SingleAsync(n => n.TaskId == f.TaskId && n.Kind == LandNotificationKind.Outcome);
             note.RequestId.ShouldBe(requestId);
+            owed.LandNotificationId.ShouldBe(note.Id);
             note.ConfirmedAt.ShouldBeNull();
             var outcomeRow = await db.SessionQueuedMessages.SingleAsync(m => m.Id == note.QueueMessageId);
-            if (state == "attempt") outcomeRow.DeliveryAttempts.ShouldBe(1);
+            outcomeRow.DeliveryAttempts.ShouldBe(state == "busy" ? 0 : 1);
             var aged = await db.AgentTaskLandNotifications.Where(n => n.TaskId == f.TaskId && n.Kind == LandNotificationKind.Aged).ToListAsync();
             aged.Count.ShouldBe(2);
-            if (state == "attempt") aged.ShouldAllBe(n => n.QueueMessageId == null);
-            owed.LandNotificationId.ShouldBe(aged.OrderBy(n => n.CreatedAt).First().Id, "the Warning notice is the newest listed receipt");
+            if (state == "attempt") aged.ShouldAllBe(n => n.State == LandNotificationState.Queued && n.QueueMessageId == null);
             foreach (var warning in aged)
             {
                 warning.Body.ShouldContain("\npublication=Landed; cleanup=Complete\n");
@@ -325,7 +324,8 @@ public class AgentTaskLandDeliveryE2ETests
             (await db.TranscriptEntries.AnyAsync(p => p.AgentSessionId == f.CallerId && p.Kind == TranscriptKinds.UserPrompt && p.Text!.Contains("[land " + note.Id.ToString("N")))).ShouldBeFalse();
         }
         if (state == "busy") await f.ReleaseBusyAsync(); else await f.ReleaseBoundaryAsync("queue-before-typing");
-        var received = await f.ReceiptAsync(); await f.AssertOnePromptAsync(received);
+        var received = await f.ReceiptAsync(notificationId: owed.LandNotificationId);
+        await f.AssertOnePromptAsync(received);
         await f.UseChildAsync("none");
         (await f.AttentionAsync()).Items.ShouldNotContain(i => i.LandNotificationId == received.Id);
     }
