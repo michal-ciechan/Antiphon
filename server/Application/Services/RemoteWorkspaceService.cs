@@ -1010,12 +1010,19 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
         {
             try
             {
+                ct.ThrowIfCancellationRequested();
                 mirror = await _mirrorPublisher.PublishAsync(task, b,
                     observed.State == ProgressRemoteState.Missing ? null : observed.Sha, ct);
                 if (mirror is null)
                     mirrorInspection = RemoteSettlementSyncReasons.MirrorUnavailable;
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                if (!observeSpent || caller.IsCancellationRequested) throw;
+                // Origin advertised the tip before the fetch hit a busy lease. If the budget
+                // expires before or during inspection, keep that tip for the sync sweep.
+                mirrorInspection = RemoteSettlementSyncReasons.MirrorUnavailable;
+            }
             catch (Exception ex)
             {
                 _logger.LogWarning("Runner mirror publish for task {Task} was unavailable ({Type})",
