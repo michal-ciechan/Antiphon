@@ -26,6 +26,85 @@ public sealed class ServerDockerInputsTests
     }
 
     [Test]
+    [Arguments("Directory.Build.props", """<Import Project="$(MSBuildThisFileDirectory)required.props" />""", "required.props", "<Project />")]
+    [Arguments("Directory.Build.targets", """<ItemGroup><EmbeddedResource Include="$(MSBuildThisFileDirectory)required.txt" /></ItemGroup>""", "required.txt", "resource")]
+    [Arguments("src/Directory.Build.props", """<Import Project="$(MSBuildThisFileDirectory)required.props" />""", "src/required.props", "<Project />")]
+    public void Applicable_build_files_are_read_and_resolve_paths_from_their_directory(string buildFile, string body, string input, string content)
+    {
+        WithFixture(root =>
+        {
+            Write(root, "COPY scripts/lib/*.cs scripts/lib/\nCOPY Directory.Build.* ./", ignore: input);
+            File.WriteAllText(Path.Combine(root, buildFile), $"<Project>{body}</Project>");
+            File.WriteAllText(Path.Combine(root, input), content);
+            var run = Check(root);
+            run.Exit.ShouldBe(ServerDockerInputs.Missing, run.Output);
+            run.Lines.ShouldContain($"DOCKER INPUT missing {input} (dockerignore excludes input)");
+        });
+    }
+
+    [Test]
+    [Arguments("Directory.Packages.props")]
+    [Arguments("NuGet.config")]
+    public void Root_restore_inputs_need_a_copy(string input)
+    {
+        WithFixture(root =>
+        {
+            Write(root, "COPY scripts/lib/*.cs scripts/lib/");
+            File.WriteAllText(Path.Combine(root, input), "<configuration />");
+            var run = Check(root);
+            run.Exit.ShouldBe(ServerDockerInputs.Missing, run.Output);
+            run.Lines.ShouldContain($"DOCKER INPUT missing {input} (no COPY to /src/{input} before publish)");
+        });
+    }
+
+    [Test]
+    public void Build_file_discovery_stops_at_the_nearest_file_of_each_kind()
+    {
+        WithFixture(root =>
+        {
+            Write(root, "COPY scripts/lib/*.cs scripts/lib/");
+            foreach (var directory in new[] { "server", "src" })
+                File.WriteAllText(Path.Combine(root, directory, "Directory.Build.props"), "<Project />");
+            File.WriteAllText(Path.Combine(root, "Directory.Build.props"), "<shadowed>");
+            var run = Check(root);
+            run.Exit.ShouldBe(ServerDockerInputs.Complete, run.Output);
+        });
+    }
+
+    [Test]
+    [Arguments("""<Import Project="$(MSBuildThisFileDirectory)optional.props" Condition="Exists('$(MSBuildThisFileDirectory)optional.props')" />""", 0, "missing=0")]
+    [Arguments("""<Import Project="$(MSBuildThisFileDirectory)optional.props" Condition="Exists('$(MSBuildThisFileDirectory)different.props')" />""", 1, "optional.props (source absent)")]
+    [Arguments("""<Import Project="$(OtherDirectory)optional.props" Condition="Exists('$(OtherDirectory)optional.props')" />""", 2, "Dynamic Import Project")]
+    [Arguments("""<ItemGroup Condition="'$([System.IO.Path]::GetDirectoryName($(MSBuildProjectDirectory)))' == '$(MSBuildThisFileDirectory)tests'"><Compile Include="$(Unknown)/Test.cs" /></ItemGroup>""", 0, "missing=0")]
+    [Arguments("""<ItemGroup Condition="'$(Configuration)' == 'Release'"><Compile Include="$(Unknown)/Prod.cs" /></ItemGroup>""", 2, "Dynamic Compile Include")]
+    public void Build_files_admit_only_the_supported_condition_and_property_forms(string body, int expected, string output)
+    {
+        WithFixture(root =>
+        {
+            Write(root, "COPY scripts/lib/*.cs scripts/lib/\nCOPY Directory.Build.targets ./");
+            File.WriteAllText(Path.Combine(root, "Directory.Build.targets"), $"<Project>{body}</Project>");
+            var run = Check(root);
+            run.Exit.ShouldBe(expected, run.Output);
+            run.Output.ShouldContain(output);
+        });
+    }
+
+    [Test]
+    [Arguments("Compile")]
+    [Arguments("AdditionalFiles")]
+    public void A_projects_local_non_resource_include_is_outside_the_guard(string kind)
+    {
+        WithFixture(root =>
+        {
+            Write(root, "COPY scripts/lib/*.cs scripts/lib/", ignore: "server/Local.txt", serverProject:
+                $"<Project><ItemGroup><{kind} Include=\"Local.txt\" /><Compile Include=\"../scripts/lib/Server.cs\" /></ItemGroup></Project>");
+            File.WriteAllText(Path.Combine(root, "server/Local.txt"), "local");
+            var run = Check(root);
+            run.Exit.ShouldBe(ServerDockerInputs.Complete, run.Output);
+        });
+    }
+
+    [Test]
     public void Referenced_project_import_and_embedded_resource_need_server_copies()
     {
         WithFixture(root =>
