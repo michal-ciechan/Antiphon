@@ -67,10 +67,16 @@ public sealed class EfUnitOfWork(AppDbContext db) : IUnitOfWork
     }
 }
 
-/// <summary>CARD-1729 Phase 9, round (d): <see cref="IRowLocks"/> as <c>SELECT 1 ... FOR UPDATE</c> on the entity's table.</summary>
+/// <summary>CARD-1729 Phase 9, round (d): <see cref="IRowLocks"/> on the entity's table.</summary>
 public sealed class EfRowLocks(AppDbContext db) : IRowLocks
 {
-    public async Task<bool> LockAsync<TEntity>(object key, CancellationToken ct) where TEntity : class
+    public Task<bool> LockAsync<TEntity>(object key, CancellationToken ct) where TEntity : class =>
+        LockRowAsync<TEntity>(key, "FOR UPDATE", ct);
+
+    public Task<bool> LockForNoKeyUpdateAsync<TEntity>(object key, CancellationToken ct) where TEntity : class =>
+        LockRowAsync<TEntity>(key, "FOR NO KEY UPDATE", ct);
+
+    private async Task<bool> LockRowAsync<TEntity>(object key, string mode, CancellationToken ct) where TEntity : class
     {
         if (db.Database.CurrentTransaction is null)
             throw new InvalidOperationException("A row lock needs a transaction: it is held until the transaction ends.");
@@ -83,7 +89,7 @@ public sealed class EfRowLocks(AppDbContext db) : IRowLocks
         var column = keyProperty.GetColumnName(StoreObjectIdentifier.Table(table, schema))!;
         var from = schema is null ? Quote(table) : Quote(schema) + "." + Quote(table);
         var rows = await db.Database.SqlQueryRaw<int>(
-                $"SELECT 1 AS \"Value\" FROM {from} WHERE {Quote(column)} = {{0}} FOR UPDATE", key)
+                $"SELECT 1 AS \"Value\" FROM {from} WHERE {Quote(column)} = {{0}} {mode}", key)
             .ToListAsync(ct);
         return rows.Count > 0;
     }

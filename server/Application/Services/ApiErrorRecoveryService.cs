@@ -526,8 +526,8 @@ public sealed class ApiErrorRecoveryService
         if (isNew && capacityRecovery is not null)
         {
             var locks = services.GetRequiredService<IRowLocks>();
-            if (openTaskId is { } id) await locks.LockAsync<AgentTask>(id, ct);
-            await locks.LockAsync<AgentSession>(sessionId, ct);
+            if (openTaskId is { } id) await locks.LockForNoKeyUpdateAsync<AgentTask>(id, ct);
+            await locks.LockForNoKeyUpdateAsync<AgentSession>(sessionId, ct);
         }
 
         var hold = await availability.UpsertAutoDetectedAsync(

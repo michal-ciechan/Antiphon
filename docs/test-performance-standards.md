@@ -312,25 +312,6 @@ The Linux Final rows build each selected project once with analyzers enabled. Th
 the main integration build. The new cases leave timeouts and limiter widths at their existing values.
 The checkpoint TRX resolves each parameterized witness and the named affected classes.
 
-The [CARD-1600 settlement repair](superpowers/plans/2026-12-29-card-1600-settlement-repair.md)
-adds ten database cases with zero per-case CLI or runner starts on either OS. Check,
-pickup and phone-home use in-process adapters. The shared PostgreSQL template supplies
-an isolated clone per case. A single seeded task and session suffice except for the
-two-ID probe. The existing lock probe polls the blocking PID every 20 ms for at most
-30 seconds. PostgreSQL's detector order determines the victim, with no product
-deadline or sleep to advance. The pickup fixture uses its fake clock. Assertions
-inspect locks, terminal state, ownership, incident count and retire calls.
-
-The capacity group serializes the competing transactions across cases. No process
-limiter is needed. The census groups tasks by session once. Check rereads membership
-after waiting because a competing settlement can change it. The first red run
-had five fixture errors. On the corrected Linux red run `20261229-042315-61f0`,
-ten cases took 29.1 s of the provisional 60 s body budget, plus 32.1 s startup
-and 9.1 s teardown. The build took 202.7 s after 25 s admission. Native Windows
-timing is unknown. Final uses the named repair and caller selections, sharing one
-analyzer-enabled build per project. Check the next rc sample under CARD-1404.
-
-
 The [CARD-0825 child environment witnesses](superpowers/plans/2026-12-29-card-0825-build-child-environment.md)
 exercise two checkpoint start records in process and one real slot child under
 the existing assembly-local limiter. Windows start cost for that child is about
@@ -429,6 +410,19 @@ and 9.1 s teardown. The build took 202.7 s after 25 s admission. Native Windows
 timing is unknown. Final uses the named repair and caller selections, sharing one
 analyzer-enabled build per project. Check the next rc sample under CARD-1404.
 
+The final CARD-1600 repair reuses that serial group, shared template and bounded
+blocker probe. Each overlap seeds one child task and two sessions, attaches the
+in-process queue to the parent and waits for two database lock events. Both
+detector orders are necessary. No case starts a child on Linux or Windows.
+Read failures use a table rename in the private clone. Save failures use the
+existing constraint. Each retry checks a changed state. The tests verify the
+committed stamp, queue row and reset, and the original expiry without waiting
+for it. No new limiter, sleep, nested scan or repeated setup outside the clones
+is needed. CP-27's five arguments took 17.7 s against 30 s estimated on Linux
+(`20261229-071814-3410`), plus 206.1 s build, 27.1 s startup and 8.1 s teardown.
+Windows timing remains unknown. CP-16 and CP-28 share the analyzer builds of
+CP-7 and CP-12 respectively.
+
 The [five old-card repairs](superpowers/plans/2026-12-29-five-old-card-repairs.md)
 use named classes and exact red methods. The rollout and repeat guards read bounded,
 named files in process. The repeat check decodes the Code bundle once and matches the
@@ -494,30 +488,6 @@ The diagnostics identify the broker status and reason without another request. T
 new cases add no repeated Git query, growing scan or global lock. The checkpoint
 group shares one analyzer-enabled native build per selected project and selects named
 classes or methods. TRX records the parameter cases and their durations.
-
-The [cold evidence and quota cases](superpowers/plans/2026-12-29-evidence-and-capacity-lock-order.md)
-exercise Git's actual partial-clone and shared-alternate behavior. Each isolated two-blob
-case uses 14 Git calls for the complete fixture, 11 to make and inspect the cold input,
-one more for the evidence-only warm variant, three to discover and fetch missing objects,
-and 17 to set up and read the borrowed fixture. That is 45 or 46 direct Git starts.
-On Windows, allow roughly 81–83 seconds for 135–138 launcher processes at the initial
-estimate, plus transport children such as upload-pack, pack-objects and index-pack.
-The malformed-size history adds eight Git calls. The deletion diagnostic adds a three-call
-inventory and one fixture tree read. The in-process policy and filesystem cleanup add no
-launcher. The existing Git limiter admits two to four cases. Each owns its refs and
-index. The real historical tree needs one shared inventory per host and at most one
-batch fetch, with no checkout, per-blob loop or repeated scan for each missing object.
-The cold input inspection proves absence independently of the fixture under test.
-
-Each of five lock cases seeds one task and one transcript in a clone of the shared
-Postgres template. There are no per-case CLI starts. One case omits the capacity wait
-to isolate the standalone fence. The serial capacity group protects the shared provider
-key. The existing bounded 20 ms poll observes PostgreSQL blockers before the competing
-acquisition. No fake clock can drive a database deadlock. Assertions check lock ownership,
-SQL failures and persisted outcomes. The red body wall time was 19.4 seconds including
-four real aborts. Final uses one analyzer build per project and shares the main test build
-between the named guard and claim rows. Verify class and argument membership from TRX.
-
 
 ### Review
 

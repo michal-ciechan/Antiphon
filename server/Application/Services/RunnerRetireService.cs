@@ -38,6 +38,7 @@ public sealed class RunnerRetireService(
     public const string AlwaysOnRefused = "runner_reset_always_on";
     public const string InventoryUnavailable = "runner_reset_inventory_unavailable";
     public const string RetireNotSent = "runner_reset_retire_not_sent";
+    public const string ResetSaveFailed = "runner_reset_save_failed";
 
     /// <summary>The <c>RetireReason</c> of a runner that was retired only because it stayed disconnected.</summary>
     public const string IdleDisconnected = "idle_disconnected";
@@ -163,8 +164,6 @@ public sealed class RunnerRetireService(
             ?? throw new ConflictException($"Reset operation {operationId} is not known; preview again.", OperationUnknown);
         if (!string.Equals(ticket.RunnerId, runnerId, StringComparison.Ordinal))
             throw new ConflictException($"Reset operation {operationId} belongs to another runner.", OperationForeign);
-        if (!tickets.Consume(ticket))
-            throw new ConflictException($"Reset operation {operationId} is not known; preview again.", OperationUnknown);
         if (clock.GetUtcNow() >= ticket.ExpiresAtUtc)
             throw new ConflictException($"Reset operation {operationId} expired; preview again.", OperationExpired);
         if (allowYounger && !ticket.AllowYounger)
@@ -189,6 +188,9 @@ public sealed class RunnerRetireService(
         if (row.RetiredAt is not null)
             throw new ConflictException(
                 $"Runner {runnerId} is already retired; the forced retire was not sent.", RetireNotSent);
+        // A failed census or drain read must leave the original ticket available, including on a save retry.
+        if (!tickets.Consume(ticket))
+            throw new ConflictException($"Reset operation {operationId} is not known; preview again.", OperationUnknown);
         var drainedAt = row.DrainedAt;
         if (ticket.Acknowledged is null)
             await SendResetRetireAsync(runnerId, ticket.Reason, ct);
@@ -230,11 +232,16 @@ public sealed class RunnerRetireService(
             await unitOfWork.SaveAsync(ct);
             await tx.CommitAsync(ct);
         }
-        catch
+        catch (Exception ex)
         {
             tickets.RetrySave(ticket, census, drainedAt);
             unitOfWork.Discard();
-            throw;
+            if (ex is HttpException or OperationCanceledException) throw;
+            throw new ServiceUnavailableException(
+                "The runner accepted the retirement, but the server could not confirm the reset was saved. "
+                + $"Repeat apply with the same operation ID {ticket.OperationId} on this server until {ticket.ExpiresAtUtc:O}. "
+                + "This retries only the database work.",
+                ResetSaveFailed, ex);
         }
         Mirror(row);
         var killed = census.Sessions.Where(session => session.RunnerStatus is not null).Select(session => session.SessionId).ToList();

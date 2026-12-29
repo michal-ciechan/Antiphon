@@ -508,6 +508,7 @@ Skip absent kinds. Count foreign-key checks and writes in a shared save, includi
 changes staged by the caller. Explicitly lock before the first write or provider
 acquisition when batch order would invert the sequence. Check ownership after
 waiting. A fresh Check start moves only still-active assignments it reserved.
+Reserve task and session rows for non-key writes with `FOR NO KEY UPDATE` so foreign-key checks can still take `KEY SHARE`.
 
 A census reset sends retire before opening its write transaction. It commits
 the admitted task and session failures, incident and retirement stamp together,

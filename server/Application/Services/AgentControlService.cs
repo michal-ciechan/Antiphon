@@ -674,7 +674,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
             var movingCheck = previous is null && sourceId.HasValue && isStandingSpecialist;
             var reserved = movingCheck ? await _store.ListInFlightTaskIdsAsync(agent.Id, sourceId!.Value, ct) : [];
             foreach (var taskId in reserved)
-                await _rowLocks.LockAsync<AgentTask>(taskId, ct);
+                await _rowLocks.LockForNoKeyUpdateAsync<AgentTask>(taskId, ct);
             // Sessions before the agent. Launch-failure cleanup of one of these conversations
             // already holds that order; the agent lock first deadlocks it (40P01, CARD-1190).
             foreach (var id in involved)
