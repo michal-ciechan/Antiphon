@@ -7476,6 +7476,35 @@ public sealed class RemoteScriptContractTests
     }
 
     [Test]
+    [Arguments("c849_preview")]
+    [Arguments("c849_prune")]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public void C849_Prune_routes_refuse_cold_marker_with_full_seed_reason(string route)
+    {
+        var source = Remote();
+        var (exit, output) = LinuxShellResult(
+            Block(source, "c849_require_ready") + "\n" + Block(source, route) + "\n" + """
+            root="$(mktemp -d)"
+            trap 'rm -rf "$root"' EXIT
+            CASE_DIR="$root"
+            C849_READY="$root/ready"
+            C849_PACKAGES=packages; C849_SCRATCH=scratch; C849_NPM=npm
+            C590_PREVIEW_RUN=c8490123456789abcdef0
+            require_lane() { [ "$1" = host ]; }
+            c849_lock() { :; }
+            c849_payload_select() { printf 'host\n'; }
+            c849_payload_root() { printf '%s\n' "$root"; }
+            c849_observe_volume() { :; }
+            write_result() { printf 'accepted=%s diagnosis=%s\n' "$1" "$2"; exit "$3"; }
+            printf '%s\n' schema=2 kind=cold cold=true source-sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
+                image=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
+                packages=packages scratch=scratch npm=npm > "$C849_READY"
+            """ + "\n" + route);
+        exit.ShouldBe(2);
+        output.Trim().ShouldBe("accepted=false diagnosis=CacheFullSeedRequired");
+    }
+
+    [Test]
     [ParallelLimiter<ProcessSpawnLimit>]
     public void C849_Prune_preview_is_read_only_and_bounded()
     {
