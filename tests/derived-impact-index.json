@@ -383,9 +383,9 @@
     },
     {
       "path": ".gitattributes",
-      "classes": 110,
+      "classes": 109,
       "reason": "cap",
-      "owed": 85,
+      "owed": 84,
       "first": [
         "C0824RefOnlyConsumerTests",
         "LibGit2VsGitInspectionTests",
@@ -435,7 +435,6 @@
         "InProcessObservationPinTests",
         "LandConflictResolverSpawnTests",
         "LandGraphLandRefreshTests",
-        "LandIndexCustodyTests",
         "LandMergeBranchWitnessTests",
         "LandNonCodeSkipTests",
         "LandWorkspaceTests",
@@ -486,9 +485,9 @@
     },
     {
       "path": ".gitignore",
-      "classes": 195,
+      "classes": 196,
       "reason": "cap",
-      "owed": 170,
+      "owed": 171,
       "first": [
         "DelegationWorktreeTests",
         "LibGit2VsGitInspectionTests",
@@ -599,6 +598,7 @@
         "InterimVerificationLandGitTests",
         "LandDeliveryFixtureProbeTests",
         "LandGraphLandRefreshTests",
+        "LandIndexCustodyTests",
         "LandNonCodeSkipTests",
         "LandRecoveryCheckoutTests",
         "LandRecoveryIgnoredNestedRepositoryTests",
@@ -23668,18 +23668,18 @@
     },
     {
       "path": "server/Infrastructure/Git/LandingGit.cs",
-      "classes": 94,
+      "classes": 93,
       "reason": "cap",
-      "owed": 69,
+      "owed": 68,
       "first": [
-        "LandIndexCustodyTests",
         "LandNonCodeSkipTests",
         "LibGit2VsGitInspectionTests",
         "PhoneHomeLaunchTransportTests",
         "AgentTaskLandRemoteSourceRetentionDTests",
         "AgentTaskLandVerifierTests",
         "AgentTaskReplyIntegrationTests",
-        "InProcessGitRepositoryContractTests"
+        "InProcessGitRepositoryContractTests",
+        "LandConflictResolverSpawnTests"
       ],
       "owedClasses": [
         "AgentControlServiceIntegrationTests",
@@ -23719,7 +23719,6 @@
         "InProcessObservationPinTests",
         "InboxConversationMigrationTests",
         "LandConflictResolverSpawnTests",
-        "LandIndexCustodyTests",
         "LandMergeBranchWitnessTests",
         "LandNonCodeSkipTests",
         "LandWorkspaceTests",
@@ -29779,9 +29778,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LandingGitFixture.cs",
-      "classes": 59,
+      "classes": 60,
       "reason": "cap",
-      "owed": 34,
+      "owed": 35,
       "first": [
         "AgentTaskLandHalfResetWindowsTests",
         "C0824WorkspaceSlotServerTests",
@@ -29816,6 +29815,7 @@
         "GitIndexLockPathTests",
         "GitPushUrlCacheTests",
         "InterimVerificationLandGitTests",
+        "LandIndexCustodyTests",
         "LandVerificationWindowTests",
         "LandWorkspaceTests",
         "LandingGitBatchingTests",
