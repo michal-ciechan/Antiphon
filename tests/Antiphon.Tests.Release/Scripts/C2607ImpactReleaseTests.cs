@@ -1121,7 +1121,8 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                 {
                     ["tests/test-selection-policy.json"] = """{"sets":[]}""",
                     ["tests/impacted-classes.json"] = """{"schema":1,"kinds":[{"id":"hit","globs":["server/**"],"classes":["KTests"]}]}""",
-                    ["tests/Antiphon.Observability.Tests/Antiphon.Observability.Tests.csproj"] = "<Project />",
+                    ["tests/Antiphon.Tests/Antiphon.Tests.csproj"] = MinimalTestProject(),
+                    ["tests/Antiphon.Observability.Tests/Antiphon.Observability.Tests.csproj"] = MinimalTestProject(),
                     ["tests/Antiphon.Observability.Tests/LiveStartupIntegrationTests.cs"] = "public class LiveStartupIntegrationTests { [Test] public void Run() {} }",
                     ["tests/derived-impact-index.json"] = """
                         {"schema":1,"testProjects":["tests/Antiphon.Tests/Antiphon.Tests.csproj","tests/Antiphon.Observability.Tests/Antiphon.Observability.Tests.csproj"],
