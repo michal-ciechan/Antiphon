@@ -1324,6 +1324,42 @@ public sealed class PostgresSnapshotTests
     // ---- the plain publish ----
 
     [Test]
+    public void Plain_execute_removes_only_its_own_partial_dump_older_than_24_hours()
+    {
+        using var world = new SnapshotWorld();
+        var dest = world.PathOf("backups");
+        var child = Path.Combine(dest, "child");
+        Directory.CreateDirectory(child);
+        var old = world.Clock.GetUtcNow().UtcDateTime.AddHours(-25);
+        var expired = WritePartial(dest, "antiphon-20261123T000000Z.dump.partial", old);
+        var fresh = WritePartial(dest, "antiphon-20261124T000001Z.dump.partial", old.AddHours(2));
+        var boundary = WritePartial(dest, "antiphon-20261124T000002Z.dump.partial", old.AddHours(1));
+        var similar = WritePartial(dest, "antiphon-20261123T000000Z.dump.partial.old", old);
+        var nested = WritePartial(child, Path.GetFileName(expired), old);
+        var outside = WritePartial(world.Root, Path.GetFileName(expired), old);
+
+        world.Fake = new SnapshotDockerFake { Scenario = "good" };
+        string[] args = ["--plain", "--destination", dest, "--sync-root", world.Sync, "--staging-path", world.Stage];
+        var plan = world.Run(args);
+        plan.Exit.ShouldBe(0, plan.ToString());
+        File.Exists(expired).ShouldBeTrue();
+
+        var run = world.Run([.. args, "--execute"]);
+        run.Exit.ShouldBe(0, run.ToString());
+        File.Exists(expired).ShouldBeFalse();
+        foreach (var other in new[] { fresh, boundary, similar, nested, outside })
+            File.ReadAllText(other).ShouldBe("partial fixture");
+
+        static string WritePartial(string folder, string name, DateTime modified)
+        {
+            var file = Path.Combine(folder, name);
+            File.WriteAllText(file, "partial fixture");
+            File.SetLastWriteTimeUtc(file, modified);
+            return file;
+        }
+    }
+
+    [Test]
     public void Plain_publish_prunes_only_after_the_second_list_and_the_hash_match()
     {
         using var world = new SnapshotWorld();
