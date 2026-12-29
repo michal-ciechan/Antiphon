@@ -35,3 +35,5 @@ SourceLanding controls remain pending. PC-1 removes Grok from one instruction at
 | CP-14 | Final | tests/Antiphon.Agents.Pty.Tests | pty | `/*/*/ProcessSpawnLimitTests/*` | R-6 | Pty process limiter | 1 | 3 | true |
 | CP-15 | Final | tests/Antiphon.Tests.AssemblyCensus | census | `/*/*/CheckpointLaneCensusTests/*` | R-6 | Checkpoint lane membership | 1 | 10 | |
 | CP-16 | Windows | tests/Antiphon.Tests.Checkpoints.Contracts | windows | `/*/*/(CheckpointSourceStateTests*)\|(SafeDeleteTrackedPathDifferentialTests*)/*` | R-2 | Native other-host skip reasons in a mixed receipt | 2 | 5 | |
+| CP-17 | VariantsRed | tests/Antiphon.Server.ReviewWeb.Tests | shapes-red | `/*/*/CompletionModelTests/Billed_chat_without_choices_counts_toward_the_chain_even_after_fallback` | V-4 | Empty choices and the card's bare array | 2 | 3 | |
+| CP-18 | VariantsRed | CP-17 | capped-red | `/*/*/ReviewPollingApiTests/Claimed_callback_cannot_spend_or_clear_a_later_admission_of_the_same_head` | V-5 | Different deadlines and a shared maximum deadline | 2 | 4 | |
