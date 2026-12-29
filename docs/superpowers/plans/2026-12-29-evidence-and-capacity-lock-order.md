@@ -44,7 +44,7 @@ The remaining derived reader index belongs to qualification.
 | CP-12 | final | tests/Antiphon.Server.Persistence.Tests | models | `/*/*/(AppDbContextModelTests*)\|(Phase9CapacityRecoveryStoreTests*)\|(ReviewLearnMergedAtMigrationTests*)\|(ReviewOutboxSchemaTests*)\|(ReviewTriggerCoverageStoreTests*)\|(ReviewTriggerStoreTests*)\|(SessionTranscriptSummaryMigrationInvariantTests*)/*` | R-4 | All pass | 7 | 2 | |
 | CP-13 | final | tests/Antiphon.Messaging.Tests | inbox | `/*/*/InboxConversationMigrationTests/*` | R-4 | All pass | 1 | 1 | |
 | CP-14 | final | tests/Antiphon.Server.AgentTui.Tests | agent-migration | `/*/*/AgentTuiSecretMigrationPolicyTests/*` | R-4 | All pass | 1 | 1 | |
-| CP-16 | final | CP-7 | repair | `/*/*/(SettlementLockOrderTests*)\|(RunnerRetireServiceUnitTests*)\|(RunnerRetireJobUnitTests*)\|(RunnerRetireJobTests*)\|(GitHubReviewPickupAdmissionTests*)/*` | V-5, V-6, V-7, R-5 | All pass | 12 | 5 | |
+| CP-16 | final | CP-7 | repair | `/*/*/(SettlementLockOrderTests*)\|(RunnerRetireServiceUnitTests*)\|(RunnerRetireJobUnitTests*)\|(RunnerRetireJobTests*)\|(GitHubReviewPickupAdmissionTests*)/*` | V-5, V-6, V-7, V-8, V-9, R-5, R-6 | All pass | 17 | 5 | |
 | CP-17 | final | CP-7 | delivery | `/*/*/(AgentTaskMidTurnRefineTests*)\|(CodexCliObservationGapTests*)\|(GrokRulesCompactionRecoveryTests*)\|(GrokRulesReadyOrderingTests*)\|(LandRefusalDeliveryWitnessTests*)/*` | R-5 | All pass | 5 | 4 | |
 | CP-18 | final | CP-7 | canary | `/*/*/CodexBootPointerCanaryTests/*` | R-5 | All pass | 1 | 3 | |
 | CP-19 | final | tests/Antiphon.Server.StandingSessions.Tests | start | `/*/*/(AgentControlServiceIntegrationTests*)\|(StandingSessionSwitchConcurrencyTests*)/*` | R-5 | All pass | 2 | 4 | |
@@ -55,6 +55,7 @@ The remaining derived reader index belongs to qualification.
 | CP-24 | final | CP-4 | adopt-policy | `/*/*/ApiErrorRecoveryPolicyTests/*` | R-5 | All pass | 1 | 2 | |
 | CP-25 | final | CP-5 | adopt | `/*/*/ApiErrorRecoveryServiceTests/*` | R-5 | All pass | 1 | 3 | |
 | CP-26 | final | CP-12 | stores | `/*/*/(Phase9AgentControlStoreTests*)\|(Phase9RunnerRetireStoreTests*)\|(ApiErrorRecoveryStoreTests*)/*` | R-5 | All pass | 3 | 2 | |
+| CP-28 | final | CP-12 | row-locks | `/*/*/TransactionPortsTests/*` | R-6 | All pass | 1 | 1 | |
 
 ## Mutation handoff
 
