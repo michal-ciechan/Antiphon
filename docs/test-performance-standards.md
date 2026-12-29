@@ -665,6 +665,21 @@ The existing limiter still covers just the six crash children. CP-40 selects
 the ten stop, conflict and replacement cases before repair. CP-2 includes
 them in the one analyzer-enabled Final build shared by the main rows.
 
+The CARD-2865 carry keeps six real crash workers and adds no child process
+for expiry, first-send retirement, wake or spill cases. The eleven retirement
+arguments seed one caller and one to three tasks in a cloned database. Only
+spill arguments pad a body by 1,100 characters to cross the 1,024-character
+threshold. A fake courier binding covers remote staging. A barrier at the
+first task lock coordinates two servers without a sleep. Assertions inspect
+attempts, emitted warnings, staged bytes and confirmed prompt sequences.
+A competing server can change queue ownership during composition, so the
+claim reads it under ordered task locks. Every extra flush pass requires a
+committed removal and reads the remaining queue again. Repeated retirement
+of one row at a time could make total work quadratic. No new global lock
+serializes independent callers. A single Final checkpoint group shares one
+analyzer build per owning project and partitions the large classes by method.
+The TRX files are the source for actual counts, durations and skipped cases.
+
 The [five old faults pack](superpowers/plans/2026-12-29-five-old-faults.md) keeps the cache
 seed witness in the shell contract project. Each parameter row starts one Bash harness
 on Linux (WSL starts it on Windows) and about 14 filesystem and Bash executable starts
