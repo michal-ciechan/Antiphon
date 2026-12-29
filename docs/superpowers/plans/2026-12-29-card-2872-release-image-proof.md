@@ -23,6 +23,14 @@ full lane, database, service, sleep or production runner. The fixture owns
 its files and uses the existing process limiter for Git. Use tiny committed
 inputs and in-process Docker observations. No OS-specific product branches.
 
+For the round 1 repair use CP-1 for the new red cases and CP-2 through
+CP-7 together for Final, sharing the Release build. CP-8 covers the shared
+Dockerfile parser. V-2 includes interruption in the second build, pull and
+base digests. V-3 includes per-Dockerfile lists and the four December 29
+pins. Compare the historical pins read-only using the built projection.
+Exercise SIGINT and SIGTERM with a local Docker stand-in through the CLI.
+The historical roster under docs is an input wherever COPY includes it.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
@@ -34,3 +42,4 @@ inputs and in-process Docker observations. No OS-specific product branches.
 | CP-5 | S2 | CP-2 | shadow-hop | `/*/*/ChangeAwareReleaseTests/C1313_ParameterHopsInProcess` | R-1 | C1313_ParameterHopsInProcess | 1 | 2 |
 | CP-6 | S2 | tests/Antiphon.Tests.Invariants | index | `/*/*/(TestFixtureCleanupGuardTests*)\|(DerivedImpactIndexInvariantTests*)/*` | R-2 | TestFixtureCleanupGuardTests, DerivedImpactIndexInvariantTests | 4 | 5 |
 | CP-7 | S3 | tests/Antiphon.Tests.Release | git-lane | `/*/*/ReleaseImageProofTests/*` | V-1, V-2, V-3 | Refuses_before_start_and_preserves_previous_run, Builds_only_archived_inputs_and_checks_both_apphosts_in_one_disconnected_container, Reuses_a_different_pin_only_for_an_identical_build_tree, Rejects_tampering_and_incomplete_resealed_evidence, Failed_proof_removes_only_its_tags_and_cannot_launch | 11 | 3 |
+| CP-8 | S2 | tests/Antiphon.ServerStack.Tests | docker-inputs | `/*/*/(ServerDockerInputsTests*)/*` | R-2 | ServerDockerInputsTests | 1 | 4 |
