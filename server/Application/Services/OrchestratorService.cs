@@ -538,6 +538,16 @@ public sealed class OrchestratorService
     {
         var activeStatuses = ActiveSessionStatuses();
         var claimedCards = await _store.ReadClaimedCardsAsync(ct);
+        AgentSessionRuntime.SessionSweep? local = null;
+        async Task<bool> MayBeLiveAsync(AgentSession session)
+        {
+            if (_runtime is null || RunnerRequestIntent.CanonicalRunnerId(session.RunnerId) is not null)
+                return await HasLiveRuntimeSessionAsync(session, ct);
+
+            local ??= await _runtime.ListSweepCandidatesAsync(includeUnknownRemote: true, ct);
+            return local.MayBeLiveLocally(session.Id);
+        }
+
 
         var reconciled = 0;
         var changedCards = new List<CardChangedNotification>();
@@ -571,7 +581,7 @@ public sealed class OrchestratorService
                 {
                     ClearCardClaim(card, utcNow);
                 }
-                else if (!await HasLiveRuntimeSessionAsync(card.OwnerSession, ct))
+                else if (!await MayBeLiveAsync(card.OwnerSession))
                 {
                     await TryReconcileMissingRuntimeAsync(card, card.OwnerSession.Status, SessionStatus.Stopped,
                         utcNow, scheduleRetry: false, ct);
@@ -589,7 +599,7 @@ public sealed class OrchestratorService
             }
 
             if (ShouldProbeMissingRuntime(card.OwnerSession, utcNow)
-                && !await HasLiveRuntimeSessionAsync(card.OwnerSession, ct))
+                && !await MayBeLiveAsync(card.OwnerSession))
             {
                 if (await TryReconcileMissingRuntimeAsync(card, card.OwnerSession.Status, SessionStatus.Failed,
                         utcNow, scheduleRetry: true, ct))
@@ -801,7 +811,7 @@ public sealed class OrchestratorService
             // inventory, reconnect gap, no catch-up List since start) is not missing; only a
             // confirmed absence fails it.
             if (_runtime is not null)
-                return _runtime.IsLiveOrUnknown(session.Id, session.RunnerId);
+                return await _runtime.IsLiveOrUnknownAsync(session.Id, session.RunnerId, ct);
 
             await _sessionService.SendInputAsync(session.Id, string.Empty, ct);
             return true;

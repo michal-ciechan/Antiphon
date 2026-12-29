@@ -950,7 +950,7 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         public RunnerCapabilitiesDto? Capabilities { get; set; }
         public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct) => Task.FromResult(Capabilities);
         public Task<SessionRunnerSessionDto> GetAsync(Guid sessionId, CancellationToken ct)
-            => Task.FromResult(SessionResponse ?? throw new NotSupportedException());
+            => Task.FromResult(SessionResponse ?? throw new KeyNotFoundException($"Unknown session {sessionId}"));
 
         public Task<SessionRunnerBufferDto> GetBufferAsync(Guid sessionId, CancellationToken ct)
             => throw new NotSupportedException();

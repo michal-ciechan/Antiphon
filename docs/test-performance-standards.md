@@ -225,6 +225,21 @@ coverage. The two dispatcher stop cases use those same fixtures and one
 build per changed revision. The recovery selection limits a 381-case class
 to C2756 stop decisions and the existing statement budgets.
 
+CARD-2883 repair 6f715c85 also starts zero child processes per added case on
+both platforms. It reuses isolated schema fixtures and the existing exclusive
+orchestrator fixture with its fake adapter. The latter waits for the queue's
+idle signal. The launch fixture seeds the dispatch time directly. Get and
+cancel represent deadlines by exceptions. Four sessions and two passes
+expose starvation beyond the two-call limit. The pool test shares the
+three-attempt fixture with the unconfirmed-stop case. Checks cover the
+stored outcome, caller note, attention, attempts, claims and delivery.
+The tick shares its local list and the reconciler shares the deadline
+count per owner. Neither stores an answer across ticks. No shell replay,
+sleep, new global lock or process limiter is needed. The repair uses one
+build per project per checkpoint group, with exact class or method selections
+and TRX inspection. The wider caller inventory is split by project and the
+large dispatcher class by method family to bound the cost of a failed row.
+
 CARD-2874 and CARD-2876 add zero process starts in setup, execution or cleanup
 for their changed witnesses on Linux and Windows. The guard fixtures write one
 small build-file tree per case and call the guard in process. The snapshot

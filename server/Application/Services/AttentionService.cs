@@ -1038,6 +1038,20 @@ public sealed partial class AttentionService
                 continue;
             }
 
+            // A held launch can have early transcript entries even though the runner has yet
+            // to confirm the process. The delivery watchdog owns the grace and clears the hold.
+            if (session is { Status: SessionStatus.Starting }
+                && _deadSessions?.HoldOf(task.Id) is { RunnerId: PhoneHomeProtocol.LocalRunnerId, Living: false, Records: false } launch
+                && launch.SessionId == task.AgentSessionId)
+            {
+                items.Add(new AttentionItemDto(
+                    AttentionKind.NeverStarted, AlertSeverity.Warning, task.Id, task.AgentSessionId, task.AgentId, null,
+                    task.Title, $"Still starting because {launch.Why}.",
+                    Evidence("The session may be running. The task stays open until the runner answers.", digest),
+                    task.DispatchedAt, cost, [AttentionAction.OpenDrawer, AttentionAction.Cancel]));
+                continue;
+            }
+
             // 4. NeverStarted — dispatched, past the grace, and the session has written nothing.
             if (task.Status == AgentTaskStatus.Dispatched
                 && elapsed is { } age

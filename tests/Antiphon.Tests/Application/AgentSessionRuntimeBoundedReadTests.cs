@@ -49,6 +49,10 @@ public sealed class AgentSessionRuntimeBoundedReadTests
         (await watchdog.ScanAsync(default)).ShouldBe(0);
         runner.ListCalls.ShouldBe(1);
         runner.SnapshotCalls.ShouldBe(1, "only the confirmed live remote should be probed");
+        (await runtime.IsLiveForExpectationAsync(live, default)).ShouldBeTrue();
+        await Should.ThrowAsync<Antiphon.Server.Application.Exceptions.ServiceUnavailableException>(
+            () => runtime.IsLiveForExpectationAsync(unknown, default));
+        runner.ListCalls.ShouldBe(1, "neither remote decision needs another local List");
     }
 
     [Test]

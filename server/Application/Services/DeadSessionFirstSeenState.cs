@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Antiphon.SessionRunner.Contracts;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -109,5 +110,7 @@ public sealed record DeadSessionHold(
 {
     /// <summary>For the caller's note and the attention row.</summary>
     public string Why => Records ? $"runner '{RunnerId}' has not delivered the last records of the session"
-        : Living ? $"runner '{RunnerId}' still runs its process" : $"runner '{RunnerId}' does not answer";
+        : Living ? $"runner '{RunnerId}' still runs its process"
+        : RunnerId == PhoneHomeProtocol.LocalRunnerId ? "the local runner does not answer"
+        : $"runner '{RunnerId}' does not answer";
 }
