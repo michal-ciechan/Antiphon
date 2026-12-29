@@ -21,6 +21,8 @@ namespace Antiphon.SessionRunner.Tests.Agent2Agent;
 [Category("Unit")]
 public class GrokA2AEndpointTests
 {
+    private const string PrivatePrompt = "synthetic-private-prompt-2862";
+
     [Test]
     [Arguments("grok")]
     [Arguments("codex")]
@@ -29,20 +31,28 @@ public class GrokA2AEndpointTests
     public async Task An_exception_stores_failed_and_allows_the_next_turn(string source)
     {
         var routingFault = source == "router";
+        var logs = new List<string>();
         await using var host = await Host.StartAsync(new() { ["SessionRunner:A2A:MaxConcurrentTurns"] = "1" },
-            routingFault ? new ThrowingContextLookup() : null);
+            routingFault ? new ThrowingContextLookup() : null, logs);
         var agent = routingFault ? "codex" : source;
         var metadata = Agent(agent);
         if (!routingFault)
             metadata[HeadlessA2AAgent.CwdKey] = JsonSerializer.SerializeToElement("bad\0path");
 
-        var reply = await host.Client.SendMessageAsync(Send("first", metadata: metadata));
+        var reply = await host.Client.SendMessageAsync(Send(PrivatePrompt, metadata: metadata));
         var failed = reply.Task.ShouldNotBeNull();
         var saved = (await host.Store.GetTaskAsync(failed.Id)).ShouldNotBeNull();
         saved.Status.State.ShouldBe(TaskState.Failed);
         var exceptionType = routingFault ? nameof(InvalidOperationException) : nameof(ArgumentException);
         saved.Status.Message.ShouldNotBeNull().Parts.ShouldHaveSingleItem().Text
             .ShouldBe($"An unexpected {exceptionType} interrupted the A2A turn.");
+        string warning;
+        lock (logs)
+            warning = logs.Single(line => line.Contains("unexpected turn exception", StringComparison.Ordinal));
+        warning.ShouldContain(exceptionType);
+        warning.ShouldContain(routingFault ? "Synthetic routing failure." : "path");
+        warning.ShouldContain(routingFault ? nameof(ThrowingContextLookup.HasContext) : nameof(HeadlessA2AAgent.ExecuteAsync));
+        warning.ShouldNotContain(PrivatePrompt);
 
         host.Codex.Script(CodexTurn("ready"));
         host.Launcher.Script(GrokLines.Turn("ready"));
@@ -303,7 +313,7 @@ public class GrokA2AEndpointTests
         private int _tries;
         public string Name => "test";
         public bool HasContext(string contextId) => Interlocked.Increment(ref _tries) == 1
-            ? throw new InvalidOperationException("Synthetic routing failure.")
+            ? throw new InvalidOperationException($"Synthetic routing failure. {PrivatePrompt}")
             : false;
         public Task ExecuteAsync(RequestContext context, AgentEventQueue queue, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
@@ -342,12 +352,14 @@ public class GrokA2AEndpointTests
         public A2AClient Client { get; }
         public string Root => _root.FullName;
 
-        public static async Task<Host> StartAsync(Dictionary<string, string?>? extra = null, IRunnerA2AAgent? extraAgent = null)
+        public static async Task<Host> StartAsync(Dictionary<string, string?>? extra = null, IRunnerA2AAgent? extraAgent = null,
+            List<string>? logs = null)
         {
             var root = Directory.CreateTempSubdirectory("antiphon-a2a-grok-test-");
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [], EnvironmentName = "Test" });
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Logging.ClearProviders();
+            if (logs is not null) builder.Services.AddSingleton<ILogger<RunnerA2ATaskEnds>>(new ListLogger<RunnerA2ATaskEnds>(logs));
             var settings = new Dictionary<string, string?>
             {
                 ["SessionRunner:A2A:Enabled"] = "true",

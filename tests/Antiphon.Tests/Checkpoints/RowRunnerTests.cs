@@ -16,6 +16,15 @@ public sealed class RowRunnerTests : CheckpointTestBase
         var directory = TempDir();
         var processes = new ScriptedBuildProcessFactory { Other = _ => 23 };
         var runner = new RowRunner(processes.Driver(), new FakePlatform { IsWindows = windows });
+        var binding = new Dictionary<string, string>
+        {
+            [StorageCase.Worktree] = directory,
+            [StorageCase.Hold] = "0",
+            ["ANTIPHON_API"] = "http://127.0.0.1:1",
+            ["ANTIPHON_TASK_TOKEN"] = "synthetic-task-token",
+            ["ANTIPHON_SESSION_ID"] = Guid.NewGuid().ToString(),
+            ["ANTIPHON_TASK_ID"] = Guid.NewGuid().ToString(),
+        };
 
         var result = await runner.RunAsync(new RowRequest
         {
@@ -23,19 +32,13 @@ public sealed class RowRunnerTests : CheckpointTestBase
             Command = command,
             ResultsDirectory = directory,
             WorkingDirectory = directory,
-            Environment = new Dictionary<string, string>
-            {
-                [StorageCase.Worktree] = directory,
-                [StorageCase.Hold] = "0",
-            },
+            Environment = binding,
         }, TextWriter.Null, CancellationToken.None);
 
         result.ExitCode.ShouldBe(ExitCodes.FailedTests);
         var start = processes.Children.Single().StartInfo;
-        start.Environment.TryGetValue(StorageCase.Worktree, out var worktree).ShouldBeTrue("the command receives the worktree binding");
-        worktree.ShouldBe(directory);
-        start.Environment.TryGetValue(StorageCase.Hold, out var hold).ShouldBeTrue("the command receives the disk hold");
-        hold.ShouldBe("0");
+        foreach (var (key, value) in binding)
+            start.Environment[key].ShouldBe(value, $"the command receives {key}");
         if (windows)
         {
             start.FileName.ShouldBe("cmd.exe");
