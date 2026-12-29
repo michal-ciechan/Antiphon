@@ -29,12 +29,14 @@ internal static class AdoptedHostStop
         catch (Exception ex) when (Unavailable(ex)) { return null; }
     }
 
-    public static bool TryStop(PtyHostManifest manifest, PtyHostProcessIdentity? legacyIdentity = null,
+    internal sealed record LegacyProof(PtyHostProcessIdentity Host, int? AgentPid, LinuxProcessIdentity? Agent);
+
+    public static bool TryStop(PtyHostManifest manifest, LegacyProof? legacy = null,
         ProcessStopIntentStore? intents = null)
     {
         if (manifest.VerificationBinding is not null || manifest.HostPid <= 0 || manifest.SessionId == Guid.Empty
             || manifest.HostStartTimeUtc == default || manifest.HostStartTimeUtc.Kind != DateTimeKind.Utc
-            || (manifest.HostIdentity ?? legacyIdentity) is not { } recorded || manifest.HostInstanceId is not { } instance
+            || (manifest.HostIdentity ?? legacy?.Host) is not { } recorded || manifest.HostInstanceId is not { } instance
             || instance == Guid.Empty)
             return false;
 
@@ -53,37 +55,17 @@ internal static class AdoptedHostStop
             }
 
             if (!OperatingSystem.IsLinux()) return false;
-            if (manifest.HostIdentity is null)
-            {
-                if (intents is null) return false;
-                // Linux 4.15 predates pidfd. F_SETOWN takes a kernel reference to the process
-                // on a private pipe. Bind before checking the generation, enable notification
-                // only for a verified stop. The reference cannot follow a recycled PID.
-                using var signal = new AnonymousPipeServerStream(PipeDirection.Out);
-                var reader = signal.ClientSafePipeHandle;
-                if (Fcntl(reader, SetOwner, host.Id) != 0 || !MatchesImageAndGeneration()
-                    || !PtyHostLauncher.NamesSession(PtyHostLauncher.LinuxArguments(host.Id), manifest.SessionId))
-                    return false;
-                var stop = intents.Attempt(new()
-                {
-                    RequestId = Guid.NewGuid(), SessionId = manifest.SessionId, HostInstanceId = instance,
-                    AcceptedStartedAt = manifest.AcceptedStartedAt ?? DateTime.MinValue, RequestedAtUtc = DateTime.UtcNow,
-                    Target = ProcessStopTarget.Host, TargetPid = host.Id, TargetStartedAtUtc = manifest.HostStartTimeUtc,
-                    AttemptedSignal = SigKill, Path = ProcessStopPath.OwnerShutdown,
-                }, () =>
-                {
-                    if (Fcntl(reader, SetSignal, SigKill) != 0 || Fcntl(reader, SetFlags, AsyncNotification) != 0)
-                        return false;
-                    signal.WriteByte(1);
-                    return true;
-                });
-                return stop.Outcome == ProcessStopOutcome.Issued && host.WaitForExit(1000);
-            }
-
-            // Current hosts own their terminal and stop over their instance socket.
+            using var signal = manifest.HostIdentity is null ? BindSignal(host.Id) : null;
             if (!MatchesImageAndGeneration()
                 || !PtyHostLauncher.NamesSession(PtyHostLauncher.LinuxArguments(host.Id), manifest.SessionId))
                 return false;
+
+            if (manifest.HostIdentity is null)
+                return signal is not null && intents is not null
+                    && StopLegacyHost(signal, manifest, instance, legacy!, intents)
+                    && host.WaitForExit(1000);
+
+            // Current hosts own their terminal and stop over their instance socket.
             using var pipe = new NamedPipeClientStream(".", PtyHostProcessIdentity.StopPipe(manifest.PipeName, instance),
                 PipeDirection.Out, PipeOptions.CurrentUserOnly);
             pipe.Connect(0);
@@ -96,6 +78,55 @@ internal static class AdoptedHostStop
                 && PtyHostProcessIdentity.TryRead(host.Id, host.MainModule?.FileName) == recorded;
         }
         catch (Exception ex) when (Unavailable(ex)) { return false; }
+    }
+
+    private static bool StopLegacyHost(AnonymousPipeServerStream host, PtyHostManifest manifest,
+        Guid instance, LegacyProof legacy, ProcessStopIntentStore intents)
+    {
+        // Losing the terminal sends SIGHUP, which a blocked agent can ignore.
+        // Use only the child reported on the proven connection, never a disk PID.
+        if (legacy is { AgentPid: int agentPid, Agent: { } agent })
+        {
+            try
+            {
+                using var child = BindSignal(agentPid);
+                if (child is not null && LinuxProcessIdentity.TryRead(agentPid) == agent
+                    && File.ReadLines($"/proc/{agentPid}/status").Contains($"PPid:\t{manifest.HostPid}"))
+                    Send(child, ProcessStopTarget.Child, agentPid, manifest.ChildStartTimeUtc);
+            }
+            catch (Exception ex) when (Unavailable(ex)) { /* Child may have exited. Still stop the verified host. */ }
+        }
+        return Send(host, ProcessStopTarget.Host, manifest.HostPid, manifest.HostStartTimeUtc);
+
+        bool Send(AnonymousPipeServerStream bound, ProcessStopTarget target, int pid, DateTime? started)
+        {
+            var stop = intents.Attempt(new()
+            {
+                RequestId = Guid.NewGuid(), SessionId = manifest.SessionId, HostInstanceId = instance,
+                AcceptedStartedAt = manifest.AcceptedStartedAt ?? DateTime.MinValue, RequestedAtUtc = DateTime.UtcNow,
+                Target = target, TargetPid = pid, TargetStartedAtUtc = started,
+                AttemptedSignal = SigKill, Path = ProcessStopPath.OwnerShutdown,
+            }, () =>
+            {
+                var reader = bound.ClientSafePipeHandle;
+                if (Fcntl(reader, SetSignal, SigKill) != 0 || Fcntl(reader, SetFlags, AsyncNotification) != 0)
+                    return false;
+                bound.WriteByte(1);
+                return true;
+            });
+            return stop.Outcome == ProcessStopOutcome.Issued;
+        }
+    }
+
+    // Linux 4.15 predates pidfd. F_SETOWN takes a kernel reference to the process
+    // on a private pipe. Bind before checking the generation, enable notification
+    // only for a verified stop. The reference cannot follow a recycled PID.
+    private static AnonymousPipeServerStream? BindSignal(int pid)
+    {
+        var signal = new AnonymousPipeServerStream(PipeDirection.Out);
+        if (Fcntl(signal.ClientSafePipeHandle, SetOwner, pid) == 0) return signal;
+        signal.Dispose();
+        return null;
     }
 
     private const int SetOwner = 8, SetSignal = 10, SetFlags = 4, AsyncNotification = 0x2000, SigKill = 9;
