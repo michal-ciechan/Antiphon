@@ -338,6 +338,33 @@ public sealed class PipelineHandoffPilotTests
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+    [Test]
+    public async Task C1840_ChildPostRejectsMismatchedBinding()
+    {
+        await using var host = await PilotHost.CreateAsync();
+        using var saved = await host.Client.PostAsJsonAsync(host.Url, host.Request("eligible", "bind child"));
+        saved.StatusCode.ShouldBe(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
+        var id = (await saved.Content.ReadFromJsonAsync<PipelineHandoffActionDto>())!.Action.Id;
+        var task = new CreateAgentTaskRequest("child", Title: "handoff child", Role: AgentTaskRole.Code,
+            Workspace: WorkspaceMode.Worktree, WorkingDirectory: host.World.RepositoryPath, Card: host.World.Card.Id.ToString());
+        await using var db = host.World.CreateContext();
+        var action = await db.PipelineHandoffActions.SingleAsync(a => a.Id == id);
+        var foreign = new AgentTask
+        {
+            Id = Guid.NewGuid(), RootTaskId = Guid.NewGuid(), Title = "foreign child", Goal = "foreign child",
+            CardId = action.CardId, ProjectId = action.ProjectId, Role = AgentTaskRole.Review,
+            WorkingDirectory = host.World.RepositoryPath, CreatedAt = host.Clock.GetUtcNow().UtcDateTime,
+        };
+        db.Add(foreign);
+        action.ChildTaskId = foreign.Id;
+        action.RequestDigest = AgentTaskService.HandoffRequestDigest(task);
+        await db.SaveChangesAsync();
+
+        using var refused = await host.Client.PostAsJsonAsync($"{host.Url}/{id:D}/child",
+            new PipelineHandoffChildRequest(task, AcceptSpend: true));
+        await AssertProblemAsync(refused, HttpStatusCode.Conflict, "handoff_child_mismatch");
+    }
+
     private static async Task AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status, string code)
     {
         var body = await response.Content.ReadAsStringAsync();
