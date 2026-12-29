@@ -492,9 +492,10 @@ public sealed class QualificationSupervisorTests
         });
         var child = BuildSlotProcesses.StartInfo(new BuildSlotChild(slot.Options.Command[0], slot.Options.Command.Skip(1).ToArray(),
             checkout, slot.Options.Environment, 0));
-        child.Environment.GetValueOrDefault("ANTIPHON_API").ShouldBe(api, "the qualification controller can address its report server");
-        child.Environment.GetValueOrDefault("ANTIPHON_OPERATOR_TOKEN_FILE")
-            .ShouldBe(operatorTokenFile, "the qualification controller can authenticate its report");
+        child.Environment.TryGetValue("ANTIPHON_API", out var childApi);
+        childApi.ShouldBe(api, "the qualification controller can address its report server");
+        child.Environment.TryGetValue("ANTIPHON_OPERATOR_TOKEN_FILE", out var childTokenFile);
+        childTokenFile.ShouldBe(operatorTokenFile, "the qualification controller can authenticate its report");
         world.Out.ShouldContain("build-slot -> nightly-run -NoSync -RunId " + Run);
         world.Out.ShouldContain(" exit 7");
     }
