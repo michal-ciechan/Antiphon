@@ -14,6 +14,41 @@ namespace Antiphon.Tests.Agents;
 [Category("Unit")]
 public class TranscriptNormalizerTests
 {
+    [Test]
+    public void C2889_Claude_2_1_354_records_the_same_refinement_at_enqueue_remove_and_delivery()
+    {
+        var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Agents", "Fixtures", "claude-2.1.354-refinements.jsonl"));
+        lines.Length.ShouldBe(6);
+        var parts = lines.SelectMany(TranscriptNormalizer.Normalize).ToArray();
+        parts.Length.ShouldBe(6);
+        foreach (var i in new[] { 0, 3 })
+        {
+            using var json = System.Text.Json.JsonDocument.Parse(lines[i]);
+            var recorded = json.RootElement.GetProperty("content").GetString()!;
+            var body = recorded[(recorded.IndexOf('\n') + 1)..recorded.LastIndexOf('\n')];
+            body.ShouldStartWith("[antiphon-task:529ee60b] REFINEMENT");
+            PromptSubmissionMatch.Normalize(body).Length.ShouldBe(i == 0 ? 793 : 656);
+            parts[i..(i + 3)].Select(p => p.Kind).ShouldBe(
+                [TranscriptKinds.QueueEnqueue, TranscriptKinds.QueueRemove, TranscriptKinds.QueuedUserPrompt]);
+            foreach (var part in parts[i..(i + 3)])
+                part.Text.ShouldBe(body);
+        }
+    }
+
+    [Test]
+    [Arguments("quoted {0}")]
+    [Arguments("{0} after")]
+    [Arguments("{0}\n")]
+    [Arguments("<pasted_content id=\"6768\">\nliteral\n</pasted_content id=\"6769\">")]
+    [Arguments("<pasted_content id=\"word\">\nliteral\n</pasted_content id=\"word\">")]
+    [Arguments("<pasted_content id=\"6768\">\nliteral")]
+    public void C2889_Claude_preserves_literal_tags_and_surrounding_text(string format)
+    {
+        var text = string.Format(format, "<pasted_content id=\"6768\">\nliteral\n</pasted_content id=\"6768\">");
+        var line = System.Text.Json.JsonSerializer.Serialize(new { type = "attachment", attachment = new { type = "queued_command", prompt = text } });
+        TranscriptNormalizer.Normalize(line).ShouldHaveSingleItem().Text.ShouldBe(text);
+    }
+
     // The compact-boundary fixture is the single source of truth for the record shape (captured
     // from real claude by ClaudeCompactionCanaryTests; fakeclaude mirrors it).
     private static string CompactBoundaryFixtureLine() =>

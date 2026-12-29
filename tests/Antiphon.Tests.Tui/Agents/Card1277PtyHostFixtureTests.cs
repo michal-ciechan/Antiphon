@@ -22,6 +22,36 @@ namespace Antiphon.Tests.Agents;
 public sealed class Card1277PtyHostFixtureTests
 {
     [Test]
+    public async Task C2889_Busy_FakeClaude_drains_one_wrapped_paste_into_a_queued_command()
+    {
+        var root = Directory.CreateTempSubdirectory("c2889-").FullName;
+        var file = Path.Combine(root, "transcript.jsonl");
+        await using var runner = new PtyAgentRunner("inbox");
+        try
+        {
+            await runner.StartAsync(TestHelperOutput.AppHost("Antiphon.FakeClaude"), [], root,
+                ChildEnv(("ANTIPHON_FAKE_TRANSCRIPT_PATH", file), ("ANTIPHON_FAKE_CLAUDE_BUSY", "1")));
+            (await runner.WaitForOutputAsync(s => s.Contains("Fake Claude ready"), TimeSpan.FromSeconds(15))).ShouldBeTrue();
+            const string body = "A refinement while Claude is working";
+            await DeliverTwoWriteAsync(runner, body);
+            var jsonl = await PollFileAsync(file, t => t.Contains("queued_command") || ClaudeTurnRecorded(t), TimeSpan.FromSeconds(8));
+            var lines = jsonl.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            lines.Length.ShouldBe(3);
+            using var attachment = System.Text.Json.JsonDocument.Parse(lines[2]);
+            var prompt = attachment.RootElement.GetProperty("attachment").GetProperty("prompt").GetString();
+            prompt.ShouldBe($"<pasted_content id=\"6768\">\n{body}\n</pasted_content id=\"6768\">");
+            var parts = NormalizeClaude(jsonl);
+            parts.Select(p => p.Kind).ShouldBe([TranscriptKinds.QueueEnqueue, TranscriptKinds.QueueRemove, TranscriptKinds.QueuedUserPrompt]);
+            foreach (var part in parts) part.Text.ShouldBe(body);
+        }
+        finally
+        {
+            await StopAsync(runner);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Test]
     public async Task Grok_jsonl_reply_keeps_the_nonce_past_the_screen_cut()
     {
         var (prompt, nonce) = ChannelWire();
