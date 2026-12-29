@@ -14,14 +14,31 @@ internal sealed class PostgresSnapshotWatchdog(
     IServiceScopeFactory scopes,
     ILogger<PostgresSnapshotWatchdog> logger) : BackgroundService
 {
-    internal sealed record Settings(string BackupDirectory);
+    internal sealed record Settings(string BackupDirectory)
+    {
+        public TimeOnly AlertAfterLondonTime { get; init; } = DefaultAlertAfterLondonTime;
+    }
 
     internal const string BackupDirectoryKey = "PostgresSnapshotWatchdog:BackupDirectory";
+    internal const string AlertAfterLondonTimeKey = "PostgresSnapshotWatchdog:AlertAfterLondonTime";
+    internal static readonly TimeOnly DefaultAlertAfterLondonTime = new(9, 30);
     private const string Source = "postgres-backup";
     private const string DumpPrefix = "antiphon-";
     private const string DumpSuffix = ".dump";
     private static readonly TimeZoneInfo BackupTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Europe/London");
+    private static readonly TimeOnly FirstCheck = new(8, 0);
+    private static readonly TimeOnly DumpCutoff = new(7, 45);
+    private DateOnly? _alertedDay;
     private DateOnly? _completedDay;
+    private string? _folderProblem;
+
+    internal static void LogStartup(ILogger logger, Settings? configured)
+    {
+        if (configured is null)
+            logger.LogInformation("PostgreSQL snapshot watchdog off because {Setting} is empty", BackupDirectoryKey);
+        else
+            logger.LogInformation("PostgreSQL snapshot watchdog on, watching {BackupDirectory}", configured.BackupDirectory);
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -52,34 +69,58 @@ internal sealed class PostgresSnapshotWatchdog(
     {
         cancellationToken.ThrowIfCancellationRequested();
         var now = clock.GetUtcNow();
-        var localNow = TimeZoneInfo.ConvertTime(now, BackupTimeZone);
-        var day = DateOnly.FromDateTime(localNow.DateTime);
-        if (localNow.Hour < 8 || _completedDay == day)
+        var localNow = TimeZoneInfo.ConvertTime(now, BackupTimeZone).DateTime;
+        var day = DateOnly.FromDateTime(localNow);
+        var time = TimeOnly.FromDateTime(localNow);
+        if (time < FirstCheck || _completedDay == day)
             return;
 
-        var latest = LatestVerifiedDump(now);
-        if (latest is { } stamp && DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(stamp, BackupTimeZone).DateTime) == day)
+        var (latest, problem) = ReadBackupDirectory(now);
+        var good = latest is { } stamp && TimeZoneInfo.ConvertTime(stamp, BackupTimeZone).DateTime > day.ToDateTime(DumpCutoff);
+        if (!good && (time < settings.AlertAfterLondonTime || _alertedDay == day))
+            return;
+
+        await using var scope = scopes.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<IChannelAlertStore>();
+        // Preserve the original missing-alert identity. The recovery uses a different
+        // namespace so its single line cannot replace or be grouped with the error.
+        var id = DailyAlertId(day, 0x4800);
+        var dayText = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var key = $"{Source}:{dayText}";
+        var prior = _alertedDay == day ? null : await store.FindAlertAsync(id, cancellationToken);
+        if (good)
         {
-            _completedDay = day;
+            if (_alertedDay != day && prior is null)
+            {
+                _completedDay = day;
+                return;
+            }
+
+            var recoveryId = DailyAlertId(day, 0x4801);
+            var recovery = await store.FindAlertAsync(recoveryId, cancellationToken);
+            if (recovery?.RoutedAt is not null ||
+                await scope.ServiceProvider.GetRequiredService<IAlertService>().TryRaiseAsync(recoveryId,
+                    new AlertRaise(AlertSeverity.Info, Source, "PostgreSQL backup is there",
+                        DedupKey: $"{key}:recovered"), cancellationToken))
+                _completedDay = day;
             return;
         }
 
-        await using var scope = scopes.CreateAsyncScope();
-        // The date occupies the first four bytes; the remaining bytes namespace this alert
-        // so today's row and dedup key survive a host restart.
-        var id = new Guid(day.DayNumber, 0x2876, 0x4800, 0x9A, 0xCA, 0x95, 0xC0, 0x63, 0xED, 0x7D, 0x41);
-        var prior = await scope.ServiceProvider.GetRequiredService<IChannelAlertStore>().FindAlertAsync(id, cancellationToken);
-        var dayText = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        var detail = $"No verified dump for {dayText} (Europe/London). " +
-            (latest is { } last ? $"Last verified dump was at {last:u}." : "No verified dump was found.");
+        var title = problem is null ? "Daily PostgreSQL snapshot missing" : $"PostgreSQL snapshot folder {problem}";
+        var detail = problem is null
+            ? $"No qualifying verified dump for {dayText} (Europe/London). " +
+                (latest is { } last ? $"Last verified dump was at {last:u}." : "No verified dump was found.")
+            : $"Backup folder is {problem} for {dayText} (Europe/London): {settings.BackupDirectory}";
         if (prior?.RoutedAt is not null ||
             await scope.ServiceProvider.GetRequiredService<IAlertService>().TryRaiseAsync(id,
-                new AlertRaise(AlertSeverity.Error, Source, "Daily PostgreSQL snapshot missing", detail,
-                    DedupKey: $"{Source}:{dayText}"), cancellationToken))
-            _completedDay = day;
+                new AlertRaise(AlertSeverity.Error, Source, title, detail, DedupKey: key), cancellationToken))
+            _alertedDay = day;
     }
 
-    private DateTimeOffset? LatestVerifiedDump(DateTimeOffset now)
+    private static Guid DailyAlertId(DateOnly day, short alertKind) =>
+        new(day.DayNumber, 0x2876, alertKind, 0x9A, 0xCA, 0x95, 0xC0, 0x63, 0xED, 0x7D, 0x41);
+
+    private (DateTimeOffset? Latest, string? Problem) ReadBackupDirectory(DateTimeOffset now)
     {
         DateTimeOffset? latest = null;
         try
@@ -87,7 +128,7 @@ internal sealed class PostgresSnapshotWatchdog(
             // PlainPublish renames the partial only after the second verification. The
             // final name survives a failure to write the status JSON or notify Windmill.
             foreach (var file in new DirectoryInfo(settings.BackupDirectory).EnumerateFiles("antiphon-*.dump",
-                new EnumerationOptions { AttributesToSkip = FileAttributes.Hidden | FileAttributes.ReparsePoint }))
+                new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = FileAttributes.Hidden | FileAttributes.ReparsePoint }))
             {
                 var name = file.Name;
                 if (!name.StartsWith(DumpPrefix, StringComparison.OrdinalIgnoreCase) ||
@@ -99,14 +140,16 @@ internal sealed class PostgresSnapshotWatchdog(
                 latest = stamp;
             }
         }
-        catch (DirectoryNotFoundException)
-        {
-            // The publisher may never have started or created its destination.
-        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            logger.LogWarning(ex, "Could not read the PostgreSQL snapshot directory");
+            var problem = ex is DirectoryNotFoundException ? "missing" : "unreadable";
+            if (_folderProblem != problem)
+                logger.LogWarning(ex, "PostgreSQL snapshot folder {BackupDirectory} is {Problem}", settings.BackupDirectory, problem);
+            _folderProblem = problem;
+            return (null, problem);
         }
-        return latest;
+
+        _folderProblem = null;
+        return (latest, null);
     }
 }

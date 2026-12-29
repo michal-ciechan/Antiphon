@@ -641,6 +641,7 @@ namespace Antiphon.Nightly
                 s.Line("step acl: user-only created");
             }
 
+            s.RemoveStalePlainPartials(dest);
             var docker = s.Resolve("docker");
             if (docker == null) { s.Result(false, "missing-docker", ""); return; }
             var rootState = s.StagingRoot(stage);

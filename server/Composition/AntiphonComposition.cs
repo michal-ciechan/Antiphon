@@ -2098,7 +2098,11 @@ internal static class AntiphonComposition
         if (builder.Configuration[PostgresSnapshotWatchdog.BackupDirectoryKey] is { } backupDirectory &&
             !string.IsNullOrWhiteSpace(backupDirectory))
         {
-            builder.Services.AddSingleton(new PostgresSnapshotWatchdog.Settings(backupDirectory));
+            builder.Services.AddSingleton(new PostgresSnapshotWatchdog.Settings(backupDirectory)
+            {
+                AlertAfterLondonTime = builder.Configuration.GetValue<TimeOnly?>(PostgresSnapshotWatchdog.AlertAfterLondonTimeKey)
+                    ?? PostgresSnapshotWatchdog.DefaultAlertAfterLondonTime,
+            });
             builder.Services.AddHostedService<PostgresSnapshotWatchdog>();
         }
         builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.AwayDigestHostedService>();

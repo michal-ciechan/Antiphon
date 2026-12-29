@@ -166,6 +166,8 @@ try
     // exact instance so this host can close it without touching a later host's static logger.
     ownedLogger = Log.Logger;
     ownedLoggerLifetime = app.Services.GetRequiredService<Antiphon.Server.Infrastructure.Logging.HostLoggerLifetime>();
+    PostgresSnapshotWatchdog.LogStartup(app.Services.GetRequiredService<ILogger<PostgresSnapshotWatchdog>>(),
+        app.Services.GetService<PostgresSnapshotWatchdog.Settings>());
     var loggedPostgresTimeoutFallback = PostgresConnection.LogConfiguredSources(
         app.Services.GetServices<PostgresConnection>(), app.Logger);
 
