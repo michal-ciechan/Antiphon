@@ -1255,12 +1255,13 @@ predecessor task for handoffs and the Review task for corrections. These surface
 `X-Antiphon-Operator-Token` or an authorized `X-Antiphon-Task-Token`; they do not use the
 anonymous UI fallback. A non-operator must have delegation permission and matching project,
 repository-root and applicable card/board scope. Handoffs additionally require the predecessor's
-completion-recipient session. Scope denials are **403** `handoff_principal_denied`,
+completion-recipient session. Scope denials are **403** `handoff_principal_denied`, `handoff_predecessor_denied`,
 `handoff_project_denied`, `handoff_repository_denied`, `handoff_card_denied`,
 `handoff_board_denied`, `handoff_recipient_denied`; correction denials use
 `review_correction_principal_denied`, `review_correction_project_denied`,
 `review_correction_repository_denied`, `review_correction_card_denied`,
-`review_correction_board_denied`. Missing task/action is 404. JSON uses camelCase and enum names;
+`review_correction_board_denied`. An authenticated delegate requesting a missing handoff predecessor
+gets `handoff_predecessor_denied`. An operator requesting that predecessor gets 404. JSON uses camelCase and enum names;
 these request DTOs reject unknown members (400). Service validation is 422 with `errors`.
 
 **Record/read a handoff.** `PipelineHandoffActionRequest` in
@@ -1299,8 +1300,11 @@ unexplainedWaitRequiresInvestigation }`. `action` is a `PipelineHandoffAction` s
 `{ id, actionId, sequence, reasonCode, detail, actor, observedAt, nextObservationAt }`.
 Child clocks are projected from the actual child. `requestedWithinFiveMinutes` is null until
 both eligibility and child exist, then tests creation within [eligibleAt, eligibleAt + 5 minutes].
-`unexplainedWaitRequiresInvestigation` is true when there is no child and the latest reason
-is `eligible` with eligibility older than 15 minutes. GET creates no consumption or child.
+`unexplainedWaitRequiresInvestigation` flags a missing child once `nextObservationAt` is past.
+At the exact due time that rule is clear. It also flags a gap of more than 15 minutes after
+an `eligible` observation unless a child was created within 15 minutes of that observation.
+A later `consumed` observation preserves a historical gap. A hold followed by `eligible`
+opens a new five-minute request window. GET creates no consumption or child.
 
 **Request/recover a child.** `PipelineHandoffChildRequest` is
 `{ task: CreateAgentTaskRequest, acceptSpend: true, trigger: "caller" }` (`acceptSpend` defaults

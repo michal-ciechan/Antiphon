@@ -347,7 +347,8 @@ The request authorities are `server/Application/Dtos/PipelineHandoffActionDtos.c
 `PipelineHandoffActionService`, `AgentTaskService`, `ReviewEvidenceCorrectionService` and
 `CheckpointReceiptValidator`. The [API reference](antiphon-api.md#caller-handoff-actions-and-review-evidence-corrections-card-1303-r10)
 lists the complete action snapshot fields and correction prerequisites. These bodies reject
-unknown JSON members (400); enum values are names. Missing tasks/actions are 404, service
+unknown JSON members (400); enum values are names. An authenticated delegate requesting a missing
+handoff predecessor gets 403 `handoff_predecessor_denied`. An operator gets 404 for that predecessor. Service
 validation is 422 with field-keyed `errors`, and conflicts are 409 Problem Details with a `code`.
 
 For a handoff observation, send `attempt` (nonnegative int), `settlementEventId` (nonempty GUID),
@@ -375,8 +376,11 @@ unexplainedWaitRequiresInvestigation }`. `action` includes identity/workflow/rec
 consumption/eligibility/child clocks. Observations are ordered by `sequence` and have
 `{ id, actionId, sequence, reasonCode, detail, actor, observedAt, nextObservationAt }`.
 `requestedWithinFiveMinutes` is nullable until eligibility and child exist, then measures child
-creation in the five-minute interval starting at eligibility. The investigation flag requires
-no child, a latest `eligible` reason, and eligibility older than 15 minutes. Reading creates no work.
+creation in the five-minute interval starting at eligibility. A hold followed by `eligible` opens
+a new five-minute window. The investigation flag covers a missing child after `nextObservationAt`
+has passed and a gap of more than 15 minutes after `eligible` without a child created within that
+interval. The due time itself does not trigger the flag. A later `consumed` observation preserves a
+historical gap. Reading creates no work.
 
 For the child, send `{ task: CreateAgentTaskRequest, acceptSpend: true, trigger: "caller" }`.
 The defaults are `acceptSpend: false` and `trigger: "caller"`. Use a fresh Worker matching
@@ -452,7 +456,7 @@ then retry land. If those exact bytes cannot be restored, commission a new Revie
 source and use its evidence. The saved corrected outcome alone cannot approve landing;
 the refusal preserves the correction/history and creates no landing request or queue entry.
 
-Authorization failures are **403**, not conflicts: `handoff_principal_denied`,
+Handoff authorization failures return **403** `handoff_principal_denied`, `handoff_predecessor_denied`,
 `handoff_project_denied`, `handoff_repository_denied`, `handoff_card_denied`,
 `handoff_board_denied`, `handoff_recipient_denied`; corrections use
 `review_correction_principal_denied`, `review_correction_project_denied`,
