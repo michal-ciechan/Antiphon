@@ -21,6 +21,8 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             [SessionMessageQueueService.FlushResult.Failed] = false,
             // Transcript evidence of an earlier attempt, not a delivery completed by this resume.
             [SessionMessageQueueService.FlushResult.LateConfirmed] = false,
+            // A recomposition retires an obsolete row and ends before anything is typed.
+            [SessionMessageQueueService.FlushResult.Recompose] = false,
         };
         var verdicts = new Dictionary<DeliveryVerdict, bool>
         {
