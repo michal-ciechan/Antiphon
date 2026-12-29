@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -92,6 +93,60 @@ public sealed class C2880MovedSpillTests
         (await File.ReadAllTextAsync(file)).ShouldBe(Text);
     }
 
+    /// <summary>The queue says why it stands still. The mark is on the message that cannot be typed, not on those behind it.</summary>
+    [Test]
+    [Arguments(QueuedMessageOrigin.Ui, "folder in its place")]
+    [Arguments(QueuedMessageOrigin.Channel, "folder in its place")]
+    [Arguments(QueuedMessageOrigin.Check, "no working folder")]
+    public async Task A_message_without_its_file_says_why_it_waits(QueuedMessageOrigin origin, string how)
+    {
+        await using var w = await World.CreateAsync();
+        var row = await w.AddPointerAsync(1, origin);
+        var behind = await w.AddAsync(2, QueuedMessageOrigin.System, "a short note behind it", null);
+        if (how == "no working folder") await w.SetCwdAsync("");
+        else Directory.CreateDirectory(w.FileOf(row));
+
+        for (var i = 0; i < 6; i++) await w.H.Queue.FlushSessionAsync(w.H.SessionId, CancellationToken.None);
+
+        w.H.Adapter.SubmittedBodies.ShouldBeEmpty();
+        var waiting = await w.RowAsync(row);
+        (waiting.Status, waiting.DeliveryAttempts, waiting.DeliveryVerdict, waiting.CanceledAt).ShouldBe((QueuedMessageStatus.Pending, 0, null, null));
+        (waiting.WithholdCount, waiting.LastWithholdReason).ShouldBe((1, ISessionMessageQueueStore.InboxFileUnwritable), "written once, not with every flush");
+        waiting.FirstWithheldAt.ShouldNotBeNull();
+        (await w.RowAsync(behind)).WithholdCount.ShouldBe(0);
+        var shown = (await w.H.Queue.GetQueueAsync(w.H.SessionId, CancellationToken.None)).Messages;
+        shown.Select(m => (m.Id, m.WithholdReason, m.Parked, m.ModalBlocked)).ShouldBe(
+            [(row.Id, ISessionMessageQueueStore.InboxFileUnwritable, false, false), (behind.Id, null, false, false)]);
+
+        if (how == "no working folder") await w.SetCwdAsync(w.Folder);
+        else Directory.Delete(w.FileOf(row));
+        await w.H.Queue.FlushSessionAsync(w.H.SessionId, CancellationToken.None);
+
+        w.H.Adapter.SubmittedBodies.ShouldContain(b => b.Contains(TypedBodySpill.InboxRelativePath(row.Id.ToString("D"))));
+        (await w.RowAsync(row)).Status.ShouldBe(QueuedMessageStatus.Sent);
+        (await w.H.Queue.GetQueueAsync(w.H.SessionId, CancellationToken.None)).Messages.ShouldAllBe(m => m.WithholdReason == null);
+    }
+
+    /// <summary>CARD-2878 after a restart: a person's message stays, however old; Antiphon's own old note goes into the one line.</summary>
+    [Test]
+    [Arguments(QueuedMessageOrigin.Ui, true)]
+    [Arguments(QueuedMessageOrigin.Channel, true)]
+    [Arguments(QueuedMessageOrigin.Check, false)]
+    public async Task The_mark_lets_a_restart_fold_only_Antiphons_own_notes(QueuedMessageOrigin origin, bool stays)
+    {
+        await using var w = await World.CreateAsync();
+        var row = await w.AddPointerAsync(1, origin);
+        Directory.CreateDirectory(w.FileOf(row));
+        await w.H.Queue.FlushSessionAsync(w.H.SessionId, CancellationToken.None);
+        await w.StartedAgainAfterDaysAsync(row);
+
+        await w.H.Queue.FlushSessionAsync(w.H.SessionId, CancellationToken.None);
+
+        var after = await w.RowAsync(row);
+        after.Status.ShouldBe(stays ? QueuedMessageStatus.Pending : QueuedMessageStatus.Canceled);
+        after.RemoteSpillBody.ShouldBe(Text, "the text can still be read");
+    }
+
     [Test]
     public async Task A_remote_sessions_file_is_still_the_runners_work()
     {
@@ -107,6 +162,7 @@ public sealed class C2880MovedSpillTests
     private sealed class World(IsolatedTestSchema schema, BridgeQueueHarness h, string folder) : IAsyncDisposable
     {
         public BridgeQueueHarness H => h;
+        public string Folder => folder;
         public string FileOf(SessionQueuedMessage row) => TypedBodySpill.InboxAbsolutePath(folder, row.Id.ToString("D"));
         private AppDbContext Db() => new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
 
@@ -145,6 +201,22 @@ public sealed class C2880MovedSpillTests
             db.SessionQueuedMessages.Add(row);
             await db.SaveChangesAsync();
             return row;
+        }
+
+        public async Task SetCwdAsync(string cwd)
+        {
+            await using var db = Db();
+            await db.AgentSessions.Where(s => s.Id == h.SessionId).ExecuteUpdateAsync(u => u.SetProperty(s => s.Cwd, cwd));
+        }
+
+        /// <summary>The message and its mark are from days before the session's present start.</summary>
+        public async Task StartedAgainAfterDaysAsync(SessionQueuedMessage row)
+        {
+            await using var db = Db();
+            var start = await db.AgentSessions.Where(s => s.Id == h.SessionId).Select(s => s.StartedAt).SingleAsync();
+            await db.AgentSessions.Where(s => s.Id == h.SessionId).ExecuteUpdateAsync(u => u.SetProperty(s => s.CreatedAt, start.AddDays(-30)));
+            (await db.SessionQueuedMessages.Where(m => m.Id == row.Id && m.FirstWithheldAt != null).ExecuteUpdateAsync(u => u
+                .SetProperty(m => m.CreatedAt, start.AddDays(-3)).SetProperty(m => m.FirstWithheldAt, start.AddDays(-2)))).ShouldBe(1);
         }
 
         public async Task<SessionQueuedMessage> RowAsync(SessionQueuedMessage row)

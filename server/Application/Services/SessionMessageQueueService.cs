@@ -372,7 +372,11 @@ public sealed partial class SessionMessageQueueService
         if (!string.IsNullOrWhiteSpace(runnerCwd)) return true;
         foreach (var row in held)
         {
-            if (string.IsNullOrWhiteSpace(cwd)) return false;
+            if (string.IsNullOrWhiteSpace(cwd))
+            {
+                _logger.LogWarning("Session {SessionId} has no working folder for a spill file; message {MessageId} is not typed", sessionId, row.Id);
+                return false;
+            }
             var path = TypedBodySpill.InboxAbsolutePath(cwd, row.Id.ToString("D"));
             if (OwnedSpillPointer.Compare(path, row.RemoteSpillBody!) == OwnedSpillPointer.FileContent.Same) continue;
             try
@@ -3291,9 +3295,15 @@ public sealed partial class SessionMessageQueueService
         }
         HoldGeneratedSpillBytes(head, composed, body);
         BindGeneratedSpill(sessionId, head, body);
-        if (!await HoldSpillBodyForDeliveryAsync(store, sessionId, head, body, ct)
-            || !await EnsureLocalSpillFilesAsync(store, sessionId, run, body, ct))
+        if (!await HoldSpillBodyForDeliveryAsync(store, sessionId, head, body, ct))
             return FlushResult.Failed;
+        if (!await EnsureLocalSpillFilesAsync(store, sessionId, run, body, ct))
+        {
+            // Only these messages: the ones behind them could be typed.
+            await store.ChargeDurableWithholdAsync(sessionId, ISessionMessageQueueStore.InboxFileUnwritable, UtcNow(), ct,
+                run.Select(m => m.Id).ToList());
+            return FlushResult.Failed;
+        }
         var spilled = committedWire is null && !ReferenceEquals(body, composed) && body != composed;
         if (committedWire is not null && head.RemoteSpillBody is null)
             await RestageCommittedSpillAsync(store, sessionId, run, completionRows, committedWire, ct);
