@@ -66570,6 +66570,7 @@
     {
       "path": "tests/Antiphon.Tests.Checkpoints.Contracts/Checkpoints/CheckpointSourceStateTests.cs",
       "classes": [
+        "LinuxOnlyExpectedSkipClosureTests",
         "RepositoryAnalyzerTableGuardTests",
         "TestFixtureCleanupAnalyzerTests"
       ]
