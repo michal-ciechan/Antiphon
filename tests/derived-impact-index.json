@@ -68221,13 +68221,6 @@
       ]
     },
     {
-      "path": "tests/Antiphon.Tests.Checkpoints.Contracts/Checkpoints/OutputCleanupContractTests.cs",
-      "classes": [
-        "RepositoryAnalyzerTableGuardTests",
-        "TestFixtureCleanupAnalyzerTests"
-      ]
-    },
-    {
       "path": "tests/Antiphon.Tests.Checkpoints.Contracts/Checkpoints/SafeDeleteTrackedPathDifferentialTests.cs",
       "classes": [
         "LinuxOnlyExpectedSkipClosureTests",
@@ -73429,13 +73422,6 @@
         "CheckpointCleanSourceTests",
         "CheckpointGitFidelityTests",
         "CheckpointTrackedQuestionTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Checkpoints/OutputCleanupTests.cs",
-      "classes": [
-        "RepositoryAnalyzerTableGuardTests",
-        "TestFixtureCleanupAnalyzerTests"
       ]
     },
     {
