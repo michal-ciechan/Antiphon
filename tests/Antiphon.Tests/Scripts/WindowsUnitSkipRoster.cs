@@ -116,6 +116,7 @@ internal static class WindowsUnitSkipRoster
     // frozen child runtime selection or its exact outcome counts.
     internal static readonly Entry[] NativeSourceOnly =
     [
+        new("Antiphon.Tests.Scripts.Nightly", "NightlyHostTests", "Protected_child_has_a_separate_process_group_and_returns_the_command_exit_code", 1, "CARD-2872: process group IDs come from Linux /proc."),
         new("Antiphon.Tests.Checkpoints", "CheckpointSourceStateTests", "untracked_non_utf8_name_is_never_read", 1, "non-UTF-8 file names need a byte-named filesystem"),
         new("Antiphon.Tests.Checkpoints", "SafeDeleteTrackedPathDifferentialTests", "on_linux_an_index_changed_within_two_seconds_is_reloaded_until_it_ages", 1, "the Linux age rule (an inode can be reused at once); NTFS trusts its file id"),
         new("Antiphon.Tests.Scripts", "VolumeRetirementContentTests", "Work_admin_refuses_an_unpublished_store", 9, VolumeRetirementNativeLinuxReason),
