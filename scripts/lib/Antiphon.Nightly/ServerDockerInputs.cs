@@ -306,14 +306,8 @@ namespace Antiphon.Nightly
                     var value = dir.Groups[1].Value;
                     workdir = Normalize(value.StartsWith('/') ? value : workdir + "/" + value);
                 }
-                var copy = Copy.Match(line);
-                if (!copy.Success) continue;
-                var body = copy.Groups[1].Value;
-                if (CopyFrom.IsMatch(body)) continue;
-                body = Ownership.Replace(body, "");
-                if (body.StartsWith("--", StringComparison.Ordinal) || body.Contains('$')) throw new InvalidOperationException("Unsupported COPY: " + line);
-                var tokens = body.StartsWith('[') ? JsonTokens(body, line) : Token.Matches(body).Select(m => m.Value.Trim('"')).ToArray();
-                if (tokens.Length < 2) throw new InvalidOperationException("Invalid COPY: " + line);
+                var tokens = LocalCopy(line);
+                if (tokens == null) continue;
                 var destination = tokens[^1];
                 var target = Normalize(destination.StartsWith('/') ? destination : workdir + "/" + destination);
                 var directoryTarget = destination.EndsWith('/') || destination == "." || tokens.Length > 2;
@@ -321,6 +315,19 @@ namespace Antiphon.Nightly
             }
             if (roots.Count == 0) throw new InvalidOperationException("Missing " + buildStage + " stage or dotnet publish");
             return (copies, roots);
+        }
+
+        // A logical line with local COPY sources followed by the destination, or no context read.
+        internal static string[] LocalCopy(string line)
+        {
+            var copy = Copy.Match(line);
+            if (!copy.Success) return null;
+            var body = Ownership.Replace(copy.Groups[1].Value, "");
+            if (CopyFrom.IsMatch(body)) return null;
+            if (body.StartsWith("--", StringComparison.Ordinal) || body.Contains('$')) throw new InvalidOperationException("Unsupported COPY: " + line);
+            var tokens = body.StartsWith('[') ? JsonTokens(body, line) : Token.Matches(body).Select(m => m.Value.Trim('"')).ToArray();
+            if (tokens.Length < 2) throw new InvalidOperationException("Invalid COPY: " + line);
+            return tokens;
         }
 
         // The exec form: a JSON array of strings.
@@ -360,10 +367,10 @@ namespace Antiphon.Nightly
         /// <summary>A Docker-style glob ('**/', '**', '*', '?'; '*' and '?' stop at '/') over the whole path, case-sensitive.</summary>
         public static bool Glob(string pattern, string path) => GlobPattern(pattern).IsMatch(path);
 
-        private static Regex GlobPattern(string pattern)
+        internal static Regex GlobPattern(string pattern, bool descendants = false)
         {
             var regex = Regex.Escape(pattern).Replace(@"\*\*/", "(?:.*/)?").Replace(@"\*\*", ".*").Replace(@"\*", "[^/]*").Replace(@"\?", "[^/]");
-            return new Regex("^" + regex + "$", RegexOptions.CultureInvariant);
+            return new Regex("^" + regex + (descendants ? "(?:/.*)?" : "") + @"\z", RegexOptions.CultureInvariant);
         }
 
         /// <summary>

@@ -389,6 +389,13 @@ namespace Antiphon.Nightly
             public string Blob(string objectName)
             {
                 if (blobs.TryGetValue(objectName, out var kept)) return kept;
+                var content = BlobBytes(objectName);
+                return blobs[objectName] = content == null ? null : Decode(content);
+            }
+
+            // The image archive also contains binary files. Stream one object at a time without caching the tree's bytes.
+            internal byte[] BlobBytes(string objectName)
+            {
                 if (batch == null)
                 {
                     var start = Start("cat-file", "--batch");
@@ -401,7 +408,7 @@ namespace Antiphon.Nightly
                 batch.StandardInput.BaseStream.Write(request, 0, request.Length);
                 batch.StandardInput.BaseStream.Flush();
                 var header = ReadLine();
-                if (header.EndsWith(" missing", StringComparison.Ordinal) || header.EndsWith(" ambiguous", StringComparison.Ordinal)) return blobs[objectName] = null;
+                if (header.EndsWith(" missing", StringComparison.Ordinal) || header.EndsWith(" ambiguous", StringComparison.Ordinal)) return null;
                 var fields = header.Split(' ');
                 if (fields.Length != 3 || !long.TryParse(fields[2], NumberStyles.None, CultureInfo.InvariantCulture, out var size)) throw Refuse("git-batch: " + header);
                 var content = new byte[size];
@@ -412,7 +419,7 @@ namespace Antiphon.Nightly
                     read += n;
                 }
                 if (batchOut.ReadByte() != '\n') throw Refuse("git-batch: framing " + objectName);
-                return blobs[objectName] = Decode(content);
+                return content;
             }
 
             private string ReadLine()
