@@ -374,7 +374,7 @@ The existing artifact cases cover the argv decisions. One journal spans the thre
 commands and the slot wait. Recovery walks the process table only for a recorded live
 root. There is no repeated Git scan per child or per file. Final builds each named
 project once with analyzers and reuses the main build for its Git and policy rows.
-The custody filter selects four methods, including both stop arguments.
+The original custody filter selected four methods, including both stop arguments.
 
 The Review repair keeps the six starts in the completed index case. Its payload
 adds four environment reads per invocation to the observation it already writes.
