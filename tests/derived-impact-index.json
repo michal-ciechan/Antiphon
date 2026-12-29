@@ -72026,6 +72026,7 @@
       "classes": [
         "AntiphonTestsProjectReferenceGuardTests",
         "BuildLabelTests",
+        "C2607ImpactReleaseTests",
         "CheckpointToolProjectContractTests",
         "DerivedImpactIndexTests",
         "ImpactedClassesCensusTests",
@@ -72042,7 +72043,8 @@
         "RcInputOwnersMapTests",
         "ReleaseGateE2EEvidenceTests",
         "ReleaseGatePolicyTests",
-        "ReleaseImpactRuntimeTests"
+        "ReleaseImpactRuntimeTests",
+        "ReleasePublishTests"
       ]
     },
     {

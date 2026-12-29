@@ -729,6 +729,18 @@
       "windows": "only"
     },
     {
+      "id": "e2e-land-polling-attention",
+      "globs": [
+        "server/Infrastructure/Data/AttentionStore.Feed.cs",
+        "server/Application/Services/AttentionService.cs"
+      ],
+      "methods": [
+        "AgentTaskLandDeliveryE2ETests/C467_V32_StatusPollingCannotDischargeUnreceivedOutcome",
+        "AgentTaskLandDeliveryE2ETests/C488_ApprovalPollingCannotConfirm"
+      ],
+      "windows": "only"
+    },
+    {
       "id": "e2e-land-delivery-probe",
       "globs": [
         "server/Infrastructure/Orchestration/AgentTaskLandNotificationHostedService.cs",
