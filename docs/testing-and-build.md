@@ -1956,6 +1956,8 @@ scrub. Run authenticated `scripts/antiphon card`, `delegate`, and task-bound
 `checkpoints run` from the delegate shell. Those commands need the API origin
 and authentication from that shell. A build-slot child starts without inherited
 `ANTIPHON_API`, `ANTIPHON_TASK_TOKEN`, or the alternative Antiphon credentials.
+The built-in qualification launcher explicitly supplies its nightly reporting
+controller with the configured API origin and operator token-file path.
 
 CARD-1506: Windows build/test children use the single policy in
 `scripts/lib/BuildDriverEnvironment.cs`: shared compilation, server/concurrent GC,

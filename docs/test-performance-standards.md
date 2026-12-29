@@ -219,7 +219,9 @@ existing slot fixture, and one child JSON line. The slot broker uses a fake cloc
 There are no added sleeps, service starts, repository reads, or repeated child
 environment scans. Assertions observe absent keys, explicit replacement, and
 the retained PATH or lease marker. The two manual entry points reuse cached tools
-and each starts one shim. Red builds select the two methods. Final shares each
+and each starts one shim. The qualification report witness inspects the
+controller's actual start environment with no additional child. Red builds select
+the three methods. Final shares each
 project's analyzer-enabled build across its named tests and excludes the full Unit
 lane. The measured counts and timings come from fresh TRX and checkpoint receipts.
 

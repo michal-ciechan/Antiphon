@@ -15,9 +15,11 @@ The Code brief supplies the plan and test design. At the checkpoint driver and b
 
 V-1 uses two scripted handles and no children. V-2 starts one staged console child through the existing assembly-local process limiter and uses a fake broker. Neither starts a real service or compiles a fixture. The V-3 front doors need two tool chains, one with an additional PowerShell launcher, and one PowerShell shim child each. Reuse the cached CLI and checkpoint tool. Budget around 0.6 seconds per process start on Windows, plus tool work. The red slice selects two methods and the Final slice builds each selected project once with analyzers on. No full assembly is in scope.
 
+V-4 inspects the production start environment in process. CP-12 selects just the checkpoint lane census. Its build can compile the 21 test projects declared by the census assembly. Budget 15 minutes for that build and selected class, plus slot wait.
+
 ## Positive controls
 
-PC-1 removes the checkpoint scrub call and runs the exact V-1 method. PC-2 removes the build-slot scrub call and runs the exact V-2 method. Both await method-scoped SourceLanding Mutation. See the [unbound candidates](../mutations/2026-12-29-card-0825-candidates.md).
+PC-1 removes the checkpoint scrub call and runs the exact V-1 method. PC-2 removes the build-slot scrub call and runs the exact V-2 method. PC-3 removes the qualification controller's explicit report settings and runs the exact V-4 method. All await method-scoped SourceLanding Mutation. See the [unbound candidates](../mutations/2026-12-29-card-0825-candidates.md).
 
 ### Checkpoints
 
