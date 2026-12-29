@@ -9,7 +9,7 @@ Save a TaskCompletion obligation with every reported session settlement and canc
 - V-1 kills a server host after PostgreSQL commits and before a queue insertion. Cover Blocked and Failed with and without a profile, Succeeded and Canceled. A new host sees one saved note keyed to the event.
 - V-2 checks ordinary stop, repeated startup, and another restart after one submitted UserPrompt before confirmation. Require one queue identity and the exact transcript sequence. Record EF commands for the ordinary settle including immediate reconciliation.
 - V-3 stops the caller. Leave an unattempted linked Pending row without input or false receipt. At receipt expiry cancel it and close the note even for Blocked if the caller is gone.
-- V-4 exercises the standing caller's Fresh start through a single confirmed prompt on the new session.
+- V-4 exercises the standing caller's Fresh start through a single confirmed prompt on the new session, with and without the first queue insert.
 - V-5 loses the queue insert after a dispatched unsafe cleanup failure. Require the saved Failed event and linked obligation, then one confirmed prompt. Recover dead-session failures by the same key.
 - V-6 pauses the first server before the save and lets another cancel or settle the same report. Require one event, one note and one row. Lock the task before session and provider rows and check the original attempt and status under that lock.
 - V-7 retries or reopens a task with an outstanding note, including an already queued row. Preserve the immutable history and close the obsolete note without sending.
@@ -27,7 +27,7 @@ The initial CP-3 produced a 74 MiB TUnit report over the 25 MiB evidence limit. 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | Red | tests/Antiphon.Tests | crash-red | `/*/*/TaskCompletionRestartTests/*` | V-1, V-2, V-3 | Missing durable note on unprofiled or Blocked ends | 11 | 5 |
-| CP-2 | Final | tests/Antiphon.Tests | restart | `/*/*/TaskCompletionRestartTests/*` | V-1 through V-7 | One prompt per available caller | 18 | 5 |
+| CP-2 | Final | tests/Antiphon.Tests | restart | `/*/*/TaskCompletionRestartTests/*` | V-1 through V-7 | One prompt per available caller | 19 | 5 |
 | CP-3 | Final | CP-2 | settlement | `/*/*/(PhoneHomeRollingRunnerTests*)\|(VerificationRoundSettlementTests*)\|(BlockedReplyReportRetentionTests*)/*` | R-1 | All three classes | 103 | 12 |
 | CP-4 | Final | CP-2 | guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(ServerGitProcessTests*)/*` | R-2 | Guards and Git process class | 10 | 4 |
 | CP-5 | Final | tests/Antiphon.Tests.Invariants | cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | Fixture cleanup | 1 | 3 |
@@ -42,7 +42,7 @@ The initial CP-3 produced a 74 MiB TUnit report over the 25 MiB evidence limit. 
 | CP-14 | Final | tests/Antiphon.Tests.AssemblyCensus | roster-14 | `/*/*/CheckpointLaneCensusTests/*` | R-2 | Spawn roster | 1 | 3 |
 | CP-15 | Final | tests/Antiphon.SessionRunner.Tests | roster-15 | `/*/*/ProcessSpawnLimitTests/*` | R-2 | Spawn roster | 1 | 3 |
 | CP-16 | Final | tests/Antiphon.Agents.Pty.Tests | roster-16 | `/*/*/ProcessSpawnLimitTests/*` | R-2 | Spawn roster | 1 | 3 |
-| CP-17 | RepairRed | tests/Antiphon.Tests | repair-red | `/*/*/TaskCompletionRestartTests/(Ordinary*)\|(Stopped*)\|(Fresh*)\|(Post*)\|(Two*)\|(Obsolete*)` | V-2 through V-7 | Baseline costs and review regressions | 12 | 4 |
+| CP-17 | RepairRed | tests/Antiphon.Tests | repair-red | `/*/*/TaskCompletionRestartTests/(Ordinary*)\|(Stopped*)\|(Fresh*)\|(Post*)\|(Two*)\|(Obsolete*)` | V-2 through V-7 | Baseline costs and review regressions | 13 | 4 |
 | CP-18 | RepairRed | CP-17 | retry-red | `/*/*/PreDispatchFailureDeliveryTests/Pre_dispatch_snapshot_survives_task_retry` | V-7 | Obsolete first failure | 1 | 2 |
 
 ## Positive controls
