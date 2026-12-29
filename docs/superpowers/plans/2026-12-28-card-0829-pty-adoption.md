@@ -9,7 +9,7 @@ A surviving manifest is discovery evidence. Only a process with the recorded gen
 | Proof unavailable | Retry adoption | Explain hold | Explain hold | Refuse | Retry or hold |
 | Unreadable manifest | Read again, apply this table | Explain hold | Clear unreadable record | Refuse until cleared | Read again or hold |
 
-A successful adoption keeps the original agent. Even a proven host that rejects status or repeatedly requests resync survives adoption. Only a requested stop or release may use the manifest identity, or for 746d22b4e9 the kernel peer on the session socket with matching host executable and session argument. A silent socket can prove its peer without a greeting. A failed stop retains the seat and explains recovery. An unreadable row reports the PID as unknown. Terminal history does not occupy capacity. Replaced files from outside writers are unsupported.
+A successful adoption keeps the original agent. Even a proven host that rejects status or repeatedly requests resync survives adoption. Only a requested stop or release may use the manifest identity, or for 746d22b4e9 the kernel peer on the session socket with matching host executable and session argument. A silent socket can prove its peer without a greeting. A greeting that contradicts the legacy instance rules out that shortcut. A failed stop retains the seat and explains recovery. An unreadable row reports the PID as unknown. Terminal history does not occupy capacity. Replaced files from outside writers are unsupported.
 
 ## Verification
 
@@ -35,3 +35,4 @@ The repair adds two real blocked agents (one terminal fill and one backpressured
 | CP-5 | Final | tests/Antiphon.SessionRunner.Tests | final | `/*/*/(Card1653RefusalRetainsHostTests*)\|(PtyHostAdoptionTests*)\|(C2626ReleaseAcksExitedHostTests*)\|(Card1636AdoptionIdentityTests*)\|(RunnerStartupDiagnosticsTests*)/*` | V-3, R-3 | Pass | 5 | 3 | 15 |
 | CP-6 | Red | tests/Antiphon.Tests | red | `/*/*/SessionReconciliationServiceTests/Pty_identity_unproven_pending_row_is_held_and_raises_the_pending_incident` | V-3, R-3 | Wrong recovery advice fails | 2 | 5 | 15 |
 | CP-7 | Final | tests/Antiphon.Tests | guards | `/*/*/SessionReconciliationServiceTests/*` | V-3, R-3 | Pass | 2 | 3 | 15 |
+| CP-8 | RedLegacy | tests/Antiphon.SessionRunner.Tests | legacy | `/*/*/PtyHostAdoptionStopTests/A_legacy_peer_that_named_a_different_instance_cannot_be_stopped_by_pid` | V-2, R-2 | Contradicted instance survives stop | 1 | 2 | 15 |
