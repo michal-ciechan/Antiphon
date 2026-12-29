@@ -1466,7 +1466,14 @@ public sealed partial class AgentTaskReplyService
         }
         if (task.Status == AgentTaskStatus.Failed)
             await TaskSupervisionNoticeWriter.RecordFailureAsync(db.SupervisionNotices, task, settlementEvent, now, ct);
-        string? remoteBlockWarning = null;
+        // A failed or blocked report never syncs the desktop or attempts first-push recovery.
+        // When settlement already inspected the mirror, reuse that one observation.
+        var runnerWarning = remote.Result is { } inspected
+            ? MirrorWarning(task, inspected.MirrorSha, inspected.MirrorRelation, inspected.MirrorDirty,
+                inspected.MirrorInspection ?? inspected.Reason, inspected.UnpublishedCommits)
+            : verdict is "failed" or "blocked"
+                ? await InspectStoppedMirrorAsync(task, services.GetService<ISessionRunnerDirectory>(), ct)
+                : null;
         if (remoteBlock is not null)
         {
             var sync = remote.Result!;
@@ -1474,10 +1481,10 @@ public sealed partial class AgentTaskReplyService
             {
                 RemoteSettlementSyncReasons.MirrorUnpublished or RemoteSettlementSyncReasons.MirrorNotOnBranch
                     or RemoteSettlementSyncReasons.MirrorSequencer or RemoteSettlementSyncReasons.MirrorUnavailable =>
-                    $"Inspect the retained mirror {task.RemoteWorktreePath} on '{task.RunnerId}' at {sync.MirrorSha ?? "unknown"} "
+                    $"Inspect the retained mirror at {sync.MirrorSha ?? "unknown"} "
                     + "and recover the work before replying with a fresh completion report.",
                 RemoteSettlementSyncReasons.MirrorDiverged =>
-                    $"Runner '{task.RunnerId}' mirror {task.RemoteWorktreePath} is at {sync.MirrorSha}, "
+                    $"The mirror is at {sync.MirrorSha}, "
                     + $"baseline {sync.BaselineSha}. This branch is fast-forward-only. Dispatch a fresh Code task "
                     + $"on the same runner with --runner {task.RunnerId} --start-ref <wanted-base>; cherry-pick "
                     + $"the retained commits from local branch {task.WorktreeBranch} and push.",
@@ -1492,11 +1499,11 @@ public sealed partial class AgentTaskReplyService
                     + "to this task for a fresh completion report.",
             };
             var state = sync.State == RemoteSettlementSyncState.Pending ? "unavailable" : sync.State.ToString().ToLowerInvariant();
-            remoteBlockWarning = $"Runner sync {state}: {remoteBlock}. {recovery}";
-            if (sync.UnpublishedCommits is { Length: > 0 } commits)
-                remoteBlockWarning += $"\n{commits.Length} commits not pushed: {string.Join("\n", commits)}";
-            db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, remoteBlockWarning, now));
+            var block = $"Runner sync {state}: {remoteBlock}. {recovery}";
+            runnerWarning = runnerWarning is null ? block : $"{block}\n{runnerWarning}";
         }
+        if (runnerWarning is not null)
+            db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, runnerWarning, now));
 
         // A settlement that could not get the final message is LOUD (CARD-0046 slice 3). Succeeded
         // is still the right status — the work happened and the text is real — but "Succeeded" on
@@ -1504,7 +1511,7 @@ public sealed partial class AgentTaskReplyService
         // whole character of this failure was that every surface said the task was fine: an event on
         // the task, an incident on the agent's timeline, and a line the CALLER reads above the
         // report itself.
-        string? callerWarning = remoteBlockWarning;
+        string? callerWarning = runnerWarning;
         if (retainedTokenOnly || retainedUnmarked)
             callerWarning = callerWarning is null ? reported : $"{callerWarning}\n\n{reported}";
         if (remoteBlock is null
@@ -1512,7 +1519,7 @@ public sealed partial class AgentTaskReplyService
             && task.Status is AgentTaskStatus.Succeeded or AgentTaskStatus.Failed)
         {
             var pendingWarning = SettlementSyncDebtPolicy.PendingWarning(task, pendingSync);
-            callerWarning = pendingWarning;
+            callerWarning = callerWarning is null ? pendingWarning : $"{pendingWarning}\n\n{callerWarning}";
             db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, pendingWarning, now));
         }
 
@@ -1537,15 +1544,6 @@ public sealed partial class AgentTaskReplyService
             db.AddEvent(NewEvent(
                 task.Id, AgentTaskEventType.Warning,
                 FinalMessageMissingDetail(settledBody.Length, _settings.FinalMessageGraceSeconds), now));
-        }
-
-        if (remote.Result is { State: RemoteSettlementSyncState.Synchronized or RemoteSettlementSyncState.Pending,
-            MirrorSha: null } uninspected && uninspected.RemoteSha != uninspected.BaselineSha)
-        {
-            var warning = $"Runner mirror {task.RemoteWorktreePath} could not be inspected for unpublished commits. "
-                + $"Only {uninspected.RemoteSha} was observed on the task branch.";
-            callerWarning = callerWarning is null ? warning : $"{callerWarning}\n\n{warning}";
-            db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, warning, now));
         }
 
         if (turn.Boundary is { AnswerUnconfirmed: true })
@@ -2624,6 +2622,46 @@ public sealed partial class AgentTaskReplyService
                 ex, "Could not record a {Kind} incident for task {ShortId}",
                 kind, DelegationReportFormatter.Short(task.Id));
         }
+    }
+
+    internal static async Task<string?> InspectStoppedMirrorAsync(
+        AgentTask task, ISessionRunnerDirectory? runners, CancellationToken ct)
+    {
+        if (!RemoteWorkspaceService.IsEligible(task) || string.IsNullOrWhiteSpace(task.RemoteWorktreePath))
+            return null;
+
+        PhoneHomeWorkspacePublishResponse? mirror = null;
+        var baseline = TaskProgressJson.TryReadBaseline(task.ProgressBaselineJson)?.Primary?.LocalSha ?? task.WorktreeBaseSha;
+        if (runners is not null && baseline is not null)
+        {
+            try
+            {
+                mirror = await new PhoneHomeRunnerMirrorPublisher(runners).InspectAsync(task, baseline, ct);
+            }
+            catch (Exception) when (!ct.IsCancellationRequested)
+            {
+                // Inspection is best effort. Never put a transport error in the caller's note.
+            }
+        }
+        return MirrorWarning(task, mirror?.Tip, mirror?.Relation, mirror?.Dirty, mirror?.Refusal, mirror?.UnpublishedCommits);
+    }
+
+    private static string? MirrorWarning(AgentTask task, string? tip, string? relation, bool? dirty,
+        string? inspection, string[]? commits)
+    {
+        var issues = new List<string>();
+        if (dirty == true) issues.Add("dirty files");
+        if (inspection == "not_on_branch") issues.Add("detached HEAD or on another branch");
+        if (inspection == "sequencer_active") issues.Add("stopped rebase or another Git operation in progress");
+        if (relation is "behind" or "diverged") issues.Add(relation);
+        if (tip is null || inspection is "inspection_unavailable" or RemoteSettlementSyncReasons.MirrorUnavailable)
+            issues.Add("could not be inspected for unpublished commits");
+
+        var location = $"Runner mirror {task.RemoteWorktreePath} on '{task.RunnerId}'";
+        if (issues.Count > 0) location += $" — {string.Join(", ", issues)}";
+        if (commits is { Length: > 0 })
+            return $"{location}\n{commits.Length} commits not pushed: {string.Join("\n", commits)}";
+        return issues.Count == 0 ? null : location + ".";
     }
 
     /// <summary>CARD-0657 D-1. The one preparation a settlement makes, shared by every reader after it.</summary>

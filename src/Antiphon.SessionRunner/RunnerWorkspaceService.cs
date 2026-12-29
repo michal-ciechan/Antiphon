@@ -739,20 +739,28 @@ public sealed partial class RunnerWorkspaceService
         var local = await GitAsync(path, ct, ["--no-replace-objects", "log", "--format=%H %s",
             .. tips, "--not", "--remotes=origin", "--"]);
         if (local.ExitCode != 0) return unavailable;
-        var commits = local.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        if (commits.Length == 0) return result with { UnpublishedCommits = [] };
+        var commits = local.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var bySha = result with { UnpublishedCommits = commits };
+        if (commits.Length == 0) return bySha;
 
         // One patch comparison across all heads. The symmetric ranges put our tips on
         // the left and exclude their shared base. Merge commits still require an exact SHA.
-        var patches = await GitAsync(path, ct, ["--no-replace-objects", "rev-list", "--left-only",
-            "--cherry-mark", "--remotes=origin", .. tips.Select(t => t + "..." + request.BaselineSha), "--"]);
-        if (patches.ExitCode != 0) return unavailable;
-        var equivalent = patches.Stdout.Split('\n').Where(line => line.StartsWith('='))
-            .Select(line => line[1..].TrimEnd()).ToHashSet(StringComparer.Ordinal);
-        return result with
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(20), PatchClock);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct, budget.Token);
+        try
         {
-            UnpublishedCommits = commits.Where(line => !equivalent.Contains(line[..40])).Select(line => line.TrimEnd()).ToArray(),
-        };
+            var patches = await GitAsync(path, deadline.Token, ["--no-replace-objects", "rev-list", "--left-only",
+                "--cherry-mark", "--remotes=origin", .. tips.Select(t => t + "..." + request.BaselineSha), "--"]);
+            if (patches.ExitCode != 0) return bySha;
+            var equivalent = patches.Stdout.Split('\n').Where(line => line.StartsWith('='))
+                .Select(line => line[1..].TrimEnd()).ToHashSet(StringComparer.Ordinal);
+            return result with { UnpublishedCommits = commits.Where(line => !equivalent.Contains(line[..40])).ToArray() };
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested
+            && ex is OperationCanceledException or PhoneHomeAdmissionException or IOException)
+        {
+            return bySha;
+        }
     }
 
     internal async Task<string> OwningRepositoryAsync(string path, CancellationToken ct)

@@ -1027,9 +1027,9 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
             // Older runners have no commit list. Never treat a known ahead tip as published.
             var refusal = mirror switch
             {
-                { Refusal: "sequencer_active" } when !reviewEvidenceRepair => RemoteSettlementSyncReasons.MirrorSequencer,
-                { Refusal: "not_on_branch" } when !reviewEvidenceRepair => RemoteSettlementSyncReasons.MirrorNotOnBranch,
-                { Relation: "diverged" or "behind" } => RemoteSettlementSyncReasons.MirrorDiverged,
+                { Refusal: "sequencer_active", UnpublishedCommits: not { Length: 0 } } when !reviewEvidenceRepair => RemoteSettlementSyncReasons.MirrorSequencer,
+                { Refusal: "not_on_branch", UnpublishedCommits: not { Length: 0 } } when !reviewEvidenceRepair => RemoteSettlementSyncReasons.MirrorNotOnBranch,
+                { Relation: "diverged" or "behind", UnpublishedCommits: not { Length: 0 } } => RemoteSettlementSyncReasons.MirrorDiverged,
                 { Refusal: "push_rejected" } => RemoteSettlementSyncReasons.MirrorPublishFailed,
                 { UnpublishedCommits.Length: > 0 } => RemoteSettlementSyncReasons.MirrorUnpublished,
                 { Refusal: "inspection_unavailable" } when !reviewEvidenceRepair => RemoteSettlementSyncReasons.MirrorUnavailable,

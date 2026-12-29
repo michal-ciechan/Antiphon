@@ -2195,9 +2195,16 @@ recovery. A partial push is inspection-only. For an unmatched tip, a detached HE
 a stopped rebase the runner refreshes origin heads and compares HEAD, the task branch
 and the original and stopped rebase commits. The warning and task evidence list the
 full IDs and subjects still missing after Git checks reachability and matching patches.
-`runner_mirror_unpublished`, `runner_mirror_not_on_branch` and
-`runner_mirror_sequencer_active` keep the task Blocked and the mirror in custody.
-Recover the named commits on the runner before requesting a fresh report. Patch
+If patch comparison fails or takes more than 20 seconds, the runner reports the
+commits missing by SHA. A done report with missing commits stays Blocked
+(`runner_mirror_unpublished`, `runner_mirror_not_on_branch` or
+`runner_mirror_sequencer_active` for these cases). Recover the named commits
+on the runner before requesting a fresh report. An empty list
+allows settlement to continue even on a detached HEAD, behind or diverged branch,
+or stopped rebase. An older runner that supplies no list cannot prove this.
+The caller gets one mirror warning for these conditions, dirty files or unavailable
+inspection. Failed and blocked reports and cancellation inspect without pushing,
+name any missing commits in the caller's note and keep their original status. Patch
 equivalence never authorizes cleanup. The [slot preservation rule](session-runtime-invariants.md)
 still requires actual reachability.
 
@@ -2205,7 +2212,7 @@ still requires actual reachability.
 work. `runner_mirror_unavailable` in evidence means the runner could not be inspected or lacks
 `workspacePublishV1`; inspect that runner and its retained mirror. `runner_mirror_publish_failed`
 means T descends from S but its plain push failed; repair the runner's push access and retry
-settlement. `runner_mirror_diverged` means T is rebased, reset or behind S: keep the mirror,
+settlement. For a `runner_mirror_diverged` block with unpublished work, keep the mirror,
 dispatch a fresh Code task pinned to that runner with `--start-ref` at the wanted base, cherry-pick
 the retained commits from the old local branch, and push the new task branch. `runner_sync_diverged`
 means S itself diverged from B after a force-push. Review that exact pushed S in a Worktree Review
