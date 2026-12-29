@@ -164,6 +164,31 @@ describe('SessionMessageQueue', () => {
     })
   })
 
+  it('does not bring a message back that was sent while the queue was read', async () => {
+    let answer = () => {}
+    const answered = new Promise<void>((resolve) => { answer = resolve })
+    let reads = 0
+    server.use(http.get('/api/sessions/s1/messages', async () => {
+      if (++reads === 1) return HttpResponse.json({ sessionId: 's1', messages: [], working: false })
+      await answered // The look at the terminal takes up to 1.5 s, and the rows were read before it.
+      return HttpResponse.json({ sessionId: 's1', messages: [NO_INPUT_BOX.message], working: true })
+    }))
+    renderWithProviders(<SessionMessageQueue sessionId="s1" />)
+    await waitFor(() => expect(reads).toBe(1))
+    const push = hub.on.mock.calls.filter(([name]) => name === 'SessionQueueChanged').at(-1)![1]
+    act(() => push({ sessionId: 's1', messages: [NO_INPUT_BOX.message], working: false }))
+    expect(screen.getByText('Parked')).toBeInTheDocument()
+    await waitFor(() => expect(reads).toBe(2))
+
+    act(() => push({ sessionId: 's1', messages: [], working: false }))
+    await act(async () => {
+      answer()
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    })
+
+    expect(screen.queryByText('Parked')).not.toBeInTheDocument()
+  })
+
   it('shows the scheduled badge from the note header', async () => {
     serve([
       message({

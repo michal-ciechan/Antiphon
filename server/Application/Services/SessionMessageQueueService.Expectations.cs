@@ -247,18 +247,19 @@ public sealed partial class SessionMessageQueueService
     // unreadable box holds even when a collapsed paste has no visible body head. CARD-1505
     // uses the same reading for the F1 hold and for Enter-only retry.
     private async Task<TypedComposerReading> ClassifyTypedComposerAsync(
-        Guid sessionId, AgentKind kind, IReadOnlyList<(Guid Id, string Body)> bodies, CancellationToken ct)
+        Guid sessionId, AgentKind kind, IReadOnlyList<(Guid Id, string Body)> bodies, CancellationToken ct,
+        TerminalLook? look = null)
     {
         if (bodies.Count == 0)
             return new(TypedComposerFinding.Clear, Guid.Empty);
-        if (await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is not { } snapshot)
+        if (await (look?.FirstAsync(ct) ?? _runtime.TryGetLiveSnapshotAsync(sessionId, ct)) is not { } snapshot)
             return new(TypedComposerFinding.NoSnapshot, bodies[0].Id);
 
         if (TryReadComposerRegion(kind, snapshot.RenderedScreen, out var composer))
         {
             if (!ClaudeScreen.ComposerContentIsEmpty(composer))
                 return new(TypedComposerFinding.BoxOccupied, bodies[0].Id);
-            return await ComposerStaysEmptyAsync(kind, sessionId, ct)
+            return await ComposerStaysEmptyAsync(kind, sessionId, ct, look)
                 ? new(TypedComposerFinding.Clear, bodies[0].Id)
                 : new(TypedComposerFinding.GhostEmpty, bodies[0].Id);
         }
@@ -296,8 +297,8 @@ public sealed partial class SessionMessageQueueService
 
     // CARD-2822: what Claude's box shows if that is something else than this body, or something behind it. Else null.
     // A placeholder alone counts as the body, as for CARD-1505, except for a command of one line: Claude never collapses that.
-    private async Task<string?> ReadOtherTextInClaudesBoxAsync(Guid sessionId, string body, CancellationToken ct) =>
-        await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } snapshot
+    private async Task<string?> ReadOtherTextInClaudesBoxAsync(Guid sessionId, string body, CancellationToken ct, TerminalLook? look = null) =>
+        await (look?.FirstAsync(ct) ?? _runtime.TryGetLiveSnapshotAsync(sessionId, ct)) is { } snapshot
         && TryReadComposerRegion(AgentKind.ClaudeCode, snapshot.RenderedScreen, out var composer)
         && !ClaudeScreen.ComposerContentIsEmpty(composer)
         && (!ComposerDeliveryEvidence.IsVisible(
@@ -363,13 +364,14 @@ public sealed partial class SessionMessageQueueService
         return PersonsText.Abandoned;
     }
 
-    private async Task<bool> ReadsTwiceAsync(Guid sessionId, Func<string, bool> asked, CancellationToken ct)
+    private async Task<bool> ReadsTwiceAsync(Guid sessionId, Func<string, bool> asked, CancellationToken ct, TerminalLook? look = null)
     {
-        for (var look = 0; look < 2; look++)
+        for (var time = 0; time < 2; time++)
         {
-            if (look > 0)
+            if (time > 0 && look is null)
                 await Task.Delay(TimeSpan.FromMilliseconds(Math.Clamp(_verification.PostEvidenceSettleMs, 0, 3_000)), _timeProvider, ct);
-            if (await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is not { } snapshot || !asked(snapshot.RenderedScreen))
+            if (await (look is null ? _runtime.TryGetLiveSnapshotAsync(sessionId, ct)
+                    : time == 0 ? look.FirstAsync(ct) : look.SecondAsync(ct)) is not { } snapshot || !asked(snapshot.RenderedScreen))
                 return false;
         }
         return true;
@@ -379,14 +381,14 @@ public sealed partial class SessionMessageQueueService
 
     // CARD-2822: Codex and Grok show a long message as a placeholder, so a box that is not empty may still hold it. Without
     // a readable box a dialog may be open, where an Enter would choose. DeliverAsync knows what to do with an overlay.
-    private async Task<Retry> HowToRetryAsync(Guid sessionId, AgentKind kind, string body, CancellationToken ct)
+    private async Task<Retry> HowToRetryAsync(Guid sessionId, AgentKind kind, string body, CancellationToken ct, TerminalLook? look = null)
     {
         if (kind != AgentKind.Grok && !DeliveryEvidenceFor(kind).JudgesSubmitFromComposer)
             return Retry.Type;
-        if (await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is not { } snapshot)
+        if (await (look?.FirstAsync(ct) ?? _runtime.TryGetLiveSnapshotAsync(sessionId, ct)) is not { } snapshot)
             return Retry.Wait;
         if (ShowsTerminalOverlay(kind, snapshot.RenderedScreen)
-            || await ReadsTwiceAsync(sessionId, screen => ComposerReadsEmpty(kind, screen), ct))
+            || await ReadsTwiceAsync(sessionId, screen => ComposerReadsEmpty(kind, screen), ct, look))
             return Retry.Type;
         return BoxHoldsText(kind, snapshot.RenderedScreen, body) ? Retry.EnterOnly : Retry.Wait;
     }
@@ -485,12 +487,12 @@ public sealed partial class SessionMessageQueueService
     /// (CARD-0299), so the composer counts as empty only when a snapshot PostEvidenceSettleMs later
     /// is readable and empty too.
     /// </summary>
-    private async Task<bool> ComposerStaysEmptyAsync(AgentKind kind, Guid sessionId, CancellationToken ct)
+    private async Task<bool> ComposerStaysEmptyAsync(AgentKind kind, Guid sessionId, CancellationToken ct, TerminalLook? look = null)
     {
         var settle = TimeSpan.FromMilliseconds(Math.Clamp(_verification.PostEvidenceSettleMs, 0, 3_000));
-        if (settle > TimeSpan.Zero)
+        if (look is null && settle > TimeSpan.Zero)
             await Task.Delay(settle, _timeProvider, ct);
-        return await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is { } later
+        return await (look?.SecondAsync(ct) ?? _runtime.TryGetLiveSnapshotAsync(sessionId, ct)) is { } later
             && TryReadComposerRegion(kind, later.RenderedScreen, out var composer)
             && ClaudeScreen.ComposerContentIsEmpty(composer);
     }

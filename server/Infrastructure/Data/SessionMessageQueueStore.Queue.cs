@@ -499,6 +499,11 @@ public sealed partial class SessionMessageQueueStore
         db.SessionQueuedMessages.AsNoTracking().Where(m => ids.Contains(m.Id))
             .Select(m => new ParkedRow(m.Id, m.AgentSessionId, m.DeliveryVerdict, m.AgentSession.Status)).ToListAsync(ct);
 
+    public Task<List<PromptRow>> ListPromptsAfterAsync(Guid sessionId, long afterSequence, int take, CancellationToken ct) =>
+        db.TranscriptEntries.AsNoTracking()
+            .Where(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.UserPrompt && t.Sequence > afterSequence)
+            .OrderBy(t => t.Sequence).Take(take).Select(t => new PromptRow(t.Sequence, t.Text)).ToListAsync(ct);
+
     public Task<FinishedSessionLabel?> FindFinishedLabelAsync(Guid sessionId, CancellationToken ct) =>
         db.AgentSessions.AsNoTracking().Where(s => s.Id == sessionId)
             .Select(s => new FinishedSessionLabel(

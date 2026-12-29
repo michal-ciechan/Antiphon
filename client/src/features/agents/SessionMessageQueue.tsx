@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActionIcon, Badge, Button, Group, Paper, Stack, Text, Tooltip } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
 import { HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/signalr'
@@ -30,6 +30,15 @@ export function SessionMessageQueue({ sessionId }: SessionMessageQueueProps) {
   const [abandonId, setAbandonId] = useState<string | null>(null)
   const queueRef = useRef(queue)
   queueRef.current = queue
+  // A read can take over a second, and a push or another answer can arrive before it. Each state gets a number when it is
+  // asked for or pushed. One that is older than the state on screen is dropped.
+  const lastAsked = useRef(0)
+  const shown = useRef(0)
+  const show = useCallback((number: number, data: SessionQueueDto) => {
+    if (number < shown.current) return
+    shown.current = number
+    setQueue(data)
+  }, [])
 
   useEffect(() => {
     let disposed = false
@@ -42,7 +51,7 @@ export function SessionMessageQueue({ sessionId }: SessionMessageQueueProps) {
 
     const onQueueChanged = (payload: SessionQueueDto) => {
       if (payload.sessionId !== sessionId || disposed) return
-      setQueue(payload)
+      show(++lastAsked.current, payload)
       // The server does not look at the terminal for a push. Only a read says why a message is parked now.
       if (payload.messages.some((m) => m.parked)) void load()
     }
@@ -57,9 +66,10 @@ export function SessionMessageQueue({ sessionId }: SessionMessageQueueProps) {
     })
 
     const load = async () => {
+      const number = ++lastAsked.current
       try {
         const data = await getSessionQueue(sessionId)
-        if (!disposed) setQueue(data)
+        if (!disposed) show(number, data)
       } catch {
         /* keep whatever streamed live */
       }
@@ -85,12 +95,13 @@ export function SessionMessageQueue({ sessionId }: SessionMessageQueueProps) {
         void connection.stop()
       }
     }
-  }, [sessionId])
+  }, [sessionId, show])
 
   const run = async (action: () => Promise<SessionQueueDto>, fallback: string) => {
     setBusy(true)
+    const number = ++lastAsked.current
     try {
-      setQueue(await action())
+      show(number, await action())
     } catch (error) {
       notifications.show({ color: 'red', message: getApiErrorMessage(error, fallback) })
     } finally {
@@ -226,7 +237,10 @@ export function SessionMessageQueue({ sessionId }: SessionMessageQueueProps) {
         </Stack>
       )}
       {abandonId && <AbandonMessageDialog sessionId={sessionId} messageId={abandonId} opened
-        onClose={() => setAbandonId(null)} onDone={async () => setQueue(await getSessionQueue(sessionId))} />}
+        onClose={() => setAbandonId(null)} onDone={async () => {
+          const number = ++lastAsked.current
+          show(number, await getSessionQueue(sessionId))
+        }} />}
     </Stack>
   )
 }

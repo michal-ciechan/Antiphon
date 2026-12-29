@@ -250,8 +250,13 @@ public partial interface ISessionMessageQueueStore
 
     Task<List<ParkedRow>> ListParkedRowsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct);
 
+    /// <summary>The next prompts of the transcript, in order.</summary>
+    Task<List<PromptRow>> ListPromptsAfterAsync(Guid sessionId, long afterSequence, int take, CancellationToken ct);
+
     Task<FinishedSessionLabel?> FindFinishedLabelAsync(Guid sessionId, CancellationToken ct);
 }
+
+public sealed record PromptRow(long Sequence, string? Text);
 
 /// <summary>What the database knows of a parked row, for its text.</summary>
 public sealed record ParkedRow(Guid Id, Guid SessionId, DeliveryVerdict? Verdict, SessionStatus Session);

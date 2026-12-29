@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -68,6 +69,94 @@ public class C2837ParkedTextTests
         try { await h.Queue.SendNowAsync(h.SessionId, id, Ct); }
         catch (Antiphon.Server.Application.Exceptions.ConflictException) { }
         (h.Adapter.Inputs.Count > before).ShouldBe(text == Accepted, "the text and the refusal agree");
+    }
+
+    public enum Quiet { ResumeNotConfirmed, OldResumeNote, CorrectionInTheBox, CorrectionAndDialog, OldProcessNoTerminal, SupervisionNoteInTurn }
+
+    /// <summary>Here "Send now" does nothing or fails, for a reason that has nothing to do with an ordinary message.</summary>
+    [Test]
+    [Arguments(Quiet.ResumeNotConfirmed, AgentKind.ClaudeCode, NoAdvice)]
+    [Arguments(Quiet.OldResumeNote, AgentKind.ClaudeCode, NoAdvice)]
+    [Arguments(Quiet.CorrectionInTheBox, AgentKind.Codex,
+        "Held back: other text stands in the terminal. Send it when the box is empty, or delete it if it already arrived.")]
+    [Arguments(Quiet.CorrectionAndDialog, AgentKind.Codex,
+        "Held back: no input box in the terminal. Send it when the box is back, or delete it if it already arrived.")]
+    [Arguments(Quiet.CorrectionAndDialog, AgentKind.Grok,
+        "Held back: no input box in the terminal. Send it when the box is back, or delete it if it already arrived.")]
+    [Arguments(Quiet.OldProcessNoTerminal, AgentKind.Codex, NoAdvice)]
+    [Arguments(Quiet.OldProcessNoTerminal, AgentKind.Grok, NoAdvice)]
+    [Arguments(Quiet.SupervisionNoteInTurn, AgentKind.Codex, NoAdvice)]
+    public async Task C2837_No_advice_that_does_nothing(Quiet why, AgentKind kind, string text)
+    {
+        await using var h = await CreateAsync(kind);
+        const string body = "the message that the queue delivers to the agent";
+        if (kind != AgentKind.ClaudeCode)
+            Show(h, why switch
+            {
+                Quiet.CorrectionInTheBox => EmptyCodex.Replace("\u203a ", "\u203a " + body),
+                Quiet.CorrectionAndDialog => Dialog,
+                _ => EmptyCodex,
+            });
+        var correction = why is Quiet.CorrectionInTheBox or Quiet.CorrectionAndDialog;
+        var id = await h.SeedPendingMessageAsync(body, deliveryAttempts: 3, baselineSequence: 2,
+            deliveryVerdict: DeliveryVerdict.NoTranscriptRecord, lastDeliveryStartedAt: h.Now - TimeSpan.FromMinutes(6),
+            origin: correction ? QueuedMessageOrigin.Delegation : QueuedMessageOrigin.Ui,
+            conversationKey: correction ? MidTurnInterruptPolicy.ConversationKeyPrefix + Guid.NewGuid().ToString("N") : null,
+            lastDeliveryGeneration: why == Quiet.OldProcessNoTerminal ? h.Now - TimeSpan.FromDays(1) : null);
+        await using (var db = BridgeQueueHarness.CreateContext())
+        {
+            var row = await db.SessionQueuedMessages.SingleAsync(m => m.Id == id);
+            var session = await db.AgentSessions.SingleAsync(s => s.Id == h.SessionId);
+            if (why == Quiet.ResumeNotConfirmed)
+            {
+                session.StandingAgentId = h.AgentId;
+                var note = await h.SeedPendingMessageAsync("resume note", origin: QueuedMessageOrigin.System);
+                (await db.SessionQueuedMessages.SingleAsync(m => m.Id == note)).RuntimeActionKey = ResumeKey(session.StartedAt);
+            }
+            if (why == Quiet.OldResumeNote)
+                (row.Origin, row.RuntimeActionKey) = (QueuedMessageOrigin.System, ResumeKey(session.StartedAt.AddHours(-1)));
+            if (why == Quiet.SupervisionNoteInTurn)
+                row.SourceTaskSupervisionNoticeId = Guid.NewGuid();
+            await db.SaveChangesAsync();
+        }
+        if (why == Quiet.OldProcessNoTerminal)
+            h.Adapter.BeforeRenderedSnapshot = () => throw new InvalidOperationException("the runner is away");
+        if (why == Quiet.SupervisionNoteInTurn)
+            await h.MarkWorkingAsync();
+
+        (await h.Queue.GetQueueAsync(h.SessionId, 0, 50, Ct)).Messages.Single(m => m.Id == id).ParkedText.ShouldBe(text);
+
+        if (why == Quiet.OldProcessNoTerminal)
+            return; // The runner is away, and what "Send now" would do then is not for this test.
+        try { await h.Queue.SendNowAsync(h.SessionId, id, Ct); }
+        catch (Antiphon.Server.Application.Exceptions.ConflictException) { }
+        h.Adapter.Inputs.ShouldBeEmpty("the advice would have been wrong");
+    }
+
+    /// <summary>The transcript has the whole text, as a prompt after the attempt. That is asked once for the prompts there are.</summary>
+    [Test]
+    [Arguments(DeliveryVerdict.NoTranscriptRecord)]
+    [Arguments(DeliveryVerdict.Truncated)]
+    public async Task C2837_A_message_that_arrived_after_all(DeliveryVerdict verdict)
+    {
+        const string arrived = "It arrived after all. You can delete it here.";
+        const string body = "the message that the queue delivers to the agent";
+        await using var h = await CreateAsync(AgentKind.Codex);
+        Show(h, EmptyCodex);
+        var id = await SeedAsync(h, attempts: 3, verdict, TimeSpan.FromMinutes(6), body);
+        var other = await SeedAsync(h, attempts: 3, verdict, TimeSpan.FromMinutes(6), "another message that nobody has seen since");
+        await h.InsertTurnAsync(body + ", and what somebody typed behind it", "done");
+        (await ReadAsync(h, id)).Queued.ParkedText.ShouldNotBe(arrived, "that prompt is not this message");
+
+        await h.InsertTurnAsync(body, "done");
+        ((ScaledTimeProvider)h.Clock).Advance(SessionMessageQueueService.ParkedLookShared);
+        h.Adapter.BeforeRenderedSnapshot = () => throw new InvalidOperationException("the runner is away");
+
+        var (queued, row) = await ReadAsync(h, id);
+        queued.ParkedText.ShouldBe(arrived);
+        row.Headline.ShouldBe(arrived);
+        row.Actions.ShouldBe([AttentionAction.OpenAgent, AttentionAction.CancelMessage]);
+        (await ReadAsync(h, other)).Queued.ParkedText.ShouldNotBe(arrived);
     }
 
     /// <summary>These are never typed again, so nobody asks the terminal.</summary>
@@ -143,7 +232,7 @@ public class C2837ParkedTextTests
 
         rows.Count(r => r.Headline == NoAdvice).ShouldBe(12);
         rows.Count(r => r.Headline.Contains("The session is not running")).ShouldBe(8);
-        asked.Count.ShouldBe(SessionMessageQueueService.ParkedLooksPerRead);
+        asked.Count.ShouldBe(SessionMessageQueueService.ParkedLooksAtOnce);
         first.ShouldBeLessThan(SessionMessageQueueService.ParkedLookLimit + TimeSpan.FromSeconds(3));
 
         await AttentionAsync(h, look: true, [.. lost]);
@@ -153,6 +242,113 @@ public class C2837ParkedTextTests
         asked.Count.ShouldBe(12);
         Console.WriteLine($"C2837 attention list, 20 parked rows, 12 with a runner that is away: first read {first.TotalMilliseconds:0} ms, "
             + $"later {clock.ElapsedMilliseconds} ms");
+    }
+
+    /// <summary>Every parked message of one session gets its advice from the same two screens.</summary>
+    [Test]
+    public async Task C2837_Many_messages_of_one_session_share_one_look()
+    {
+        await using var h = await CreateAsync(AgentKind.Codex);
+        Show(h, EmptyCodex);
+        for (var i = 0; i < 12; i++)
+            await SeedAsync(h, attempts: 3, DeliveryVerdict.NoTranscriptRecord, TimeSpan.FromMinutes(6), $"the parked message number {i}");
+        var looks = 0;
+        h.Adapter.BeforeRenderedSnapshot = () => Interlocked.Increment(ref looks);
+
+        (await h.Queue.GetQueueAsync(h.SessionId, 0, 50, Ct)).Messages.ShouldAllBe(m => m.ParkedText == Accepted);
+
+        looks.ShouldBe(2);
+    }
+
+    /// <summary>Five clients, twelve sessions. The runner sees no more than eight questions at once, and no session is left out.</summary>
+    [Test]
+    public async Task C2837_All_readers_share_the_looks()
+    {
+        await using var h = await CreateAsync(AgentKind.Codex, realTime: true);
+        var asked = new ConcurrentDictionary<Guid, int>();
+        var (now, most) = (0, 0);
+        h.Runner.SnapshotPull = async (id, ct) =>
+        {
+            asked.AddOrUpdate(id, 1, (_, n) => n + 1);
+            var running = Interlocked.Increment(ref now);
+            lock (asked) most = Math.Max(most, running);
+            try { await Task.Delay(450, ct); }
+            finally { Interlocked.Decrement(ref now); }
+            return new SessionRunnerSnapshotDto(id, "", EmptyCodex, 1, DateTime.UtcNow);
+        };
+        var parked = new List<Guid>();
+        for (var i = 0; i < 12; i++)
+            parked.Add(await h.SeedPendingMessageAsync("parked " + i, await AddSessionAsync(100 + i, SessionStatus.Running),
+                deliveryAttempts: 3, deliveryVerdict: DeliveryVerdict.NoTranscriptRecord));
+        var rows = await ParkedAsync(parked);
+
+        var advised = new HashSet<Guid>();
+        await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => h.Queue.DescribeParkedAsync(rows, look: true, Ct)));
+        asked.Count.ShouldBeLessThanOrEqualTo(12);
+        asked.Values.ShouldAllBe(n => n <= 2, "one look for all five");
+        for (var read = 0; read < 3; read++)
+            advised.UnionWith((await h.Queue.DescribeParkedAsync(rows, look: true, Ct)).Where(v => v.Value.CanSend).Select(v => v.Key));
+
+        advised.Count.ShouldBe(12);
+        most.ShouldBeLessThanOrEqualTo(SessionMessageQueueService.ParkedLooksAtOnce);
+    }
+
+    /// <summary>The look belongs to no reader: one that goes away takes it from nobody and blames no terminal.</summary>
+    [Test]
+    public async Task C2837_A_reader_that_goes_away_does_not_stop_the_look()
+    {
+        await using var h = await CreateAsync(AgentKind.Codex);
+        var begun = new TaskCompletionSource();
+        var answer = new TaskCompletionSource();
+        var looks = 0;
+        h.Runner.SnapshotPull = async (id, ct) =>
+        {
+            Interlocked.Increment(ref looks);
+            begun.TrySetResult();
+            await answer.Task.WaitAsync(ct);
+            return new SessionRunnerSnapshotDto(id, "", EmptyCodex, 1, DateTime.UtcNow);
+        };
+        var id = await h.SeedPendingMessageAsync("parked", await AddSessionAsync(200, SessionStatus.Running), deliveryAttempts: 3,
+            deliveryVerdict: DeliveryVerdict.NoTranscriptRecord);
+        var rows = await ParkedAsync([id]);
+        using var gone = new CancellationTokenSource();
+
+        var first = h.Queue.DescribeParkedAsync(rows, look: true, gone.Token);
+        await begun.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var second = h.Queue.DescribeParkedAsync(rows, look: true, Ct);
+        gone.Cancel();
+        await Should.ThrowAsync<OperationCanceledException>(() => first);
+        answer.SetResult();
+
+        (await second)[id].CanSend.ShouldBeTrue();
+        looks.ShouldBe(2, "the two screens of one look");
+    }
+
+    /// <summary>An answer stands for a few seconds, but not over a change of the queue, after which every client reads again.</summary>
+    [Test]
+    public async Task C2837_A_change_of_the_queue_ends_the_answer()
+    {
+        await using var h = await CreateAsync(AgentKind.Codex);
+        Show(h, EmptyCodex);
+        var id = await SeedAsync(h, attempts: 3, DeliveryVerdict.NoTranscriptRecord, TimeSpan.FromMinutes(6));
+        var other = await SeedAsync(h, attempts: 3, DeliveryVerdict.NoTranscriptRecord, TimeSpan.FromMinutes(6), "another parked message");
+        async Task<string?> TextAsync() => (await h.Queue.GetQueueAsync(h.SessionId, 0, 50, Ct)).Messages.Single(m => m.Id == id).ParkedText;
+        (await TextAsync()).ShouldBe(Accepted);
+        Show(h, Dialog);
+        (await TextAsync()).ShouldBe(Accepted, "the same answer for all readers");
+
+        await h.Queue.CancelAsync(h.SessionId, other, Ct);
+
+        (await TextAsync())!.ShouldStartWith("Held back: no input box");
+    }
+
+    private static string ResumeKey(DateTime startedAt) => "standing-resume-note:"
+        + SessionGeneration.Normalize(startedAt).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static async Task<List<ParkedRow>> ParkedAsync(List<Guid> ids)
+    {
+        await using var db = BridgeQueueHarness.CreateContext();
+        return await new SessionMessageQueueStore(db).ListParkedRowsAsync(ids, Ct);
     }
 
     private static async Task ShowAsync(BridgeQueueHarness h, Terminal terminal)

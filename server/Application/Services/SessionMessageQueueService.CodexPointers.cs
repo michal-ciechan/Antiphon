@@ -60,7 +60,8 @@ public sealed partial class SessionMessageQueueService
 
     private readonly record struct PointerObservation(bool CompleteComposer, int Prefix, TranscriptConfirm Receipt);
 
-    private async Task<PointerObservation> ObservePointerAsync(Guid sessionId, string body, PointerAttempt attempt, CancellationToken ct)
+    private async Task<PointerObservation> ObservePointerAsync(Guid sessionId, string body, PointerAttempt attempt, CancellationToken ct,
+        TerminalLook? look = null)
     {
         if (attempt.Generation is not { } generation
             || await CaptureSessionGenerationAsync(sessionId, ct) is not { } current
@@ -70,7 +71,7 @@ public sealed partial class SessionMessageQueueService
         await using var scope = _scopeFactory.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
         if (await ReadWorkingAsync(store, sessionId, ct)) return default;
-        if (await _runtime.TryGetLiveSnapshotAsync(sessionId, ct) is not { } snapshot) return default;
+        if (await (look?.FirstAsync(ct) ?? _runtime.TryGetLiveSnapshotAsync(sessionId, ct)) is not { } snapshot) return default;
         return new(attempt.Evidence.PointerComposerIsComplete(snapshot.RenderedScreen, body),
             attempt.Evidence.PointerComposerPrefixLength(snapshot.RenderedScreen, body), receipt);
     }

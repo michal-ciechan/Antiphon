@@ -6804,6 +6804,7 @@ public sealed partial class SessionMessageQueueService
 
     private async Task PublishQueueChangedAsync(SessionQueueDto dto, CancellationToken ct)
     {
+        EndParkedAnswer(dto.SessionId);
         try
         {
             await _eventBus.PublishToGroupAsync(

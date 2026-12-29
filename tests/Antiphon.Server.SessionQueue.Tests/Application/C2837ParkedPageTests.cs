@@ -289,15 +289,17 @@ public class C2837ParkedPageTests
         return (page.Title, page.Detail!);
     }
 
-    internal static async Task<BridgeQueueHarness> CreateAsync(AgentKind kind, bool alwaysOn = true)
+    internal static async Task<BridgeQueueHarness> CreateAsync(AgentKind kind, bool alwaysOn = true, bool realTime = false)
     {
         var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {
             AlwaysOn = alwaysOn,
-            TimeProvider = QueueTestClock.SkippingDelays(),
+            TimeProvider = realTime ? null : QueueTestClock.SkippingDelays(),
             ConfigureDeliveryVerification = v =>
             {
                 v.PollIntervalMs = 500;
+                if (realTime)
+                    v.PostEvidenceSettleMs = 0;
                 v.TranscriptConfirmTimeoutSeconds = 30;
                 v.ReEnterIntervalSeconds = 7;
                 v.PostFailureConfirmGraceSeconds = 20;

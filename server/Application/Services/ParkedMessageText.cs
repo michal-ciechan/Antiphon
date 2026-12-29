@@ -16,6 +16,9 @@ internal enum SendNowState
     NoInputBox,
     CompactTyped,
 
+    /// <summary>The whole text is in the transcript. "Send now" would only mark it as sent.</summary>
+    Arrived,
+
     /// <summary>Refused for something that a person sees only in the session.</summary>
     Refused,
 }
@@ -38,6 +41,7 @@ internal static class ParkedMessageText
 
     internal static ParkedMessageView Write(DeliveryVerdict? verdict, SendNowState state) => verdict switch
     {
+        _ when state == SendNowState.Arrived => new("It arrived after all. You can delete it here.", false),
         // These two are never typed again, whatever the terminal shows.
         DeliveryVerdict.Truncated => new("Only a part of it arrived. Delete it, and send what is missing as a new message.", false),
         DeliveryVerdict.ForbiddenBody => new("The queue does not type this into the agent. Delete it.", false),
