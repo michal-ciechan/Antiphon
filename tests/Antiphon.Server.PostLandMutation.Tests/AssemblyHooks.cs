@@ -16,7 +16,8 @@ internal static partial class AssemblyHooks
     {
         // Check each limiter in the assembly that owns it.
         RequireLimiter<ProcessSpawnLimit>(typeof(MutationDispatchTests), typeof(PostLandMutationCleanupTests), typeof(PostLandMutationCustodyTests),
-            typeof(PostLandMutationDeliveryWorkerTests), typeof(PostLandMutationWorktreeTests));
+            typeof(PostLandMutationDeliveryWorkerTests), typeof(PostLandMutationWorktreeTests),
+            typeof(VerificationCleanupPostgresTests));
         RequireLimiter<GitProcessSpawnLimit>(typeof(PostLandMutationDeliveryTests));
         return WebTestAssemblyBootstrap.InitializeAsync(context, RunWorkerAsync, WebTestAssemblyBootstrap.WarmBridgeModel);
     }

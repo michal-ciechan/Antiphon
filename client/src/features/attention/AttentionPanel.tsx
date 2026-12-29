@@ -34,7 +34,8 @@ import {
   type AttentionAction,
   type AttentionItemDto,
 } from '../../api/attention'
-import { getApiErrorMessage } from '../../api/client'
+import { useSyncTracker, type TrackerSyncRunResultDto } from '../../api/boards'
+import { ApiError, getApiErrorMessage } from '../../api/client'
 import { useClearModelAvailabilityHold } from '../../api/modelAvailability'
 import { cancelQueuedMessage, sendQueuedMessageNow, stopSession } from '../../api/sessions'
 import { useSuggestion } from '../../shared/suggestions'
@@ -334,6 +335,24 @@ const ACTION_LABEL: Record<AttentionAction, string> = {
   ClearHold: 'Clear hold',
   Continue: 'Continue with authority',
   AbandonMessage: 'Abandon message',
+  PushAgain: 'Try again',
+}
+
+/** What a sync of the whole board did for this one card (CARD-2879). Settled: its row goes. */
+function pushAgainOutcome(result: TrackerSyncRunResultDto, item: AttentionItemDto): { settled: boolean; color: string; message: string } {
+  const refused = result.boards.flatMap((b) => b.refused ?? []).find((r) => r.cardId === item.cardId)
+  if (refused) return { settled: false, color: 'red', message: `GitHub refused again (${refused.reason}).` }
+  // The headline is the only place of the row that names the issue.
+  const key = /#\d+/.exec(item.headline)?.[0]
+  const issue = key ? `issue ${key}` : 'the issue'
+  const Issue = key ? `Issue ${key}` : 'The issue'
+  const skips = result.boards.flatMap((b) => b.skips)
+  if (skips.some((s) => s.startsWith(`${key} skipped: `)))
+    return { settled: true, color: 'yellow', message: `${Issue} is no longer in this repository.` }
+  // A skip that names no issue is about the whole board.
+  if (result.boards.some((b) => b.error) || skips.some((s) => !s.startsWith('#') || s.startsWith(`${key} `)))
+    return { settled: false, color: 'red', message: `The sync could not update ${issue}. Every sync tries again.` }
+  return { settled: true, color: 'green', message: `${Issue} is up to date on GitHub.` }
 }
 
 /** Verbs that destroy work. Colour is the only warning a one-click button gets. */
@@ -392,6 +411,22 @@ export function AttentionRowActions({
   })
   const kill = useMutation({ mutationFn: () => stopSession(item.sessionId!) })
   const clearHold = useClearModelAvailabilityHold()
+  // Given here, not to `mutate`: a sync can outlast the row, which goes when the push worked.
+  const syncTracker = useSyncTracker(item.boardId ?? '', {
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({ queryKey: attentionKeys.all })
+      const { settled, ...said } = pushAgainOutcome(result, item)
+      if (settled) onDone?.()
+      notifications.show(said)
+    },
+    onError: (error) => {
+      void queryClient.invalidateQueries({ queryKey: attentionKeys.all })
+      const running = error instanceof ApiError && (error.body as { code?: string } | null)?.code === 'tracker_sync_running'
+      notifications.show(running
+        ? { color: 'yellow', message: 'A sync is already running. Look again in a moment.' }
+        : { color: 'red', message: getApiErrorMessage(error, 'Could not start the sync') })
+    },
+  })
 
   const pending =
     retry.isPending ||
@@ -401,7 +436,8 @@ export function AttentionRowActions({
     sendNow.isPending ||
     dropMessage.isPending ||
     kill.isPending ||
-    clearHold.isPending
+    clearHold.isPending ||
+    syncTracker.isPending
 
   const target = targetOf(item)
   const shortSession = item.sessionId ? item.sessionId.replace(/-/g, '').slice(0, 8) : 'unknown'
@@ -455,6 +491,9 @@ export function AttentionRowActions({
           settle('Hold cleared', 'Could not clear the model hold'),
         )
         return
+      case 'PushAgain':
+        syncTracker.mutate()
+        return
     }
   }
 
@@ -472,6 +511,7 @@ export function AttentionRowActions({
     if (action === 'SendNow' || action === 'CancelMessage' || action === 'AbandonMessage')
       return item.sessionId !== null && item.messageId !== null
     if (action === 'KillSession') return item.sessionId !== null
+    if (action === 'PushAgain') return Boolean(item.boardId && item.cardId)
     if (action === 'ClearHold') return Boolean(item.modelKind && item.modelAlias)
     return target !== null
   })

@@ -39,7 +39,7 @@ public sealed class ChannelOutboundRecoveryTests
     [Test]
     public async Task ContendedConversionCreateRetainsTheFrozenDelivery()
     {
-        using var directory = new DelegationWorktreeTests.TemporaryDirectory("admission-conversion");
+        using var directory = new TemporaryDirectory("admission-conversion");
         var root = directory.Path;
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var waiter = new WorkspaceAdmissionWaitProbe();

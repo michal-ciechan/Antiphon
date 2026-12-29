@@ -41,8 +41,8 @@ public sealed class RcRosterRepairTests
         var nodes = methods.Select(m => (object)RosterNode("CardWorktreeMirrorCleanupTests", m, m)).ToList();
         nodes.Add(RosterNode("CardWorktreeMirrorCleanupTests", "FuturePortableSibling", "sibling"));
         var policy = Policy();
-        var win = Exclusions(policy, "rc", "antiphon", "windows");
-        var linux = Exclusions(policy, "rc", "antiphon", "linux");
+        var win = Exclusions(policy, "rc", "server-worktree-cleanup", "windows");
+        var linux = Exclusions(policy, "rc", "server-worktree-cleanup", "linux");
         var wc = NightlyCensus.Census(nodes.ToArray(), win, true);
         var lc = NightlyCensus.Census(nodes.ToArray(), linux, true);
         var rows = new NightlyCaseRows();

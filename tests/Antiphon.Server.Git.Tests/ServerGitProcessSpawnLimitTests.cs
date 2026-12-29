@@ -24,6 +24,9 @@ public class ServerGitProcessSpawnLimitTests
         Type[] expected =
         [
             typeof(Antiphon.Tests.Infrastructure.WorktreeManagerFilterChildTests),
+            typeof(Antiphon.Tests.Infrastructure.LinuxOwnedGitProcessTests),
+            typeof(Antiphon.Tests.Infrastructure.OwnedProcessTreeTests),
+            typeof(Antiphon.Tests.Infrastructure.RepositoryLeaseWindowsBoundaryTests),
         ];
         foreach (var type in expected)
         {
@@ -40,6 +43,16 @@ public class ServerGitProcessSpawnLimitTests
             typeof(Antiphon.Tests.Infrastructure.GitDiffSpikeTests),
             typeof(Antiphon.Tests.Infrastructure.GitServiceTests),
             typeof(Antiphon.Tests.Infrastructure.WorktreeManagerGitIntegrationTests),
+            typeof(Antiphon.Tests.Application.LandSourceIdentityTests),
+            typeof(Antiphon.Tests.Infrastructure.LandingGitTests),
+            typeof(Antiphon.Tests.Infrastructure.LandingRegistrationFreshnessTests),
+            typeof(Antiphon.Tests.Infrastructure.LandRecoveryCheckoutTests),
+            typeof(Antiphon.Tests.Infrastructure.LandRecoveryIgnoredNestedRepositoryTests),
+            typeof(Antiphon.Tests.Infrastructure.LandRecoveryIgnoredObstructionTests),
+            typeof(Antiphon.Tests.Infrastructure.RepositoryFenceObserverTests),
+            typeof(Antiphon.Tests.Infrastructure.RepositoryMutationLeaseDescribeTests),
+            typeof(Antiphon.Tests.Infrastructure.StartRefGitDirectoryCleanupTests),
+            typeof(Antiphon.Tests.Infrastructure.WorktreeManagerStartRefLocalOnlyTests),
         ];
         foreach (var type in expected)
         {

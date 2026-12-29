@@ -56,11 +56,9 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     [Arguments("held-dispatched-tick", 19)]
     [Arguments("working-live-tick", 19)]
     // BuildService, one Starting session inside the 90s grace, empty runner,
-    // launch ownership absent and census alerts off. Measured roster is the live
-    // AgentSessions select, the FOR UPDATE, the reload, and the Agents select.
-    // The investigation's 8 is not this graph; the plan's exact 8 has to be
-    // revised before Code treats it as acceptance for this fixture.
-    [Arguments("inside-grace-absent-scan", 4)]
+    // launch ownership absent and census alerts off. CARD-2868 leaves only the
+    // live AgentSessions select and the Agents select inside grace.
+    [Arguments("inside-grace-absent-scan", 2)]
     // CARD-0097 adds the same sweep SELECT (18 + 1); first-observation grace adds no recovery SQL.
     [Arguments("first-dead-session-observation", 19)]
     // Historical 42 + CARD-0097's routing sweep SELECT + CARD-1285's required
@@ -71,7 +69,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     // CARD-2806: a tick with queued tasks reads their sessions from a usage wall, once for all of them, 45 + 1.
     [Arguments("initial-refused-dispatch", 46)]
     // Measured 5. The plan's 6 counted a commit or alert this interceptor does not see.
-    // Live select, FOR UPDATE, reload, the close UPDATE, then the Agents select. No AgentTasks query.
+    // Live select, FOR NO KEY UPDATE, reload, the close UPDATE, then the Agents select. No AgentTasks query.
     [Arguments("runner-unknown-close-scan", 5)]
     // No-parent 19 and with-parent 21 are asserted in the measure. Ceilings were 40 and 48.
     [Arguments("due-absent-hold", 19)]
@@ -88,15 +86,16 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     // Dispatched Check flag in the pass 1c candidate select, so a non-Check session no longer pays it: 71 - 1.
     // CARD-2773: a newline in the bracketed brief no longer starts a manual turn. Only
     // the separate Enter reads the session with its card, removing one read in all three deliveries.
-    [Arguments("running-recovery-existing-brief", 69)]
+    // CARD-2868 removes the lock and reload for the listed live session in each discovery.
+    [Arguments("running-recovery-existing-brief", 67)]
     // CARD-1543 removed four probes (67 - 4). CARD-1574 adds two owner/generation reads:
     // direct ensure's delivery receipt fence and transcript baseline; no idle flush is needed.
     // The same two CARD-1892 safety reads apply to this direct-ensure path.
     // The same CARD-1987 activity write removes two statements here: 67 - 2.
     // The same CARD-2400 settled-Check read (65 + 1), gated off by the same rc29 C7 fix: 66 - 1.
-    [Arguments("running-recovery-missing-brief", 64)]
-    // Measured 6. The delivered session drops out of pass 1c: selects only, no write.
-    [Arguments("repeated-discovery-after-delivery", 6)]
+    [Arguments("running-recovery-missing-brief", 62)]
+    // The delivered session drops out of pass 1c. Only selects remain.
+    [Arguments("repeated-discovery-after-delivery", 4)]
     // Measured 12. One Blocked event; under the design ceiling of 65.
     [Arguments("running-recovery-readiness-hold", 12)]
     // CARD-1543 removed four probes (67 - 4). CARD-1574 adds the same two direct-ensure
@@ -104,8 +103,8 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     // Plus the same two CARD-1892 safety reads, independently reached by the watchdog.
     // The same CARD-1987 activity write removes two statements here: 67 - 2.
     [Arguments("watchdog-first-recovery", 64)]
-    // Two scans are equal. Measured 5 on the second scan. Delta 0.
-    [Arguments("empty-healthy-scan", 5)]
+    // Two scans are equal. The second also skips the lock and reload.
+    [Arguments("empty-healthy-scan", 3)]
     public async Task C1149_C1150_Statement_budgets(string action, int expected)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();

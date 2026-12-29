@@ -5,6 +5,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
+using Microsoft.EntityFrameworkCore;
 using Shouldly;
 using TUnit.Core;
 
@@ -63,6 +64,78 @@ public sealed class Phase9AttentionStoreTests
             .ShouldBe(new AttentionReleaseTaskRow(failed.Id, null, failed.Attempt, AgentTaskStatus.Failed));
         (await store.LoadSessionKindsAsync([held.Id], default)).ShouldBe(new Dictionary<Guid, string> { [held.Id] = "Codex" });
         db.ChangeTracker.Entries().ShouldBeEmpty();
+    }
+
+    /// <summary>CARD-2879: a refusal counts only while card and issue differ, on a live card of a board that is tracked.</summary>
+    [Test]
+    public async Task Refused_pushes_are_listed_only_while_card_and_issue_differ()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var (tracked, _) = await Phase9Rows.BoardWithCardAsync(db, "CARD-9001");
+        var (off, _) = await Phase9Rows.BoardWithCardAsync(db, "CARD-9002");
+        (await db.Boards.FindAsync(tracked))!.TrackerKind = TrackerKind.GitHubIssues;
+        var terminal = new BoardColumn
+        {
+            Id = Guid.NewGuid(), BoardId = tracked, StateKey = "shipped", Name = "Shipped", CardStatus = CardStatus.Backlog,
+            ColumnOrder = 1, IsTerminal = true, CreatedAt = Now, UpdatedAt = Now,
+        };
+        db.BoardColumns.Add(terminal);
+        await db.SaveChangesAsync();
+
+        async Task AddAsync(string identifier, Guid board, CardStatus status, string? state, bool refused = true,
+            bool archived = false, bool shipped = false)
+        {
+            var card = (await db.Cards.FindAsync(await Phase9Rows.AddCardAsync(db, board, identifier)))!;
+            card.Status = status;
+            card.ArchivedAt = archived ? Now : null;
+            if (shipped)
+                card.BoardColumnId = terminal.Id;
+            db.ExternalIssueRefs.Add(new ExternalIssueRef
+            {
+                Id = Guid.NewGuid(), CardId = card.Id, TrackerKind = TrackerKind.GitHubIssues, ExternalId = "acme/app#" + identifier,
+                ExternalKey = "#1", LastSyncedAt = Now, LastKnownExternalState = state,
+                PushRefusedAt = refused ? Now : null, PushRefusal = refused ? "no permission" : null,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await AddAsync("done-open", tracked, CardStatus.Done, "open");
+        await AddAsync("done-unknown", tracked, CardStatus.Done, null);
+        await AddAsync("canceled-open", tracked, CardStatus.Canceled, "open");
+        await AddAsync("shipped-open", tracked, CardStatus.Backlog, "open", shipped: true);
+        await AddAsync("backlog-closed", tracked, CardStatus.Backlog, "closed");
+        await AddAsync("done-closed", tracked, CardStatus.Done, "closed");
+        await AddAsync("backlog-open", tracked, CardStatus.Backlog, "open");
+        await AddAsync("not-refused", tracked, CardStatus.Done, "open", refused: false);
+        await AddAsync("archived", tracked, CardStatus.Done, "open", archived: true);
+        await AddAsync("tracker-off", off, CardStatus.Done, "open");
+        db.ChangeTracker.Clear();
+
+        var listed = await new AttentionStore(db).ListRefusedPushesAsync(default);
+
+        listed.Select(r => r.Card.Identifier).ShouldBe(
+            ["done-open", "done-unknown", "canceled-open", "shipped-open", "backlog-closed"], ignoreOrder: true);
+        listed.ShouldAllBe(r => r.Card.BoardColumn != null);
+        db.ChangeTracker.Entries().ShouldBeEmpty();
+    }
+
+    /// <summary>CARD-2879: a server from before the two columns writes links on the new schema without naming them.</summary>
+    [Test]
+    public async Task A_link_written_by_a_server_that_does_not_know_the_refusal_columns_is_stored()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var (_, cardId) = await Phase9Rows.BoardWithCardAsync(db, "CARD-9003");
+
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO "ExternalIssueRefs" ("Id", "CardId", "TrackerKind", "ExternalId", "ExternalKey", "Url", "RawPayloadJson",
+                "LastSyncedAt", "Origin", "LastKnownExternalState", "LastRevisionSynced")
+            VALUES ({Guid.NewGuid()}, {cardId}, 1, 'acme/app#1', '#1', '', {"{}"}::jsonb, {Now}, 0, 'open', 0)
+            """);
+
+        var issueRef = await db.ExternalIssueRefs.AsNoTracking().SingleAsync(r => r.CardId == cardId);
+        (issueRef.PushRefusedAt, issueRef.PushRefusal).ShouldBe((null, null));
     }
 
     [Test]

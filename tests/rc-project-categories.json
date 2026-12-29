@@ -547,6 +547,9 @@
     "tests/Antiphon.Server.LandProtocol.Tests/Antiphon.Server.LandProtocol.Tests.csproj": [
       "server"
     ],
+    "tests/Antiphon.Server.LandPublication.Tests/Antiphon.Server.LandPublication.Tests.csproj": [
+      "server"
+    ],
     "tests/Antiphon.Server.LandCleanup.Tests/Antiphon.Server.LandCleanup.Tests.csproj": [
       "server"
     ],
@@ -587,6 +590,9 @@
       "server"
     ],
     "tests/Antiphon.Server.TaskParking.Tests/Antiphon.Server.TaskParking.Tests.csproj": [
+      "server"
+    ],
+    "tests/Antiphon.Server.TaskCommits.Tests/Antiphon.Server.TaskCommits.Tests.csproj": [
       "server"
     ],
     "tests/Antiphon.Server.InstructionBundles.Tests/Antiphon.Server.InstructionBundles.Tests.csproj": [
@@ -680,6 +686,7 @@
     "tests/Antiphon.Server.Workflows.Tests/Antiphon.Server.Workflows.Tests.csproj",
     "tests/Antiphon.Server.LandDelivery.Tests/Antiphon.Server.LandDelivery.Tests.csproj",
     "tests/Antiphon.Server.LandProtocol.Tests/Antiphon.Server.LandProtocol.Tests.csproj",
+    "tests/Antiphon.Server.LandPublication.Tests/Antiphon.Server.LandPublication.Tests.csproj",
     "tests/Antiphon.Server.LandCleanup.Tests/Antiphon.Server.LandCleanup.Tests.csproj",
     "tests/Antiphon.Server.Projects.Tests/Antiphon.Server.Projects.Tests.csproj",
     "tests/Antiphon.Server.RemoteControl.Tests/Antiphon.Server.RemoteControl.Tests.csproj",
@@ -694,6 +701,7 @@
     "tests/Antiphon.Server.PostLandMutation.Tests/Antiphon.Server.PostLandMutation.Tests.csproj",
     "tests/Antiphon.Server.StandingSessions.Tests/Antiphon.Server.StandingSessions.Tests.csproj",
     "tests/Antiphon.Server.TaskParking.Tests/Antiphon.Server.TaskParking.Tests.csproj",
+    "tests/Antiphon.Server.TaskCommits.Tests/Antiphon.Server.TaskCommits.Tests.csproj",
     "tests/Antiphon.Server.InstructionBundles.Tests/Antiphon.Server.InstructionBundles.Tests.csproj",
     "tests/Antiphon.Server.CapacityAdmission.Tests/Antiphon.Server.CapacityAdmission.Tests.csproj",
     "tests/Antiphon.Server.BootWatch.Tests/Antiphon.Server.BootWatch.Tests.csproj",

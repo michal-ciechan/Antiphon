@@ -52,7 +52,6 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" Link="TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/OwnedTempRoot.cs" Link="TestHelpers/OwnedTempRoot.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/ReportTempWorkspace.cs" Link="TestHelpers/ReportTempWorkspace.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/RepositoryReaderSpawnLimit.cs" Link="TestHelpers/RepositoryReaderSpawnLimit.cs" />
     <Compile Include="../Shared/ExpectedDurationAttribute.cs" Link="Shared/ExpectedDurationAttribute.cs" />
     <Compile Include="../Shared/ExpectedDurationRoster.cs" Link="Shared/ExpectedDurationRoster.cs" />

@@ -539,9 +539,8 @@ Example (directory names are examples — use a fresh empty results directory pe
 ```powershell
 dotnet build tests/Antiphon.Tests -p:UseAppHost=false --nologo
 dotnet run --project tests/Antiphon.Tests --no-build -p:UseAppHost=false -- --treenode-filter '/*/*/(TouchedClassA*)|(TouchedClassB*)/*' --report-trx --report-trx-filename named.trx --results-directory .antiphon/c475-named
-dotnet run --project tests/Antiphon.Tests --no-build -p:UseAppHost=false -- --treenode-filter '/*/*/(AgentTaskLandBoundaryControlledTests*)/*' --report-trx --report-trx-filename controlled.trx --results-directory .antiphon/c475-controlled
 dotnet build tests/Antiphon.Server.LandProtocol.Tests -p:UseAppHost=false --nologo
-dotnet run --project tests/Antiphon.Server.LandProtocol.Tests --no-build -p:UseAppHost=false -- --treenode-filter '/*/*/(AgentTaskLandAdmissionControlledTests*)|(AgentTaskLandConcurrencyControlledTests*)/*' --report-trx --report-trx-filename controlled.trx --results-directory .antiphon/c475-controlled-protocol
+dotnet run --project tests/Antiphon.Server.LandProtocol.Tests --no-build -p:UseAppHost=false -- --treenode-filter '/*/*/(AgentTaskLandAdmissionControlledTests*)|(AgentTaskLandBoundaryControlledTests*)|(AgentTaskLandConcurrencyControlledTests*)/*' --report-trx --report-trx-filename controlled.trx --results-directory .antiphon/c475-controlled
 ```
 
 ### Impacted classes (CARD-1782)
@@ -584,7 +583,9 @@ When master moves past a live run's pin, stop the run after its chunk and plan t
 
 #### Mirrored test projects (CARD-1843)
 
-Each `filters` entry names the project that declares its classes. A class under the directory of a `remainderProjects` entry in `tests/test-selection-policy.json` runs against that project. Today that is `tests/Antiphon.Resilience.Tests` and `tests/Antiphon.Server.Git.Tests`, and it covers every later CARD-1729 split. Any other class runs against `tests/Antiphon.Tests`. A class name declared in more than one project, such as `ProcessSpawnLimitTests`, gets a row in each of them. A catalog that does not parse exits 1; it never falls back silently. A split that moves classes into a new test project adds that csproj to its set's `remainderProjects` in the same slice, so the impacted rows point at it.
+Each `filters` entry names the test project that compiles the selected declaration. The selector reads C# syntax and the test projects' default, included and removed compile items. A split project can declare `IsTestProject` or be listed under `remainderProjects` in `tests/test-selection-policy.json`. A class with tests compiled in several projects, such as `ProcessSpawnLimitTests`, gets a row in each. Linked helper partials and declarations inside test strings contribute no project. A selected class without a compiling test project exits 1 and names the class. A catalog that does not parse also exits 1. Pinned release indices from before the project inventory retain their historical replay behavior.
+
+An edit to either server2 runner Compose file selects the whole `RemoteScriptContractTests` class, including in mixed diffs and Merge. Ordinary Compose-only selection also schedules the derived readers and render fixtures, promotes readers from the capped remainder and drops the four classes that read neither Compose file. The release-uncapped mode uses its full index.
 
 A split plan carries a `### Checkpoints` table with the columns of the sample checkpoint table in this guide and, at least, these rows. Each project gets its own isolated build:
 

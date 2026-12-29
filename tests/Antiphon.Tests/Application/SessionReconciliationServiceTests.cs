@@ -1887,13 +1887,8 @@ public class SessionReconciliationServiceTests
     }
 
     /// <summary>
-    /// Review D-1 on the group 79 fix: pass 1 owns its transaction when the caller has none, and
-    /// the REAL <see cref="AlertService"/> saves through the same scoped context inside it. A live
-    /// row the runner reports Exited with no accepted generation closes nothing, but its once-per-
-    /// process legacy alert is flushed there, and that save also carries the exit evidence the
-    /// terminal loop applied to a Stopped row. The tracker is clean afterwards, so the skipped
-    /// no-op save must not also skip the commit: disposing the transaction would roll both back,
-    /// and the latch would never raise the alert again.
+    /// Even when no live session closes, both the once-per-process legacy alert and the
+    /// terminal exit evidence must persist. They share a context and now commit separately.
     /// </summary>
     [Test]
     public async Task A_pass_that_closes_nothing_commits_the_alert_and_exit_evidence_it_flushed()
@@ -1943,8 +1938,7 @@ public class SessionReconciliationServiceTests
     }
 
     /// <summary>
-    /// The other half of D-1's invariant: committing the owned transaction on the no-change path
-    /// runs no save, so a pass that changed nothing leaves a one-shot save fault armed.
+    /// A pass that changes nothing leaves a one-shot save fault armed.
     /// </summary>
     [Test]
     [Arguments("none")]

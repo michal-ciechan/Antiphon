@@ -34,6 +34,15 @@ public sealed record TrackedIssueLookup(IReadOnlyList<TrackedIssue> Issues, IRea
 /// <summary>An issue that was deleted, moved or transferred, under the id that was asked for.</summary>
 public sealed record GoneIssue(string ExternalId, string Reason);
 
+/// <summary>CARD-2879: what one read of a board's tracker tells the pushes that follow it in the same run.</summary>
+public sealed class SeenIssues
+{
+    public List<GoneIssue> Gone { get; } = [];
+
+    /// <summary>The ids of the linked issues that were read one by one and are closed.</summary>
+    public HashSet<string> Closed { get; } = new(StringComparer.Ordinal);
+}
+
 public sealed record IssueTrackerConfig(
     TrackerKind Kind,
     string BaseUrl,

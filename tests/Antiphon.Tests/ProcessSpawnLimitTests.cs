@@ -21,31 +21,12 @@ public class ProcessSpawnLimitTests
         new ProcessSpawnLimit().Limit.ShouldBe(1);
     }
 
-    [Test]
-    public void C1514_Checkpoint_workers_are_separate_from_the_git_lane()
-    {
-        // The 41 git-only cases are in Antiphon.Server.LandCleanup.Tests. Its assembly hook checks their git lane and that
-        // the worker-death cases are not among them.
-        var worker = typeof(AgentTaskLandCheckpointWorkerTests);
-        Attribute.GetCustomAttribute(worker, typeof(ParallelLimiterAttribute<ProcessSpawnLimit>)).ShouldNotBeNull();
-        Attribute.GetCustomAttribute(worker, typeof(ParallelLimiterAttribute<GitProcessSpawnLimit>)).ShouldBeNull();
-        const string method = "C665_WorkerDeathKeepsRecordedTreeAcrossActualRegistrationDrop";
-        worker.GetMethod(method).ShouldNotBeNull()
-            .GetCustomAttributes(typeof(ArgumentsAttribute), inherit: true).Length.ShouldBe(2, "both worker cuts remain");
-    }
-
     // A floor, not a census: the strict lane (pty, pwsh, cmd, dotnet worker, fake agents, web host, session runtime).
     private static readonly Type[] StrictClasses =
     [
         typeof(CardReviewServiceIntegrationTests),
         // CARD-1729 phase 7: WorktreeManagerGitIntegrationTests moved to Antiphon.Server.Git.Tests (ServerGitProcessSpawnLimitTests).
-        typeof(AgentTaskLandRecoveryTests),
-        typeof(AgentTaskLandCheckpointWorkerTests),
         // AgentTaskLandHalfResetWindowsTests moved to Antiphon.Server.LandCleanup.Tests, which checks its limiter in the assembly hook.
-        typeof(AgentTaskLandStageOutcomeTests),
-        typeof(DelegationWorktreeTests),
-        typeof(Antiphon.Tests.Infrastructure.WorktreeRemovalAuthorityTests),
-        typeof(Antiphon.Tests.Infrastructure.RepositoryMutationLeaseTests),
         typeof(SessionRunnerRuntimeTests),
         // CARD-1729 phase 6: RawPtyAdapterTests, CodexAdapterLocalShellTests and ClaudeAdapterLocalShellTests moved to
         // Antiphon.Tests.Tui, whose TuiProcessSpawnLimitTests holds them on its floor.
@@ -81,10 +62,6 @@ public class ProcessSpawnLimitTests
         // outside the Checkpoints folder is still named.
         // AgentTaskLandIndexLockTests and AgentTaskLandVerifierTests moved to Antiphon.Server.LandProtocol.Tests, which checks
         // their limiters in the assembly hook.
-        // CARD-1421 repair (Review b529639c D-1): these three call DirectoryLink.TryCreate, which ran
-        // Scripts/Fixtures/directory-link.ps1 through ScriptHarnessProcess on Windows and so started pwsh. Since
-        // unit 35 of the 2026-11-22 plan the junction is made in process; they stay strict (a lane move is its own change).
-        typeof(Antiphon.Tests.Infrastructure.WorktreeGuardedCleanupTests),
         // AgentTaskLandHoldVisibilityTests moved to Antiphon.Server.LandDelivery.Tests, which checks its limiter in the assembly hook.
         // Unit 28 (2026-11-22 plan): TaskCeilingScriptTests runs the delegate command in process (no pwsh child) and left this floor.
         // Unit 64 (2026-11-22 plan): LinuxServerRestartGateTests runs the restart-linux-server command in process (no pwsh child) and left this floor.
@@ -97,13 +74,10 @@ public class ProcessSpawnLimitTests
         typeof(AgentTaskDispatchBaseGuardTests),
         // Ten land classes moved to Antiphon.Server.LandProtocol.Tests and Antiphon.Server.LandCleanup.Tests, which check their
         // limiters in their assembly hooks.
-        // Private repositories and clones, including the copied cleanup snapshot. Caller terminals are in-process fakes.
-        typeof(AgentTaskLandPublicationTests),
-        typeof(AgentTaskLocalMergeSafetyTests),
         typeof(DelegationScopeHoldTests),
         // CARD-1729 phase 7: GitDiffSpikeTests moved to Antiphon.Server.Git.Tests; ServerGitProcessSpawnLimitTests holds its row.
-        typeof(LandSourceIdentityTests),
-        typeof(Antiphon.Tests.Infrastructure.LandingGitTests),
+        // Their only children are git, in repositories the case owns. Until 2026-12-28 they ran on the strict lane, some of them
+        // because a junction needed a child process, which DirectoryLink now makes in process.
     ];
 
     // CARD-1984: a floor, not a census. The limiter is method-level. S1 is HostJq; S2 adds the Rolling trio.
@@ -125,11 +99,10 @@ public class ProcessSpawnLimitTests
         }
     }
 
-    // CARD-1439: confirmed to start no child. The landing class only uses the controlled harness (ControlledLandingGit);
-    // Antiphon.Server.LandProtocol.Tests checks its own controlled classes. The migration class uses the in-process EF migrator.
+    // CARD-1439: confirmed to start no child. Antiphon.Server.LandProtocol.Tests checks its own controlled landing classes.
+    // The migration class uses the in-process EF migrator.
     private static readonly (string Relative, string Name)[] SpawnFreeClasses =
     [
-        ("Antiphon.Tests/Application/AgentTaskLandBoundaryControlledTests.cs", "AgentTaskLandBoundaryControlledTests"),
         // W2-nightly S11: the launch-budget cases plan in-process (NightlyTestsPlan); no pwsh harness child.
         ("Antiphon.Tests.Invariants/C1514LandingSplitBudgetTests.cs", "C1514LandingSplitBudgetTests"),
         // W2 slice S21: the live lane's run and outcome cases run in process (Antiphon.LiveLane); no pwsh harness child.

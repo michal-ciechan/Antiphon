@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "244b259dd459fd73036964054c2950faf5c5ffc4c564b7303640cc38f76eccab",
+  "policyHash": "cbab61947f93946ce009238eca5a949dbdaba67d9e710d63033aa14fa4e1833a",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -64,6 +64,7 @@
     "server-workflows",
     "server-landdelivery",
     "server-landprotocol",
+    "server-landpublication",
     "server-landcleanup",
     "server-projects",
     "server-remotecontrol",
@@ -78,6 +79,7 @@
     "server-post-land-mutation",
     "server-standing-sessions",
     "server-task-parking",
+    "server-task-commits",
     "server-instruction-bundles",
     "server-capacity-admission",
     "server-boot-watch",
@@ -154,6 +156,7 @@
         "server-workflows",
         "server-landdelivery",
         "server-landprotocol",
+        "server-landpublication",
         "server-landcleanup",
         "server-projects",
         "server-remotecontrol",
@@ -168,6 +171,7 @@
         "server-post-land-mutation",
         "server-standing-sessions",
         "server-task-parking",
+        "server-task-commits",
         "server-instruction-bundles",
         "server-capacity-admission",
         "server-boot-watch",
@@ -249,6 +253,7 @@
         "server-workflows",
         "server-landdelivery",
         "server-landprotocol",
+        "server-landpublication",
         "server-landcleanup",
         "server-projects",
         "server-remotecontrol",
@@ -263,6 +268,7 @@
         "server-post-land-mutation",
         "server-standing-sessions",
         "server-task-parking",
+        "server-task-commits",
         "server-instruction-bundles",
         "server-capacity-admission",
         "server-boot-watch",
@@ -1133,7 +1139,7 @@
           "owner": "CARD-1814"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-worktree-cleanup",
           "class": "CardWorktreeMirrorCleanupTests",
           "methods": [
             "C1017_MirrorBehindPushedTip",
@@ -2412,7 +2418,7 @@
           "until": "2027-03-01"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-git",
           "class": "LandingGitTests",
           "methods": [
             "C1076_BudgetKillDoesNotWaitOutADetachedPipeHolder",
@@ -2437,7 +2443,7 @@
           "until": "2027-02-02"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-git",
           "class": "LinuxOwnedGitProcessTests",
           "methods": [
             "Disposal_closes_all_used_streams",
@@ -2454,7 +2460,7 @@
           "until": "2027-03-17"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-git",
           "class": "OwnedProcessTreeTests",
           "methods": [
             "C448_SnapshotFailureKillsTheChildAndLeavesTheGrandchild",
@@ -2479,7 +2485,7 @@
           "until": "2027-03-02"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-task-commits",
           "class": "AgentReportStoreBudgetTests",
           "methods": [
             "Slow_git_response_does_not_spend_write_budget"
@@ -2525,7 +2531,7 @@
           "until": "2027-02-26"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-task-commits",
           "class": "AgentReportStoreLoadTests",
           "methods": [
             "Store_samples_record_normal_and_contended_phases"
@@ -2566,7 +2572,7 @@
           "until": "2027-03-15"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-desktop-legacy-release",
           "class": "C1708ReflogSalvageTests",
           "methods": [
             "C1737_UnreadableRawReflogKeepsTree"
@@ -2878,6 +2884,7 @@
     "tests/Antiphon.Server.Workflows.Tests/Antiphon.Server.Workflows.Tests.csproj",
     "tests/Antiphon.Server.LandDelivery.Tests/Antiphon.Server.LandDelivery.Tests.csproj",
     "tests/Antiphon.Server.LandProtocol.Tests/Antiphon.Server.LandProtocol.Tests.csproj",
+    "tests/Antiphon.Server.LandPublication.Tests/Antiphon.Server.LandPublication.Tests.csproj",
     "tests/Antiphon.Server.LandCleanup.Tests/Antiphon.Server.LandCleanup.Tests.csproj",
     "tests/Antiphon.Server.Projects.Tests/Antiphon.Server.Projects.Tests.csproj",
     "tests/Antiphon.Server.RemoteControl.Tests/Antiphon.Server.RemoteControl.Tests.csproj",
@@ -2892,6 +2899,7 @@
     "tests/Antiphon.Server.PostLandMutation.Tests/Antiphon.Server.PostLandMutation.Tests.csproj",
     "tests/Antiphon.Server.StandingSessions.Tests/Antiphon.Server.StandingSessions.Tests.csproj",
     "tests/Antiphon.Server.TaskParking.Tests/Antiphon.Server.TaskParking.Tests.csproj",
+    "tests/Antiphon.Server.TaskCommits.Tests/Antiphon.Server.TaskCommits.Tests.csproj",
     "tests/Antiphon.Server.InstructionBundles.Tests/Antiphon.Server.InstructionBundles.Tests.csproj",
     "tests/Antiphon.Server.CapacityAdmission.Tests/Antiphon.Server.CapacityAdmission.Tests.csproj",
     "tests/Antiphon.Server.BootWatch.Tests/Antiphon.Server.BootWatch.Tests.csproj",
@@ -3388,6 +3396,13 @@
       "assembly": "Antiphon.Server.LandProtocol.Tests",
       "mode": "unattended"
     },
+    "server-landpublication": {
+      "project": "tests/Antiphon.Server.LandPublication.Tests/Antiphon.Server.LandPublication.Tests.csproj",
+      "name": "Antiphon.Server.LandPublication.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.LandPublication.Tests",
+      "mode": "unattended"
+    },
     "server-landcleanup": {
       "project": "tests/Antiphon.Server.LandCleanup.Tests/Antiphon.Server.LandCleanup.Tests.csproj",
       "name": "Antiphon.Server.LandCleanup.Tests",
@@ -3484,6 +3499,13 @@
       "name": "Antiphon.Server.TaskParking.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.TaskParking.Tests",
+      "mode": "unattended"
+    },
+    "server-task-commits": {
+      "project": "tests/Antiphon.Server.TaskCommits.Tests/Antiphon.Server.TaskCommits.Tests.csproj",
+      "name": "Antiphon.Server.TaskCommits.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.TaskCommits.Tests",
       "mode": "unattended"
     },
     "server-instruction-bundles": {
@@ -4087,6 +4109,12 @@
     {
       "role": "primary",
       "consumers": [],
+      "project": "tests/Antiphon.Server.LandPublication.Tests/Antiphon.Server.LandPublication.Tests.csproj",
+      "reason": "Smaller builds group 2 gives the tests of land publication, recovery, adoption and repair sources their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
       "project": "tests/Antiphon.Server.LandCleanup.Tests/Antiphon.Server.LandCleanup.Tests.csproj",
       "reason": "Smaller builds step 5al gives land cleanup, removal, retention and half-reset recovery tests their own nightly and rc suite."
     },
@@ -4171,6 +4199,12 @@
     {
       "role": "primary",
       "consumers": [],
+      "project": "tests/Antiphon.Server.TaskCommits.Tests/Antiphon.Server.TaskCommits.Tests.csproj",
+      "reason": "Smaller builds group 2 gives the tests of task commits, delegate worktrees and task reports their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
       "project": "tests/Antiphon.Server.InstructionBundles.Tests/Antiphon.Server.InstructionBundles.Tests.csproj",
       "reason": "Smaller builds step 5bj gives the tests of the instruction bundles and the delegate briefs their own nightly and rc suite."
     },
@@ -4230,7 +4264,7 @@
     }
   ],
   "selectionCatalog": {
-    "hash": "310cadd6ed7f6994a496260b59f9bdf63b19f701c027351d0bce909e1f40616c",
+    "hash": "1838b843b515ee31e5251fb8187d57248450311627417127e3b0ecfa9e3bebb2",
     "path": "tests/test-selection-policy.json"
   }
 }

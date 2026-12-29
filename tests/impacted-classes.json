@@ -188,6 +188,16 @@
       ]
     },
     {
+      "id": "runner-compose-remote-scripts",
+      "globs": [
+        "docker-compose.server2-runner.yml",
+        "docker-compose.server2-runner.temp.yml"
+      ],
+      "classes": [
+        "RemoteScriptContractTests"
+      ]
+    },
+    {
       "id": "statement-budgets",
       "globs": [
         "server/**/WorkspaceReservationJournal.cs",
@@ -567,7 +577,7 @@
       "globs": [
         "server/Infrastructure/Git/LandingGit.cs",
         "server/Infrastructure/Git/RepositoryMutationLease.cs",
-        "tests/Antiphon.Tests/TestHelpers/RepositoryLeaseCrashWorker.cs"
+        "tests/Antiphon.Server.WorktreeCleanup.Tests/TestHelpers/RepositoryLeaseCrashWorker.cs"
       ],
       "classes": [
         "RepositoryMutationLeaseTests"
@@ -578,7 +588,7 @@
       "globs": [
         "server/Infrastructure/Git/LandingGit.cs",
         "server/Infrastructure/Git/RepositoryMutationLease.cs",
-        "tests/Antiphon.Tests/TestHelpers/RepositoryLeaseCrashWorker.cs"
+        "tests/Antiphon.Server.WorktreeCleanup.Tests/TestHelpers/RepositoryLeaseCrashWorker.cs"
       ],
       "classes": [
         "RepositoryLeaseWindowsBoundaryTests"
@@ -869,7 +879,8 @@
         "server/Application/Services/SessionMessageQueueService.cs"
       ],
       "methods": [
-        "AgentTaskLandDeliveryE2ETests/C488_ReviewDeliveryCrashMatrix_Batch4"
+        "AgentTaskLandDeliveryE2ETests/C488_ReviewDeliveryCrashMatrix_Batch4",
+        "DispatchBaseWarningDeliveryE2ETests/C540_PreTypingCrashRecoversWarnings"
       ],
       "windows": "only"
     },

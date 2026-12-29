@@ -259,6 +259,38 @@ public class CompletionModelTests
     }
 
     [Test]
+    [Arguments("""{"choices":[]}""")]
+    [Arguments("[]")]
+    public async Task Billed_chat_without_choices_counts_toward_the_chain_even_after_fallback(string body)
+    {
+        var attempt = 0;
+        var handler = new Handler(_ =>
+        {
+            var first = ++attempt == 1;
+            var response = Json(HttpStatusCode.OK, first
+                ? body
+                : """{"choices":[{"message":{"content":"usable"}}]}""");
+            response.Headers.Add(OpenAiChatCompletionModel.CostHeader, first ? "0.0042" : "0.0011");
+            return response;
+        });
+        var settings = Settings(s =>
+        {
+            s.Providers["primary"] = LiteLlm();
+            s.Providers["fallback"] = LiteLlm();
+            s.Chains["verify"] = [new() { Provider = "primary" }, new() { Provider = "fallback" }];
+        });
+        using var http = new HttpClient(handler);
+        var chain = new CompletionChain([new OpenAiChatCompletionModel(http, settings)], settings, NullLogger<CompletionChain>.Instance);
+
+        var result = await chain.CompleteAsync("verify", Request, CancellationToken.None);
+
+        result.Text.ShouldBe("usable");
+        result.Calls.Select(c => (c.Provider, c.Outcome, c.CostUsd)).ShouldBe(
+            [("primary", nameof(DecisionFailureKind.SchemaFailure), 0.0042m), ("fallback", "ok", 0.0011m)]);
+        result.CostUsd.ShouldBe(0.0053m);
+    }
+
+    [Test]
     public async Task A_rate_limited_proxy_falls_back_to_the_anthropic_messages_api_in_the_chain()
     {
         var handler = new Handler(r => r.RequestUri!.Host == "llm.example"

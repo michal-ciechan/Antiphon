@@ -550,6 +550,8 @@ export interface TrackerSyncBoardResultDto {
   stateChanges: number
   creates: number
   skips: string[]
+  /** CARD-2879: the cards whose issue GitHub would not close or open. An older server does not send it. */
+  refused?: { cardId: string; reason: string }[]
   error?: string | null
 }
 
@@ -1006,15 +1008,21 @@ export function useUpdateBoardWorkflow(boardId: string) {
 }
 
 /** CARD-0166 S7: on-demand bidirectional tracker sync for one board. */
-export function useSyncTracker(boardId: string) {
+export function useSyncTracker(
+  boardId: string,
+  // Unlike callbacks given to `mutate`, these also run when the caller is no longer on the page.
+  then?: { onSuccess: (result: TrackerSyncRunResultDto) => void; onError: (error: unknown) => void },
+) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: () => apiPost<TrackerSyncRunResultDto>(`/boards/${boardId}/tracker/sync`, {}),
-    onSuccess: () => {
+    onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: boardKeys.detail(boardId) })
       queryClient.invalidateQueries({ queryKey: boardKeys.all })
       queryClient.invalidateQueries({ queryKey: boardKeys.allDetails })
+      then?.onSuccess(result)
     },
+    onError: then?.onError,
   })
 }
 

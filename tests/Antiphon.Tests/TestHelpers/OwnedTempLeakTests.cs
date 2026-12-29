@@ -22,10 +22,10 @@ public sealed class OwnedTempLeakTests
     [Test]
     public void C459_release_removes_the_scratch_directory()
     {
-        var root = Antiphon.Tests.Application.TaskWorktreeRetirementTests.RetirementScratch.Create(Guid.NewGuid());
+        var root = RetirementScratch.Create(Guid.NewGuid());
         try
         {
-            Antiphon.Tests.Application.TaskWorktreeRetirementTests.RetirementScratch.Release(root);
+            RetirementScratch.Release(root);
             Directory.Exists(root).ShouldBeFalse();
         }
         finally

@@ -175,7 +175,7 @@ public partial class TrackerBidirectionalSyncTests
         (await world.OldCardAsync()).ShouldBe((closeIsWaiting ? CardStatus.Done : CardStatus.Backlog, "open"));
     }
 
-    private sealed class GoneWorld(IsolatedTestSchema schema, string tempRoot, FakeTimeProvider clock) : HttpMessageHandler, IAsyncDisposable
+    private sealed partial class GoneWorld(IsolatedTestSchema schema, string tempRoot, FakeTimeProvider clock) : HttpMessageHandler, IAsyncDisposable
     {
         public Dictionary<int, Func<HttpResponseMessage>> Issues { get; } = [];
         /// <summary>The name the repository's own list gives it.</summary>
@@ -183,6 +183,12 @@ public partial class TrackerBidirectionalSyncTests
         /// <summary>What the list of all issues answers; null: the issues.</summary>
         public Func<HttpResponseMessage>? Confirm { get; set; }
         public List<string> Requests { get; } = [];
+        /// <summary>Open issues the list of open issues leaves out, as it does with those after the first 100.</summary>
+        public HashSet<int> NotListed { get; } = [];
+        /// <summary>How many of the next lists of open issues fail.</summary>
+        public int ListingFailures { get; set; }
+        /// <summary>What GitHub answers to every write; null: it does as asked.</summary>
+        public Func<HttpResponseMessage>? Write { get; set; } = () => Status(HttpStatusCode.NotFound);
 
         /// <summary>One open card for each number, linked to the open issue acme/app#number.</summary>
         public static async Task<GoneWorld> CreateAsync(params int[] numbers)
@@ -252,10 +258,10 @@ public partial class TrackerBidirectionalSyncTests
             return (await NewSut(db, tracker, clock).RunAsync(null, CancellationToken.None)).Boards.Single();
         }
 
-        public async Task FinishCardAsync()
+        public async Task FinishCardAsync(int number = 1)
         {
             await using var db = Open();
-            var card = await db.Cards.SingleAsync();
+            var card = await db.Cards.SingleAsync(c => c.ExternalIssueRef!.ExternalKey == $"#{number}");
             card.BoardColumnId = (await db.BoardColumns.SingleAsync(c => c.IsTerminal)).Id;
             card.Status = CardStatus.Done;
             card.CompletedAt = clock.GetUtcNow().UtcDateTime;
@@ -290,7 +296,7 @@ public partial class TrackerBidirectionalSyncTests
             var path = request.RequestUri!.PathAndQuery;
             Requests.Add($"{request.Method} {path}");
             if (request.Method != HttpMethod.Get)
-                return Status(HttpStatusCode.NotFound);
+                return Write?.Invoke() ?? await DoAsync(request, path, ct);
             if (path.Contains("/issues/comments") && _commentAt is { } at)
             {
                 var since = System.Web.HttpUtility.ParseQueryString(request.RequestUri.Query)["since"];
@@ -314,8 +320,14 @@ public partial class TrackerBidirectionalSyncTests
             if (path.Contains("state=all"))
                 return Confirm?.Invoke() ?? Json(new[] { Payload(99, "open", Repository) });
 
+            if (ListingFailures > 0)
+            {
+                ListingFailures--;
+                return Status(HttpStatusCode.BadGateway);
+            }
+
             var open = new List<JsonElement>();
-            foreach (var issue in Issues.Values.Select(answer => { try { return answer(); } catch (TaskCanceledException) { return Status(HttpStatusCode.OK); } })
+            foreach (var issue in Issues.Where(i => !NotListed.Contains(i.Key)).Select(i => i.Value).Select(answer => { try { return answer(); } catch (TaskCanceledException) { return Status(HttpStatusCode.OK); } })
                 .Where(r => r.IsSuccessStatusCode))
             {
                 var element = JsonSerializer.Deserialize<JsonElement>(await issue.Content.ReadAsStringAsync(ct));
@@ -325,6 +337,19 @@ public partial class TrackerBidirectionalSyncTests
             }
 
             return Json(open);
+        }
+
+        private async Task<HttpResponseMessage> DoAsync(HttpRequestMessage request, string path, CancellationToken ct)
+        {
+            var number = int.Parse(path.Split("/issues/")[1].Split('/')[0]);
+            if (request.Method == HttpMethod.Patch
+                && JsonSerializer.Deserialize<JsonElement>(await request.Content!.ReadAsStringAsync(ct)).TryGetProperty("state", out var state))
+                Issues[number] = () => Issue(number, state.GetString()!);
+            return Json(new
+            {
+                id = Requests.Count, body = "", created_at = clock.GetUtcNow().ToString("o"), html_url = "https://github.test/c/1",
+                issue_url = $"https://api.github.test/repos/acme/app/issues/{number}",
+            });
         }
 
         async ValueTask IAsyncDisposable.DisposeAsync()

@@ -20,7 +20,9 @@ internal static partial class AssemblyHooks
         RequireLimiter<GitProcessSpawnLimit>(typeof(AgentTaskLandAdoptionConcurrencyTests), typeof(AgentTaskLandCheckpointMatrixTests),
             typeof(AgentTaskLandCleanupSafetyTests), typeof(AgentTaskLandHalfResetTests), typeof(AgentTaskLandPersistenceFailureTests),
             typeof(AgentTaskLandRegistrationSafetyTests), typeof(AgentTaskLandRemovalMatrixTests), typeof(AgentTaskLandRemoteSourceRetentionATests),
-            typeof(AgentTaskLandRemoteSourceRetentionBTests), typeof(AgentTaskLandRemoteSourceRetentionCTests));
+            typeof(AgentTaskLandRemoteSourceRetentionBTests), typeof(AgentTaskLandRemoteSourceRetentionCTests),
+            typeof(AgentTaskLandBareRepositoryCleanupTests), typeof(AgentTaskLandNestedRepositoryCleanupTests), typeof(AgentTaskLandRefusedRetryTests),
+            typeof(LandRefRetentionTests));
         // CARD-1514: the worker-death cases start a copy of their own test assembly, so they stay in the strict
         // AgentTaskLandCheckpointWorkerTests of Antiphon.Tests and not in this git-only matrix.
         if (typeof(AgentTaskLandCheckpointMatrixTests).GetMethod("C665_WorkerDeathKeepsRecordedTreeAcrossActualRegistrationDrop") is not null)

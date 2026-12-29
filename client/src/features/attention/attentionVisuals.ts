@@ -390,6 +390,12 @@ export const ATTENTION_VISUALS: Record<AttentionKind, AttentionVisual> = {
     icon: TbPlugConnectedX,
     hint: 'The remote-control management menu is on screen. Input conversion is unproven until it is dismissed.',
   },
+  TrackerPushRefused: {
+    label: 'Not on GitHub',
+    color: 'warning',
+    icon: TbPlugConnectedX,
+    hint: 'Antiphon could not close or reopen the issue. Usually the token may not write there, or the repository is archived.',
+  },
   CompactionContinuationStalled: {
     label: 'Compaction continuation',
     color: 'warning',

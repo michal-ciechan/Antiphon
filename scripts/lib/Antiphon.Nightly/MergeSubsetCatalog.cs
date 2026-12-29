@@ -14,73 +14,78 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Antiphon.Nightly
 {
-    public static class MergeSubsetCatalog
+    public sealed class MergeSubsetCatalog
     {
         public const int WindowsLogicalProcessors = 8;
 
-        public static Dictionary<string, MergeSubsetPlan.ClassInfo> Load(string repo, IEnumerable<MergeSubsetPlan.RequestRow> rows, string costPath)
+        internal MergeSubsetPlan.RequestRow[] Portable { get; }
+        internal MergeSubsetPlan.RequestRow[] Windows { get; }
+        internal Dictionary<(string Project, string Name), MergeSubsetPlan.ClassInfo> Classes { get; } = new();
+
+        public static int Select(ImpactedClassesOptions options, NightlyHost host, string costPath, out MergeSubsetCatalog catalog)
         {
+            MergeSubsetCatalog result = null;
+            var code = ImpactedClasses.Run(options, host, (selector, portable, windows) =>
+                result = new MergeSubsetCatalog(selector, portable, windows, costPath));
+            catalog = result;
+            return code;
+        }
+
+        public MergeSubsetPlan.PlanResult Plan(string platform) =>
+            MergeSubsetPlan.Plan(platform == "windows" ? Windows : Portable, Classes, platform);
+
+        private MergeSubsetCatalog(ImpactedClassesRun selector, List<ImpactedRow> portable, List<ImpactedRow> windows, string costPath)
+        {
+            static MergeSubsetPlan.RequestRow Request(ImpactedRow row) =>
+                new() { Id = row.Id, Project = row.Project, Filter = row.Filter };
+            Portable = portable.Select(Request).ToArray();
+            Windows = portable.Concat(windows).Where(row => row.WindowsFilter != "")
+                .Select(row => Request(row with { Filter = row.WindowsFilter ?? row.Filter })).ToArray();
+            var repo = selector.Repo;
             var costs = ReadCosts(string.IsNullOrEmpty(costPath)
                 ? Path.Combine(repo, "scripts", "lib", "nightly-class-costs.json") : costPath);
-            var policy = NightlyPolicy.Read(repo, null).Object;
-            var onWindows = NightlyPolicy.ProfileExclusions(policy, "rc", null, "windows");
-            var onLinux = NightlyPolicy.ProfileExclusions(policy, "rc", null, "linux");
-            // An explicit platform is an OS mark. A row with no platform is a profile skip: a whole class
-            // stays off both plans, and a method on a class that is already one OS stays on that OS.
-            var linuxOnly = Marks(onWindows.Where(row => row.Platform == "windows"));
-            var windowsOnly = Marks(onLinux.Where(row => row.Platform == "linux"));
-            var profileSkip = Marks(onWindows.Where(row => row.Platform == null));
-            var files = IndexFiles(Path.Combine(repo, "tests"));
+            var policy = selector.Policy;
+            // Apply platform exclusions here. Apply Explicit from source even when
+            // the selector requested the whole class.
+            var linuxOnly = Marks(policy, "windows");
+            var windowsOnly = Marks(policy, "linux");
             var lanes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             var limits = new Dictionary<string, int>(StringComparer.Ordinal);
-            var result = new Dictionary<string, MergeSubsetPlan.ClassInfo>(StringComparer.Ordinal);
-            if (rows == null) return result;
-            foreach (var row in rows)
+            foreach (var row in Windows)
+            foreach (var name in MergeSubsetPlan.ClassNames(row.Filter))
             {
-                foreach (var name in MergeSubsetPlan.ClassNames(row.Filter))
+                var key = (row.Project, name);
+                if (Classes.ContainsKey(key)) continue;
+                var info = new MergeSubsetPlan.ClassInfo { Name = name, Lanes = ProjectLanes(repo, row.Project, lanes) };
+                string full = name;
+                foreach (var source in selector.ClassSources(row.Project, name))
                 {
-                    if (result.ContainsKey(name)) continue;
-                    result[name] = ReadClass(repo, row.Project, name, files, costs, linuxOnly, windowsOnly, profileSkip, lanes, limits);
+                    var root = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview)).GetRoot();
+                    foreach (var type in root.DescendantNodes().OfType<TypeDeclarationSyntax>().Where(t => t.Identifier.ValueText == name))
+                    {
+                        var space = type.FirstAncestorOrSelf<BaseNamespaceDeclarationSyntax>();
+                        if (space != null) full = space.Name + "." + name;
+                        ApplyType(repo, info, type, limits);
+                    }
                 }
+                if (info.Methods.Count == 0)
+                    throw new NightlyRefusal($"{row.Id} {row.Project}: no test methods for {name}");
+                Apply(info, linuxOnly.GetValueOrDefault(key), windows: false);
+                Apply(info, windowsOnly.GetValueOrDefault(key), windows: true);
+                if (costs.TryGet(full, name, out var nodes, out var seconds))
+                {
+                    info.Nodes = nodes;
+                    info.Seconds = seconds;
+                }
+                Classes.Add(key, info);
             }
-            return result;
         }
 
-        private static MergeSubsetPlan.ClassInfo ReadClass(string repo, string project, string name,
-            Dictionary<string, List<string>> files, CostTable costs, Dictionary<string, Mark> linuxOnly,
-            Dictionary<string, Mark> windowsOnly, Dictionary<string, Mark> profileSkip,
-            Dictionary<string, int> lanes, Dictionary<string, int> limits)
-        {
-            var info = new MergeSubsetPlan.ClassInfo { Name = name, Lanes = ProjectLanes(repo, project, lanes) };
-            var source = Source(repo, project, name, files);
-            string full = name;
-            if (source != null)
-            {
-                var tree = CSharpSyntaxTree.ParseText(source);
-                var type = tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>()
-                    .FirstOrDefault(item => item.Identifier.Text == name);
-                if (type != null)
-                {
-                    var space = type.FirstAncestorOrSelf<BaseNamespaceDeclarationSyntax>();
-                    if (space != null) full = space.Name.ToString() + "." + name;
-                    ApplyType(repo, info, type, limits);
-                }
-            }
-            Apply(info, linuxOnly, windows: false);
-            Apply(info, windowsOnly, windows: true);
-            ApplyProfileSkip(info, profileSkip);
-            if (costs.TryGet(full, name, out var nodes, out var seconds))
-            {
-                info.Nodes = nodes;
-                info.Seconds = seconds;
-            }
-            return info;
-        }
-
-        private static void ApplyType(string repo, MergeSubsetPlan.ClassInfo info, ClassDeclarationSyntax type, Dictionary<string, int> limits)
+        private static void ApplyType(string repo, MergeSubsetPlan.ClassInfo info, TypeDeclarationSyntax type, Dictionary<string, int> limits)
         {
             var attributes = Attributes(type.AttributeLists);
             if (Named(attributes, "NotInParallel")) info.Lanes = 1;
+            if (Named(attributes, "Explicit")) info.Explicit = true;
             if (Named(attributes, "NativeLinuxOnly")) info.LinuxOnly = true;
             if (Named(attributes, "WindowsOnly")) info.WindowsOnly = true;
             var limiter = attributes.FirstOrDefault(item => AttrName(item) == "ParallelLimiter");
@@ -90,7 +95,8 @@ namespace Antiphon.Nightly
                 var marks = Attributes(method.AttributeLists);
                 if (!Named(marks, "Test")) continue;
                 var arguments = marks.Count(item => AttrName(item) == "Arguments");
-                var entry = new MergeSubsetPlan.MethodInfo { Name = method.Identifier.Text, Cases = Math.Max(1, arguments) };
+                var entry = new MergeSubsetPlan.MethodInfo { Name = method.Identifier.ValueText, Cases = Math.Max(1, arguments) };
+                if (Named(marks, "Explicit")) entry.Explicit = true;
                 if (Named(marks, "NotInParallel")) entry.Lanes = 1;
                 if (Named(marks, "NativeLinuxOnly")) entry.LinuxOnly = true;
                 if (Named(marks, "WindowsOnly")) entry.WindowsOnly = true;
@@ -100,28 +106,9 @@ namespace Antiphon.Nightly
             }
         }
 
-        private static void ApplyProfileSkip(MergeSubsetPlan.ClassInfo info, Dictionary<string, Mark> marks)
+        private static void Apply(MergeSubsetPlan.ClassInfo info, Mark mark, bool windows)
         {
-            if (!marks.TryGetValue(info.Name, out var mark)) return;
-            if (mark.Whole)
-            {
-                info.LinuxOnly = true;
-                info.WindowsOnly = true;
-                return;
-            }
-            foreach (var method in info.Methods)
-            {
-                if (!mark.Methods.Contains(method.Name)) continue;
-                if (info.LinuxOnly && !info.WindowsOnly) continue;
-                if (info.WindowsOnly && !info.LinuxOnly) continue;
-                method.LinuxOnly = true;
-                method.WindowsOnly = true;
-            }
-        }
-
-        private static void Apply(MergeSubsetPlan.ClassInfo info, Dictionary<string, Mark> marks, bool windows)
-        {
-            if (!marks.TryGetValue(info.Name, out var mark)) return;
+            if (mark == null) return;
             if (mark.Whole)
             {
                 if (windows) info.WindowsOnly = true;
@@ -183,42 +170,15 @@ namespace Antiphon.Nightly
             return limit;
         }
 
-        private static string Source(string repo, string project, string name, Dictionary<string, List<string>> files)
+        private static Dictionary<(string, string), Mark> Marks(ExecutionPolicy policy, string platform)
         {
-            if (!files.TryGetValue(name, out var paths)) return null;
-            var projectPath = string.IsNullOrEmpty(project) ? "" : Path.GetFullPath(Path.Combine(repo, project.Replace('/', Path.DirectorySeparatorChar)));
-            var ordered = paths.OrderBy(path => path.StartsWith(projectPath, StringComparison.OrdinalIgnoreCase) ? 0 : 1).ThenBy(path => path, StringComparer.Ordinal);
-            foreach (var path in ordered)
+            var marks = new Dictionary<(string, string), Mark>();
+            foreach (var row in NightlyPolicy.ProfileExclusions(policy, "rc", null, platform))
             {
-                var text = File.ReadAllText(path);
-                if (text.Contains("class " + name, StringComparison.Ordinal) || text.Contains("record " + name, StringComparison.Ordinal))
-                    return text;
-            }
-            return File.ReadAllText(paths[0]);
-        }
-
-        private static Dictionary<string, List<string>> IndexFiles(string tests)
-        {
-            var files = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-            if (!Directory.Exists(tests)) return files;
-            foreach (var path in Directory.EnumerateFiles(tests, "*.cs", SearchOption.AllDirectories))
-            {
-                var name = Path.GetFileNameWithoutExtension(path);
-                if (!files.TryGetValue(name, out var list)) files[name] = list = new List<string>();
-                list.Add(path);
-            }
-            return files;
-        }
-
-        private static Dictionary<string, Mark> Marks(IEnumerable<ExclusionRow> rows)
-        {
-            var marks = new Dictionary<string, Mark>(StringComparer.OrdinalIgnoreCase);
-            foreach (var row in rows)
-            {
-                var name = row.Class ?? "";
-                var dot = name.LastIndexOf('.');
-                if (dot >= 0) name = name.Substring(dot + 1);
-                if (!marks.TryGetValue(name, out var mark)) marks[name] = mark = new Mark();
+                if (row.Platform != platform) continue;
+                var project = RcImpactSelection.ProjectDirectory(policy.Suites[row.Suite].Project);
+                var key = (project, RcImpactSelection.SimpleName(row.Class));
+                if (!marks.TryGetValue(key, out var mark)) marks[key] = mark = new Mark();
                 if (row.Methods == null || row.Methods.Length == 0) mark.Whole = true;
                 else foreach (var method in row.Methods) mark.Methods.Add(method);
             }
@@ -237,7 +197,7 @@ namespace Antiphon.Nightly
             var generic = text.IndexOf('<');
             if (generic >= 0) text = text.Substring(0, generic);
             var dot = text.LastIndexOf('.');
-            return dot < 0 ? text : text.Substring(dot + 1);
+            return (dot < 0 ? text : text.Substring(dot + 1)).Replace("Attribute", "");
         }
 
         private sealed class Mark

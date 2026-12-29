@@ -155,6 +155,17 @@ public sealed partial class AttentionStore
                 && r.Card.ArchivedAt == null)
             .ToListAsync(ct);
 
+    public Task<List<ExternalIssueRef>> ListRefusedPushesAsync(CancellationToken ct) =>
+        db.ExternalIssueRefs.AsNoTracking()
+            .Include(r => r.Card).ThenInclude(c => c.BoardColumn)
+            .Where(r => r.PushRefusedAt != null
+                && r.Card.ArchivedAt == null
+                && r.Card.Board.TrackerKind == r.TrackerKind
+                // Card and issue differ: TrackerCardStatePushService.IsTerminal against the issue's last known state.
+                && (r.Card.BoardColumn.IsTerminal || r.Card.Status == CardStatus.Done || r.Card.Status == CardStatus.Canceled)
+                    != ((r.LastKnownExternalState ?? "").ToLower() == "closed"))
+            .ToListAsync(ct);
+
     public Task<List<AttentionStalledCardRow>> ListStalledCardCandidatesAsync(CancellationToken ct) =>
         db.Cards.AsNoTracking()
             .Where(c => c.Status == CardStatus.InProgress

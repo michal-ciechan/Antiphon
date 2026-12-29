@@ -33,8 +33,9 @@ const preview: Preview = {
     options: { storySort: { order: ['Suggestions', ['Start here', 'Everything together', 'Bugs', 'Review page', 'Findings and decisions', 'Review list', 'Needs you', 'Cockpit', 'Menu', 'Transcripts', 'Ask people'], 'Grill me', ['Start here', 'All options'], 'Pages', 'Review', 'Agents', '*', 'Scenarios', 'Proposals'] } },
   },
   decorators: [
-    (Story, { globals }) => (
-      <MantineProvider theme={theme} defaultColorScheme="dark">
+    // `parameters: { colorScheme: 'light' }` shows one story in the light theme.
+    (Story, { globals, parameters }) => (
+      <MantineProvider theme={theme} defaultColorScheme="dark" forceColorScheme={parameters.colorScheme === 'light' ? 'light' : undefined}>
         <Notifications position="top-right" />
         {/* Before-and-after frames set `bare`: Storybook's own margins would take a quarter of a phone's width. */}
         {globals.bare === 'on' && <style>{'body.sb-main-padded { padding: 0 !important; }'}</style>}

@@ -143,17 +143,12 @@ public sealed class TestDbFixtureLazyInitializationTests
         var root = CreateOwnedRoot();
         var unowned = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "c476-unowned-" + Guid.NewGuid().ToString("N")));
         Directory.CreateDirectory(unowned);
-        var settings =
-            "{\"Root\":" + JsonSerializer.Serialize(unowned)
-            + ",\"Session\":" + JsonSerializer.Serialize(Guid.NewGuid())
-            + ",\"Task\":" + JsonSerializer.Serialize(Guid.NewGuid())
-            + ",\"Notification\":" + JsonSerializer.Serialize(Guid.NewGuid())
-            + "}";
+        var settings = JsonSerializer.Serialize(new CrashWorkerRequest { Root = unowned, OwnedRoot = unowned, Scenario = "sweep" });
         var sw = Stopwatch.StartNew();
         var run = await LaunchProcessAsync(
             root,
             "/*/*/ProcessSpawnLimitTests/Caps_concurrent_process_spawning_tests_at_one",
-            extraEnv: new Dictionary<string, string?> { [LandQueueRaceWorker.Marker] = settings },
+            extraEnv: new Dictionary<string, string?> { [CheckCompactionCrashWorker.Marker] = settings },
             report: false);
         sw.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(60));
         run.Exit.ShouldBe(1, run.Stderr + run.Stdout);
@@ -162,7 +157,7 @@ public sealed class TestDbFixtureLazyInitializationTests
         File.Exists(Path.Combine(root, "lifecycle.json")).ShouldBeFalse();
     }
 
-    public static IEnumerable<string> WorkerMarkers() => TestWorkerModes.All.Select(mode => mode.Marker);
+    public static IEnumerable<string> WorkerMarkers() => TestWorkerModes.Modes.All.Select(mode => mode.Marker);
 
     /// <summary>
     /// CARD-0646: a worker child selecting a store-reaching test must exit before the shared-store

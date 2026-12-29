@@ -14,7 +14,12 @@
     <PackageReference Include="Shouldly" Version="4.3.0" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.5.0" />
     <ProjectReference Include="../Antiphon.Tests.Support/Antiphon.Tests.Support.csproj" />
+    <ProjectReference Include="../Antiphon.Tests.Support.Scripts/Antiphon.Tests.Support.Scripts.csproj" />
+    <ProjectReference Include="../../tools/Antiphon.LandGraphAudit.Core/Antiphon.LandGraphAudit.Core.csproj" />
+    <!-- A helper program, run from its own output folder (see ../Shared/TestHelpers.targets). -->
+    <ProjectReference Include="../Antiphon.CustodyTestChild/Antiphon.CustodyTestChild.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
+  <Import Project="../Shared/TestHelpers.targets" />
   <ItemGroup>
     <Compile Include="../Antiphon.Tests/TestHelpers/OwnedTempRoot.cs" Link="TestHelpers/OwnedTempRoot.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />

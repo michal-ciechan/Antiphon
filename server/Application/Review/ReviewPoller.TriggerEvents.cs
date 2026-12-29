@@ -17,9 +17,12 @@ public sealed partial class ReviewPoller
     /// A debounced refresh. <paramref name="RepositoryKey"/> and <paramref name="Pr"/> name the lock its failure fallback takes (CARD-2479;
     /// GitHub #322: that PR's).
     /// </summary>
-    private sealed record PendingRefresh(DateTimeOffset Due, string Head, string? RepositoryKey, int Pr, Func<CancellationToken, Task> Refresh,
+    private sealed record PendingRefresh(ReviewPendingRoundRow Round, string? RepositoryKey, int Pr, Func<CancellationToken, Task> Refresh,
         CancellationTokenSource Timer)
     {
+        public DateTimeOffset Due => new(Round.DueAt, TimeSpan.Zero);
+        public string Head => Round.Head;
+
         // A later delivery may replace the work while the first delivery's timer is still waiting.
         public CodeHostCallContext Calls { get; } = CodeHostCallContext.Current;
     }
@@ -344,23 +347,12 @@ public sealed partial class ReviewPoller
 
             // GitHub #308: the hold is kept on the run; past the maximum wait (or with the run gone) the round starts now.
             var now = Now();
-            if (await HoldRoundAsync(tracked.RunId, head, now, PushedBy(evt), seconds, outcome.Effective.UpdateDebounceMaxSeconds, ct) is not { } due
-                || due <= now)
+            if (await HoldRoundAsync(tracked.RunId, head, now, PushedBy(evt), seconds, outcome.Effective.UpdateDebounceMaxSeconds, ct) is not { } admission
+                || admission.DueAt <= now)
                 return false;
             await RecordDecisionAsync(decisions, repo, route.RepositoryId, number, head, trigger, outcome, ct);
-            QueueRefresh(tracked.RunId, head, route.RepositoryId, number, new DateTimeOffset(due, TimeSpan.Zero), reset: true, async token =>
-            {
-                using var lease = await state.GateForIdentity(route.RepositoryId).EnterPrAsync(number, token);
-                try
-                {
-                    if (await RoundStillPendingAsync(tracked.RunId, head, token))
-                        await ApplyPrEventAsync(route, number, tracked, action, evt, tally, token, afterDebounce: true);
-                }
-                finally
-                {
-                    await ReleaseRoundAsync(tracked.RunId, head, token);
-                }
-            });
+            QueueRefresh(admission, route.RepositoryId, number, reset: true,
+                token => ApplyPrEventAsync(route, number, tracked, action, evt, tally, token, afterDebounce: true));
             // The pushed head gets its pending status now ("starts at 15:20 UTC"), not only when another event refreshes the run.
             await WithServiceAsync(PollerActor, async service =>
             {
@@ -538,45 +530,32 @@ public sealed partial class ReviewPoller
             // GitHub #308: the hold on the run decides. A pass that reads the head again leaves its time alone (a restart keeps the
             // original due time); a head first seen by a pass counts from the PR's update time, as before.
             var now = Now();
-            var due = await service.HoldRoundAsync(id, pr.HeadSha, fromEvent ? now : pr.UpdatedAt ?? now, null, seconds,
+            var admission = await service.HoldRoundAsync(id, pr.HeadSha, fromEvent ? now : pr.UpdatedAt ?? now, null, seconds,
                 outcome.Effective.UpdateDebounceMaxSeconds, ct);
-            if (due is { } at && at > now)
+            if (admission is not null && admission.DueAt > now)
             {
                 if (!fromEvent)
                     ObserveChange(tally, number, pr);
-                QueueRefresh(id, pr.HeadSha, pr.Repository?.Key, number, new DateTimeOffset(at, TimeSpan.Zero), reset: fromEvent, async token =>
+                var key = pr.Repository?.Key;
+                QueueRefresh(admission, key, number, reset: fromEvent, async token =>
                 {
-                    var repository = pr.Repository;
-                    if (repository is null)
-                        return;
-                    using var lease = await state.GateForIdentity(repository.Key).EnterPrAsync(number, token);
-                    try
+                    await using var scope = scopes.CreateAsyncScope();
+                    var decisions = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
+                    var overrides = await decisions.ActiveOverridesAsync(key!, number, token);
+                    var startRound = overrides.Count == 0;
+                    await WithServiceAsync(PollerActor, async delayed =>
                     {
-                        if (await RoundStillPendingAsync(id, pr.HeadSha, token))
-                        {
-                            await using var scope = scopes.CreateAsyncScope();
-                            var decisions = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
-                            var overrides = await decisions.ActiveOverridesAsync(repository.Key, number, token);
-                            var startRound = overrides.Count == 0;
-                            await WithServiceAsync(PollerActor, async delayed =>
-                            {
-                                await Refresh(delayed, token, startRound, startRound ? null : ReviewBehindNotice.Overrides(overrides));
-                                return true;
-                            });
-                        }
-                    }
-                    finally
-                    {
-                        await ReleaseRoundAsync(id, pr.HeadSha, token);
-                    }
+                        await Refresh(delayed, token, startRound, startRound ? null : ReviewBehindNotice.Overrides(overrides));
+                        return true;
+                    });
                 });
                 return;
             }
 
             lock (_debounceGate)
             {
-                // Due already: a queued refresh for this head is about to start it.
-                if (_pendingRefreshes.TryGetValue(id, out var queued) && SameHead(queued.Head, pr.HeadSha))
+                // Due already: a queued refresh for this admission is about to start it.
+                if (_pendingRefreshes.TryGetValue(id, out var queued) && queued.Round.Matches(admission))
                     return;
             }
         }
@@ -655,35 +634,32 @@ public sealed partial class ReviewPoller
     }
 
     /// <summary>
-    /// Queues the debounced refresh for <paramref name="head"/> at <paramref name="due"/> (GitHub #308: the run's persisted due time). A
-    /// queued refresh for the same head stays unless <paramref name="reset"/> (a new push event).
+    /// Queues a persisted admission. A poll observing the same admission keeps the queued work.
     /// </summary>
-    private void QueueRefresh(Guid id, string head, string? repositoryKey, int pr, DateTimeOffset due, bool reset, Func<CancellationToken, Task> refresh)
+    private void QueueRefresh(ReviewPendingRoundRow round, string? repositoryKey, int pr, bool reset, Func<CancellationToken, Task> refresh)
     {
         lock (_debounceGate)
         {
+            var id = round.RunId;
             var running = _pendingRefreshes.TryGetValue(id, out var previous);
-            if (running && !reset && SameHead(previous!.Head, head))
+            if (running && !reset && previous!.Round.Matches(round))
                 return;
             var timer = previous?.Timer ?? CancellationTokenSource.CreateLinkedTokenSource(_refreshLifetime.Token);
-            _pendingRefreshes[id] = new(due, head, repositoryKey, pr, refresh, timer);
+            _pendingRefreshes[id] = new(round, repositoryKey, pr, refresh, timer);
             if (!running)
                 _ = RunPendingRefreshAsync(id, timer, timer.Token);
         }
     }
 
-    private Task<DateTime?> HoldRoundAsync(Guid id, string head, DateTime pushedAt, string? pushedBy, int seconds, int? maxSeconds,
+    private Task<ReviewPendingRoundRow?> HoldRoundAsync(Guid id, string head, DateTime pushedAt, string? pushedBy, int seconds, int? maxSeconds,
         CancellationToken ct) =>
         WithServiceAsync(PollerActor, service => service.HoldRoundAsync(id, head, pushedAt, pushedBy, seconds, maxSeconds, ct));
-
-    private Task<bool> RoundStillPendingAsync(Guid id, string head, CancellationToken ct) =>
-        WithServiceAsync(PollerActor, service => service.RoundStillPendingAsync(id, head, ct));
 
     /// <summary>
     /// GitHub #308: the debounced refresh ran (or failed): a round it did not start (refused, paused, a failed read) leaves nothing
     /// pending, so no stale timer shows; the behind status and notice say what to do. Shutdown releases nothing: the restart re-arms it.
     /// </summary>
-    private async Task ReleaseRoundAsync(Guid id, string head, CancellationToken ct)
+    private async Task ReleaseRoundAsync(ReviewPendingRoundRow round, CancellationToken ct)
     {
         if (ct.IsCancellationRequested)
             return;
@@ -691,13 +667,13 @@ public sealed partial class ReviewPoller
         {
             await WithServiceAsync(PollerActor, async service =>
             {
-                await service.ReleaseRoundAsync(id, head, ct);
+                await service.ReleaseRoundAsync(round, ct);
                 return true;
             });
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogWarning(ex, "Could not clear the pending round of review run {RunId}.", id);
+            logger.LogWarning(ex, "Could not clear the pending round of review run {RunId}.", round.RunId);
         }
     }
 
@@ -726,7 +702,7 @@ public sealed partial class ReviewPoller
         {
             if (snapshot.TrackedRuns.FirstOrDefault(r => r.RunId == row.RunId && r.State == ReviewTrackedState.Open) is not { } tracked)
                 continue;
-            QueueRefresh(row.RunId, row.Head, tracked.RepositoryId, tracked.Pr, new DateTimeOffset(row.DueAt, TimeSpan.Zero), reset: false,
+            QueueRefresh(row, tracked.RepositoryId, tracked.Pr, reset: false,
                 token => DueRoundAsync(tracked, row.Head, token));
             armed++;
         }
@@ -738,35 +714,25 @@ public sealed partial class ReviewPoller
     private async Task DueRoundAsync(ReviewTrackedPr tracked, string head, CancellationToken ct)
     {
         using var attribution = CodeHostCallContext.Refresh(tracked.RunId);
-        using var lease = await state.GateForIdentity(tracked.RepositoryId).EnterPrAsync(tracked.Pr, ct);
-        try
+        var repo = new ReviewPollingRepo { Repo = tracked.Repo };
+        var tally = new Tally(repo.Repo, "debounce", ledger);
+        await using var scope = scopes.CreateAsyncScope();
+        var binding = scope.ServiceProvider.GetRequiredService<CodeHostRouter>().Resolve(repo.Host, repo.Repo, tracked.Pr, null, null);
+        if (await TryReadPrAsync(binding, tracked.RepositoryId, tracked.Pr, ct) is not { } pr)
+            return;
+        var decisions = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
+        var evt = pr.State != CodeHostPullRequestState.Open ? ReviewTriggerEvent.Closed : ReviewTriggerEvent.Synchronize;
+        var rules = await RulesAsync(repo, tracked.RepositoryId, pr.AuthorLogin, ct);
+        var facts = await FileFactsAsync(binding, tracked.RepositoryId, tracked.Pr, Facts(pr), false, tracked.State, rules, pr, ct);
+        var outcome = Decide(false, tracked.State, facts, evt, rules, overrides: await ActiveOverridesAsync(decisions, tracked.RepositoryId, tracked.Pr, ct));
+        await RecordDecisionAsync(decisions, repo, tracked.RepositoryId, tracked.Pr, pr.HeadSha, evt, outcome, ct);
+        // A head that moved while the server was down is a new push: it is held again from the PR's update time.
+        await WithServiceAsync(PollerActor, async service =>
         {
-            if (!await RoundStillPendingAsync(tracked.RunId, head, ct))
-                return;
-            var repo = new ReviewPollingRepo { Repo = tracked.Repo };
-            var tally = new Tally(repo.Repo, "debounce", ledger);
-            await using var scope = scopes.CreateAsyncScope();
-            var binding = scope.ServiceProvider.GetRequiredService<CodeHostRouter>().Resolve(repo.Host, repo.Repo, tracked.Pr, null, null);
-            if (await TryReadPrAsync(binding, tracked.RepositoryId, tracked.Pr, ct) is not { } pr)
-                return;
-            var decisions = scope.ServiceProvider.GetRequiredService<IReviewTriggerStore>();
-            var evt = pr.State != CodeHostPullRequestState.Open ? ReviewTriggerEvent.Closed : ReviewTriggerEvent.Synchronize;
-            var rules = await RulesAsync(repo, tracked.RepositoryId, pr.AuthorLogin, ct);
-            var facts = await FileFactsAsync(binding, tracked.RepositoryId, tracked.Pr, Facts(pr), false, tracked.State, rules, pr, ct);
-            var outcome = Decide(false, tracked.State, facts, evt, rules, overrides: await ActiveOverridesAsync(decisions, tracked.RepositoryId, tracked.Pr, ct));
-            await RecordDecisionAsync(decisions, repo, tracked.RepositoryId, tracked.Pr, pr.HeadSha, evt, outcome, ct);
-            // A head that moved while the server was down is a new push: it is held again from the PR's update time.
-            await WithServiceAsync(PollerActor, async service =>
-            {
-                await ApplyTrackedAsync(service, repo, tracked.RepositoryId, tracked.RunId, tracked.Pr, pr, evt, outcome, tally, fromEvent: false, ct,
-                    afterDebounce: SameHead(pr.HeadSha, head));
-                return true;
-            });
-        }
-        finally
-        {
-            await ReleaseRoundAsync(tracked.RunId, head, ct);
-        }
+            await ApplyTrackedAsync(service, repo, tracked.RepositoryId, tracked.RunId, tracked.Pr, pr, evt, outcome, tally, fromEvent: false, ct,
+                afterDebounce: SameHead(pr.HeadSha, head));
+            return true;
+        });
     }
 
     private void CancelPendingRefresh(Guid id)
@@ -807,7 +773,14 @@ public sealed partial class ReviewPoller
                 ct.ThrowIfCancellationRequested();
                 ran = pending;
                 using var attribution = pending.Calls.Enter();
-                await pending.Refresh(ct);
+                if (pending.RepositoryKey is not { } key)
+                    return;
+                using var lease = await state.GateForIdentity(key).EnterPrAsync(pending.Pr, ct);
+                // The timer left the map before taking the PR gate. Another admission can now own even the same SHA.
+                if (!await WithServiceAsync(PollerActor, service => service.RoundStillPendingAsync(pending.Round, ct)))
+                    return;
+                try { await pending.Refresh(ct); }
+                finally { await ReleaseRoundAsync(pending.Round, ct); }
                 return;
             }
         }

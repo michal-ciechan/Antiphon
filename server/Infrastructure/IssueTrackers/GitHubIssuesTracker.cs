@@ -417,9 +417,24 @@ public sealed partial class GitHubIssuesTracker : IBidirectionalIssueTracker, IG
         }
 
         var response = await client.SendAsync(request, ct);
+        if (response.StatusCode == HttpStatusCode.Forbidden && await IsRateLimitedAsync(response, ct))
+        {
+            response.Dispose();
+            throw new TrackerRateLimitedException("GitHub limits the number of requests: 403 (Forbidden).");
+        }
+
         response.EnsureSuccessStatusCode();
         return response;
     }
+
+    /// <summary>
+    /// CARD-2879: GitHub answers 403 for "too many requests" as well as for "you may not". The secondary limit can come
+    /// without either header; then only the text says so.
+    /// </summary>
+    private static async Task<bool> IsRateLimitedAsync(HttpResponseMessage response, CancellationToken ct) =>
+        response.Headers.RetryAfter is not null
+        || (response.Headers.TryGetValues("x-ratelimit-remaining", out var left) && left.FirstOrDefault()?.Trim() == "0")
+        || (await response.Content.ReadAsStringAsync(ct)).Contains("rate limit", StringComparison.OrdinalIgnoreCase);
 
     private ResilienceBudget ReadBudget() =>
         ResilienceBudget.Start(_time, _resilience?.CurrentValue ?? new ResilienceSettings(), profile: null);

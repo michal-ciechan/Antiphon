@@ -62,6 +62,8 @@
     <InternalsVisibleTo Include="Antiphon.Server.BootWatch.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.CapacityAdmission.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.InstructionBundles.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.LandPublication.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.TaskCommits.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
   </ItemGroup>
   <ItemGroup>
@@ -74,6 +76,10 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/LandingGitFixture.cs" Link="TestHelpers/LandingGitFixture.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LandingFixtureGitInProcess.cs" Link="TestHelpers/LandingFixtureGitInProcess.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LandingEvidence.cs" Link="TestHelpers/LandingEvidence.cs" />
+    <!-- The compiled model of the channel outbound probe (ProbeGeneratedModel) and its comparison, pinned by ProbeModelComparisonTests. -->
+    <Compile Include="../Antiphon.ChannelOutbound.Probe/ProbeLog.cs" Link="TestHelpers/Probe/ProbeLog.cs" />
+    <Compile Include="../Antiphon.ChannelOutbound.Probe/ProbeModel.cs" Link="TestHelpers/Probe/ProbeModel.cs" />
+    <Compile Include="../Antiphon.ChannelOutbound.Probe/ProbeModelComparison.cs" Link="TestHelpers/Probe/ProbeModelComparison.cs" />
     <Compile Include="../Antiphon.Tests/ApiKeys/ApiKeyStoreTests.FakeApiKeyProtector.cs" Link="ApiKeys/FakeApiKeyProtector.cs" />
   </ItemGroup>
   <ItemGroup>

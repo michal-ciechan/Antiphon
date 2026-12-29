@@ -25,9 +25,7 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/AgentSupervisionHarness.cs" Link="TestHelpers/AgentSupervisionHarness.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/DispatchBaseGuardFixture.cs" Link="TestHelpers/DispatchBaseGuardFixture.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/SiblingInspectionDispatch.cs" Link="TestHelpers/SiblingInspectionDispatch.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/FakeSessionRunnerClient.cs" Link="TestHelpers/FakeSessionRunnerClient.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs" Link="TestHelpers/GitProcessSpawnLimit.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/QueuedReceiptAssertions.cs" Link="TestHelpers/QueuedReceiptAssertions.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/SessionStateTestFixture.cs" Link="TestHelpers/SessionStateTestFixture.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/TranscriptCommandCapture.cs" Link="TestHelpers/TranscriptCommandCapture.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/WallRerouteFixture.cs" Link="TestHelpers/WallRerouteFixture.cs" />

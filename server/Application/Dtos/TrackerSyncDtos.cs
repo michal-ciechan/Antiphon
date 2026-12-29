@@ -45,7 +45,13 @@ public sealed record TrackerSyncBoardResult(
     /// content pushes. <see cref="IssuesPulled"/> and <see cref="Skips"/> are never changes.
     /// </summary>
     public IReadOnlyList<TrackerSyncChange> Changes { get; init; } = [];
+
+    /// <summary>CARD-2879: the cards whose issue GitHub would not close or open in this run. Each is in <see cref="Skips"/> too.</summary>
+    public IReadOnlyList<TrackerPushRefused> Refused { get; init; } = [];
 }
+
+/// <param name="Reason">Our own words, as in the attention list ("no permission").</param>
+public sealed record TrackerPushRefused(Guid CardId, string Reason);
 
 /// <summary>CARD-0171: the kinds of change a bidirectional run can make, in message order.</summary>
 public enum TrackerSyncChangeKind

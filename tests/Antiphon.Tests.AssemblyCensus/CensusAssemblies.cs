@@ -35,14 +35,18 @@ internal static class CensusAssemblies
     internal const string Desktop = "Antiphon.Desktop.Tests";
     internal const string HostCleanup = "Antiphon.HostCleanup.Tests";
     internal const string InstructionBundles = "Antiphon.Server.InstructionBundles.Tests";
+    internal const string LandProtocol = "Antiphon.Server.LandProtocol.Tests";
+    internal const string LandPublication = "Antiphon.Server.LandPublication.Tests";
     internal const string OperatorCli = "Antiphon.OperatorCli.Tests";
     internal const string Persistence = "Antiphon.Server.Persistence.Tests";
     internal const string PhoneHome = "Antiphon.Server.PhoneHome.Tests";
     internal const string ReceiptScan = "Antiphon.Server.ReceiptScan.Tests";
+    internal const string ServerGit = "Antiphon.Server.Git.Tests";
     internal const string Scripts = "Antiphon.Tests.Scripts";
     internal const string Release = "Antiphon.Tests.Release";
     internal const string ServerStack = "Antiphon.ServerStack.Tests";
     internal const string Settings = "Antiphon.Server.Settings.Tests";
+    internal const string WorktreeCleanup = "Antiphon.Server.WorktreeCleanup.Tests";
 
     internal const string TestHarness = "Antiphon.TestHarness.Tests";
 
@@ -50,7 +54,7 @@ internal static class CensusAssemblies
     internal static readonly string[] Projects =
     [
         Main, Checkpoints, CheckpointContracts, Invariants, HostCleanup, LiveLaneRoster.LiveClaudeProject, ApiKeys,
-        ContextCompaction, Core, DataRetention, Desktop, InstructionBundles, OperatorCli, Persistence, PhoneHome, ReceiptScan, Release, Scripts, ServerStack, Settings, TestHarness,
+        ContextCompaction, Core, DataRetention, Desktop, InstructionBundles, LandProtocol, LandPublication, OperatorCli, Persistence, PhoneHome, ReceiptScan, ServerGit, Release, Scripts, ServerStack, Settings, TestHarness, WorktreeCleanup,
     ];
 
     private static readonly ConcurrentDictionary<string, Lazy<IReadOnlyList<LiveLaneNode>>> Listings = new(StringComparer.Ordinal);

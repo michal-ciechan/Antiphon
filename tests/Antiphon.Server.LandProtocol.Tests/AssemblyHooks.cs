@@ -1,4 +1,5 @@
 using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using TUnit.Core;
 
 namespace Antiphon.Tests.TestHelpers;
@@ -17,14 +18,17 @@ internal static partial class AssemblyHooks
     {
         // Check each limiter in the assembly that owns it. AgentTaskLandIndexLockTests starts only git but stays strict (CARD-1421).
         RequireLimiter<ProcessSpawnLimit>(typeof(AgentTaskLandIndexLockTests), typeof(AgentTaskLandSourceFreshnessRealGitTests),
-            typeof(AgentTaskLandVerifierTests));
+            typeof(AgentTaskLandVerifierTests), typeof(LandNonCodeSkipTests), typeof(LandWarmArtifactsTests), typeof(LandVerificationWindowTests),
+            typeof(LandVerificationWindowNativeTests), typeof(LandVerificationLeaseWindowTests));
         RequireLimiter<GitProcessSpawnLimit>(typeof(AgentTaskLandAdmissionTests), typeof(AgentTaskLandBoundaryTests),
             typeof(AgentTaskLandConcurrencyTests), typeof(AgentTaskLandIdentityMatrixTests), typeof(AgentTaskLandLocalContainmentTests),
-            typeof(AgentTaskLandPreparationIdentityTests), typeof(AgentTaskLandTargetRaceTests));
+            typeof(AgentTaskLandPreparationIdentityTests), typeof(AgentTaskLandTargetRaceTests), typeof(ControlledLandingRemovalReadTests),
+            typeof(LandingGitBatchingTests), typeof(LandingSourceFreshnessTests), typeof(LandReplacementApprovalTests),
+            typeof(LandRequestWriteDiagnosticTests), typeof(SettlementSyncDebtLandingTests), typeof(StartRefAvailabilityTests));
         RequireLimiter<LandSourcePersistenceLoadLimit>(typeof(AgentTaskLandSourcePersistenceTests));
         // CARD-1439: these classes only use the controlled harness, start no process and must not wait in a process lane.
         RequireNoLimiter(typeof(AgentTaskLandAdmissionControlledTests), typeof(AgentTaskLandConcurrencyControlledTests),
-            typeof(AgentTaskLandSourceFreshnessTests));
+            typeof(AgentTaskLandSourceFreshnessTests), typeof(AgentTaskLandBoundaryControlledTests));
         // Its two cases build real repositories. The other 92 cases of the class start no process and do not wait.
         RequireMethodLimiter<GitProcessSpawnLimit>(typeof(AgentTaskLandApprovalRecoveryTests),
             nameof(AgentTaskLandApprovalRecoveryTests.C494_GuardsAreScopedToTheirOwnOperation));

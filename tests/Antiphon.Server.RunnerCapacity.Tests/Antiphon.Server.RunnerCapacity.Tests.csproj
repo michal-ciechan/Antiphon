@@ -21,7 +21,6 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/ProductionRunnerGuardAssemblyHook.cs" Link="TestHelpers/ProductionRunnerGuardAssemblyHook.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolation.cs" Link="TestHelpers/LibGit2ConfigIsolation.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" Link="TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/FakeSessionRunnerClient.cs" Link="TestHelpers/FakeSessionRunnerClient.cs" />
     <!-- The parked and synced task tests that stay in Antiphon.Tests share these three. The fixture runs the real session
          runner in process, which Antiphon.Tests.Support does not reference. -->
     <Compile Include="../Antiphon.Tests/Application/RunnerSeatReleaseFixture.cs" Link="Application/RunnerSeatReleaseFixture.cs" />

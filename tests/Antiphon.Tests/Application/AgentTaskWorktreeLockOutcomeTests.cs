@@ -86,11 +86,11 @@ public sealed class AgentTaskWorktreeLockOutcomeTests
     {
         BridgeQueueHarness? receiver = null;
         DeliveryWorkers? workers = null;
-        WorktreeGuardedCleanupTests.RemovalHarness? producerHarness = null;
+        GuardedRemovalHarness? producerHarness = null;
         string? siblingWarning = null;
         try
         {
-            var h = producerHarness = await WorktreeGuardedCleanupTests.RemovalHarness.CreateAsync(async producer => {
+            var h = producerHarness = await GuardedRemovalHarness.CreateAsync(async producer => {
                 receiver = await ClaudeDialogFixture.CreateBridgeAsync(new() { AlwaysOn = false,
                     ConnectionString = producer.Schema.ConnectionString, ConfigureServices = services => {
                         services.AddSingleton<CompletionNoteFlushQueue>(); services.AddSingleton<SpecialistFailureQueue>();

@@ -130,4 +130,14 @@ public class AttentionKindWireTests
         JsonSerializer.Deserialize<AttentionKind>(json, ServerJson)
             .ShouldBe(AttentionKind.MasterCiFailed, "master-ci-failed-round-trip");
     }
+
+    [Test]
+    public void Tracker_push_refused_keeps_appended_values_and_json_names()
+    {
+        // CARD-2879. The kind is appended after MasterCiFailed = 77, the action after AbandonMessage = 12.
+        ((int)AttentionKind.TrackerPushRefused).ShouldBe(78, "tracker-push-refused-wire-value");
+        ((int)AttentionAction.PushAgain).ShouldBe(13, "push-again-wire-value");
+        JsonSerializer.Serialize(AttentionKind.TrackerPushRefused, ServerJson).ShouldBe("\"TrackerPushRefused\"");
+        JsonSerializer.Serialize(AttentionAction.PushAgain, ServerJson).ShouldBe("\"PushAgain\"");
+    }
 }

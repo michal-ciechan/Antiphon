@@ -2192,6 +2192,8 @@ public partial class AppDbContext : DbContext
             entity.Property(r => r.LastOutboundSyncedAt);
             entity.Property(r => r.Author).HasMaxLength(200);
             entity.Property(r => r.AuthorIsOperator);
+            entity.Property(r => r.PushRefusedAt);
+            entity.Property(r => r.PushRefusal).HasMaxLength(100);
 
             entity.HasIndex(r => r.CardId).IsUnique().HasDatabaseName("IX_ExternalIssueRefs_CardId");
             entity.HasIndex(r => new { r.TrackerKind, r.ExternalId })

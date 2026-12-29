@@ -240,6 +240,8 @@ export type AttentionKind =
    * older than a day, or too many loose objects, packs or loose refs. Warning. Nothing deletes a lock.
    */
   | 'RepositoryMaintenanceNeeded'
+  /** CARD-2879: GitHub refuses to close or reopen a card's issue. Warning, one row for each card, until both agree. */
+  | 'TrackerPushRefused'
   | 'CardPublicationReview'
   | 'BlockedRunnerSync'
   | 'BlockedReportCompleted'
@@ -262,6 +264,8 @@ export type AttentionAction =
   /** CARD-0294 S1: POST /api/agent-tasks/{id}/continue. */
   | 'Continue'
   | 'AbandonMessage'
+  /** CARD-2879: POST /api/boards/{boardId}/tracker/sync. */
+  | 'PushAgain'
 
 export interface AttentionItemDto {
   /** CARD-0826: immutable receipt linked from cleanup attention, when present. */

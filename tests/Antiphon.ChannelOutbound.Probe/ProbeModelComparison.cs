@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 // length and concurrency; keys; foreign keys with their delete behaviour; navigations; indexes; every annotation),
 // the relational model (tables, columns and their store types and nullability, constraints, indexes) and each
 // property's column, type mapping, converter, provider type and comparers. ProbeModelGenerator publishes a generated
-// model only when this finds no difference from the runtime model; Antiphon.Tests (which compiles this file too)
+// model only when this finds no difference from the runtime model; Antiphon.Tests.Support (which compiles this file too)
 // pins that each kind of difference is found.
 internal static class ProbeModelComparison
 {

@@ -46,6 +46,36 @@ public class TrackerCardStatePushServiceUnitTests
             $"Card {graph.Card.Identifier} closed as **Canceled** on Antiphon.");
     }
 
+    /// <summary>CARD-2879: moving a card back ends an earlier refusal; a refusal here is for the next full sync to write down.</summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_move_clears_an_earlier_refusal_and_writes_none(bool finished)
+    {
+        var clock = NewClock();
+        var world = new World();
+        var graph = world.SeedLinked(clock);
+        var issueRef = graph.Card.ExternalIssueRef!;
+        var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues) { Candidates = [Issue("acme/app#1", "open", "Title", "Body", [])] };
+        if (finished)
+        {
+            graph.Card.BoardColumnId = graph.DoneColumn.Id;
+            graph.Card.BoardColumn = graph.DoneColumn;
+            graph.Card.Status = CardStatus.Done;
+            fake.Fault = _ => new HttpRequestException("no", null, System.Net.HttpStatusCode.Forbidden);
+        }
+        else
+        {
+            issueRef.PushRefusedAt = clock.GetUtcNow().UtcDateTime;
+            issueRef.PushRefusal = "no permission";
+        }
+
+        var result = await world.NewSut(fake, clock).PushForCardAsync(graph.Card.Id, CancellationToken.None);
+
+        result!.Outcome.ShouldBe(finished ? TrackerCardStatePushOutcome.Failed : TrackerCardStatePushOutcome.InSync);
+        (issueRef.PushRefusedAt, issueRef.PushRefusal).ShouldBe((null, null));
+    }
+
     [Test]
     public async Task Cursor_already_closed_is_InSync_with_zero_writes()
     {

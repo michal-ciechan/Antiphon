@@ -277,7 +277,8 @@
       "partition": "",
       "pattern": "^tests/Antiphon\\.Server\\.WorktreeCleanup\\.Tests/.*$",
       "sets": [
-        "server.worktree-cleanup"
+        "server.worktree-cleanup",
+        "tests.assembly-census"
       ],
       "full": false,
       "id": "P-SERVER-WORKTREE-CLEANUP"
@@ -443,10 +444,21 @@
       "partition": "",
       "pattern": "^tests/Antiphon\\.Server\\.LandProtocol\\.Tests/.*$",
       "sets": [
-        "server.landprotocol"
+        "server.landprotocol",
+        "tests.assembly-census"
       ],
       "full": false,
       "id": "P-SERVER-LANDPROTOCOL"
+    },
+    {
+      "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.LandPublication\\.Tests/.*$",
+      "sets": [
+        "server.landpublication",
+        "tests.assembly-census"
+      ],
+      "full": false,
+      "id": "P-SERVER-LANDPUBLICATION"
     },
     {
       "partition": "",
@@ -573,6 +585,16 @@
       ],
       "full": false,
       "id": "P-SERVER-TASK-PARKING"
+    },
+    {
+      "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.TaskCommits\\.Tests/.*$",
+      "sets": [
+        "server.task-commits",
+        "release-gate.platform"
+      ],
+      "full": false,
+      "id": "P-SERVER-TASK-COMMITS"
     },
     {
       "partition": "",
@@ -809,7 +831,8 @@
       "partition": "",
       "pattern": "^(src/Antiphon\\.Server\\.Git/|tests/Antiphon\\.Server\\.Git\\.Tests/).*$",
       "sets": [
-        "server.git"
+        "server.git",
+        "tests.assembly-census"
       ],
       "full": false,
       "id": "P-SERVER-GIT"
@@ -1995,6 +2018,9 @@
         "tests/Antiphon.Tests.Scripts/Scripts/LinuxBuildSlotPhaseTests.cs",
         "tests/Antiphon.ServerStack.Tests/Scripts/RetiredTempContainerDockerTests.cs",
         "tests/Antiphon.ServerStack.Tests/Scripts/RollingVolumeRecycleDockerTests.cs",
+        "tests/Antiphon.Server.Git.Tests/Infrastructure/LandingGitTests.cs",
+        "tests/Antiphon.Server.Git.Tests/Infrastructure/LinuxOwnedGitProcessTests.cs",
+        "tests/Antiphon.Server.Git.Tests/Infrastructure/OwnedProcessTreeTests.cs",
         "tests/Antiphon.Tests.Tui/Agents/PtyHostReconnectTests.cs",
         "tests/Antiphon.Tests.Tui/Agents/PtyHostSlowReaderTests.cs"
       ],
@@ -4483,8 +4509,8 @@
         "browser": false,
         "desktopUi": false,
         "nativePty": false,
-        "postgres": false,
-        "docker": false,
+        "postgres": true,
+        "docker": true,
         "broker": false
       }
     },
@@ -4567,8 +4593,8 @@
         "browser": false,
         "desktopUi": false,
         "nativePty": false,
-        "postgres": false,
-        "docker": false,
+        "postgres": true,
+        "docker": true,
         "broker": false
       }
     },
@@ -4997,6 +5023,34 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.LandPublication.Tests/Antiphon.Server.LandPublication.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds group 2 selects the land publication, recovery, adoption and repair source tests on edits of their project. Server edits stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.landpublication",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.Server.LandCleanup.Tests/Antiphon.Server.LandCleanup.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -5369,6 +5423,34 @@
       "members": [],
       "prerequisites": [],
       "id": "server.task-parking",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Server.TaskCommits.Tests/Antiphon.Server.TaskCommits.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds group 2 selects the task commit, delegate worktree and task report tests on edits of their project. Server edits stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.task-commits",
       "platforms": [
         "any"
       ],
@@ -6198,7 +6280,7 @@
       ],
       "sourceInputs": [
         "tests/Antiphon.Tests/Infrastructure/ServerGitProcessTests.cs",
-        "tests/Antiphon.Tests/Infrastructure/LandingGitBatchingTests.cs"
+        "tests/Antiphon.Server.LandProtocol.Tests/Infrastructure/LandingGitBatchingTests.cs"
       ],
       "reason": "CARD-1830: edits under the GitInProcess project or its mirror select the covering tests that stayed in Antiphon.Tests. The mirrored project is the remainder.",
       "owner": "CARD-1830",
@@ -6290,29 +6372,29 @@
         {
           "method": "C1432_recheck_reads_pins_and_branch_in_one_process",
           "class": "Antiphon.Tests.Infrastructure.LandingGitBatchingTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/LandingGitBatchingTests.cs",
+          "project": "tests/Antiphon.Server.LandProtocol.Tests/Antiphon.Server.LandProtocol.Tests.csproj",
+          "source": "tests/Antiphon.Server.LandProtocol.Tests/Infrastructure/LandingGitBatchingTests.cs",
           "script": ""
         },
         {
           "method": "C1432_missing_pin_reports_recovery_pin_changed",
           "class": "Antiphon.Tests.Infrastructure.LandingGitBatchingTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/LandingGitBatchingTests.cs",
+          "project": "tests/Antiphon.Server.LandProtocol.Tests/Antiphon.Server.LandProtocol.Tests.csproj",
+          "source": "tests/Antiphon.Server.LandProtocol.Tests/Infrastructure/LandingGitBatchingTests.cs",
           "script": ""
         },
         {
           "method": "C1432_moved_or_missing_branch_keeps_its_reason",
           "class": "Antiphon.Tests.Infrastructure.LandingGitBatchingTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/LandingGitBatchingTests.cs",
+          "project": "tests/Antiphon.Server.LandProtocol.Tests/Antiphon.Server.LandProtocol.Tests.csproj",
+          "source": "tests/Antiphon.Server.LandProtocol.Tests/Infrastructure/LandingGitBatchingTests.cs",
           "script": ""
         },
         {
           "method": "C1432_pin_create_refuses_existing_ref_with_other_sha",
           "class": "Antiphon.Tests.Infrastructure.LandingGitBatchingTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Infrastructure/LandingGitBatchingTests.cs",
+          "project": "tests/Antiphon.Server.LandProtocol.Tests/Antiphon.Server.LandProtocol.Tests.csproj",
+          "source": "tests/Antiphon.Server.LandProtocol.Tests/Infrastructure/LandingGitBatchingTests.cs",
           "script": ""
         }
       ],
@@ -6373,7 +6455,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "310cadd6ed7f6994a496260b59f9bdf63b19f701c027351d0bce909e1f40616c",
+  "catalogHash": "1838b843b515ee31e5251fb8187d57248450311627417127e3b0ecfa9e3bebb2",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

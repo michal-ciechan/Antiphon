@@ -84,7 +84,7 @@ public sealed partial class ImpactedClassesSelectorTests
         var filters = FilterRows(json.RootElement, "filters");
         foreach (var name in new[]
         {
-            "AgentTaskMidTurnRefineTests", "LandRefusalDeliveryWitnessTests",
+            "AgentTaskMidTurnRefineTests",
             "GrokRulesCompactionRecoveryTests",
             "CodexCliObservationGapTests", "GrokRulesReadyOrderingTests",
         })
@@ -93,6 +93,7 @@ public sealed partial class ImpactedClassesSelectorTests
                 .ShouldBeTrue(path + " selects " + name);
         AssertProjectOf(filters, "AttentionServiceTests", "tests/Antiphon.Server.Attention.Tests");
         AssertProjectOf(filters, "SessionQueueAbandonTests", "tests/Antiphon.Server.Hosting.Tests");
+        AssertProjectOf(filters, "LandRefusalDeliveryWitnessTests", "tests/Antiphon.Server.LandDelivery.Tests");
         AssertProjectOf(filters, "PhoneHomeOutageMentionTests", "tests/Antiphon.Server.PhoneHome.Tests");
         AssertProjectOf(filters, "SessionMessageQueuePhoneHomeDropTests", "tests/Antiphon.Server.SessionQueue.Tests");
         AssertProjectOf(filters, "StandingSessionSwitchConcurrencyTests", "tests/Antiphon.Server.StandingSessions.Tests");
@@ -293,7 +294,7 @@ public sealed partial class ImpactedClassesSelectorTests
         // CARD-1801: dcb973d8 also edits the policy file and c6eee1a0 the C1514 host-load fixture.
         // CARD-1807: c6eee1a0 adds a ParallelLimiter< class and ceda26b3 edits tests/Antiphon.Tests/Checkpoints.
         // CARD-1819: an Antiphon.Tests source edit selects the lane guard, and the policy file selects the nightly lane.
-        // g139: the remote-script range also edits the c346 Compose fixture, selecting the label witness.
+        // This remote-script range also changes the runner Compose file, selecting the whole contract class.
         // CARD-2422: 43d819da edits server/Infrastructure/Data, selecting the layering guard.
         await AssertKinds(
             root, "dcb973d896f1d12776a796b71466977b22737b79",
@@ -307,13 +308,9 @@ public sealed partial class ImpactedClassesSelectorTests
         await AssertKinds(
             root,
             "a54a6d4f755fa139b41fd7dc8aef456d3d2c0975",
-            ["remote-scripts", "test-fixture-cleanup", "test-lane-category", "timing-labels"],
+            ["remote-scripts", "runner-compose-remote-scripts", "test-fixture-cleanup", "test-lane-category", "timing-labels"],
             "TestTimingOperationLabelTests",
-            "C849_Deploy_temp_names_saved_import_when_seed_is_missing",
-            "C0995_Deploy_temp_checks_host_absence_before_checkout",
-            "C1105_Deploy_parent_orders_checkout_and_boot_files_before_recycle",
-            "C849_Deploy_ordering_contract_is_pinned",
-            "C849_Deploy_temp_observes_inaccessible_docker_mountpoints_with_sudo");
+            "(RemoteScriptContractTests*)");
         await AssertKinds(
             root,
             "43d819da7189349c548b07ebd2677e6be086d95b",
@@ -449,7 +446,7 @@ public sealed partial class ImpactedClassesSelectorTests
     ];
 
     private static readonly string[] ReceiptScanClasses =
-        ["LandNotificationDestinationUnitTests", "LandReceiptScanCacheTests"];
+        ["LandNotificationDestinationUnitTests", "LandReceiptScanCacheTests", "ReceiptScanDestinationIntegrationTests"];
 
     private static readonly string[] LandDeliveryClasses =
     [
@@ -459,40 +456,34 @@ public sealed partial class ImpactedClassesSelectorTests
         "AgentTaskLandReceiptWatermarkSafetyTests", "AgentTaskLandReceiptWatermarkTests",
     ];
 
-    private static readonly string[] LandNotificationClasses =
-    [
-        "AgentTaskLandNotificationRecoveryTests",
-        "PreDispatchFailureDeliveryTests",
-        "ReceiptScanDestinationIntegrationTests",
-    ];
+    private static readonly string[] LandPublicationClasses = ["AgentTaskLandNotificationRecoveryTests"];
+
+    private static readonly string[] LandNotificationClasses = ["PreDispatchFailureDeliveryTests"];
 
     private static readonly string[] ExpectationClasses = ["ExpectationDebtTests"];
 
     // CARD-1820. Undeclared classes stay on this Linux row. The hand windows:only e2e class does not.
     private const string LandNotificationDerivedFilter =
         "/*/*/(AgentTaskDispatchBaseGuardTests*)"
-        + "|(AgentTaskLandNotificationRecoveryTests*)|(AgentTaskLandPublicationTests*)"
         + "|(AgentTaskReplyIntegrationTests*)"
-        + "|(C0747LandReceiptReplayTests*)"
         + "|(C0824RefOnlyLandingTests*)|(C0824RefOnlyReceiptTests*)"
         // CARD-2422: the layering-guard row selects the guard for every server source path.
         + "|(C1729LayeringGuardTests*)"
-        + "|(CheckNoteDeliveryHandoffTests*)"
         + "|(CompletionNoteDurableSweepTests*)"
         + "|(DispatchBaseNotificationTests*)"
         + "|(LandEvidenceWarningDeliveryTests*)"
         + "|(LegacyCheckNotePublicationTests*)|(LinkedUnattemptedQueueWakeTests*)|(PendingSettlementDeliveryTests*)"
         + "|(PreDispatchFailureDeliveryTests*)"
-        + "|(ReceiptScanDestinationIntegrationTests*)|(RunnerTaskSettlementTests*)"
-        + "|(SessionRuntimeActionRoutingTests*)|(VerificationRoundDeliveryTests*)"
-        + "|(WorktreeLandingCleanupRetryTests*)/*";
+        + "|(RunnerTaskSettlementTests*)"
+        + "|(SessionRuntimeActionRoutingTests*)|(VerificationRoundDeliveryTests*)/*";
 
     private const string LandDeliveryDerivedFilter =
         "/*/*/(AgentTaskLandHeldNotificationTests*)|(AgentTaskLandMonitoringTests*)"
         + "|(AgentTaskLandNotificationParkFollowUpTests*)|(AgentTaskLandNotificationPersistenceTests*)"
         + "|(AgentTaskLandNotificationReconcileLoadTests*)|(AgentTaskLandNotificationRescanTests*)"
         + "|(AgentTaskLandQueueAgingTests*)|(AgentTaskLandQueuedReceiptTests*)|(AgentTaskLandReceiptTests*)"
-        + "|(AgentTaskLandReceiptWatermarkSafetyTests*)|(AgentTaskLandReceiptWatermarkTests*)|(AgentTaskLandSweepTests*)/*";
+        + "|(AgentTaskLandReceiptWatermarkSafetyTests*)|(AgentTaskLandReceiptWatermarkTests*)|(AgentTaskLandSweepTests*)"
+        + "|(C0747LandReceiptReplayTests*)/*";
 
     // The C1432 roster: every server file that starts a git process, plus the CARD-1546 project.
     private static readonly string[] ServerGitStartSites =
@@ -606,18 +597,22 @@ public sealed partial class ImpactedClassesSelectorTests
         ran.Exit.ShouldBe(0, ran.Text);
         using var json = JsonDocument.Parse(ran.Stdout);
         json.RootElement.GetProperty("treenodeFilter").GetString().ShouldBe(LandNotificationDerivedFilter);
-        // The sweep now exercises receipt delivery. The displaced reader stays in the capped remainder.
+        // The sweep and the prune tests (CARD-2878) exercise receipt delivery. The displaced readers stay in the capped remainder.
         var owed = json.RootElement.GetProperty("owed").EnumerateArray().Single(row => row.GetProperty("path").GetString() == path);
         Strings(owed, "first").ShouldContain("AgentTaskCommitEndpointTests");
+        Strings(owed, "first").ShouldContain("CheckNoteDeliveryHandoffTests");
         // The printed treenodeFilter stays the Antiphon.Tests row; the E2E row is the Linux probe only.
         FilterRows(json.RootElement, "filters").ShouldBe([
             ("tests/Antiphon.E2E", e2e),
             ("tests/Antiphon.Server.DataRetention.Tests", "/*/*/(C0747QueueRowExpiryTests*)|(DataRetentionServiceTests*)/*"),
             ("tests/Antiphon.Server.Expectations.Tests", "/*/*/(ExpectationDebtTests*)/*"),
             ("tests/Antiphon.Server.LandDelivery.Tests", LandDeliveryDerivedFilter),
+            ("tests/Antiphon.Server.LandPublication.Tests", "/*/*/(AgentTaskLandNotificationRecoveryTests*)|(AgentTaskLandPublicationTests*)/*"),
             ("tests/Antiphon.Server.PostLandMutation.Tests", "/*/*/(PostLandMutationDeliveryTests*)/*"),
-            ("tests/Antiphon.Server.ReceiptScan.Tests", "/*/*/(LandNotificationDestinationUnitTests*)|(LandReceiptScanCacheTests*)/*"),
+            ("tests/Antiphon.Server.ReceiptScan.Tests", "/*/*/(LandNotificationDestinationUnitTests*)|(LandReceiptScanCacheTests*)|(ReceiptScanDestinationIntegrationTests*)/*"),
+            ("tests/Antiphon.Server.SessionQueue.Tests", "/*/*/(C2878PruneTests*)/*"),
             ("tests/Antiphon.Server.TaskParking.Tests", "/*/*/(BlockedTaskParkDeliveryTests*)/*"),
+            ("tests/Antiphon.Server.WorktreeCleanup.Tests", "/*/*/(WorktreeLandingCleanupRetryTests*)/*"),
             ("tests/Antiphon.Tests", LandNotificationDerivedFilter),
         ]);
         FilterRows(json.RootElement, "windowsFilters").ShouldBe([
@@ -632,7 +627,7 @@ public sealed partial class ImpactedClassesSelectorTests
         using (var added = await SelectAsync(root, MarkerCommit + "^.." + MarkerCommit))
             AssertCensusPair(added.RootElement, "tests/Antiphon.Tests.Scripts");
 
-        // The scratch repository has no selection catalog, so its classes run in the default project.
+        // The scratch repository declares the main test project directly.
         const string scratchProject = "tests/Antiphon.Tests";
         // A removed marker selects the pair too. No commit on master removes one, so a scratch repository does,
         // read through the real table's row.
@@ -684,7 +679,7 @@ public sealed partial class ImpactedClassesSelectorTests
             lane.ShouldBe(row.Windows ? "required" : null, row.Kind + " windows lane");
         }
 
-        Strings(kinds["land-notification"], "classes").ShouldBe(LandNotificationClasses.Concat(LandDeliveryClasses).Concat(ReceiptScanClasses).Concat(ExpectationClasses), ignoreOrder: true);
+        Strings(kinds["land-notification"], "classes").ShouldBe(LandNotificationClasses.Concat(LandDeliveryClasses).Concat(LandPublicationClasses).Concat(ReceiptScanClasses).Concat(ExpectationClasses), ignoreOrder: true);
         Strings(kinds["server-git-start-sites"], "globs").ShouldBe(ServerGitStartSites, ignoreOrder: true);
         var migrations = Strings(kinds["migrations"], "classes");
         foreach (var name in DowngradeCallerClasses)
@@ -722,6 +717,7 @@ public sealed partial class ImpactedClassesSelectorTests
         // The why-missed witnesses stay required as reverse edges change with the checkout.
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.Expectations.Tests", ExpectationClasses);
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.LandDelivery.Tests", LandDeliveryClasses);
+        AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.LandPublication.Tests", LandPublicationClasses);
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.ReceiptScan.Tests", ReceiptScanClasses);
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Tests",
             [.. LandNotificationClasses, "ServerGitProcessTests", "ProcessSpawnLimitTests"]);
@@ -784,6 +780,7 @@ public sealed partial class ImpactedClassesSelectorTests
     {
         var scripts = Path.Combine(dir, "tests", "Antiphon.Tests", "Scripts");
         Directory.CreateDirectory(scripts);
+        WriteScratch(dir, "tests/Antiphon.Tests/Antiphon.Tests.csproj", TestProjectFile);
         File.WriteAllText(Path.Combine(scripts, "ReleaseGatePlatformTests.cs"), "public sealed class ReleaseGatePlatformTests\n{\n}\n");
         var marked = Path.Combine(scripts, "MarkerTests.cs");
         File.WriteAllText(
@@ -1073,7 +1070,7 @@ public sealed partial class ImpactedClassesSelectorTests
     public async Task C1819_antiphon_tests_edit_selects_the_lane_category_guard()
     {
         await AssertFakeDiff(
-            "tests/Antiphon.Tests/Application/C1708ReflogSalvageTests.cs",
+            "tests/Antiphon.Tests/Application/C0824BranchRefsDeliveryTests.cs",
             "test-lane-category",
             "TestLaneCategoryGuardTests",
             windows: false);
@@ -1383,6 +1380,7 @@ public sealed partial class ImpactedClassesSelectorTests
     private static void CreateLiteralDiffRepository(
         string dir, string relative, string before, string after, params (string Relative, string Text)[] stubs)
     {
+        WriteScratch(dir, "tests/Antiphon.Tests/Antiphon.Tests.csproj", TestProjectFile);
         foreach (var stub in stubs)
         {
             var stubFile = Path.Combine(dir, stub.Relative.Replace('/', Path.DirectorySeparatorChar));
@@ -1589,6 +1587,138 @@ public sealed partial class ImpactedClassesSelectorTests
     }
 
     [Test]
+    public async Task C1945_dispatch_warning_source_selects_only_the_compiling_project()
+    {
+        var result = await RunAsync(Root(), "--path", "tests/Antiphon.E2E/DispatchBaseWarningDeliveryE2ETests.cs", "--json");
+        result.Exit.ShouldBe(0, result.Text);
+        using var json = JsonDocument.Parse(result.Stdout);
+        var rows = FilterRows(json.RootElement, "filters").Concat(FilterRows(json.RootElement, "windowsFilters")).ToList();
+        AssertProjectOf(rows, "DispatchBaseWarningDeliveryE2ETests", "tests/Antiphon.E2E");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C1945_queue_service_selects_the_windows_pretyping_witness(bool merge)
+    {
+        const string path = "server/Application/Services/SessionMessageQueueService.cs";
+        var result = await RunAsync(Root(), merge ? ["--merge-subset", "--path", path, "--json"] : ["--path", path, "--json"]);
+        result.Exit.ShouldBe(0, result.Text);
+        using var json = JsonDocument.Parse(result.Stdout);
+        var windows = FilterRows(json.RootElement, "windowsFilters");
+        AssertProjectOf(windows, "DispatchBaseWarningDeliveryE2ETests", "tests/Antiphon.E2E");
+        windows.ShouldContain(row => row.Filter.Contains("C540_PreTypingCrashRecoversWarnings", StringComparison.Ordinal));
+        var portable = FilterRows(json.RootElement, "filters");
+        portable.ShouldNotContain(row => row.Filter.Contains("DispatchBaseWarningDeliveryE2ETests", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public async Task A_selected_class_without_a_compiling_project_is_refused_by_name()
+    {
+        var scratch = Path.Combine(Path.GetTempPath(), "impacted-unowned-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            WriteScratch(scratch, "tests/Antiphon.Tests/Antiphon.Tests.csproj", TestProjectFile);
+            WriteScratch(scratch, "tests/Shared/UnownedTests.cs", "public sealed class UnownedTests { [Test] public void Case() { } }");
+            WriteScratch(scratch, "tests/impacted-classes.json", """{"schema":1,"kinds":[{"id":"unowned","globs":["src/example.cs"],"classes":["UnownedTests"]}]}""");
+            var result = await RunAsync(Root(), "--repo", scratch, "--path", "src/example.cs", "--json");
+            result.Exit.ShouldBe(1, result.Text);
+            result.Text.ShouldContain("no compiling test project for 'UnownedTests'");
+        }
+        finally
+        {
+            DeleteTree(scratch);
+        }
+    }
+
+    // These inputs are path labels passed to the selector. The test opens neither YAML file.
+    private const string RunnerComposeBase = "docker-compose." + "server2-runner.yml";
+    private const string RunnerComposeTemp = "docker-compose." + "server2-runner.temp.yml";
+
+    [Test]
+    public void C1983_compose_keeps_a_reader_implemented_in_another_class()
+    {
+        var scratch = Directory.CreateTempSubdirectory("compose-reader-").FullName;
+        try
+        {
+            WriteScratch(scratch, "tests/Antiphon.Tests/Antiphon.Tests.csproj", TestProjectFile);
+            WriteScratch(scratch, "tests/impacted-classes.json", """{"schema":1,"kinds":[]}""");
+            WriteScratch(scratch, "tests/derived-impact-index.json", $$"""
+                {"schema":1,"cappedPaths":[],"edges":[{"path":"{{RunnerComposeBase}}","classes":["RemoteScriptContractTests"]}]}
+                """);
+            WriteScratch(scratch, "tests/Antiphon.Tests/Readers.cs", $$"""
+                class RetiredTempContainerDockerTests {}
+                class RollingVolumeRecycleDockerTests {}
+                class RunnerLinuxCompilerPolicyTests {}
+                class VolumeRetirementDockerTests {}
+                class VolumeRetirementPublicationTests {}
+                class RemoteScriptContractTests
+                {
+                    [Test] void Direct() => File.ReadAllText("{{RunnerComposeBase}}");
+                    [Test] void Indirect() => ComposeHelper.Load();
+                }
+                """);
+            WriteScratch(scratch, "tests/Antiphon.Tests/ComposeHelper.cs", $$"""
+                static class ComposeHelper
+                {
+                    public static string Load() => File.ReadAllText("{{RunnerComposeBase}}");
+                }
+                """);
+            var result = ImpactedClassesRun.Select(scratch, "--path", RunnerComposeBase, "--json");
+            result.Exit.ShouldBe(0, result.Text);
+            using var json = JsonDocument.Parse(result.Stdout);
+            FilterRows(json.RootElement, "filters").ShouldContain(row =>
+                row.Project == "tests/Antiphon.Tests" && row.Filter.Contains("(RemoteScriptContractTests*)"));
+        }
+        finally { DeleteTree(scratch); }
+    }
+
+    [Test]
+    [Arguments(RunnerComposeBase)]
+    [Arguments(RunnerComposeTemp)]
+    public async Task C1983_runner_compose_keeps_the_whole_remote_class_and_owes_no_readers(string compose)
+    {
+        var result = await RunAsync(Root(), "--path", compose, "--json");
+        result.Exit.ShouldBe(0, result.Text);
+        using var json = JsonDocument.Parse(result.Stdout);
+        var rows = FilterRows(json.RootElement, "filters");
+        AssertProjectOf(rows, "DockerStackContractTests", "tests/Antiphon.Tests");
+        AssertProjectOf(rows, "VolumeRetirementWrapperTests", "tests/Antiphon.ServerStack.Tests");
+        AssertProjectOf(rows, "VolumeRetirementReceiptTests", "tests/Antiphon.ServerStack.Tests");
+        AssertProjectOf(rows, "VolumeRetirementPublicationTests", "tests/Antiphon.ServerStack.Tests");
+        AssertProjectOf(rows, "RunnerLinuxCompilerPolicyTests", "tests/Antiphon.ServerStack.Tests");
+        AssertProjectOf(rows, "RemoteScriptContractTests", "tests/Antiphon.ServerStack.Tests");
+        rows.ShouldContain(row => row.Filter.Contains("(RemoteScriptContractTests*)", StringComparison.Ordinal));
+        foreach (var nonReader in new[]
+                 {
+                     "C1008HostFixtureSetupInsertionTests", "C1008PlatformContractTests",
+                     "DockerStackDocumentationTests", "RollingVolumeRecycleCensusChurnTests",
+                 })
+            rows.ShouldNotContain(row => row.Filter.Contains(nonReader, StringComparison.Ordinal));
+        json.RootElement.GetProperty("owed").GetArrayLength().ShouldBe(0);
+
+        var merge = await ProjectRowsAsync(Root(), true, compose);
+        AssertProjectOf(merge, "RemoteScriptContractTests", "tests/Antiphon.ServerStack.Tests");
+        merge.ShouldContain(row => row.Filter.Contains("(RemoteScriptContractTests*)", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public async Task C1983_mixed_changes_keep_the_broad_compose_edges()
+    {
+        var rows = await ProjectRowsAsync(Root(), false, RunnerComposeBase + ",scripts/c590-remote.sh");
+        rows.ShouldContain(row => row.Project == "tests/Antiphon.ServerStack.Tests" &&
+            row.Filter.Contains("(RemoteScriptContractTests*)", StringComparison.Ordinal));
+        rows.ShouldContain(row => row.Filter.Contains("(DockerStackDocumentationTests*)", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public async Task Linked_helper_partials_do_not_add_a_canary_to_other_projects()
+    {
+        var rows = await ProjectRowsAsync(Root(), false, "tests/Antiphon.LiveClaude.Tests/ClaudeRemoteControlAtStartupCanaryTests.Launch.cs");
+        AssertProjectOf(rows, "ClaudeRemoteControlAtStartupCanaryTests", "tests/Antiphon.LiveClaude.Tests");
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task C1847_split_tests_and_shared_sources_select_their_compiling_projects(bool merge)
@@ -1630,7 +1760,7 @@ public sealed partial class ImpactedClassesSelectorTests
         if (merge) return; // Merge covers the shared repository invariant in the policy's namespace rows.
         AssertProjectsOf(rows, "NativeLinuxPolicyWitnessTests",
             "tests/Antiphon.Agents.Pty.Tests", "tests/Antiphon.PtyHost.Tests",
-            "tests/Antiphon.Server.DesktopLegacyRelease.Tests", "tests/Antiphon.ServerStack.Tests",
+            "tests/Antiphon.Server.DesktopLegacyRelease.Tests", "tests/Antiphon.Server.Git.Tests", "tests/Antiphon.Server.TaskCommits.Tests", "tests/Antiphon.ServerStack.Tests",
             "tests/Antiphon.SessionRunner.Tests", "tests/Antiphon.TestHarness.Tests",
             "tests/Antiphon.Tests", "tests/Antiphon.Tests.Release", "tests/Antiphon.Tests.Scripts", "tests/Antiphon.Tests.Tui");
     }
@@ -1695,8 +1825,7 @@ public sealed partial class ImpactedClassesSelectorTests
             .Select(method => method.Identifier.ValueText).ShouldBe(expectedMethods, ignoreOrder: true);
     }
 
-    // Both the catalog and a test project can supply ownership. With neither declaration the
-    // class uses the legacy default. A catalog that does not parse is refused.
+    // Standalone test projects keep their ownership outside the catalog. A catalog that does not parse is refused.
     [Test]
     public async Task C1843_project_map_reads_the_catalog_remainder_projects()
     {
@@ -1707,7 +1836,8 @@ public sealed partial class ImpactedClassesSelectorTests
         try
         {
             WriteScratch(scratch, "tests/Antiphon.Tests/Scripts/AlphaTests.cs", "public sealed class AlphaTests\n{\n}\n");
-            WriteScratch(scratch, "tests/Antiphon.Mirror.Tests/Antiphon.Mirror.Tests.csproj", "<Project />\n");
+            WriteScratch(scratch, "tests/Antiphon.Tests/Antiphon.Tests.csproj", TestProjectFile);
+            WriteScratch(scratch, "tests/Antiphon.Mirror.Tests/Antiphon.Mirror.Tests.csproj", TestProjectFile);
             WriteScratch(scratch, "tests/Antiphon.Mirror.Tests/MirrorTests.cs", "public sealed class MirrorTests\n{\n}\n");
             WriteScratch(scratch, "tests/Antiphon.Tests/Scripts/SharedTests.cs", "public sealed class SharedTests\n{\n}\n");
             WriteScratch(scratch, "tests/Antiphon.Mirror.Tests/SharedTests.cs", "public sealed class SharedTests\n{\n}\n");
@@ -1724,9 +1854,9 @@ public sealed partial class ImpactedClassesSelectorTests
 
             await File.WriteAllTextAsync(catalogPath, "{\"sets\":[" + mainSet + "]}");
             var unlisted = await ScratchRowsAsync(root, scratch, tablePath);
-            AssertProjectOf(unlisted, "MirrorTests", "tests/Antiphon.Tests");
+            AssertProjectOf(unlisted, "MirrorTests", "tests/Antiphon.Mirror.Tests");
             AssertProjectOf(unlisted, "AlphaTests", "tests/Antiphon.Tests");
-            AssertProjectOf(unlisted, "SharedTests", "tests/Antiphon.Tests");
+            AssertProjectsOf(unlisted, "SharedTests", "tests/Antiphon.Mirror.Tests", "tests/Antiphon.Tests");
 
             await File.WriteAllTextAsync(catalogPath, "{\"sets\":[" + mainSet + ",");
             var refused = await RunAsync(root, "--repo", scratch, "--table", tablePath, "--path", "src/Mirror/x.cs", "--json");
@@ -1748,7 +1878,7 @@ public sealed partial class ImpactedClassesSelectorTests
         const string file = "tests/Antiphon.Tests/Scripts/StrayGuardTests.cs";
         static string Source(string ns) => "namespace " + ns + ";\n[Category(\"RepositoryInvariant\")]\npublic sealed class StrayGuardTests\n{\n    [Test]\n    public void Guards() { }\n}\n";
         Antiphon.Nightly.ImpactedClassesCensus Scan() =>
-            Antiphon.Nightly.ImpactedClassesCensus.Scan(scratch, new Regex(@"class\s+(\w+)"), [], includeInvariants: true);
+            Antiphon.Nightly.ImpactedClassesCensus.Scan(scratch, [], includeInvariants: true);
         try
         {
             WriteScratch(scratch, file, Source("Antiphon.Tests.Scripts"));
@@ -1772,6 +1902,8 @@ public sealed partial class ImpactedClassesSelectorTests
             .Select(item => item.GetString() ?? "")
             .ToHashSet(StringComparer.Ordinal);
     }
+
+    private const string TestProjectFile = "<Project><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup></Project>";
 
     private static void WriteScratch(string scratch, string relative, string text)
     {

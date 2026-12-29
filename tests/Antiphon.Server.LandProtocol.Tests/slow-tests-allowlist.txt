@@ -8,3 +8,7 @@ Antiphon.Tests.Application.AgentTaskLandConcurrencyTests
 Antiphon.Tests.Application.AgentTaskLandVerifierTests
 # CARD-0452: real Git source containment and pinned publication acceptance.
 Antiphon.Tests.Application.AgentTaskLandLocalContainmentTests
+# real Git scratch repositories compare index, commit-tree and blob reads across staging and source set-aside.
+Antiphon.Tests.TestHelpers.ControlledLandingRemovalReadTests
+# CARD-1537: real Git graph seeding and isolated PostgreSQL landing; native Windows cases take 35-83s.
+Antiphon.Tests.Application.LandNonCodeSkipTests

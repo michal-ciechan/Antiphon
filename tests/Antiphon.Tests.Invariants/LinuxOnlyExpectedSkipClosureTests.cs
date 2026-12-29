@@ -34,6 +34,8 @@ public sealed class LinuxOnlyExpectedSkipClosureTests
             "tests/Antiphon.Tests.Release/Scripts/QualificationTimingTests.Runs.cs",
         ]),
         ("ReviewEvidenceResettlementTests", ["tests/Antiphon.Tests/Application/ReviewEvidenceResettlementTests.cs"]),
+        ("CheckpointSourceStateTests",
+            ["tests/Antiphon.Tests.Checkpoints.Contracts/Checkpoints/CheckpointSourceStateTests.cs"]),
         ("SafeDeleteTrackedPathDifferentialTests",
             ["tests/Antiphon.Tests.Checkpoints.Contracts/Checkpoints/SafeDeleteTrackedPathDifferentialTests.cs"]),
     ];
@@ -133,6 +135,13 @@ public sealed class LinuxOnlyExpectedSkipClosureTests
     {
         if (body is null)
             return false;
+        if (body.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(call =>
+            call.Expression is MemberAccessExpressionSyntax
+            {
+                Expression: IdentifierNameSyntax { Identifier.ValueText: "NativeLinuxGate" },
+                Name.Identifier.ValueText: "Require",
+            }))
+            return true;
         foreach (var statement in body.DescendantNodes().OfType<IfStatementSyntax>())
         {
             if (IsPositiveCall(statement.Condition, "IsWindows") && ThenSkips(statement.Statement))

@@ -1,6 +1,4 @@
-using System.Diagnostics;
 using Antiphon.Tests.TestHelpers;
-using Shouldly;
 using TUnit.Core;
 
 namespace Antiphon.Tests.Application;
@@ -20,33 +18,8 @@ public sealed class PostLandMutationDeliveryWorkerTests
     public async Task C478_V09a_LandCrashMatrix(string cut, bool busy) =>
         await PostLandMutationDeliveryTests.LandCrashAsync(cut, busy);
 
-    /// <summary>
-    /// CARD-0646: a worker child exits before the shared store opens, so it never starts a container of its own. The malformed
-    /// payload fails the worker at once, and its message names the state of the database fixture at that moment.
-    /// </summary>
     [Test]
-    public async Task A_worker_child_exits_before_the_shared_store_opens()
-    {
-        var start = new ProcessStartInfo("dotnet")
-        {
-            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
-        };
-        foreach (var argument in new[] { typeof(PostLandMutationDeliveryWorkerTests).Assembly.Location, "--treenode-filter",
-                     "/*/*/PostLandMutationDeliveryTests/C478_V09a_LandProducerToCaller" })
-            start.ArgumentList.Add(argument);
-        start.Environment[PostLandMutationDeliveryWorker.Marker] = "{";
-        using var child = Process.Start(start) ?? throw new InvalidOperationException("the worker child did not start");
-        var stdout = child.StandardOutput.ReadToEndAsync();
-        var stderr = child.StandardError.ReadToEndAsync();
-        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(90));
-        try { await child.WaitForExitAsync(budget.Token); }
-        finally
-        {
-            if (!child.HasExited) child.Kill(entireProcessTree: true);
-            await child.WaitForExitAsync();
-        }
-        var text = await stderr + await stdout;
-        child.ExitCode.ShouldBe(1, text);
-        text.ShouldContain(PostLandMutationDeliveryWorker.Marker + " failed (dbLifecycle=never-requested)");
-    }
+    public Task A_worker_child_exits_before_the_shared_store_opens() =>
+        WorkerModeCheck.ExitsBeforeTheSharedStoreOpensAsync(typeof(PostLandMutationDeliveryWorkerTests).Assembly, PostLandMutationDeliveryWorker.Marker,
+            "/*/*/PostLandMutationDeliveryTests/C478_V09a_LandProducerToCaller");
 }

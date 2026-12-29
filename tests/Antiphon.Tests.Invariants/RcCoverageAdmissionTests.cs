@@ -45,24 +45,24 @@ public sealed class RcCoverageAdmissionTests
         ("checkpoint-contracts", "TempRootSweepAnchoredDeleteTests", "a_leaf_that_vanishes_mid_delete_still_reclaims_the_root", "CARD-1596"),
         ("checkpoint-contracts", "TempRootSweepAnchoredDeleteTests", "directory_symlink_to_an_unreadable_child_does_not_abort_other_roots", "CARD-1596"),
         ("checkpoint-contracts", "TempRootSweepAnchoredDeleteTests", "directory_symlink_does_not_read_or_modify_the_outside_tree", "CARD-1596"),
-        ("antiphon", "LandingGitTests", "C1076_BudgetKillDoesNotWaitOutADetachedPipeHolder", "CARD-0448"),
-        ("antiphon", "LandingGitTests", "C1076_NormalExitWaitsForADetachedPipeHolderPastTheBudget", "CARD-0448"),
-        ("antiphon", "LandingGitTests", "C1076_UpdateRefsStdinBreakClearsTheJournal", "CARD-0448"),
-        ("antiphon", "LandingGitTests", "C1076_UpdateRefsCancellationKeepsJournalUntilStdoutHolderExits", "CARD-0448"),
-        ("antiphon", "LandingGitTests", "C1076_StrangerPipeHolderDoesNotKeepTheJournal", "CARD-0448"),
-        ("antiphon", "LandingGitTests", "C1076_OwnedPipeHolderOutsideTheTreeKeepsTheJournal", "CARD-0448"),
-        ("antiphon", "LandingGitTests", "C1076_UnreadableEnvironOfALaterProcessKeepsTheJournal", "CARD-0448"),
-        ("antiphon", "LandingGitTests", "C1076_UnreadableEnvironOfAnEarlierProcessDoesNotKeepTheJournal", "CARD-0448"),
-        ("antiphon", "LandingGitTests", "C1076_LateJobAssignmentWithNoMembersKeepsTheJournal", "CARD-0448"),
-        ("antiphon", "LandingGitTests", "C1076_JobAssignedBeforeSpawnWithNoMembersReleasesTheJournal", "CARD-0448"),
-        ("antiphon", "LandingGitTests", "C448_ParentDeathGrandchildDoesNotKeepTheJournal", "CARD-0448"),
-        ("antiphon", "LandingGitTests", "C448_JournalStaysWhileTheRootLives", "CARD-0448"),
-        ("antiphon", "LandingGitTests", "C448_LateInTreeHolderIsKilledAndTheJournalIsRemoved", "CARD-0448"),
-        ("antiphon", "LandingGitTests", "C1714_Status_that_cannot_open_a_directory_is_untrusted", "CARD-0448"),
-        ("antiphon", "OwnedProcessTreeTests", "C448_SnapshotFailureKillsTheChildAndLeavesTheGrandchild", "CARD-0448"),
-        ("antiphon", "OwnedProcessTreeTests", "C448_ProductionKillPassesTheServerPid", "CARD-0448"),
+        ("server-git", "LandingGitTests", "C1076_BudgetKillDoesNotWaitOutADetachedPipeHolder", "CARD-0448"),
+        ("server-git", "LandingGitTests", "C1076_NormalExitWaitsForADetachedPipeHolderPastTheBudget", "CARD-0448"),
+        ("server-git", "LandingGitTests", "C1076_UpdateRefsStdinBreakClearsTheJournal", "CARD-0448"),
+        ("server-git", "LandingGitTests", "C1076_UpdateRefsCancellationKeepsJournalUntilStdoutHolderExits", "CARD-0448"),
+        ("server-git", "LandingGitTests", "C1076_StrangerPipeHolderDoesNotKeepTheJournal", "CARD-0448"),
+        ("server-git", "LandingGitTests", "C1076_OwnedPipeHolderOutsideTheTreeKeepsTheJournal", "CARD-0448"),
+        ("server-git", "LandingGitTests", "C1076_UnreadableEnvironOfALaterProcessKeepsTheJournal", "CARD-0448"),
+        ("server-git", "LandingGitTests", "C1076_UnreadableEnvironOfAnEarlierProcessDoesNotKeepTheJournal", "CARD-0448"),
+        ("server-git", "LandingGitTests", "C1076_LateJobAssignmentWithNoMembersKeepsTheJournal", "CARD-0448"),
+        ("server-git", "LandingGitTests", "C1076_JobAssignedBeforeSpawnWithNoMembersReleasesTheJournal", "CARD-0448"),
+        ("server-git", "LandingGitTests", "C448_ParentDeathGrandchildDoesNotKeepTheJournal", "CARD-0448"),
+        ("server-git", "LandingGitTests", "C448_JournalStaysWhileTheRootLives", "CARD-0448"),
+        ("server-git", "LandingGitTests", "C448_LateInTreeHolderIsKilledAndTheJournalIsRemoved", "CARD-0448"),
+        ("server-git", "LandingGitTests", "C1714_Status_that_cannot_open_a_directory_is_untrusted", "CARD-0448"),
+        ("server-git", "OwnedProcessTreeTests", "C448_SnapshotFailureKillsTheChildAndLeavesTheGrandchild", "CARD-0448"),
+        ("server-git", "OwnedProcessTreeTests", "C448_ProductionKillPassesTheServerPid", "CARD-0448"),
         ("checkpoints", "CheckpointReceiptStallBudgetTests", "healthy_receipts_complete_with_every_pool_worker_occupied", "CARD-1601"),
-        ("antiphon", "AgentReportStoreBudgetTests", "Slow_git_response_does_not_spend_write_budget", "CARD-1605"),
+        ("server-task-commits", "AgentReportStoreBudgetTests", "Slow_git_response_does_not_spend_write_budget", "CARD-1605"),
         ("server-desktop-legacy-release", "C0824DesktopLegacyReleasePolicyTests", "Status_that_cannot_read_a_posix_directory_holds_it", "CARD-0824"),
     ];
 
@@ -70,7 +70,7 @@ public sealed class RcCoverageAdmissionTests
     private static readonly (string Suite, string Class, string Method, string Owner)[] Manual =
     [
         ("antiphon", "LiveLaneIsolationTests", "StartupArgvMatchesProductionApplyOff", "CARD-1545"),
-        ("antiphon", "AgentReportStoreLoadTests", "Store_samples_record_normal_and_contended_phases", "CARD-1605"),
+        ("server-task-commits", "AgentReportStoreLoadTests", "Store_samples_record_normal_and_contended_phases", "CARD-1605"),
     ];
 
     // Every declared public test of the affected files is enumerated, including the portable siblings.
@@ -80,15 +80,15 @@ public sealed class RcCoverageAdmissionTests
         "tests/Antiphon.Agents.Pty.Tests/Card1685LinuxCustodyRunnerTests.cs",
         "tests/Antiphon.Agents.Pty.Tests/LinuxCgroupContainmentTests.cs",
         "tests/Antiphon.Tests.Checkpoints.Contracts/Checkpoints/TempRootSweepAnchoredDeleteTests.cs",
-        "tests/Antiphon.Tests/Infrastructure/LandingGitTests.cs",
-        "tests/Antiphon.Tests/Infrastructure/OwnedProcessTreeTests.cs",
+        "tests/Antiphon.Server.Git.Tests/Infrastructure/LandingGitTests.cs",
+        "tests/Antiphon.Server.Git.Tests/Infrastructure/OwnedProcessTreeTests.cs",
         "tests/Antiphon.Tests/Checkpoints/CheckpointReceiptStallBudgetTests.cs",
         "tests/Antiphon.TestHarness.Tests/Scripts/PosixHarnessToolTests.cs",
-        "tests/Antiphon.Tests/Application/AgentReportStoreBudgetTests.cs",
+        "tests/Antiphon.Server.TaskCommits.Tests/Application/AgentReportStoreBudgetTests.cs",
         "tests/Antiphon.OperatorCli.Tests/Scripts/CardRelationshipScriptTests.cs",
         "tests/Antiphon.Server.DesktopLegacyRelease.Tests/Application/C0824DesktopLegacyReleasePolicyTests.cs",
         "tests/Antiphon.Tests/Scripts/LiveLaneIsolationTests.cs",
-        "tests/Antiphon.Tests/Application/AgentReportStoreLoadTests.cs",
+        "tests/Antiphon.Server.TaskCommits.Tests/Application/AgentReportStoreLoadTests.cs",
     ];
 
     private static readonly Regex DeclaredTest = new(@"\[Test(?:\s*,[^\]]*)?\][\s\S]*?public (?:async )?(?:Task|void) (\w+)\(");
@@ -110,7 +110,9 @@ public sealed class RcCoverageAdmissionTests
                 // Group-110 round 21: the custody and process-boundary contracts compile into the checkpoint-contracts suite.
                 : path.StartsWith("tests/Antiphon.Tests.Checkpoints.Contracts/", StringComparison.OrdinalIgnoreCase) ? "checkpoint-contracts"
                 : path.StartsWith("tests/Antiphon.TestHarness.Tests/", StringComparison.OrdinalIgnoreCase) ? "test-harness"
+                : path.StartsWith("tests/Antiphon.Server.Git.Tests/", StringComparison.OrdinalIgnoreCase) ? "server-git"
                 : path.StartsWith("tests/Antiphon.OperatorCli.Tests/", StringComparison.OrdinalIgnoreCase) ? "operator-cli"
+                : path.StartsWith("tests/Antiphon.Server.TaskCommits.Tests/", StringComparison.OrdinalIgnoreCase) ? "server-task-commits"
                 : path.StartsWith("tests/Antiphon.Server.DesktopLegacyRelease.Tests/", StringComparison.OrdinalIgnoreCase) ? "server-desktop-legacy-release" : "antiphon";
             foreach (Match match in DeclaredTest.Matches(source)) nodes.Add((suite, cls, match.Groups[1].Value, cls + "." + match.Groups[1].Value));
         }

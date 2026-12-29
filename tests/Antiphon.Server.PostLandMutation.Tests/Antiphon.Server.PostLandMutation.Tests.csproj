@@ -17,6 +17,7 @@
     <!-- The custody case starts this child on Windows, from its own output folder (TestHelperOutput). -->
     <ProjectReference Include="../Antiphon.CustodyTestChild/Antiphon.CustodyTestChild.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../Antiphon.Tests.Support/Antiphon.Tests.Support.csproj" />
+    <ProjectReference Include="../Antiphon.Tests.Support.Scripts/Antiphon.Tests.Support.Scripts.csproj" />
     <ProjectReference Include="../Antiphon.Tests.Support.Web/Antiphon.Tests.Support.Web.csproj" />
   </ItemGroup>
   <Import Project="../Shared/TestHelpers.targets" />
@@ -27,9 +28,7 @@
     <Compile Include="../Antiphon.Tests/Application/CardWorkTransitionWorld.cs" Link="Application/CardWorkTransitionWorld.cs" />
     <Compile Include="../Antiphon.Tests/Application/PostLandMutationWorld.cs" Link="Application/PostLandMutationWorld.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/DirectSessionRunnerClient.cs" Link="TestHelpers/DirectSessionRunnerClient.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/FakeSessionRunnerClient.cs" Link="TestHelpers/FakeSessionRunnerClient.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs" Link="TestHelpers/GitProcessSpawnLimit.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/PostLandWorldSnapshot.Copy.cs" Link="TestHelpers/PostLandWorldSnapshot.Copy.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/PostLandWorldSnapshot.cs" Link="TestHelpers/PostLandWorldSnapshot.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/TestOwnedPtyHost.cs" Link="TestHelpers/TestOwnedPtyHost.cs" />

@@ -70,19 +70,12 @@
     <Compile Include="..\Shared\RunnerChildDirectories.cs" Link="TestHelpers\RunnerChildDirectories.cs" />
     <!-- Slice 13b: registers the Codex integration in the Core static default registries for hand-built services. -->
     <Compile Include="..\Shared\CodexAgentKindTestRegistration.cs" Link="TestHelpers\CodexAgentKindTestRegistration.cs" />
-    <!-- The probe's model comparison, pinned by ProbeModelComparisonTests. -->
-    <Compile Include="..\Antiphon.ChannelOutbound.Probe\ProbeModelComparison.cs" Link="TestHelpers\ProbeModelComparison.cs" />
     <!-- A restart's recovery runs the probe's own unified recovery graph in process (UnifiedOutboundTransport). -->
     <Compile Include="..\Antiphon.ChannelOutbound.Probe\UnifiedRecoveryProbe.cs" Link="TestHelpers\Probe\UnifiedRecoveryProbe.cs" />
     <Compile Include="..\Antiphon.ChannelOutbound.Probe\ProbeShared.cs" Link="TestHelpers\Probe\ProbeShared.cs" />
-    <Compile Include="..\Antiphon.ChannelOutbound.Probe\ProbeLog.cs" Link="TestHelpers\Probe\ProbeLog.cs" />
-    <Compile Include="..\Antiphon.ChannelOutbound.Probe\ProbeModel.cs" Link="TestHelpers\Probe\ProbeModel.cs" />
     <Compile Include="..\Antiphon.SessionRunner.Tests\TestHelpers\PhoneHomeTestWebSocket.cs"
              Link="TestHelpers\PhoneHomeTestWebSocket.cs" />
     <Compile Include="..\Antiphon.Resilience.Tests\ResilienceTestSupport.cs" Link="Infrastructure\Resilience\ResilienceTestSupport.cs" />
-    <Compile Include="../Shared/FixtureHolderProtocol.cs" Link="TestHelpers/FixtureHolderProtocol.cs" />
-    <Compile Include="../Shared/FixtureProcessHandles.cs" Link="TestHelpers/FixtureProcessHandles.cs" />
-    <Compile Include="../Shared/OwnedFixtureProcess.cs" Link="TestHelpers/OwnedFixtureProcess.cs" />
     <Compile Include="..\Shared\TestTimingAttribute.cs" Link="TestHelpers\TestTimingAttribute.cs" />
     <Compile Include="..\Shared\TestTimingRegistration.cs" Link="TestHelpers\TestTimingRegistration.cs" />
     <Compile Include="..\Antiphon.SessionRunner.Tests\CompletedCardRunnerFixture.cs" Link="TestHelpers\CompletedCardRunnerFixture.cs" />

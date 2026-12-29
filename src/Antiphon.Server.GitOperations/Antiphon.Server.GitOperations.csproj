@@ -40,6 +40,9 @@
     <InternalsVisibleTo Include="Antiphon.Server.PostLandMutation.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.TaskParking.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.DesktopLegacyRelease.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.WorktreeCleanup.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.LandPublication.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.TaskCommits.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
     <InternalsVisibleTo Include="Antiphon.Tests.Support" />
     <InternalsVisibleTo Include="Antiphon.Migrations.Tests" />

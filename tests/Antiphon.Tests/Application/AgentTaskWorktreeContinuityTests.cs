@@ -28,7 +28,7 @@ public class AgentTaskWorktreeContinuityTests
         using var repo = new ScratchGitRepo("c442-full-cycle");
         using var remote = new TemporaryDirectory("c442-full-cycle-origin");
         (await ScratchGitRepo.GitInAsync(remote.Path, "init", "--bare")).Ok.ShouldBeTrue();
-        await AgentTaskLandStageOutcomeTests.SeedBuildableAsync(repo);
+        await WorktreeLandKit.SeedBuildableAsync(repo);
         await repo.GitAsync("remote", "add", "origin", remote.Path);
         await repo.GitAsync("push", "-u", "origin", "master");
         var targetBefore = (await repo.GitReadAsync("rev-parse", "master")).Trim();
@@ -118,8 +118,8 @@ public class AgentTaskWorktreeContinuityTests
         child.Status = AgentTaskStatus.Succeeded;
         child.CompletedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
-        var (land, _) = AgentTaskLandStageOutcomeTests.CreateLand(db, repo);
-        await AgentTaskLandStageOutcomeTests.RequestHeadAsync(land, child);
+        var (land, _) = WorktreeLandKit.CreateLand(db, repo);
+        await WorktreeLandKit.RequestHeadAsync(land, child);
         var outcome = await land.RunAsync(child.Id, null, ct);
         if (outcome == LandRunResult.Held)
         {
@@ -226,14 +226,14 @@ public class AgentTaskWorktreeContinuityTests
         using var repo = new ScratchGitRepo("c442-land-diagnostic");
         using var remote = new TemporaryDirectory("c442-land-diagnostic-origin");
         (await ScratchGitRepo.GitInAsync(remote.Path, "init", "--bare")).Ok.ShouldBeTrue();
-        await AgentTaskLandStageOutcomeTests.SeedBuildableAsync(repo);
+        await WorktreeLandKit.SeedBuildableAsync(repo);
         await repo.GitAsync("remote", "add", "origin", remote.Path);
         await repo.GitAsync("push", "-u", "origin", "master");
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = AgentTaskDispatchBaseGuardTests.CreateContext(schema);
         var card = await AgentTaskDispatchBaseGuardTests.SeedCardAsync(db, "CARD-0442");
-        var (land, worktrees) = AgentTaskLandStageOutcomeTests.CreateLand(db, repo);
-        var task = await AgentTaskLandStageOutcomeTests.SeedSucceededWorktreeAsync(
+        var (land, worktrees) = WorktreeLandKit.CreateLand(db, repo);
+        var task = await WorktreeLandKit.SeedSucceededWorktreeAsync(
             db, worktrees, repo, card.Id);
         var sibling = await AgentTaskDispatchBaseGuardTests.SeedKeptSiblingAsync(
             db, repo, card.Id, scenario == "uncertain_sibling" ? "L" : "X", startRef: "master");
@@ -264,7 +264,7 @@ public class AgentTaskWorktreeContinuityTests
                 .Ok.ShouldBeTrue();
         try
         {
-            await AgentTaskLandStageOutcomeTests.RequestHeadAsync(land, task);
+            await WorktreeLandKit.RequestHeadAsync(land, task);
             (await land.RunAsync(task.Id, null, ct)).ShouldBe(LandRunResult.Complete);
             db.ChangeTracker.Clear();
             var events = await db.AgentTaskEvents.AsNoTracking()
@@ -297,24 +297,6 @@ public class AgentTaskWorktreeContinuityTests
                 (await ScratchGitRepo.GitInAsync(repo.Path, "worktree", "remove", "--force", task.WorktreePath!))
                     .Ok.ShouldBeTrue();
             }
-        }
-    }
-
-    private sealed class TemporaryDirectory : IDisposable
-    {
-        public string Path { get; } = Directory.CreateTempSubdirectory("c442-origin").FullName;
-
-        public TemporaryDirectory(string prefix)
-        {
-            Directory.Delete(Path);
-            Path = Directory.CreateTempSubdirectory(prefix).FullName;
-        }
-
-        public void Dispose()
-        {
-            try { ReadOnlyDirectory.Delete(Path); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
         }
     }
 }

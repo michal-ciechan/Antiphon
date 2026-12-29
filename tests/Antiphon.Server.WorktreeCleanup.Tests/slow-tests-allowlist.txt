@@ -1,0 +1,12 @@
+# CARD-0443: real receipt publication, Git authority/content checks and isolated store; measured 114-117s.
+Antiphon.Tests.Infrastructure.WorktreeGuardedCleanupTests
+# CARD-1017: real Git, isolated PostgreSQL and worktree preservation boundary vectors.
+Antiphon.Tests.Infrastructure.CompletedCardWorktreeRemovalTests
+# CARD-0459: real Git land plus keyed-queue recovery. C459_QueueIdentitySurvivesLostLink measured 207.548s body time.
+Antiphon.Tests.Application.WorktreeLandingCleanupRetryTests
+# CARD-0452: real repository child journal recovery and crash evidence.
+Antiphon.Tests.Infrastructure.RepositoryChildRecoveryTests
+# CARD-1032 S7: real PostgreSQL, scratch Git, phone-home recipient and receipt refusal matrices.
+Antiphon.Tests.Application.CardWorktreeMirrorCleanupTests
+# CARD-0443: isolated PostgreSQL journal commits/reloads; measured 36.7-38.5s including shared cold setup.
+Antiphon.Tests.Application.WorktreeCleanupJournalTests

@@ -17,7 +17,8 @@ internal static partial class AssemblyHooks
     {
         // Check the limiters in the assembly that owns them: these classes start git, powershell and cmd.
         RequireLimiter<ProcessSpawnLimit>(typeof(C0824DesktopLegacyReleaseNativeTests));
-        RequireLimiter<GitProcessSpawnLimit>(typeof(C0824DesktopLegacyReleasePolicyTests), typeof(C0824DesktopLegacyReleaseSwitchTests), typeof(ReportedWorktreeReleaseTests));
+        RequireLimiter<GitProcessSpawnLimit>(typeof(C0824DesktopLegacyReleasePolicyTests), typeof(C0824DesktopLegacyReleaseSwitchTests), typeof(C1708ReflogSalvageTests),
+            typeof(ReportedWorktreeReleaseTests));
         return WebTestAssemblyBootstrap.InitializeAsync(context, warmAdditionalModel: WebTestAssemblyBootstrap.WarmBridgeModel);
     }
 

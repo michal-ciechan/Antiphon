@@ -478,6 +478,26 @@ is needed. CP-27's five arguments took 17.7 s against 30 s estimated on Linux
 Windows timing remains unknown. CP-16 and CP-28 share the analyzer builds of
 CP-7 and CP-12 respectively.
 
+The [CARD-2868 reconciliation tests](superpowers/plans/2026-12-29-card-2868-session-reconciliation.md)
+start no per-case children on either OS. The eight cases run concurrently in isolated
+clones of the assembly's PostgreSQL template. Each seeds one session directly, or two
+to expose inverted lock order. An in-process runner signals the refresh. The two
+contention cases poll PostgreSQL every 10 ms under a 30-second cancellation deadline.
+Only a confirmed blocked writer incurs the 12-second runner delay. There is no product
+clock to advance or process limiter to add. The tests check the database wait, lock
+mode and order, persisted state and events. The existing sweep class remains serial
+because it also exercises a shared database.
+
+The sweep indexes runner replies once and sorts only possible corrections. The reload
+under each lock covers a concurrent write. Five discovery budgets each dropped two
+statements. On Linux the writer took 12,168 ms in the red run `20261229-093133-b999`
+and 222 ms in `20261229-094101-ee30`. These are single samples. The green main build
+took 600 seconds after 21 seconds of admission and served CP-3 through CP-5. The
+reconciliation row took 81 seconds including 28 seconds of test wall time. The 82
+seconds reported for the exit evidence class sum concurrent cases. The five green
+rows selected 106 reconciliation cases, all 14 budget arguments, 86 policy and
+contract checks, one fixture guard and five phone-home cases. Windows time is unknown.
+
 The [five old-card repairs](superpowers/plans/2026-12-29-five-old-card-repairs.md)
 use named classes and exact red methods. The rollout and repeat guards read bounded,
 named files in process. The repeat check decodes the Code bundle once and matches the
@@ -544,6 +564,34 @@ new cases add no repeated Git query, growing scan or global lock. The checkpoint
 group shares one analyzer-enabled native build per selected project and selects named
 classes or methods. TRX records the parameter cases and their durations.
 
+#### Capability, receipt, land and review repairs
+
+The [five repairs](superpowers/plans/2026-12-29-receipts-landing-review.md)
+add zero child starts per case on Linux and Windows. The capability pin reads
+the same two instructions. The skip guard scans each source once and keeps its
+existing repository snapshot. The two Linux contracts retain their Git limiter
+and skip before native work on Windows. Each build selector case owns an empty
+directory with at most two empty files. It records the selected file or checks
+refusal before any child call. The root scan ends on a root target. Otherwise
+each candidate directory is visited once. The existing worktree failure test
+needs one deliberately broken project and one real dotnet child to reach the
+build failure path, about 0.6 s of Windows startup before MSBuild.
+
+Each charge case scripts two responses in memory. Each callback case shares
+the class web host and PostgreSQL fixture, seeds one run, advances a fake clock
+and joins the old callback through the repository lock. The existing serial
+review group protects the shared rules and scripted host. The two variants
+distinguish moving and capped deadlines. The admission uses fields already on
+the run. The existing reads at callback start and after refresh cover different
+states because refresh can start a round or hold a new head. No extra query,
+sleep, timeout change or new limiter is needed.
+
+Red uses exact methods or the seven new target cases. The added bare-array and
+capped-deadline cases share a ReviewWeb build. Final shares each project's
+native analyzer build across its rows, including the policy and worktree rows.
+The compiled census requires its project graph. The class filters and fresh
+TRX give membership, argument counts and timings. Windows costs remain provisional.
+
 ### Review
 
 1. Does tracing one case through setup, product code and cleanup support the claimed start
@@ -568,6 +616,50 @@ classes or methods. TRX records the parameter cases and their durations.
     on that scope?
 
 ## Existing work and measurement provenance
+
+### CARD-1945 and CARD-1983 selector and handoff witnesses
+
+The selector assertions call the selector in process. The direct-path, queue path and
+Compose cases share the checked-in test input texts once per test process. The no-owner
+case writes a project file, one declaration and a table to its own scratch root and deletes
+them on exit. These cases start zero child processes. The Merge queue variant uses pinned
+inputs and does not need Git. Historical range cases in the selector class still use Git.
+The source census reads each C# file once and uses up to six workers for syntax analysis.
+The repository census guard keeps its 10-second bound.
+
+The handoff witness shares the suite's PostgreSQL instance and uses one isolated schema
+and the in-process HTTP fixture. It inserts the bound child directly to reach the recovery
+check, with no wait for a runner or session. The existing fixture initializes a private
+repository and cleans it on disposal. The test adds no child launch, timeout or polling.
+The native C540 witness uses the existing Windows land-delivery fixture and its real pty
+backend. Its launch and cleanup costs require a Windows receipt.
+
+One native build per selected project serves all its rows. The Linux red selector row
+ran five assertions in 21.95 seconds, with a 188.65-second build and 142 seconds waiting
+for the slot. The Final filters bound syntax/ownership, selector compatibility, handoff,
+index and policy checks by class or method. The per-path audit reuses pinned inputs and
+the selector's initialized census. Neither verification requires a full test assembly.
+
+### CARD-1983 and CARD-2881 repair
+
+CP-9 ran the three Round 2 red cases in 18.17 seconds. The last repair's CP-11
+ran two red cases in 30.78 seconds, with 100.13 seconds building and 192 seconds
+waiting for the build slot.
+
+The cross-class reader fixture writes a project, a table, an index and two source
+files into one owned directory. The direct reader and its sibling calling a helper
+make the omission observable. The live-lane and prefix cases use in-process rows.
+The shipped-policy cases share one lazy source census. The new cases start zero
+children on Linux or Windows, so child startup adds zero to the Windows estimate.
+They need no Git history, service setup, clock, polls or sleeps. Cases own their
+state and need no extra limiter. Existing range cases retain the class's process lane.
+
+Both pricing paths match the emitted filters with Microsoft Testing Platform.
+The selector retains source texts only for pricing. Removing the Compose trace
+eliminates extra syntax walks and cross-method scans. Pricing checks that each
+rewritten row covers its methods once. CP-2, CP-5 and CP-10 share one Scripts build.
+CP-12 shares the Antiphon.Tests build with the handoff and policy checkpoints,
+executing the ten ordinary live-lane cases from the repaired cut filter.
 
 The Antiphon board was checked on 2026-10-23; reuse these cards rather than filing duplicates:
 CARD-0856 (270-minute Windows full run; integration DB/git dominate, contended historical sample),

@@ -857,7 +857,7 @@ public sealed class AgentTaskLandService
         {
             if (op?.RebasedSourceSha is not null && op.Mode != LandOperationMode.CleanupRetry)
                 Record(task, OrchestrationStage.Rebase, RebaseOutcome(op), DurationSeconds(op, OrchestrationStage.Rebase));
-            if (result.Reason is "verification_failed" or "target_build_broken")
+            if (result.Reason is "verification_failed" or "target_build_broken" or "build_target_unresolved")
             {
                 var verifyDetail = op?.VerificationFailureStep is { Length: > 0 } step
                     ? step + " failed\n" + (op.VerificationFailureOutput ?? "")
@@ -2078,11 +2078,70 @@ public sealed class AgentTaskLandService
     /// <summary>Starts one verifier child and waits for it; the seam V-8 fakes so nothing is built.</summary>
     internal delegate Task<ProcessResult> LandProcessRunner(string cwd, ILandingChildObserver? observer, CancellationToken ct, string file, string[] args);
 
-    internal static async Task<LandVerification> VerifyWithObserverAsync(string worktree, string? filter,
+    internal static Task<LandVerification> VerifyWithObserverAsync(string worktree, string? filter,
         ILandingChildObserver? observer, CancellationToken ct, IBuildSlotGate? buildSlots = null, LandProcessRunner? runProcess = null, string? artifactsPath = null,
         Action<ProcessResult>? buildExited = null)
     {
-        runProcess ??= (cwd, obs, token, file, args) => RunProcessAsync(cwd, obs, token, file, args);
+        if (artifactsPath is not null) Directory.CreateDirectory(artifactsPath);
+        // A supplied compiler owns its build command. The desktop compiler selects its input before requesting a slot.
+        if (runProcess is null)
+            return VerifyDotNetAsync(worktree, filter, observer, ct, RunProcessAsync, buildSlots, artifactsPath, buildExited);
+        return VerifyCommandsAsync(worktree, filter, observer, ct, buildSlots, runProcess, artifactsPath, buildExited, []);
+    }
+
+    internal static Task<LandVerification> VerifyDotNetAsync(string worktree, string? filter, ILandingChildObserver? observer,
+        CancellationToken ct, LandProcessRunner runProcess, IBuildSlotGate? buildSlots = null, string? artifactsPath = null,
+        Action<ProcessResult>? buildExited = null)
+    {
+        worktree = Path.GetFullPath(worktree);
+        ct.ThrowIfCancellationRequested();
+        string[] targets;
+        try { targets = BuildTargets(worktree, ct); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Task.FromResult(LandVerification.Failure("build-target", "cannot read build targets: " + ex.Message));
+        }
+        if (targets.Length != 1)
+            return Task.FromResult(LandVerification.Failure("build-target", targets.Length == 0
+                ? "no solution or project found" : "ambiguous build targets: " + string.Join(", ", targets).Replace(Path.DirectorySeparatorChar, '/')));
+        return VerifyCommandsAsync(worktree, filter, observer, ct, buildSlots, runProcess, artifactsPath, buildExited,
+            [Path.Combine(worktree, targets[0])]);
+    }
+
+    private static string[] BuildTargets(string worktree, CancellationToken ct)
+    {
+        // A root entry point owns its dependencies. Only search below it when the root has no entry point.
+        var directories = new Stack<string>();
+        directories.Push(worktree);
+        var solutions = new List<string>();
+        var projects = new List<string>();
+        while (directories.TryPop(out var directory))
+        {
+            ct.ThrowIfCancellationRequested();
+            foreach (var entry in new DirectoryInfo(directory).EnumerateFileSystemInfos())
+            {
+                if ((entry.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                if (entry is DirectoryInfo)
+                {
+                    if (entry.Name is not (".git" or ".antiphon" or "bin" or "obj" or "node_modules"))
+                        directories.Push(entry.FullName);
+                    continue;
+                }
+                switch (entry.Extension.ToLowerInvariant())
+                {
+                    case ".sln" or ".slnx": solutions.Add(Path.GetRelativePath(worktree, entry.FullName)); break;
+                    case ".csproj" or ".fsproj" or ".vbproj" or ".proj": projects.Add(Path.GetRelativePath(worktree, entry.FullName)); break;
+                }
+            }
+            if (directory == worktree && (solutions.Count != 0 || projects.Count != 0)) break;
+        }
+        return (solutions.Count == 0 ? projects : solutions).Order(StringComparer.Ordinal).ToArray();
+    }
+
+    private static async Task<LandVerification> VerifyCommandsAsync(string worktree, string? filter,
+        ILandingChildObserver? observer, CancellationToken ct, IBuildSlotGate? buildSlots, LandProcessRunner runProcess,
+        string? artifactsPath, Action<ProcessResult>? buildExited, string[] target)
+    {
         var unwrapped = runProcess;
         // Each verifier child (dotnet build, dotnet run) is one span, so traces show where a land's verification time goes.
         runProcess = async (cwd, obs, token, file, args) =>
@@ -2123,7 +2182,7 @@ public sealed class AgentTaskLandService
                 if (leaseTemp is not null)
                     Antiphon.Build.LeaseTempDirectory.Ambient.Value = leaseTemp.DirectoryPath;
             }
-            var verified = await VerifyUnderSlotAsync(worktree, filter, observer, ct, slot, runProcess, artifactsPath, buildExited);
+            var verified = await VerifyUnderSlotAsync(worktree, filter, observer, ct, slot, runProcess, artifactsPath, buildExited, target);
             return verified with { MemoryWait = slot?.MemoryWait };
         }
         finally
@@ -2138,14 +2197,14 @@ public sealed class AgentTaskLandService
 
     private static async Task<LandVerification> VerifyUnderSlotAsync(string worktree, string? filter,
         ILandingChildObserver? observer, CancellationToken ct, BuildSlotHold? slot, LandProcessRunner runProcess, string? artifactsPath,
-        Action<ProcessResult>? buildExited)
+        Action<ProcessResult>? buildExited, string[] target)
     {
         // SDK artifacts isolate both bin and obj by project, outside the source checkout.
         // The disposable temp folder this call creates is removed after success (CARD-0669).
         // A supplied path, including a warm generation, stays. Never erase pre-existing bin-* paths.
         var disposable = artifactsPath is null;
         var output = artifactsPath ?? Path.Combine(Path.GetTempPath(), "antiphon-land-verify-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(output);
+        if (disposable) Directory.CreateDirectory(output);
         LandVerification Finish(LandVerification result)
         {
             // The awaited build child has returned. A lock, a link, or a delete error leaves the folder.
@@ -2154,8 +2213,8 @@ public sealed class AgentTaskLandService
             return result;
         }
         string[] buildArgs = slot is { MaxCpuCount: > 0 }
-            ? ["build", "--artifacts-path", output, "--configuration", "Debug", "-maxcpucount:" + slot.MaxCpuCount]
-            : ["build", "--artifacts-path", output, "--configuration", "Debug"];
+            ? ["build", .. target, "--artifacts-path", output, "--configuration", "Debug", "-maxcpucount:" + slot.MaxCpuCount]
+            : ["build", .. target, "--artifacts-path", output, "--configuration", "Debug"];
         var build = await runProcess(worktree, observer, ct, "dotnet", buildArgs);
         // CARD-1994: the build child returned an exit status (it was not cancelled or killed by this verifier).
         buildExited?.Invoke(build);

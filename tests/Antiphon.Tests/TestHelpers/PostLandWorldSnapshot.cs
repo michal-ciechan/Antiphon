@@ -1,4 +1,3 @@
-using System.Text;
 using Antiphon.Tests.Application;
 using Npgsql;
 using World = Antiphon.Tests.Application.PostLandMutationWorld;
@@ -28,7 +27,7 @@ namespace Antiphon.Tests.TestHelpers;
 /// Anything unexpected while building the snapshot (a reparse point in the tree, a failure) turns it
 /// off for the process and worlds are built as before. <c>ANTIPHON_TEST_WORLD_SNAPSHOT=off</c> too.
 /// </summary>
-internal static partial class PostLandWorldSnapshot
+internal static class PostLandWorldSnapshot
 {
     public sealed record WorldState(Guid HostTaskId, string SeedSha, Guid TaskId, Guid Operation, Guid Original,
         Guid Companion, Guid OtherCompanion, Guid? VerificationStoreId, int VerifierCalls,
@@ -60,7 +59,7 @@ internal static partial class PostLandWorldSnapshot
             {
                 var root = Path.GetFullPath(world.Host.Fixture.Root);
                 var token = Path.GetFileName(root)[RootPrefix.Length..];
-                if (token.Length != 32 || !token.All(Uri.IsHexDigit) || HasReparsePoint(root))
+                if (token.Length != 32 || !token.All(Uri.IsHexDigit) || !FixtureWorldCopy.IsPlainTree(root))
                     throw new InvalidOperationException("world root is not a plain antiphon-c448-<id> tree");
                 var state = world.Capture();
                 var schema = world.Host.Schema;
@@ -73,7 +72,7 @@ internal static partial class PostLandWorldSnapshot
                     await maintenance.OpenAsync().ConfigureAwait(false);
                     await TestDbFixtureLifecycle.TerminateBackendsAsync(maintenance, database).ConfigureAwait(false);
                 }
-                AppDomain.CurrentDomain.ProcessExit += (_, _) => DeleteTree(root);
+                FixtureWorldCopy.DeleteTreeAtExit(root);
                 _template = new(root, token, database, schema.ConnectionString, state);
                 span?.SetTag("antiphon.world.root", Path.GetFileName(root));
                 return _template;
@@ -105,19 +104,16 @@ internal static partial class PostLandWorldSnapshot
         try
         {
             using (TestTrace.Span("world-snapshot files"))
-                CopyTree(template.Root, root, Encoding.ASCII.GetBytes(template.Token), Encoding.ASCII.GetBytes(token));
+                FixtureWorldCopy.CopyTree(template.Root, root, template.Token, token);
             IsolatedTestSchema schema;
             using (TestTrace.Span("world-snapshot database"))
-                schema = await CloneDatabaseAsync(template, token).ConfigureAwait(false);
+                schema = await FixtureWorldCopy.CloneDatabaseAsync(template.Database, template.ConnectionString, template.Token, token).ConfigureAwait(false);
             return World.FromSnapshot(root, template.State, schema, Rewrite);
         }
         catch
         {
-            DeleteTree(root);
+            FixtureWorldCopy.DeleteTree(root);
             throw;
         }
     }
-
-    private static Task<IsolatedTestSchema> CloneDatabaseAsync(Template template, string token) =>
-        CloneDatabaseAsync(template.Database, template.ConnectionString, template.Token, token);
 }
