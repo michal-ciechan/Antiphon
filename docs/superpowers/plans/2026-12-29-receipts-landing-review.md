@@ -38,3 +38,4 @@ SourceLanding controls remain pending. PC-1 removes Grok from one instruction at
 | CP-17 | VariantsRed | tests/Antiphon.Server.ReviewWeb.Tests | shapes-red | `/*/*/CompletionModelTests/Billed_chat_without_choices_counts_toward_the_chain_even_after_fallback` | V-4 | Empty choices and the card's bare array | 2 | 3 | |
 | CP-18 | VariantsRed | CP-17 | capped-red | `/*/*/ReviewPollingApiTests/Claimed_callback_cannot_spend_or_clear_a_later_admission_of_the_same_head` | V-5 | Different deadlines and a shared maximum deadline | 2 | 4 | |
 | CP-19 | Final | tests/Antiphon.Server.Persistence.Tests | model | `/*/*/(AppDbContextModelTests*)\|(SessionTranscriptSummaryMigrationInvariantTests*)/*` | R-6 | Review store projection impact | 2 | 4 | |
+| CP-20 | Final | CP-12 | worktrees | `/*/*/DelegationWorktreeTests/*` | R-3 | Real build failure retains worktree and supplied artifacts | 1 | 7 | |
