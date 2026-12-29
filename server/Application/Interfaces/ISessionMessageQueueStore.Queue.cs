@@ -253,10 +253,13 @@ public partial interface ISessionMessageQueueStore
     /// <summary>The next prompts of the transcript, in order.</summary>
     Task<List<PromptRow>> ListPromptsAfterAsync(Guid sessionId, long afterSequence, int take, CancellationToken ct);
 
+    /// <summary>The other messages of the session, whatever became of them, that begin with this word.</summary>
+    Task<List<string>> ListOtherBodiesAsync(Guid sessionId, Guid exceptId, string firstWord, CancellationToken ct);
+
     Task<FinishedSessionLabel?> FindFinishedLabelAsync(Guid sessionId, CancellationToken ct);
 }
 
-public sealed record PromptRow(long Sequence, string? Text);
+public sealed record PromptRow(long Sequence, string? Text, DateTime? Timestamp);
 
 /// <summary>What the database knows of a parked row, for its text.</summary>
 public sealed record ParkedRow(Guid Id, Guid SessionId, DeliveryVerdict? Verdict, SessionStatus Session);

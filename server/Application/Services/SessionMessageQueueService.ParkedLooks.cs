@@ -36,8 +36,8 @@ public sealed partial class SessionMessageQueueService
         public Task<ParkedAnswers>? Look;
         public DateTime LastLook;
         public bool QueueChanged;
-        /// <summary>For each message, how far the transcript was searched for it, and whether it was there.</summary>
-        public Dictionary<Guid, (long To, bool Found)> Read = [];
+        /// <summary>For each message, how far the transcript was searched for it, and what was found: null, Arrived or MaybeArrived.</summary>
+        public Dictionary<Guid, (long To, SendNowState? Seen)> Read = [];
     }
 
     private sealed record ParkedAnswers(IReadOnlyDictionary<Guid, SendNowState> States, DateTime At, bool Silent);
@@ -60,12 +60,12 @@ public sealed partial class SessionMessageQueueService
         while (open.Count > 0)
         {
             var looks = JoinLooks(open);
-            if (looks.Count == 0)
-                break;
             var inTime = true;
             try
             {
-                await Task.WhenAll(looks.Select(l => l.Look)).WaitAsync(limit.Token);
+                // Without a look, other readers have all the places. The first that is free again may be for this one.
+                await (looks.Count > 0 ? Task.WhenAll(looks.Select(l => l.Look)) : FreePlaceAsync()).WaitAsync(limit.Token);
+                inTime = !limit.IsCancellationRequested;
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
@@ -73,8 +73,11 @@ public sealed partial class SessionMessageQueueService
             }
             foreach (var (sessionId, answers, started) in looks.Where(l => l.Look.IsCompleted))
             {
+                // Of an answer that is no longer fresh, only what the transcript showed is still true.
+                var fresh = started || IsFresh(sessionId);
                 foreach (var row in open[sessionId])
-                    if (answers.Result.States.TryGetValue(row.Id, out var state))
+                    if (answers.Result.States.TryGetValue(row.Id, out var state)
+                        && (fresh || state is SendNowState.Arrived or SendNowState.MaybeArrived))
                         views[row.Id] = ParkedMessageText.Write(row.Verdict, state);
                 // A look that began before this read can be older than the row or than the last change of the queue.
                 if (started || Stands(sessionId, open[sessionId]))
@@ -84,6 +87,15 @@ public sealed partial class SessionMessageQueueService
                 break;
         }
         return views;
+    }
+
+    private Task FreePlaceAsync()
+    {
+        lock (_parkedSessions)
+        {
+            Task[] running = [.. _parkedSessions.Values.Select(s => s.Look).OfType<Task>().Where(look => !look.IsCompleted)];
+            return running.Length == 0 ? Task.CompletedTask : Task.WhenAny(running);
+        }
     }
 
     /// <summary>For each session its running look or an answer that still stands. For the others new looks, the longest ago first.</summary>
@@ -117,12 +129,20 @@ public sealed partial class SessionMessageQueueService
         }
     }
 
+    /// <summary>Nobody has to look again: the answer is fresh, or the terminal was silent and is left alone for a while.</summary>
     private bool Stands(Guid sessionId, List<ParkedRow> rows)
     {
         lock (_parkedSessions)
             return _parkedSessions.TryGetValue(sessionId, out var session) && session.Look is { IsCompleted: true, Result: var last }
                 && (last.Silent ? UtcNow() - last.At < ParkedLookPause
-                    : !session.QueueChanged && UtcNow() - last.At < ParkedLookShared && rows.All(row => last.States.ContainsKey(row.Id)));
+                    : IsFresh(sessionId) && rows.All(row => last.States.ContainsKey(row.Id)));
+    }
+
+    private bool IsFresh(Guid sessionId)
+    {
+        lock (_parkedSessions)
+            return _parkedSessions.TryGetValue(sessionId, out var session) && session.Look is { IsCompleted: true, Result: var last }
+                && !session.QueueChanged && UtcNow() - last.At < ParkedLookShared;
     }
 
     // Who reads after this change of the queue gets a look that began after it.
@@ -134,7 +154,7 @@ public sealed partial class SessionMessageQueueService
     }
 
     // It belongs to no reader, so it has a limit of its own and never fails.
-    private async Task<ParkedAnswers> LookAtParkedAsync(Guid sessionId, Dictionary<Guid, (long To, bool Found)> read)
+    private async Task<ParkedAnswers> LookAtParkedAsync(Guid sessionId, Dictionary<Guid, (long To, SendNowState? Seen)> read)
     {
         var states = new Dictionary<Guid, SendNowState>();
         var silent = false;
@@ -151,10 +171,9 @@ public sealed partial class SessionMessageQueueService
                 m => m.Status == QueuedMessageStatus.Pending && m.DeliveryAttempts >= max, orderBySequence: true, ct);
             foreach (var row in rows)
                 states[row.Id] = SendNowState.Unknown;
-            foreach (var id in await FindArrivedAsync(store, session, rows, read, ct))
-                states[id] = SendNowState.Arrived;
+            await FindArrivedAsync(store, session, rows, read, states, ct);
             var look = LookOnce(sessionId);
-            foreach (var row in rows.Where(row => states[row.Id] != SendNowState.Arrived
+            foreach (var row in rows.Where(row => states[row.Id] == SendNowState.Unknown
                          && row.DeliveryVerdict is not (DeliveryVerdict.Truncated or DeliveryVerdict.ForbiddenBody)))
             {
                 states[row.Id] = (await AskSendNowAsync(store, session, row, ct, look)).State;
@@ -170,36 +189,54 @@ public sealed partial class SessionMessageQueueService
     }
 
     /// <summary>
-    /// The parked messages whose whole text is in the stored transcript as a prompt that came after the attempt. Nothing else
-    /// asks for a parked row before "Send now". One question per look, and only for prompts that no earlier look has read.
+    /// Fills in the parked messages whose whole text is in the stored transcript as a prompt. Nothing else asks for a parked
+    /// row before "Send now". A person deletes the message on this, so the prompt must be its own: from after the attempt, from
+    /// the process that it was typed into, and no other message of the session may have the same text. One question per look,
+    /// and only for prompts that no earlier look has read.
     /// </summary>
-    private static async Task<List<Guid>> FindArrivedAsync(ISessionMessageQueueStore store, AgentSession session,
-        List<SessionQueuedMessage> rows, Dictionary<Guid, (long To, bool Found)> read, CancellationToken ct)
+    private async Task FindArrivedAsync(ISessionMessageQueueStore store, AgentSession session, List<SessionQueuedMessage> rows,
+        Dictionary<Guid, (long To, SendNowState? Seen)> read, Dictionary<Guid, SendNowState> states, CancellationToken ct)
     {
         foreach (var id in read.Keys.Except(rows.Select(row => row.Id)).ToList())
             read.Remove(id);
+        var process = SessionGeneration.Normalize(session.StartedAt);
         var search = new List<SessionQueuedMessage>();
         foreach (var row in rows)
         {
-            if (row.LastDeliveryBaselineSequence is not { } floor || !PromptSubmissionMatch.RequiresTextMatch(row.Body)
-                || IsCompactCommand(session.AgentKind, row.Body))
+            if (row.LastDeliveryBaselineSequence is not { } floor || row.LastDeliveryStartedAt is null
+                || !PromptSubmissionMatch.RequiresTextMatch(row.Body) || IsCompactCommand(session.AgentKind, row.Body))
                 continue;
-            var (to, found) = read.GetValueOrDefault(row.Id);
-            read[row.Id] = (Math.Max(to, floor), found);
-            if (!found)
+            var (to, seen) = read.GetValueOrDefault(row.Id);
+            read[row.Id] = (Math.Max(to, floor), seen);
+            if (seen is null && !DeliveryGenerationChanged(row, process)
+                && (!StandingResumeNote.IsNote(row) || SessionGeneration.Equal(row.LastDeliveryGeneration, process)))
                 search.Add(row);
         }
         if (search.Count > 0)
         {
             var prompts = await store.ListPromptsAfterAsync(session.Id, search.Min(row => read[row.Id].To), PromptsPerLook, ct);
+            var tolerance = TimeSpan.FromSeconds(Math.Max(0, _verification.UnobservableBaselineConfirmClockToleranceSeconds));
             foreach (var row in search)
             {
                 var to = read[row.Id].To;
-                read[row.Id] = (Math.Max(to, prompts.Count > 0 ? prompts[^1].Sequence : to), prompts.Any(p => p.Sequence > to
-                    && TranscriptConfirm.Classify(row.Body, p.Text, TranscriptKinds.UserPrompt, fullInline: true).Complete));
+                // A record that is stored late, or copied from an earlier file, keeps its own time. One without a time proves nothing.
+                var from = row.LastDeliveryStartedAt!.Value - tolerance;
+                if (process > from)
+                    from = process;
+                SendNowState? seen = !prompts.Any(p => p.Sequence > to && p.Timestamp >= from && IsWhole(row.Body, p.Text)) ? null
+                    : (await store.ListOtherBodiesAsync(session.Id, row.Id, FirstWord(row.Body), ct)).Any(other => IsWhole(row.Body, other))
+                        ? SendNowState.MaybeArrived : SendNowState.Arrived;
+                read[row.Id] = (Math.Max(to, prompts.Count > 0 ? prompts[^1].Sequence : to), seen);
             }
         }
-        return [.. read.Where(r => r.Value.Found).Select(r => r.Key)];
+        foreach (var (id, (_, seen)) in read)
+            if (seen is { } state)
+                states[id] = state;
+
+        static bool IsWhole(string body, string? text) =>
+            TranscriptConfirm.Classify(body, text, TranscriptKinds.UserPrompt, fullInline: true).Complete;
+
+        static string FirstWord(string body) => body.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries)[0];
     }
 
     /// <summary>

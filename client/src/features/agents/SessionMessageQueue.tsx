@@ -97,11 +97,13 @@ export function SessionMessageQueue({ sessionId }: SessionMessageQueueProps) {
     }
   }, [sessionId, show])
 
-  const run = async (action: () => Promise<SessionQueueDto>, fallback: string) => {
+  // A push holds the first page only, so one that came while a later page was read does not replace that page.
+  const run = async (action: () => Promise<SessionQueueDto>, fallback: string, laterPage = false) => {
     setBusy(true)
     const number = ++lastAsked.current
     try {
-      show(number, await action())
+      const data = await action()
+      show(laterPage ? ++lastAsked.current : number, data)
     } catch (error) {
       notifications.show({ color: 'red', message: getApiErrorMessage(error, fallback) })
     } finally {
@@ -141,7 +143,7 @@ export function SessionMessageQueue({ sessionId }: SessionMessageQueueProps) {
           {(queue.since ?? 0) > 0 && <Button size="compact-xs" variant="subtle" disabled={busy}
             onClick={() => void run(() => getSessionQueue(sessionId), 'Could not load the first messages')}>First messages</Button>}
           {queue.truncated && <Button size="compact-xs" variant="subtle" disabled={busy}
-            onClick={() => void run(() => getSessionQueue(sessionId, queue.nextSince), 'Could not load the next messages')}>Next messages</Button>}
+            onClick={() => void run(() => getSessionQueue(sessionId, queue.nextSince), 'Could not load the next messages', true)}>Next messages</Button>}
         </Group>
       )}
 

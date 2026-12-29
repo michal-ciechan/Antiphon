@@ -19,6 +19,9 @@ internal enum SendNowState
     /// <summary>The whole text is in the transcript. "Send now" would only mark it as sent.</summary>
     Arrived,
 
+    /// <summary>As <see cref="Arrived"/>, but another message of the session has the same text, and the prompt can be that one.</summary>
+    MaybeArrived,
+
     /// <summary>Refused for something that a person sees only in the session.</summary>
     Refused,
 }
@@ -42,6 +45,7 @@ internal static class ParkedMessageText
     internal static ParkedMessageView Write(DeliveryVerdict? verdict, SendNowState state) => verdict switch
     {
         _ when state == SendNowState.Arrived => new("It arrived after all. You can delete it here.", false),
+        _ when state == SendNowState.MaybeArrived => new(Unproven(verdict, "the agent") + LookFirst, false),
         // These two are never typed again, whatever the terminal shows.
         DeliveryVerdict.Truncated => new("Only a part of it arrived. Delete it, and send what is missing as a new message.", false),
         DeliveryVerdict.ForbiddenBody => new("The queue does not type this into the agent. Delete it.", false),
@@ -60,9 +64,11 @@ internal static class ParkedMessageText
                 Unproven(verdict, "the agent") + "The session is not running: send it when it runs again, or delete it if it arrived.",
             SendNowState.CompactTyped =>
                 Unproven(verdict, "the agent") + "It cannot be sent twice: look at the session, then delete it.",
-            _ => Unproven(verdict, "the agent") + "It will not be sent again by itself. Look at the session first.",
+            _ => Unproven(verdict, "the agent") + LookFirst,
         }, state == SendNowState.Accepts),
     };
+
+    private const string LookFirst = "It will not be sent again by itself. Look at the session first.";
 
     // Without a verdict the last attempt was interrupted, or the way to the terminal failed: maybe nothing was typed.
     private static string Unproven(DeliveryVerdict? verdict, string who) =>

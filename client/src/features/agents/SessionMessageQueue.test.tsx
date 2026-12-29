@@ -189,6 +189,29 @@ describe('SessionMessageQueue', () => {
     expect(screen.queryByText('Parked')).not.toBeInTheDocument()
   })
 
+  it('shows the next page although a push came while it was read', async () => {
+    let answer = () => {}
+    const answered = new Promise<void>((resolve) => { answer = resolve })
+    const first = { sessionId: 's1', working: false, messages: [message({ id: 'm1', body: 'on the first page' })],
+      since: 0, nextSince: 1, truncated: true }
+    let pages = 0
+    server.use(http.get('/api/sessions/s1/messages', async ({ request }) => {
+      if (new URL(request.url).searchParams.get('since') !== '1') return HttpResponse.json(first)
+      pages++
+      await answered
+      return HttpResponse.json({ ...first, messages: [message({ id: 'm2', body: 'on the next page' })], since: 1, nextSince: 2, truncated: false })
+    }))
+    renderWithProviders(<SessionMessageQueue sessionId="s1" />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Next messages' }))
+    await waitFor(() => expect(pages).toBe(1))
+    const push = hub.on.mock.calls.filter(([name]) => name === 'SessionQueueChanged').at(-1)![1]
+
+    act(() => push(first))
+    answer()
+
+    expect(await screen.findByText('on the next page')).toBeInTheDocument()
+  })
+
   it('shows the scheduled badge from the note header', async () => {
     serve([
       message({

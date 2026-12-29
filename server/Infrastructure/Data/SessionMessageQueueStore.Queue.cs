@@ -502,7 +502,12 @@ public sealed partial class SessionMessageQueueStore
     public Task<List<PromptRow>> ListPromptsAfterAsync(Guid sessionId, long afterSequence, int take, CancellationToken ct) =>
         db.TranscriptEntries.AsNoTracking()
             .Where(t => t.AgentSessionId == sessionId && t.Kind == TranscriptKinds.UserPrompt && t.Sequence > afterSequence)
-            .OrderBy(t => t.Sequence).Take(take).Select(t => new PromptRow(t.Sequence, t.Text)).ToListAsync(ct);
+            .OrderBy(t => t.Sequence).Take(take).Select(t => new PromptRow(t.Sequence, t.Text, t.Timestamp)).ToListAsync(ct);
+
+    public Task<List<string>> ListOtherBodiesAsync(Guid sessionId, Guid exceptId, string firstWord, CancellationToken ct) =>
+        db.SessionQueuedMessages.AsNoTracking()
+            .Where(m => m.AgentSessionId == sessionId && m.Id != exceptId && m.Body.TrimStart().StartsWith(firstWord))
+            .Select(m => m.Body).ToListAsync(ct);
 
     public Task<FinishedSessionLabel?> FindFinishedLabelAsync(Guid sessionId, CancellationToken ct) =>
         db.AgentSessions.AsNoTracking().Where(s => s.Id == sessionId)
