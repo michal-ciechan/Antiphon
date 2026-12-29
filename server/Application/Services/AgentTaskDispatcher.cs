@@ -2958,15 +2958,19 @@ public sealed partial class AgentTaskDispatcher
             {
                 try
                 {
-                    await _sessions.KillAsync(sessionId, CancellationToken.None);
+                    await _sessions.KillAsync(sessionId, ct);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || RunnerDeadline.Expired(ex, ct))
                 {
-                    _logger.LogWarning(
-                        ex, "Could not stop never-started session {SessionId} for task {ShortId}",
-                        sessionId, DelegationReportFormatter.Short(task.Id));
+                    withholdKill = true;
+                    _logger.LogWarning(ex,
+                        "Runner {RunnerId} did not confirm the stop of session {SessionId} for task {ShortId}",
+                        owner ?? PhoneHomeProtocol.LocalRunnerId, sessionId, DelegationReportFormatter.Short(task.Id));
                 }
+            }
 
+            if (!withholdKill)
+            {
                 // KillOnAsync writes FailureReason=null on a clean kill. The row is the only
                 // evidence left once RemoveEphemeralAgentAsync deletes the agent (CARD-0340).
                 var killedSession = await _store.FindTrackedSessionAsync(sessionId, ct);
