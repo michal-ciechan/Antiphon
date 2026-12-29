@@ -1979,7 +1979,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Tests/Application/ChannelOutboundComposedTransportTests.cs"
+        "tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundComposedTransportTests.cs"
       ],
       "sets": [
         "main.outbound-broker"
@@ -1989,7 +1989,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Tests/Application/ChannelOutboundRecoveryTests.cs"
+        "tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundRecoveryTests.cs"
       ],
       "sets": [
         "main.outbound-broker"
@@ -1999,7 +1999,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Tests/Application/ChannelOutboundUnifiedCrashTests.cs"
+        "tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundUnifiedCrashTests.cs"
       ],
       "sets": [
         "main.outbound-broker"
@@ -2009,7 +2009,7 @@
     },
     {
       "paths": [
-        "tests/Antiphon.Tests/Application/ChannelOutboundUnifiedTransportTests.cs"
+        "tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundUnifiedTransportTests.cs"
       ],
       "sets": [
         "main.outbound-broker"
@@ -3683,33 +3683,33 @@
       "dependsOn": [],
       "remainderProjects": [],
       "sourceInputs": [
-        "tests/Antiphon.Tests/Application/ChannelOutboundComposedTransportTests.cs",
-        "tests/Antiphon.Tests/Application/ChannelOutboundRecoveryTests.cs",
-        "tests/Antiphon.Tests/Application/ChannelOutboundUnifiedCrashTests.cs",
-        "tests/Antiphon.Tests/Application/ChannelOutboundUnifiedTransportTests.cs"
+        "tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundComposedTransportTests.cs",
+        "tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundRecoveryTests.cs",
+        "tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundUnifiedCrashTests.cs",
+        "tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundUnifiedTransportTests.cs"
       ],
       "reason": "Reviewed source inventory; discovery must reconcile exact members and classify remainder resources before unattended execution.",
       "owner": "CARD-1313",
       "members": [
         {
           "class": "Antiphon.Tests.Application.ChannelOutboundRecoveryTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/ChannelOutboundRecoveryTests.cs"
+          "project": "tests/Antiphon.Server.OutboundDelivery.Tests/Antiphon.Server.OutboundDelivery.Tests.csproj",
+          "source": "tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundRecoveryTests.cs"
         },
         {
           "class": "Antiphon.Tests.Application.ChannelOutboundUnifiedTransportTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/ChannelOutboundUnifiedTransportTests.cs"
+          "project": "tests/Antiphon.Server.OutboundDelivery.Tests/Antiphon.Server.OutboundDelivery.Tests.csproj",
+          "source": "tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundUnifiedTransportTests.cs"
         },
         {
           "class": "Antiphon.Tests.Application.ChannelOutboundUnifiedCrashTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/ChannelOutboundUnifiedCrashTests.cs"
+          "project": "tests/Antiphon.Server.OutboundDelivery.Tests/Antiphon.Server.OutboundDelivery.Tests.csproj",
+          "source": "tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundUnifiedCrashTests.cs"
         },
         {
           "class": "Antiphon.Tests.Application.ChannelOutboundComposedTransportTests",
-          "project": "tests/Antiphon.Tests/Antiphon.Tests.csproj",
-          "source": "tests/Antiphon.Tests/Application/ChannelOutboundComposedTransportTests.cs"
+          "project": "tests/Antiphon.Server.OutboundDelivery.Tests/Antiphon.Server.OutboundDelivery.Tests.csproj",
+          "source": "tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundComposedTransportTests.cs"
         }
       ],
       "prerequisites": [

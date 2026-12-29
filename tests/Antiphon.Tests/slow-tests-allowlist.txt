@@ -41,12 +41,6 @@ Antiphon.Tests.Application.ContinuationSettlementTests
 
 # CARD-1061: native NTFS junction lifecycle and bounded child process/pipe cleanup.
 Antiphon.Tests.TestHelpers.DirectoryLinkFixtureWindowsTests
-# CARD-0519 S12: owned crash children, isolated broker and durable gateway receipts.
-Antiphon.Tests.Application.ChannelOutboundUnifiedCrashTests
-# CARD-0519 S12: real queue, isolated broker, converter launch and gateway handoff matrices.
-Antiphon.Tests.Application.ChannelOutboundUnifiedTransportTests
-# CARD-0519 S12: the channel-outbound probe generates and verifies its compiled AppDbContext model (a 20-30 s child).
-Antiphon.Tests.Application.ChannelOutboundProbeModelTests
 # CARD-1033: real Git, isolated PostgreSQL and local CardDone execute/cutoff/settling policy.
 Antiphon.Tests.Application.CardWorktreeCleanupRecoveryTests
 

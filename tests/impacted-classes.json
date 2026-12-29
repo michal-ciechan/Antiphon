@@ -160,7 +160,7 @@
         "scripts/fixtures/c1906-compiler-policy-compose.mjs",
         "scripts/fixtures/c346-workspace-slot-compose.mjs",
         "tests/Antiphon.Tests/TestHelpers/TestDbFixture*.cs",
-        "tests/Antiphon.Tests/Application/ChannelOutboundUnifiedTransportTests.cs"
+        "tests/Antiphon.Server.OutboundDelivery.Tests/Application/ChannelOutboundUnifiedTransportTests.cs"
       ],
       "added": {
         "glob": "tests/**",
