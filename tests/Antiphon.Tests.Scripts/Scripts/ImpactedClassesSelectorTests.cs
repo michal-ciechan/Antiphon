@@ -476,7 +476,7 @@ public sealed partial class ImpactedClassesSelectorTests
         "/*/*/(AgentTaskLandHeldNotificationTests*)|(AgentTaskLandMonitoringTests*)"
         + "|(AgentTaskLandNotificationParkFollowUpTests*)|(AgentTaskLandNotificationPersistenceTests*)"
         + "|(AgentTaskLandNotificationReconcileLoadTests*)|(AgentTaskLandNotificationRescanTests*)"
-        + "|(AgentTaskLandQueueAgingTests*)|(AgentTaskLandQueuedReceiptTests*)|(AgentTaskLandReceiptTests*)"
+        + "|(AgentTaskLandQueueAgingTests*)|(AgentTaskLandQueuedReceiptTests*)|(AgentTaskLandReceiptPointerTests*)|(AgentTaskLandReceiptTests*)"
         + "|(AgentTaskLandReceiptWatermarkSafetyTests*)|(AgentTaskLandReceiptWatermarkTests*)|(AgentTaskLandSweepTests*)"
         + "|(C0747LandReceiptReplayTests*)/*";
 
@@ -592,14 +592,15 @@ public sealed partial class ImpactedClassesSelectorTests
         ran.Exit.ShouldBe(0, ran.Text);
         using var json = JsonDocument.Parse(ran.Stdout);
         json.RootElement.GetProperty("treenodeFilter").GetString().ShouldBe(LandNotificationDerivedFilter);
-        // The sweep and the prune tests (CARD-2878) exercise receipt delivery. The displaced readers stay in the capped remainder.
+        // The sweep, the prune tests (CARD-2878) and the pointer tests (CARD-2880) exercise receipt delivery. The displaced readers stay in the capped remainder.
         var owed = json.RootElement.GetProperty("owed").EnumerateArray().Single(row => row.GetProperty("path").GetString() == path);
         Strings(owed, "first").ShouldContain("AgentTaskCommitEndpointTests");
         Strings(owed, "first").ShouldContain("CheckNoteDeliveryHandoffTests");
+        Strings(owed, "first").ShouldContain("C0747QueueRowExpiryTests");
         // The printed treenodeFilter stays the Antiphon.Tests row; the E2E row is the Linux probe only.
         FilterRows(json.RootElement, "filters").ShouldBe([
             ("tests/Antiphon.E2E", e2e),
-            ("tests/Antiphon.Server.DataRetention.Tests", "/*/*/(C0747QueueRowExpiryTests*)|(DataRetentionServiceTests*)/*"),
+            ("tests/Antiphon.Server.DataRetention.Tests", "/*/*/(DataRetentionServiceTests*)/*"),
             ("tests/Antiphon.Server.Expectations.Tests", "/*/*/(ExpectationDebtTests*)/*"),
             ("tests/Antiphon.Server.LandDelivery.Tests", LandDeliveryDerivedFilter),
             ("tests/Antiphon.Server.LandPublication.Tests", "/*/*/(AgentTaskLandNotificationRecoveryTests*)|(AgentTaskLandPublicationTests*)/*"),
