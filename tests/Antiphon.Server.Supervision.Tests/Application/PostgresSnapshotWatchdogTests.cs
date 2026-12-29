@@ -1,6 +1,7 @@
 using Antiphon.Postgres;
 using Antiphon.Server.Composition;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Shouldly;
 using TUnit.Core;
@@ -19,6 +20,7 @@ public sealed partial class PostgresSnapshotWatchdogTests
         const string key = "PostgresSnapshotWatchdog:BackupDirectory";
         var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
         builder.Configuration.Sources.Clear();
+        builder.Configuration.AddInMemoryCollection();
         if (set)
             builder.Configuration[key] = value;
         else
