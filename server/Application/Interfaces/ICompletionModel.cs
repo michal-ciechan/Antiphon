@@ -84,6 +84,8 @@ public sealed class CompletionProviderException(DecisionFailureKind kind, string
 {
     public DecisionFailureKind Kind { get; } = kind;
     public int? StatusCode { get; } = statusCode;
+    /// <summary>A provider can charge for a successful HTTP response even when it contains no usable answer.</summary>
+    public decimal CostUsd { get; init; }
     /// <summary>An explicitly sanitized diagnostic suitable for a review node summary.</summary>
     public string? PublicDiagnostic { get; init; }
 

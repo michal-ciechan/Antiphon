@@ -151,7 +151,7 @@ public sealed class CompletionChain(
             catch (CompletionProviderException ex)
             {
                 var reason = DecisionErrorReason.Of(ex.StatusCode, ex.ErrorReason);
-                await RecordAsync(new DecisionCall(chain, index, entry.Provider, entry.Transport, null, ex.Kind.ToString(), asked, 0, 0, 0m, "actual",
+                await RecordAsync(new DecisionCall(chain, index, entry.Provider, entry.Transport, null, ex.Kind.ToString(), asked, 0, 0, ex.CostUsd, "actual",
                     Stopwatch.GetElapsedTime(started))
                 {
                     PublicDiagnostic = ex.PublicDiagnostic,
