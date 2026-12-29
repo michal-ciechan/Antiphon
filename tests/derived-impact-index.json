@@ -12141,14 +12141,14 @@
       "reason": "cap",
       "owed": 351,
       "first": [
+        "ServerOutageRecoveryUnitTests",
         "SessionDeliveryProfileUnitTests",
         "SessionMessageQueuePtyIntegrationTests",
         "SessionRuntimeActionRoutingTests",
         "SpecialistExecutionIdentityTests",
         "StandingRestartAccountingTests",
         "AgentSessionLaunchFailureTests",
-        "AgentTaskDecisionQuestionApiTests",
-        "C2683StandingRecoveryTests"
+        "AgentTaskDecisionQuestionApiTests"
       ],
       "owedClasses": [
         "AgentAttachHerdrTests",
@@ -12312,7 +12312,6 @@
         "DockerDeliveryDatabaseTests",
         "EntityScalarSnapshotTests",
         "ExpectationSnapshotTests",
-        "GhostSeatReleaseTests",
         "GrokCredentialProbeDispatcherTests",
         "GrokNativeSessionResumeTests",
         "GrokRulesInitializationTests",
@@ -12443,6 +12442,7 @@
         "ScheduleSweepTests",
         "SeatDesktopJoinTests",
         "SeatOccupancySamplerPostgresTests",
+        "ServerOutageRecoveryUnitTests",
         "SessionDeliveryProfileUnitTests",
         "SessionGenerationExitTests",
         "SessionHealthServiceUnitTests",
@@ -13789,6 +13789,18 @@
         "WorktreeDefaultCallerTests",
         "WorktreeDefaultContinuationTests",
         "WorktreeRetirementRaceTests"
+      ]
+    },
+    {
+      "path": "server/Domain/Entities/CardRevision.cs",
+      "classes": 26,
+      "reason": "cap",
+      "owed": 1,
+      "first": [
+        "ScheduleCardActionTests"
+      ],
+      "owedClasses": [
+        "ScheduleCardActionTests"
       ]
     },
     {
@@ -18571,15 +18583,17 @@
     },
     {
       "path": "server/Infrastructure/Data/HerdrLaneStore.cs",
-      "classes": 28,
+      "classes": 29,
       "reason": "cap",
-      "owed": 3,
+      "owed": 4,
       "first": [
+        "BoardServiceIntegrationTests",
         "CardCorrectionIntegrationTests",
         "CardVerificationPolicyTests",
         "ScheduleCardActionTests"
       ],
       "owedClasses": [
+        "BoardServiceIntegrationTests",
         "CardCorrectionIntegrationTests",
         "CardVerificationPolicyTests",
         "ScheduleCardActionTests"
@@ -35548,6 +35562,7 @@
         "ChannelIngressIncidentServiceTests",
         "ChannelIngressIncidentTests",
         "DispatcherLockedQueueTests",
+        "GhostSeatReleaseTests",
         "HostStatsPollServiceTests",
         "OutputDistillationCleanupTests",
         "PhoneHomeReconciliationTests",
@@ -44178,6 +44193,7 @@
         "AgentSessionBackendTests",
         "AgentSessionLaunchFailureTests",
         "C1729LayeringGuardTests",
+        "GhostSeatReleaseTests",
         "GitProbeBoundaryAnalyzerTests",
         "HerdrBoundaryAnalyzerTests",
         "HerdrLaneUnitTests",
@@ -45287,6 +45303,7 @@
       "path": "server/Application/Services/PtyHostCensusProbe.cs",
       "classes": [
         "AgentSessionLaunchFailureTests",
+        "GhostSeatReleaseTests",
         "PhoneHomeReconciliationTests",
         "ResumeAfterRunnerMoveTests",
         "SessionReconciliationPolicyTests",
@@ -45685,6 +45702,7 @@
       "path": "server/Application/Services/RunnerReachabilityState.cs",
       "classes": [
         "AgentSessionLaunchFailureTests",
+        "GhostSeatReleaseTests",
         "PhoneHomeReconciliationTests",
         "ResumeAfterRunnerMoveTests",
         "SessionReconciliationPolicyTests",
@@ -45971,6 +45989,7 @@
       "path": "server/Application/Services/SessionGenerationCompatState.cs",
       "classes": [
         "AgentSessionLaunchFailureTests",
+        "GhostSeatReleaseTests",
         "PhoneHomeReconciliationTests",
         "ResumeAfterRunnerMoveTests",
         "SessionGenerationExitTests",
@@ -46387,6 +46406,7 @@
       "path": "server/Application/Services/SessionReAdoptionState.cs",
       "classes": [
         "AgentSessionLaunchFailureTests",
+        "GhostSeatReleaseTests",
         "PhoneHomeReconciliationTests",
         "ResumeAfterRunnerMoveTests",
         "SessionGenerationExitTests",
@@ -46404,6 +46424,7 @@
         "AgentTaskRetryLivingSessionTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "DispatcherSiblingInspectionSchedulingTests",
+        "GhostSeatReleaseTests",
         "GitHubReviewPickupAdmissionTests",
         "PhoneHomeReconciliationTests",
         "ResumeAfterRunnerMoveTests",
@@ -48730,6 +48751,7 @@
         "AgentSessionLaunchFailureTests",
         "AgentTaskDeliveryWatchdogTests",
         "DelegationDispatchRecoveryBoundaryTests",
+        "GhostSeatReleaseTests",
         "PhoneHomeReconciliationTests",
         "ResumeAfterRunnerMoveTests",
         "SessionReconciliationPolicyTests",
@@ -49332,6 +49354,7 @@
         "ChannelOutboundDeliveryTests",
         "CompactionRecoveryUnitTests",
         "DelegationDispatchRecoveryBoundaryTests",
+        "GhostSeatReleaseTests",
         "GrokDelegateDispatchTests",
         "HerdrLaunchContextResolverTests",
         "HerdrLaunchContextResolverUnitTests",
@@ -49340,7 +49363,6 @@
         "PolicyRefreshServiceUnitTests",
         "PostLandMutationDeliveryTests",
         "RunnerRetireServiceUnitTests",
-        "ServerOutageRecoveryUnitTests",
         "SessionReconciliationPolicyTests",
         "SessionReconciliationServiceTests",
         "StandingRestartEscalationTests",
@@ -50051,8 +50073,8 @@
         "Phase9TrackerCardStatePushStoreTests",
         "ProjectCascadeForeignKeyTests",
         "ProjectDeletionTests",
-        "ScheduleCardActionTests",
         "TrackerBidirectionalSyncTests",
+        "TrackerCardStatePushServiceTests",
         "TrackerCardStatePushServiceUnitTests"
       ]
     },
@@ -53665,9 +53687,9 @@
         "AgentSessionLaunchFailureTests",
         "AgentStartRecoveryTests",
         "AgentTaskPoolTests",
-        "BoardServiceIntegrationTests",
         "ContextCompactionAgentTests",
         "DiagnosticsBundleServiceTests",
+        "GhostSeatReleaseTests",
         "HerdrAlwaysOnChannelParityTests",
         "HerdrLabelFollowConcurrencyTests",
         "HerdrPlacementSettingsTests",
@@ -55079,6 +55101,7 @@
       "path": "server/Infrastructure/Data/SessionReconciliationStore.cs",
       "classes": [
         "AgentSessionLaunchFailureTests",
+        "GhostSeatReleaseTests",
         "Phase9SessionReconciliationStoreTests",
         "PhoneHomeReconciliationTests",
         "ResumeAfterRunnerMoveTests",
