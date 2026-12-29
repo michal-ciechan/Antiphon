@@ -587,12 +587,11 @@ public class LandingGit : ILandingGit
     private async Task<bool> ReleaseChildAsync(Process process, OwnedChildMarker? owned, RepositoryChildJournal? journal,
         IDisposable? keepUntilClosed, params Task[] streams)
     {
-        // A tree kill would bypass the Linux marker, UID and shared-helper exclusions.
         var linux = owned?.UsesLinuxCensus == true;
         var report = OwnedProcessTree.TreeKillReport.None;
         if (linux)
         {
-            var members = await owned!.TerminateLinuxMembersAsync(process.Id, WriteChildLog);
+            var members = await owned!.TerminateLinuxMembersAsync(process, WriteChildLog);
             if (members.State != OwnedGitMembershipState.Empty)
             {
                 // EOF proves nothing about a survivor that closed its outputs. Drop our

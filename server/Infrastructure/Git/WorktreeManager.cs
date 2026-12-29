@@ -1568,7 +1568,7 @@ public sealed partial class WorktreeManager : IWorktreeManager
         {
             if (owned is not null)
             {
-                var members = await owned.TerminateLinuxMembersAsync(process.Id, LogChild);
+                var members = await owned.TerminateLinuxMembersAsync(process, LogChild);
                 if (members.State == OwnedGitMembershipState.Empty && process.HasExited)
                     journal?.Exited(process);
                 // Otherwise Dispose closes just this process's copy of the inherited lock.

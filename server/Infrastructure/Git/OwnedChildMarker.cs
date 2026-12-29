@@ -98,10 +98,40 @@ internal sealed class OwnedChildMarker : IDisposable
         log($"repository_child_job_terminate root={rootPid} active={Format(active)} terminated={terminated} assigned={assigned}");
     }
 
-    /// <summary>One independent deadline covers the signal, join and any late forks.
-    /// Ancestry cannot authorize a signal here. A private member can outlive both
-    /// the root and all its redirected streams.</summary>
-    internal async Task<OwnedGitMembers> TerminateLinuxMembersAsync(int rootPid, Action<string> log)
+    /// <summary>Stop the live tree through the original handle before any marker census.
+    /// Killing just the root first would reparent ssh and unmarked hook children.
+    /// Only the subsequent orphan sweep can spare shared helpers.</summary>
+    internal async Task<OwnedGitMembers> TerminateLinuxMembersAsync(Process process, Action<string> log)
+    {
+        var treeFailed = false;
+        try
+        {
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException)
+        {
+            treeFailed = true;
+            log(OwnedProcessTree.KillFailed(process.Id, ex.GetType().Name));
+            try { if (!process.HasExited) process.Kill(); }
+            catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                log(OwnedProcessTree.KillFailed(process.Id, error.GetType().Name));
+            }
+        }
+
+        var result = await SweepLinuxOrphansAsync(process.Id, log).ConfigureAwait(false);
+        if (!process.HasExited)
+        {
+            using var grace = new CancellationTokenSource(LandingGit.KillDrainGrace);
+            try { await process.WaitForExitAsync(grace.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (grace.IsCancellationRequested) { }
+        }
+        // Even a complete marker scan cannot account for an unmarked tree member
+        // when the handle kill failed. Keep the record for inherited-lock recovery.
+        return treeFailed || !process.HasExited ? new(OwnedGitMembershipState.Unknown, result.Survivors) : result;
+    }
+
+    internal async Task<OwnedGitMembers> SweepLinuxOrphansAsync(int rootPid, Action<string> log)
     {
         using var members = new LinuxOwnedGitMembers(new LinuxProcOperations(_readEnviron), markerOnly: true);
         members.SetMarker(Value);
