@@ -685,7 +685,7 @@ namespace Antiphon.Nightly
                 State["oldDeployed"] = true;
                 if (Has(State, "seedImageAvailable")) State["seedImageAvailable"] = false;
             }
-            else if (!(hostCase is "runner-cache-seed" or "verify-runner-caches" or "retire-temp-runner")) return 2;
+            else if (!(hostCase is "deploy-temp-runner-settings" or "runner-cache-seed" or "verify-runner-caches" or "retire-temp-runner")) return 2;
             // c1008 keeps the runner slot under statuses. The default depth drops that object.
             Save(c1008 ? 30 : 2);
             return 0;
