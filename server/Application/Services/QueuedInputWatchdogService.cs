@@ -93,6 +93,7 @@ public sealed class QueuedInputWatchdogService
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
+                pass.Work.Discard();
                 _logger.LogWarning(ex,
                     "Queued-input sweep failed for session {SessionId}; the sweep continues",
                     enqueue.SessionId);

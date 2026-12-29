@@ -42,6 +42,27 @@ public class QueuedInputWatchdogTests
         row.SessionId.ShouldBe(scenario.SessionId);
     }
 
+    /// <summary>One session's incident that cannot be saved must not be sent again with the next session's: a row that
+    /// never saves would silence every later session of the sweep.</summary>
+    [Test]
+    public async Task An_incident_that_could_not_be_saved_is_not_sent_with_the_next_session()
+    {
+        await using var one = new Scenario();
+        await using var two = new Scenario();
+        await one.SeedStuckEnqueueAsync(minutesAgo: 4);
+        await two.SeedStuckEnqueueAsync(minutesAgo: 4);
+        Guid[] sessions = [one.SessionId, two.SessionId];
+        var watchdog = CreateWatchdog(saveFault: new ThrowOnceSaveInterceptor(when: db => db.ChangeTracker
+            .Entries<AgentIncident>().Any(e => e.State == EntityState.Added && sessions.Contains(e.Entity.SessionId ?? Guid.Empty))));
+
+        await watchdog.SweepAsync(CancellationToken.None);
+        (await one.IncidentsAsync()).Concat(await two.IncidentsAsync()).ShouldHaveSingleItem();
+
+        await watchdog.SweepAsync(CancellationToken.None);
+        (await one.IncidentsAsync()).ShouldHaveSingleItem();
+        (await two.IncidentsAsync()).ShouldHaveSingleItem();
+    }
+
     [Test]
     [Arguments(TranscriptKinds.UserPrompt)]
     [Arguments(TranscriptKinds.QueuedUserPrompt)]
@@ -199,7 +220,8 @@ public class QueuedInputWatchdogTests
             (await db.TranscriptEntries.AnyAsync(t => t.AgentSessionId == scenario.SessionId && t.Uuid == "reply")).ShouldBeTrue();
     }
 
-    private static QueuedInputWatchdogService CreateWatchdog(ISessionRunnerClient? runner = null, TimeProvider? clock = null)
+    private static QueuedInputWatchdogService CreateWatchdog(ISessionRunnerClient? runner = null, TimeProvider? clock = null,
+        ThrowOnceSaveInterceptor? saveFault = null)
     {
         var settings = new SupervisionSettings();
         var services = new ServiceCollection();
@@ -208,7 +230,7 @@ public class QueuedInputWatchdogTests
         {
             npgsql.MigrationsAssembly(AppDbContext.MigrationsAssembly);
             npgsql.SetPostgresVersion(16, 0);
-        }));
+        }).AddInterceptors(saveFault is null ? [] : [saveFault]));
         services.AddSingleton(clock ?? TimeProvider.System);
         if (runner is not null)
         {

@@ -111,6 +111,7 @@ public sealed class QueuedInputWatchdogUnitTests
 
         (await world.Watchdog().SweepAsync(default)).ShouldBe(1);
         world.Store.Incidents.ShouldHaveSingleItem().SessionId.ShouldBe(healthy);
+        world.Work.Discards.ShouldBe(1, "the failed session leaves nothing for the healthy one to save");
     }
 
     private sealed class World
@@ -210,6 +211,7 @@ public sealed class QueuedInputWatchdogUnitTests
             return Task.CompletedTask;
         }
         public Task<SaveOutcome> TrySaveAsync(CancellationToken ct, bool captureConcurrencyConflict = true) => throw new NotSupportedException();
-        public void Discard() => throw new NotSupportedException();
+        public int Discards { get; private set; }
+        public void Discard() => Discards++;
     }
 }
