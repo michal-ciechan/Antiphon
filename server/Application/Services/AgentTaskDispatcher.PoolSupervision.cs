@@ -251,21 +251,27 @@ public sealed partial class AgentTaskDispatcher
             if (_terminalSeatRelease?.OwnsAutomaticPath(task) == true)
                 continue;
 
-            if (aged)
+            // A deadline can end a task without a report or settlement mirror inspection.
+            // Start observing its idle window now. The runner retains the checkout on release.
+            var remote = sessionRunnerIds[sessionId];
+            var unreported = remote is not null && task.RunnerId == remote && task.DispatchedAt == generation
+                && UnreportedFailure(task) && !missingTurnBoundary.Contains(sessionId);
+            if (aged || unreported)
             {
-                if (probedDesktop || task.Workspace != WorkspaceMode.Worktree || missingTurnBoundary.Contains(sessionId)
+                if (aged && probedDesktop || task.Workspace != WorkspaceMode.Worktree || missingTurnBoundary.Contains(sessionId)
                     || attempts >= GhostSeatRelease.MaxReleaseAttemptsPerSweep
-                    || task.CompletedAt is not DateTime completed || completed >= now - FinishedIdleLimit
-                    || task.RepliedAt >= now - FinishedIdleLimit || row.Agent.PoolReservedForRootTaskId is not null
-                    || _runtime?.TerminalProbes.GetValueOrDefault(sessionId).LastProbe > now.AddMinutes(-30))
+                    || task.CompletedAt is not DateTime completed || row.Agent.PoolReservedForRootTaskId is not null
+                    || aged && (completed >= now - FinishedIdleLimit || task.RepliedAt >= now - FinishedIdleLimit)
+                    || _runtime?.TerminalProbes.GetValueOrDefault(sessionId).LastProbe >
+                        (aged ? now.AddMinutes(-30) : now.AddSeconds(-30)))
                     continue;
-                probedDesktop = true;
+                probedDesktop |= aged;
                 attempts++;
                 try
                 {
                     using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     budget.CancelAfter(TimeSpan.FromSeconds(15));
-                    if (await ReleaseFinishedSeatAsync(task, row.Agent, sessionId, generation, now, budget.Token))
+                    if (await ReleaseFinishedSeatAsync(task, row.Agent, sessionId, generation, remote, now, budget.Token))
                     {
                         retire.Remove(row.Agent);
                         released++;
@@ -389,37 +395,54 @@ public sealed partial class AgentTaskDispatcher
 
     private static readonly TimeSpan FinishedIdleLimit = TimeSpan.FromDays(1);
 
+    private static bool UnreportedFailure(AgentTask task) =>
+        task is { Status: AgentTaskStatus.Failed, Result: null, ReportEvidence: AgentTaskReportEvidence.Legacy,
+            FailureCode: null, CompletionProgressEvidenceJson: null, VerificationCustodyContractVersion: null,
+            SourceLandingOperationId: null, RepliedAt: null } && !AgentTaskRoles.IsSpecialist(task.Role);
+
     private async Task<bool> ReleaseFinishedSeatAsync(
-        AgentTask task, Agent agent, Guid id, DateTime generation, DateTime now, CancellationToken ct)
+        AgentTask task, Agent agent, Guid id, DateTime generation, string? remote, DateTime now, CancellationToken ct)
     {
-        var cutoff = now - FinishedIdleLimit;
-        if (_runtime is null || _runners is null || _progressGit is null) return false;
+        var cutoff = remote is null ? now - FinishedIdleLimit : now.AddMinutes(-2);
+        if (_runtime is null || _runners is null) return false;
         var hint = _runtime.TerminalProbes.GetValueOrDefault(id).Binding;
         _runtime.TerminalProbes[id] = (now, hint);
-        if (!task.Ephemeral || !RunnerRequestIntent.IsDesktopBinding(task.RunnerId) || task.Kind != AgentTaskKind.Worker
-            || task.AgentSessionId != id || task.AgentId != agent.Id || task.DispatchedAt is null || task.DispatchedAt < generation
-            || task.WorktreePath is null || task.RepoPath is null || task.WorktreeBranch is null)
+        if (!task.Ephemeral || task.Kind != AgentTaskKind.Worker || task.AgentSessionId != id
+            || task.AgentId != agent.Id || task.DispatchedAt is null || task.DispatchedAt < generation)
             return false;
 
-        var runner = _runners.Resolve(null);
-        if ((await runner.GetAsync(id, ct)).TaskConversations is not [.., var owner] || owner.TaskId != task.Id
-            || owner.Attempt != task.Attempt || !SessionGeneration.Equal(owner.LaunchGeneration, generation))
-            return false;
+        var runner = _runners.Resolve(remote);
+        if (remote is null)
+        {
+            if (_progressGit is null || !RunnerRequestIntent.IsDesktopBinding(task.RunnerId)
+                || task.WorktreePath is null || task.RepoPath is null || task.WorktreeBranch is null
+                || (await runner.GetAsync(id, ct)).TaskConversations is not [.., var owner] || owner.TaskId != task.Id
+                || owner.Attempt != task.Attempt || !SessionGeneration.Equal(owner.LaunchGeneration, generation))
+                return false;
+        }
         if (await runner.GetCapabilitiesAsync(ct) is not { RunnerStoreId: Guid store, Features: { } features }
-            || store == Guid.Empty || !features.Contains(RunnerCapabilityFeatures.TerminalSeatReleaseV1))
+            || store == Guid.Empty || !features.Contains(RunnerCapabilityFeatures.TerminalSeatReleaseV1)
+            || remote is not null && !features.Contains(RunnerCapabilityFeatures.TerminalSeatDeliveryEvidenceV1))
             return false;
 
-        // Learn the native binding. The runner qualifies two stable reads and rechecks at the signal.
-        var request = new TerminalSeatObservationRequest(store, generation, hint ?? "", 0);
+        // A fresh remote dispatch has a pre-write capture. Never synthesize a floor for it.
+        var request = remote is null ? new TerminalSeatObservationRequest(store, generation, hint ?? "", 0)
+            : new TerminalSeatObservationRequest(store, generation, "", -1, UseCapturedDeliveryEvidence: true);
         var observed = await runner.ObserveTerminalSeatAsync(id, request, ct);
         if (observed.Transcript.BindingIdentity is { Length: > 0 } binding && binding != hint)
             _runtime.TerminalProbes[id] = (now, binding);
         if (observed.Status != TerminalSeatQualificationStatus.Qualified || string.IsNullOrEmpty(observed.Token)
+            || remote is not null && (observed.StableFor < TimeSpan.FromMinutes(2)
+                || observed.Transcript is not { Status: TerminalTranscriptReadStatus.Success, Verdict: TerminalTranscriptVerdict.Idle })
             || !await _runtime.CatchUpForCeilingAsync(id, generation, ct, allowHistoryWithoutReadiness: true))
             return false;
 
-        var publication = await CheckPublicationAsync(task, _progressGit, ct);
-        if (publication is null) return false;
+        bool? publication = null;
+        if (remote is null)
+        {
+            publication = await CheckPublicationAsync(task, _progressGit!, ct);
+            if (publication is null) return false;
+        }
 
         // Requeue and delivery take the queue gate. Reuse takes the previous task,
         // session and physical agent in this order. Keep Git outside those locks.
@@ -435,20 +458,23 @@ public sealed partial class AgentTaskDispatcher
             if (!PoolDelegateRelease.CanRelease(agent) || !StillWarm(agent, id) || agent.PoolReservedForRootTaskId is not null
                 || await _store.ReadAdmissionRevisionAsync(task.Id, task.ConcurrencyToken, task.Status, ct) is not { } current
                 || current.Attempt != task.Attempt || current.AgentSessionId != id || current.AgentId != agent.Id
-                || current.DispatchedAt != task.DispatchedAt || await _store.HasSeatHoldAsync(agent.Id, id, task.Id, cutoff, ct))
+                || current.DispatchedAt != task.DispatchedAt || remote is not null && !UnreportedFailure(current)
+                || await _store.HasSeatHoldAsync(agent.Id, id, task.Id, cutoff, ct))
                 return false;
 
             var session = await _store.FindTrackedSessionAsync(id, ct);
             if (session is not { Status: SessionStatus.Running, EndedAt: null, StandingAgentId: null,
-                    CardId: null, WorktreeId: null, RunnerId: null, RunnerCwd: null, SessionBackend: SessionBackend.PtyHost }
-                || session.StartedAt != generation || session.Cwd != task.WorktreePath || session.AgentKind != task.AgentKind
+                    CardId: null, WorktreeId: null, SessionBackend: SessionBackend.PtyHost }
+                || session.StartedAt != generation || session.RunnerId != remote || session.AgentKind != task.AgentKind
+                || remote is null && (session.RunnerCwd is not null || session.Cwd != task.WorktreePath)
+                || remote is not null && (session.RunnerStoreId != store || _runners.GetLiveStoreId(remote) != store)
                 || session.LastSeenAt == default || session.LastSeenAt >= cutoff || session.CodexTokenCountAt >= cutoff
                 || await _store.Tasks.LatestTranscriptAtAsync(id, ct) is not DateTime last || last >= cutoff
                 || await _store.IsWorkingAsync(id, ct) || await AgentTaskReplyService.HasOpenQuestionToolAsync(_store.Replies, id, ct)
                 || _runtime.HasPendingTerminalInput(id) || _launchQueue.Owns(id))
                 return false;
 
-            if (!publication.Value)
+            if (publication == false)
             {
                 await RecordUnpublishedAsync(task, session, agent, now, ct);
                 await tx.CommitAsync(ct);
@@ -457,7 +483,8 @@ public sealed partial class AgentTaskDispatcher
 
             var action = Guid.NewGuid();
             var result = await runner.ReleaseTerminalSeatAsync(id, new(action, request, observed.Token), ct);
-            if (!result.ConfirmsExit || result.ActionId != action) return false;
+            if (!result.ConfirmsExit || result.ActionId != action || result.SessionId != id
+                || !SessionGeneration.Equal(result.AcceptedStartedAt, generation)) return false;
             SessionTermination.Record(session, SessionTerminationSource.SystemRequest);
             session.Status = SessionStatus.Stopped;
             session.EndedAt = session.LastSeenAt = UtcNow();
