@@ -147,6 +147,12 @@ public sealed class EvidenceSupplementalDeletionGuardTests
         result.Exit.ShouldBe(2, "c1024-deleted-blob-recoverable");
         result.Output.ShouldContain("EVIDENCE error reason=git_result_cat-file");
         File.Exists(ownedBlob).ShouldBeFalse();
+        var inventory = await InventoryAsync(f, b);
+        inventory.Exit.ShouldBe(2);
+        inventory.Output.ShouldContain("EVIDENCE error reason=tree_size oid=" + blob.Oid);
+        var unavailable = await Should.ThrowAsync<InvalidOperationException>(() => f.TreeAsync(b));
+        unavailable.Message.ShouldContain(blob.Oid);
+        unavailable.Message.ShouldContain(blob.Path);
     }
 
     [Test]

@@ -32,7 +32,7 @@ public sealed class EvidenceGitFixtureTests
             await full.GitAsync("-C", cold, "cat-file", "-s", report);
 
         await using var borrowed = await EvidenceGitFixture.CreateAsync(anchored: true, source: cold, anchor: anchor);
-        (await borrowed.GitAsync("ls-tree", "-rl", anchor)).ShouldNotContain("BAD");
+        // TreeAsync requires a numeric size for each blob, including outside.txt.
         (await borrowed.TreeAsync(anchor)).ShouldBe(expected);
     }
 

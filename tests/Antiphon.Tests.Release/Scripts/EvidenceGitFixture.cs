@@ -18,6 +18,7 @@ internal sealed class EvidenceGitFixture : IAsyncDisposable
     internal delegate EvidenceGitResult GitHook(string repository, IReadOnlyList<string> arguments, TextWriter output);
 
     internal const string Anchor = "bb5fa774cd56f85ee6f0b1122c198192427e5ddf";
+    private static readonly Lazy<Task> AnchorReady = new(() => new EvidenceGitFixture().PrepareAnchorAsync(Source, Anchor));
     internal string Root { get; } = Path.Combine(Path.GetTempPath(), "c1015-" + Guid.NewGuid().ToString("N"));
     internal string Repo => Path.Combine(Root, "repo");
     internal string Base { get; private set; } = "";
@@ -41,7 +42,11 @@ internal sealed class EvidenceGitFixture : IAsyncDisposable
             Directory.CreateDirectory(f.Root);
             Directory.CreateDirectory(Path.Combine(f.Root, "home"));
             if (anchored)
+            {
+                if (source is null) await AnchorReady.Value;
+                else await f.PrepareAnchorAsync(source, anchor);
                 await f.RequiredAsync("git", ["clone", "--shared", "--no-checkout", "--", source ?? Source, f.Repo], cwd: f.Root);
+            }
             else
             {
                 Directory.CreateDirectory(f.Repo);
@@ -69,6 +74,26 @@ internal sealed class EvidenceGitFixture : IAsyncDisposable
             return f;
         }
         catch { await f.DisposeAsync(); throw; }
+    }
+
+    // A shared alternate cannot lazy-fetch its lender's promised blobs. Both inventories
+    // size the full anchor tree, so fill the source's object cache once, without moving refs.
+    private async Task PrepareAnchorAsync(string source, string anchor)
+    {
+        var objects = await RequiredAsync("git", ["rev-list", "--objects", "--no-object-names",
+            "--missing=print", "--no-walk", anchor], cwd: source);
+        var missing = objects.Split('\n').Where(line => line.StartsWith('?')).Select(line => line[1..].Trim()).ToArray();
+        if (missing.Length == 0) return;
+
+        var promisor = await RunAsync("git", ["config", "--bool", "--get", "remote.origin.promisor"], cwd: source);
+        if (promisor.Exit == 0 && promisor.Output.Trim() == "true")
+        {
+            var fetch = await RunAsync("git", ["fetch", "--stdin", "--no-write-fetch-head", "--no-tags",
+                "--no-prune", "--no-auto-maintenance", "--no-recurse-submodules", "--refmap=", "origin"],
+                Encoding.ASCII.GetBytes(string.Join('\n', missing) + "\n"), source);
+            if (fetch.Exit == 0) return;
+        }
+        throw new InvalidOperationException($"Evidence anchor {anchor} needs {missing.Length} missing Git objects including {missing[0]}. Fetch the complete anchor tree in the source clone.");
     }
 
     internal async Task<Result> RunAsync(string file, IEnumerable<string> arguments, byte[]? input = null, string? cwd = null)
@@ -203,7 +228,11 @@ internal sealed class EvidenceGitFixture : IAsyncDisposable
         {
             var tab = x.IndexOf('\t');
             var fields = x[..tab].Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            return new Entry(x[(tab + 1)..], fields[0], fields[2], fields[1] == "commit" ? 0 : long.Parse(fields[3]), fields[1]);
+            var path = x[(tab + 1)..];
+            long size = 0;
+            if (fields[1] != "commit" && !long.TryParse(fields[3], out size))
+                throw new InvalidOperationException($"Cannot size Git blob {fields[2]} at {commit}:{path} ({fields[3]}).");
+            return new Entry(path, fields[0], fields[2], size, fields[1]);
         }).ToArray();
     }
     // Independent C# oracle, never sourced from production or candidate diff.
