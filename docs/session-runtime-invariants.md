@@ -2596,13 +2596,27 @@ commit guidance.
 These obligations remain due with `CheckEnabled=false` or `CheckMaxCount=0`.
 They clear `NextCheckAt` and do not arm the legacy failure reminder. Historical
 no-outbox failures retain that reminder path; already-lost historical notes are
-not reconstructed. A task retry preserves the earlier obligation, while another
-Failed event owns a distinct notification. Board, None and missing-parent routes
-create no caller obligation. Ordinary post-dispatch failure behavior is unchanged.
+not reconstructed. A retry retains the earlier payload for inspection.
+Before first delivery, an obsolete end closes as NotRequired. Another Failed event
+owns a distinct notification. Board, None and missing-parent routes
+create no caller obligation. Post-dispatch failures use this same obligation, including the dead-session sweep.
+Only historical failures without an outbox row need reconstruction.
 Canceled, missing and attempt-exhausted authoritative queue rows remain unconfirmed
 and are never replaced. Only the complete matching caller UserPrompt above the
 attempt floor confirms delivery. Pinned by PreDispatchFailureDeliveryTests and the
 existing role-policy refusal, failure-reminder and watchdog integration checks.
+
+### Task ends and caller replacement (CARD-2865)
+
+Session reports, cancellation and dispatcher failure commit the end, its event
+and its notification together. The task revision is checked under its row lock
+before saving. A stopped caller can hold unattempted Pending work. Fresh moves
+that row and a missed insert follows the standing owner to its current session.
+The original snapshot stays fixed. Before first enqueue and first submission,
+check the event against the current status, attempt when recorded and settlement
+time. Reopened tasks retire stale input. Once attempted, the existing receipt
+rules apply. An unclaimed Blocked report ages out on the same receipt deadline
+as a terminal report, without ending the task or recording a receipt.
 
 ### Profile-v1 completion obligation (CARD-0544 D-9)
 

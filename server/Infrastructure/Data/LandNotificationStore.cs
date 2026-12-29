@@ -54,7 +54,7 @@ public sealed class LandNotificationStore(AppDbContext db) : ILandNotificationSt
         from n in db.AgentTaskLandNotifications
         join t in tasks on n.TaskId equals t.Id
         join e in db.AgentTaskEvents on n.SourceEventId equals e.Id
-        where e.AgentTaskId == t.Id
+        where e.AgentTaskId == t.Id && (e.LoadAttempt == null || e.LoadAttempt == t.Attempt)
             && (t.CompletedAt == e.At || t.CompletedAt == null && t.Status == AgentTaskStatus.Blocked
                 && t.FailureCode == AgentTaskFailureCode.SubscriptionQuotaExceeded)
             && (t.Status == AgentTaskStatus.Blocked && e.Type == AgentTaskEventType.Blocked
@@ -71,6 +71,7 @@ public sealed class LandNotificationStore(AppDbContext db) : ILandNotificationSt
          join agent in db.Agents on previous.StandingAgentId equals agent.Id
          join current in db.AgentSessions on agent.Id equals current.StandingAgentId
          where previous.Id == sessionId && current.Id != sessionId
+             && (previous.Status == SessionStatus.Stopped || previous.Status == SessionStatus.Failed)
              && agent.PersistentSessionId == current.Id.ToString()
          select (Guid?)current.Id).SingleOrDefaultAsync(ct);
 
