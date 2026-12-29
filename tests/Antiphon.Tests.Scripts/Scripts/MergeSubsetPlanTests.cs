@@ -44,8 +44,12 @@ public sealed class MergeSubsetPlanTests
             gate.Project.ShouldBe("tests/Antiphon.Tests.Scripts");
             gate.Min.ShouldBe(3, "the second prefix matches two methods in a sibling partial");
             var main = plan.Rows.Where(r => r.Project == "tests/Antiphon.Tests").ToArray();
-            main.ShouldContain(r => r.Filter.Contains("C1514_Checkpoint_workers_are_separate_from_the_git_lane")
-                || r.Filter.Contains("(ProcessSpawnLimitTests*)") && r.Min >= 90);
+            const string limiterCase = "/Antiphon.Tests/Antiphon.Tests/ProcessSpawnLimitTests/Process_spawning_classes_carry_the_limiter";
+#pragma warning disable TPEXP // Interpret the generated filter with the real MTP matcher.
+            var properties = new PropertyBag();
+            main.ShouldContain(r => ParseFilter(r.Filter).MatchesFilter(limiterCase, properties),
+                $"{platform} plan must select {limiterCase}");
+#pragma warning restore TPEXP
             main.ShouldContain(r => r.Filter.Contains("Forced_retire_requires_the_operator_token")
                 || r.Filter.Contains("(PhoneHomeRollingRunnerTests*)"));
             main.ShouldContain(r => r.Filter.Contains("DedicatedConfigOwnsTrustAndEvidence")
@@ -77,15 +81,13 @@ public sealed class MergeSubsetPlanTests
                     Excluded: !companion && (type.Explicit || method.Explicit)
                         || (windows ? type.LinuxOnly || method.LinuxOnly : type.WindowsOnly || method.WindowsOnly)))).ToArray();
 #pragma warning disable TPEXP // Same MTP matcher used by MergeHighRadiusSubsetTests.
-            static TreeNodeFilter Filter(string text) => (TreeNodeFilter)Activator.CreateInstance(typeof(TreeNodeFilter),
-                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, [text], null)!;
             var bag = new PropertyBag();
             if (request.Id.StartsWith("CP-invariants-", StringComparison.Ordinal))
             {
                 if (!windows) parts.Single().Filter.ShouldBe(request.Filter);
                 if (windows && request.Id == "CP-invariants-tests")
                 {
-                    bool Matches(string method) => parts.Any(part => Filter(part.Filter).MatchesFilter(
+                    bool Matches(string method) => parts.Any(part => ParseFilter(part.Filter).MatchesFilter(
                         "/Antiphon.Tests/Antiphon.Tests.Invariants/ScriptModelSpawnLaneTests/" + method, bag));
                     Matches("Script_model_families_use_the_wide_lane").ShouldBeTrue();
                     Matches("Probe_A_overlaps_probe_B").ShouldBeFalse();
@@ -97,12 +99,12 @@ public sealed class MergeSubsetPlanTests
                     continue;
                 }
             }
-            var selector = Filter(request.Filter);
+            var selector = ParseFilter(request.Filter);
             var expected = cases.Where(c => selector.MatchesFilter(c.Path, bag)).ToArray();
             expected.ShouldNotBeEmpty(request.Id);
             var actual = parts.SelectMany(part =>
             {
-                var filter = Filter(part.Filter);
+                var filter = ParseFilter(part.Filter);
                 var found = cases.Where(c => filter.MatchesFilter(c.Path, bag)).ToArray();
                 found.Sum(c => c.Cases).ShouldBe(part.Min, part.Id);
                 return found;
@@ -126,8 +128,7 @@ public sealed class MergeSubsetPlanTests
 #pragma warning disable TPEXP // Interpret the generated filter with the real MTP matcher.
             foreach (var row in plan.Rows)
             {
-                var filter = (TreeNodeFilter)Activator.CreateInstance(typeof(TreeNodeFilter),
-                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, [row.Filter], null)!;
+                var filter = ParseFilter(row.Filter);
                 filter.MatchesFilter($"/Antiphon.Tests/Antiphon.Tests.Scripts/LiveLaneIsolationTests/{explicitMethod}",
                     new PropertyBag()).ShouldBeFalse(row.Filter);
             }
@@ -470,6 +471,11 @@ public sealed class MergeSubsetPlanTests
             Project = "tests/Antiphon.Tests",
             Filter = "/*/*/" + type + "/" + method,
         };
+
+#pragma warning disable TPEXP // Use the MTP filter parser for the same syntax TUnit executes.
+    private static TreeNodeFilter ParseFilter(string text) => (TreeNodeFilter)Activator.CreateInstance(typeof(TreeNodeFilter),
+        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, [text], null)!;
+#pragma warning restore TPEXP
 
     private static string RepoRoot()
     {
