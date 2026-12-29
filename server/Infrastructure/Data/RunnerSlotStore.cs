@@ -36,8 +36,11 @@ public sealed class RunnerSlotStore(AppDbContext db) : IRunnerSlotStore
         if (localCustodyOnly)
         {
             const string local = PendingCustodyReleasePrefix + PhoneHomeProtocol.LocalRunnerId + ":";
+            const string stop = RunnerSlotIntentMarkers.KillGeneration + PhoneHomeProtocol.LocalRunnerId + ":";
             query = query.Where(incident => incident.FailureReason!.StartsWith(local)
-                && !incident.FailureReason.Substring(local.Length).Contains(":"));
+                    && !incident.FailureReason.Substring(local.Length).Contains(":")
+                || incident.FailureReason!.StartsWith(stop)
+                    && !incident.FailureReason.Substring(stop.Length).Contains(":"));
         }
         return query
             .OrderBy(incident => incident.CreatedAt)

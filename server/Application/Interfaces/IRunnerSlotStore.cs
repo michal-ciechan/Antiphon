@@ -21,7 +21,7 @@ public interface IRunnerSlotStore
 
     /// <summary>
     /// Pending release intents, oldest first, untracked. <paramref name="localCustodyOnly"/> keeps only local
-    /// custody-release retries.
+    /// custody-release and generation stop retries.
     /// </summary>
     Task<List<RunnerSlotPendingIntent>> ListPendingAsync(bool localCustodyOnly, CancellationToken ct);
 
