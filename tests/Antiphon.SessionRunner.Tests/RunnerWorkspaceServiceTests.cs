@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -14,6 +15,36 @@ namespace Antiphon.SessionRunner.Tests;
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed class RunnerWorkspaceServiceTests
 {
+    [Test]
+    [Arguments("deadline")]
+    [Arguments("git-error")]
+    public async Task C0837_Repair_keeps_sha_list_when_patch_comparison_cannot_finish(string failure)
+    {
+        using var scratch = Scratch.Create();
+        var service = scratch.Service(scratch.Clone);
+        var mirror = (await service.MirrorAsync(new(Scratch.Branch, scratch.Sha, "task-deadbeef"), default)).Path;
+        File.WriteAllText(Path.Combine(mirror, "more.txt"), "more");
+        var local = ScratchGit.CommitPath(mirror, "more.txt", "local work", "c0837");
+        // A completed comparison would suppress the local commit as patch-equivalent.
+        File.WriteAllText(Path.Combine(scratch.Origin, "more.txt"), "more");
+        ScratchGit.CommitPath(scratch.Origin, "more.txt", "equivalent work", "c0837").ShouldNotBe(local);
+        var clock = new FakeTimeProvider();
+        service.PatchClock = clock;
+        var attempts = 0;
+        service.GitCallForTest = args =>
+        {
+            if (!args.Contains("--cherry-mark")) return;
+            attempts++;
+            if (failure == "deadline") clock.Advance(TimeSpan.FromSeconds(20));
+            else args[1] = "invalid-command";
+        };
+
+        var result = await service.PublishAsync(new(mirror, Scratch.Branch, scratch.Sha, scratch.Sha, false), default);
+
+        attempts.ShouldBe(1);
+        result.UnpublishedCommits.ShouldBe(new[] { local + " local work" });
+        result.Pushed.ShouldBeFalse();
+    }
 
     [Test]
     public async Task C1213_PublishBothFormsChecksTail()

@@ -36,6 +36,124 @@ namespace Antiphon.Tests.Application;
 public sealed partial class PhoneHomeRollingRunnerTests
 {
     [Test]
+    [Arguments("pin", AgentTaskRole.Custom, "detached")]
+    [Arguments("master", AgentTaskRole.Review, "detached")]
+    [Arguments("behind", AgentTaskRole.Code, "behind")]
+    [Arguments("diverged", AgentTaskRole.Code, "diverged")]
+    [Arguments("rebase", AgentTaskRole.Custom, "rebase")]
+    [Arguments("dirty", AgentTaskRole.Investigate, "dirty")]
+    [Arguments("dirty-pushed", AgentTaskRole.Code, "dirty")]
+    [Arguments("unavailable", AgentTaskRole.Review, "could not be inspected")]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task C0837_Repair_warns_once_without_missing_commits(string scenario, AgentTaskRole role, string warning)
+    {
+        await using var rolling = await RollingWorld.StartAsync(new RollingOptions { PeerBWorkspacePublish = false });
+        await using var world = await RunnerSettlementWorld.CreateAsync(role);
+        var git = world.Git;
+        var published = role == AgentTaskRole.Code ? await git.RunnerPushAsync("first.txt", "first") : git.Baseline;
+        var mirror = await ConnectMirrorAsync(world, rolling, scenario == "unavailable");
+        switch (scenario)
+        {
+            case "pin":
+                ScratchGit.Detach(mirror);
+                break;
+            case "master":
+                ScratchGit.Detach(mirror);
+                File.WriteAllText(Path.Combine(mirror, "land.txt"), "land");
+                var landed = ScratchGit.CommitPath(mirror, "land.txt", "land from mirror", "c0837");
+                ScratchGit.Push(mirror, "HEAD:refs/heads/master");
+                ScratchGit.RefSha(git.Origin, "refs/heads/master").ShouldBe(landed);
+                break;
+            case "behind":
+                ScratchGit.ResetHard(mirror, git.Baseline);
+                break;
+            case "diverged":
+                ScratchGit.ResetHard(mirror, git.Baseline);
+                File.WriteAllText(Path.Combine(mirror, "other.txt"), "other");
+                ScratchGit.CommitPath(mirror, "other.txt", "other branch", "c0837");
+                ScratchGit.Push(mirror, git.FullRef + ":refs/heads/rescue");
+                break;
+            case "rebase":
+                Directory.CreateDirectory(Path.Combine(ScratchGit.GitDir(mirror), "rebase-merge"));
+                break;
+            case "dirty":
+            case "dirty-pushed":
+                File.WriteAllText(Path.Combine(mirror, "unfinished.txt"), "unfinished");
+                break;
+        }
+
+        await world.SettleAsync(RunnerSettlementWorld.Report("Work complete."));
+
+        var note = (await world.NoteAsync())!.Body;
+        world.Task.Status.ShouldBe(AgentTaskStatus.Succeeded, note);
+        ScratchGit.Head(git.Worktree).ShouldBe(published);
+        note.ShouldNotContain("commits not pushed");
+        note.ShouldNotContain("cherry-pick");
+        note.ShouldContain(warning);
+        note.Split("Runner mirror ").Length.ShouldBe(2, note);
+        (await world.EventsAsync()).Count(e => e.Type == AgentTaskEventType.Warning
+            && e.Detail.Contains("Runner mirror ") && e.Detail.Contains(warning)).ShouldBe(1);
+    }
+
+    [Test]
+    [Arguments("failed", AgentTaskStatus.Failed)]
+    [Arguments("blocked", AgentTaskStatus.Blocked)]
+    [Arguments("canceled", AgentTaskStatus.Canceled)]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task C0837_Repair_names_unpushed_work_without_publishing_it(string verdict, AgentTaskStatus expected)
+    {
+        await using var rolling = await RollingWorld.StartAsync();
+        await using var world = await RunnerSettlementWorld.CreateAsync();
+        var mirror = await ConnectMirrorAsync(world, rolling);
+        File.WriteAllText(Path.Combine(mirror, "local.txt"), "local");
+        var sha = ScratchGit.CommitPath(mirror, "local.txt", "unfinished work", "c0837");
+        if (expected == AgentTaskStatus.Canceled)
+        {
+            await using var scope = world.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<AgentTaskService>().CancelAsync(world.TaskId, default, "Stop here.");
+            await world.ReloadAsync();
+        }
+        else
+            await world.SettleAsync("Stop here.\n" + DelegationReportFormatter.ReportToken(world.TaskId, verdict));
+
+        world.Task.Status.ShouldBe(expected);
+        ScratchGit.Head(mirror).ShouldBe(sha);
+        ScratchGit.Head(world.Git.Worktree).ShouldBe(world.Git.Baseline);
+        ScratchGit.RefSha(world.Git.Origin, world.Git.FullRef).ShouldBe(world.Git.Baseline);
+        var line = $"1 commits not pushed: {sha} unfinished work";
+        var note = await world.NoteAsync();
+        note.ShouldNotBeNull();
+        note.Body.ShouldContain("Stop here.");
+        note.Body.Split(line).Length.ShouldBe(2, note.Body);
+        (await world.EventsAsync()).Count(e => e.Type == AgentTaskEventType.Warning && e.Detail.Contains(line)).ShouldBe(1);
+        var request = rolling.PeerA.Incoming.Single(f => f.Operation == PhoneHomeOperation.WorkspacePublish)
+            .Payload!.Value.Deserialize<PhoneHomeWorkspacePublishRequest>(PhoneHomeFraming.Json)!;
+        request.Publish.ShouldBeFalse();
+    }
+
+    private static async Task<string> ConnectMirrorAsync(RunnerSettlementWorld world, RollingWorld rolling,
+        bool unavailable = false)
+    {
+        var mirror = await CreatePublishMirrorAsync(world.Git);
+        var dispatcher = PublishDispatcher(world.Git);
+        rolling.PeerA.Reply = frame => frame.Operation == PhoneHomeOperation.WorkspacePublish
+            ? dispatcher.DispatchAsync(frame, CancellationToken.None).GetAwaiter().GetResult()
+            : null;
+        await using var db = world.CreateContext();
+        var task = await db.AgentTasks.SingleAsync();
+        task.RemoteWorktreePath = mirror;
+        if (unavailable) task.RunnerId = RollingRunnerSettings.Server2Temp;
+        await db.SaveChangesAsync();
+        world.ConfigureServices = services =>
+        {
+            services.AddSingleton<ISessionRunnerDirectory>(rolling.RunnerDirectory);
+            services.AddScoped(_ => PublishSync(world.Git, rolling.RunnerDirectory));
+        };
+        await world.RestartServicesAsync();
+        return mirror;
+    }
+
+    [Test]
     [Arguments("partial")]
     [Arguments("detached")]
     [Arguments("rebase")]
@@ -51,19 +169,7 @@ public sealed partial class PhoneHomeRollingRunnerTests
         var git = world.Git;
         var published = scenario is "detached" or "rebase" or "dirty"
             ? git.Baseline : await git.RunnerPushAsync("first.txt", "first");
-        var mirror = await CreatePublishMirrorAsync(git);
-        var dispatcher = PublishDispatcher(git);
-        rolling.PeerA.Reply = frame => frame.Operation == PhoneHomeOperation.WorkspacePublish
-            ? dispatcher.DispatchAsync(frame, CancellationToken.None).GetAwaiter().GetResult()
-            : null;
-        await using (var db = world.CreateContext())
-        {
-            (await db.AgentTasks.SingleAsync()).RemoteWorktreePath = mirror;
-            await db.SaveChangesAsync();
-        }
-        world.ConfigureServices = services => services.AddScoped<IRemoteSettlementSync>(
-            _ => PublishSync(git, rolling.RunnerDirectory));
-        await world.RestartServicesAsync();
+        var mirror = await ConnectMirrorAsync(world, rolling);
 
         static string Commit(string path, string subject)
         {

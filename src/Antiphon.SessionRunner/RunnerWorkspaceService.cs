@@ -127,6 +127,8 @@ public sealed partial class RunnerWorkspaceService
     /// </summary>
     internal Action<string[]>? GitCallForTest { get; set; }
 
+    internal TimeProvider PatchClock { get; set; } = TimeProvider.System;
+
     public async Task<PhoneHomeWorkspaceMirrorResponse> MirrorAsync(
         PhoneHomeWorkspaceMirrorRequest request, CancellationToken ct)
     {
