@@ -286,9 +286,9 @@ build across its named method or class rows and does not include the full Unit l
 
 The [cache and receipt repairs](superpowers/plans/2026-12-29-cache-and-receipt-repairs.md)
 use a single shell harness per cold-marker case. It writes one eight-line marker,
-stubs Docker and checks the actual exit and diagnosis. Preview starts eight external
-utilities on that path and prune starts seven, including fixture setup and cleanup.
-The existing saved-donor fixture adds 14 jq evaluations across the zero and refusal
+stubs Docker and checks the actual exit and diagnosis. Preview starts 17 external
+utilities on that path and prune starts 16, including fixture setup and cleanup.
+The existing saved-donor fixture adds 15 jq evaluations across the zero and refusal
 cases. The Bash harness and its tool starts are local on Linux. Windows needs WSL with
 Linux jq, so the Windows process-start estimate is provisional. The existing
 assembly-local limiter bounds each shell case, and the jq availability probe is
