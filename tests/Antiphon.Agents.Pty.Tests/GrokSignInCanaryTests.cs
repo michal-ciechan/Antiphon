@@ -1,3 +1,4 @@
+using Antiphon.FakeLlmApi;
 using Antiphon.Agents.Pty;
 using Shouldly;
 using TUnit.Core;
@@ -25,7 +26,6 @@ public class GrokSignInCanaryTests
         GkSession.SkipIfNotEligible();
         var log = GkSession.MeasurementLog(nameof(Detector_matches_the_live_sign_in_screen_within_10s));
         var sessionId = Guid.NewGuid().ToString("D");
-        var cwd = GkSession.TempCwd();
         var freshHome = Directory.CreateTempSubdirectory("antiphon-grok-signin-home").FullName;
         try
         {
@@ -33,12 +33,8 @@ public class GrokSignInCanaryTests
             await runner.StartAsync(
                 GkSession.GrokExePath,
                 GkSession.LaunchArgs(sessionId),
-                cwd: cwd,
-                env: new Dictionary<string, string>
-                {
-                    ["GROK_HOME"] = freshHome,
-                    ["GROK_DISABLE_AUTOUPDATER"] = "1",
-                },
+                cwd: DisposableGrok.CreateWorkspace(freshHome),
+                env: DisposableGrok.EnvironmentFor(freshHome),
                 cols: 120,
                 rows: 30);
 
@@ -70,7 +66,6 @@ public class GrokSignInCanaryTests
         finally
         {
             GkSession.BestEffortDelete(freshHome);
-            GkSession.BestEffortDelete(cwd);
         }
     }
 }

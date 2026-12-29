@@ -1,3 +1,4 @@
+using Antiphon.FakeLlmApi;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -56,7 +57,8 @@ public sealed class GrokRulesCompactionAcceptanceTests
             if (key.StartsWith("GROK_", StringComparison.OrdinalIgnoreCase) || key.StartsWith("XAI_", StringComparison.OrdinalIgnoreCase)
                 || key.StartsWith("X_LLM_", StringComparison.OrdinalIgnoreCase)) env[key] = "";
         }
-        env["GROK_HOME"] = home; env["GROK_AUTH_PATH"] = authPath; env["GROK_DISABLE_AUTO_UPDATER"] = "1";
+        env = DisposableGrok.EnvironmentFor(home, env);
+        env["GROK_AUTH_PATH"] = authPath; env["GROK_DISABLE_AUTO_UPDATER"] = "1";
         var keys = Enumerable.Range(0, 6).Select(_ => Enumerable.Range(0, 3).Select(_ => "K" + Guid.NewGuid().ToString("N")).ToArray()).ToArray();
         var expected = Enumerable.Range(0, 6).Select(_ => Enumerable.Range(0, 3).Select(_ => "V" + Guid.NewGuid().ToString("N")).ToArray()).ToArray();
         var audit = "AUDIT-" + Guid.NewGuid().ToString("N");

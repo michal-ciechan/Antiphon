@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="LibGit2Sharp" Version="0.32.0" />
     <InternalsVisibleTo Include="Antiphon.Tests" />
     <!-- Slice 18: the real-CLI Codex canary that writes the fixture marker moved to the Codex suite. -->
     <InternalsVisibleTo Include="Antiphon.Agents.Codex.Tests" />
