@@ -156,7 +156,8 @@ public sealed class TrackerCardStatePushService : ICardStatePush
             var closeBody = BuildCloseComment(card);
             try
             {
-                await tracker.PostCommentAsync(config, issueRef.ExternalId, closeBody, ct);
+                await PostStateCommentOnceAsync(
+                    tracker, config, issueRef, closeBody, card.CompletedAt ?? card.UpdatedAt, ct);
                 await tracker.SetStateAsync(config, issueRef.ExternalId, "closed", reason, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -184,7 +185,7 @@ public sealed class TrackerCardStatePushService : ICardStatePush
                 var body = BuildReopenComment(card, reopen);
                 try
                 {
-                    await tracker.PostCommentAsync(config, issueRef.ExternalId, body, ct);
+                    await PostStateCommentOnceAsync(tracker, config, issueRef, body, reopen.CreatedAt, ct);
                     await tracker.SetStateAsync(config, issueRef.ExternalId, "open", "reopened", ct);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -201,6 +202,33 @@ public sealed class TrackerCardStatePushService : ICardStatePush
 
         return new StatePushOutcome(0, null);
     }
+
+    /// <summary>
+    /// CARD-2870: the comment goes out before the state, so when the state call failed after it, the comment is already on
+    /// the issue and no row says so. The issue itself is asked: a comment of this card with the same first line, not older
+    /// than the change it announces, is that comment. The slack is the comment pull's own, for two clocks.
+    /// </summary>
+    private static async Task PostStateCommentOnceAsync(
+        IBidirectionalIssueTracker tracker,
+        IssueTrackerConfig config,
+        ExternalIssueRef issueRef,
+        string body,
+        DateTime changedAt,
+        CancellationToken ct)
+    {
+        var since = changedAt.AddSeconds(-60);
+        var posted = await tracker.FetchCommentsSinceAsync(config, since, ct);
+        if (posted.Any(c => string.Equals(c.IssueExternalId, issueRef.ExternalId, StringComparison.Ordinal)
+                            && c.CreatedAt >= since
+                            && string.Equals(FirstLine(c.Body), FirstLine(body), StringComparison.Ordinal)
+                            && TrackerSyncMarkers.TryReadTrailingSystemCommentMarker(c.Body, out var cardId)
+                            && cardId == issueRef.CardId))
+            return;
+
+        await tracker.PostCommentAsync(config, issueRef.ExternalId, body, ct);
+    }
+
+    private static string FirstLine(string text) => text.Split('\n', 2)[0].TrimEnd();
 
     /// <summary>
     /// CARD-2866: the comment and the state are public now. Their cursor is saved before any further call can fail, even

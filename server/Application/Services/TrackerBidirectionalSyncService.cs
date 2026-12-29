@@ -461,8 +461,11 @@ public sealed class TrackerBidirectionalSyncService
             // fails while nothing is public that the next run would send again.
             if (TrackerCardStatePushService.StateDiffers(issueRef))
                 await _unitOfWork.SaveAsync(ct);
-            stateChanges += (await _cardStatePush.PushStateAsync(
-                tracker, config, issueRef, utcNow, changes, ct)).Changed;
+            var state = await _cardStatePush.PushStateAsync(tracker, config, issueRef, utcNow, changes, ct);
+            stateChanges += state.Changed;
+            // CARD-2870: what follows stamps LastOutboundSyncedAt, and a reopen older than that stamp is never tried again.
+            if (state.Failure is not null)
+                continue;
 
             commentsOut += await PushContentEditCommentsAsync(
                 tracker, config, issueRef, cardChangeWatermark, utcNow, changes, ct);

@@ -17,8 +17,10 @@ internal sealed class FakeBidirectionalTracker(TrackerKind kind) : IBidirectiona
     public bool HangOnSetState { get; set; }
     /// <summary>List open issues only, as the active_states filter of the real tracker does.</summary>
     public bool ListOpenOnly { get; set; }
-    /// <summary>Asked before each write (<c>comment</c>, <c>label</c> or <c>create</c>); a returned exception fails that call.</summary>
+    /// <summary>Asked before each write (<c>comment</c>, <c>label</c>, <c>state</c> or <c>create</c>) and before the comment listing (<c>comments</c>); a returned exception fails that call.</summary>
     public Func<string, Exception?>? Fault { get; set; }
+    /// <summary>What the tracker stamps a posted comment with.</summary>
+    public TimeProvider Clock { get; set; } = TimeProvider.System;
     public List<(string ExternalId, string Body)> PostCommentCalls { get; } = [];
     public List<(string ExternalId, string State, string? StateReason)> SetStateCalls { get; } = [];
     public List<(string Title, string Body, IReadOnlyList<string> Labels)> CreateIssueCalls { get; } = [];
@@ -68,8 +70,11 @@ internal sealed class FakeBidirectionalTracker(TrackerKind kind) : IBidirectiona
     }
 
     public Task<IReadOnlyList<TrackedIssueComment>> FetchCommentsSinceAsync(
-        IssueTrackerConfig config, DateTime? since, CancellationToken ct) =>
-        Task.FromResult(CommentsSince);
+        IssueTrackerConfig config, DateTime? since, CancellationToken ct)
+    {
+        Fail("comments");
+        return Task.FromResult(CommentsSince);
+    }
 
     public Task<TrackedIssueComment> PostCommentAsync(
         IssueTrackerConfig config, string externalId, string body, CancellationToken ct)
@@ -83,7 +88,7 @@ internal sealed class FakeBidirectionalTracker(TrackerKind kind) : IBidirectiona
         var comment = new TrackedIssueComment(
             id, externalId, "sync-bot", body,
             $"https://github.test/{externalId}#issuecomment-{id}",
-            DateTime.UtcNow, DateTime.UtcNow);
+            Clock.GetUtcNow().UtcDateTime, Clock.GetUtcNow().UtcDateTime);
         if (EchoPostedComments)
             CommentsSince = CommentsSince.Append(comment).ToList();
         return Task.FromResult(comment);
@@ -128,6 +133,7 @@ internal sealed class FakeBidirectionalTracker(TrackerKind kind) : IBidirectiona
     {
         if (HangOnSetState)
             await Task.Delay(Timeout.Infinite, ct);
+        Fail("state");
 
         SetStateCalls.Add((externalId, state, stateReason));
         Candidates = Candidates.Select(i =>

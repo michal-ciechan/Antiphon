@@ -193,6 +193,86 @@ public class TrackerBidirectionalSyncTests
         }
     }
 
+    /// <summary>The comment goes out before the state. When the state call keeps failing, the next runs repeat that call
+    /// only; the comment of an earlier closing or reopening is not taken for this one.</summary>
+    [Test]
+    [Arguments("close", false)]
+    [Arguments("close", true)]
+    [Arguments("reopen", false)]
+    [Arguments("reopen", true)]
+    public async Task A_state_comment_is_posted_once_when_the_state_call_keeps_failing(string shape, bool timeout)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var tempRoot = NewTempRoot();
+        var clock = new FakeTimeProvider(FaultStart);
+        AppDbContext Open() => new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        try
+        {
+            Guid cardId;
+            var before = clock.GetUtcNow().UtcDateTime.AddHours(-1);
+            await using (var seed = Open())
+            {
+                var graph = await SeedLinkedBoardAsync(seed, tempRoot, clock);
+                cardId = graph.Card.Id;
+                graph.Card.ExternalIssueRef!.LastOutboundSyncedAt = before;
+                if (shape == "close")
+                {
+                    graph.Card.BoardColumn = graph.DoneColumn;
+                    graph.Card.BoardColumnId = graph.DoneColumn.Id;
+                    graph.Card.Status = CardStatus.Done;
+                    graph.Card.CompletedAt = clock.GetUtcNow().UtcDateTime;
+                }
+                else
+                {
+                    graph.Card.ExternalIssueRef.LastKnownExternalState = "closed";
+                    AddEchoRevision(seed, graph.Card, clock, CardRevisionKind.Reopen);
+                }
+
+                await seed.SaveChangesAsync();
+            }
+
+            string body;
+            await using (var read = Open())
+            {
+                var card = await read.Cards.Include(c => c.Revisions).SingleAsync();
+                body = shape == "close"
+                    ? TrackerCardStatePushService.BuildCloseComment(card)
+                    : TrackerCardStatePushService.BuildReopenComment(card, card.Revisions.Single());
+            }
+
+            var fail = true;
+            var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                Candidates = [Issue("acme/app#1", shape == "close" ? "open" : "closed", "T", "B", [])],
+                // A listing of open issues only makes the pull close the reopened card before the push.
+                ListOpenOnly = shape == "close",
+                EchoPostedComments = true,
+                Clock = clock,
+                CommentsSince = [new("90", "acme/app#1", "sync-bot", body, "https://github.test/90", before, before)],
+                Fault = call => call != "state" || !fail ? null
+                    : timeout ? new TaskCanceledException("state timeout") : new HttpRequestException("state"),
+            };
+            for (var run = 0; run < 4; run++)
+            {
+                fail = run < 3;
+                clock.Advance(TimeSpan.FromMinutes(5));
+                await using var db = Open();
+                await NewSut(db, fake, clock).RunAsync(null, CancellationToken.None);
+            }
+
+            fake.PostCommentCalls.ShouldHaveSingleItem().Body.ShouldBe(body);
+            fake.SetStateCalls.ShouldHaveSingleItem().State.ShouldBe(shape == "close" ? "closed" : "open");
+            await using var verify = Open();
+            (await verify.ExternalIssueRefs.SingleAsync(r => r.CardId == cardId)).LastKnownExternalState
+                .ShouldBe(shape == "close" ? "closed" : "open");
+            (await verify.CardComments.CountAsync()).ShouldBe(0);
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, true); } catch (IOException) { }
+        }
+    }
+
     /// <summary>The first of two edits is out when the second one fails.</summary>
     [Test]
     public async Task An_edit_comment_is_not_posted_again_because_the_next_edit_failed()
