@@ -272,8 +272,8 @@ The same saved request proves the positive outcome. Git may also resolve the
 common directory and start unpack or connectivity helpers. Each agent case
 uses one commit and hook, a launcher and daemon and a blocking exec. The
 unrelated launch adds a shell. The cleared-environment case replaces the agent
-with one child. The detached SSH test execs setsid and SSH and starts one local
-proxy plus a private control. No new Windows starts or shared services are
+with one child. The detached SSH test execs setsid and SSH, connects to a
+private loopback listener and starts one private control. No new Windows starts or shared services are
 needed. PID, packet and socket readiness use 10 ms polling. The tests assert
 process state, ref contents and journal ownership without matching command text.
 
