@@ -74,7 +74,7 @@ public class GrokNativeSessionCanaryTests
         var grokHome = Directory.CreateTempSubdirectory("antiphon-card0383-home").FullName;
         var cwd = DisposableGrok.CreateWorkspace(grokHome);
         await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Grok = true });
-        var env = OverlayEnv(stub.BaseUrl, grokHome);
+        var env = DisposableGrok.EnvironmentFor(grokHome, ProxyEnvironment(stub.BaseUrl));
         var sw = Stopwatch.StartNew();
         try
         {
@@ -124,7 +124,7 @@ public class GrokNativeSessionCanaryTests
         var grokHome = Directory.CreateTempSubdirectory("antiphon-card0383-home").FullName;
         var cwd = DisposableGrok.CreateWorkspace(grokHome);
         await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Grok = true });
-        var env = OverlayEnv(stub.BaseUrl, grokHome);
+        var env = DisposableGrok.EnvironmentFor(grokHome, ProxyEnvironment(stub.BaseUrl));
         try
         {
             await using (var create = new PtyAgentRunner("modern"))
@@ -166,9 +166,6 @@ public class GrokNativeSessionCanaryTests
         }
     }
 
-    private static Dictionary<string, string> OverlayEnv(string stubBaseUrl, string grokHome)
-    {
-        var overlay = RealCliStubEnv.ForGrok(stubBaseUrl, "canary");
-        return DisposableGrok.EnvironmentFor(grokHome, overlay.Env);
-    }
+    internal static IReadOnlyDictionary<string, string> ProxyEnvironment(string stubBaseUrl) =>
+        RealCliStubEnv.ForGrok(stubBaseUrl, "canary").Env;
 }
