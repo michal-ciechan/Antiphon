@@ -1275,10 +1275,16 @@ public sealed partial class SessionRunnerRuntime
             return session;
         }
 
+        internal bool LegacyInstanceRefused => _retainedManifest is { HostIdentity: null }
+            && _pendingReason == PtyHostIdentityRefusedException.UnprovenPendingReason;
+
         internal void Hold(PtyHostManifest manifest, string reason)
         {
             lock (_gate)
             {
+                // A later timeout cannot undo a contradictory greeting. Only a
+                // successful attach replaces this hold with a new session object.
+                if (LegacyInstanceRefused) return;
                 _pendingReason = reason;
                 if (ReferenceEquals(_retainedManifest, manifest)) return;
                 _retainedManifest = reason == WorkspaceOwnershipConflictReason ? null : manifest;
