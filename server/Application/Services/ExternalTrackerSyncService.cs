@@ -60,7 +60,11 @@ public sealed partial class ExternalTrackerSyncService
     /// Read-only issue upsert. When <paramref name="boardId"/> is set, only that board is synced
     /// (CARD-0166 bidirectional pass scopes the read half to the boards it is about to write).
     /// </summary>
-    public async Task<int> SyncAsync(DateTime utcNow, Guid? boardId, CancellationToken ct)
+    public Task<int> SyncAsync(DateTime utcNow, Guid? boardId, CancellationToken ct) =>
+        SyncAsync(utcNow, boardId, gone: null, ct);
+
+    /// <param name="gone">Receives the linked issues that are no longer on the tracker (CARD-2879).</param>
+    public async Task<int> SyncAsync(DateTime utcNow, Guid? boardId, List<GoneIssue>? gone, CancellationToken ct)
     {
         var boards = await _store.ListTrackerBoardsAsync(boardId, ct);
 
@@ -107,7 +111,7 @@ public sealed partial class ExternalTrackerSyncService
             var blockedIssueIds = await ResolveBlockedIssueIdsAsync(board.Id, tracker, config, cache, issues, ct);
             if (await UpsertIssuesAsync(board, config, issues, blockedIssueIds, utcNow, false, ct))
                 changedBoardIds.Add(board.Id);
-            if (await ReconcileStaleIssuesAsync(board, tracker, config, cache, issues, utcNow, ct))
+            if (await ReconcileStaleIssuesAsync(board, tracker, config, cache, issues, utcNow, gone, ct))
                 changedBoardIds.Add(board.Id);
 
             syncedIssues += issues.Count;
@@ -596,6 +600,7 @@ public sealed partial class ExternalTrackerSyncService
         TrackerCache cache,
         IReadOnlyList<TrackedIssue> activeIssues,
         DateTime utcNow,
+        List<GoneIssue>? gone,
         CancellationToken ct)
     {
         var activeExternalIds = activeIssues
@@ -606,10 +611,10 @@ public sealed partial class ExternalTrackerSyncService
         if (staleRefs.Count == 0)
             return false;
 
-        IReadOnlyList<TrackedIssue> currentIssues = [];
+        TrackedIssueLookup lookup;
         try
         {
-            currentIssues = await cache.FetchByIdsAsync(
+            lookup = await cache.LookUpByIdsAsync(
                 tracker,
                 config,
                 staleRefs.Select(r => r.ExternalId).ToList(),
@@ -621,7 +626,17 @@ public sealed partial class ExternalTrackerSyncService
             return false;
         }
 
-        var currentByExternalId = currentIssues
+        // CARD-2879: that an issue is gone says nothing about the work, so its card stays as it is.
+        var goneIds = lookup.Gone.Select(issue => issue.ExternalId).ToHashSet(StringComparer.Ordinal);
+        gone?.AddRange(lookup.Gone);
+        var finished = staleRefs.Where(IsFinished).Select(r => r.ExternalId).ToHashSet(StringComparer.Ordinal);
+        var missed = lookup.Gone.Where(issue => !finished.Contains(issue.ExternalId)).ToList();
+        if (missed.Count > 0)
+            _logger.LogWarning(
+                "Tracker sync skipped {Count} linked issues of board {BoardId} that are gone: {Issues}",
+                missed.Count, board.Id, string.Join("; ", missed.Select(issue => $"{issue.ExternalId} {issue.Reason}")));
+
+        var currentByExternalId = lookup.Issues
             .Where(issue => !string.IsNullOrWhiteSpace(issue.ExternalId))
             .GroupBy(issue => issue.ExternalId, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
@@ -635,6 +650,9 @@ public sealed partial class ExternalTrackerSyncService
         var changed = false;
         foreach (var staleRef in staleRefs)
         {
+            if (goneIds.Contains(staleRef.ExternalId))
+                continue;
+
             if (currentByExternalId.TryGetValue(staleRef.ExternalId, out var current)
                 && activeStates.Contains(current.State.Trim()))
             {
@@ -667,6 +685,11 @@ public sealed partial class ExternalTrackerSyncService
 
         return changed;
     }
+
+    /// <summary>CARD-2879: closed on both sides. That the issue is gone since then is nothing to report on every run.</summary>
+    internal static bool IsFinished(ExternalIssueRef issueRef) =>
+        TrackerCardStatePushService.IsTerminal(issueRef.Card)
+        && string.Equals(issueRef.LastKnownExternalState, "closed", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// CARD-2875: whether the card was reopened in Antiphon after its issue was closed and the push that opens the issue

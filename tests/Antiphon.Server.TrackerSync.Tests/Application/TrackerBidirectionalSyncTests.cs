@@ -22,7 +22,7 @@ namespace Antiphon.Tests.Application;
 /// <summary>CARD-0166 S4–S6: comments IN/OUT, labels, state, creates, loop + conflict pins.</summary>
 [Category("Integration")]
 [NotInParallel]
-public class TrackerBidirectionalSyncTests
+public partial class TrackerBidirectionalSyncTests
 {
     [Test]
     public async Task Comments_IN_land_as_External_CardComments_and_loop_pin_a_holds()
@@ -2281,7 +2281,7 @@ public class TrackerBidirectionalSyncTests
 
     private static TrackerBidirectionalSyncService NewSut(
         AppDbContext db,
-        FakeBidirectionalTracker fake,
+        IBidirectionalIssueTracker fake,
         TimeProvider clock,
         ILogger<TrackerCardStatePushService>? pushLogger = null)
     {

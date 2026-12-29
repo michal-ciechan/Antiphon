@@ -218,7 +218,16 @@ only a human rating (or an explicit `importanceProvenance: Human` edit) clears t
   reopened in Antiphon whose push has not succeeded yet stays open, on a board that can push (a
   resolved token), unless GitHub's `closed_at` is later than the reopen. The next bidirectional sync
   pushes it again, and a state push that fails is named in the board's `skips`. The tick does not
-  push. An issue that is closed and reopened on GitHub while a local close waits for its push looks
+  push. **An issue that is gone (CARD-2879):** a linked issue for which GitHub answers 404 or 410, or
+  which was transferred (it comes back from another repository or under another number), is skipped:
+  its card and link stay as they are, nothing is pushed to it, and the bidirectional sync names it in
+  the board's `skips` on every run (the tick logs it), unless card and issue were both closed before.
+  The other issues go on. That needs a repository that answers: one listing per run confirms it, however
+  many issues are gone; when it fails, or on any other failure (401, 403, 429, 5xx, a timeout), no closed
+  issue of that board is taken over in that run. A linked issue of another repository than the board
+  names now is skipped the same way, without a request, because its number is an unrelated issue there;
+  a write to it is refused before it is sent. A repository renamed on GitHub is followed as long as the
+  board keeps the old name. An issue that is closed and reopened on GitHub while a local close waits for its push looks
   unchanged to the sync, so the local close still wins there. **Known noise mode (CARD-0171):** a human
   who re-adds a managed label every cycle produces `labelsChanged=1` on every run, so a
   notify-enabled board would say "labels updated on 1 issue" every 3 hours forever. Mitigation is

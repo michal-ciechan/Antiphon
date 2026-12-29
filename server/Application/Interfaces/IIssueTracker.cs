@@ -17,7 +17,22 @@ public interface IIssueTracker
         IssueTrackerConfig config,
         IReadOnlyList<string> externalIds,
         CancellationToken ct);
+
+    /// <summary>
+    /// CARD-2879: <see cref="FetchByIdsAsync"/> for many linked issues, where one that is no longer there is named and
+    /// does not fail the others. A tracker that cannot tell a missing issue from a failure names none.
+    /// </summary>
+    async Task<TrackedIssueLookup> LookUpByIdsAsync(
+        IssueTrackerConfig config,
+        IReadOnlyList<string> externalIds,
+        CancellationToken ct) =>
+        new(await FetchByIdsAsync(config, externalIds, ct), []);
 }
+
+public sealed record TrackedIssueLookup(IReadOnlyList<TrackedIssue> Issues, IReadOnlyList<GoneIssue> Gone);
+
+/// <summary>An issue that was deleted, moved or transferred, under the id that was asked for.</summary>
+public sealed record GoneIssue(string ExternalId, string Reason);
 
 public sealed record IssueTrackerConfig(
     TrackerKind Kind,

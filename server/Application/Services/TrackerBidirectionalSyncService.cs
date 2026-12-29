@@ -153,7 +153,8 @@ public sealed class TrackerBidirectionalSyncService
         config = resolved;
 
         // (1) read-side issue upsert
-        var issuesPulled = await _readSync.SyncAsync(utcNow, board.Id, ct);
+        var gone = new List<GoneIssue>();
+        var issuesPulled = await _readSync.SyncAsync(utcNow, board.Id, gone, ct);
 
         if (tracker is not IBidirectionalIssueTracker bi)
         {
@@ -192,6 +193,12 @@ public sealed class TrackerBidirectionalSyncService
 
         // (2) comments IN
         var commentsIn = await PullCommentsAsync(board, bi, config, refsByExternalId, utcNow, pulled, ct);
+
+        // CARD-2879: left out of the pushes below, where each would fail, and named once. Only now: the next pull starts where
+        // this one ended, so a comment that finds no card here is lost, even when the issue is back in the next run.
+        foreach (var issue in gone)
+            if (refsByExternalId.Remove(issue.ExternalId, out var goneRef) && !ExternalTrackerSyncService.IsFinished(goneRef))
+                skips.Add($"{goneRef.ExternalKey} skipped: {issue.Reason}");
 
         // CARD-2866: what the pull brought is saved before anything goes out. If it cannot be saved, the board fails while
         // nothing is public that the next run would send again.

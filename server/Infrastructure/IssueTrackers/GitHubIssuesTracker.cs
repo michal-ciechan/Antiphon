@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -63,6 +64,10 @@ public sealed partial class GitHubIssuesTracker : IBidirectionalIssueTracker, IG
         return issues;
     }
 
+    /// <summary>
+    /// Fails when one of the issues is missing or belongs to another repository. A transferred issue is left out: GitHub
+    /// answers with another one.
+    /// </summary>
     public async Task<IReadOnlyList<TrackedIssue>> FetchByIdsAsync(
         IssueTrackerConfig config,
         IReadOnlyList<string> externalIds,
@@ -71,19 +76,115 @@ public sealed partial class GitHubIssuesTracker : IBidirectionalIssueTracker, IG
         var repository = RequireRepository(config);
         var issues = new List<TrackedIssue>();
         var budget = ReadBudget();
+        string? name = null;
         foreach (var externalId in externalIds)
         {
-            var number = ParseIssueNumber(externalId);
-            using var response = await SendAsync(
-            config, HttpMethod.Get, $"repos/{repository}/issues/{number}", ct,
-            operation: ResilienceOperations.GitHubIssuesByIds, budget: budget);
-            using var stream = await response.Content.ReadAsStreamAsync(ct);
-            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-            if (!doc.RootElement.TryGetProperty("pull_request", out _))
-                issues.Add(ParseIssue(repository, doc.RootElement));
+            var (issue, home) = await FetchIssueAsync(config, repository, externalId, budget, ct);
+            if (issue is null || !IsNumber(issue, externalId))
+                continue;
+            if (home == NormalizeRepository(repository)
+                || home == (name ??= await FetchRepositoryNameAsync(config, repository, budget, ct)))
+                issues.Add(issue);
         }
 
         return issues;
+    }
+
+    /// <summary>
+    /// CARD-2879: 404 and 410 for one issue, or an answer from another place, mean that the issue is gone. That holds only
+    /// while the repository itself answers, so one listing at the end confirms all of them, however many they are; it also
+    /// tells a transferred issue from a renamed repository, which sends every address on under the same numbers. Any other
+    /// failure, and a failing listing, fails the lookup as in <see cref="FetchByIdsAsync"/>. An issue of another repository
+    /// than the configured one is gone without a request: here its number is an unrelated issue.
+    /// </summary>
+    public async Task<TrackedIssueLookup> LookUpByIdsAsync(
+        IssueTrackerConfig config,
+        IReadOnlyList<string> externalIds,
+        CancellationToken ct)
+    {
+        var repository = RequireRepository(config);
+        var issues = new List<TrackedIssue>();
+        var gone = new List<GoneIssue>();
+        var elsewhere = new List<(string AskedId, TrackedIssue Issue, string Repository)>();
+        var budget = ReadBudget();
+        foreach (var externalId in externalIds)
+        {
+            if (!IsIn(repository, externalId))
+            {
+                gone.Add(new GoneIssue(
+                    externalId, $"belongs to {externalId[..externalId.LastIndexOf('#')]}, and the board names {repository}"));
+                continue;
+            }
+
+            try
+            {
+                var (issue, home) = await FetchIssueAsync(config, repository, externalId, budget, ct);
+                if (issue is null)
+                    continue;
+                if (home == NormalizeRepository(repository) && IsNumber(issue, externalId))
+                    issues.Add(issue);
+                else
+                    elsewhere.Add((externalId, issue, home));
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
+            {
+                gone.Add(new GoneIssue(
+                    externalId, $"GitHub answers {(int)ex.StatusCode} for this issue (deleted, moved or not visible)"));
+            }
+        }
+
+        if (elsewhere.Count == 0 && gone.All(issue => !IsIn(repository, issue.ExternalId)))
+            return new TrackedIssueLookup(issues, gone);
+
+        var name = await FetchRepositoryNameAsync(config, repository, budget, ct);
+        foreach (var (askedId, issue, home) in elsewhere)
+        {
+            if (home == name && IsNumber(issue, askedId))
+                issues.Add(issue);
+            else
+                gone.Add(new GoneIssue(askedId, $"transferred to {home}{issue.ExternalKey}"));
+        }
+
+        return new TrackedIssueLookup(issues, gone);
+    }
+
+    /// <summary>The issue, or null for a pull request, and the repository it is in now.</summary>
+    private async Task<(TrackedIssue? Issue, string Repository)> FetchIssueAsync(
+        IssueTrackerConfig config, string repository, string externalId, ResilienceBudget budget, CancellationToken ct)
+    {
+        using var response = await SendAsync(
+            config, HttpMethod.Get, $"repos/{repository}/issues/{NumberIn(repository, externalId)}", ct,
+            operation: ResilienceOperations.GitHubIssuesByIds, budget: budget);
+        using var stream = await response.Content.ReadAsStreamAsync(ct);
+        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+        var home = ParseRepository(doc.RootElement) ?? NormalizeRepository(repository);
+        return (doc.RootElement.TryGetProperty("pull_request", out _) ? null : ParseIssue(repository, doc.RootElement), home);
+    }
+
+    /// <summary>The repository's present name, from its newest issue; the configured one when it has no issue.</summary>
+    private async Task<string> FetchRepositoryNameAsync(
+        IssueTrackerConfig config, string repository, ResilienceBudget budget, CancellationToken ct)
+    {
+        using var response = await SendAsync(
+            config, HttpMethod.Get, $"repos/{repository}/issues?state=all&per_page=1", ct,
+            operation: ResilienceOperations.GitHubIssuesByStates, budget: budget);
+        using var stream = await response.Content.ReadAsStreamAsync(ct);
+        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+        return doc.RootElement.EnumerateArray().Select(ParseRepository).FirstOrDefault() ?? NormalizeRepository(repository);
+    }
+
+    private static bool IsNumber(TrackedIssue issue, string externalId) =>
+        issue.ExternalKey == $"#{ParseIssueNumber(externalId)}";
+
+    /// <summary><c>owner/repo</c> from the issue's <c>repository_url</c>, <c>https://api.github.com/repos/owner/repo</c>.</summary>
+    private static string? ParseRepository(JsonElement issue)
+    {
+        const string marker = "/repos/";
+        return issue.TryGetProperty("repository_url", out var value)
+            && value.GetString() is { } url
+            && url.LastIndexOf(marker, StringComparison.OrdinalIgnoreCase) is >= 0 and var at
+                ? NormalizeRepository(url[(at + marker.Length)..])
+                : null;
     }
 
     public Task<IReadOnlyList<TrackedIssueComment>> FetchCommentsSinceAsync(
@@ -98,7 +199,7 @@ public sealed partial class GitHubIssuesTracker : IBidirectionalIssueTracker, IG
         string externalId,
         DateTime since,
         CancellationToken ct) =>
-        ListCommentsAsync(config, $"issues/{ParseIssueNumber(externalId)}/comments?per_page=100", since, ct);
+        ListCommentsAsync(config, $"issues/{NumberIn(RequireRepository(config), externalId)}/comments?per_page=100", since, ct);
 
     private async Task<IReadOnlyList<TrackedIssueComment>> ListCommentsAsync(
         IssueTrackerConfig config,
@@ -150,7 +251,7 @@ public sealed partial class GitHubIssuesTracker : IBidirectionalIssueTracker, IG
         CancellationToken ct)
     {
         var repository = RequireRepository(config);
-        var number = ParseIssueNumber(externalId);
+        var number = NumberIn(repository, externalId);
         var payload = JsonSerializer.Serialize(new { body });
         using var content = new StringContent(payload, Encoding.UTF8, "application/json");
         using var response = await SendAsync(
@@ -177,7 +278,7 @@ public sealed partial class GitHubIssuesTracker : IBidirectionalIssueTracker, IG
             return;
 
         var repository = RequireRepository(config);
-        var number = ParseIssueNumber(externalId);
+        var number = NumberIn(repository, externalId);
         var payload = JsonSerializer.Serialize(new { labels });
         using var content = new StringContent(payload, Encoding.UTF8, "application/json");
         using var response = await SendAsync(
@@ -197,7 +298,7 @@ public sealed partial class GitHubIssuesTracker : IBidirectionalIssueTracker, IG
         CancellationToken ct)
     {
         var repository = RequireRepository(config);
-        var number = ParseIssueNumber(externalId);
+        var number = NumberIn(repository, externalId);
         using var response = await SendAsync(
             config,
             HttpMethod.Delete,
@@ -213,7 +314,7 @@ public sealed partial class GitHubIssuesTracker : IBidirectionalIssueTracker, IG
         CancellationToken ct)
     {
         var repository = RequireRepository(config);
-        var number = ParseIssueNumber(externalId);
+        var number = NumberIn(repository, externalId);
         var payload = JsonSerializer.Serialize(new { labels });
         using var content = new StringContent(payload, Encoding.UTF8, "application/json");
         using var response = await SendAsync(
@@ -233,7 +334,7 @@ public sealed partial class GitHubIssuesTracker : IBidirectionalIssueTracker, IG
         CancellationToken ct)
     {
         var repository = RequireRepository(config);
-        var number = ParseIssueNumber(externalId);
+        var number = NumberIn(repository, externalId);
         object payload = string.IsNullOrWhiteSpace(stateReason)
             ? new { state }
             : new { state, state_reason = stateReason };
@@ -276,7 +377,7 @@ public sealed partial class GitHubIssuesTracker : IBidirectionalIssueTracker, IG
         CancellationToken ct)
     {
         var repository = RequireRepository(config);
-        var number = ParseIssueNumber(externalId);
+        var number = NumberIn(repository, externalId);
         var payload = JsonSerializer.Serialize(new { title, body });
         using var content = new StringContent(payload, Encoding.UTF8, "application/json");
         using var response = await SendAsync(
@@ -482,6 +583,17 @@ public sealed partial class GitHubIssuesTracker : IBidirectionalIssueTracker, IG
 
     private static string NormalizeExternalId(string repository, string number) =>
         $"{NormalizeRepository(repository)}#{number.Trim().TrimStart('#')}";
+
+    // An id that names no repository is one of the configured repository.
+    private static bool IsIn(string repository, string externalId) =>
+        externalId.LastIndexOf('#') is var hash
+        && (hash <= 0 || NormalizeRepository(externalId[..hash]) == NormalizeRepository(repository));
+
+    /// <summary>For the address of a request. The same number in another repository is an unrelated issue (CARD-2879).</summary>
+    private static string NumberIn(string repository, string externalId) =>
+        IsIn(repository, externalId)
+            ? ParseIssueNumber(externalId)
+            : throw new InvalidOperationException($"{externalId} is not an issue of {repository}.");
 
     private static string ParseIssueNumber(string externalId)
     {

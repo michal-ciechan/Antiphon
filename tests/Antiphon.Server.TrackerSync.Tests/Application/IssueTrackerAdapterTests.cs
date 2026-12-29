@@ -82,6 +82,75 @@ public class IssueTrackerAdapterTests
             .ShouldBe("https://github.test/api/v3/repos/acme/app/issues?state=open&per_page=100");
     }
 
+    /// <summary>CARD-2879: GitHub answers for a transferred issue with the issue at its new place, under another number.</summary>
+    [Test]
+    public async Task GitHubIssuesTracker_returns_no_other_issue_than_the_one_asked_for()
+    {
+        var tracker = new GitHubIssuesTracker(new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = Json("""{ "number": 12, "title": "Moved", "state": "open", "repository_url": "https://github.test/repos/other/app" }"""),
+        })));
+        var config = NewConfig(TrackerKind.GitHubIssues) with { Repository = "acme/app" };
+
+        (await tracker.FetchByIdsAsync(config, ["acme/app#7"], CancellationToken.None)).ShouldBeEmpty();
+    }
+
+    /// <summary>CARD-2879: moved to another repository under the same number by chance, or followed because the whole repository was renamed.</summary>
+    [Test]
+    [Arguments("acme/app", 0)]
+    [Arguments("other/app", 1)]
+    public async Task GitHubIssuesTracker_tells_a_transfer_under_the_same_number_from_a_renamed_repository(string repositoryNow, int found)
+    {
+        static string Moved(string repository) =>
+            $$"""{ "number": 7, "title": "T", "state": "open", "repository_url": "https://github.test/repos/{{repository}}" }""";
+        var tracker = new GitHubIssuesTracker(new HttpClient(new StubHttpMessageHandler(request => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = Json(request.RequestUri!.AbsolutePath.EndsWith("/issues/7") ? Moved("other/app") : $"[{Moved(repositoryNow)}]"),
+        })));
+        var config = NewConfig(TrackerKind.GitHubIssues) with { Repository = "acme/app" };
+
+        (await tracker.FetchByIdsAsync(config, ["acme/app#7"], CancellationToken.None)).Count.ShouldBe(found);
+    }
+
+    /// <summary>CARD-2879: the number alone would name an unrelated issue of the configured repository.</summary>
+    [Test]
+    public async Task GitHubIssuesTracker_sends_nothing_for_an_issue_of_another_repository()
+    {
+        var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = Json("[]") });
+        var tracker = new GitHubIssuesTracker(new HttpClient(handler));
+        var config = NewConfig(TrackerKind.GitHubIssues) with { Repository = "acme/app" };
+        const string id = "acme/old#7";
+        var ct = CancellationToken.None;
+        Func<Task>[] calls =
+        [
+            () => tracker.FetchByIdsAsync(config, [id], ct),
+            () => tracker.FetchIssueCommentsSinceAsync(config, id, DateTime.UnixEpoch, ct),
+            () => tracker.PostCommentAsync(config, id, "b", ct),
+            () => tracker.AddLabelsAsync(config, id, ["l"], ct),
+            () => tracker.RemoveLabelAsync(config, id, "l", ct),
+            () => tracker.ReplaceLabelsAsync(config, id, ["l"], ct),
+            () => tracker.SetStateAsync(config, id, "closed", "completed", ct),
+            () => tracker.UpdateIssueContentAsync(config, id, "t", "b", ct),
+        ];
+
+        foreach (var call in calls)
+            (await Should.ThrowAsync<InvalidOperationException>(call)).Message.ShouldBe("acme/old#7 is not an issue of acme/app.");
+        handler.Requests.ShouldBeEmpty();
+        await tracker.SetStateAsync(config, "Acme/App#7", "closed", "completed", ct);
+        handler.Requests.Count.ShouldBe(1);
+    }
+
+    /// <summary>CARD-2879: who asks for one issue is still told that it is not there.</summary>
+    [Test]
+    public async Task GitHubIssuesTracker_by_ids_still_fails_for_a_missing_issue()
+    {
+        var tracker = new GitHubIssuesTracker(new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound))));
+        var config = NewConfig(TrackerKind.GitHubIssues) with { Repository = "acme/app" };
+
+        (await Should.ThrowAsync<HttpRequestException>(() => tracker.FetchByIdsAsync(config, ["acme/app#7"], CancellationToken.None)))
+            .StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
     [Test]
     public async Task LinearTracker_blockers_derived_from_inverse_blocks()
     {

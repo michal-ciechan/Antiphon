@@ -5,12 +5,14 @@ namespace Antiphon.Server.Application.Services;
 public sealed class TrackerCache
 {
     private readonly Dictionary<string, Task<IReadOnlyList<TrackedIssue>>> _entries = [];
+    private readonly Dictionary<string, Task<TrackedIssueLookup>> _lookups = [];
 
     public Task<IReadOnlyList<TrackedIssue>> FetchCandidatesAsync(
         IIssueTracker tracker,
         IssueTrackerConfig config,
         CancellationToken ct) =>
         GetOrAdd(
+            _entries,
             $"candidates:{ConfigKey(config)}",
             () => tracker.FetchCandidatesAsync(config, ct));
 
@@ -20,27 +22,37 @@ public sealed class TrackerCache
         IReadOnlyList<string> states,
         CancellationToken ct) =>
         GetOrAdd(
+            _entries,
             $"states:{ConfigKey(config)}:{SetKey(states)}",
             () => tracker.FetchByStatesAsync(config, states, ct));
 
-    public Task<IReadOnlyList<TrackedIssue>> FetchByIdsAsync(
+    public async Task<IReadOnlyList<TrackedIssue>> FetchByIdsAsync(
+        IIssueTracker tracker,
+        IssueTrackerConfig config,
+        IReadOnlyList<string> externalIds,
+        CancellationToken ct) =>
+        (await LookUpByIdsAsync(tracker, config, externalIds, ct)).Issues;
+
+    public Task<TrackedIssueLookup> LookUpByIdsAsync(
         IIssueTracker tracker,
         IssueTrackerConfig config,
         IReadOnlyList<string> externalIds,
         CancellationToken ct) =>
         GetOrAdd(
-            $"ids:{ConfigKey(config)}:{SetKey(externalIds)}",
-            () => tracker.FetchByIdsAsync(config, externalIds, ct));
+            _lookups,
+            $"{ConfigKey(config)}:{SetKey(externalIds)}",
+            () => tracker.LookUpByIdsAsync(config, externalIds, ct));
 
-    private Task<IReadOnlyList<TrackedIssue>> GetOrAdd(
+    private static Task<T> GetOrAdd<T>(
+        Dictionary<string, Task<T>> entries,
         string key,
-        Func<Task<IReadOnlyList<TrackedIssue>>> factory)
+        Func<Task<T>> factory)
     {
-        if (_entries.TryGetValue(key, out var existing))
+        if (entries.TryGetValue(key, out var existing))
             return existing;
 
         var created = factory();
-        _entries[key] = created;
+        entries[key] = created;
         return created;
     }
 
