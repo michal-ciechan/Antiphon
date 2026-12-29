@@ -994,6 +994,9 @@ public static class HerdrProblemTypes
     /// </summary>
     public const string Unreachable = "herdr_unreachable";
 
+    /// <summary>Herdr may have acted. Preserve the attempt for reconciliation.</summary>
+    public const string ResultUnknown = "herdr_result_unknown";
+
     /// <summary>404: pane id is unknown to herdr.</summary>
     public const string PaneNotFound = "herdr_pane_not_found";
 

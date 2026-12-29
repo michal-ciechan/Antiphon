@@ -59,6 +59,7 @@ public sealed class HerdrClient : IHerdrLabelReader
     }
 
     internal HerdrSettings Settings => _settings;
+    internal TimeProvider Clock => _clock;
 
     /// <summary>Resolves the native Herdr endpoint for this runner instance.</summary>
     public string ResolveSocketPath() => HerdrEndpointResolver.Resolve(
@@ -540,10 +541,15 @@ public sealed class HerdrClient : IHerdrLabelReader
         }
     }
 
-    // One budget through the correlated reply. An acknowledged event stream belongs to the caller.
+    // Only these replies are safe to abandon as unavailable. A new method may change the pane.
+    private static bool IsRead(string method) => method is
+        "ping" or "workspace.get" or "workspace.list" or "tab.get" or "tab.list" or
+        "pane.get" or "pane.list" or "pane.process_info" or "pane.read" or "agent.list";
+
     private async Task<(HerdrConnection Connection, JsonElement Result)> OpenRequestAsync(
         string endpoint, HerdrRequest request, bool subscribing, CancellationToken cancellationToken)
     {
+        var boundedReply = IsRead(request.Method) || request.Method == "events.subscribe";
         var timeoutMs = Math.Max(1, _settings.ConnectTimeoutMs);
         using var deadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(timeoutMs), _clock);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, cancellationToken);
@@ -551,12 +557,18 @@ public sealed class HerdrClient : IHerdrLabelReader
         try
         {
             connection = await HerdrTransport.ConnectAsync(endpoint, linked.Token);
-            var result = await RequestAsync(endpoint, connection, request, subscribing, linked.Token);
+            // The caller owns a change from the first possible write. A canceled write can
+            // already have reached Herdr, and an unreachable verdict refunds a queue attempt.
+            var result = await RequestAsync(endpoint, connection, request, subscribing,
+                boundedReply ? linked.Token : cancellationToken);
             return (connection, result);
         }
         catch (Exception ex)
         {
             if (connection is not null) await connection.DisposeAsync();
+            if (connection is not null && !boundedReply &&
+                ex is IOException or SocketException or HerdrBackendUnavailableException)
+                throw new HerdrResultUnknownException($"Herdr '{request.Method}' lost its reply, result unknown.", ex);
             if (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
                 throw new HerdrBackendUnavailableException(
                     $"Herdr is unavailable: '{request.Method}' at '{endpoint}' did not complete within {timeoutMs} ms.", ex);

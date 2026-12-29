@@ -122,6 +122,12 @@ public static class SessionReadLaunchRoutes
                 await Results.Problem(title: ex.Code, type: ex.Code, statusCode: StatusCodes.Status409Conflict)
                     .ExecuteAsync(context);
             }
+            catch (Exception ex) when (IHerdrRunnerBackend.IsResultUnknown(ex))
+            {
+                await Results.Problem(title: "Herdr result unknown", detail: ex.Message,
+                        type: HerdrProblemTypes.ResultUnknown, statusCode: StatusCodes.Status504GatewayTimeout)
+                    .ExecuteAsync(context);
+            }
             catch (SessionIdentityClosedException ex)
             {
                 // CARD-1153 A-3: a certified never-created id refuses every later creation; not retryable.

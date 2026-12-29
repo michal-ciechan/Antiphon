@@ -19,30 +19,6 @@ internal static class HerdrPeerIdentity
         return Format((int)pid);
     }
 
-    internal static void RequirePrivateEndpoint(string path, uint uid)
-    {
-        if (Path.GetDirectoryName(path) is not { } directory
-            || !Owned(directory, 0x4000) || !Owned(path, 0xC000))
-            throw new HerdrBackendUnavailableException(
-                $"Herdr is unavailable: endpoint '{path}' needs an owned directory and socket without group or other write access.");
-
-        bool Owned(string name, int kind)
-        {
-            const int sharedWrite = (int)(UnixFileMode.GroupWrite | UnixFileMode.OtherWrite);
-            return OwnerAndMode(name) is { } entry && entry.Uid == uid
-                && (entry.Mode & (0xF000 | sharedWrite)) == kind;
-        }
-    }
-
-    private static (uint Uid, ushort Mode)? OwnerAndMode(string path)
-    {
-        if (!OperatingSystem.IsMacOS()) return TempSweepNative.LstatOwnerAndMode(path);
-        // Darwin's 64-bit inode ABI uses a suffixed symbol on Intel.
-        var result = RuntimeInformation.ProcessArchitecture == Architecture.X64
-            ? MacLstatX64(path, out var stat) : MacLstat(path, out stat);
-        return result == 0 ? (stat.Uid, stat.Mode) : null;
-    }
-
     internal static string? FromSocket(Socket socket, uint uid)
     {
         var pid = ReadNativePid(socket, uid) ?? throw new HerdrBackendUnavailableException(
@@ -105,19 +81,6 @@ internal static class HerdrPeerIdentity
 
     [StructLayout(LayoutKind.Sequential)]
     private struct LinuxUCred { public int Pid; public uint Uid; public uint Gid; }
-
-    [StructLayout(LayoutKind.Explicit, Size = 144)]
-    private struct MacStat
-    {
-        [FieldOffset(4)] public ushort Mode;
-        [FieldOffset(16)] public uint Uid;
-    }
-
-    [DllImport("libc", EntryPoint = "lstat")]
-    private static extern int MacLstat(string path, out MacStat stat);
-
-    [DllImport("libc", EntryPoint = "lstat$INODE64")]
-    private static extern int MacLstatX64(string path, out MacStat stat);
 
     [DllImport("libc", EntryPoint = "geteuid")]
     internal static extern uint EffectiveUid();

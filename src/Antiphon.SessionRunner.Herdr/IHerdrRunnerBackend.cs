@@ -97,6 +97,8 @@ internal interface IHerdrRunnerBackend
     /// <summary>Herdr is unreachable (503 herdr_unreachable).</summary>
     static bool IsUnavailable(Exception ex) => ex is HerdrBackendUnavailableException;
 
+    static bool IsResultUnknown(Exception ex) => ex is HerdrResultUnknownException;
+
     /// <summary>Problem details for an exception <see cref="IsLaunchRefusal"/> accepted.</summary>
     static IResult MapLaunchRefusal(Exception ex) => HerdrProblemMapper.MapLaunch((HerdrLaunchException)ex);
 

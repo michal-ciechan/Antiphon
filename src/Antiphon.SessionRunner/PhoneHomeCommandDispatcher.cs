@@ -763,6 +763,10 @@ public sealed class PhoneHomeCommandDispatcher
         {
             return Error(request, PhoneHomeProblemTypes.UnsupportedTarget, ex.Message, 400);
         }
+        catch (Exception ex) when (IHerdrRunnerBackend.IsResultUnknown(ex))
+        {
+            return Error(request, HerdrProblemTypes.ResultUnknown, ex.Message, 504);
+        }
         catch (Exception ex) when (IHerdrRunnerBackend.IsUnavailable(ex))
         {
             // CARD-1365 D-3: the phone-home lane answers the same 503 herdr_unreachable as HTTP, so

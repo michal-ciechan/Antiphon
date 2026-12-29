@@ -132,6 +132,7 @@ public partial class HerdrTransportTests
             {
                 error.ShouldBeAssignableTo<IOException>();
                 error.Message.ShouldContain("result unknown");
+                IHerdrRunnerBackend.IsResultUnknown(error).ShouldBeTrue();
                 IHerdrRunnerBackend.IsUnavailable(error).ShouldBeFalse();
             }
             fake.Requests.ShouldHaveSingleItem();
@@ -196,6 +197,7 @@ public partial class HerdrTransportTests
         {
             UserName = "nobody", WorkingDirectory = "/tmp", UseShellExecute = false, RedirectStandardOutput = true
         };
+        start.Environment.Clear();
         start.ArgumentList.Add("-MIO::Socket::UNIX");
         start.ArgumentList.Add("-MFile::Temp");
         start.ArgumentList.Add("-e");

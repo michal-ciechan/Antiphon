@@ -155,7 +155,8 @@ public class HerdrContractTests
         }
         finally
         {
-            await client.SendRequestAsync("workspace.close", new { workspace_id = workspaceId }, CancellationToken.None);
+            await client.ChangeAsync(CancellationToken.None, token =>
+                client.SendRequestAsync("workspace.close", new { workspace_id = workspaceId }, token));
         }
     }
 

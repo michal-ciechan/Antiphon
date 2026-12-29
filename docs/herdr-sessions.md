@@ -430,7 +430,7 @@ this deployment's runner appsettings turns it on. Other settings:
 |---|---|---|
 | `Session` | null | explicit named herdr session; same precedence as herdr's own `--session`, ahead of `HERDR_SOCKET_PATH` and `HERDR_SESSION` |
 | `SocketPath` | null | instance-scoped native endpoint override; takes precedence over `Session` and environment discovery |
-| `ConnectTimeoutMs` | 5 000 | deadline for each RPC from connect through write and correlated response, including the subscription acknowledgement. Event delivery after acknowledgement follows caller cancellation |
+| `ConnectTimeoutMs` | 5 000 | deadline for connecting, including the reply for ping, reads and the subscription acknowledgement. Event delivery after acknowledgement follows caller cancellation |
 | `PaneReadTimeoutMs` | 3 000 | bound on one snapshot `pane.read` (`GET /sessions/{id}/snapshot` and the phone-home `Snapshot` operation); floor 250; a deadline answers 503 `herdr_unreachable` (CARD-1365) |
 | `MinProtocol` | 20 | the oldest herdr `protocol` accepted (20 is herdr 0.8.2); an older herdr is refused with `HerdrProtocolMismatchException` (GitHub #250); lower it to try an older herdr, which then counts as unverified. Read live |
 | `AllowUnverifiedProtocol` | true | a herdr at or above `MinProtocol` whose protocol is outside the verified range (20-22): true tries it with a warning on every connect; false refuses it with `HerdrProtocolMismatchException` (GitHub #263). Read live, so a change applies without a restart |
@@ -445,13 +445,25 @@ directory. A named session resolves to `herdr/sessions/<name>/herdr.sock` under 
 `Session=default` and the unnamed default resolve to `herdr/herdr.sock`. A relative explicit Unix
 endpoint is refused, and the client does not create configuration directories.
 
-Before connecting on Unix, the socket and its containing directory must belong to the runner's
-effective user and deny group and other writes. This includes explicit paths and the temporary
-fallback. Before sending any bytes the connector checks the kernel peer UID and PID. Linux binds
+On Unix the connector verifies the connected peer's effective UID and PID with the kernel
+before sending any bytes. A linked configuration directory and a directory created with
+umask 002 both work. Linux binds
 the PID to the boot ID and start ticks from procfs. macOS uses the observed process start time.
 Missing evidence makes the Unix backend unavailable. On Windows, a missing pipe process identity
-still prevents guarded disposal and profile reuse. A request deadline reports backend unavailability.
-Caller cancellation keeps its cancellation outcome. Enabling Herdr on Unix now reaches an already running Herdr daemon
+still prevents guarded disposal and profile reuse.
+
+The connection deadline covers replies to `ping`, `workspace.get`, `workspace.list`,
+`tab.get`, `tab.list`, `pane.get`, `pane.list`, `pane.process_info`, `pane.read`,
+`agent.list` and the initial `events.subscribe` acknowledgement. A deadline there reports
+backend unavailability. Every other method, including an unknown method, may change state.
+After connecting, the caller owns the write and reply. The runner allows 30 seconds per
+change for launch, attach, input, kill, detach, guarded disposal and status push. Exit
+metadata clear retains its separate 2-second default. Earlier caller cancellation wins.
+Losing a change reply or exhausting the runner budget gives `herdr_result_unknown`
+(504). Guarded disposal records Unknown. Keep the input attempt and its transcript
+baseline until reconciliation. Only an unreachable pre-write connection can refund it.
+
+Enabling Herdr on Unix now reaches an already running Herdr daemon
 through its native socket. The pane launch path still requires a PowerShell shell; this transport
 change does not add a Unix shell launch policy.
 

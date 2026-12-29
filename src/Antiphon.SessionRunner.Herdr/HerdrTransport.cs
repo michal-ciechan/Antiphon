@@ -47,10 +47,7 @@ internal static class HerdrTransport
             if (PendingConnectOverride.Value is { } pending)
                 await pending(cancellationToken);
             else
-            {
-                HerdrPeerIdentity.RequirePrivateEndpoint(endpoint, uid);
                 await socket.ConnectAsync(new UnixDomainSocketEndPoint(endpoint), cancellationToken);
-            }
             var identity = HerdrPeerIdentity.FromSocket(socket, uid);
             return new HerdrConnection(new NetworkStream(socket, ownsSocket: true), identity);
         }

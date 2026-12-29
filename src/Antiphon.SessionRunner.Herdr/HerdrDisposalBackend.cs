@@ -47,7 +47,8 @@ internal sealed class HerdrDisposalBackend(HerdrClient client, IHerdrRunnerHost 
             claims, captured.Files, captured.Complete, wsLabel, tabLabel, emptyTab);
     }
 
-    public Task CloseAsync(string paneId, CancellationToken cancellationToken) => client.PaneCloseAsync(paneId, cancellationToken);
+    public Task CloseAsync(string paneId, CancellationToken cancellationToken) =>
+        client.ChangeAsync(cancellationToken, token => client.PaneCloseAsync(paneId, token));
 
     public async Task<HerdrDisposalPresence> PresenceAsync(HerdrPaneDisposalPreview reviewed, CancellationToken cancellationToken)
     {

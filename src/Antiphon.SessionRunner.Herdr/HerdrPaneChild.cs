@@ -226,19 +226,19 @@ internal sealed partial class HerdrPaneChild : ISessionChild
 
         try
         {
-            await _client.PaneReportMetadataAsync(
+            await _client.ChangeAsync(ct, token => _client.PaneReportMetadataAsync(
                 request.PaneId,
                 new Dictionary<string, string?> { ["antiphon-session"] = request.SessionId.ToString("D") },
                 title: request.PaneTitle,
-                ct);
+                token));
         }
-        catch (Exception ex) when (ex is HerdrApiException or HerdrBackendUnavailableException)
+        catch (Exception ex) when (ex is HerdrApiException or HerdrBackendUnavailableException or HerdrResultUnknownException)
         {
             _logger.LogWarning(ex, "pane.report_metadata failed during attach of {PaneId}; sidecar is authoritative", request.PaneId);
         }
 
         if (!string.IsNullOrWhiteSpace(request.PaneTitle))
-            await _client.PaneRenameAsync(request.PaneId, request.PaneTitle, ct);
+            await _client.ChangeAsync(ct, token => _client.PaneRenameAsync(request.PaneId, request.PaneTitle, token));
         if (!string.IsNullOrWhiteSpace(request.AgentSlug))
             await TryApplyAgentNameAsync(request.PaneId, request.AgentSlug, ct);
 
@@ -430,8 +430,8 @@ internal sealed partial class HerdrPaneChild : ISessionChild
                 var pick = resolver.PickUniqueSinglePaneTab(tabs, panes, ensured.WorkspaceId, tabLabel);
                 if (pick is null)
                 {
-                    var created = await _client.TabCreateAsync(
-                        ensured.WorkspaceId, request.Cwd, request.Env, tabLabel, ct);
+                    var created = await _client.ChangeAsync(ct, token => _client.TabCreateAsync(
+                        ensured.WorkspaceId, request.Cwd, request.Env, tabLabel, token));
                     tabId = created.TabId;
                     paneId = created.InitialPaneId;
                     justCreated = true;
@@ -869,15 +869,15 @@ internal sealed partial class HerdrPaneChild : ISessionChild
         if (createdRootTabId is not null)
         {
             var tabName = string.IsNullOrWhiteSpace(opts.TabLabel) ? opts.PaneTitle : opts.TabLabel;
-            await _client.TabRenameAsync(createdRootTabId, tabName, ct);
+            await _client.ChangeAsync(ct, token => _client.TabRenameAsync(createdRootTabId, tabName, token));
         }
 
-        await _client.PaneRenameAsync(paneId, opts.PaneTitle, ct);
-        await _client.PaneReportMetadataAsync(
+        await _client.ChangeAsync(ct, token => _client.PaneRenameAsync(paneId, opts.PaneTitle, token));
+        await _client.ChangeAsync(ct, token => _client.PaneReportMetadataAsync(
             paneId,
             new Dictionary<string, string?> { ["antiphon-session"] = request.SessionId.ToString("D") },
             title: opts.PaneTitle,
-            ct);
+            token));
 
         var shellPid = await RequirePowerShellShellAsync(paneId, ct);
 
@@ -912,8 +912,8 @@ internal sealed partial class HerdrPaneChild : ISessionChild
                     UpdatedAtUtc = DateTime.UtcNow,
                     AcceptedStartedAt = request.AcceptedStartedAt,
                 }.SaveAtomic(HerdrPaneSidecar.PathFor(_settings.SessionLogPath, request.SessionId));
-            await _client.PaneSendTextAsync(paneId, typed, ct);
-            await _client.PaneSendKeysAsync(paneId, ["enter"], ct);
+            await _client.ChangeAsync(ct, token => _client.PaneSendTextAsync(paneId, typed, token));
+            await _client.ChangeAsync(ct, token => _client.PaneSendKeysAsync(paneId, ["enter"], token));
 
             await WaitForExpectedAgentAsync(paneId, expectedKind, ct);
         }
@@ -971,12 +971,12 @@ internal sealed partial class HerdrPaneChild : ISessionChild
         if (!delayPaneIdAssignment)
             _paneId = target.PaneId;
 
-        await _client.PaneRenameAsync(target.PaneId, opts.PaneTitle, ct);
-        await _client.PaneReportMetadataAsync(
+        await _client.ChangeAsync(ct, token => _client.PaneRenameAsync(target.PaneId, opts.PaneTitle, token));
+        await _client.ChangeAsync(ct, token => _client.PaneReportMetadataAsync(
             target.PaneId,
             new Dictionary<string, string?> { ["antiphon-session"] = request.SessionId.ToString("D") },
             title: opts.PaneTitle,
-            ct);
+            token));
 
         await TryApplyAgentNameAsync(target.PaneId, opts.AgentSlug, ct);
 
@@ -1104,9 +1104,9 @@ internal sealed partial class HerdrPaneChild : ISessionChild
             throw new InvalidOperationException("HerdrPaneChild has not been launched.");
 
         if (input is "\r" or "\n")
-            await _client.PaneSendKeysAsync(_paneId, ["enter"], ct);
+            await _client.ChangeAsync(ct, token => _client.PaneSendKeysAsync(_paneId, ["enter"], token));
         else
-            await _client.PaneSendTextAsync(_paneId, input, ct);
+            await _client.ChangeAsync(ct, token => _client.PaneSendTextAsync(_paneId, input, token));
     }
 
     public Task ResizeAsync(int cols, int rows, CancellationToken ct)
@@ -1164,7 +1164,7 @@ internal sealed partial class HerdrPaneChild : ISessionChild
                 return true;
             }
 
-            await _client.PaneCloseAsync(_paneId, ct);
+            await _client.ChangeAsync(ct, token => _client.PaneCloseAsync(_paneId, token));
             // P3: herdr auto-removes empty tabs — do not TabCloseAsync.
         }
         catch (Exception ex) when (ex is HerdrApiException or HerdrBackendUnavailableException)
@@ -1187,15 +1187,15 @@ internal sealed partial class HerdrPaneChild : ISessionChild
     {
         try
         {
-            await _client.PaneReportMetadataAsync(
+            await _client.ChangeAsync(ct, token => _client.PaneReportMetadataAsync(
                 new HerdrPaneReportMetadataParams(
                     _paneId!,
                     HerdrSources.Antiphon,
                     Tokens: new Dictionary<string, string?> { ["antiphon-session"] = null },
                     ClearStateLabels: true),
-                ct);
+                token));
         }
-        catch (Exception ex) when (ex is HerdrApiException or HerdrBackendUnavailableException)
+        catch (Exception ex) when (ex is HerdrApiException or HerdrBackendUnavailableException or HerdrResultUnknownException)
         {
             _logger.LogWarning(ex, "pane.report_metadata (detach) failed for {PaneId}", _paneId);
         }
@@ -1449,7 +1449,7 @@ internal sealed partial class HerdrPaneChild : ISessionChild
                     $"{w.WorkspaceId}/{w.Label} antiphon-ws={w.Tokens!["antiphon-ws"]}")));
         }
 
-        var created = await _client.WorkspaceCreateAsync(opts.WorkspaceCwd, env, opts.WorkspaceLabel, ct);
+        var created = await _client.ChangeAsync(ct, token => _client.WorkspaceCreateAsync(opts.WorkspaceCwd, env, opts.WorkspaceLabel, token));
         await RefreshAntiphonWorkspaceTokenAsync(created.WorkspaceId, opts.WorkspaceKey, ct);
         return new EnsuredWorkspace(
             created.WorkspaceId,
@@ -1463,10 +1463,10 @@ internal sealed partial class HerdrPaneChild : ISessionChild
         string workspaceKey,
         CancellationToken ct)
     {
-        await _client.WorkspaceReportMetadataAsync(
+        await _client.ChangeAsync(ct, token => _client.WorkspaceReportMetadataAsync(
             workspaceId,
             new Dictionary<string, string?> { ["antiphon-ws"] = workspaceKey },
-            ct);
+            token));
     }
 
     internal static string? FindExistingWorkspaceId(
@@ -1528,8 +1528,8 @@ internal sealed partial class HerdrPaneChild : ISessionChild
         {
             case HerdrPaneAllocator.CreateTab:
             {
-                var created = await _client.TabCreateAsync(
-                    workspaceId, request.Cwd, request.Env, opts.PaneTitle, ct);
+                var created = await _client.ChangeAsync(ct, token => _client.TabCreateAsync(
+                    workspaceId, request.Cwd, request.Env, opts.PaneTitle, token));
                 return (created.TabId, created.InitialPaneId);
             }
             case HerdrPaneAllocator.Split split:
@@ -1540,8 +1540,8 @@ internal sealed partial class HerdrPaneChild : ISessionChild
                 if (current.TerminalId != selected.TerminalId || current.TabId != selected.TabId
                     || !_liveAntiphonPanes().Any(p => p.PaneId == split.TargetPaneId))
                     throw new HerdrLaunchException("Split target changed before acquisition.", HerdrProblemTypes.PaneChanged);
-                var pane = await _client.PaneSplitAsync(
-                    split.TargetPaneId, split.Direction, split.Ratio, request.Cwd, request.Env, ct);
+                var pane = await _client.ChangeAsync(ct, token => _client.PaneSplitAsync(
+                    split.TargetPaneId, split.Direction, split.Ratio, request.Cwd, request.Env, token));
                 return (pane.TabId, pane.PaneId);
             }
             default:
@@ -1618,7 +1618,12 @@ internal sealed partial class HerdrPaneChild : ISessionChild
 
         try
         {
-            await _client.AgentRenameAsync(paneId, name, ct);
+            await _client.ChangeAsync(ct, token => _client.AgentRenameAsync(paneId, name, token));
+        }
+        catch (HerdrResultUnknownException ex)
+        {
+            _logger.LogWarning(ex, "Herdr agent.rename result unknown for pane {PaneId}", paneId);
+            return;
         }
         catch (Exception ex) when (ex is HerdrApiException or HerdrBackendUnavailableException)
         {
