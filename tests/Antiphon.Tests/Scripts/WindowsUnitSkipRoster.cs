@@ -415,7 +415,6 @@ internal static class WindowsUnitSkipRoster
         new("Antiphon.Tests.Application", "GrokRulesLaunchRefusalTests", "Named_grok_pty_host_agent_with_unsafe_raw_rules_is_refused_before_any_session_exists", 1, GrokRawArgvRefusalCmdReason),
         new("Antiphon.Tests.Application", "HerdrAlwaysOnChannelParityTests", "AlwaysOn_channel_bound_survives_child_death_and_replies", 2, "CARD-0865: the two ClaudeCode rows skip on Linux until standing/always-on channel parity has native recovery fixes; the Grok row runs."),
         new("Antiphon.Tests.Application", "HerdrAlwaysOnChannelParityTests", "Unsafe_grok_rules_on_the_named_seat_refuse_before_any_pane_and_leave_the_streak_untouched", 1, "CARD-0865: Linux Grok named-seat argv policy parity awaits repair."),
-        new("Antiphon.Tests.Application", "HerdrAlwaysOnChannelParityTests", "Standing_claude_ptyhost_native_wire_missing_target_never_creates", 1, "CARD-0878: Linux PtyHost output/exit race can miss native-session-missing classification."),
         new("Antiphon.Tests.Application", "HerdrAlwaysOnChannelParityTests", "Standing_grok_unavailable_native_store_never_creates", 2, "CARD-0865: Linux Grok unavailable-native-store classification awaits repair."),
         new("Antiphon.Tests.Infrastructure", "RcBridgeProbePlatformTests", "Windows_probe_reports_a_measured_count", 1, "Windows public probe runs on Windows."),
         new("Antiphon.Tests.Infrastructure", "ZombieCensusPlatformTests", "Windows_registration_uses_the_wmi_census", 1, "CARD-1222: WMI process census registration requires Windows."),

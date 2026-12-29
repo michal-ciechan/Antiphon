@@ -204,12 +204,8 @@ public partial class HerdrAlwaysOnChannelParityTests
         NativeWireMissingTargetNeverCreatesAsync(kind, backend, unavailable: false);
 
     [Test]
-    public Task Standing_claude_ptyhost_native_wire_missing_target_never_creates()
-    {
-        if (OperatingSystem.IsLinux())
-            Skip.Test("CARD-0878: Linux PtyHost output/exit race can miss native-session-missing classification.");
-        return NativeWireMissingTargetNeverCreatesAsync(AgentKind.ClaudeCode, SessionBackend.PtyHost, unavailable: false);
-    }
+    public Task Standing_claude_ptyhost_native_wire_missing_target_never_creates() =>
+        NativeWireMissingTargetNeverCreatesAsync(AgentKind.ClaudeCode, SessionBackend.PtyHost, unavailable: false);
 
     [Test]
     [Arguments(SessionBackend.PtyHost)]
@@ -247,10 +243,22 @@ public partial class HerdrAlwaysOnChannelParityTests
                     var pane = fake.Workspaces.SelectMany(w => w.Tabs.SelectMany(t => t.Panes)).FirstOrDefault(p => p.Agent is not null);
                     if (pane is not null) fake.SetPaneScreenText(pane.PaneId, $"No conversation found with session ID: {id:D}");
                 };
+            // Observe what the adapter actually received. A fresh read after launch could hide a late drain.
+            var observeClaude = kind == AgentKind.ClaudeCode && backend == SessionBackend.PtyHost;
+            var receivedMissing = false;
+            if (observeClaude)
+                h.Runner!.SnapshotObserved = snapshot =>
+                {
+                    if (snapshot.SessionId == id && snapshot.RawOutput.Contains(
+                        $"No conversation found with session ID: {id:D}", StringComparison.Ordinal))
+                        receivedMissing = true;
+                };
             await StartNativeAsync(h, agent.Id, new(ResumeSessionId: id));
             await h.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(50), default);
             var request = h.Runner!.StartRequests.ShouldHaveSingleItem();
             request.Args!.ShouldContain("--resume"); request.Args!.ShouldNotContain("--session-id");
+            if (observeClaude)
+                receivedMissing.ShouldBeTrue("FakeClaude's missing resume target must reach the adapter snapshot");
             await using var verify = CreateContext();
             var state = (await verify.AgentSupervisionStates.FindAsync(agent.Id))!;
             state.ContinuityReason.ShouldBe(unavailable ? null : StandingContinuityReason.NativeSessionMissing);
