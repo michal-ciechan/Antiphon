@@ -1,9 +1,8 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using Antiphon.Nightly;
-using Antiphon.TestSupport;
 using Antiphon.Tests.Application;
-using Antiphon.Tests.Infrastructure;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 
