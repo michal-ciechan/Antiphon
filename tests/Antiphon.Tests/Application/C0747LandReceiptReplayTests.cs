@@ -40,6 +40,8 @@ public sealed class C0747LandReceiptReplayTests
     [Arguments("profiled")]
     [Arguments("unprofiled")]
     [Arguments("profiled-receipt-on-parent-only")]
+    [Arguments("profiled-aged")]
+    [Arguments("profiled-receipt-on-parent-only-aged")]
     public async Task C0747_Carried_completion_confirms_on_the_session_it_was_typed_to(string arm, CancellationToken ct)
     {
         await using var h = await LandReceiptScanHarness.CreateAsync(new() { Cache = false });
@@ -48,9 +50,12 @@ public sealed class C0747LandReceiptReplayTests
         var startedAt = await h.StartedAtAsync(parent);
         var successor = await h.AddSessionAsync(SessionStatus.Stopped, startedAt.AddHours(-1));
         var row = await h.MarkSentAsync(note, destination: successor);
+        var aged = arm.EndsWith("-aged", StringComparison.Ordinal);
+        var parentOnly = arm.Contains("receipt-on-parent-only", StringComparison.Ordinal);
         await h.UpdateNoteAsync(note.Id, n =>
         {
             n.Kind = LandNotificationKind.TaskCompletion;
+            if (aged) n.CreatedAt = DateTime.UtcNow.AddDays(-8);
             if (arm.StartsWith("profiled", StringComparison.Ordinal))
             {
                 n.CompletionSnapshotJson = "{}";
@@ -59,7 +64,7 @@ public sealed class C0747LandReceiptReplayTests
                     [row.Id], null, null, DateTime.UtcNow));
             }
         });
-        var receiptSession = arm == "profiled-receipt-on-parent-only" ? parent : successor;
+        var receiptSession = parentOnly ? parent : successor;
         var at = (await h.IngestEventsAsync(receiptSession,
             [h.Event(receiptSession, Floor + 5, TranscriptKinds.UserPrompt, note.Body)])).Single();
         h.Runner.Transcript = LandReceiptScanHarness.ScriptedTranscriptRunner.Mode.NotFound;
@@ -70,9 +75,11 @@ public sealed class C0747LandReceiptReplayTests
         var saved = await h.NoteAsync(note.Id);
         saved.ParentSessionId.ShouldBe(parent, "the note keeps its caller; only the receipt follows the keyed row");
         (await h.RowAsync(row.Id)).AgentSessionId.ShouldBe(successor);
-        if (arm == "profiled-receipt-on-parent-only")
+        if (parentOnly)
         {
-            saved.State.ShouldBe(LandNotificationState.AwaitingReceipt, "a prompt on the parent is not this row's delivery");
+            saved.State.ShouldBe(aged ? LandNotificationState.LegacyUnverified : LandNotificationState.AwaitingReceipt,
+                "a prompt on the parent is not this row's delivery");
+            if (aged) saved.LastErrorCode.ShouldBe(AgentTaskLandNotificationService.ReceiptExpiredCode);
             saved.ConfirmedAt.ShouldBeNull();
         }
         else
