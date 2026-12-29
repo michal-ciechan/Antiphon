@@ -111,6 +111,70 @@ public sealed class ReceiptScanDestinationTests
     }
 
     /// <summary>
+    /// CARD-2880. The row's own pointer is followed like the whole text, but only with this note's id and digest on the
+    /// row. A held text does not matter: the reconciler compares it before it scans.
+    /// </summary>
+    [Test]
+    [Arguments("own-pointer", true)]
+    [Arguments("text-held", true)]
+    [Arguments("back-pointer-null", false)]
+    [Arguments("back-pointer-other", false)]
+    [Arguments("digest-other", false)]
+    [Arguments("digest-null", false)]
+    [Arguments("pointer-of-another-row", false)]
+    [Arguments("expects-the-note", false)]
+    [Arguments("same-session", false)]
+    [Arguments("parent-null", false)]
+    [Arguments("kind-delivery-failure", false)]
+    [Arguments("kind-dispatch-base", false)]
+    [Arguments("kind-task-completion", false)]
+    [Arguments("is-legacy", false)]
+    [Arguments("completion-snapshot", false)]
+    [Arguments("status-pending", false)]
+    [Arguments("attempts-zero", false)]
+    [Arguments("baseline-null", false)]
+    [Arguments("baseline-negative", false)]
+    [Arguments("baseline-null-start-known", true)]
+    [Arguments("baseline-negative-start-known", false)]
+    public void C2880_FollowsTheRowsOwnPointerOnlyWithTheNotesIdAndDigest(string flip, bool expected)
+    {
+        var (note, row) = Positive();
+        static string Pointer(Guid id) => TypedBodySpill.PointerHeadline + "\n" + TypedBodySpill.InboxRelativePath(id.ToString("D"));
+        row.SourceLandNotificationId = note.Id;
+        note.ContentDigest = row.ContentDigest = "digest-2880";
+        row.Body = Pointer(row.Id);
+        switch (flip)
+        {
+            case "own-pointer": break;
+            case "text-held": row.RemoteSpillBody = note.Body; break;
+            case "back-pointer-null": row.SourceLandNotificationId = null; break;
+            case "back-pointer-other": row.SourceLandNotificationId = Guid.NewGuid(); break;
+            case "digest-other": row.ContentDigest = "another"; break;
+            case "digest-null": row.ContentDigest = null; break;
+            case "pointer-of-another-row": row.Body = Pointer(Guid.NewGuid()); break;
+            case "expects-the-note": break;
+            case "same-session": row.AgentSessionId = ParentA; break;
+            case "parent-null": note.ParentSessionId = null; break;
+            case "kind-delivery-failure": note.Kind = LandNotificationKind.DeliveryFailure; break;
+            case "kind-dispatch-base": note.Kind = LandNotificationKind.DispatchBase; break;
+            case "kind-task-completion": note.Kind = LandNotificationKind.TaskCompletion; break;
+            case "is-legacy": note.IsLegacy = true; break;
+            case "completion-snapshot": note.CompletionSnapshotJson = "{}"; break;
+            case "status-pending": row.Status = QueuedMessageStatus.Pending; break;
+            case "attempts-zero": row.DeliveryAttempts = 0; break;
+            case "baseline-null": row.LastDeliveryBaselineSequence = null; break;
+            case "baseline-negative": row.LastDeliveryBaselineSequence = -1; break;
+            case "baseline-null-start-known":
+                (row.LastDeliveryBaselineSequence, row.LastDeliveryStartedAt) = (null, DestinationStartedAt); break;
+            case "baseline-negative-start-known":
+                (row.LastDeliveryBaselineSequence, row.LastDeliveryStartedAt) = (-1, DestinationStartedAt); break;
+            default: throw new ArgumentOutOfRangeException(nameof(flip), flip, null);
+        }
+
+        ReceiptScanTarget.FollowsQueueDestination(note, row, flip == "expects-the-note" ? note.Body : row.Body).ShouldBe(expected, flip);
+    }
+
+    /// <summary>
     /// V-4. The CARD-1121 receipt paragraph names the scanned session (CARD-1157 D-8). This pins the
     /// wording only; <c>C1121_ForeignDestinationFollowsKeyedRow</c> and V-5 pin the behavior.
     /// </summary>

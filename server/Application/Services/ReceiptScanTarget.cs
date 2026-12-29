@@ -16,7 +16,9 @@ internal static class ReceiptScanTarget
 {
     /// <summary>
     /// D-2 items 1-12, in order. <paramref name="expectedText"/> is the text the reconciler already
-    /// resolved for the receipt scan; a profiled or pointer note fails item 5 or 12.
+    /// resolved for the receipt scan; a profiled note fails item 5. CARD-2880: the row's own spill pointer
+    /// is followed too, but only with this note's id and digest on the row. Whether the pointer leads to
+    /// the note's text is the caller's check (<see cref="OwnedSpillPointer.LeadsToAsync"/>).
     /// </summary>
     public static bool FollowsQueueDestination(AgentTaskLandNotification note, SessionQueuedMessage row, string expectedText)
     {
@@ -27,6 +29,14 @@ internal static class ReceiptScanTarget
         if (note.CompletionSnapshotJson is not null || note.CompletionDeliveryJson is not null) return false;
         if (row.Status != QueuedMessageStatus.Sent) return false;
         if (row.DeliveryAttempts <= 0) return false;
+        // The first message of an empty conversation has no baseline, only the time it was typed. The pointer names the
+        // row, so that floor is enough for it.
+        if (OwnedSpillPointer.Is(row))
+            return (row.LastDeliveryBaselineSequence is >= 0
+                    || row.LastDeliveryBaselineSequence is null && row.LastDeliveryStartedAt is not null)
+                && row.SourceLandNotificationId == note.Id
+                && string.Equals(row.ContentDigest, note.ContentDigest, StringComparison.Ordinal)
+                && string.Equals(expectedText, row.Body, StringComparison.Ordinal);
         if (row.LastDeliveryBaselineSequence is not long baseline || baseline < 0) return false;
         if (row.RemoteSpillBody is not null) return false;
         if (!string.Equals(row.Body, note.Body, StringComparison.Ordinal)) return false;

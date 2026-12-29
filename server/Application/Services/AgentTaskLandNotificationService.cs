@@ -309,10 +309,12 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
             {
                 if (OwnedSpillPointer.Is(row))
                 {
-                    // The file lies with the session the row was typed to, and that must be the session scanned below.
+                    // The file lies with the session the row was typed to, and that must be the session scanned below:
+                    // the note's own, or the one a new conversation of the standing agent carried the row to.
                     // Its folder is read only when the row no longer holds the text.
-                    var leads = row.AgentSessionId == deliveredTo && await OwnedSpillPointer.LeadsToAsync(row, note.Body,
-                        note.ContentDigest, row.RemoteSpillBody is null ? await store.SessionFolderByIdAsync(deliveredTo, ct) : null, ct);
+                    var leads = (row.AgentSessionId == deliveredTo || ReceiptScanTarget.FollowsQueueDestination(note, row, row.Body))
+                        && await OwnedSpillPointer.LeadsToAsync(row, note.Body, note.ContentDigest,
+                            row.RemoteSpillBody is null ? await store.SessionFolderByIdAsync(row.AgentSessionId, ct) : null, ct);
                     if (!leads)
                     {
                         note.LastErrorCode = "queue_pointer_content_mismatch";
@@ -555,7 +557,7 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
     {
         if (row.LastDeliveryBaselineSequence is null && row.LastDeliveryStartedAt is null) return false;
         var target = ReceiptScanTarget.FollowsCarriedCompletion(note, row)
-            || ReceiptScanTarget.FollowsQueueDestination(note, row, note.Body)
+            || ReceiptScanTarget.FollowsQueueDestination(note, row, OwnedSpillPointer.Is(row) ? row.Body : note.Body)
             ? row.AgentSessionId : note.ParentSessionId;
         if (target is not Guid session || session == Guid.Empty) return false;
         var tolerance = (supervision?.Value ?? new SupervisionSettings()).DeliveryVerification.UnobservableBaselineConfirmClockToleranceSeconds;
