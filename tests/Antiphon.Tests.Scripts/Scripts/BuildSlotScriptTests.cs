@@ -231,9 +231,13 @@ public sealed class BuildSlotScriptTests
             environment.GetProperty(lease).GetString().ShouldBe(Lease);
             world.Order().ShouldBe("POST,DELETE");
             var diagnostic = world.Fixture.Error.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).ShouldHaveSingleItem();
+            const string prefix = "BUILD SLOT removed inherited settings ";
+            diagnostic.ShouldStartWith(prefix);
+            var names = JsonSerializer.Deserialize<string[]>(diagnostic[prefix.Length..]).ShouldNotBeNull();
             foreach (var key in saved.Keys)
-                diagnostic.ShouldContain(key);
-            diagnostic.ShouldNotContain("inherited-test-sentinel");
+                names.ShouldContain(key);
+            names.ShouldNotContain("inherited-test-sentinel");
+            names.ShouldNotContain(lease);
             world.Fixture.Out.ToString().ShouldNotContain("ANTIPHON_CHECKPOINT_WORKTREE");
         }
         finally

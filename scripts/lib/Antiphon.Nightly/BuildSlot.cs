@@ -313,7 +313,7 @@ namespace Antiphon.Nightly
                 Clock = TimeProvider.System,
                 Sleep = span => cancellation.WaitHandle.WaitOne(span),
                 Http = NightlyReport.HttpTransport(new SocketsHttpHandler { UseProxy = false }, BuildSlotBroker.RequestTimeout),
-                Children = new BuildSlotProcesses(platform?.PrepareChild, capture, cancellation),
+                Children = new BuildSlotProcesses(platform?.PrepareChild, capture, cancellation, error),
                 Processes = new NightlyProcessTable(),
                 Variables = System.Environment.GetEnvironmentVariable,
                 Files = new FileSystem(),
@@ -508,25 +508,32 @@ namespace Antiphon.Nightly
         private readonly Action<ProcessStartInfo, int> _prepare;
         private readonly TextWriter _capture;
         private readonly CancellationToken _cancellation;
+        private readonly TextWriter _diagnostics;
 
         /// <summary>
         /// prepare adjusts each start with the grant (BuildDriverEnvironment; null: nothing). capture null: the child shares
         /// this process's console; otherwise its stdout and stderr lines are written there. cancellation kills the child's tree.
         /// </summary>
-        public BuildSlotProcesses(Action<ProcessStartInfo, int> prepare, TextWriter capture, CancellationToken cancellation)
+        public BuildSlotProcesses(Action<ProcessStartInfo, int> prepare, TextWriter capture, CancellationToken cancellation,
+            TextWriter diagnostics = null)
         {
             _prepare = prepare;
             _capture = capture;
             _cancellation = cancellation;
+            _diagnostics = diagnostics;
         }
 
         /// <summary>The child's start information before PrepareChild: the file, literal argv, the directory and the changed variables.</summary>
-        public static ProcessStartInfo StartInfo(BuildSlotChild child)
+        public static ProcessStartInfo StartInfo(BuildSlotChild child) => StartInfo(child, null);
+
+        private static ProcessStartInfo StartInfo(BuildSlotChild child, TextWriter diagnostics)
         {
             if (child == null) throw new ArgumentNullException(nameof(child));
             var start = new ProcessStartInfo(child.FileName) { UseShellExecute = false, WorkingDirectory = child.WorkingDirectory ?? "" };
             foreach (var argument in child.Arguments ?? Array.Empty<string>()) start.ArgumentList.Add(argument ?? "");
-            Antiphon.Build.BuildChildEnvironment.RemoveProductionSettings(start.Environment);
+            var removed = Antiphon.Build.BuildChildEnvironment.RemoveProductionSettings(start.Environment);
+            if (removed.Count > 0 && diagnostics != null)
+                diagnostics.WriteLine("BUILD SLOT removed inherited settings " + JsonSerializer.Serialize(removed.OrderBy(name => name, StringComparer.Ordinal)));
             foreach (var pair in child.Environment ?? new Dictionary<string, string>())
             {
                 if (pair.Value == null) start.Environment.Remove(pair.Key);
@@ -541,7 +548,7 @@ namespace Antiphon.Nightly
         /// </summary>
         public int Run(BuildSlotChild child)
         {
-            var start = StartInfo(child);
+            var start = StartInfo(child, _diagnostics);
             _prepare?.Invoke(start, child.CompilerGrant);
             if (child.ConfirmPhaseCleanup)
             {

@@ -69,7 +69,7 @@ public sealed class ProcessDriver : IDriver
             foreach (var argument in resolved)
                 psi.ArgumentList.Add(argument);
         }
-        Antiphon.Build.BuildChildEnvironment.RemoveProductionSettings(psi.Environment);
+        Antiphon.Build.BuildChildEnvironment.RemoveProductionSettings(psi.Environment, request.PreserveCheckpointBinding);
         foreach (var prefix in request.ClearedEnvironmentPrefixes)
         {
             foreach (var inherited in psi.Environment.Keys.Where(key => key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList())
@@ -77,16 +77,13 @@ public sealed class ProcessDriver : IDriver
         }
         if (request.Environment is not null)
             foreach (var (name, value) in request.Environment)
-                psi.Environment[name] = value;
+                if (request.PreserveCheckpointBinding || !Antiphon.Build.BuildChildEnvironment.IsCheckpointBinding(name))
+                    psi.Environment[name] = value;
 
         // A test host that sends telemetry waits up to three seconds for it on exit. A value the caller set is kept.
         foreach (var name in TelemetryOptOuts)
             if (string.IsNullOrEmpty(psi.Environment.TryGetValue(name, out var chosen) ? chosen : null))
                 psi.Environment[name] = "1";
-
-        // A child may run isolated checkpoint fixtures of its own.
-        psi.Environment.Remove(TaskStorageAdmission.Worktree);
-        psi.Environment.Remove(TaskStorageAdmission.Hold);
 
         var buildEnvironment = new Antiphon.Build.BuildDriverEnvironment();
         buildEnvironment.Apply(psi);
