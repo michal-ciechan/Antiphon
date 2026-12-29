@@ -2435,7 +2435,7 @@
     },
     {
       "path": "global.json",
-      "classes": 56,
+      "classes": 57,
       "reason": "allowlist"
     },
     {
@@ -30869,8 +30869,7 @@
         "CodexRunnerImageContractTests",
         "GrokRunnerImageContractTests",
         "JqRunnerImageContractInvariantTests",
-        "JqRunnerImageContractTests",
-        "SeedSmokeTargetingPackContractTests"
+        "JqRunnerImageContractTests"
       ]
     },
     {
@@ -67033,7 +67032,8 @@
         "ProcessSpawnLimitTests",
         "ScriptHarnessLinuxOwnershipTests",
         "ScriptHarnessProcessContractTests",
-        "ScriptHarnessWindowsOwnershipTests"
+        "ScriptHarnessWindowsOwnershipTests",
+        "Server2RollingDriverTests"
       ]
     },
     {
