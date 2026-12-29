@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 
@@ -27,39 +28,10 @@ public static class TaskCompletionNotification
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    /// <summary>
-    /// G-119: only profile-v1 terminal reported settlements that reply into a session. Legacy
-    /// (null-profile), non-session and Blocked/question settlements keep today's direct note.
-    /// </summary>
+    // CARD-2865: the profile controls the header. Every session settlement owes a note.
     public static bool Applies(AgentTask task) =>
-        Profiled(task)
-        && task.Status is AgentTaskStatus.Succeeded or AgentTaskStatus.Failed or AgentTaskStatus.Canceled;
-
-    /// <summary>
-    /// CARD-0657: a runner-sync block — bind-refusal recovery that could not confirm the pushed tip,
-    /// or an ordinary report whose runner sync was refused, unavailable or timed out. Its Blocked is
-    /// a repair handoff (decide), not a question the live conversation answers, so a profile-v1 task
-    /// owes the caller the same durable obligation a terminal settlement does.
-    /// </summary>
-    public static bool AppliesToRunnerSyncBlock(AgentTask task) =>
-        Applies(task) || (Profiled(task) && task.Status == AgentTaskStatus.Blocked);
-
-    /// <summary>
-    /// After workspace admission expires, a session reply owes a durable notification regardless
-    /// of profile. This covers both settled reports with sync debt and Blocked repair handoffs,
-    /// including a diverged or rewound tip found during the expiry observation.
-    /// </summary>
-    public static bool AppliesToAdmissionExpiry(AgentTask task) =>
-        task.Status is AgentTaskStatus.Blocked or AgentTaskStatus.Succeeded or AgentTaskStatus.Failed
-        && RepliesToSession(task);
-
-    private static bool Profiled(AgentTask task) =>
-        task.VerificationProfileVersion is not null
-        && task.VerificationRound is not null
-        && RepliesToSession(task);
-
-    private static bool RepliesToSession(AgentTask task) =>
-        task.ReplyTo == AgentTaskReplyTo.Session && task.ParentSessionId is not null;
+        task.ReplyTo == AgentTaskReplyTo.Session && task.ParentSessionId is not null
+        && task.Status is AgentTaskStatus.Blocked or AgentTaskStatus.Failed or AgentTaskStatus.Succeeded or AgentTaskStatus.Canceled;
 
     public sealed record Snapshot(
         int Version,
@@ -114,6 +86,42 @@ public static class TaskCompletionNotification
     /// </summary>
     public static bool HasSnapshot(AgentTaskLandNotification notification) =>
         notification.Kind == LandNotificationKind.TaskCompletion && notification.CompletionSnapshotJson is not null;
+
+    internal static AgentTaskLandNotification Create(
+        AgentTask task, AgentTaskEvent settlementEvent, string report, DelegationReportFormatter.Note note,
+        DelegationSettings settings, DateTimeOffset now, bool inspectStoppedMirror, StageOutcome? outcome = null,
+        PipelineHandoff.Result handoff = default, string? digest = null)
+    {
+        var admission = VerificationAdmission.TryRead(task.VerificationAdmissionJson);
+        var distill = OutputDistillationService.ShouldRequest(task, settings);
+        var snapshot = new Snapshot(
+            SnapshotVersion, task.Id, task.RootTaskId, settlementEvent.Id, outcome?.Id,
+            task.ParentSessionId!.Value, task.Status, report, Sha256(report),
+            digest ?? DelegationNoteDigest.Compute(report), task.VerificationProfileVersion, task.VerificationRound,
+            outcome?.OrdinaryScopeCompleted, task.VerificationSubjectTaskId, task.VerificationBaselineOutcomeId,
+            admission?.Selection, task.VerificationRound == VerificationRound.Interim,
+            handoff.Kind is { } kind ? PipelineHandoff.Token(kind) : null, handoff.Handoff,
+            note.Header, note.Body, task.ResultFilePath, task.DeliverablePath, task.DeliverableRef,
+            task.RepoPath, task.WorkingDirectory, task.WorktreePath,
+            distill, settings.OutputDistillerMode, distill ? now.UtcDateTime : null,
+            distill ? now.UtcDateTime.AddSeconds(Math.Max(1, settings.OutputDistillerWaitSeconds)) : null);
+        var completion = Create(task, settlementEvent, snapshot, settlementEvent.At);
+        // Reserve the first rendering for CARD-0837. Only a lost producer needs the save margin.
+        if (inspectStoppedMirror)
+            completion.NextAttemptAt = now.UtcDateTime + AgentTaskReplyService.StoppedMirrorBudget * 2;
+        return completion;
+    }
+
+    internal static void FinishInspection(AgentTaskLandNotification completion, string? warning, DateTime now)
+    {
+        // The settlement snapshot and digest stay fixed. Only enrich the outgoing rendering.
+        if (warning is not null)
+        {
+            var header = TryReadSnapshot(completion.CompletionSnapshotJson)!.NoteHeader;
+            completion.Body = completion.Body.Insert(header.Length, "\n\n" + warning);
+        }
+        completion.NextAttemptAt = now;
+    }
 
     public static AgentTaskLandNotification Create(AgentTask task, AgentTaskEvent settlementEvent, Snapshot snapshot, DateTime now) => new()
     {

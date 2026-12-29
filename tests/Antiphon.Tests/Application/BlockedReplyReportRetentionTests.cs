@@ -630,11 +630,9 @@ public sealed class BlockedReplyReportRetentionTests
             "fixture: the producer binds the question note to its settlement");
         (await OwedAsync(world)).ShouldBeTrue("fixture: the caller has not received the question");
 
-        await ReceiveAndPruneAsync(world, first);
-        await world.ReloadAsync();
-        world.Task.ReceivedReportCompletedAt.ShouldBe(firstSettlement,
-            "the complete submitted question note is the receipt for its own settlement");
-        world.Task.ReceivedReportSessionId.ShouldBe(world.CallerSessionId);
+        var firstReceipt = await ReceiveAndPruneAsync(world, first);
+        firstReceipt.CreatedAt.ShouldBe(firstSettlement);
+        firstReceipt.ParentSessionId.ShouldBe(world.CallerSessionId);
         (await OwedAsync(world)).ShouldBeFalse("the receipt outlives its pruned queue row");
 
         // The same question again after another Reply: identical text, a new settlement.
@@ -654,9 +652,9 @@ public sealed class BlockedReplyReportRetentionTests
             await CompletionNoteStamp.RecordReceiptsAsync(db, [first], CancellationToken.None);
         (await OwedAsync(world)).ShouldBeTrue("the earlier note's prompt cannot acknowledge the later settlement");
 
-        await ReceiveAndPruneAsync(world, second);
-        await world.ReloadAsync();
-        world.Task.ReceivedReportCompletedAt.ShouldBe(world.Task.CompletedAt);
+        var secondReceipt = await ReceiveAndPruneAsync(world, second);
+        secondReceipt.SourceEventId.ShouldNotBe(firstReceipt.SourceEventId);
+        secondReceipt.CreatedAt.ShouldBe(world.Task.CompletedAt.ShouldNotBeNull());
         (await OwedAsync(world)).ShouldBeFalse("the later note's own prompt closes the later settlement");
 
         // The recipient's authenticated read of the same settlement keeps that receipt.
@@ -677,19 +675,19 @@ public sealed class BlockedReplyReportRetentionTests
     }
 
     /// <summary>The caller's transcript records the complete note, then queue retention prunes its row.</summary>
-    private static async Task ReceiveAndPruneAsync(RunnerSettlementWorld world, SessionQueuedMessage note)
+    private static async Task<AgentTaskLandNotification> ReceiveAndPruneAsync(RunnerSettlementWorld world, SessionQueuedMessage note)
     {
-        var floor = await BridgeQueueHarness.InsertEntryAsync(world.CallerSessionId, TranscriptKinds.AssistantText,
-            "Waiting for delegates.", connectionString: world.Schema.ConnectionString);
+        var connection = world.Schema.ConnectionString;
+        await TaskCompletionRestartTests.ScanAsync(connection, world.CallerSessionId);
+        await TaskCompletionRestartTests.ScanAsync(connection);
         await using var db = world.CreateContext();
+        var receipt = await db.AgentTaskLandNotifications.SingleAsync(n => n.Id == note.SourceLandNotificationId);
+        receipt.State.ShouldBe(LandNotificationState.Confirmed);
+        var prompt = await db.TranscriptEntries.SingleAsync(t => t.AgentSessionId == world.CallerSessionId
+            && t.Sequence == receipt.ConfirmingPromptSequence && t.Kind == TranscriptKinds.UserPrompt);
+        prompt.Text.ShouldContain(note.Body);
         await db.SessionQueuedMessages.Where(m => m.Id == note.Id).ExecuteUpdateAsync(setters => setters
-            .SetProperty(m => m.Status, QueuedMessageStatus.Sent)
-            .SetProperty(m => m.SentAt, note.CreatedAt)
-            .SetProperty(m => m.DeliveryVerdict, DeliveryVerdict.Delivered)
-            .SetProperty(m => m.LastDeliveryBaselineSequence, floor)
             .SetProperty(m => m.ChannelReplyDiscoveryClosedAt, note.CreatedAt));
-        await BridgeQueueHarness.InsertEntryAsync(world.CallerSessionId, TranscriptKinds.UserPrompt, note.Body,
-            connectionString: world.Schema.ConnectionString);
         var clock = new FakeTimeProvider(new DateTimeOffset(note.CreatedAt.AddDays(3), TimeSpan.Zero));
         var audit = Options.Create(new AuditSettings());
         var retention = new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db),
@@ -697,6 +695,7 @@ public sealed class BlockedReplyReportRetentionTests
             audit, clock, NullLogger<DataRetentionService>.Instance, new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), audit));
         await retention.PruneQueuedMessagesAsync(CancellationToken.None);
         (await db.SessionQueuedMessages.CountAsync(m => m.Id == note.Id)).ShouldBe(0, "retention pruned the delivered note");
+        return receipt;
     }
 
     /// <summary>

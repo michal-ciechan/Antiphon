@@ -1681,18 +1681,6 @@ public sealed partial class AgentTaskReplyService
             callerWarning = callerWarning is null ? failureReason : $"{failureReason}\n\n{callerWarning}";
         }
 
-        // CARD-0544 D-9: the caller's completion is an obligation committed WITH the settlement.
-        // Added before any helper below can flush this tracker (the zero-progress incident saves),
-        // so a terminal task/outcome can never commit without it. CARD-0657: a runner-sync block is a
-        // decide repair handoff, not a question, and owes the same obligation.
-        var runnerSyncBlock = remoteBlock is not null || task.Status == AgentTaskStatus.Blocked
-            && services.GetService<IOptions<BlockedTaskParkingOptions>>()?.Value.Enabled == true;
-        // The expiry obligation survives a more specific Diverged or Rewound refusal.
-        var owesCompletion = remote.Result?.AdmissionExpired == true
-            ? TaskCompletionNotification.AppliesToAdmissionExpiry(task)
-            : runnerSyncBlock
-                ? TaskCompletionNotification.AppliesToRunnerSyncBlock(task)
-                : TaskCompletionNotification.Applies(task);
         // Snapshot the final successor observation before composing the caller's header.
         // Child reservation rechecks under the existing card/handoff admission locks.
         await db.ApplySuccessorFenceAsync(task, now, ct);
@@ -1704,10 +1692,10 @@ public sealed partial class AgentTaskReplyService
             task.CompletionProgressEvidenceJson = TaskProgressJson.RecordReportSettlement(task.CompletionProgressEvidenceJson,
                 new(task.Attempt, settlementEvent.Id, currentHandoff.Kind, currentHandoff.Handoff, evidence));
         }
-        var completion = owesCompletion
-            ? await AddCompletionObligationAsync(services, db, task, settlementEvent, settledBody, now,
-                workspaceNote, callerWarning, drift, gitHeader, ct, questionBlock)
-            : null;
+        // Stage before incident recording, which can flush this tracker.
+        var inspectStoppedMirror = remote.Result is null && verdict is ("failed" or "blocked") && HasStoppedMirror(task);
+        var completion = await AddCompletionObligationAsync(db, task, settlementEvent, settledBody, ct,
+            workspaceNote, callerWarning, drift, gitHeader, questionBlock, inspectStoppedMirror);
 
         if (task.FailureCode == AgentTaskFailureCode.CompletedWithoutProgress
             && task.AgentSessionId is Guid noProgressFrom)
@@ -1764,18 +1752,11 @@ public sealed partial class AgentTaskReplyService
         }
 
         await PersistDeliverThenReleaseAsync(
-            services, db, task, now, settledBody, ct,
+            services, db, task, now, completion, ct,
             release: shouldRelease,
             killSession: killSession,
-            workspaceNote: workspaceNote,
-            warning: callerWarning,
-            drift: drift,
-            git: gitHeader,
-            commitOutcome: commitNote?.Durable == true,
-            completion: completion,
-            inspectStoppedMirror: remote.Result is null && verdict is ("failed" or "blocked") && HasStoppedMirror(task),
+            inspectStoppedMirror: inspectStoppedMirror,
             reviewRepair: stageRecording?.Repair,
-            questionBlock: questionBlock,
             resolvedOwner: resolvedOwner,
             afterPersist: async token =>
             {
@@ -1982,13 +1963,8 @@ public sealed partial class AgentTaskReplyService
             workspaceNote = workspaceNote is null ? $"source {confirmedSha}" : $"{workspaceNote}; source {confirmedSha}";
         }
 
-        // CARD-0544 D-9: a profile-v1 caller's completion is an obligation committed WITH this
-        // settlement — added before the incident below flushes the tracker.
         using var refinements = await SettleRefinementsAsync(scope.ServiceProvider, db, task, null, now, ct);
-        var completion = TaskCompletionNotification.AppliesToRunnerSyncBlock(task)
-            ? await AddCompletionObligationAsync(scope.ServiceProvider, db, task, settlementEvent, note, now,
-                workspaceNote, warning, drift: null, git: null, ct)
-            : null;
+        var completion = await AddCompletionObligationAsync(db, task, settlementEvent, note, ct, workspaceNote, warning);
 
         // Incident before release: AgentIncidents cascade-delete with the agent row, and a
         // worktree pool delegate's ordinary success removes that row.
@@ -2007,12 +1983,9 @@ public sealed partial class AgentTaskReplyService
         // agent-row delete so the incident just recorded is not cascaded away.
         // CARD-0319: persist + deliver before release, same order as SettleAsync.
         await PersistDeliverThenReleaseAsync(
-            scope.ServiceProvider, db, task, now, note, ct,
+            scope.ServiceProvider, db, task, now, completion, ct,
             release: task.Status == AgentTaskStatus.Succeeded,
             killSession: false,
-            workspaceNote: workspaceNote,
-            warning: warning,
-            completion: completion,
             afterPersist: _ =>
             {
                 refinements?.Dispose();
@@ -2087,8 +2060,9 @@ public sealed partial class AgentTaskReplyService
         await TaskSupervisionNoticeWriter.RecordFailureAsync(db.SupervisionNotices, task, failed, now, ct);
 
         using var refinements = await SettleRefinementsAsync(services, db, task, boundary, now, ct);
+        var completion = await AddCompletionObligationAsync(db, task, failed, reason, ct);
         await PersistDeliverThenReleaseAsync(
-            services, db, task, now, reason, ct,
+            services, db, task, now, completion, ct,
             afterPersist: async token =>
             {
                 refinements?.Dispose();
@@ -2217,10 +2191,15 @@ public sealed partial class AgentTaskReplyService
             }
             if (services.GetService<CapacityRecoveryService>() is { } capacity)
                 await capacity.SupersedeTaskWaitsOnAsync(db.CapacityRecovery, task.Id, "subscription-quota-blocked", ct);
-            db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Blocked, quotaReason, now));
+            var blocked = NewEvent(task.Id, AgentTaskEventType.Blocked, quotaReason, now);
+            db.AddEvent(blocked);
+            AgentTaskLandNotification? quotaNote;
             using (await SettleRefinementsAsync(services, db, task, stub.ExpiredBoundary, now, ct))
+            {
+                quotaNote = await AddCompletionObligationAsync(db, task, blocked, quotaReason, ct);
                 await db.SaveAsync(ct);
-            await DeliverToParentAsync(task, quotaReason, ct);
+            }
+            if (quotaNote is not null) await DeliverCompletionObligationAsync(quotaNote, ct);
             await PublishAsync(task, ct);
             return;
         }
@@ -2352,8 +2331,9 @@ public sealed partial class AgentTaskReplyService
         await TaskSupervisionNoticeWriter.RecordFailureAsync(db.SupervisionNotices, task, failed, now, ct);
 
         using var refinements = await SettleRefinementsAsync(services, db, task, stub.ExpiredBoundary, now, ct);
+        var completion = await AddCompletionObligationAsync(db, task, failed, reason, ct);
         await PersistDeliverThenReleaseAsync(
-            services, db, task, now, reason, ct,
+            services, db, task, now, completion, ct,
             afterPersist: async token =>
             {
                 refinements?.Dispose();
@@ -2625,7 +2605,7 @@ public sealed partial class AgentTaskReplyService
     internal static bool HasStoppedMirror(AgentTask task) =>
         RemoteWorkspaceService.IsEligible(task) && !string.IsNullOrWhiteSpace(task.RemoteWorktreePath);
 
-    private static readonly TimeSpan StoppedMirrorBudget = TimeSpan.FromSeconds(15);
+    internal static readonly TimeSpan StoppedMirrorBudget = TimeSpan.FromSeconds(15);
 
     internal static async Task<string?> InspectStoppedMirrorAsync(
         AgentTask task, ISessionRunnerDirectory? runners, TimeProvider clock)
@@ -3004,56 +2984,15 @@ public sealed partial class AgentTaskReplyService
         IAgentTaskReplyStore db,
         AgentTask task,
         DateTime now,
-        string report,
+        AgentTaskLandNotification? completion,
         CancellationToken ct,
         bool release = true,
         bool killSession = true,
-        string? workspaceNote = null,
-        string? warning = null,
-        string? drift = null,
-        string? git = null,
-        bool commitOutcome = false,
         Func<CancellationToken, Task>? afterPersist = null,
-        AgentTaskLandNotification? completion = null,
         ReviewSettlementRepair? reviewRepair = null,
-        RetainedQuestionBlock? questionBlock = null,
         ResolvedOwner? resolvedOwner = null,
         bool inspectStoppedMirror = false)
     {
-        // Reuse the durable outbox (also used by dispatch warnings). The original report and
-        // source event commit with settlement and any spawned child, before queue insertion.
-        // CARD-0544 D-9: one producer per settlement event. A profile-v1 obligation already added
-        // to this tracker (TaskCompletionNotification.Applies) supersedes this legacy mint.
-        var durableCompletion = completion is null
-            && task.SourceLandingOperationId is null
-            && (task.Status == AgentTaskStatus.Blocked
-                    && services.GetService<IOptions<BlockedTaskParkingOptions>>()?.Value.Enabled == true
-                || task.Workspace == WorkspaceMode.Shared
-                    && (commitOutcome || task.Role == AgentTaskRole.Commit || git is not null
-                && (git.StartsWith("committed:", StringComparison.Ordinal)
-                    || git.StartsWith("commit refused:", StringComparison.Ordinal)
-                    || git.Contains("commit task", StringComparison.Ordinal))))
-            && task.ReplyTo == AgentTaskReplyTo.Session && task.ParentSessionId is not null;
-        var notification = completion;
-        if (durableCompletion)
-        {
-            var note = await BuildParentNoteAsync(task, report, ct, workspaceNote, warning, drift, git,
-                questionBlock: questionBlock);
-            var source = db.AddedTerminalEvent(task.Id);
-            notification = new AgentTaskLandNotification
-            {
-                Id = Guid.NewGuid(), TaskId = task.Id, SourceEventId = source.Id,
-                Kind = LandNotificationKind.TaskCompletion, ReplyTo = task.ReplyTo,
-                ParentSessionId = task.ParentSessionId, Body = note.Body,
-                ContentDigest = DelegationNoteDigest.Compute(report), CreatedAt = now, NextAttemptAt = now,
-                State = LandNotificationState.Queued,
-            };
-            db.AddNotification(notification);
-        }
-        // Reserve the first rendering for the inspection. If this process dies the scanner
-        // can still deliver the committed report after one budget plus a save margin.
-        if (inspectStoppedMirror && notification is not null)
-            notification.NextAttemptAt = UtcNow() + StoppedMirrorBudget * 2;
         Exception? conflict = null;
         using (var observation = new RuntimePhase(_logger, _timeProvider, task.AgentSessionId ?? Guid.Empty,
             "settlement.save", task.Id))
@@ -3126,33 +3065,13 @@ public sealed partial class AgentTaskReplyService
             {
                 var extra = await InspectStoppedMirrorAsync(task, services.GetService<ISessionRunnerDirectory>(), _timeProvider);
                 if (extra is not null)
-                {
                     db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, extra, UtcNow()));
-                    warning = warning is null ? extra : $"{warning}\n\n{extra}";
-                    if (notification is not null)
-                    {
-                        // Keep the snapshot, digest and source event fixed. Only enrich the
-                        // outgoing rendering, after the header every rendering must retain.
-                        var header = TaskCompletionNotification.TryReadSnapshot(notification.CompletionSnapshotJson)?.NoteHeader;
-                        notification.Body = notification.Body.Insert(header?.Length ?? notification.Body.Length, "\n\n" + extra);
-                    }
-                }
-                if (notification is not null) notification.NextAttemptAt = UtcNow();
-                if (extra is not null || notification is not null) await db.SaveAsync(ct);
+                if (completion is not null)
+                    TaskCompletionNotification.FinishInspection(completion, extra, UtcNow());
+                if (extra is not null || completion is not null) await db.SaveAsync(ct);
             }
             if (completion is not null)
                 await DeliverCompletionObligationAsync(completion, ct);
-            else if (durableCompletion)
-            {
-                await using var deliveryScope = _scopeFactory.CreateAsyncScope();
-                var store = deliveryScope.ServiceProvider.GetRequiredService<IAgentTaskReplyStore>();
-                var notificationId = await store.LatestCompletionNotificationIdAsync(
-                    task.Id, DelegationNoteDigest.Compute(report), notification?.Id, ct);
-                await deliveryScope.ServiceProvider.GetRequiredService<AgentTaskLandNotificationService>()
-                    .ReconcileAsync(notificationId, ct);
-            }
-            else
-                await DeliverToParentAsync(task, report, ct, workspaceNote, warning, drift, git, questionBlock);
             await PublishAsync(task, ct);
         }
         finally
@@ -3377,32 +3296,13 @@ public sealed partial class AgentTaskReplyService
         catch (Exception) { /* Observation failure cannot change release or parent delivery. */ }
     }
 
-    /// <summary>
-    /// Deliver the completion note into the parent's session — WhenIdle, so it lands between the
-    /// parent's turns rather than interrupting one.
-    /// </summary>
-    private async Task DeliverToParentAsync(
-        AgentTask task, string report, CancellationToken ct, string? workspaceNote = null,
-        string? warning = null, string? drift = null, string? git = null, RetainedQuestionBlock? questionBlock = null)
+    // The stage outcome is still local to the settlement tracker when we freeze the header.
+    private async Task<AgentTaskLandNotification?> AddCompletionObligationAsync(
+        IAgentTaskReplyStore db, AgentTask task, AgentTaskEvent settlementEvent, string report, CancellationToken ct,
+        string? workspaceNote = null, string? warning = null, string? drift = null, string? git = null,
+        RetainedQuestionBlock? questionBlock = null, bool inspectStoppedMirror = false)
     {
-        if (task.ReplyTo != AgentTaskReplyTo.Session || task.ParentSessionId is not Guid parentSession)
-            return;
-
-        var note = await BuildParentNoteAsync(task, report, ct, workspaceNote, warning, drift, git,
-            questionBlock: questionBlock);
-        await EnqueueParentNoteAsync(task, report, parentSession, note, ct, questionBlock);
-    }
-
-    /// <summary>
-    /// The caller completion note. <paramref name="settlementDb"/> is the settlement's own context
-    /// when the note is composed BEFORE its commit (CARD-0544 D-9): the stage outcome then comes
-    /// from that tracker, not from a fresh read that cannot see it yet.
-    /// </summary>
-    private async Task<DelegationReportFormatter.Note> BuildParentNoteAsync(
-        AgentTask task, string report, CancellationToken ct, string? workspaceNote = null,
-        string? warning = null, string? drift = null, string? git = null, IAgentTaskReplyStore? settlementDb = null,
-        RetainedQuestionBlock? questionBlock = null)
-    {
+        if (!TaskCompletionNotification.Applies(task)) return null;
         if (BlockedNote.IsQuestionBlock(task))
         {
             var bits = BlockedNote.Format(task, report, _settings, questionBlock?.Question);
@@ -3415,22 +3315,25 @@ public sealed partial class AgentTaskReplyService
             && task.AgentSessionId is Guid sessionId
             ? await SessionLivenessAsync(factsDb, sessionId, ct)
             : null;
-        var localOutcome = settlementDb is null ? null : SettlementOutcome(settlementDb, task);
-        var review = settlementDb is null
-            ? await LandCompletionFacts.LoadReviewAsync(factsDb.LandCompletion, task, ct)
-            : localOutcome is { Outcome: StageOutcomeKind.Clean, SubjectTaskId: { } subject, ReviewedSourceSha: { } sha }
-                ? new ReviewEvidenceFacts(localOutcome.Id, subject, sha) : null;
+        var localOutcome = StageOutcomeService.ActiveReview(db.LocalStageOutcomes(), task.Id);
+        var review = localOutcome is { Outcome: StageOutcomeKind.Clean, SubjectTaskId: { } subject, ReviewedSourceSha: { } sha }
+            ? new ReviewEvidenceFacts(localOutcome.Id, subject, sha) : null;
         var scopeOutcome = localOutcome ?? (task.VerificationProfileVersion is null ? null
             : await factsDb.LatestReviewOutcomeUntrackedAsync(task.Id, ct));
-        return DelegationReportFormatter.BuildCompletionNote(
+        var handoff = SettledHandoff(task, report);
+        var note = DelegationReportFormatter.BuildCompletionNote(
             task, _settings, report, workspaceNote, ReplyInlineMaxChars, warning,
             await DescribeOverlappingRunningAsync(task, ct), drift,
             ReportEvidenceHeader(task.ReportEvidence), git,
             DescribeDeliverable(task),
-            PipelineHandoff.HeaderBit(task.Role, SettledHandoff(task, report)),
+            PipelineHandoff.HeaderBit(task.Role, handoff),
             await LandCompletionFacts.LoadAsync(factsDb.LandCompletion, task, ct),
             review, sessionLiveness,
             TaskCompletionNotification.HeaderBit(task, scopeOutcome?.OrdinaryScopeCompleted));
+        var completion = TaskCompletionNotification.Create(task, settlementEvent, report, note, _settings,
+            _timeProvider.GetUtcNow(), inspectStoppedMirror, localOutcome, handoff, questionBlock?.NoteDigest(report));
+        db.AddNotification(completion);
+        return completion;
     }
 
     internal static async Task<string?> CorrectionWaitingAsync(
@@ -3631,103 +3534,13 @@ public sealed partial class AgentTaskReplyService
                 : parsed;
     }
 
-    private async Task EnqueueParentNoteAsync(AgentTask task, string report, Guid parentSession,
-        DelegationReportFormatter.Note note, CancellationToken ct, RetainedQuestionBlock? questionBlock = null)
-    {
-        using var observation = new RuntimePhase(_logger, _timeProvider, parentSession, "settlement.parent-note-enqueue");
-        try
-        {
-            await using var scope = _scopeFactory.CreateAsyncScope();
-            var queue = scope.ServiceProvider.GetRequiredService<SessionMessageQueueService>();
-
-            // ConversationKey batches a contiguous run of same-root completions into ONE delivery,
-            // so five delegates landing together produce one note, not five turns. The queue's
-            // size-aware batching stops before the combined body crosses the inline ceiling.
-            Guid? queuedId = null;
-            var requestedAt = _timeProvider.GetUtcNow();
-            var deadlineAt = requestedAt.AddSeconds(Math.Max(1, _settings.OutputDistillerWaitSeconds));
-            var mode = _settings.OutputDistillerMode;
-            var distill = OutputDistillationService.ShouldRequest(task, _settings);
-            await queue.EnqueueAsync(
-                parentSession, note.Body, MessageSendMode.WhenIdle, ct,
-                QueuedMessageOrigin.Delegation, $"task:{task.RootTaskId:N}",
-                task.Id, questionBlock?.NoteDigest(report) ?? DelegationNoteDigest.Compute(report), note.Header,
-                onCreated: id => queuedId = id, deliverIfIdle: false,
-                holdUntil: distill && mode == OutputDistillerMode.Apply ? deadlineAt.UtcDateTime : null);
-            if (distill && queuedId is not null)
-            {
-                var request = new DistillRequest(task.Id, queuedId, requestedAt, deadlineAt, mode);
-                var distillQueue = scope.ServiceProvider.GetService<OutputDistillationQueue>();
-                if (distillQueue?.TryEnqueue(request) != true)
-                {
-                    var distiller = scope.ServiceProvider.GetService<OutputDistillationService>();
-                    if (distiller is not null)
-                        await distiller.RejectAdmissionAsync(request,
-                            distillQueue is null || distillQueue.IsClosed ? "worker-unavailable" : "queue-full", ct);
-                    else
-                    {
-                        using var cleanup = new ExecutionBudget(_timeProvider.GetUtcNow().AddSeconds(2), _timeProvider, ct);
-                        var db = scope.ServiceProvider.GetRequiredService<IAgentTaskReplyStore>();
-                        await db.ClearQueueHoldAsync(queuedId.Value, cleanup.Token);
-                    }
-                }
-            }
-            // Publication schedules the finite hold deadline; settlement also wakes an idle caller.
-            scope.ServiceProvider.GetService<CompletionNoteFlushQueue>()?.TryEnqueue(parentSession);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            // A dead parent session must not lose the result — it is already persisted on the task.
-            _logger.LogWarning(
-                ex, "Could not deliver task {ShortId} report to parent session {SessionId}",
-                DelegationReportFormatter.Short(task.Id), parentSession);
-        }
-    }
-
-    private static StageOutcome? SettlementOutcome(IAgentTaskReplyStore db, AgentTask task) =>
-        StageOutcomeService.ActiveReview(db.LocalStageOutcomes(), task.Id);
-
-    /// <summary>
-    /// CARD-0544 D-9. Compose the immutable snapshot and add the Completion obligation to the
-    /// settlement's tracker. Display facts are resolved here, before the write; no transaction is
-    /// held across git, native work or model calls. The caller's single SaveChanges commits it
-    /// together with the terminal task, result, retained event and stage outcome.
-    /// </summary>
-    private async Task<AgentTaskLandNotification> AddCompletionObligationAsync(
-        IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, AgentTaskEvent settlementEvent, string report,
-        DateTime now, string? workspaceNote, string? warning, string? drift, string? git, CancellationToken ct,
-        RetainedQuestionBlock? questionBlock = null)
-    {
-        var note = await BuildParentNoteAsync(task, report, ct, workspaceNote, warning, drift, git, db, questionBlock);
-        var outcome = SettlementOutcome(db, task);
-        var handoff = SettledHandoff(task, report);
-        var admission = VerificationAdmission.TryRead(task.VerificationAdmissionJson);
-        var distill = OutputDistillationService.ShouldRequest(task, _settings);
-        var requestedAt = _timeProvider.GetUtcNow();
-        var deadlineAt = requestedAt.AddSeconds(Math.Max(1, _settings.OutputDistillerWaitSeconds));
-        var snapshot = new TaskCompletionNotification.Snapshot(
-            TaskCompletionNotification.SnapshotVersion, task.Id, task.RootTaskId, settlementEvent.Id, outcome?.Id,
-            task.ParentSessionId!.Value, task.Status, report, TaskCompletionNotification.Sha256(report),
-            DelegationNoteDigest.Compute(report), task.VerificationProfileVersion, task.VerificationRound,
-            outcome?.OrdinaryScopeCompleted, task.VerificationSubjectTaskId, task.VerificationBaselineOutcomeId,
-            admission?.Selection, task.VerificationRound == VerificationRound.Interim,
-            handoff.Kind is { } kind ? PipelineHandoff.Token(kind) : null, handoff.Handoff,
-            note.Header, note.Body, task.ResultFilePath, task.DeliverablePath, task.DeliverableRef,
-            task.RepoPath, task.WorkingDirectory, task.WorktreePath,
-            distill, _settings.OutputDistillerMode,
-            distill ? requestedAt.UtcDateTime : null, distill ? deadlineAt.UtcDateTime : null);
-        var notification = TaskCompletionNotification.Create(task, settlementEvent, snapshot, now);
-        db.AddNotification(notification);
-        return notification;
-    }
-
     /// <summary>
     /// CARD-0544 D-9 immediate path, after the settlement commit: the same reconcile the hosted
     /// scanner runs on boot and every scan, from a fresh scope. A failure here is only logged —
     /// the committed obligation is what the scanner recovers. Distillation is commissioned only
     /// here, only once, and only inside the deadline fixed at settlement.
     /// </summary>
-    private async Task DeliverCompletionObligationAsync(AgentTaskLandNotification completion, CancellationToken ct)
+    internal async Task DeliverCompletionObligationAsync(AgentTaskLandNotification completion, CancellationToken ct)
     {
         try
         {
@@ -5239,8 +5052,13 @@ public sealed partial class AgentTaskReplyService
         if (!keepRetained)
             task.CompletionProgressEvidenceJson = TaskProgressJson.RecordReportSettlement(task.CompletionProgressEvidenceJson,
                 new(task.Attempt, settlementEvent.Id, null, null, AgentTaskReportEvidence.UnmarkedWaiting));
+        var (gitHeader, _) = await TryDescribeGitAsync(services, db, task, body, now, ct);
+        AgentTaskLandNotification? completion;
         using (await SettleRefinementsAsync(services, db, task, turn.Boundary, now, ct))
+        {
+            completion = await AddCompletionObligationAsync(db, task, settlementEvent, body, ct, git: gitHeader);
             await db.SaveAsync(ct);
+        }
 
         if (task.ReportNudgeMessageId is Guid nudgeId)
         {
@@ -5257,14 +5075,11 @@ public sealed partial class AgentTaskReplyService
             }
         }
 
-        var (gitHeader, _) = await TryDescribeGitAsync(services, db, task, body, now, ct);
-        await db.SaveAsync(ct);
-
         _logger.LogInformation(
             "Task {ShortId} blocked after {Minutes}m idle past the closing-line nudge (retained report kept: {KeptRetained})",
             shortId, _settings.UnmarkedWaitingMinutes, keepRetained);
 
-        await DeliverToParentAsync(task, body, ct, git: gitHeader);
+        if (completion is not null) await DeliverCompletionObligationAsync(completion, ct);
         await PublishAsync(task, ct);
     }
 
@@ -5300,7 +5115,7 @@ public sealed partial class AgentTaskReplyService
         _ => null,
     };
 
-    private sealed record CommitOnSettleNote(string Header, string? Warning, bool Durable = false);
+    private sealed record CommitOnSettleNote(string Header, string? Warning);
 
     private async Task<CommitOnSettleNote?> TryCommitOnSettleAsync(
         IServiceProvider services, IAgentTaskReplyStore db, AgentTask task, string report, DateTime now,
@@ -5515,7 +5330,7 @@ public sealed partial class AgentTaskReplyService
                     throw new ServiceUnavailableException("No commit was needed; residual status is not yet available.",
                         "settlement_recovery_unavailable");
                 // CARD-0527 D-2: the gate already recorded CommitRecoveryNotNeeded, so there is no
-                // obligation to recover; not Durable, because nothing was committed.
+                // commit to recover. The caller still gets the inspection result.
                 return new("no commit needed (status inspection unavailable)",
                     "The gate found nothing to commit for the task's footprint; residual dirty paths could not be inspected.");
             }
@@ -5595,9 +5410,9 @@ public sealed partial class AgentTaskReplyService
     }
 
     private static CommitOnSettleNote NoCommitNeededNote(string[] remainingPaths) =>
-        remainingPaths.Length == 0 ? new("landed", null, Durable: true)
+        remainingPaths.Length == 0 ? new("landed", null)
             : new($"uncommitted:{remainingPaths.Length} (selected changes reverted)",
-                $"No selected changes remain to commit. Other dirty paths left as found: {string.Join(", ", remainingPaths)}.", Durable: true);
+                $"No selected changes remain to commit. Other dirty paths left as found: {string.Join(", ", remainingPaths)}.");
 
     private static string[] SettlementDirtyPaths(IReadOnlyList<GitChange> changes) => changes
         .SelectMany(c => c.OldPath is null ? new[] { c.Path } : new[] { c.Path, c.OldPath })

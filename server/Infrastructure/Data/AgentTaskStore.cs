@@ -68,6 +68,12 @@ public sealed class AgentTaskStore(AppDbContext db) : IAgentTaskStore
 
     public void AddTaskEvent(AgentTaskEvent taskEvent) => db.AgentTaskEvents.Add(taskEvent);
 
+    public void AddNotification(AgentTaskLandNotification notification) => db.AgentTaskLandNotifications.Add(notification);
+
+    public AgentTaskLandNotification? LocalCompletion(Guid taskId, DateTime? completedAt) =>
+        db.AgentTaskLandNotifications.Local.SingleOrDefault(n => n.TaskId == taskId
+            && n.Kind == LandNotificationKind.TaskCompletion && n.CreatedAt == completedAt);
+
     public void AddIncident(AgentIncident incident) => db.AgentIncidents.Add(incident);
 
     public void AddQueuedMessage(SessionQueuedMessage message) => db.SessionQueuedMessages.Add(message);

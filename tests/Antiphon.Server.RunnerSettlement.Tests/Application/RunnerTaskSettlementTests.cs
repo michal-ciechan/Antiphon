@@ -209,8 +209,10 @@ public sealed class RunnerTaskSettlementTests
         world.Task.Status.ShouldBe(AgentTaskStatus.Blocked, Why(world));
         world.Evidence()!.RemoteSync!.Reason.ShouldBe(RemoteSettlementSyncReasons.Diverged);
         (await world.Git.HeadAsync()).ShouldBe(world.Git.Baseline);
-        (await world.ObligationsAsync()).ShouldBeEmpty("ordinary divergence keeps direct delivery");
-        var note = (await world.NoteAsync())!.Body;
+        var obligation = (await world.ObligationsAsync()).ShouldHaveSingleItem();
+        var queued = (await world.NoteAsync()).ShouldNotBeNull();
+        queued.SourceLandNotificationId.ShouldBe(obligation.Id);
+        var note = queued.Body;
         note.ShouldContain("--recover-reviewed-source");
         note.ShouldContain(tip);
     }
