@@ -2443,7 +2443,7 @@
     },
     {
       "path": "global.json",
-      "classes": 58,
+      "classes": 57,
       "reason": "allowlist"
     },
     {
@@ -26086,11 +26086,10 @@
     },
     {
       "path": "tests/Antiphon.Server.CardFiles.Tests/Application/CardFileSyncAdmissionTests.cs",
-      "classes": 33,
+      "classes": 32,
       "reason": "cap",
-      "owed": 8,
+      "owed": 7,
       "first": [
-        "GrokStartupSizeTests",
         "LandDeliveryFixtureProbeTests",
         "LandGraphEvaluationTests",
         "LandNonCodeSkipTests",
@@ -26100,7 +26099,6 @@
         "WorkspaceParkPublicationTests"
       ],
       "owedClasses": [
-        "GrokStartupSizeTests",
         "LandDeliveryFixtureProbeTests",
         "LandGraphEvaluationTests",
         "LandNonCodeSkipTests",
@@ -26526,9 +26524,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/Nightly/FakeGit.cs",
-      "classes": 44,
+      "classes": 43,
       "reason": "cap",
-      "owed": 19,
+      "owed": 18,
       "first": [
         "DesktopSlotProvisionTests",
         "KeepSixCommandTests",
@@ -26551,7 +26549,6 @@
         "QualificationInvariantPreflightTests",
         "QualificationRefusalLinesTests",
         "RcStoppedRunSeedTests",
-        "ReleaseImageProofTests",
         "ReleaseStatusTests",
         "RunnerRestartOsTests",
         "ServerDockerInputsTests",
@@ -30944,7 +30941,6 @@
       "classes": [
         "DockerStackContractTests",
         "ImpactedClassesSelectorTests",
-        "ReleaseImageProofTests",
         "ServerDockerInputsTests"
       ]
     },
@@ -31173,7 +31169,6 @@
         "IncrementalSelectionSoundnessInvariantTests",
         "RcInputManifestTests",
         "RcInputOwnersMapTests",
-        "ReleaseImageProofTests",
         "ReviewFileClassifierTests",
         "ServerDockerInputsTests",
         "ServerImagePushCredentialTests",
@@ -31252,12 +31247,6 @@
       "path": "appsettings.json.example",
       "classes": [
         "AgentRegistrySettingsTests"
-      ]
-    },
-    {
-      "path": "client/index.html",
-      "classes": [
-        "ReleaseImageProofTests"
       ]
     },
     {
@@ -31499,7 +31488,6 @@
       "path": "docker/git-minimum-version.sh",
       "classes": [
         "DockerStackContractTests",
-        "ReleaseImageProofTests",
         "ToolchainFloorTwinTests",
         "ToolchainFloorWarningTests"
       ]
@@ -31523,7 +31511,6 @@
         "GrokSha256PinTests",
         "ImpactedClassesSelectorTests",
         "JqRunnerImageContractInvariantTests",
-        "ReleaseImageProofTests",
         "SeedSmokeTargetingPackContractTests",
         "ServerDockerInputsTests",
         "VerifyCodexImageCommandTests",
@@ -31634,7 +31621,6 @@
         "CodexRunnerImageContractTests",
         "DindRunnerContractTests",
         "DockerStackContractTests",
-        "ReleaseImageProofTests",
         "RemoteScriptContractTests"
       ]
     },
@@ -57969,7 +57955,6 @@
         "LinuxTestsRunTests",
         "OutputDistillationApplyRaceTests",
         "OutputDistillationDeliveryTests",
-        "ReleaseImageProofTests",
         "ReleaseImpactRuntimeTests",
         "ReviewEvalCaseFormatTests",
         "ScopeResolverAreaTests",
@@ -63466,7 +63451,6 @@
         "LandNonCodeSkipTests",
         "QualificationRestartTests",
         "RcProjectSelectionTests",
-        "ReleaseImageProofTests",
         "ReleaseImpactEnvelopeTests",
         "ReleaseImpactEvaluationTests",
         "RunnerTaskSettlementTests",
@@ -65312,6 +65296,7 @@
         "Card2687HotfixCheckTests",
         "CardFileBoardLookupTests",
         "DelegateBranchDeliveryTests",
+        "GrokStartupSizeTests",
         "LibGit2FetchVsGitTests",
         "LibGit2PushVsGitTests",
         "LibGit2VsGitWorkingTreeVerdictTests",
@@ -65319,7 +65304,6 @@
         "PlanCheckpointClassSelectionGuardTests",
         "QualificationRestartTests",
         "RcProjectSelectionTests",
-        "ReleaseImageProofTests",
         "ReleaseImpactEnvelopeTests",
         "ReleaseImpactEvaluationTests",
         "RepoCommandExecutorTests",
@@ -69518,7 +69502,6 @@
         "RcStoppedRunSeedTests",
         "ReleaseCutTests",
         "ReleaseGateRunTests",
-        "ReleaseImageProofTests",
         "ReleaseSelectionHopSeedTests",
         "ToolchainFloorWarningTests"
       ]
