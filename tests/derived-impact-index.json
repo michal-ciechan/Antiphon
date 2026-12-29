@@ -29142,7 +29142,7 @@
         "ComplexityDispatcherTests",
         "DefaultRunnerRerouteTests",
         "StandingResumeReceiptReadinessTests",
-        "PhoneHomeDeferredKillTests"
+        "TrackerBidirectionalSyncTests"
       ],
       "owedClasses": [
         "AdmissionClass53RetryTests",
@@ -65674,6 +65674,7 @@
     {
       "path": "tests/Antiphon.Server.Workflows.Tests/TestHelpers/Ports/InMemoryWorkflowEngineStore.cs",
       "classes": [
+        "TrackerBidirectionalSyncTests",
         "WorkflowEngineUnitTests"
       ]
     },
