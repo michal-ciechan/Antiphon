@@ -237,6 +237,27 @@ wait admission and no repeated scan, lock, or baseline sample. Each checkpoint g
 each selected project once and uses exact method rows or named class rows. The case counts and
 timings come from the run's TRX and checkpoint report.
 
+The [five old-card repairs](superpowers/plans/2026-12-29-five-old-card-repairs.md)
+use named classes and exact red methods. The rollout and repeat guards read bounded,
+named files in process. The repeat check decodes the Code bundle once and matches the
+orchestrator guidance directly. The image command uses its existing in-memory files and
+launcher, with zero child starts. The image shell contract exercises the actual script
+with 17 small probe invocations, fake SDK and apphost children, and isolated scratch files.
+Its cost comes from the shell tools and per-case cleanup. The added net10 restore refusal
+needs one new fixture invocation. The healthy path keeps one SDK selection and one
+cleared NuGet configuration for both projects. No Docker image build runs in the tests.
+
+The timeout stand-in starts one PowerShell process under the assembly limiter. Its 250 ms
+capture limit ends the child on the green path. The child's three-second self-exit bounds
+the red path. The existing T-20 success and three refusal cases start one shell discovery
+and five reader children, which in turn run the existing shell tools. Windows adds six
+`wslpath` calls for two shared script paths and four per-scenario markers. The twelve
+Windows-facing launches in T-20 represent about 7.2 seconds of start cost at the initial
+R11 estimate, before WSL and its Linux children. Native timing stays pending. Each reader
+drains both streams concurrently under the existing 30-second limit. The cases own separate
+marker paths and have no new shared lock. The Final group shares the Scripts output with
+the impacted nightly row. A rolling-fixture repair rebuilt only the Scripts project.
+
 The [five old faults pack](superpowers/plans/2026-12-29-five-old-faults.md) keeps the cache
 seed witness in the shell contract project. Each parameter row starts one Bash harness
 on Linux (WSL starts it on Windows) and about 14 filesystem and Bash executable starts
@@ -262,27 +283,6 @@ and one unused build record, then just the unused record. Counting the selected 
 adds one linear pass over the existing receipt entries. Red-first builds use exact
 methods. The final analyzer-enabled checkpoint group shares each project's native
 build across its named method or class rows and does not include the full Unit lane.
-
-The [five old-card repairs](superpowers/plans/2026-12-29-five-old-card-repairs.md)
-use named classes and exact red methods. The rollout and repeat guards read bounded,
-named files in process. The repeat check decodes the Code bundle once and matches the
-orchestrator guidance directly. The image command uses its existing in-memory files and
-launcher, with zero child starts. The image shell contract exercises the actual script
-with 17 small probe invocations, fake SDK and apphost children, and isolated scratch files.
-Its cost comes from the shell tools and per-case cleanup. The added net10 restore refusal
-needs one new fixture invocation. The healthy path keeps one SDK selection and one
-cleared NuGet configuration for both projects. No Docker image build runs in the tests.
-
-The timeout stand-in starts one PowerShell process under the assembly limiter. Its 250 ms
-capture limit ends the child on the green path. The child's three-second self-exit bounds
-the red path. The existing T-20 success and three refusal cases start one shell discovery
-and five reader children, which in turn run the existing shell tools. Windows adds six
-`wslpath` calls for two shared script paths and four per-scenario markers. The twelve
-Windows-facing launches in T-20 represent about 7.2 seconds of start cost at the initial
-R11 estimate, before WSL and its Linux children. Native timing stays pending. Each reader
-drains both streams concurrently under the existing 30-second limit. The cases own separate
-marker paths and have no new shared lock. Final builds each selected project once and
-shares the Scripts output with the impacted nightly row.
 
 ### Review
 
