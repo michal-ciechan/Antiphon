@@ -209,24 +209,6 @@ duration already includes its children. In one Windows trace, 547 git calls took
 12. Does the executed filter select just the intended classes and cases, including parameter
     rows and any matches introduced by wildcards?
 
-The [CARD-1600 settlement repair](superpowers/plans/2026-12-29-card-1600-settlement-repair.md)
-adds ten database cases with zero per-case CLI or runner starts on either OS. Check,
-pickup and phone-home use in-process adapters. The shared PostgreSQL template supplies
-an isolated clone per case. A single seeded task and session suffice except for the
-two-ID probe. The existing lock probe polls the blocking PID every 20 ms for at most
-30 seconds. PostgreSQL's detector order determines the victim, with no product
-deadline or sleep to advance. The pickup fixture uses its fake clock. Assertions
-inspect locks, terminal state, ownership, incident count and retire calls.
-
-The capacity group serializes the competing transactions across cases. No process
-limiter is needed. The census groups tasks by session once. Check rereads membership
-after waiting because a competing settlement can change it. The first red run
-had five fixture errors. On the corrected Linux red run `20261229-042315-61f0`,
-ten cases took 29.1 s of the provisional 60 s body budget, plus 32.1 s startup
-and 9.1 s teardown. The build took 202.7 s after 25 s admission. Native Windows
-timing is unknown. Final uses the named repair and caller selections, sharing one
-analyzer-enabled build per project. Check the next rc sample under CARD-1404.
-
 The [CARD-0825 child environment witnesses](superpowers/plans/2026-12-29-card-0825-build-child-environment.md)
 exercise two checkpoint start records in process and one real slot child under
 the existing assembly-local limiter. Windows start cost for that child is about
@@ -279,6 +261,24 @@ four real aborts. Final uses one analyzer build per project and shares the main 
 between the named guard and claim rows. The two cold cases took 0.69 and 1.03 seconds
 on Linux. The five passing lock cases took 0.57–14.26 seconds each. These samples from
 run `20261229-025616-0acc` are provisional. Its 12 TRX files contain 495 named results.
+
+The [CARD-1600 settlement repair](superpowers/plans/2026-12-29-card-1600-settlement-repair.md)
+adds ten database cases with zero per-case CLI or runner starts on either OS. Check,
+pickup and phone-home use in-process adapters. The shared PostgreSQL template supplies
+an isolated clone per case. A single seeded task and session suffice except for the
+two-ID probe. The existing lock probe polls the blocking PID every 20 ms for at most
+30 seconds. PostgreSQL's detector order determines the victim, with no product
+deadline or sleep to advance. The pickup fixture uses its fake clock. Assertions
+inspect locks, terminal state, ownership, incident count and retire calls.
+
+The capacity group serializes the competing transactions across cases. No process
+limiter is needed. The census groups tasks by session once. Check rereads membership
+after waiting because a competing settlement can change it. The first red run
+had five fixture errors. On the corrected Linux red run `20261229-042315-61f0`,
+ten cases took 29.1 s of the provisional 60 s body budget, plus 32.1 s startup
+and 9.1 s teardown. The build took 202.7 s after 25 s admission. Native Windows
+timing is unknown. Final uses the named repair and caller selections, sharing one
+analyzer-enabled build per project. Check the next rc sample under CARD-1404.
 
 The [five old-card repairs](superpowers/plans/2026-12-29-five-old-card-repairs.md)
 use named classes and exact red methods. The rollout and repeat guards read bounded,
