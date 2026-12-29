@@ -19,3 +19,5 @@ One small home and workspace per launch. Use the existing process limiter and is
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---|---|
 | CP-1 | Reproduce | tests/Antiphon.Tests | recovery | `/*/*/HerdrAlwaysOnChannelParityTests/Standing_claude_ptyhost_native_wire_missing_target_never_creates` | V-1 | Review flake probe | 1 | 12 |
+| CP-2 | Red | tests/Antiphon.Herdr.Tests | transport-red | `/*/*/HerdrTransportTests/(C872_*)\|(C801_ConnectedPeerIdentity)` | V-2 | Silent response, unsafe paths and kernel generation | 6 | 3 |
+| CP-3 | Red | tests/Antiphon.Tests | grok-red | `/*/*/GrokStartupSizeTests/C857_*` | V-3 | Capture discovery roots | 2 | 4 |

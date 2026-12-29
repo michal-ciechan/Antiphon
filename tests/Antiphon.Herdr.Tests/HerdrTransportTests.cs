@@ -7,6 +7,7 @@ using System.Text.Json;
 using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -15,6 +16,80 @@ namespace Antiphon.SessionRunner.Tests;
 [ParallelLimiter<ProcessSpawnLimit>]
 public class HerdrTransportTests
 {
+    [Test]
+    [Arguments("ping", false)]
+    [Arguments("events.subscribe", false)]
+    [Arguments("ping", true)]
+    public async Task C872_SilentPeer(string method, bool cancelCaller)
+    {
+        await using var fake = new FakeHerdrServer();
+        var received = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fake.BeforeRequest = name => { if (name == method) received.TrySetResult(); };
+        var gate = fake.GateMethod(method);
+        fake.Start();
+        await fake.WaitUntilListeningAsync();
+        var clock = new FakeTimeProvider();
+        var client = new HerdrClient(new HerdrSettings
+        {
+            Enabled = true, SocketPath = fake.EndpointPath, ConnectTimeoutMs = 100
+        }, clock: clock);
+        using var caller = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        async Task SubscribeAsync()
+        {
+            await using var events = client.SubscribeEventsAsync([new HerdrSubscription("pane.closed")], caller.Token)
+                .GetAsyncEnumerator();
+            await events.MoveNextAsync();
+        }
+
+        var outcome = CaptureAsync(() => method == "ping"
+            ? client.ConnectAndValidateAsync(caller.Token) : SubscribeAsync());
+        try
+        {
+            await received.Task.WaitAsync(caller.Token);
+            if (cancelCaller)
+            {
+                caller.Cancel();
+                (await outcome is OperationCanceledException).ShouldBeTrue();
+            }
+            else
+            {
+                clock.Advance(TimeSpan.FromMilliseconds(100));
+                (await outcome).ShouldBeOfType<HerdrBackendUnavailableException>()
+                    .Message.ShouldContain(fake.EndpointPath);
+                caller.IsCancellationRequested.ShouldBeFalse();
+            }
+        }
+        finally { gate.Drop(); }
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C872_RejectsSharedEndpointBeforeSending(bool directory)
+    {
+        await using var fake = new FakeHerdrServer();
+        fake.Start();
+        await fake.WaitUntilListeningAsync();
+        var client = Client(fake.EndpointPath);
+        if (OperatingSystem.IsWindows())
+        {
+            (await client.ConnectAndValidateAsync(default)).Protocol.ShouldBe(20);
+            return;
+        }
+
+        var path = directory ? Path.GetDirectoryName(fake.EndpointPath)! : fake.EndpointPath;
+        var original = File.GetUnixFileMode(path);
+        var shared = directory ? UnixFileMode.GroupWrite : UnixFileMode.OtherWrite;
+        File.SetUnixFileMode(path, original | shared);
+        try
+        {
+            File.GetUnixFileMode(path).HasFlag(shared).ShouldBeTrue();
+            await Should.ThrowAsync<HerdrBackendUnavailableException>(() => client.ConnectAndValidateAsync(default));
+            fake.Requests.ShouldBeEmpty();
+        }
+        finally { File.SetUnixFileMode(path, original); }
+    }
+
     private static HerdrClient Client(string path, int timeout = 500) =>
         new(Options.Create(new HerdrSettings { Enabled = true, SocketPath = path, ConnectTimeoutMs = timeout }));
 

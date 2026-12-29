@@ -33,6 +33,7 @@ if ($IsWindows) {
     $listener = [System.Net.Sockets.Socket]::new([System.Net.Sockets.AddressFamily]::Unix, [System.Net.Sockets.SocketType]::Stream, [System.Net.Sockets.ProtocolType]::Unspecified)
     try {
         $listener.Bind([System.Net.Sockets.UnixDomainSocketEndPoint]::new($Endpoint))
+        [System.IO.File]::SetUnixFileMode($Endpoint, [System.IO.UnixFileMode]384)
         $listener.Listen(8)
         [Console]::Out.WriteLine('READY')
         while ($true) {
@@ -60,7 +61,18 @@ if ($IsWindows) {
     private readonly Task<string>? _stderr;
     public Process Process { get; }
     public string? EndpointPath { get; }
-    public string Identity => $"{Process.Id}:{Process.StartTime.ToUniversalTime().Ticks}";
+    public string Identity
+    {
+        get
+        {
+            if (!OperatingSystem.IsLinux()) return $"{Process.Id}:{Process.StartTime.ToUniversalTime().Ticks}";
+            var stat = File.ReadAllText($"/proc/{Process.Id}/stat");
+            // Field 22 after pid and the parenthesized comm, which can itself contain spaces.
+            var start = stat[(stat.LastIndexOf(')') + 2)..].Split(' ')[19];
+            var boot = File.ReadAllText("/proc/sys/kernel/random/boot_id").Trim();
+            return $"{Process.Id}:{boot}/{start}";
+        }
+    }
 
     private HerdrTestProcess(Process process, string? scriptPath, string? endpointPath = null,
         Task<string>? stdout = null, Task<string>? stderr = null)

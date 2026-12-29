@@ -16,6 +16,13 @@ namespace Antiphon.Tests.Agents;
 [ParallelLimiter<ProcessSpawnLimit>]
 public class GrokSizeCaptureTests
 {
+    internal static (string Cwd, Dictionary<string, string> Env) LaunchFor(string root, bool disposable)
+    {
+        var env = new Dictionary<string, string> { ["ANTIPHON_PTY_AUDIT"] = "0" };
+        if (disposable) env["GROK_HOME"] = Path.Combine(root, "home");
+        return (root, env);
+    }
+
     [Test]
     public async Task Capture_native_sizes()
     {
@@ -31,8 +38,7 @@ public class GrokSizeCaptureTests
             {
                 var root = Path.Combine(Path.GetTempPath(), "c861-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(root);
-                var env = new Dictionary<string, string> { ["ANTIPHON_PTY_AUDIT"] = "0" };
-                if (mode == "empty-home") env["GROK_HOME"] = Path.Combine(root, "home");
+                var launch = LaunchFor(root, mode == "empty-home");
                 var session = Guid.NewGuid();
                 var runner = new PtyAgentRunner();
                 Process? child = null;
@@ -40,7 +46,7 @@ public class GrokSizeCaptureTests
                 {
                     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
                     await runner.StartAsync("grok", ["--always-approve", "--no-alt-screen", "--session-id", session.ToString("D")],
-                        cwd: root, env: env, cols: cols, rows: rows, ct: deadline.Token);
+                        cwd: launch.Cwd, env: launch.Env, cols: cols, rows: rows, ct: deadline.Token);
                     child = Process.GetProcessById(runner.Pid!.Value);
                     var trustRecorded = false;
                     var clock = Stopwatch.StartNew();
