@@ -551,19 +551,11 @@ export function homeBucketCounts(
   broken: number
   review: number
 } {
-  const counts = { blocked: 0, broken: 0, review: 0 }
+  const counts = undisplayedCounts(items, kindCounts)
   for (const item of items) {
     const bucket = homeBucketOf(item)
     if (bucket === 'hidden') continue
     counts[bucket] += 1
-  }
-  if (!kindCounts) return counts
-  const loaded = loadedKindCounts(items)
-  for (const row of kindCounts) {
-    if (CENSUS_CLOSED.has(row.kind)) continue
-    const extra = row.count - (loaded.get(row.kind) ?? 0)
-    if (extra <= 0) continue
-    counts[undisplayedBucket(row.kind, items)] += extra
   }
   return counts
 }
@@ -575,16 +567,7 @@ export function groupCensusCount(
 ): number {
   const loaded = items.filter((item) => groupOf(item) === group).length
   if (!kindCounts || group === 'failures') return loaded
-  const target = undisplayedGroupBucket(group)
-  const byKind = loadedKindCounts(items)
-  let extra = 0
-  for (const row of kindCounts) {
-    if (CENSUS_CLOSED.has(row.kind)) continue
-    const undisplayed = row.count - (byKind.get(row.kind) ?? 0)
-    if (undisplayed <= 0) continue
-    if (undisplayedBucket(row.kind, items) === target) extra += undisplayed
-  }
-  return loaded + extra
+  return loaded + undisplayedCounts(items, kindCounts)[undisplayedGroupBucket(group)]
 }
 
 function undisplayedGroupBucket(group: AttentionGroupKey): 'blocked' | 'broken' | 'review' {
@@ -593,19 +576,37 @@ function undisplayedGroupBucket(group: AttentionGroupKey): 'blocked' | 'broken' 
   return 'broken'
 }
 
-function loadedKindCounts(items: readonly AttentionItemDto[]): Map<AttentionKind, number> {
+function undisplayedCounts(
+  items: readonly AttentionItemDto[],
+  kindCounts?: readonly AttentionKindCountDto[],
+) {
+  const counts = { blocked: 0, broken: 0, review: 0 }
+  if (!kindCounts) return counts
   const loaded = new Map<AttentionKind, number>()
-  for (const item of items) loaded.set(item.kind, (loaded.get(item.kind) ?? 0) + 1)
-  return loaded
+  let loadedParkedCritical = 0
+  for (const item of items) {
+    loaded.set(item.kind, (loaded.get(item.kind) ?? 0) + 1)
+    if (item.kind === 'ParkedMessage' && item.severity === 'Critical') loadedParkedCritical += 1
+  }
+  for (const row of kindCounts) {
+    if (CENSUS_CLOSED.has(row.kind)) continue
+    const extra = row.count - (loaded.get(row.kind) ?? 0)
+    if (extra <= 0) continue
+    if (row.kind === 'ParkedMessage') {
+      const critical = Math.min(extra, Math.max(0, (row.criticalCount ?? 0) - loadedParkedCritical))
+      counts.blocked += critical
+      counts.broken += extra - critical
+    } else {
+      counts[undisplayedBucket(row.kind, items)] += extra
+    }
+  }
+  return counts
 }
 
 function undisplayedBucket(
   kind: AttentionKind,
   items: readonly AttentionItemDto[],
 ): 'blocked' | 'broken' | 'review' {
-  // Parked rows the page does not carry are Error, so they land in Broken.
-  // A channel-bound row on the page stays in the bucket its own severity chose.
-  if (kind === 'ParkedMessage') return 'broken'
   const buckets = new Set<'blocked' | 'broken' | 'review'>()
   for (const item of items) {
     if (item.kind !== kind) continue

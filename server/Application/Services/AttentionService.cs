@@ -405,7 +405,7 @@ public sealed partial class AttentionService
         // Paging limits bodies, while badges and the census retain the complete count.
         kindCounts.RemoveAll(c => c.Kind == AttentionKind.ParkedMessage);
         if (parkedPage.Total > 0)
-            kindCounts.Add(new AttentionKindCountDto(AttentionKind.ParkedMessage, parkedPage.Total));
+            kindCounts.Add(new AttentionKindCountDto(AttentionKind.ParkedMessage, parkedPage.Total, parkedPage.Critical));
         kindCounts = kindCounts.OrderByDescending(c => c.Count).ThenBy(c => c.Kind).ToList();
         // The census is the sweep. The floor only chooses which rows this response carries.
         var visible = minSeverity is { } floor
@@ -1721,7 +1721,7 @@ public sealed partial class AttentionService
         return rest;
     }
 
-    private async Task<(List<AttentionItemDto> Items, int Total, bool Truncated, int NextSkip)> BuildParkedMessageItemsAsync(
+    private async Task<(List<AttentionItemDto> Items, int Total, int Critical, bool Truncated, int NextSkip)> BuildParkedMessageItemsAsync(
         int skip, int limit, CancellationToken ct)
     {
         var items = new List<AttentionItemDto>();
@@ -1736,17 +1736,18 @@ public sealed partial class AttentionService
         // A canceled rules read closes its key permanently. The store keeps an actionable notice
         // for its current generation rather than silently leaving ordinary input held.
         var page = await _store.ListParkedMessagesAsync(maxAttempts, skip, limit, ct);
-        var total = page.Total;
-        var parked = page.Rows;
-        if (parked.Count == 0)
-            return (items, total, false, skip);
+        if (page.Counts.Count == 0 && page.Rows.Count == 0)
+            return (items, 0, 0, false, skip);
 
-        var sessionIds = parked.Select(m => m.AgentSessionId).Distinct().ToList();
+        var sessionIds = page.Counts.Select(row => row.SessionId).Concat(page.Rows.Select(m => m.AgentSessionId)).ToArray();
         var owners = await ResolveSessionOwnersAsync(sessionIds, ct);
-
         var channelBound = (await _store.ListChannelBoundAgentIdsAsync(ct)).ToHashSet();
+        bool IsChannelBound(SessionOwner? owner) => owner?.AgentId is Guid id && channelBound.Contains(id);
 
-        foreach (var message in parked)
+        var total = page.Counts.Sum(row => row.Total);
+        var critical = page.Counts.Where(row => IsChannelBound(owners.GetValueOrDefault(row.SessionId)))
+            .Sum(row => row.NonAbandoned);
+        foreach (var message in page.Rows)
         {
             var owner = owners.GetValueOrDefault(message.AgentSessionId);
             var agentId = owner?.AgentId;
@@ -1754,7 +1755,7 @@ public sealed partial class AttentionService
 
             // Critical when the agent is channel-bound: a parked channel reply is not a stalled
             // delivery, it is a person on the other end of a line that has gone dead.
-            var bound = agentId is Guid id && channelBound.Contains(id);
+            var bound = IsChannelBound(owner);
             if (message.AbandonedRules)
             {
                 items.Add(new AttentionItemDto(
@@ -1787,8 +1788,8 @@ public sealed partial class AttentionService
                     : [AttentionAction.SendNow, AttentionAction.CancelMessage]));
         }
 
-        var next = skip + parked.Count;
-        return (items, total, next < total, next);
+        var next = skip + page.Rows.Count;
+        return (items, total, critical, page.Rows.Count > 0 && next < total, next);
     }
 
     private async Task<List<AttentionItemDto>> BuildPendingNotesAgedItemsAsync(DateTime now, CancellationToken ct)

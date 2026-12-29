@@ -453,7 +453,7 @@ describe('attentionVisuals', () => {
     const ordinary = item({ kind: 'ParkedMessage', severity: 'Error' })
     const critical = item({ kind: 'ParkedMessage', severity: 'Critical' })
     const kindCounts = [{ kind: 'ParkedMessage' as const, count: 3, criticalCount: 2 }]
-    for (const items of [[ordinary], [critical], [ordinary, critical]]) {
+    for (const items of [[], [ordinary], [critical], [ordinary, critical]]) {
       expect(homeBucketCounts(items, kindCounts)).toEqual({ blocked: 2, broken: 1, review: 0 })
       expect(groupCensusCount('now', items, kindCounts)).toBe(2)
       expect(groupCensusCount('broken', items, kindCounts)).toBe(1)
