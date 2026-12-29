@@ -24,6 +24,38 @@ internal static class GrokStartupSizeFixture
 public class GrokStartupSizeTests
 {
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public void C857_Capture_mcp_discovery(bool disposable)
+    {
+        var root = Directory.CreateTempSubdirectory("grok-capture-");
+        try
+        {
+            var project = root.CreateSubdirectory(".grok").FullName;
+            var marker = Path.Combine(project, "config.toml");
+            File.WriteAllText(marker, "[mcp_servers.project_marker]\ncommand = 'marker-only'\n");
+            var launch = GrokSizeCaptureTests.LaunchFor(root.FullName, disposable);
+            launch.Env["ANTIPHON_PTY_AUDIT"].ShouldBe("0");
+            var config = Path.Combine(launch.Cwd, ".grok", "config.toml");
+            if (!disposable)
+            {
+                File.ReadAllText(config).ShouldContain("project_marker");
+                launch.Env.Keys.ShouldBe(["ANTIPHON_PTY_AUDIT"]);
+                return;
+            }
+
+            Directory.Exists(launch.Cwd).ShouldBeTrue();
+            File.Exists(config).ShouldBeFalse("Grok merges the cwd's .grok/config.toml into GROK_HOME");
+            launch.Cwd.ShouldStartWith(launch.Env["GROK_HOME"] + Path.DirectorySeparatorChar);
+            launch.Env["GROK_CLAUDE_MCPS_ENABLED"].ShouldBe("false");
+            launch.Env["GROK_CURSOR_MCPS_ENABLED"].ShouldBe("false");
+            launch.Env["GROK_CODEX_MCPS_ENABLED"].ShouldBe("false");
+            File.ReadAllText(marker).ShouldContain("project_marker");
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Test]
     [Arguments(80, 24, GrokStartupReason.Ready, "9880df906bfb5a68b503efa004787aeced48c42adadae2a822544f3634c8106a")]
     [Arguments(100, 30, GrokStartupReason.Ready, "5f3383c28a383a8a8082cbe32cc07103a5493b9f6c4304f704d15007eaff038f")]
     [Arguments(120, 30, GrokStartupReason.Ready, "d7b6fa93c8506ed054f6dc285a891749a94572ba31f81c34665e6f386a32882d")]
