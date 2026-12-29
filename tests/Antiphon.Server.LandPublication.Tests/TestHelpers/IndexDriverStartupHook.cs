@@ -32,7 +32,11 @@ internal static class StartupHook
             {
                 UseShellExecute = false, ArgumentList = { "-NoProfile", "-NonInteractive", "-Command", "Start-Sleep 180" },
             }) : null;
-        var observation = new Observation(Environment.ProcessId, leaf?.Id, temp, owned, journalPid);
+        var observation = new Observation(Environment.ProcessId, leaf?.Id, temp, owned, journalPid,
+            Environment.GetEnvironmentVariable("UseSharedCompilation"),
+            Environment.GetEnvironmentVariable("MSBUILDDISABLENODEREUSE"),
+            Environment.GetEnvironmentVariable("DOTNET_CLI_USE_MSBUILD_SERVER"),
+            Environment.GetEnvironmentVariable("DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER"));
         File.WriteAllText(Path.Combine(step.Root, step.Verb + ".json"), JsonSerializer.Serialize(observation));
         if (leaf is not null)
         {
