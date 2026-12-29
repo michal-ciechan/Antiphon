@@ -1134,6 +1134,8 @@ public class SessionReconciliationServiceTests
             alerts.Raised.Count(a =>
                 a.Severity == AlertSeverity.Warning
                 && a.DedupKey == $"reconciler:kill-superseded:{sessionId:D}").ShouldBe(1);
+            alerts.For(sessionId).Single(a => a.DedupKey == $"reconciler:kill-superseded:{sessionId:D}")
+                .Detail.ShouldContain("no matching start time");
         }
         finally
         {
@@ -1173,6 +1175,8 @@ public class SessionReconciliationServiceTests
             alerts.Raised.Count(a =>
                 a.Severity == AlertSeverity.Warning
                 && a.DedupKey == $"reconciler:kill-legacy:{sessionId:D}").ShouldBe(1);
+            alerts.For(sessionId).Single(a => a.DedupKey == $"reconciler:kill-legacy:{sessionId:D}")
+                .Detail.ShouldContain("scripts/antiphon restart-session-runner");
 
             runner.Features = null;
             await using var db2 = CreateContext();

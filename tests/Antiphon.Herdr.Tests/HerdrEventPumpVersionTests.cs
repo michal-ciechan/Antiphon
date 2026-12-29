@@ -34,11 +34,14 @@ public class HerdrEventPumpVersionTests
     public async Task Events_lost_resubscribes_at_once_and_sweeps_again_and_a_second_loss_in_a_row_backs_off()
     {
         await using var h = await PumpHarness.StartAsync(FakeHerdrProfile.V095);
+        // Force the first pane read to be visible while the rest of the sweep is outstanding.
+        var firstRead = h.Fake.GateMethod("pane.get");
         await h.StartPumpAsync(reconnectMinSeconds: 30);
         await h.WaitForAsync(() => h.Fake.SubscriptionRecords.Count >= 1, "the first subscription");
         await h.WaitForAsync(() => h.MethodsSince(0).Count(m => m == "pane.get") > h.LaunchPaneGets, "the first sweep");
         var subscriptions = h.Fake.SubscriptionRecords.Count;
         var afterFirst = h.Fake.Requests.Count;
+        firstRead.Release();
 
         h.Fake.EndSubscriptionWithEventsLost();
 
