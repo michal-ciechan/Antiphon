@@ -69,6 +69,7 @@ internal sealed class PtyHostStrangerWorld : IAsyncDisposable
 
     /// <summary>Connections the fake host accepted; 0 means the client never connected.</summary>
     public int Connections => Volatile.Read(ref _connections);
+    public TaskCompletionSource GreetingReceived { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public static Process StartStandIn() => Process.Start(OperatingSystem.IsWindows()
         ? new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "ping.exe"), "-n 120 127.0.0.1")
@@ -235,6 +236,7 @@ internal sealed class PtyHostStrangerWorld : IAsyncDisposable
                 var hello = await PtyHostFraming.ReadAsync(pipe, _stop.Token);
                 if (hello is not null) _frames.Enqueue(hello.GetType().Name);
                 if (hello is not HelloMessage) continue;
+                GreetingReceived.TrySetResult();
                 var (session, host) = await _answer.Task.WaitAsync(_stop.Token);
                 await PtyHostFraming.WriteAsync(pipe, new HelloAckMessage(PtyHostProtocol.Version, "c1636-fake",
                     session, PtyHostStatus.Running, [], host), _stop.Token);
