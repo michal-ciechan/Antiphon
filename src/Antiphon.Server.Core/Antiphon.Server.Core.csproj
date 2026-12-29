@@ -4,7 +4,7 @@
     Application/Core value types). Its files stay where they are under server/ and are compiled here by
     link, so paths, namespaces, the layer map and every path-reading test are unchanged; the server
     project removes the same globs and references this one. The layering guard
-    (tests/Antiphon.Tests/Layering) keeps Core free of references to the other layers.
+    (src/Antiphon.Analyzers/Layering) keeps Core free of references to the other layers.
   -->
   <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>

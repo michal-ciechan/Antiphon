@@ -92,7 +92,7 @@ The following remain blocker classes:
 ### Backend
 
 CARD-1729's staged solution split uses the ordered, first-match path map in
-[`tests/Antiphon.Tests/Layering/layers.txt`](../tests/Antiphon.Tests/Layering/layers.txt)
+[`src/Antiphon.Analyzers/Layering/layers.txt`](../src/Antiphon.Analyzers/Layering/layers.txt)
 as the future project boundaries; namespaces remain unchanged. `LayeringAnalyzer`
 (`src/Antiphon.Analyzers`, which embeds the map and the grouped `allowlist.txt` beside it) fails
 each server project's build on a type reference across an edge the map forbids, and on a stale row.

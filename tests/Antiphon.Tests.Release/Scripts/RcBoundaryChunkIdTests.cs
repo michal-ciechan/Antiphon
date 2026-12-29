@@ -19,7 +19,7 @@ public sealed class RcBoundaryChunkIdTests
     private static string RepoRoot()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
-            if (File.Exists(Path.Combine(dir.FullName, "tests", "Antiphon.Tests", "Layering", "layers.txt"))) return dir.FullName;
+            if (File.Exists(Path.Combine(dir.FullName, "src", "Antiphon.Analyzers", "Layering", "layers.txt"))) return dir.FullName;
         throw new InvalidOperationException("repository root not found");
     }
 

@@ -202,7 +202,7 @@ public sealed class ServerDockerInputsTests
 
             Write(root, "COPY scripts/lib/*.cs scripts/lib/", serverProject: "<Project />");
             File.WriteAllText(Path.Combine(root, "src", "Helper", "Helper.csproj"), "<Project />\n");
-            Check(root).Lines.ShouldBe(["DOCKER INPUT error: No projects or linked Compile inputs found"]);
+            Check(root).Lines.ShouldBe(["DOCKER INPUT error: No projects or linked inputs found"]);
         });
     }
 

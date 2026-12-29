@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 namespace Antiphon.Analyzers;
 
 /// <summary>
-/// The CARD-1729 layer map, tests/Antiphon.Tests/Layering/layers.txt: <c>[edges]</c> lines <c>Layer -> Layer, Layer</c> (the
+/// The CARD-1729 layer map, src/Antiphon.Analyzers/Layering/layers.txt: <c>[edges]</c> lines <c>Layer -> Layer, Layer</c> (the
 /// layers each layer may name besides its own; every layer has one) and <c>[rules]</c> lines <c>globs Layer</c>, where commas
 /// separate globs, braces hold alternatives, <c>*</c> stays inside a folder and <c>**</c> spans folders. The first rule a path
 /// matches gives its layer. <c>#</c> starts a comment. RcBoundary (scripts/lib/Antiphon.Nightly) reads the same grammar.
@@ -155,7 +155,7 @@ public sealed class LayerRule
 }
 
 /// <summary>
-/// The CARD-1729 allow list, tests/Antiphon.Tests/Layering/allowlist.txt: a <c>strict: true</c> header, then
+/// The CARD-1729 allow list, src/Antiphon.Analyzers/Layering/allowlist.txt: a <c>strict: true</c> header, then
 /// <c># slice name</c> groups of rows <c>from-file -> TypeName @ declaring-file</c>; other <c>#</c> lines are comments. A row
 /// lets one file keep naming one type across a forbidden edge until its slice moves it.
 /// </summary>

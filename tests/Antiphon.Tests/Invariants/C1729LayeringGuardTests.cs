@@ -8,7 +8,7 @@ namespace Antiphon.Tests.Invariants;
 
 /// <summary>
 /// CARD-1729 layering, the part the compiler cannot check. LayeringAnalyzer (ANT1012-ANT1015) checks every server compilation's
-/// names against the layer map and the allow list (tests/Antiphon.Tests/Layering/layers.txt and allowlist.txt, embedded in
+/// names against the layer map and the allow list (src/Antiphon.Analyzers/Layering/layers.txt and allowlist.txt, embedded in
 /// src/Antiphon.Analyzers), but it sees only the files a project compiles and cannot read the checkout. This class checks the
 /// tracked server files: each one is mapped, no rule is dead, and every allow-list row names tracked files across an edge the
 /// map forbids. Only the HostLoad folder's few files are parsed.

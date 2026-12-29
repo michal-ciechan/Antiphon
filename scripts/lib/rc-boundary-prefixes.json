@@ -1,6 +1,6 @@
 {
   "format": "antiphon-rc-boundary-prefixes-v1",
-  "_comment": "Fallbacks derived from the seven layers in tests/Antiphon.Tests/Layering/layers.txt. Lane paths and literal production paths win. Generic Infrastructure stays unassigned.",
+  "_comment": "Fallbacks derived from the seven layers in src/Antiphon.Analyzers/Layering/layers.txt. Lane paths and literal production paths win. Generic Infrastructure stays unassigned.",
   "prefixes": [
     { "prefix": "Antiphon.Tests.Application", "boundary": "application" },
     { "prefix": "Antiphon.Tests.Domain", "boundary": "core" },

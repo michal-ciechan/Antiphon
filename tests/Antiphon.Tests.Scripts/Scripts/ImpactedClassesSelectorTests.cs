@@ -232,7 +232,7 @@ public sealed partial class ImpactedClassesSelectorTests
         // CARD-2422: its server Api/Application/Domain/Infrastructure edits select the layering guard.
         Names(selected, "kinds").ShouldBe(
             [
-                "contracts", "host-stats", "land-graph-audit-project", "layering-guard", "linux-only-policy", "migrations",
+                "contracts", "docker-build-inputs", "host-stats", "land-graph-audit-project", "layering-guard", "linux-only-policy", "migrations",
                 "nightly-live-lane", "persistence-model-checks", "solution-test-project-membership", "spawn-limit-rosters",
                 "task-load-window", "test-fixture-cleanup", "test-lane-category", "timing-labels",
             ],
@@ -1038,6 +1038,15 @@ public sealed partial class ImpactedClassesSelectorTests
             mergeWindowsOnly: false,
             onLinux: true);
     }
+
+    [Test]
+    [Arguments("src/New/New.csproj")]
+    [Arguments(".dockerignore")]
+    [Arguments("Dockerfile")]
+    [Arguments("docker/session-runner-grok/Dockerfile")]
+    [Arguments("docker/session-runner-grok/Dockerfile.dockerignore")]
+    public Task Docker_input_edits_select_the_offline_guard(string path) =>
+        AssertFakeDiff(path, "docker-build-inputs", "ServerDockerInputsTests", windows: false);
 
     [Test]
     public async Task C1819_test_project_selects_the_land_graph_project_instance_class()

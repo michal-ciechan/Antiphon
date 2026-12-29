@@ -15,7 +15,7 @@ namespace Antiphon.Analyzers;
 /// <summary>
 /// CARD-1729 layering. Every server file (server/, without the migrations) belongs to the layer the map gives it (the project
 /// it compiles in or will move to), and a layer names only the types of the layers its edges allow (<see cref="LayerMap"/>,
-/// tests/Antiphon.Tests/Layering/layers.txt, embedded). Most edges are project references by now, so the compiler already
+/// src/Antiphon.Analyzers/Layering/layers.txt, embedded). Most edges are project references by now, so the compiler already
 /// enforces them; this checks the rest: Host and Application files sharing Antiphon.Server, files mapped to a layer they do
 /// not compile in yet, and project references wider than the edges (Runners references Persistence).
 /// ANT1012: a name in a server file binds to a type of a layer its layer may not name, and the allow list (allowlist.txt,
@@ -59,12 +59,12 @@ public sealed class LayeringAnalyzer : DiagnosticAnalyzer
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "CARD-1729. Reverse the dependency (an interface in the lower layer) or move the type to a layer the file may " +
-            "reach. tests/Antiphon.Tests/Layering/allowlist.txt rows are for crossings a planned slice removes.");
+            "reach. src/Antiphon.Analyzers/Layering/allowlist.txt rows are for crossings a planned slice removes.");
 
     private static readonly DiagnosticDescriptor StaleRow = new(
         StaleRowId,
         "Stale layering allow-list row",
-        "{0} no longer names {1}; delete its row from tests/Antiphon.Tests/Layering/allowlist.txt",
+        "{0} no longer names {1}; delete its row from src/Antiphon.Analyzers/Layering/allowlist.txt",
         "Antiphon.Layering",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
@@ -81,7 +81,7 @@ public sealed class LayeringAnalyzer : DiagnosticAnalyzer
     private static readonly DiagnosticDescriptor Unparsed = new(
         ParseId,
         "Layer map or allow list does not parse",
-        "tests/Antiphon.Tests/Layering/{0}: {1}",
+        "src/Antiphon.Analyzers/Layering/{0}: {1}",
         "Antiphon.Layering",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
@@ -175,7 +175,7 @@ public sealed class LayeringAnalyzer : DiagnosticAnalyzer
             var path = RepositoryPath.Display(tree.Tree.FilePath);
             if (IsMapped(path) && map.LayerOf(path) is null)
                 tree.ReportDiagnostic(Diagnostic.Create(Unmapped, Location.Create(tree.Tree, new TextSpan(0, 0)),
-                    path + " matches no rule in tests/Antiphon.Tests/Layering/layers.txt; add it to a rule"));
+                    path + " matches no rule in src/Antiphon.Analyzers/Layering/layers.txt; add it to a rule"));
         });
         start.RegisterSemanticModelAction(model => Scan(model, layers, CandidatesFor, allowed));
         start.RegisterSymbolAction(symbol => SplitType(symbol, map), SymbolKind.NamedType);
