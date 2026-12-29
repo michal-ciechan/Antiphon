@@ -78,7 +78,7 @@ public sealed class TaskCompletionRestartTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
-    public async Task Stopped_caller_keeps_the_obligation_without_a_submission(bool resumes)
+    public async Task Stopped_caller_keeps_the_obligation_without_a_submission(bool resumesImmediately)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         using var workspace = new TempWorkspace();
@@ -97,14 +97,63 @@ public sealed class TaskCompletionRestartTests
         pending.DeliveryAttempts.ShouldBe(0);
         note.ConfirmedAt.ShouldBeNull();
 
-        if (resumes)
-        {
-            await db.AgentSessions.Where(s => s.Id == request.Caller)
-                .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Running));
-            await AssertRecoveredAsync(request, connection);
-            return;
-        }
-        await ScanAsync(connection, clock: new FakeTimeProvider(new DateTimeOffset(note.CreatedAt.AddDays(8))));
+        if (!resumesImmediately)
+            await AssertPendingAfterEightDaysAsync(connection, pending);
+        await db.AgentSessions.Where(s => s.Id == request.Caller)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Running));
+        await AssertRecoveredAsync(request, connection);
+    }
+
+    [Test]
+    public async Task Deaf_caller_gets_the_question_once_when_its_turn_finally_ends()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var workspace = new TempWorkspace();
+        var connection = schema.ConnectionString;
+        var request = await SeedAsync(connection, workspace.Path, AgentTaskStatus.Blocked, false);
+        await EntryAsync(request.Caller, TranscriptKinds.UserPrompt, "Busy", connection);
+        await TaskCompletionCrashWorker.SettleAsync(request, connection);
+        await ScanAsync(connection, request.Caller);
+        await using var db = CreateContext(connection);
+        var pending = await db.SessionQueuedMessages.SingleAsync(m => m.SourceTaskId == request.Id);
+        await AssertPendingAfterEightDaysAsync(connection, pending);
+        await EntryAsync(request.Caller, TranscriptKinds.TurnEnd, null, connection);
+        await AssertRecoveredAsync(request, connection);
+    }
+
+    private static async Task AssertPendingAfterEightDaysAsync(string connection, SessionQueuedMessage pending)
+    {
+        await ScanAsync(connection, clock: new FakeTimeProvider(new DateTimeOffset(pending.CreatedAt.AddDays(8))));
+        await using var db = CreateContext(connection);
+        var note = await db.AgentTaskLandNotifications.SingleAsync(n => n.Id == pending.SourceLandNotificationId);
+        var row = await db.SessionQueuedMessages.SingleAsync(m => m.Id == pending.Id);
+        note.State.ShouldBe(LandNotificationState.AwaitingReceipt);
+        note.ConfirmedAt.ShouldBeNull();
+        row.Status.ShouldBe(QueuedMessageStatus.Pending);
+        row.DeliveryAttempts.ShouldBe(0);
+    }
+
+    [Test]
+    [Arguments(AgentTaskStatus.Succeeded)]
+    [Arguments(AgentTaskStatus.Failed)]
+    [Arguments(AgentTaskStatus.Canceled)]
+    public async Task Finished_task_unsent_note_expires_after_seven_days(AgentTaskStatus status)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var workspace = new TempWorkspace();
+        var connection = schema.ConnectionString;
+        var request = await SeedAsync(connection, workspace.Path, status, false);
+        await using var db = CreateContext(connection);
+        await db.AgentSessions.Where(s => s.Id == request.Caller)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Stopped));
+        await TaskCompletionCrashWorker.SettleAsync(request, connection);
+        var note = await db.AgentTaskLandNotifications.SingleAsync(n => n.TaskId == request.Id);
+        var pending = await db.SessionQueuedMessages.SingleAsync(m => m.SourceLandNotificationId == note.Id);
+        var deadline = new DateTimeOffset(note.CreatedAt.AddDays(7));
+        await ScanAsync(connection, clock: new FakeTimeProvider(deadline.AddSeconds(-1)));
+        await db.Entry(pending).ReloadAsync();
+        pending.Status.ShouldBe(QueuedMessageStatus.Pending);
+        await ScanAsync(connection, clock: new FakeTimeProvider(deadline));
         await db.Entry(note).ReloadAsync();
         await db.Entry(pending).ReloadAsync();
         note.State.ShouldBe(LandNotificationState.LegacyUnverified);
@@ -112,6 +161,11 @@ public sealed class TaskCompletionRestartTests
         note.ConfirmedAt.ShouldBeNull();
         pending.Status.ShouldBe(QueuedMessageStatus.Canceled);
         pending.DeliveryAttempts.ShouldBe(0);
+        await db.AgentSessions.Where(s => s.Id == request.Caller)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Running));
+        await ScanAsync(connection, request.Caller);
+        (await db.TranscriptEntries.AnyAsync(e => e.AgentSessionId == request.Caller
+            && e.Kind == TranscriptKinds.UserPrompt && e.Text!.Contains(request.Report))).ShouldBeFalse();
     }
 
     [Test]
@@ -514,6 +568,8 @@ public sealed class TaskCompletionRestartTests
         (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == request.Id)).Status.ShouldBe(
             resolvedByHelper ? AgentTaskStatus.Succeeded : AgentTaskStatus.Blocked);
         await ScanAsync(connection);
+        if (!resolvedByHelper)
+            await AssertPendingAfterEightDaysAsync(connection, pending);
         await EntryAsync(request.Caller, TranscriptKinds.TurnEnd, null, connection);
         // Two conversations for the separate land notice. The helper can batch with the owner.
         await ScanAsync(connection, request.Caller);
