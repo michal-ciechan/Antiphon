@@ -231,9 +231,10 @@ only a human rating (or an explicit `importanceProvenance: Human` edit) clears t
   reopen with 401, 403, 404, 410 or 422, the bidirectional sync keeps the time of the first refusal and
   the reason in our own words on the link (`PushRefusedAt`, `PushRefusal`; never GitHub's answer), and
   `GET /api/attention` lists the card as `TrackerPushRefused`. An outage, a timeout, a 429 or a 403 that
-  is a rate limit writes nothing and leaves an earlier refusal as it is. The row goes when the push
-  works, when card and issue agree again, or when the issue is gone; it is not listed while the card is
-  archived or the board has no tracker. An issue that is closed and reopened on GitHub while a local
+  is a rate limit writes nothing and leaves an earlier refusal as it is. A refusal is ignored when the
+  same run has read that the issue is already as the card says. A refused reopen after a refused close
+  starts anew. The row goes when the push works, when card and issue agree again, or when the issue is
+  gone; it is not listed while the card is archived or the board has no tracker. An issue that is closed and reopened on GitHub while a local
   close waits for its push looks unchanged to the sync, so the local close still wins there. **Known noise mode (CARD-0171):** a human
   who re-adds a managed label every cycle produces `labelsChanged=1` on every run, so a
   notify-enabled board would say "labels updated on 1 issue" every 3 hours forever. Mitigation is

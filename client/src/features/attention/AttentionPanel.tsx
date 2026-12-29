@@ -338,18 +338,21 @@ const ACTION_LABEL: Record<AttentionAction, string> = {
   PushAgain: 'Try again',
 }
 
-/** What a sync of the whole board did for this one card (CARD-2879). */
-function pushAgainOutcome(result: TrackerSyncRunResultDto, item: AttentionItemDto): { done: boolean; message: string } {
+/** What a sync of the whole board did for this one card (CARD-2879). Settled: its row goes. */
+function pushAgainOutcome(result: TrackerSyncRunResultDto, item: AttentionItemDto): { settled: boolean; color: string; message: string } {
   const refused = result.boards.flatMap((b) => b.refused ?? []).find((r) => r.cardId === item.cardId)
-  if (refused) return { done: false, message: `GitHub refused again (${refused.reason}).` }
+  if (refused) return { settled: false, color: 'red', message: `GitHub refused again (${refused.reason}).` }
   // The headline is the only place of the row that names the issue.
   const key = /#\d+/.exec(item.headline)?.[0]
   const issue = key ? `issue ${key}` : 'the issue'
+  const Issue = key ? `Issue ${key}` : 'The issue'
+  const skips = result.boards.flatMap((b) => b.skips)
+  if (skips.some((s) => s.startsWith(`${key} skipped: `)))
+    return { settled: true, color: 'yellow', message: `${Issue} is no longer in this repository.` }
   // A skip that names no issue is about the whole board.
-  const missed = result.boards.some((b) => b.error || b.skips.some((s) => !s.startsWith('#') || s.startsWith(`${key} `)))
-  return missed
-    ? { done: false, message: `The sync could not update ${issue}. Every sync tries again.` }
-    : { done: true, message: `${issue[0].toUpperCase()}${issue.slice(1)} is up to date on GitHub.` }
+  if (result.boards.some((b) => b.error) || skips.some((s) => !s.startsWith('#') || s.startsWith(`${key} `)))
+    return { settled: false, color: 'red', message: `The sync could not update ${issue}. Every sync tries again.` }
+  return { settled: true, color: 'green', message: `${Issue} is up to date on GitHub.` }
 }
 
 /** Verbs that destroy work. Colour is the only warning a one-click button gets. */
@@ -408,7 +411,22 @@ export function AttentionRowActions({
   })
   const kill = useMutation({ mutationFn: () => stopSession(item.sessionId!) })
   const clearHold = useClearModelAvailabilityHold()
-  const syncTracker = useSyncTracker(item.boardId ?? '')
+  // Given here, not to `mutate`: a sync can outlast the row, which goes when the push worked.
+  const syncTracker = useSyncTracker(item.boardId ?? '', {
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({ queryKey: attentionKeys.all })
+      const { settled, ...said } = pushAgainOutcome(result, item)
+      if (settled) onDone?.()
+      notifications.show(said)
+    },
+    onError: (error) => {
+      void queryClient.invalidateQueries({ queryKey: attentionKeys.all })
+      const running = error instanceof ApiError && (error.body as { code?: string } | null)?.code === 'tracker_sync_running'
+      notifications.show(running
+        ? { color: 'yellow', message: 'A sync is already running. Look again in a moment.' }
+        : { color: 'red', message: getApiErrorMessage(error, 'Could not start the sync') })
+    },
+  })
 
   const pending =
     retry.isPending ||
@@ -474,21 +492,7 @@ export function AttentionRowActions({
         )
         return
       case 'PushAgain':
-        syncTracker.mutate(undefined, {
-          onSuccess: (result) => {
-            void queryClient.invalidateQueries({ queryKey: attentionKeys.all })
-            const outcome = pushAgainOutcome(result, item)
-            if (outcome.done) onDone?.()
-            notifications.show({ color: outcome.done ? 'green' : 'red', message: outcome.message })
-          },
-          onError: (error) => {
-            void queryClient.invalidateQueries({ queryKey: attentionKeys.all })
-            const running = error instanceof ApiError && (error.body as { code?: string } | null)?.code === 'tracker_sync_running'
-            notifications.show(running
-              ? { color: 'yellow', message: 'A sync is already running. Look again in a moment.' }
-              : { color: 'red', message: getApiErrorMessage(error, 'Could not start the sync') })
-          },
-        })
+        syncTracker.mutate()
         return
     }
   }

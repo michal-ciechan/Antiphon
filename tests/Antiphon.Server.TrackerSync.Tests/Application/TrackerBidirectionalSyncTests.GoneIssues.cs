@@ -183,6 +183,10 @@ public partial class TrackerBidirectionalSyncTests
         /// <summary>What the list of all issues answers; null: the issues.</summary>
         public Func<HttpResponseMessage>? Confirm { get; set; }
         public List<string> Requests { get; } = [];
+        /// <summary>Open issues the list of open issues leaves out, as it does with those after the first 100.</summary>
+        public HashSet<int> NotListed { get; } = [];
+        /// <summary>How many of the next lists of open issues fail.</summary>
+        public int ListingFailures { get; set; }
         /// <summary>What GitHub answers to every write; null: it does as asked.</summary>
         public Func<HttpResponseMessage>? Write { get; set; } = () => Status(HttpStatusCode.NotFound);
 
@@ -316,8 +320,14 @@ public partial class TrackerBidirectionalSyncTests
             if (path.Contains("state=all"))
                 return Confirm?.Invoke() ?? Json(new[] { Payload(99, "open", Repository) });
 
+            if (ListingFailures > 0)
+            {
+                ListingFailures--;
+                return Status(HttpStatusCode.BadGateway);
+            }
+
             var open = new List<JsonElement>();
-            foreach (var issue in Issues.Values.Select(answer => { try { return answer(); } catch (TaskCanceledException) { return Status(HttpStatusCode.OK); } })
+            foreach (var issue in Issues.Where(i => !NotListed.Contains(i.Key)).Select(i => i.Value).Select(answer => { try { return answer(); } catch (TaskCanceledException) { return Status(HttpStatusCode.OK); } })
                 .Where(r => r.IsSuccessStatusCode))
             {
                 var element = JsonSerializer.Deserialize<JsonElement>(await issue.Content.ReadAsStringAsync(ct));

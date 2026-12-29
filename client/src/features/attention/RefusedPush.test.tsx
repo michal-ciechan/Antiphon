@@ -1,6 +1,7 @@
 import { notifications } from '@mantine/notifications'
 import { HttpResponse, http } from 'msw'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { attentionKeys } from '../../api/attention'
 import { server } from '../../test/mocks/server'
 import { renderWithProviders, screen, userEvent, waitFor, within } from '../../test/utils'
 import { BOARD_ID } from '../agents/agentsSeed'
@@ -57,9 +58,31 @@ describe('CARD-2879 refused push', () => {
     ['met an outage', { ...board, skips: ['#142 not closed: 502'] }, 'red', 'The sync could not update issue #142. Every sync tries again.'],
     ['failed', { ...board, error: 'no answer' }, 'red', 'The sync could not update issue #142. Every sync tries again.'],
     ['had no token', { ...board, skips: ["token_key 'gh' unresolved"] }, 'red', 'The sync could not update issue #142. Every sync tries again.'],
+    ['found the issue gone', { ...board, skips: ['#142 skipped: GitHub answers 410 for this issue (deleted, moved or not visible)'] },
+      'yellow', 'Issue #142 is no longer in this repository.'],
     ['is another issue’s matter', { ...board, skips: ['#1420 not closed: 502'] }, 'green', 'Issue #142 is up to date on GitHub.'],
   ])('says so when the try %s', async (_, result, color, message) => {
     expect(await tryAgain(() => HttpResponse.json({ boards: [result] }))).toMatchObject({ color, message })
+  })
+
+  it('says that it worked also when the line went before the sync ended', async () => {
+    let end = () => {}
+    let gone = false
+    server.use(
+      http.get('/api/attention', () => HttpResponse.json(attentionOf(gone ? [LEAKED_ROW] : [REFUSED_CLOSE_ROW, LEAKED_ROW]))),
+      http.post('/api/boards/:id/tracker/sync', async () => {
+        await new Promise<void>((resolve) => { end = resolve })
+        return HttpResponse.json({ boards: [board] })
+      }),
+    )
+    const { queryClient } = renderWithProviders(<AttentionPanel />)
+    await userEvent.click(within(await screen.findByTestId('attention-row-TrackerPushRefused')).getByRole('button', { name: 'Try again' }))
+    gone = true
+    await queryClient.invalidateQueries({ queryKey: attentionKeys.all })
+    await waitFor(() => expect(screen.queryByTestId('attention-row-TrackerPushRefused')).not.toBeInTheDocument())
+    expect(notifications.show).not.toHaveBeenCalled()
+    end()
+    await waitFor(() => expect(notifications.show).toHaveBeenCalledWith({ color: 'green', message: 'Issue #142 is up to date on GitHub.' }))
   })
 
   it('does not call a running sync a failure', async () => {

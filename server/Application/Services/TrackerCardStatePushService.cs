@@ -245,7 +245,7 @@ public sealed class TrackerCardStatePushService : ICardStatePush
     /// </summary>
     private async Task SavePushedStateAsync(ExternalIssueRef issueRef, string state, DateTime utcNow)
     {
-        issueRef.LastKnownExternalState = state;
+        TrackerPushRefusal.SetState(issueRef, state);
         TrackerPushRefusal.Clear(issueRef);
         await _unitOfWork.SaveAsync(CancellationToken.None);
         issueRef.LastOutboundSyncedAt = utcNow;

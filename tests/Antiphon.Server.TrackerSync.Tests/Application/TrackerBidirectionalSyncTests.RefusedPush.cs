@@ -144,6 +144,124 @@ public partial class TrackerBidirectionalSyncTests
         (await world.CardsAsync()).ShouldBe([(1, CardStatus.Backlog, "open")]);
     }
 
+    /// <summary>The refusal comes, but the same run has read that the issue is closed already: no row may say "still open".</summary>
+    [Test]
+    public async Task A_refused_close_of_a_closed_issue_is_no_refusal()
+    {
+        await using var world = await GoneWorld.CreateAsync(1);
+        await world.FinishCardAsync(1);
+        world.Write = () => Refusal(403);
+        world.Issues[1] = () => GoneWorld.Issue(1, "closed");
+
+        var result = await world.SyncAsync();
+
+        (result.Refused.Count, result.Skips.Count).ShouldBe((0, 0));
+        (await world.RefusalAsync(1)).ShouldBe((null, null));
+        (await world.CardsAsync()).ShouldBe([(1, CardStatus.Done, "closed")]);
+        world.Requests.Clear();
+        await world.SyncAsync();
+        world.Requests.ShouldAllBe(r => r.StartsWith("GET "));
+    }
+
+    /// <summary>The mirror: the first list fails, so only the second one of the run shows that the issue is open.</summary>
+    [Test]
+    public async Task A_refused_reopen_of_an_open_issue_is_no_refusal()
+    {
+        await using var world = await GoneWorld.CreateAsync(1);
+        await RefuseReopenAsync(world);
+        world.Issues[1] = () => GoneWorld.Issue(1, "open");
+        world.ListingFailures = 1;
+
+        var result = await world.SyncAsync();
+
+        (result.Refused.Count, result.Skips.Count).ShouldBe((0, 0));
+        (await world.RefusalAsync(1)).ShouldBe((null, null));
+        (await world.CardsAsync()).ShouldBe([(1, CardStatus.Backlog, "open")]);
+    }
+
+    /// <summary>Somebody opened the issue by hand. The row goes also when the list of open issues is too long to show it.</summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_refused_reopen_ends_when_the_issue_is_opened_on_GitHub(bool listed)
+    {
+        await using var world = await GoneWorld.CreateAsync(1);
+        await RefuseReopenAsync(world);
+        world.Issues[1] = () => GoneWorld.Issue(1, "open");
+        if (!listed)
+            world.NotListed.Add(1);
+
+        var result = await world.SyncAsync();
+
+        (result.Refused.Count, result.Skips.Count).ShouldBe((0, 0));
+        (await world.RefusalAsync(1)).ShouldBe((null, null));
+        (await world.CardsAsync()).ShouldBe([(1, CardStatus.Backlog, "open")]);
+    }
+
+    /// <summary>Reopened here and opened on GitHub before the first sync, and not listed: nothing to push, so nothing to refuse.</summary>
+    [Test]
+    public async Task An_unlisted_issue_that_is_open_already_is_not_opened_again()
+    {
+        await using var world = await GoneWorld.CreateAsync(1);
+        await world.FinishCardAsync(1);
+        world.Write = null;
+        await world.SyncAsync();
+        await world.ReopenCardAsync(1);
+        world.Issues[1] = () => GoneWorld.Issue(1, "open");
+        world.NotListed.Add(1);
+        world.Write = () => Refusal(403);
+
+        (await world.SyncAsync()).Refused.ShouldBeEmpty();
+
+        (await world.RefusalAsync(1)).ShouldBe((null, null));
+        (await world.CardsAsync()).ShouldBe([(1, CardStatus.Backlog, "open")]);
+    }
+
+    /// <summary>A refused close stands while the issue is open, listed or not.</summary>
+    [Test]
+    public async Task A_refused_close_of_an_issue_that_is_not_listed_stands()
+    {
+        await using var world = await GoneWorld.CreateAsync(1);
+        await world.FinishCardAsync(1);
+        world.Write = () => Refusal(403);
+        await world.SyncAsync();
+        var first = world.Now;
+        world.NotListed.Add(1);
+
+        (await world.SyncAsync()).Refused.ShouldHaveSingleItem();
+
+        (await world.RefusalAsync(1)).ShouldBe((first, "no permission"));
+    }
+
+    /// <summary>Close refused, closed by hand, reopened here, and that refused too: another change, so another beginning.</summary>
+    [Test]
+    public async Task A_refusal_in_the_other_direction_has_its_own_time()
+    {
+        await using var world = await GoneWorld.CreateAsync(1);
+        await world.FinishCardAsync(1);
+        world.Write = () => Refusal(403);
+        await world.SyncAsync();
+        world.Issues[1] = () => GoneWorld.Issue(1, "closed");
+        await world.ReopenCardAsync(1);
+
+        await world.SyncAsync();
+
+        (await world.CardsAsync()).ShouldBe([(1, CardStatus.Backlog, "closed")]);
+        (await world.RefusalAsync(1)).ShouldBe((world.Now, "no permission"));
+    }
+
+    /// <summary>The issue was closed by a push, the card is reopened, and GitHub refuses to open the issue.</summary>
+    private static async Task RefuseReopenAsync(GoneWorld world)
+    {
+        await world.FinishCardAsync(1);
+        world.Write = null;
+        await world.SyncAsync();
+        await world.ReopenCardAsync(1);
+        world.Write = () => Refusal(403);
+        await world.SyncAsync();
+        (await world.RefusalAsync(1)).Reason.ShouldBe("no permission");
+    }
+
     /// <summary>The board fails at the second issue. What the first one was told is known all the same.</summary>
     [Test]
     public async Task A_refusal_outlives_a_run_that_fails_later()

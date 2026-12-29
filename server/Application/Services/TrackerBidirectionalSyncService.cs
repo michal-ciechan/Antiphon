@@ -153,8 +153,8 @@ public sealed class TrackerBidirectionalSyncService
         config = resolved;
 
         // (1) read-side issue upsert
-        var gone = new List<GoneIssue>();
-        var issuesPulled = await _readSync.SyncAsync(utcNow, board.Id, gone, ct);
+        var seen = new SeenIssues();
+        var issuesPulled = await _readSync.SyncAsync(utcNow, board.Id, seen, ct);
 
         if (tracker is not IBidirectionalIssueTracker bi)
         {
@@ -196,7 +196,7 @@ public sealed class TrackerBidirectionalSyncService
 
         // CARD-2879: left out of the pushes below, where each would fail, and named once. Only now: the next pull starts where
         // this one ended, so a comment that finds no card here is lost, even when the issue is back in the next run.
-        foreach (var issue in gone)
+        foreach (var issue in seen.Gone)
             if (refsByExternalId.Remove(issue.ExternalId, out var goneRef) && !ExternalTrackerSyncService.IsFinished(goneRef))
                 skips.Add($"{goneRef.ExternalKey} skipped: {issue.Reason}");
 
@@ -212,7 +212,7 @@ public sealed class TrackerBidirectionalSyncService
         // (3) pushes OUT
         var refused = new List<TrackerPushRefused>();
         var (commentsOut, labelsChanged, stateChanges) = await PushOutboundAsync(
-            board, bi, config, refsByExternalId, pulledIssues, utcNow, stored, skips, refused, ct);
+            board, bi, config, refsByExternalId, pulledIssues, seen.Closed, utcNow, stored, skips, refused, ct);
 
         // (4) creates
         var creates = await CreateMissingIssuesAsync(
@@ -280,7 +280,7 @@ public sealed class TrackerBidirectionalSyncService
             card.TerminalReason = null;
             card.UpdatedAt = utcNow;
             card.ConcurrencyToken = Guid.NewGuid();
-            issueRef.LastKnownExternalState = "open";
+            TrackerPushRefusal.SetState(issueRef, "open");
             reopened++;
             changes.Add(Change(TrackerSyncChangeKind.ReopenedFromGitHub, issueRef));
         }
@@ -472,6 +472,7 @@ public sealed class TrackerBidirectionalSyncService
         IssueTrackerConfig config,
         IReadOnlyDictionary<string, ExternalIssueRef> refsByExternalId,
         IReadOnlyList<TrackedIssue> pulledIssues,
+        IReadOnlySet<string> seenClosed,
         DateTime utcNow,
         List<TrackerSyncChange> changes,
         List<string> skips,
@@ -503,6 +504,15 @@ public sealed class TrackerBidirectionalSyncService
             // CARD-2870: what follows stamps LastOutboundSyncedAt, and a reopen older than that stamp is never tried again.
             if (state.Failure is not null)
             {
+                // CARD-2879: refused, but this run has read that the issue is as the card says. Nothing is left to push.
+                var wanted = TrackerCardStatePushService.IsTerminal(card) ? "closed" : "open";
+                if (state.Refusal is not null && StateSeen(issueRef.ExternalId) == wanted)
+                {
+                    TrackerPushRefusal.SetState(issueRef, wanted);
+                    await _unitOfWork.SaveAsync(ct);
+                    continue;
+                }
+
                 // The card keeps its own state until the push works (CARD-2875), so each run has to say that it did not.
                 skips.Add($"{issueRef.ExternalKey} not {(TrackerCardStatePushService.IsTerminal(card) ? "closed" : "opened")}: {state.Failure}");
                 if (state.Refusal is not null)
@@ -536,6 +546,12 @@ public sealed class TrackerBidirectionalSyncService
         }
 
         return (commentsOut, labelsChanged, stateChanges);
+
+        // The list of open issues is the newer of the two reads.
+        string? StateSeen(string externalId) =>
+            issuesByExternalId.TryGetValue(externalId, out var issue)
+                ? TrackerPushRefusal.IsClosed(issue.State) ? "closed" : "open"
+                : seenClosed.Contains(externalId) ? "closed" : null;
     }
 
     private async Task<int> PushDiscussionCommentsAsync(

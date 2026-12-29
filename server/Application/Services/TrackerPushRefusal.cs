@@ -32,6 +32,22 @@ public static class TrackerPushRefusal
         return true;
     }
 
+    /// <summary>
+    /// The issue is known to be "open" or "closed" now. A refusal is about the opposite of the state it was met in, so it
+    /// ends when that state changes, and a refusal in the other direction starts anew. Returns whether the state changed.
+    /// </summary>
+    public static bool SetState(ExternalIssueRef issueRef, string state)
+    {
+        if (issueRef.LastKnownExternalState == state)
+            return false;
+        if (IsClosed(issueRef.LastKnownExternalState) != IsClosed(state))
+            Clear(issueRef);
+        issueRef.LastKnownExternalState = state;
+        return true;
+    }
+
+    public static bool IsClosed(string? state) => string.Equals(state, "closed", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>There is nothing left to push, or it went through. Returns whether anything changed.</summary>
     public static bool Clear(ExternalIssueRef issueRef)
     {

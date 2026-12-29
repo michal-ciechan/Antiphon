@@ -61,10 +61,10 @@ public sealed partial class ExternalTrackerSyncService
     /// (CARD-0166 bidirectional pass scopes the read half to the boards it is about to write).
     /// </summary>
     public Task<int> SyncAsync(DateTime utcNow, Guid? boardId, CancellationToken ct) =>
-        SyncAsync(utcNow, boardId, gone: null, ct);
+        SyncAsync(utcNow, boardId, seen: null, ct);
 
-    /// <param name="gone">Receives the linked issues that are no longer on the tracker (CARD-2879).</param>
-    public async Task<int> SyncAsync(DateTime utcNow, Guid? boardId, List<GoneIssue>? gone, CancellationToken ct)
+    /// <param name="seen">Receives what this read found out about the linked issues (CARD-2879).</param>
+    public async Task<int> SyncAsync(DateTime utcNow, Guid? boardId, SeenIssues? seen, CancellationToken ct)
     {
         var boards = await _store.ListTrackerBoardsAsync(boardId, ct);
 
@@ -111,7 +111,7 @@ public sealed partial class ExternalTrackerSyncService
             var blockedIssueIds = await ResolveBlockedIssueIdsAsync(board.Id, tracker, config, cache, issues, ct);
             if (await UpsertIssuesAsync(board, config, issues, blockedIssueIds, utcNow, false, ct))
                 changedBoardIds.Add(board.Id);
-            if (await ReconcileStaleIssuesAsync(board, tracker, config, cache, issues, utcNow, gone, ct))
+            if (await ReconcileStaleIssuesAsync(board, tracker, config, cache, issues, utcNow, seen, ct))
                 changedBoardIds.Add(board.Id);
 
             syncedIssues += issues.Count;
@@ -449,12 +449,8 @@ public sealed partial class ExternalTrackerSyncService
         var deferOpenCursor = normalizedState == "open"
             && string.Equals(externalRef.LastKnownExternalState, "closed", StringComparison.OrdinalIgnoreCase)
             && (card.BoardColumn.IsTerminal || card.Status is CardStatus.Done or CardStatus.Canceled);
-        if (!deferOpenCursor
-            && !string.Equals(externalRef.LastKnownExternalState, normalizedState, StringComparison.Ordinal))
-        {
-            externalRef.LastKnownExternalState = normalizedState;
-            changed = true;
-        }
+        if (!deferOpenCursor)
+            changed |= TrackerPushRefusal.SetState(externalRef, normalizedState);
 
         externalRef.LastSyncedAt = utcNow;
         if (changed)
@@ -600,7 +596,7 @@ public sealed partial class ExternalTrackerSyncService
         TrackerCache cache,
         IReadOnlyList<TrackedIssue> activeIssues,
         DateTime utcNow,
-        List<GoneIssue>? gone,
+        SeenIssues? seen,
         CancellationToken ct)
     {
         var activeExternalIds = activeIssues
@@ -628,7 +624,7 @@ public sealed partial class ExternalTrackerSyncService
 
         // CARD-2879: that an issue is gone says nothing about the work, so its card stays as it is.
         var goneIds = lookup.Gone.Select(issue => issue.ExternalId).ToHashSet(StringComparer.Ordinal);
-        gone?.AddRange(lookup.Gone);
+        seen?.Gone.AddRange(lookup.Gone);
         var finished = staleRefs.Where(IsFinished).Select(r => r.ExternalId).ToHashSet(StringComparer.Ordinal);
         var missed = lookup.Gone.Where(issue => !finished.Contains(issue.ExternalId)).ToList();
         if (missed.Count > 0)
@@ -640,6 +636,7 @@ public sealed partial class ExternalTrackerSyncService
             .Where(issue => !string.IsNullOrWhiteSpace(issue.ExternalId))
             .GroupBy(issue => issue.ExternalId, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        seen?.Closed.UnionWith(currentByExternalId.Values.Where(i => TrackerPushRefusal.IsClosed(i.State)).Select(i => i.ExternalId));
         var activeStates = ActiveStateSet(config);
         var terminalColumn = board.Columns
             .OrderBy(c => c.ColumnOrder)
@@ -659,23 +656,23 @@ public sealed partial class ExternalTrackerSyncService
             if (currentByExternalId.TryGetValue(staleRef.ExternalId, out var current)
                 && activeStates.Contains(current.State.Trim()))
             {
+                // CARD-2879: open, though the list of active issues, which has an end, does not show it. No push is left to open it.
+                if (!TrackerCardStatePushService.IsTerminal(staleRef.Card)
+                    && !TrackerPushRefusal.IsClosed(current.State))
+                    changed |= TrackerPushRefusal.SetState(staleRef, "open");
                 continue;
             }
 
             // CARD-2879: GitHub would not close the issue, and somebody closed it there. Nothing is left to push.
             if (staleRef.PushRefusedAt is not null
                 && TrackerCardStatePushService.IsTerminal(staleRef.Card)
-                && string.Equals(current?.State, "closed", StringComparison.OrdinalIgnoreCase))
-            {
-                staleRef.LastKnownExternalState = "closed";
-                changed |= TrackerPushRefusal.Clear(staleRef);
-            }
+                && TrackerPushRefusal.IsClosed(current?.State))
+                changed |= TrackerPushRefusal.SetState(staleRef, "closed");
 
             if (await LocalReopenWinsAsync(board, tracker, config, staleRef, current, ct))
             {
                 // The issue is seen closed: that is what makes the next push open it.
-                changed |= staleRef.LastKnownExternalState != "closed";
-                staleRef.LastKnownExternalState = "closed";
+                changed |= TrackerPushRefusal.SetState(staleRef, "closed");
                 continue;
             }
 
@@ -762,7 +759,7 @@ public sealed partial class ExternalTrackerSyncService
         card.UpdatedAt = utcNow;
         card.ConcurrencyToken = Guid.NewGuid();
         externalRef.LastSyncedAt = utcNow;
-        externalRef.LastKnownExternalState = "closed";
+        TrackerPushRefusal.SetState(externalRef, "closed");
         return true;
     }
 
