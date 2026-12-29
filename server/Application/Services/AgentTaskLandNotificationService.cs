@@ -40,14 +40,6 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
     private static bool IsTaskEnd(AgentTaskLandNotification note) =>
         !note.IsLegacy && (note.Kind == LandNotificationKind.DeliveryFailure || TaskCompletionNotification.HasSnapshot(note));
 
-    internal static void CloseObsoleteEnd(AgentTaskLandNotification note, DateTime now)
-    {
-        note.State = LandNotificationState.NotRequired;
-        note.LastErrorCode = "task_end_superseded";
-        note.LastErrorAt = now;
-        note.ConcurrencyToken = Guid.NewGuid();
-    }
-
     private int MaxAttempts() => Math.Max(1,
         (supervision?.Value ?? new SupervisionSettings()).DeliveryVerification.MaxDeliveryAttempts);
 
@@ -164,7 +156,7 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
                 var current = end ? await store.CurrentEndAsync(note.Id, ct) : null;
                 if (end && current is null)
                 {
-                    CloseObsoleteEnd(note, now);
+                    messages.CloseObsoleteEnd(note, now);
                     await uow.SaveAsync(ct);
                     return;
                 }
@@ -287,7 +279,7 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
                 if (await messages.CancelPendingIfUntypedAsync(row.AgentSessionId, row.Id, ct,
                         busySessions is null ? null : ScanQueueLockWait))
                 {
-                    CloseObsoleteEnd(note, now);
+                    messages.CloseObsoleteEnd(note, now);
                     await uow.SaveAsync(ct);
                 }
                 else uow.Discard();

@@ -18,6 +18,33 @@ namespace Antiphon.Tests.Application;
 
 internal static class LandReceiptFixture
 {
+    internal static async Task<AgentTaskLandNotification> SeedDeliveryFailureAsync(AppDbContext db, Guid session)
+    {
+        var now = DateTime.UtcNow;
+        var id = Guid.NewGuid();
+        const string reason = "The delegate did not receive the brief.";
+        var task = new AgentTask
+        {
+            Id = id, RootTaskId = id, Title = "Delivery failure", Goal = "receipt fixture",
+            WorkingDirectory = Path.GetTempPath(), Status = AgentTaskStatus.Failed, FailureReason = reason,
+            ReplyTo = AgentTaskReplyTo.Session, ParentSessionId = session, CreatedAt = now, CompletedAt = now,
+        };
+        var failed = new AgentTaskEvent
+        {
+            Id = Guid.NewGuid(), AgentTaskId = id, Type = AgentTaskEventType.Failed, At = now, Detail = reason,
+        };
+        var note = new AgentTaskLandNotification
+        {
+            Id = Guid.NewGuid(), TaskId = id, SourceEventId = failed.Id, Kind = LandNotificationKind.DeliveryFailure,
+            ReplyTo = task.ReplyTo, ParentSessionId = session, Body = $"[task {id:N} failed]\n\n{reason}",
+            ContentDigest = DelegationNoteDigest.Compute(reason), CreatedAt = now, NextAttemptAt = now,
+            State = LandNotificationState.Queued,
+        };
+        db.AddRange(task, failed, note);
+        await db.SaveChangesAsync();
+        return note;
+    }
+
     internal static async Task<AgentTaskLandNotification> SeedAsync(AppDbContext db, Guid session, AgentTaskReplyTo replyTo = AgentTaskReplyTo.Session, string? detail = null, Guid? id = null, bool save = true)
     {
         var taskId = Guid.NewGuid();

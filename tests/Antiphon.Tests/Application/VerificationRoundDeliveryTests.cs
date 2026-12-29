@@ -730,12 +730,9 @@ public sealed class VerificationRoundDeliveryTests
             AgentTaskLandNotification note;
             await using (var db = rig.World.CreateContext())
             {
-                note = await LandReceiptFixture.SeedAsync(db, rig.World.CallerSessionId);
-                if (kind != LandNotificationKind.Outcome)
-                {
-                    await db.AgentTaskLandNotifications.Where(n => n.Id == note.Id).ExecuteUpdateAsync(s => s.SetProperty(n => n.Kind, kind));
-                    note.Kind = kind;
-                }
+                note = kind == LandNotificationKind.DeliveryFailure
+                    ? await LandReceiptFixture.SeedDeliveryFailureAsync(db, rig.World.CallerSessionId)
+                    : await LandReceiptFixture.SeedAsync(db, rig.World.CallerSessionId);
                 await new AgentTaskLandNotificationService(
                     new LandNotificationStore(db), new EfUnitOfWork(db),
                     rig.Queue, new CompletionNoteFlushQueue(),
