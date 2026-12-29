@@ -1767,9 +1767,10 @@ public class AgentSessionServiceIntegrationTests
         runner.KillGenerationCalls.ShouldBe([(session.Id, SessionGeneration.Normalize(session.StartedAt))]);
         var warning = alerts.Items.ShouldHaveSingleItem();
         warning.SessionId.ShouldBe(session.Id);
-        warning.Detail.ShouldContain("no matching start time");
-        warning.Detail.ShouldContain("verify");
-        warning.Detail.ShouldNotContain("restart-session-runner");
+        var detail = warning.Detail.ShouldNotBeNull();
+        detail.ShouldContain("no matching start time");
+        detail.ShouldContain("verify");
+        detail.ShouldNotContain("restart-session-runner");
         (await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == session.Id)).Status.ShouldBe(SessionStatus.Stopping);
     }
 

@@ -1131,11 +1131,11 @@ public class SessionReconciliationServiceTests
 
             runner.Killed.ShouldBeEmpty();
             runner.KillGenerationCalls.ShouldAllBe(c => c.SessionId == sessionId && c.Expected == g1);
-            alerts.Raised.Count(a =>
-                a.Severity == AlertSeverity.Warning
-                && a.DedupKey == $"reconciler:kill-superseded:{sessionId:D}").ShouldBe(1);
-            alerts.For(sessionId).Single(a => a.DedupKey == $"reconciler:kill-superseded:{sessionId:D}")
-                .Detail.ShouldContain("no matching start time");
+            var refusal = alerts.Raised.Where(a => a.DedupKey == $"reconciler:kill-superseded:{sessionId:D}")
+                .ShouldHaveSingleItem();
+            refusal.Severity.ShouldBe(AlertSeverity.Warning);
+            refusal.SessionId.ShouldBe(sessionId);
+            refusal.Detail.ShouldNotBeNull().ShouldContain("no matching start time");
         }
         finally
         {
@@ -1172,11 +1172,11 @@ public class SessionReconciliationServiceTests
 
             runner.Killed.ShouldBeEmpty();
             runner.KillGenerationCalls.ShouldBeEmpty();
-            alerts.Raised.Count(a =>
-                a.Severity == AlertSeverity.Warning
-                && a.DedupKey == $"reconciler:kill-legacy:{sessionId:D}").ShouldBe(1);
-            alerts.For(sessionId).Single(a => a.DedupKey == $"reconciler:kill-legacy:{sessionId:D}")
-                .Detail.ShouldContain("scripts/antiphon restart-session-runner");
+            var refusal = alerts.Raised.Where(a => a.DedupKey == $"reconciler:kill-legacy:{sessionId:D}")
+                .ShouldHaveSingleItem();
+            refusal.Severity.ShouldBe(AlertSeverity.Warning);
+            refusal.SessionId.ShouldBe(sessionId);
+            refusal.Detail.ShouldNotBeNull().ShouldContain("scripts/antiphon restart-session-runner");
 
             runner.Features = null;
             await using var db2 = CreateContext();
