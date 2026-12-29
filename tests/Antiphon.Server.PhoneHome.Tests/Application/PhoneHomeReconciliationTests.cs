@@ -20,6 +20,35 @@ namespace Antiphon.Tests.Application;
 public class PhoneHomeReconciliationTests
 {
     [Test]
+    public async Task C2883_Repair_a_silent_cancel_skips_only_its_generation_and_shares_the_deadline_budget()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var cancel = await SeedAsync(db, "east", SessionStatus.Stopping);
+        cancel.FailureReason = DirectResumeCancellation.PendingReason;
+        var other = await SeedAsync(db, "east", SessionStatus.Running);
+        var attempts = 0;
+        var directory = new InventoryDirectory(new RunnerInventory.Available([]))
+        {
+            KnownRunnerIds = ["east"],
+            Local = new EmptyClient
+            {
+                Cancel = id =>
+                {
+                    attempts++;
+                    throw new PhoneHomeTransportException(PhoneHomeProblemTypes.RequestTimeout, "cancel deadline");
+                },
+            },
+        };
+
+        (await Build(db, directory).ScanAsync(default)).ShouldBe(1);
+        attempts.ShouldBe(1);
+        var rows = await db.AgentSessions.AsNoTracking().ToListAsync();
+        rows.Single(s => s.Id == cancel.Id).Status.ShouldBe(SessionStatus.Stopping);
+        rows.Single(s => s.Id == other.Id).Status.ShouldBe(SessionStatus.Failed);
+    }
+
+    [Test]
     public async Task C2883_Silent_local_list_spares_its_sessions_and_both_other_owners_still_close_phantoms()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -96,8 +125,8 @@ public class PhoneHomeReconciliationTests
             await Should.ThrowAsync<OperationCanceledException>(() => service.ScanAsync(stop.Token));
         else
             (await service.ScanAsync(stop.Token)).ShouldBe(1);
-        eastLists.ShouldBe(2, "one initial list and one recheck");
-        eastGets.ShouldBe(fault == "recheck" ? 0 : 1);
+        eastLists.ShouldBe(fault == "get" ? 3 : 2, "one initial list and one recheck per refresh");
+        eastGets.ShouldBe(fault == "get" ? 2 : fault == "stop" ? 1 : 0);
         (westLists > 0).ShouldBe(fault != "stop");
         var rows = await db.AgentSessions.AsNoTracking().ToListAsync();
         rows.Where(s => s.RunnerId == "east").ShouldAllBe(s => s.Status == SessionStatus.Running && s.EndedAt == null);
@@ -318,6 +347,10 @@ public class PhoneHomeReconciliationTests
 
     private sealed class EmptyClient : ISessionRunnerClient
     {
+        public Func<Guid, bool>? Cancel { get; init; }
+        public Task<bool> CancelLaunchGenerationAsync(Guid sessionId, DateTime generation, Guid runnerStoreId, CancellationToken ct) =>
+            Task.FromResult(Cancel?.Invoke(sessionId) ?? false);
+
         public Task<SessionRunnerSessionDto> StartAsync(Guid sessionId, AgentLaunchSpec spec, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<SessionRunnerSessionDto>> ListAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<SessionRunnerSessionDto>>([]);
         public Task<SessionRunnerSessionDto> GetAsync(Guid sessionId, CancellationToken ct) => throw new KeyNotFoundException();

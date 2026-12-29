@@ -16,6 +16,10 @@ Two red groups (the second covers secondary probes) and one green group, sharing
 
 CP-4 through CP-7 rerun the red cases with their classes. CP-8 through CP-17 and CP-19 through CP-25 include the guards, matched impact rows and adjacent classes. Follow-up CP-26 through CP-29 isolate two stop calls in the dispatcher. Use the affected C2756 methods plus the statement budgets in the 381-case recovery class, whose full cost exceeds 30 minutes. The Windows-only impact method `AgentTaskLandDeliveryE2ETests/C488_ReviewDeliveryCrashMatrix_Batch4` needs the native Windows host and is reported separately.
 
+### Repair 6f715c85
+
+Review d7f460a6 adds D-1 (an unanswered inventory keeps the nudge open) and D-2 (unknown sessions use the runner's missing-session result). V-2 now distinguishes an inventory failure, which ends the owner's pass, from one Get or launch cancellation deadline. Continue after the first, stop after the second, and rotate the next pass. V-4 includes a caller note and attention after the delivery grace for a silent local launch, and accurate wording after three unconfirmed stop attempts. V-6 requires the poll tick to preserve claims and dispatch another board. CP-30 through CP-36 exercise these before the repair. Original red groups are historical.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
@@ -49,3 +53,10 @@ CP-4 through CP-7 rerun the red cases with their classes. CP-8 through CP-17 and
 | CP-27 | stops | CP-26 | generation-red | `/*/*/DelegationDispatchRecoveryBoundaryTests/C2756_Never_replace_unproven_dispatch` | V-4 | before fix | 12 | 3 |
 | CP-28 | cleanup | tests/Antiphon.Tests | delivery-stops | `/*/*/AgentTaskDeliveryWatchdogTests/*` | V-4, R-1 | pass | 95 | 8 |
 | CP-29 | cleanup | CP-28 | generation-stops | `/*/*/DelegationDispatchRecoveryBoundaryTests/(C2756_*)\|(C1149_C1150_Statement_budgets*)` | V-4, R-1, R-2 | pass | 26 | 5 |
+| CP-30 | repair-red | tests/Antiphon.Server.Expectations.Tests | nudge-red | `/*/*/ExpectationDirectDeliveryTests/C2883_Repair_*` | D-1 | before fix | 1 | 4 |
+| CP-31 | repair-red | tests/Antiphon.Server.Orchestrator.Tests | poll-red | `/*/*/OrchestratorServiceIntegrationTests/C2883_Repair_*` | V-6 | before fix | 1 | 4 |
+| CP-32 | repair-red | tests/Antiphon.Server.PhoneHome.Tests | cancel-red | `/*/*/PhoneHomeReconciliationTests/C2883_*` | V-2 | before fix | 5 | 4 |
+| CP-33 | repair-red | tests/Antiphon.Tests | pickup-red | `/*/*/GitHubReviewPickupAdmissionTests/RecoveryDeliversOriginalTaskOnce` | D-2 | before fix | 1 | 8 |
+| CP-34 | repair-red | CP-33 | get-red | `/*/*/SessionReconciliationExitEvidenceTests/C2883_*` | V-2 | before fix | 5 | 3 |
+| CP-35 | repair-red | CP-33 | launch-red | `/*/*/DelegationDispatchRecoveryBoundaryTests/C2883_Repair_*` | V-4 | before fix | 2 | 3 |
+| CP-36 | repair-red | CP-33 | incident-red | `/*/*/AgentTaskPoolTests/the_janitor_keeps_the_row_when_the_kill_did_not_take` | V-4 | before fix | 2 | 3 |

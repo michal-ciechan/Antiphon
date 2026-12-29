@@ -30,6 +30,34 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     private static readonly TimeSpan PastGrace = TimeSpan.FromMinutes(3) + TimeSpan.FromSeconds(1);
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C2883_Repair_a_silent_local_launch_tells_the_caller_once_and_waits_for_proof(bool running)
+    {
+        await using var world = await OwnerWorld.OpenAsync();
+        var task = await world.SeedAsync(null, null, session: SessionStatus.Starting);
+        world.Runner.ThrowOnList = new TaskCanceledException("deadline");
+
+        await world.TickAsync();
+        await world.TickAsync();
+        (await world.TaskAsync(task)).Status.ShouldBe(AgentTaskStatus.Dispatched);
+        world.Stopper.Killed.ShouldBeEmpty();
+        var note = (await world.NotesAsync(task)).ShouldHaveSingleItem();
+        note.ShouldContain("runner does not answer");
+        note.ShouldNotContain("has ended");
+        (await world.AttentionAsync(task)).Headline.ShouldContain("runner does not answer");
+
+        world.Runner.ThrowOnList = null;
+        if (running)
+            world.OwnerLists(null, Listed(task.SessionId, "Running", task.StartedAt, null, task.StartedAt));
+        await world.TickAsync();
+        world.State.HoldOf(task.TaskId).ShouldBeNull();
+        (await world.TaskAsync(task)).Status.ShouldBe(running ? AgentTaskStatus.Dispatched : AgentTaskStatus.Failed);
+        if (running)
+            (await world.AttentionAsync(task)).Headline.ShouldNotContain("runner does not answer");
+    }
+
+    [Test]
     [Arguments(AgentTaskStatus.Dispatched, 1)]
     // Past the delivery deadline the watchdog has an opinion too.
     [Arguments(AgentTaskStatus.Dispatched, 20)]

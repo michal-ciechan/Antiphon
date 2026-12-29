@@ -28,6 +28,40 @@ public sealed class SessionReconciliationExitEvidenceTests
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     [Test]
+    public async Task C2883_Repair_two_get_deadlines_bound_each_pass_and_rotate_the_first_probe()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = Db(schema);
+        var sessions = Enumerable.Range(0, 4).Select(_ => LiveSession()).ToArray();
+        db.AddRange(sessions);
+        await db.SaveChangesAsync();
+        var gets = new List<Guid>();
+        var runner = new SessionReconciliationFixture.FakeRunnerClient
+        {
+            GetOverride = id =>
+            {
+                gets.Add(id);
+                throw new TaskCanceledException("deadline");
+            },
+        };
+        var service = SessionReconciliationFixture.BuildService(db, runner, new MockEventBus());
+
+        for (var pass = 0; pass < 2; pass++)
+        {
+            (await service.ScanAsync(default)).ShouldBe(0);
+            gets.Count.ShouldBe(2 * (pass + 1));
+        }
+        gets.Distinct().Count().ShouldBe(4);
+        (await db.AgentSessions.AsNoTracking().CountAsync(s => s.Status == SessionStatus.Running)).ShouldBe(4);
+
+        var silent = gets[0];
+        runner.GetOverride = id => throw (id == silent
+            ? new TaskCanceledException("deadline") : new KeyNotFoundException());
+        (await service.ScanAsync(default)).ShouldBe(3);
+        (await ReadAsync(schema, silent)).Status.ShouldBe(SessionStatus.Running);
+    }
+
+    [Test]
     public async Task C2883_Secondary_probe_deadline_leaves_the_next_failed_session_for_another_scan()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -65,7 +99,7 @@ public sealed class SessionReconciliationExitEvidenceTests
     [Test]
     [Arguments("cancel")]
     [Arguments("http")]
-    public async Task C2883_A_failed_refresh_defers_the_rest_but_keeps_a_confirmed_absence(string fault)
+    public async Task C2883_A_failed_refresh_keeps_confirmed_absence_and_bounds_further_requests(string fault)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = Db(schema);
@@ -87,7 +121,7 @@ public sealed class SessionReconciliationExitEvidenceTests
         var service = SessionReconciliationFixture.BuildService(db, runner, bus, launchResumeEnabled: false);
 
         (await service.ScanAsync(default)).ShouldBe(1);
-        gets.Count.ShouldBe(2);
+        gets.Count.ShouldBe(fault == "cancel" ? 3 : 2);
         bus.PublishedEvents.Count(e => e.EventName == "SessionExited").ShouldBe(1);
         var rows = await db.AgentSessions.AsNoTracking().ToListAsync();
         rows.Single(s => s.Id == gets[0]).Status.ShouldBe(SessionStatus.Failed);
