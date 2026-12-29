@@ -176,6 +176,7 @@ public sealed class ReleaseCutTests
         nightly = world.Fixture.Host(git: world.HostGit, launcher: launcher, processes: processes, probe: probe);
         NightlyRunBindings Bindings(string productRoot) => new()
         {
+            AdmitImages = (_, _, pin, _) => pin.ShouldBe(world.Sha),
             CliPath = NightlyRunWorld.StagedCli,
             ProductRoot = productRoot,
             RcEvidence = NightlyRcChain.Suppressed(),

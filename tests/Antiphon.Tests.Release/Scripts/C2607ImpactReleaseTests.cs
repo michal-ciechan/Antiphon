@@ -1546,6 +1546,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                 return NightlyRun.SelectionAttempt(request);
             };
             var bindings = Night.Bindings();
+            bindings.AdmitImages = (_, _, pin, _) => pin.ShouldBe(Sha);
             bindings.ImpactInputs = Host().Seams;
             Night.Behaviour = launch =>
             {

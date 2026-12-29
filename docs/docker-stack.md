@@ -1,5 +1,36 @@
 # Self-contained Docker stack (CARD-0590)
 
+## Release image proof (CARD-2872)
+
+Before the cuts start, run **all RepositoryInvariant rows** on the pin with
+`scripts\antiphon.cmd qualification-invariant-preflight --expected-source-sha <pin>`
+on Windows. The early `--merge` subset alone leaves rows outstanding.
+Follow the [candidate procedure](release-gates.md#before-the-cuts-card-2872)
+and run the image proof from the repository root.
+
+```sh
+scripts/antiphon release-image-proof --sha <full-sha> --context <docker-context> --output "<root>/candidates/<id>"
+```
+
+On Windows use `scripts\antiphon.cmd` with the same flags. Choose a Docker context
+that builds Linux amd64 images. Each build takes a slot. The command archives
+the commit once, builds `session-testing`, `runtime`, `receipt-probe` and the root
+server in order, checks image IDs, sizes and revision labels, then runs a single
+unprivileged `session-testing` container by ID. It overrides the entrypoint,
+disables networking and uses no mounts. It checks tool versions and restores,
+builds and runs net9.0 and net10.0 apphosts using the pin's SDK policy and empty
+package sources. It removes its private tags, including on failure. It never
+pushes, invokes Compose, starts the stack or changes a deployment.
+
+The SHA-256 digest in `release-image-proof.json` covers the proof including the
+built SHA, Git modes and object IDs, target measurements, checks and result.
+The archive and launch comparison use the same path list in `ReleaseImageProof.Inputs`.
+It includes the client, server, src and runner Docker trees, the shared top-level
+`scripts/lib/*.cs` files, build settings, Dockerfiles, ignore rules and copied
+helpers. Keep the list aligned when adding new build inputs. Changes outside
+the archive, such as release notes, permit reuse. Give the command sole ownership
+of its scratch directory, tags and receipt. Concurrent outside writes are unsupported.
+
 ## Staged server2 rolling rollout (CARD-0934)
 
 The SHA deployed to AppHost and server2 is the current `rc/YYYY-MM-DD` tip, never master

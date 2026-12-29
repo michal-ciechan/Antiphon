@@ -138,6 +138,8 @@ namespace Antiphon.Nightly
         public Func<IDictionary, NightlySelectionBinding> SelectionAttempts { get; set; }
         public ReleaseGateSeams ImpactInputs { get; set; }
 
+        internal Action<NightlyHost, string, string, string> AdmitImages { get; set; } = ReleaseImageProof.Admit;
+
         /// <summary>The run's shadow evidence recorder; null: one from ANTIPHON_RC_RUN_EVIDENCE, unseamed.</summary>
         public RcRunEvidenceRecorder RcEvidence { get; set; }
 
@@ -366,6 +368,20 @@ namespace Antiphon.Nightly
                         ("testsPassed", false), ("reportDelivered", false), ("succeeded", false), ("exitCode", 3));
                     WriteState(host, lastAttempt, busy, true);
                     return Refuse(shared.Reason ?? "", "shared-lock");
+                }
+
+                // Both release-cut and the qualification supervisor enter here. A self-update
+                // child has already proved lock inheritance and continues the admitted run.
+                if (profile == "rc" && held.OwnsLock && !options.WhatIf)
+                {
+                    var candidateRoot = ReleaseGateCredit.CandidateRoot(options.ReleaseRoot, candidateId);
+                    try { bindings.AdmitImages(host, checkoutRoot, options.ExpectedSha, candidateRoot); }
+                    catch (Exception e) when (e is not OutOfMemoryException)
+                    {
+                        var reason = ReleaseImageProof.Name + "-" + (e is NightlyRefusal ? e.Message : e.GetType().Name);
+                        Say("REFUSED: " + reason + " in " + candidateRoot);
+                        return Refuse(reason, ReleaseImageProof.Name);
+                    }
                 }
 
                 state = Map(
