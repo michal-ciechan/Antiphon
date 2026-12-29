@@ -36,7 +36,7 @@ public sealed class RunnerRetireServiceUnitTests
                 RunnerId = id, Draining = true, RetireWhenIdle = true, DrainedAt = T0,
                 IdleObservedAt = id == "east" ? T0 : null,
             });
-        var directory = new PhoneHomeDirectory
+        var directory = new RetirePhoneHomeDirectory
         {
             RetireException = new PhoneHomeTransportException(PhoneHomeProblemTypes.RequestTimeout, "silent"),
         };
