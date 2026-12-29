@@ -550,6 +550,9 @@ public sealed class CheckpointReceiptSafetyTests : CheckpointTestBase
             elapsedMs.ShouldBeLessThan(6_000);
             result.Exit.ShouldBe(-1, result.Output);
             result.Output.ShouldStartWith("HUNG:");
+            if (OperatingSystem.IsWindows())
+                foreach (var id in tree)
+                    probe.Observe(id).Verdict.ShouldBeOneOf(ProcessVerdict.Dead, ProcessVerdict.ReusedPid);
             await AssertDeadAsync(tree, cancellationToken);
             Console.WriteLine($"{scenario} ready={readyMs}ms return={elapsedMs}ms deathCheck={clock.ElapsedMilliseconds - elapsedMs}ms");
         }

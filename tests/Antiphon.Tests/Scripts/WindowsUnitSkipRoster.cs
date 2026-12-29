@@ -395,6 +395,8 @@ internal static class WindowsUnitSkipRoster
         new("Antiphon.Tests.Checkpoints", "CheckpointRecoveryWindowsTests", "native_links_keep_targets_unchanged", 1, CheckpointNativeWindowsReason),
         new("Antiphon.Tests.Checkpoints", "CheckpointRecoveryWindowsTests", "other_worktree_live_owner_survives_sweep", 1, CheckpointNativeWindowsReason),
         new("Antiphon.Tests.Checkpoints", "CheckpointRecoveryWindowsTests", "starter_death_before_launch_reclaims_partial_copy", 1, CheckpointNativeWindowsReason),
+        new("Antiphon.Tests.Checkpoints", "CheckpointRecoveryWindowsTests", "teardown_waits_for_a_brief_dll_holder", 1, CheckpointNativeWindowsReason),
+        new("Antiphon.Tests.Checkpoints", "CheckpointRecoveryWindowsTests", "teardown_names_a_persistent_dll_holder", 1, CheckpointNativeWindowsReason),
         new("Antiphon.Tests.Checkpoints", "CheckpointWindowsAnchoredDeleteTests", "native_cleanup_loop_removes_owned_output_without_throwing", 1, CheckpointNativeHandleReason),
         new("Antiphon.Tests.Checkpoints", "CheckpointWindowsAnchoredDeleteTests", "native_junction_parent_is_refused_without_touching_its_target", 1, CheckpointNativeHandleReason),
         new("Antiphon.Tests.Checkpoints", "CheckpointWindowsAnchoredDeleteTests", "native_mismatched_identity_is_refused", 2, CheckpointNativeHandleReason),
