@@ -634,7 +634,7 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
 
     /// <summary>
     /// A land note is terminal once its request is no longer pending; a note without a request
-    /// (completion, delivery failure, dispatch base) once its task is Succeeded, Failed or Canceled. A reported Blocked end ages out too.
+    /// (completion, delivery failure, dispatch base) once its task is Succeeded, Failed or Canceled.
     /// A missing request or task, a provider wait and a legacy Check note never are.
     /// </summary>
     private async Task<bool> IsTerminalAsync(AgentTaskLandNotification note, CancellationToken ct)
@@ -642,8 +642,7 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
         if (note.Kind is LandNotificationKind.ProviderInputWait or LandNotificationKind.LegacyCheckNote) return false;
         if (note.RequestId is not null) return await RequestTerminalAsync(note, ct);
         var status = await store.TaskStatusAsync(note.TaskId, ct);
-        return status is AgentTaskStatus.Succeeded or AgentTaskStatus.Failed or AgentTaskStatus.Canceled
-            || status == AgentTaskStatus.Blocked && TaskCompletionNotification.HasSnapshot(note);
+        return status is AgentTaskStatus.Succeeded or AgentTaskStatus.Failed or AgentTaskStatus.Canceled;
     }
 
     private async Task<bool> RequestTerminalAsync(AgentTaskLandNotification note, CancellationToken ct) =>
