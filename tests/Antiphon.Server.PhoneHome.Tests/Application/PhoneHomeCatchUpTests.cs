@@ -20,7 +20,7 @@ using static Antiphon.Tests.TestHelpers.PhoneHomeHostedRunner;
 
 namespace Antiphon.Tests.Application;
 
-[Category("Integration")]
+[Category("Integration"), Category("Slow")]
 public sealed class PhoneHomeCatchUpTests
 {
     [Test]

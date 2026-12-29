@@ -11,6 +11,7 @@ public sealed class PhoneHomeQueuedEvent(
     public int PayloadBytes { get; } = payloadBytes;
     public long EnqueuedAt { get; } = enqueuedAt;
     internal LinkedListNode<PhoneHomeQueuedEvent>? Node { get; set; }
+    internal Guid? RecoveryOutput { get; init; }
     public void Release() => Finish(true);
     internal void Abandon() => Finish(false);
     private void Finish(bool observed)

@@ -49,12 +49,16 @@ public sealed partial class AttentionService
         var episodes = snapshot?.Episodes;
         if (episodes is null) return [];
 
-        return episodes.Where(episode => episode.RaisedAt is not null)
+        // Repeated failed recoveries appear on the existing row immediately.
+        // RaisedAt still controls the normal grace for notifying pinned callers.
+        return episodes.Where(episode => episode.RaisedAt is not null || episode.FailedRecoveries >= 2)
             .Select(episode => new AttentionItemDto(
                 AttentionKind.RunnerUnavailable, AlertSeverity.Error,
                 null, null, null, null,
                 $"Runner {episode.DisplayName} unavailable",
-                $"{episode.PinnedOpenTasks} open task(s), {episode.LiveSessions} live session(s) pinned to an ineligible runner.",
+                episode.RaisedAt is null
+                    ? $"{episode.FailedRecoveries} consecutive recovery attempts failed ({episode.LastReason ?? "unknown"})."
+                    : $"{episode.PinnedOpenTasks} open task(s), {episode.LiveSessions} live session(s) pinned to an ineligible runner.",
                 $"runner={episode.RunnerId}; downSince={episode.DownSince:O}; "
                     + $"lastReason={episode.LastReason ?? "unknown"}; "
                     + $"notified={episode.NotifiedSessionIds.Count}",

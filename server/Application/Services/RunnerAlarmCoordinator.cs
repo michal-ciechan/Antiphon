@@ -102,10 +102,11 @@ public sealed class RunnerAlarmCoordinator(
                 downSince = disconnected;
             episodes[snapshot.RunnerId] = new RunnerOutageEpisode(
                 snapshot.RunnerId, snapshot.DisplayName, downSince, snapshot.DisconnectReason,
-                null, 0, 0, [], []);
+                null, 0, 0, [], []) { FailedRecoveries = snapshot.FailedRecoveries };
             return;
         }
 
+        episode = episode with { FailedRecoveries = snapshot.FailedRecoveries };
         if (episode.RaisedAt is null)
         {
             if (now - episode.DownSince < grace)

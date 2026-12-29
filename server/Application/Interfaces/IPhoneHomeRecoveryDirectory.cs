@@ -23,6 +23,11 @@ public interface IPhoneHomeRecoveryConnection
     bool SocketOpen { get; }
     bool DispatchEligible { get; }
     bool EventsCompleted { get; }
+    CancellationToken Closed { get; }
+    void BeginCatchUp();
+    void HoldSession(Guid sessionId);
+    void ReleaseSession(Guid sessionId);
+    void EndCatchUp();
     int PendingEvents { get; }
     long? LastCatchUpMs { get; set; }
     double OldestPendingEventMs { get; }
