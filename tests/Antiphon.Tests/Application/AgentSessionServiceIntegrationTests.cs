@@ -207,6 +207,7 @@ public class AgentSessionServiceIntegrationTests
             var session = await db.AgentSessions.SingleAsync(s => s.Id == result.SessionId);
             session.Status.ShouldBe(SessionStatus.Failed);
             session.FailureReason.ShouldBe("Timed out waiting for first agent output.");
+            adapter.KillGenerationCalls.ShouldBe([SessionGeneration.Normalize(session.StartedAt)]);
             session.TerminationSource.ShouldBe(SessionTerminationSource.SystemRequest);
         }
         finally
@@ -1074,6 +1075,7 @@ public class AgentSessionServiceIntegrationTests
             var firstSession = await db.AgentSessions.SingleAsync(s => s.Id == firstResult.SessionId);
             firstSession.Status.ShouldBe(SessionStatus.Failed);
             firstSession.FailureReason.ShouldBe("Timed out waiting for the agent turn to complete.");
+            firstAdapter.KillGenerationCalls.ShouldBe([SessionGeneration.Normalize(firstSession.StartedAt)]);
             firstSession.TerminationSource.ShouldBe(SessionTerminationSource.SystemRequest);
             var firstAttempt = await db.RunAttempts.SingleAsync(a => a.Id == firstResult.RunAttemptId);
             firstAttempt.Phase.ShouldBe(RunPhase.TimedOut);
@@ -2059,6 +2061,8 @@ public class AgentSessionServiceIntegrationTests
         }
 
         public Task<bool> KillAsync(TimeSpan timeout, CancellationToken ct) => _inner.KillAsync(timeout, ct);
+        public Task<AdapterGenerationKill> KillGenerationAsync(DateTime expectedAcceptedStartedAt, TimeSpan timeout, CancellationToken ct)
+            => _inner.KillGenerationAsync(expectedAcceptedStartedAt, timeout, ct);
         public Task SendPromptAsync(string prompt, CancellationToken ct) => _inner.SendPromptAsync(prompt, ct);
         public Task<bool> WaitForFirstPromptOutputAsync(TimeSpan timeout, CancellationToken ct) => _inner.WaitForFirstPromptOutputAsync(timeout, ct);
         public Task SendInputAsync(string input, CancellationToken ct) => _inner.SendInputAsync(input, ct);
