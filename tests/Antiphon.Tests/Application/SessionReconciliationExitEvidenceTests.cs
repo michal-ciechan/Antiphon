@@ -93,11 +93,14 @@ public sealed class SessionReconciliationExitEvidenceTests
         var holder = ((NpgsqlConnection)scan.Database.GetDbConnection()).ProcessID;
         var asking = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var runner = new ListedInventoryRunner { BeforeGet = () =>
+        var runner = new ListedInventoryRunner
         {
-            asking.SetResult();
-            return answer.Task.WaitAsync(ct);
-        }};
+            BeforeGet = () =>
+            {
+                asking.SetResult();
+                return answer.Task.WaitAsync(ct);
+            }
+        };
         var service = SessionReconciliationFixture.BuildService(scan, runner, new MockEventBus());
         var sweep = service.ScanAsync(ct);
         bool blocked;
@@ -141,12 +144,15 @@ public sealed class SessionReconciliationExitEvidenceTests
         writer.Add(row);
         await writer.SaveChangesAsync();
         var refreshed = false;
-        var runner = new SessionReconciliationFixture.FakeRunnerClient { GetOverride = id =>
+        var runner = new SessionReconciliationFixture.FakeRunnerClient
         {
-            refreshed = true;
-            if (change == "replaced") throw new KeyNotFoundException();
-            return Exited(id, 1, 0, null, Generation);
-        }};
+            GetOverride = id =>
+            {
+                refreshed = true;
+                if (change == "replaced") throw new KeyNotFoundException();
+                return Exited(id, 1, 0, null, Generation);
+            }
+        };
         var probe = new CommandProbe();
         var changedAfterRefresh = false;
         probe.BeforeRead = ("FOR ", async () =>
@@ -341,7 +347,7 @@ public sealed class SessionReconciliationExitEvidenceTests
         var snapshots = await SeedAsync(schema, 2, signal: null);
         var (resumed, observed) = (snapshots[0].SessionId, snapshots[1].SessionId);
         var probe = new CommandProbe();
-        probe.BeforeRead = ("FOR UPDATE", async () =>
+        probe.BeforeRead = ("FOR NO KEY UPDATE", async () =>
         {
             await UpdateAsync(schema, resumed, s =>
             {

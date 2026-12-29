@@ -239,52 +239,43 @@ public sealed class SessionReconciliationService
     private async Task<int> ReconcileSessionsAsync(
         IReadOnlyList<SessionRunnerSessionDto> runnerSessions, DateTime now, CancellationToken ct, string? ownerRunnerId)
     {
-        await using var transaction = await _unitOfWork.BeginAsync(ct);
         var liveSessions = await _store.ListLiveAsync(LiveStatuses, ownerRunnerId, ct);
-        var exitedById = runnerSessions.Where(s => s.Status == "Exited").ToDictionary(s => s.SessionId);
-        var exitedIds = exitedById.Keys.ToArray();
+        var runnerById = runnerSessions.ToDictionary(s => s.SessionId);
+        var exitedIds = runnerSessions.Where(s => s.Status == "Exited").Select(s => s.SessionId).ToArray();
         // No Exited snapshot means nothing can match: skip the round trip (CARD-1149/1150 budgets).
         var evidence = exitedIds.Length == 0 ? [] : await _store.ListTerminalEvidenceAsync(exitedIds, ownerRunnerId, ct);
         // The runner keeps listing an ended session long after its evidence is stored. Only a row this snapshot would
         // change or contradict is locked, and what happens to it is decided below on the locked, reloaded row. A row
         // that changes after this read is compared again by the next pass, which reads it afresh.
-        var changedIds = evidence.Where(e => exitedById.TryGetValue(e.Id, out var s)
+        var changedIds = evidence.Where(e => runnerById.TryGetValue(e.Id, out var s)
                 && SessionGeneration.Equal(s.AcceptedStartedAt, e.StartedAt)
                 && SessionExitEvidence.NeedsApply(e, s.ExitCode, s.ExitSignal, s.ExitStopIntent))
             .Select(e => e.Id).ToArray();
         var terminal = changedIds.Length == 0 ? [] : await _store.ListTerminalAsync(changedIds, ownerRunnerId, ct);
+        // Finish every runner read before reserving any session, even when joining a caller's transaction.
+        var pending = new List<(SessionSelection Selection, SessionRunnerSessionDto? Exit)>();
         foreach (var row in terminal)
         {
-            var snapshot = exitedById.GetValueOrDefault(row.Id);
-            if (snapshot is null || !SessionGeneration.Equal(snapshot.AcceptedStartedAt, row.StartedAt)) continue;
-            await LockAndReloadAsync(row, ct);
-            if (row.Status is not (SessionStatus.Stopped or SessionStatus.Failed)
-                || !SessionGeneration.Equal(snapshot.AcceptedStartedAt, row.StartedAt)) continue;
-            if (!SessionExitEvidence.Apply(row, snapshot.ExitCode, snapshot.ExitSignal, snapshot.ExitStopIntent))
-                _logger.LogWarning("Conflicting terminal exit snapshot for session {SessionId}; retaining first evidence", row.Id);
-        }
-        if (liveSessions.Count == 0)
-        {
-            // A no-op save still runs SavingChanges and SavedChanges. That stole the
-            // one-shot failure the re-adoption commit is supposed to absorb.
-            await CommitPassAsync(transaction, ct);
-            return 0;
+            if (row.Status is SessionStatus.Stopped or SessionStatus.Failed
+                && runnerById.TryGetValue(row.Id, out var exit) && GenerationMatches(row, exit))
+                pending.Add((new SessionSelection(row), exit));
         }
 
-        var runnerById = runnerSessions.ToDictionary(s => s.SessionId);
         var startingGrace = TimeSpan.FromMilliseconds(Math.Max(0, _settings.StartingGraceMs));
-        var closedSessionIds = new List<Guid>();
-
         foreach (var session in liveSessions)
         {
-            await LockAndReloadAsync(session, ct);
             if (!LiveStatuses.Contains(session.Status) || DirectResumeCancellation.IsPending(session))
                 continue;
-            // A Starting session may legitimately not have reached the runner yet.
             if (session.Status == SessionStatus.Starting && now - session.StartedAt < startingGrace)
                 continue;
 
-            if (!runnerById.TryGetValue(session.Id, out var runnerSession))
+            var selection = new SessionSelection(session);
+            if (runnerById.TryGetValue(session.Id, out var snapshot))
+            {
+                if (!string.Equals(snapshot.Status, "Exited", StringComparison.OrdinalIgnoreCase))
+                    continue;
+            }
+            else
             {
                 if (ownerRunnerId is not null && _directory is not null)
                 {
@@ -293,68 +284,45 @@ public sealed class SessionReconciliationService
                         continue;
                 }
 
-                SessionRunnerSessionDto? refreshed = null;
                 try
                 {
-                    refreshed = await _runnerClient.GetAsync(session.Id, ct);
+                    snapshot = await _runnerClient.GetAsync(session.Id, ct);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     _logger.LogDebug(ex, "Reconciliation refresh GET for session {SessionId} failed", session.Id);
                 }
 
-                if (refreshed is not null
-                    && string.Equals(refreshed.Status, "Running", StringComparison.OrdinalIgnoreCase)
-                    && GenerationMatches(session, refreshed))
-                {
+                if (snapshot is not null && string.Equals(snapshot.Status, "Running", StringComparison.OrdinalIgnoreCase)
+                    && GenerationMatches(session, snapshot))
                     continue;
-                }
-
-                if (refreshed is not null
-                    && string.Equals(refreshed.Status, "Exited", StringComparison.OrdinalIgnoreCase))
-                {
-                    await TryApplyExitedSnapshotAsync(session, refreshed, now, closedSessionIds, ct);
-                    continue;
-                }
-
-                // A live launch may still be waiting to reach the runner. An owner of an
-                // older generation cannot protect a replacement or override an Exited observation.
-                if (session.Status == SessionStatus.Starting && _ownership?.OwnsGeneration(session.Id, session.StartedAt) == true)
-                    continue;
-
-                session.Status = SessionStatus.Failed;
-                session.FailureReason = RunnerUnknownSessionReason;
-                session.EndedAt ??= now;
-                session.LastSeenAt = now;
-                SessionTermination.Record(session, SessionTerminationSource.SystemRequest);
-                closedSessionIds.Add(session.Id);
-                _logger.LogWarning(
-                    "Reconciliation closed session {SessionId}: unknown to the session runner", session.Id);
+                if (!string.Equals(snapshot?.Status, "Exited", StringComparison.OrdinalIgnoreCase))
+                    snapshot = null; // The refresh found no matching process.
             }
-            else if (string.Equals(runnerSession.Status, "Exited", StringComparison.OrdinalIgnoreCase))
+
+            if (snapshot is not null)
             {
-                await TryApplyExitedSnapshotAsync(session, runnerSession, now, closedSessionIds, ct);
+                if (snapshot.AcceptedStartedAt is null)
+                {
+                    await ReportLegacyGenerationOnceAsync(session.Id, agent: null, ct);
+                    continue;
+                }
+                if (!GenerationMatches(session, snapshot))
+                    continue;
             }
+            pending.Add((selection, snapshot));
         }
 
-        if (closedSessionIds.Count == 0)
+        // CARD-2868. Live closes and terminal enrichment compete with the same ordered stall scan.
+        // Nothing ties their commits together. Release each lock before moving to the next session.
+        var closed = 0;
+        foreach (var (selection, exit) in pending.OrderBy(p => p.Selection.Row.Id))
         {
-            // Same rule as the empty-live branch: a live row inside the Starting grace, or one the
-            // runner still serves, changes nothing, and a no-op save must not run the interceptors.
-            await CommitPassAsync(transaction, ct);
-            return 0;
-        }
+            if (!await ApplySessionAsync(selection, exit, ownerRunnerId, now, ct))
+                continue;
 
-        await _unitOfWork.SaveAsync(ct);
-        await transaction.CommitAsync(ct);
-        await _alerts.RaiseAsync(
-            new AlertRaise(
-                AlertSeverity.Warning, "reconciler", "Reconciliation closed phantom session(s)",
-                Detail: $"{closedSessionIds.Count} DB-live session(s) had no real process behind them and were closed.",
-                DedupKey: "reconciler:sessions"),
-            ct);
-        foreach (var sessionId in closedSessionIds)
-        {
+            closed++;
+            var sessionId = selection.Row.Id;
             await _eventBus.PublishToGroupAsync(
                 AgentSessionGroups.Session(sessionId),
                 "SessionExited",
@@ -362,7 +330,65 @@ public sealed class SessionReconciliationService
                 ct);
         }
 
-        return closedSessionIds.Count;
+        if (closed == 0) return 0;
+        await _alerts.RaiseAsync(
+            new AlertRaise(
+                AlertSeverity.Warning, "reconciler", "Reconciliation closed phantom session(s)",
+                Detail: $"{closed} DB-live session(s) had no real process behind them and were closed.",
+                DedupKey: "reconciler:sessions"),
+            ct);
+        return closed;
+    }
+
+    // Reload updates the tracked instance in place. Keep the identity and state we asked about separately.
+    private readonly struct SessionSelection(AgentSession row)
+    {
+        public AgentSession Row { get; } = row;
+        public DateTime Generation { get; } = row.StartedAt;
+        public SessionStatus Status { get; } = row.Status;
+        public Guid? StoreId { get; } = row.RunnerStoreId;
+    }
+
+    /// <returns>True only for a committed transition from live to closed.</returns>
+    private async Task<bool> ApplySessionAsync(SessionSelection selection, SessionRunnerSessionDto? exit,
+        string? ownerRunnerId, DateTime now, CancellationToken ct)
+    {
+        var session = selection.Row;
+        await using var step = await LockedStep.BeginAsync(_unitOfWork, ct);
+        if (!await TryLockAndReloadAsync(session, ct)
+            || !SessionGeneration.Equal(session.StartedAt, selection.Generation)
+            || session.Status != selection.Status || session.RunnerId != ownerRunnerId
+            || session.RunnerStoreId != selection.StoreId || DirectResumeCancellation.IsPending(session))
+            return false;
+
+        if (exit is not null && session.Status is SessionStatus.Stopped or SessionStatus.Failed)
+        {
+            if (!SessionExitEvidence.Apply(session, exit.ExitCode, exit.ExitSignal, exit.ExitStopIntent))
+                _logger.LogWarning("Conflicting terminal exit snapshot for session {SessionId}; retaining first evidence", session.Id);
+            // A no-op save would spend an interceptor intended for a later write.
+            if (_store.HasChanges())
+                await step.SaveAndCommitAsync(ct);
+            return false;
+        }
+
+        if (exit is not null)
+            ApplyExitedSnapshot(session, exit, now);
+        else
+        {
+            // Launch ownership can change during the refresh. It protects only an absent Starting generation.
+            if (session.Status == SessionStatus.Starting && _ownership?.OwnsGeneration(session.Id, session.StartedAt) == true)
+                return false;
+
+            session.Status = SessionStatus.Failed;
+            session.FailureReason = RunnerUnknownSessionReason;
+            session.EndedAt ??= now;
+            session.LastSeenAt = now;
+            SessionTermination.Record(session, SessionTerminationSource.SystemRequest);
+            _logger.LogWarning(
+                "Reconciliation closed session {SessionId}: unknown to the session runner", session.Id);
+        }
+        await step.SaveAndCommitAsync(ct);
+        return true;
     }
 
     /// <summary>
@@ -370,7 +396,7 @@ public sealed class SessionReconciliationService
     /// rollback undoes the database only: the changes stay tracked, and the next save, of the alert service or a later
     /// pass, would write them without this step's row lock and generation check. So a step that ends without its commit
     /// (a failed save or commit, a cancellation, an early return) forgets everything tracked. The rows the pass read
-    /// before are then detached, and <see cref="LockAndReloadAsync"/> tracks the next one again before it is changed.
+    /// before are then detached, and <see cref="TryLockAndReloadAsync"/> tracks the next one again before it is changed.
     /// </summary>
     private sealed class LockedStep : IAsyncDisposable
     {
@@ -399,26 +425,12 @@ public sealed class SessionReconciliationService
         }
     }
 
-    private async Task LockAndReloadAsync(AgentSession session, CancellationToken ct)
+    private async Task<bool> TryLockAndReloadAsync(AgentSession session, CancellationToken ct)
     {
-        // The original single-row lock read threw if the session disappeared after selection.
-        if (!await _rowLocks.LockAsync<AgentSession>(session.Id, ct))
-            throw new InvalidOperationException("Sequence contains no elements.");
+        if (!await _rowLocks.LockForNoKeyUpdateAsync<AgentSession>(session.Id, ct))
+            return false;
         await _store.ReloadAsync(session, ct);
-    }
-
-    /// <summary>
-    /// Ends a pass-1 run that closed nothing. The save is skipped when the tracker is clean, but an
-    /// owned transaction is committed either way: the alert service saves through this context, so
-    /// a legacy-generation alert, and the terminal exit evidence that save carried, are already
-    /// flushed inside it, and disposing it uncommitted would roll them back. A commit runs no save
-    /// interceptor. A caller's transaction stays the caller's to end.
-    /// </summary>
-    private async Task CommitPassAsync(ITransactionScope transaction, CancellationToken ct)
-    {
-        if (_store.HasChanges())
-            await _unitOfWork.SaveAsync(ct);
-        await transaction.CommitAsync(ct);
+        return true;
     }
 
     /// <summary>
@@ -777,8 +789,8 @@ public sealed class SessionReconciliationService
 
         var probedGeneration = row.StartedAt;
         await using var step = await LockedStep.BeginAsync(_unitOfWork, ct);
-        await LockAndReloadAsync(row, ct);
-        if (row.Status != SessionStatus.Failed
+        if (!await TryLockAndReloadAsync(row, ct)
+            || row.Status != SessionStatus.Failed
             || !SessionGeneration.Equal(row.StartedAt, probedGeneration)
             || await RunnerSlotService.DesktopStopRequestedAsync(_store.RunnerSlots, row, ct))
         {
@@ -888,19 +900,8 @@ public sealed class SessionReconciliationService
         return 1;
     }
 
-    private async Task<bool> TryApplyExitedSnapshotAsync(
-        AgentSession session, SessionRunnerSessionDto runnerSession, DateTime now, List<Guid> closedSessionIds,
-        CancellationToken ct)
+    private void ApplyExitedSnapshot(AgentSession session, SessionRunnerSessionDto runnerSession, DateTime now)
     {
-        if (runnerSession.AcceptedStartedAt is null)
-        {
-            await ReportLegacyGenerationOnceAsync(session.Id, agent: null, ct);
-            return false;
-        }
-
-        if (!SessionGeneration.Equal(runnerSession.AcceptedStartedAt, session.StartedAt))
-            return false;
-
         _herdr.RecordExitEvidence(session, runnerSession.ExitReason);
         if (!SessionExitEvidence.Apply(session, runnerSession.ExitCode, runnerSession.ExitSignal, runnerSession.ExitStopIntent))
             _logger.LogWarning("Conflicting exit snapshot for session {SessionId}; retaining first evidence", session.Id);
@@ -918,11 +919,9 @@ public sealed class SessionReconciliationService
         SessionTermination.Record(session, SessionTermination.FromExitReason(runnerSession.ExitReason, session.ExitSignal, SessionExitEvidence.ReadIntent(session.ExitStopIntentJson)));
         session.EndedAt ??= now;
         session.LastSeenAt = now;
-        closedSessionIds.Add(session.Id);
         _logger.LogWarning(
             "Reconciliation closed session {SessionId}: runner reported unobserved exit ({ExitReason})",
             session.Id, runnerSession.ExitReason);
-        return true;
     }
 
     private static bool GenerationMatches(AgentSession session, SessionRunnerSessionDto runnerSession) =>
@@ -1126,7 +1125,7 @@ public sealed class SessionReconciliationService
         try
         {
             await using var transaction = await _unitOfWork.BeginAsync(ct, joinExisting: false);
-            await LockAndReloadAsync(row, ct);
+            if (!await TryLockAndReloadAsync(row, ct)) return false;
             var stillSelected = row.Status switch
             {
                 SessionStatus.Stopped => SessionGeneration.Equal(row.StartedAt, observedGeneration),
