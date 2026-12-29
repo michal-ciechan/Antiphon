@@ -1345,6 +1345,12 @@ public sealed class PostgresSnapshotTests
             var joined = string.Join(" ", args);
             if (joined.Contains("pg_restore") && joined.Contains("--list"))
             {
+                if (listExits.Count == 1)
+                {
+                    Directory.EnumerateFiles(dest, "*.dump").Count().ShouldBe(15,
+                        "a killed run must not leave a discoverable dump before the second verification");
+                    Directory.EnumerateFiles(dest, "*.dump.partial").ShouldHaveSingleItem();
+                }
                 var code = failSecondList && listExits.Count >= 1 ? 1 : 0;
                 listExits.Add(code);
                 return code != 0 ? SnapshotDockerFake.Answer(1, "verify failed") : SnapshotDockerFake.Answer(0, "3000; 0 12345 TABLE DATA public cards antiphon");
