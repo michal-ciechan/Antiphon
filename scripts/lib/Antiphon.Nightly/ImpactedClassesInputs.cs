@@ -255,6 +255,7 @@ namespace Antiphon.Nightly
         public HashSet<string> DerivedFiles { get; } = new HashSet<string>(StringComparer.Ordinal);
 
         internal List<ImpactedInvariantDeclaration> InvariantDeclarations { get; } = new List<ImpactedInvariantDeclaration>();
+        internal Dictionary<string, string> Sources { get; } = new(StringComparer.Ordinal);
         internal HashSet<(string File, string Class)> TestSources { get; } = new();
         internal HashSet<string> FixtureNames { get; } = new(StringComparer.Ordinal);
         internal Dictionary<string, string[]> Contracts { get; } = new(StringComparer.Ordinal);
@@ -283,7 +284,7 @@ namespace Antiphon.Nightly
         public static string WithoutCommentLines(string text) => CommentLine.Replace(text, "");
 
         public static ImpactedClassesCensus Scan(string repo, IReadOnlyList<Regex> derive, bool includeInvariants = false,
-            IReadOnlyDictionary<string, string> pinned = null, Func<string, bool> linked = null, bool legacyRelease = false)
+            IReadOnlyDictionary<string, string> pinned = null, Func<string, bool> linked = null, bool legacyRelease = false, bool keepSources = false)
         {
             var result = new ImpactedClassesCensus();
             var root = Path.Combine(repo, "tests");
@@ -317,7 +318,11 @@ namespace Antiphon.Nightly
                         foreach (Match match in LegacyDeclaration.Matches(text)) result.Add(relative, match.Groups[1].Value);
                     }
                     else if (text.Contains("Tests", StringComparison.Ordinal) || text.Contains(@"\u") || text.Contains(@"\U"))
+                    {
                         sources.Add((relative, text));
+                        if (keepSources || text.Contains("RemoteScriptContractTests", StringComparison.Ordinal))
+                            result.Sources[relative] = text;
+                    }
                     if (includeInvariants && text.Contains(NightlyTestsPlan.RepositoryInvariantCategory, StringComparison.Ordinal))
                         result.ReadInvariantDeclarations(relative, text);
                     declarationTicks += Stopwatch.GetTimestamp() - phase;
@@ -454,6 +459,50 @@ namespace Antiphon.Nightly
                     file.Examples.Add(match.Groups[1].Value);
             }
             return file;
+        }
+
+        // Only an ordinary Compose-only selection pays for the call trace. Follow calls
+        // backwards from actual reads and fixture construction, including nested seed helpers.
+        internal List<string> ComposeReaders(string className, List<string> paths)
+        {
+            var callers = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var tests = new HashSet<string>(StringComparer.Ordinal);
+            var readers = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var file in FilesByClass[className])
+            {
+                if (!Sources.TryGetValue(file, out var text)) return new();
+                var root = CSharpSyntaxTree.ParseText(text, ParseOptions).GetRoot();
+                if (root.ContainsDiagnostics) return new();
+                foreach (var type in root.DescendantNodes().OfType<ClassDeclarationSyntax>().Where(t => t.Identifier.ValueText == className))
+                foreach (var method in type.DescendantNodes().OfType<MethodDeclarationSyntax>())
+                {
+                    var name = method.Identifier.ValueText;
+                    if (method.Parent == type && method.AttributeLists.SelectMany(l => l.Attributes).Any(a => AttributeName(a) == "Test"))
+                        tests.Add(name);
+                    foreach (var node in method.DescendantNodes())
+                    {
+                        if (node is ObjectCreationExpressionSyntax creation && creation.Type.GetLastToken().ValueText == "C1008HostFixture"
+                            || node is ImplicitObjectCreationExpressionSyntax && method.ReturnType.GetLastToken().ValueText == "C1008HostFixture")
+                            readers.Add(name);
+                        if (node is not InvocationExpressionSyntax call) continue;
+                        var callee = call.Expression.GetLastToken().ValueText;
+                        if (!callers.TryGetValue(callee, out var list)) callers[callee] = list = new();
+                        list.Add(name);
+                        if (call.Expression is MemberAccessExpressionSyntax access && access.Expression.GetLastToken().ValueText == "C1374CensusProbes"
+                            && !call.ArgumentList.Arguments.Any(a => a.Expression.Kind() == SyntaxKind.FalseLiteralExpression))
+                            readers.Add(name);
+                        if ((callee.StartsWith("Read", StringComparison.Ordinal) || callee.StartsWith("Open", StringComparison.Ordinal))
+                            && call.ArgumentList.DescendantNodes().OfType<LiteralExpressionSyntax>().Any(l => paths.Contains(l.Token.ValueText)))
+                            readers.Add(name);
+                    }
+                }
+            }
+            var pending = new Queue<string>(readers);
+            while (pending.TryDequeue(out var reader))
+                if (callers.TryGetValue(reader, out var list))
+                    foreach (var caller in list)
+                        if (readers.Add(caller)) pending.Enqueue(caller);
+            return tests.Where(readers.Contains).ToList();
         }
 
         private static string AttributeName(AttributeSyntax attribute) => attribute.Name.GetLastToken().ValueText.Replace("Attribute", "");

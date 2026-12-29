@@ -2,10 +2,8 @@
 // the rows. This command prices them from nightly-class-costs.json.
 #nullable disable
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text.Json;
 using Antiphon.Nightly;
 
 namespace Antiphon.Scripts
@@ -44,51 +42,18 @@ namespace Antiphon.Scripts
                 return 2;
             }
             repo = string.IsNullOrWhiteSpace(repo) ? SourceCheckout.Root() ?? Environment.CurrentDirectory : Path.GetFullPath(repo);
-            var selection = new StringWriter();
-            var error = new StringWriter();
-            var options = ImpactedClassesOptions.Parse(new[] { "--merge-subset", "--range", range, "--json", "--repo", repo }, repo, repo);
-            var code = ImpactedClasses.Run(options, NightlyHost.Production(selection, error));
-            if (code != 0)
+            var options = ImpactedClassesOptions.Parse(new[] { "--merge-subset", "--range", range, "--repo", repo }, repo, repo);
+            var code = MergeSubsetCatalog.Select(options, NightlyHost.Production(Console.Out, Console.Error), costs, out var catalog);
+            if (code != 0) return code;
+            try
             {
-                Console.Error.Write(error.ToString());
-                return code;
+                Console.Out.Write(MergeSubsetPlan.Render(catalog.Plan(platform)));
+                return 0;
             }
-            List<MergeSubsetPlan.RequestRow> rows;
-            try { rows = ReadRows(selection.ToString(), platform == "windows"); }
-            catch (JsonException e)
+            catch (NightlyRefusal e)
             {
-                Console.Error.WriteLine("merge-subset-plan: selector JSON refused: " + e.Message);
+                Console.Error.WriteLine("merge-subset-plan refused: " + e.Message);
                 return 1;
-            }
-            var classes = MergeSubsetCatalog.Load(repo, rows, costs);
-            var plan = MergeSubsetPlan.Plan(rows, classes, platform);
-            Console.Out.Write(MergeSubsetPlan.Render(plan));
-            return 0;
-        }
-
-        private static List<MergeSubsetPlan.RequestRow> ReadRows(string json, bool windows)
-        {
-            using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("ok", out var ok) || ok.ValueKind != JsonValueKind.True)
-                throw new JsonException("selector did not return ok");
-            var rows = new List<MergeSubsetPlan.RequestRow>();
-            Add(rows, root, "filters");
-            if (windows) Add(rows, root, "windowsFilters");
-            return rows;
-        }
-
-        private static void Add(List<MergeSubsetPlan.RequestRow> rows, JsonElement root, string name)
-        {
-            if (!root.TryGetProperty(name, out var list) || list.ValueKind != JsonValueKind.Array) return;
-            foreach (var item in list.EnumerateArray())
-            {
-                rows.Add(new MergeSubsetPlan.RequestRow
-                {
-                    Id = item.GetProperty("id").GetString(),
-                    Project = item.GetProperty("project").GetString(),
-                    Filter = item.GetProperty("treenodeFilter").GetString(),
-                });
             }
         }
     }

@@ -155,11 +155,13 @@ namespace Antiphon.Nightly
         };
 
         /// <summary>The selection, audit or release envelope for the options; stdout and stderr on the host. The exit code.</summary>
-        public static int Run(ImpactedClassesOptions options, NightlyHost host)
+        public static int Run(ImpactedClassesOptions options, NightlyHost host) => Run(options, host, null);
+
+        internal static int Run(ImpactedClassesOptions options, NightlyHost host, Action<ImpactedClassesRun, List<ImpactedRow>, List<ImpactedRow>> merge)
         {
             if (options == null) throw new ArgumentNullException(nameof(options));
             if (host == null) throw new ArgumentNullException(nameof(host));
-            var run = new ImpactedClassesRun(options, host);
+            var run = new ImpactedClassesRun(options, host) { ConsumeMerge = merge };
             try
             {
                 return run.Execute();
@@ -223,45 +225,6 @@ namespace Antiphon.Nightly
             "VolumeRetirementDockerTests", "VolumeRetirementPublicationTests",
         };
 
-        // These cases read the YAML directly or reach C1008HostFixture and its shared seed.
-        private static readonly string[] RunnerComposeRemoteMethods =
-        {
-            "C1008_Recycle_audits_promisor_checkout",
-            "C1008_Recycle_audits_work_as_1654",
-            "C1008_Recycle_dry_run_never_mutates",
-            "C1008_Recycle_exact_default_volumes",
-            "C1008_Recycle_preserves_tmp_copyup",
-            "C1008_Recycle_reaps_dirty_scratch",
-            "C1008_Recycle_receipt_records_disk_and_partial_failure",
-            "C1008_Recycle_refuses_references_and_unknown_census",
-            "C1008_Recycle_refuses_uninspectable_git",
-            "C1008_Recycle_refuses_unpublished_and_dirty_work",
-            "C1008_Recycle_resume_requires_matching_receipt",
-            "C1008_Recycle_resume_requires_matching_receipt_drift",
-            "C1008_Recycle_resume_requires_matching_receipt_recreated",
-            "C1008_Retire_temp_rechecks_absence_and_retirement",
-            "C1008_Retire_temp_reclaims_below_cache_disk_gate",
-            "C1087_Host_census_filters_and_names_cause",
-            "C1105_Compose_cmp_refuses_before_removal",
-            "C1105_Dry_run_previews_a_generation_change_without_moving_the_checkout",
-            "C1105_Generation_identity_refuses_mismatch",
-            "C1105_Main_state_init_without_session_runner_refuses",
-            "C1105_Redeploy_accepts_previous_generation_and_requires_new_bind",
-            "C1105_Relative_dry_run_refuses_before_removal",
-            "C1105_Resume_digest_pins_previous_sha12",
-            "C1105_Resume_foreign_leftover_is_not_an_image_mismatch",
-            "C1105_Resume_identity_refusals",
-            "C1105_Resume_post_removal_census_tracks_open_work",
-            "C1105_Resume_post_removal_census_tracks_open_work_binding",
-            "C1105_Resume_post_removal_census_tracks_open_work_landing",
-            "C1105_Resume_state_init_image_follows_the_journal",
-            "C1105_V218_dry_run_reaches_the_generation_line",
-            "C1105_Verify_tmp_accepts_an_absent_pty_host",
-            "C1338_Retire_temp_dry_run_lists_exactly_the_temp_volumes",
-            "C1374_Host_census_recovers_transient_reads",
-            "C849_Deploy_prepares_and_verifies_before_acceptance",
-        };
-
         private sealed record CompileItem(string Path, Regex Glob, bool Include)
         {
             public bool Matches(string file) => Glob?.IsMatch(file) ?? file == Path;
@@ -279,6 +242,9 @@ namespace Antiphon.Nightly
             new KeyValuePair<string, double>("jsonInputMs", 0), new KeyValuePair<string, double>("jsonOutputMs", 0),
         };
 
+        internal Action<ImpactedClassesRun, List<ImpactedRow>, List<ImpactedRow>> ConsumeMerge { get; init; }
+        internal ExecutionPolicy Policy { get; private set; }
+        internal string Repo => _repo;
         private string _repo;
         private ImpactedClassesCensus _census;
         private HashSet<string> _censusNames;
@@ -384,7 +350,7 @@ namespace Antiphon.Nightly
             var walkClock = Stopwatch.StartNew();
             _census = ImpactedClassesCensus.Scan(_repo, derive, _options.MergeSubset || _options.RepositoryInvariants,
                 _options.PinnedInputs, file => _linkedFiles.Contains(file) || _linkedGlobs.Any(glob => glob.IsMatch(file)),
-                legacyRelease: _legacyReleaseDirectories != null);
+                legacyRelease: _legacyReleaseDirectories != null, keepSources: ConsumeMerge != null);
             SetTiming("censusWalkMs", walkClock.Elapsed.TotalMilliseconds);
             SetTiming("censusReadMs", _census.ReadMilliseconds);
             SetTiming("censusDeclarationsMs", _census.DeclarationMilliseconds);
@@ -992,6 +958,7 @@ namespace Antiphon.Nightly
                 AddKindSelection(kind, wholeSubset, subsetMethods, null);
             }
             var policy = NightlyPolicy.Read(_repo, null).Object;
+            Policy = policy;
             var (portable, windows, covered) = RepositoryInvariantRows(policy);
             var subsetRows = portable;
             var windowsRows = windows;
@@ -1008,6 +975,11 @@ namespace Antiphon.Nightly
                 // CARD-2691: the cut's Linux half runs the Antiphon.Tests rows Impact admission requires, with its exact filters.
                 foreach (var name in RcImpactCredit.AntiphonTestsCompanion)
                     subsetRows.Add(new ImpactedRow("CP-cut-companion-" + name.Split('.')[1], ImpactedProjects.Default, RcImpactCredit.CompanionFilter(name)));
+            }
+            if (ConsumeMerge != null)
+            {
+                ConsumeMerge(this, subsetRows, windowsRows);
+                return 0;
             }
             var top = TopFilter(subsetRows);
             var fixedOut = Sorted(ImpactedClasses.FixedClasses);
@@ -1154,8 +1126,13 @@ namespace Antiphon.Nightly
         }
 
         // A linked helper-only partial supplies code, but cannot make the class discoverable in that project.
-        private List<string> ClassProjects(string className)
+        private readonly Dictionary<string, ILookup<string, string>> _sourcesByProject = new(StringComparer.Ordinal);
+        internal IEnumerable<string> ClassSources(string project, string className) =>
+            CompilingFiles(className)[project].Select(path => _census.Sources[path]);
+
+        private ILookup<string, string> CompilingFiles(string className)
         {
+            if (_sourcesByProject.TryGetValue(className, out var sources)) return sources;
             IEnumerable<string> Owners(string file)
             {
                 if (_legacyReleaseDirectories != null)
@@ -1174,9 +1151,15 @@ namespace Antiphon.Nightly
                     if (compiled) yield return project.Directory;
                 }
             }
-            var projects = _census.FilesByClass.TryGetValue(className, out var files)
-                ? Sorted(files.SelectMany(Owners))
-                : new List<string>();
+            _census.FilesByClass.TryGetValue(className, out var files);
+            return _sourcesByProject[className] = (files ?? new List<string>())
+                .SelectMany(Owners, (file, project) => (file, project))
+                .ToLookup(pair => pair.project, pair => pair.file, StringComparer.Ordinal);
+        }
+
+        private List<string> ClassProjects(string className)
+        {
+            var projects = Sorted(CompilingFiles(className).Select(group => group.Key));
             if (projects.Count == 0)
             {
                 if (_legacyReleaseDirectories != null) projects.Add(ImpactedProjects.Default);
@@ -1410,7 +1393,7 @@ namespace Antiphon.Nightly
                 && paths.All(path => path is RunnerCompose or TempRunnerCompose)
                 && result.Whole.Contains(RemoteScriptClass)
                 && AdditionalRunnerComposeReaders.All(_censusNames.Contains))
-                SelectRunnerComposeReaders(index, result, includeBase: paths.Contains(RunnerCompose));
+                SelectRunnerComposeReaders(index, result, paths);
             foreach (var className in result.Windows) result.Whole.Remove(className);
             var derived = Sorted(result.Whole.Concat(result.Windows));
             foreach (var method in result.Methods)
@@ -1428,7 +1411,7 @@ namespace Antiphon.Nightly
             return result;
         }
 
-        private void SelectRunnerComposeReaders(ImpactedDerivedIndex index, ImpactedDerived result, bool includeBase)
+        private void SelectRunnerComposeReaders(ImpactedDerivedIndex index, ImpactedDerived result, List<string> paths)
         {
             // Schedule the complete index selection for these two inputs. A new edge cannot
             // displace another reader into an unexecuted remainder.
@@ -1448,10 +1431,12 @@ namespace Antiphon.Nightly
             });
             foreach (var reader in AdditionalRunnerComposeReaders)
                 AddDerivedClass(index, reader, result.Whole, result.Windows);
-            result.Whole.Remove(RemoteScriptClass);
-            result.Methods.AddRange(RunnerComposeRemoteMethods.Select(method => RemoteScriptClass + "/" + method));
-            if (includeBase)
-                result.Methods.Add(RemoteScriptClass + "/C1195_Retention_probe_is_app_uid_and_does_not_copy_image_content");
+            var methods = _census.ComposeReaders(RemoteScriptClass, paths);
+            if (methods.Count != 0)
+            {
+                result.Whole.Remove(RemoteScriptClass);
+                result.Methods.AddRange(methods.Select(method => RemoteScriptClass + "/" + method));
+            }
             result.Owed.RemoveAll(row => row.Classes?.All(name => result.Whole.Contains(name) || result.Windows.Contains(name)) == true);
         }
 
