@@ -45,7 +45,24 @@ The initial CP-3 produced a 74 MiB TUnit report over the 25 MiB evidence limit. 
 | CP-17 | RepairRed | tests/Antiphon.Tests | repair-red | `/*/*/TaskCompletionRestartTests/(Ordinary*)\|(Stopped*)\|(Fresh*)\|(Post*)\|(Two*)\|(Obsolete*)` | V-2 through V-7 | Baseline costs and review regressions | 13 | 4 |
 | CP-18 | RepairRed | CP-17 | retry-red | `/*/*/PreDispatchFailureDeliveryTests/Pre_dispatch_snapshot_survives_task_retry` | V-7 | Obsolete first failure | 1 | 2 |
 | CP-19 | Final | CP-2 | failures | `/*/*/DelegationDispatchRecoveryBoundaryTests/(C1161_Failed*)\|(C1182*)\|(C1186*)\|(C1149_C1150_Statement_budgets*)` | V-5, R-2 | Dead-session receipt file and dispatch statement budgets | 20 | 5 |
-| CP-20 | Final | CP-2 | dispatch | `/*/*/(PreDispatchFailureDeliveryTests*)\|(AgentTaskDeadSessionReconciliationTests*)\|(AgentTaskSettlementRaceTests*)` | V-5 through V-7 | Retry, recovery and contention | 3 | 5 |
+| CP-20 | Final | CP-2 | dispatch | `/*/*/(PreDispatchFailureDeliveryTests*)\|(AgentTaskDeadSessionReconciliationTests*)\|(AgentTaskSettlementRaceTests*)/*` | V-5 through V-7 | Retry, recovery and contention | 3 | 5 |
+| CP-21 | Final | CP-2 | composition | `/*/*/(RefOnlyProductionCompositionTests*)\|(DelegationTestServicesTests*)\|(AgentTaskMidTurnRefineTests*)\|(LandRefusalDeliveryWitnessTests*)/*` | R-2 | composition regression | 4 | 7 |
+| CP-22 | Final | CP-2 | receipts | `/*/*/(AgentTaskLandNotificationRecoveryTests*)\|(ReceiptScanDestinationIntegrationTests*)/*` | R-2 | receipts regression | 2 | 4 |
+| CP-23 | Final | CP-2 | queue | `/*/*/(CodexCliObservationGapTests*)\|(GrokRulesCompactionRecoveryTests*)\|(GrokRulesReadyOrderingTests*)/*` | R-2 | queue regression | 3 | 7 |
+| CP-24 | Final | CP-2 | canary | `/*/*/CodexBootPointerCanaryTests/*` | R-2 | canary regression | 1 | 4 |
+| CP-25 | Final | CP-5 | harness | `/*/*/DelegationHarnessCensusTests/*` | R-2 | harness regression | 1 | 4 |
+| CP-26 | Final | CP-7 | stores | `/*/*/(Phase9ParkAndLandNotificationStoreTests*)\|(Phase9SessionMessageQueueStoreTests*)/*` | R-2 | stores regression | 2 | 4 |
+| CP-27 | Final | tests/Antiphon.Server.LandDelivery.Tests | notices | `/*/*/(AgentTaskLandHeldNotificationTests*)\|(AgentTaskLandNotificationParkFollowUpTests*)\|(AgentTaskLandNotificationPersistenceTests*)\|(AgentTaskLandNotificationReconcileLoadTests*)\|(AgentTaskLandNotificationRescanTests*)/*` | R-2 | notices regression | 5 | 7 |
+| CP-28 | Final | CP-27 | watermarks | `/*/*/(AgentTaskLandReceiptTests*)\|(AgentTaskLandReceiptWatermarkSafetyTests*)\|(AgentTaskLandReceiptWatermarkTests*)/*` | R-2 | watermarks regression | 3 | 7 |
+| CP-29 | Final | tests/Antiphon.Server.Expectations.Tests | expectations | `/*/*/ExpectationDebtTests/*` | R-2 | expectations regression | 1 | 4 |
+| CP-30 | Final | tests/Antiphon.Server.ReceiptScan.Tests | scans | `/*/*/(LandNotificationDestinationUnitTests*)\|(LandReceiptScanCacheTests*)\|(ReceiptScanDestinationTests*)/*` | R-2 | scans regression | 3 | 7 |
+| CP-31 | Final | tests/Antiphon.Server.DispatchConcurrency.Tests | pooled | `/*/*/DispatchConcurrencyDispatchTests/*` | R-2 | pooled regression | 1 | 4 |
+| CP-32 | Final | tests/Antiphon.Server.Attention.Tests | attention | `/*/*/AttentionServiceTests/*` | R-2 | attention regression | 1 | 4 |
+| CP-33 | Final | tests/Antiphon.Server.Hosting.Tests | abandon | `/*/*/SessionQueueAbandonTests/*` | R-2 | abandon regression | 1 | 4 |
+| CP-34 | Final | tests/Antiphon.Server.PhoneHome.Tests | outage | `/*/*/PhoneHomeOutageMentionTests/*` | R-2 | outage regression | 1 | 4 |
+| CP-35 | Final | tests/Antiphon.Server.SessionQueue.Tests | drop | `/*/*/SessionMessageQueuePhoneHomeDropTests/*` | R-2 | drop regression | 1 | 4 |
+| CP-36 | Final | tests/Antiphon.Server.StandingSessions.Tests | switch | `/*/*/StandingSessionSwitchConcurrencyTests/*` | R-2 | switch regression | 1 | 4 |
+| CP-37 | Final | tests/Antiphon.E2E | probe | `/*/*/LandDeliveryFixtureProbeTests/*` | R-2 | probe regression | 1 | 4 |
 
 ## Positive controls
 
