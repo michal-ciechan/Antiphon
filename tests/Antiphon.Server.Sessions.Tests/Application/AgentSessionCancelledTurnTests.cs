@@ -646,14 +646,10 @@ public sealed class AgentSessionCancelledTurnTests
             });
             var runtime = new AgentSessionRuntime(
                 events, settings, scopes, clock, NullLogger<AgentSessionRuntime>.Instance);
-            var adapter = new FakeAgentProtocolAdapter
-            {
-                RegisterOnStart = runtime,
-                PromptOutputGate = asyncOutput.Task,
-                PromptOutput = "Partial diagnostic response",
-                TurnCompleted = completed,
-                TurnStopReason = stopReason
-            };
+            var adapter = EchoWorld.CreateAdapter(runtime);
+            adapter.PromptOutputGate = asyncOutput.Task;
+            adapter.TurnCompleted = completed;
+            adapter.TurnStopReason = stopReason;
             var hooks = new RecordingHooks();
             var service = new AgentSessionService(
                 new AgentSessionStore(db),

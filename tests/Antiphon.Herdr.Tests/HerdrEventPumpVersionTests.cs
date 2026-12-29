@@ -2,6 +2,7 @@ using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -24,9 +25,10 @@ public class HerdrEventPumpVersionTests
         var before = h.Fake.Requests.Count;
 
         await h.StartPumpAsync(reconnectMinSeconds: 1);
-        await h.WaitForAsync(() => h.MethodsSince(before).Contains("pane.get"), "the baseline sweep's pane.get");
+        await h.Pump.FirstBaselineSwept.WaitAsync(TimeSpan.FromSeconds(10));
 
         var methods = h.MethodsSince(before).Where(m => m is "events.subscribe" or "pane.get").ToList();
+        methods.ShouldContain("pane.get");
         methods[0].ShouldBe("events.subscribe", $"herdr {version}: the subscription opens before the sweep reads any pane; saw {string.Join(", ", h.MethodsSince(before))}");
     }
 
@@ -36,26 +38,51 @@ public class HerdrEventPumpVersionTests
         await using var h = await PumpHarness.StartAsync(FakeHerdrProfile.V095);
         // Force the first pane read to be visible while the rest of the sweep is outstanding.
         var firstRead = h.Fake.GateMethod("pane.get");
-        await h.StartPumpAsync(reconnectMinSeconds: 30);
-        await h.WaitForAsync(() => h.Fake.SubscriptionRecords.Count >= 1, "the first subscription");
-        await h.WaitForAsync(() => h.MethodsSince(0).Count(m => m == "pane.get") > h.LaunchPaneGets, "the first sweep");
+        var firstPane = h.NextRequest("pane.get");
+        try
+        {
+            await h.StartPumpAsync(reconnectMinSeconds: 30);
+            await firstPane.WaitAsync(TimeSpan.FromSeconds(10));
+            h.Pump.FirstBaselineSwept.IsCompleted.ShouldBeFalse();
+        }
+        finally { firstRead.Release(); }
+        // Liveness verification reads the pane again. Count only requests after the whole sweep.
+        await h.Pump.FirstBaselineSwept.WaitAsync(TimeSpan.FromSeconds(10));
         var subscriptions = h.Fake.SubscriptionRecords.Count;
+        subscriptions.ShouldBe(1);
         var afterFirst = h.Fake.Requests.Count;
-        firstRead.Release();
+        var nextPane = h.NextRequest("pane.get");
 
         h.Fake.EndSubscriptionWithEventsLost();
 
-        // A 30 s reconnect backoff would hold the resubscribe far past this window.
-        await h.WaitForAsync(() => h.Fake.SubscriptionRecords.Count > subscriptions, "the resubscribe after events_lost", TimeSpan.FromSeconds(5));
-        await h.WaitForAsync(() => h.MethodsSince(afterFirst).Contains("pane.get"), "the sweep after events_lost", TimeSpan.FromSeconds(5));
+        // The reconnect clock has not advanced, so a delayed resubscribe cannot pass.
+        await nextPane.WaitAsync(TimeSpan.FromSeconds(5));
+        h.Fake.SubscriptionRecords.Count.ShouldBe(subscriptions + 1);
         var methods = h.MethodsSince(afterFirst).Where(m => m is "events.subscribe" or "pane.get").ToList();
         methods[0].ShouldBe("events.subscribe", $"the resubscribe precedes the re-sweep; saw {string.Join(", ", h.MethodsSince(afterFirst))}");
 
         subscriptions = h.Fake.SubscriptionRecords.Count;
         h.Fake.EndSubscriptionWithEventsLost();
-        await Task.Delay(TimeSpan.FromSeconds(2));
+        (await h.Clock.Backoff.Task.WaitAsync(TimeSpan.FromSeconds(2))).ShouldBe(TimeSpan.FromSeconds(30));
+        h.Clock.Advance(TimeSpan.FromSeconds(29));
         h.Fake.SubscriptionRecords.Count.ShouldBe(subscriptions, "a second events_lost in a row waits out the reconnect backoff");
         h.Pump.ExecuteTask.ShouldNotBeNull().IsCompleted.ShouldBeFalse("events_lost never ends the pump");
+        var afterBackoff = h.NextRequest("pane.get");
+        h.Clock.Advance(TimeSpan.FromSeconds(1));
+        await afterBackoff.WaitAsync(TimeSpan.FromSeconds(5));
+        h.Fake.SubscriptionRecords.Count.ShouldBe(subscriptions + 1);
+    }
+
+    private sealed class ReconnectClock : FakeTimeProvider
+    {
+        public TaskCompletionSource<TimeSpan> Backoff { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            if (period == Timeout.InfiniteTimeSpan) Backoff.TrySetResult(dueTime);
+            return timer;
+        }
     }
 
     private sealed class PumpHarness : IAsyncDisposable
@@ -68,8 +95,7 @@ public class HerdrEventPumpVersionTests
         public SessionRunnerRuntime Runtime { get; private set; } = null!;
         public HerdrEventPumpService Pump { get; private set; } = null!;
 
-        /// <summary>The pane.get calls the launch itself made, before the pump started.</summary>
-        public int LaunchPaneGets { get; private set; }
+        public ReconnectClock Clock { get; } = new();
 
         public static async Task<PumpHarness> StartAsync(FakeHerdrProfile profile)
         {
@@ -92,7 +118,6 @@ public class HerdrEventPumpVersionTests
                     Herdr: new HerdrLaunchOptions($"test-{h._sessionId:N}"[..32], "issue250-pump", h._settings.SessionLogPath, "issue250-pump")),
                 CancellationToken.None);
             started.Status.ShouldBe("Running");
-            h.LaunchPaneGets = h.MethodsSince(0).Count(m => m == "pane.get");
             return h;
         }
 
@@ -108,19 +133,18 @@ public class HerdrEventPumpVersionTests
         public async Task StartPumpAsync(int reconnectMinSeconds)
         {
             var settings = Settings(reconnectMinSeconds);
-            Pump = new HerdrEventPumpService(Runtime, new HerdrClient(settings), Options.Create(settings), NullLogger<HerdrEventPumpService>.Instance);
+            Pump = new HerdrEventPumpService(Runtime, new HerdrClient(settings), Options.Create(settings), NullLogger<HerdrEventPumpService>.Instance, Clock);
             await Pump.StartAsync(_cts.Token);
         }
 
         public List<string> MethodsSince(int index) =>
             Fake.Requests.Skip(index).Select(r => r.GetProperty("method").GetString()!).ToList();
 
-        public async Task WaitForAsync(Func<bool> condition, string what, TimeSpan? within = null)
+        public Task NextRequest(string method)
         {
-            var until = DateTime.UtcNow + (within ?? TimeSpan.FromSeconds(10));
-            while (DateTime.UtcNow < until && !condition())
-                await Task.Delay(25, _cts.Token);
-            condition().ShouldBeTrue($"timed out waiting for {what}; requests: {string.Join(", ", MethodsSince(0))}");
+            var seen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Fake.BeforeRequest = name => { if (name == method) seen.TrySetResult(); };
+            return seen.Task;
         }
 
         public async ValueTask DisposeAsync()
