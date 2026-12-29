@@ -206,6 +206,7 @@ public class RunnerClaudeAdapterEffortPromptTests
         private long _sequence;
         private bool _exited;
         public int KillCalls { get; private set; }
+        public List<(Guid SessionId, DateTime Generation)> GenerationKills { get; } = [];
         public bool KillTokenWasCanceled { get; private set; }
         public Task<SessionRunnerSessionDto> StartAsync(Guid sessionId, AgentLaunchSpec spec, CancellationToken ct)
         { _guard.Bind(spec.AcceptedStartedAt); return GetAsync(sessionId, ct); }
@@ -236,6 +237,20 @@ public class RunnerClaudeAdapterEffortPromptTests
 
         public Task<SessionRunnerSessionDto> KillAsync(Guid sessionId, CancellationToken ct)
         { KillCalls++; KillTokenWasCanceled = ct.IsCancellationRequested; _exited = true; return GetAsync(sessionId, ct); }
+
+        // Like the runner: only the generation this client started is stopped.
+        public Task<RunnerKillGenerationResult> KillGenerationAsync(
+            Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct)
+        {
+            GenerationKills.Add((sessionId, expectedAcceptedStartedAt));
+            KillTokenWasCanceled = ct.IsCancellationRequested;
+            if (!SessionGeneration.Equal(_guard.AcceptedStartedAt, expectedAcceptedStartedAt))
+                return Task.FromResult(new RunnerKillGenerationResult(
+                    sessionId, false, KillGenerationOutcomes.Mismatch, _guard.AcceptedStartedAt));
+            _exited = true;
+            return Task.FromResult(new RunnerKillGenerationResult(sessionId, true, KillGenerationOutcomes.Killed,
+                _guard.AcceptedStartedAt, nameof(AgentExitReason.KilledByRequest)));
+        }
 
         public async IAsyncEnumerable<SessionRunnerEvent> StreamEventsAsync(
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)

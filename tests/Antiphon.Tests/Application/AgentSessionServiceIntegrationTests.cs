@@ -67,11 +67,15 @@ public class AgentSessionServiceIntegrationTests
             await cancel.CancelAsync();
             var failure = await Should.ThrowAsync<InvalidOperationException>(() => launch);
             failure.Message.ShouldContain(AgentSessionService.NotReadyBase);
-            client.KillCalls.ShouldBe(1, "the real session-service failure path must kill the started runner session");
+            var (stoppedId, stoppedGeneration) = client.GenerationKills.ShouldHaveSingleItem(
+                "the real session-service failure path must kill the started runner session");
+            client.KillCalls.ShouldBe(0, "cleanup names the generation it started, never only the session id");
             client.KillTokenWasCanceled.ShouldBeFalse("cleanup must not inherit the canceled launch token");
             await adapter.Exited.WaitAsync(TimeSpan.FromSeconds(30));
             screen.Writes.ShouldBeEmpty("neither the probe nor the boot prompt belongs before the floor");
             var session = await db.AgentSessions.SingleAsync(s => s.CardId == graph.Card.Id);
+            stoppedId.ShouldBe(session.Id);
+            SessionGeneration.Normalize(stoppedGeneration).ShouldBe(SessionGeneration.Normalize(session.StartedAt));
             session.Status.ShouldBe(SessionStatus.Failed);
             session.TerminationSource.ShouldBe(SessionTerminationSource.SystemRequest);
         }
