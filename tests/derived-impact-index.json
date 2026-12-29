@@ -26138,18 +26138,18 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support.Web/TestHelpers/AntiphonWebAppFactory.cs",
-      "classes": 112,
+      "classes": 113,
       "reason": "cap",
-      "owed": 87,
+      "owed": 88,
       "first": [
+        "CardReorderIntegrationTests",
         "CardThreadEndpointTests",
         "ClosedCardSweepApiTests",
         "DiagnosisEndpointTests",
         "DiagnosticsBundleEndpointTests",
         "DispatcherSweepLifetimeRegistrationTests",
         "DistillationEndpointTests",
-        "FileSystemBrowseApiTests",
-        "HangfireStartupSafetyTests"
+        "FileSystemBrowseApiTests"
       ],
       "owedClasses": [
         "AfterMergeApiTests",
@@ -26161,6 +26161,7 @@
         "ByoaKeyApiTests",
         "CallerWakeTests",
         "CardGrillApiTests",
+        "CardReorderIntegrationTests",
         "CardThreadEndpointTests",
         "ChangeApiTests",
         "ChannelOutboundEndpointTests",
@@ -68006,6 +68007,7 @@
         "AgentTaskDispatcherWiringTests",
         "AgentTaskListEndpointTests",
         "AgentTaskScopedListEndpointTests",
+        "AntiphonWebAppFactoryClientTests",
         "AttentionApiTests",
         "BoardCardOrderApiTests",
         "BoardCardOrderIntegrationTests",
@@ -68016,7 +68018,6 @@
         "CardIdentifierResolutionTests",
         "CardRelationshipApiTests",
         "CardReorderApiTests",
-        "CardReorderIntegrationTests",
         "CardWorktreeMirrorCleanupTests",
         "ExpectationStatusTests",
         "HomeTaskServiceIntegrationTests",
