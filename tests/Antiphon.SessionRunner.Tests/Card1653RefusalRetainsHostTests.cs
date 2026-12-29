@@ -228,10 +228,17 @@ public class Card1653RefusalRetainsHostTests
 
         (await world.AdoptAsync()).ShouldBe(0);
 
+        world.Runtime.Get(id).Pending.ShouldBe("pty_host_stop_unproven");
+        world.StandIn.HasExited.ShouldBeFalse();
+        PtyHostStrangerWorld.HashFile(world.ManifestPath).ShouldBe(world.ManifestHash);
+        world.ExitedEvents(id).ShouldBe(0);
+        world.StandIn.Kill();
+        world.StandIn.WaitForExit(5000).ShouldBeTrue();
+        world.Runtime.SweepVanishedSessions(new SystemProcessLivenessProbe()).ShouldBe([id]);
         var dto = world.Runtime.Get(id);
         dto.Status.ShouldBe("Exited");
         dto.Pending.ShouldBeNull();
-        File.Exists(world.ManifestPath).ShouldBeFalse("a non-identity failure keeps today's exit path (D-3)");
+        File.Exists(world.ManifestPath).ShouldBeFalse();
         world.Logger.Text.ShouldNotContain(MismatchToken);
     }
 
