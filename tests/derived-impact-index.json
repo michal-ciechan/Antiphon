@@ -1775,15 +1775,13 @@
     },
     {
       "path": "docker-compose.server2-runner.yml",
-      "classes": 27,
+      "classes": 26,
       "reason": "cap",
-      "owed": 2,
+      "owed": 1,
       "first": [
-        "VolumeRetirementReceiptTests",
         "VolumeRetirementWrapperTests"
       ],
       "owedClasses": [
-        "VolumeRetirementReceiptTests",
         "VolumeRetirementWrapperTests"
       ]
     },
@@ -30751,7 +30749,6 @@
         "DindRunnerContractTests",
         "DockerStackContractTests",
         "HostJqPrerequisiteScriptTests",
-        "ImpactedClassesSelectorTests",
         "RemoteScriptContractTests",
         "RetiredTempContainerHostInvariantTests",
         "RetiredTempContainerHostTests",
@@ -30781,7 +30778,6 @@
         "DockerStackDocumentationTests",
         "HostJqPrerequisiteScriptTests",
         "HostStatsProbeParseTests",
-        "ImpactedClassesSelectorTests",
         "RemoteScriptContractTests",
         "RetiredTempContainerHostInvariantTests",
         "RetiredTempContainerHostTests",
@@ -30794,7 +30790,8 @@
         "Server2StagingServerContractTests",
         "VerifyDindRunnerScriptTests",
         "VolumeRetirementApplyGateTests",
-        "VolumeRetirementContentTests"
+        "VolumeRetirementContentTests",
+        "VolumeRetirementReceiptTests"
       ]
     },
     {
