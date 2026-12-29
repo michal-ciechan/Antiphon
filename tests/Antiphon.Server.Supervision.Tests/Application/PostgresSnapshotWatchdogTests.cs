@@ -4,11 +4,11 @@ using Antiphon.Server.Composition;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Supervision;
+using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
@@ -44,6 +44,22 @@ public sealed class PostgresSnapshotWatchdogTests
     }
 
     [Test]
+    public async Task A_dump_published_at_0817_is_on_time()
+    {
+        using var fixture = new Fixture(new DateTimeOffset(2026, 7, 19, 6, 50, 0, TimeSpan.Zero));
+        using var watcher = fixture.NewWatcher();
+        await watcher.CheckAsync(CancellationToken.None);
+        fixture.Clock.Advance(TimeSpan.FromMinutes(10));
+        await watcher.CheckAsync(CancellationToken.None);
+        fixture.Clock.Advance(TimeSpan.FromMinutes(17));
+        fixture.Write("antiphon-20260719T065000Z.dump");
+        await watcher.CheckAsync(CancellationToken.None);
+        fixture.Clock.Advance(TimeSpan.FromMinutes(73));
+        await watcher.CheckAsync(CancellationToken.None);
+        fixture.Alerts.Attempts.ShouldBeEmpty();
+    }
+
+    [Test]
     [Arguments(true)]
     [Arguments(false)]
     public async Task A_missed_London_day_alerts_once_even_after_restart_and_a_recovery_quiets_the_check(bool priorDump)
@@ -53,15 +69,15 @@ public sealed class PostgresSnapshotWatchdogTests
         {
             fixture.Write("antiphon-20260718T065000Z.dump");
             fixture.Write("antiphon-20260719T065000Z.dump.partial");
-            fixture.Write("antiphon-20260719T071000Z.dump");
+            fixture.Write("antiphon-20260719T101000Z.dump");
             fixture.Write("antiphon-20260719T065000Z.dump", "");
             fixture.Write("snapshot-status.json", """{"utc":"20260719T065000Z","exit":5,"mode":"plain"}""");
         }
 
         using var watcher = fixture.NewWatcher();
         await watcher.CheckAsync(CancellationToken.None);
-        fixture.Alerts.Attempts.ShouldBeEmpty("07:59 Europe/London is before the cutoff");
-        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
+        fixture.Alerts.Attempts.ShouldBeEmpty("07:59 Europe/London is before the first check");
+        fixture.Clock.Advance(TimeSpan.FromMinutes(91));
         await watcher.CheckAsync(CancellationToken.None);
         await watcher.CheckAsync(CancellationToken.None);
         var (id, raise) = fixture.Alerts.Attempts.ShouldHaveSingleItem();
@@ -74,22 +90,64 @@ public sealed class PostgresSnapshotWatchdogTests
         await restarted.CheckAsync(CancellationToken.None);
         fixture.Alerts.Attempts.Count.ShouldBe(1, "an already-routed day survives a new watchdog instance");
 
-        fixture.Clock.Advance(TimeSpan.FromDays(1));
-        fixture.Write("antiphon-20260720T065000Z.dump");
+        fixture.Clock.Advance(TimeSpan.FromMinutes(25));
+        fixture.Write("antiphon-20260719T065000Z.dump");
         await restarted.CheckAsync(CancellationToken.None);
-        fixture.Alerts.Attempts.Count.ShouldBe(1, "a new verified dump is good even with a stale or absent status file");
+        fixture.Clock.Advance(TimeSpan.FromMinutes(5));
+        using var afterRecovery = fixture.NewWatcher();
+        await afterRecovery.CheckAsync(CancellationToken.None);
+        await afterRecovery.CheckAsync(CancellationToken.None);
+        var recovery = fixture.Alerts.Attempts.Skip(1).ShouldHaveSingleItem().Raise;
+        recovery.Severity.ShouldBe(AlertSeverity.Info);
+        recovery.Title.ShouldBe("PostgreSQL backup is there");
+        recovery.Detail.ShouldBeNull();
+
+        fixture.Clock.Advance(TimeSpan.FromHours(23.5));
+        fixture.Write("antiphon-20260720T065000Z.dump");
+        await afterRecovery.CheckAsync(CancellationToken.None);
+        fixture.Alerts.Attempts.Count.ShouldBe(2, "a new verified dump is good even with a stale or absent status file");
 
         fixture.Clock.Advance(TimeSpan.FromDays(1));
-        await restarted.CheckAsync(CancellationToken.None);
-        fixture.Alerts.Attempts.Count.ShouldBe(2);
-        fixture.Alerts.Attempts[1].Id.ShouldNotBe(id);
-        fixture.Alerts.Attempts[1].Raise.DedupKey.ShouldBe("postgres-backup:2026-07-21");
+        await afterRecovery.CheckAsync(CancellationToken.None);
+        fixture.Alerts.Attempts.Count.ShouldBe(3);
+        fixture.Alerts.Attempts[2].Id.ShouldNotBe(id);
+        fixture.Alerts.Attempts[2].Raise.DedupKey.ShouldBe("postgres-backup:2026-07-21");
+    }
+
+    [Test]
+    public async Task A_dump_at_0745_does_not_count_but_an_afternoon_manual_dump_does()
+    {
+        using var fixture = new Fixture(new DateTimeOffset(2026, 11, 19, 9, 30, 0, TimeSpan.Zero));
+        fixture.Write("antiphon-20261119T074500Z.dump");
+        using var watcher = fixture.NewWatcher();
+        await watcher.CheckAsync(CancellationToken.None);
+        fixture.Alerts.Attempts.ShouldHaveSingleItem().Raise.Severity.ShouldBe(AlertSeverity.Error);
+
+        fixture.Clock.Advance(TimeSpan.FromHours(5));
+        fixture.Write("antiphon-20261119T143000Z.dump");
+        await watcher.CheckAsync(CancellationToken.None);
+        fixture.Alerts.Attempts.Skip(1).ShouldHaveSingleItem().Raise.Title.ShouldBe("PostgreSQL backup is there");
+    }
+
+    [Test]
+    [Arguments(false, "missing")]
+    [Arguments(true, "unreadable")]
+    public async Task Folder_failure_is_reported_in_log_and_alert(bool unreadable, string reason)
+    {
+        using var fixture = new Fixture(new DateTimeOffset(2026, 11, 19, 9, 30, 0, TimeSpan.Zero));
+        var path = Path.Combine(fixture.BackupDirectory, unreadable ? new string('a', 300) : "absent");
+        using var watcher = fixture.NewWatcher(path);
+        await watcher.CheckAsync(CancellationToken.None);
+        fixture.Logger.Entries.ShouldHaveSingleItem().Message.ShouldContain(reason);
+        var alert = fixture.Alerts.Attempts.ShouldHaveSingleItem().Raise;
+        alert.Detail.ShouldContain(reason);
+        alert.Detail.ShouldContain(path);
     }
 
     [Test]
     public async Task Watchdog_retries_failed_alert_intake_under_the_same_daily_identity()
     {
-        using var fixture = new Fixture(new DateTimeOffset(2026, 11, 19, 8, 0, 0, TimeSpan.Zero));
+        using var fixture = new Fixture(new DateTimeOffset(2026, 11, 19, 9, 30, 0, TimeSpan.Zero));
         fixture.Alerts.Accept = false;
         using var watcher = fixture.NewWatcher();
         await watcher.CheckAsync(CancellationToken.None);
@@ -107,7 +165,7 @@ public sealed class PostgresSnapshotWatchdogTests
     [Test]
     public async Task Watchdog_does_not_use_a_later_filesystem_mtime_as_proof_of_a_new_dump()
     {
-        using var fixture = new Fixture(new DateTimeOffset(2026, 11, 19, 8, 0, 0, TimeSpan.Zero));
+        using var fixture = new Fixture(new DateTimeOffset(2026, 11, 19, 9, 30, 0, TimeSpan.Zero));
         var path = fixture.Write("antiphon-20261118T075000Z.dump");
         File.SetLastWriteTimeUtc(path, fixture.Clock.GetUtcNow().UtcDateTime);
         File.GetLastWriteTimeUtc(path).ShouldBe(fixture.Clock.GetUtcNow().UtcDateTime);
@@ -128,12 +186,13 @@ public sealed class PostgresSnapshotWatchdogTests
                 .AddSingleton<IChannelAlertStore>(Alerts).BuildServiceProvider();
         }
 
-        private string BackupDirectory => Path.Combine(_root.FullName, "backup");
+        public string BackupDirectory => Path.Combine(_root.FullName, "backup");
         public FakeTimeProvider Clock { get; }
         public RecordingAlerts Alerts { get; } = new();
+        public RecordingLogger<PostgresSnapshotWatchdog> Logger { get; } = new();
 
-        public PostgresSnapshotWatchdog NewWatcher() => new(new(BackupDirectory), Clock,
-            _services.GetRequiredService<IServiceScopeFactory>(), NullLogger<PostgresSnapshotWatchdog>.Instance);
+        public PostgresSnapshotWatchdog NewWatcher(string? path = null) => new(new(path ?? BackupDirectory), Clock,
+            _services.GetRequiredService<IServiceScopeFactory>(), Logger);
 
         public string Write(string name, string content = "verified fixture")
         {
