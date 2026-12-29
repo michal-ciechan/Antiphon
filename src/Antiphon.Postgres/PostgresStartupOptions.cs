@@ -97,11 +97,11 @@ public static class PostgresStartupOptions
         if (token.Length < 2 || token[0] != '-')
             return false;
 
-        // process_postgres_switches in PostgreSQL 16. A short switch that takes an argument
-        // consumes the rest of its cluster or the next token, even when that token is "--".
+        // process_postgres_switches in PostgreSQL 16 includes the long-option introducer '-'.
+        // A switch takes its argument from the rest of its cluster or the next token, even "--".
         for (var i = 1; i < token.Length; i++)
         {
-            if ("BCcDdfhkNprStvW".Contains(token[i]))
+            if ("BCcDdfhkNprStvW-".Contains(token[i]))
             {
                 needsArgument = i == token.Length - 1;
                 return true;
