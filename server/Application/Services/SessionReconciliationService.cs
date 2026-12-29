@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -112,44 +113,17 @@ public sealed class SessionReconciliationService
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         var corrections = 0;
 
-        // ONE fetch per sweep, shared by both session passes. It is unconditional now: pass 3 asks
-        // about sessions the DB does not think are live, so the old "skip the fetch when no DB row
-        // is live" shortcut would have hidden exactly the case CARD-0056 is about.
-        if (_directory is null)
+        // One initial inventory per owner. After a deadline none of its other rows can be judged this pass.
+        foreach (var runnerId in _directory?.KnownRunnerIds ?? [PhoneHomeProtocol.LocalRunnerId])
         {
-            var runnerSessions = await TryListRunnerSessionsAsync(ct);
-            if (runnerSessions is null)
-                _admission?.RunnerUnavailable(null);
-            else
+            ct.ThrowIfCancellationRequested();
+            var owner = runnerId == PhoneHomeProtocol.LocalRunnerId ? null : runnerId;
+            var pass = new RunnerPass();
+            corrections += await ReconcileOwnerAsync(owner, now, pass, ct);
+            if (pass.Unavailable)
             {
-                corrections += await ReconcileSessionsAsync(runnerSessions, now, ct, ownerRunnerId: null);
-                await ResumeInterruptedLaunchesAsync(runnerSessions, now, ct, owner: null);
-                await RaiseHerdrPendingIncidentsAsync(runnerSessions, now, ct);
-                corrections += await ReconcileRunnerAliveSessionsAsync(runnerSessions, now, ct);
-                await RaiseCensusAlertIfDivergedAsync(runnerSessions, now, ct);
-            }
-        }
-        else
-        {
-            foreach (var runnerId in _directory.KnownRunnerIds)
-            {
-                var owner = runnerId == PhoneHomeProtocol.LocalRunnerId ? null : runnerId;
-                if (owner is not null)
-                    corrections += await RetryDirectResumeCancellationsAsync(owner, now, ct);
-                var inventory = await _directory.GetInventoryAsync(owner, ct);
-                if (inventory is not RunnerInventory.Available available)
-                {
-                    _admission?.RunnerUnavailable(owner);
-                    continue;
-                }
-                corrections += await ReconcileSessionsAsync(available.Sessions, now, ct, owner);
-                await ResumeInterruptedLaunchesAsync(available.Sessions, now, ct, owner);
-                if (owner is null)
-                {
-                    await RaiseHerdrPendingIncidentsAsync(available.Sessions, now, ct);
-                    corrections += await ReconcileRunnerAliveSessionsAsync(available.Sessions, now, ct);
-                    await RaiseCensusAlertIfDivergedAsync(available.Sessions, now, ct);
-                }
+                _logger.LogDebug("Runner {RunnerId} unavailable, deferring reconciliation", runnerId);
+                _admission?.RunnerUnavailable(owner);
             }
         }
 
@@ -158,29 +132,55 @@ public sealed class SessionReconciliationService
         return corrections;
     }
 
+    private async Task<int> ReconcileOwnerAsync(string? owner, DateTime now, RunnerPass pass, CancellationToken ct)
+    {
+        var corrections = owner is null ? 0 : await RetryDirectResumeCancellationsAsync(owner, now, pass, ct);
+        if (pass.Unavailable) return corrections;
+        var sessions = await TryListRunnerSessionsAsync(owner, ct);
+        if (sessions is null)
+        {
+            pass.Unavailable = true;
+            return corrections;
+        }
+
+        corrections += await ReconcileSessionsAsync(sessions, now, owner, pass, ct);
+        if (pass.Unavailable) return corrections;
+        await ResumeInterruptedLaunchesAsync(sessions, now, ct, owner);
+        if (owner is not null) return corrections;
+
+        await RaiseHerdrPendingIncidentsAsync(sessions, now, ct);
+        corrections += await ReconcileRunnerAliveSessionsAsync(sessions, now, pass, ct);
+        if (!pass.Unavailable)
+            await RaiseCensusAlertIfDivergedAsync(sessions, now, ct);
+        return corrections;
+    }
+
     /// <summary>
     /// The runner's view of the world, or null when it cannot be had — which is not evidence of
     /// anything and must never be treated as "nothing is running". A runner restart is the ordinary
     /// cause; the next sweep after it comes back settles state.
     /// </summary>
-    private async Task<IReadOnlyList<SessionRunnerSessionDto>?> TryListRunnerSessionsAsync(CancellationToken ct)
+    private async Task<IReadOnlyList<SessionRunnerSessionDto>?> TryListRunnerSessionsAsync(
+        string? owner, CancellationToken ct)
     {
+        if (_directory is not null)
+        {
+            try
+            {
+                return (await _directory.GetInventoryAsync(owner, ct) as RunnerInventory.Available)?.Sessions;
+            }
+            catch (Exception ex) when (RunnerDeadline.Expired(ex, ct))
+            {
+                return null;
+            }
+        }
+
+        IReadOnlyList<SessionRunnerSessionDto> sessions;
         try
         {
-            var sessions = await _runnerClient.ListAsync(ct);
-            // Edge-triggered recovery alert only (steady-state reachability is not news).
-            if (_reachability.MarkReachable())
-            {
-                await _alerts.RaiseAsync(
-                    new AlertRaise(
-                        AlertSeverity.Info, "runner", "Session runner reachable again",
-                        DedupKey: "runner:reachability"),
-                    ct);
-            }
-
-            return sessions;
+            sessions = await _runnerClient.ListAsync(ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || RunnerDeadline.Expired(ex, ct))
         {
             // Runner unreachable — could be a restart in progress. Don't guess; the next sweep
             // after it comes back will see its (empty) session list and close what's gone.
@@ -196,9 +196,20 @@ public sealed class SessionReconciliationService
 
             return null;
         }
+
+        if (_reachability.MarkReachable())
+        {
+            await _alerts.RaiseAsync(
+                new AlertRaise(
+                    AlertSeverity.Info, "runner", "Session runner reachable again",
+                    DedupKey: "runner:reachability"),
+                ct);
+        }
+        return sessions;
     }
 
-    private async Task<int> RetryDirectResumeCancellationsAsync(string runnerId, DateTime now, CancellationToken ct)
+    private async Task<int> RetryDirectResumeCancellationsAsync(
+        string runnerId, DateTime now, RunnerPass pass, CancellationToken ct)
     {
         var pending = await _store.ListPendingCancellationsAsync(runnerId, ct);
         var finished = 0;
@@ -218,9 +229,17 @@ public sealed class SessionReconciliationService
                     finished++;
                     continue;
                 }
-                if (session.RunnerStoreId is not Guid storeId || !await _directory!.Resolve(runnerId)
-                    .CancelLaunchGenerationAsync(session.Id, session.StartedAt, storeId, ct))
-                    continue;
+                if (session.RunnerStoreId is not Guid storeId) continue;
+                try
+                {
+                    if (!await _directory!.Resolve(runnerId).CancelLaunchGenerationAsync(session.Id, session.StartedAt, storeId, ct))
+                        continue;
+                }
+                catch (Exception ex) when (RunnerDeadline.Expired(ex, ct))
+                {
+                    pass.Unavailable = true;
+                    break;
+                }
                 if (!await _store.CompleteCancellationAsync(session.Id, session.CardId, session.StartedAt, now, ct))
                     continue;
 
@@ -237,7 +256,7 @@ public sealed class SessionReconciliationService
     }
 
     private async Task<int> ReconcileSessionsAsync(
-        IReadOnlyList<SessionRunnerSessionDto> runnerSessions, DateTime now, CancellationToken ct, string? ownerRunnerId)
+        IReadOnlyList<SessionRunnerSessionDto> runnerSessions, DateTime now, string? ownerRunnerId, RunnerPass pass, CancellationToken ct)
     {
         var liveSessions = await _store.ListLiveAsync(LiveStatuses, ownerRunnerId, ct);
         var runnerById = runnerSessions.ToDictionary(s => s.SessionId);
@@ -277,20 +296,28 @@ public sealed class SessionReconciliationService
             }
             else
             {
-                if (ownerRunnerId is not null && _directory is not null)
+                if (ownerRunnerId is not null && await TryListRunnerSessionsAsync(ownerRunnerId, ct) is null)
                 {
-                    var recheck = await _directory.GetInventoryAsync(ownerRunnerId, ct);
-                    if (recheck is RunnerInventory.Unavailable)
-                        continue;
+                    pass.Unavailable = true;
+                    break;
                 }
 
                 try
                 {
                     snapshot = await _runnerClient.GetAsync(session.Id, ct);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is KeyNotFoundException or RunnerProblemException { StatusCode: 404 }
+                    or HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound })
                 {
-                    _logger.LogDebug(ex, "Reconciliation refresh GET for session {SessionId} failed", session.Id);
+                    snapshot = null;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || RunnerDeadline.Expired(ex, ct))
+                {
+                    // Preserve earlier confirmed decisions, but an unanswered GET never proves absence.
+                    _logger.LogDebug(ex, "Runner {RunnerId} unavailable refreshing session {SessionId}",
+                        ownerRunnerId ?? PhoneHomeProtocol.LocalRunnerId, session.Id);
+                    pass.Unavailable = true;
+                    break;
                 }
 
                 if (snapshot is not null && string.Equals(snapshot.Status, "Running", StringComparison.OrdinalIgnoreCase)
@@ -610,7 +637,7 @@ public sealed class SessionReconciliationService
     /// </list>
     /// </summary>
     private async Task<int> ReconcileRunnerAliveSessionsAsync(
-        IReadOnlyList<SessionRunnerSessionDto> runnerSessions, DateTime now, CancellationToken ct)
+        IReadOnlyList<SessionRunnerSessionDto> runnerSessions, DateTime now, RunnerPass pass, CancellationToken ct)
     {
         var running = runnerSessions
             .Where(s => string.Equals(s.Status, "Running", StringComparison.OrdinalIgnoreCase)
@@ -624,8 +651,6 @@ public sealed class SessionReconciliationService
 
         var corrections = 0;
         var orphans = new List<Guid>();
-        // One capability read for this pass, and only if a kill candidate is selected.
-        var stopRetry = new StopRetryPass();
         foreach (var runnerSession in running)
         {
             if (!rows.TryGetValue(runnerSession.SessionId, out var row))
@@ -636,14 +661,15 @@ public sealed class SessionReconciliationService
 
             corrections += row.Status switch
             {
-                SessionStatus.Failed => await TryReAdoptAsync(row, runnerSession, now, ct),
-                SessionStatus.Stopped => await RetryFailedKillAsync(row, runnerSession, now, stopRetry, ct),
+                SessionStatus.Failed => await TryReAdoptAsync(row, runnerSession, now, pass, ct),
+                SessionStatus.Stopped => await RetryFailedKillAsync(row, runnerSession, now, pass, ct),
                 // CARD-0691 D-4: a Stopping row is the same prior stop intent whose kill threw or did
                 // not take; after the retry window it gets the same generation-qualified retry.
                 SessionStatus.Stopping when StoppingRetryIsDue(row, now) =>
-                    await RetryFailedKillAsync(row, runnerSession, now, stopRetry, ct),
+                    await RetryFailedKillAsync(row, runnerSession, now, pass, ct),
                 _ => 0,
             };
+            if (pass.Unavailable) break;
         }
 
         if (orphans.Count > 0)
@@ -699,7 +725,7 @@ public sealed class SessionReconciliationService
     /// that outranks everything here is that unclaimed must never imply kill.</para>
     /// </summary>
     private async Task<int> TryReAdoptAsync(
-        AgentSession row, SessionRunnerSessionDto runnerSession, DateTime now, CancellationToken ct)
+        AgentSession row, SessionRunnerSessionDto runnerSession, DateTime now, RunnerPass pass, CancellationToken ct)
     {
         if (_reAdoptions.IsLatched(row.Id))
             return 0;
@@ -737,32 +763,21 @@ public sealed class SessionReconciliationService
         }
 
         var cap = Math.Max(0, _settings.MaxReAdoptionsPerSession);
+        var herdr = string.Equals(runnerSession.Backend, SessionBackends.Herdr, StringComparison.OrdinalIgnoreCase);
+        DateTime? verified = null;
         try
         {
-            if (string.Equals(runnerSession.Backend, SessionBackends.Herdr, StringComparison.OrdinalIgnoreCase))
-            {
-                var fresh = await _runnerClient.GetAsync(row.Id, ct);
-                if (fresh.HerdrVerifiedAtUtc is not { } verified || verified < now)
-                {
-                    await AlertAndIncidentAsync(
-                        AlertSeverity.Error, agent, row.Id,
-                        $"Session {row.Id} reads Failed and the session runner reports it Running on herdr, "
-                        + "but HerdrVerifiedAtUtc is absent or stale. Nothing was changed — unresponsive-but-"
-                        + "running is a state for a human.",
-                        "ReAdoptProbeFailed", ct);
-                    return 0;
-                }
-            }
+            if (herdr)
+                verified = (await _runnerClient.GetAsync(row.Id, ct)).HerdrVerifiedAtUtc;
             else
-            {
                 await _runnerClient.GetBufferAsync(row.Id, ct);
-            }
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (RunnerDeadline.Expired(ex, ct))
         {
+            pass.Unavailable = true;
             return 0;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogError(ex,
                 "Session {SessionId} reads Failed and the runner reports it Running, but the buffer probe "
@@ -772,6 +787,17 @@ public sealed class SessionReconciliationService
                 $"Session {row.Id} reads Failed and the session runner reports it Running, but its buffer "
                 + $"probe failed ({ex.Message}). Nothing was changed — unresponsive-but-running is a state "
                 + "for a human.",
+                "ReAdoptProbeFailed", ct);
+            return 0;
+        }
+
+        if (herdr && (verified is null || verified < now))
+        {
+            await AlertAndIncidentAsync(
+                AlertSeverity.Error, agent, row.Id,
+                $"Session {row.Id} reads Failed and the session runner reports it Running on herdr, "
+                + "but HerdrVerifiedAtUtc is absent or stale. Nothing was changed — unresponsive-but-"
+                + "running is a state for a human.",
                 "ReAdoptProbeFailed", ct);
             return 0;
         }
@@ -1037,14 +1063,14 @@ public sealed class SessionReconciliationService
         && now - row.LastSeenAt > TimeSpan.FromSeconds(_settings.StoppingRetryAfterSeconds);
 
     private async Task<int> RetryFailedKillAsync(
-        AgentSession row, SessionRunnerSessionDto runnerSession, DateTime now, StopRetryPass pass,
+        AgentSession row, SessionRunnerSessionDto runnerSession, DateTime now, RunnerPass pass,
         CancellationToken ct)
     {
         var observedGeneration = row.StartedAt;
 
         if (!await PassAdvertisesSessionGenerationAsync(pass, ct))
         {
-            await ReportKillLegacyOnceAsync(row.Id, ct);
+            if (!pass.Unavailable) await ReportKillLegacyOnceAsync(row.Id, ct);
             return 0;
         }
 
@@ -1061,19 +1087,14 @@ public sealed class SessionReconciliationService
             return 0;
         }
 
+        RunnerKillGenerationResult result;
         try
         {
-            var result = await _runnerClient.KillGenerationAsync(row.Id, observedGeneration, ct);
-            if ((result.Outcome is KillGenerationOutcomes.Killed or KillGenerationOutcomes.AlreadyExited)
-                && SessionGeneration.Equal(result.AcceptedStartedAt, observedGeneration))
-            {
-                _logger.LogWarning(
-                    "Reconciliation re-issued the kill for session {SessionId}: the DB says {Status} but the "
-                    + "runner was still running it (pid {Pid})", row.Id, row.Status, Describe(runnerSession));
-                return 1;
-            }
-
-            await ReportKillSupersededOnceAsync(row.Id, ct);
+            result = await _runnerClient.KillGenerationAsync(row.Id, observedGeneration, ct);
+        }
+        catch (Exception ex) when (RunnerDeadline.Expired(ex, ct))
+        {
+            pass.Unavailable = true;
             return 0;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1089,9 +1110,21 @@ public sealed class SessionReconciliationService
                 ct);
             return 0;
         }
+
+        if ((result.Outcome is KillGenerationOutcomes.Killed or KillGenerationOutcomes.AlreadyExited)
+            && SessionGeneration.Equal(result.AcceptedStartedAt, observedGeneration))
+        {
+            _logger.LogWarning(
+                "Reconciliation re-issued the kill for session {SessionId}: the DB says {Status} but the "
+                + "runner was still running it (pid {Pid})", row.Id, row.Status, Describe(runnerSession));
+            return 1;
+        }
+
+        await ReportKillSupersededOnceAsync(row.Id, ct);
+        return 0;
     }
 
-    private async Task<bool> PassAdvertisesSessionGenerationAsync(StopRetryPass pass, CancellationToken ct)
+    private async Task<bool> PassAdvertisesSessionGenerationAsync(RunnerPass pass, CancellationToken ct)
     {
         if (pass.GenerationAdvertised is { } known)
             return known;
@@ -1103,6 +1136,11 @@ public sealed class SessionReconciliationService
             var features = capabilities?.Features;
             advertised = features is not null
                 && features.Contains(RunnerCapabilityFeatures.SessionGenerationV1, StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (RunnerDeadline.Expired(ex, ct))
+        {
+            pass.Unavailable = true;
+            return false;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -1184,9 +1222,10 @@ public sealed class SessionReconciliationService
             ct);
     }
 
-    /// <summary>One capability answer for the kill candidates of a single local pass.</summary>
-    private sealed class StopRetryPass
+    /// <summary>Scoped to one owner and one scan. The next scan probes a silent owner again.</summary>
+    private sealed class RunnerPass
     {
+        public bool Unavailable { get; set; }
         public bool? GenerationAdvertised { get; set; }
     }
 

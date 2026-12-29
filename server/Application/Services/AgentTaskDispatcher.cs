@@ -2662,12 +2662,15 @@ public sealed partial class AgentTaskDispatcher
                     {
                         runnerList = await _runnerClient!.ListAsync(ct);
                     }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    catch (Exception ex) when (ex is not OperationCanceledException || RunnerDeadline.Expired(ex, ct))
                     {
                         _logger.LogDebug(ex,
-                            "Delivery watchdog could not list runner sessions while considering a Starting deferral");
+                            "Runner {RunnerId} unavailable, deferring Starting sessions", PhoneHomeProtocol.LocalRunnerId);
                     }
                 }
+
+                if (owner is null && runnerList is null)
+                    continue;
 
                 var runnerSession = (owner is null ? runnerList : ownerLists![owner])?.FirstOrDefault(s => s.SessionId == sessionId);
                 if (runnerSession is not null

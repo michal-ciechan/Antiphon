@@ -12,7 +12,9 @@ Code d4a4d88e starts at 868302ae6a340c6d6cbb6f7b9d819017445738a1. The card, brie
 - R-1 retains owner, lock, generation, re-adoption, cancellation and seat evidence behavior. Audit loop callers and record the decisions in the report.
 - R-2 runs the requested guard batch, matched impact rows, analyzer builds, evidence diff and merge tree. No OS branch change.
 
-One red group and one green group, sharing each project's native output. Use the existing in-process fixtures, isolated database schemas and a scripted WebSocket. Only the HTTP list measurement needs the default three-second deadline. Estimates include builds and are provisional on the shared host.
+Two red groups (the second covers secondary probes) and one green group, sharing each project's native output. Use the existing in-process fixtures, isolated database schemas and a scripted WebSocket. Only the HTTP list measurement needs the default three-second deadline. Estimates include builds and are provisional on the shared host.
+
+CP-4 through CP-7 rerun the red cases with their classes. CP-8 through CP-17 and CP-19 through CP-25 include the guards, matched impact rows and adjacent classes. The Windows-only impact method `AgentTaskLandDeliveryE2ETests/C488_ReviewDeliveryCrashMatrix_Batch4` needs the native Windows host and is reported separately.
 
 ### Checkpoints
 
@@ -23,7 +25,7 @@ One red group and one green group, sharing each project's native output. Use the
 | CP-3 | red | tests/Antiphon.Server.RunnerCapacity.Tests | before-slots | `/*/*/RunnerSlotServiceUnitTests/C2883_*` | V-4 | before fix | 2 | 3 |
 | CP-4 | green | tests/Antiphon.Tests | sessions | `/*/*/(SessionReconciliationExitEvidenceTests*)\|(SessionReconciliationServiceTests*)\|(AgentSessionRuntimeBoundedReadTests*)\|(WatchdogServiceTests*)\|(PoolDelegateReleaseUnitTests*)\|(RunnerRetireServiceUnitTests*)/*` | V-2, V-3, V-4, V-5, R-1 | pass | 6 | 12 |
 | CP-5 | green | CP-4 | delivery | `/*/*/AgentTaskDeliveryWatchdogTests/*` | V-4 | pass | 1 | 5 |
-| CP-6 | green | tests/Antiphon.Server.PhoneHome.Tests | owners | `/*/*/(PhoneHomeReconciliationTests*)\|(PhoneHomeStrandedQueueTests*)/*` | V-1, V-2, V-3, V-5 | pass | 5 | 5 |
+| CP-6 | green | tests/Antiphon.Server.PhoneHome.Tests | owners | `/*/*/(PhoneHomeReconciliationTests*)\|(PhoneHomeStrandedQueueTests*)\|(PhoneHomeOutageMentionTests*)/*` | V-1, V-2, V-3, V-5 | pass | 6 | 5 |
 | CP-7 | green | tests/Antiphon.Server.RunnerCapacity.Tests | slots | `/*/*/(RunnerSlotServiceUnitTests*)\|(SeatOccupancySamplerTests*)/*` | V-4, R-1 | pass | 3 | 3 |
 | CP-8 | green | CP-4 | guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)/*` | R-2 | pass | 9 | 4 |
 | CP-9 | green | CP-4 | dispatch | `/*/*/(PhoneHomeRollingRunnerTests*)\|(RefOnlyProductionCompositionTests*)\|(DelegationTestServicesTests*)\|(PreDispatchFailureDeliveryTests*)\|(ReceiptScanDestinationIntegrationTests*)/*` | R-2 | pass | 5 | 7 |
@@ -32,7 +34,14 @@ One red group and one green group, sharing each project's native output. Use the
 | CP-12 | green | tests/Antiphon.Server.LandDelivery.Tests | notice | `/*/*/(AgentTaskLandHeldNotificationTests*)\|(AgentTaskLandNotificationParkFollowUpTests*)\|(AgentTaskLandNotificationPersistenceTests*)\|(AgentTaskLandNotificationReconcileLoadTests*)/*` | R-2 | pass | 4 | 4 |
 | CP-13 | green | CP-12 | receipts | `/*/*/(AgentTaskLandNotificationRecoveryTests*)\|(AgentTaskLandNotificationRescanTests*)\|(AgentTaskLandReceiptTests*)\|(AgentTaskLandReceiptWatermarkSafetyTests*)/*` | R-2 | pass | 4 | 4 |
 | CP-14 | green | CP-12 | watermark | `/*/*/AgentTaskLandReceiptWatermarkTests/*` | R-2 | pass | 1 | 2 |
-| CP-15 | green | tests/Antiphon.Server.Expectations.Tests | debt | `/*/*/ExpectationDebtTests/*` | R-2 | pass | 1 | 3 |
+| CP-15 | green | tests/Antiphon.Server.Expectations.Tests | debt | `/*/*/(ExpectationDebtTests*)\|(ExpectationDirectDeliveryTests*)/*` | R-2 | pass | 2 | 3 |
 | CP-16 | green | tests/Antiphon.Server.ReceiptScan.Tests | receipt-cache | `/*/*/(LandNotificationDestinationUnitTests*)\|(LandReceiptScanCacheTests*)/*` | R-2 | pass | 2 | 3 |
 | CP-17 | green | CP-4 | pointer | `/*/*/CodexBootPointerCanaryTests/*` | R-2 | pass | 1 | 3 |
 | CP-18 | probes | tests/Antiphon.Tests | before-probes | `/*/*/(SessionReconciliationExitEvidenceTests*)\|(PoolDelegateReleaseUnitTests*)/C2883_Secondary_*` | V-2, V-4 | before fix | 2 | 5 |
+| CP-19 | green | CP-4 | input | `/*/*/(AgentTaskMidTurnRefineTests*)\|(CodexCliObservationGapTests*)\|(GrokRulesCompactionRecoveryTests*)\|(GrokRulesReadyOrderingTests*)\|(LandRefusalDeliveryWitnessTests*)/*` | R-2 | pass | 5 | 5 |
+| CP-20 | green | tests/Antiphon.Server.Quotas.Tests | usage | `/*/*/SubscriptionUsageMonitorTests/*` | R-2 | pass | 1 | 4 |
+| CP-21 | green | tests/Antiphon.Server.Attention.Tests | attention | `/*/*/AttentionServiceTests/*` | R-2 | pass | 1 | 4 |
+| CP-22 | green | tests/Antiphon.Server.SessionQueue.Tests | queue | `/*/*/SessionMessageQueuePhoneHomeDropTests/*` | R-2 | pass | 1 | 4 |
+| CP-23 | green | tests/Antiphon.Server.Hosting.Tests | abandon | `/*/*/SessionQueueAbandonTests/*` | R-2 | pass | 1 | 4 |
+| CP-24 | green | tests/Antiphon.Server.StandingSessions.Tests | switch | `/*/*/StandingSessionSwitchConcurrencyTests/*` | R-2 | pass | 1 | 4 |
+| CP-25 | green | tests/Antiphon.Server.DispatchConcurrency.Tests | pooled | `/*/*/DispatchConcurrencyDispatchTests/*` | R-2 | pass | 1 | 4 |
