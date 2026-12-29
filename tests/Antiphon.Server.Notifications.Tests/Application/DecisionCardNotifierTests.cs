@@ -84,8 +84,8 @@ public class DecisionCardNotifierTests
         (await h.NotifiedAtAsync(card)).ShouldNotBeNull();
     }
 
-    /// <summary>A card edited while its ping went out cannot take the stamp. That is its own failure: the next card's
-    /// stamp must be saved, or it is pinged again on every sweep.</summary>
+    /// <summary>A card edited while its ping went out cannot take the stamp at first. It is read again and stamped, and
+    /// the next card's stamp is saved too: no card is pinged twice.</summary>
     [Test]
     public async Task A_card_edited_during_its_ping_does_not_cost_the_next_card_its_stamp()
     {
@@ -107,12 +107,58 @@ public class DecisionCardNotifierTests
         await h.Notifier.SweepAsync(CancellationToken.None);
         var edited = Pinged(producer.Sent[0]);
         var next = cards.Single(id => id != edited);
-        (await h.NotifiedAtAsync(edited)).ShouldBeNull();
+        (await h.NotifiedAtAsync(edited)).ShouldNotBeNull();
         (await h.NotifiedAtAsync(next)).ShouldNotBeNull();
 
         await h.Notifier.SweepAsync(CancellationToken.None);
-        producer.Sent.Count(reply => Pinged(reply) == next).ShouldBe(1);
-        (await h.NotifiedAtAsync(edited)).ShouldNotBeNull("the next sweep reads the edited card and stamps it");
+        producer.Sent.Count.ShouldBe(2);
+    }
+
+    /// <summary>The ping is out, so one failed save of its stamp must not send it again.</summary>
+    [Test]
+    public async Task One_failed_save_of_the_stamp_does_not_ping_twice()
+    {
+        await using var h = await Harness.CreateAsync(saveFault: new ThrowOnceSaveInterceptor(when: db =>
+            db.ChangeTracker.Entries<Card>().Any(e => e.State == EntityState.Modified && e.Entity.DecisionNotifiedAt != null)));
+        await h.SeedChannelAsync();
+        Guid[] cards = [await h.SeedDecisionAsync("First?"), await h.SeedDecisionAsync("Second?"), await h.SeedDecisionAsync("Third?")];
+
+        await h.Notifier.SweepAsync(CancellationToken.None);
+        await h.Notifier.SweepAsync(CancellationToken.None);
+
+        cards.Select(card => h.PingsFor(card).Count).ShouldBe([1, 1, 1]);
+    }
+
+    /// <summary>The stamp of the old question must not silence a new one that was asked while the ping went out.</summary>
+    [Test]
+    public async Task A_question_asked_during_the_ping_is_pinged_by_the_next_sweep()
+    {
+        var producer = new FirstSendProducer();
+        await using var h = await Harness.CreateAsync(producer);
+        await h.SeedChannelAsync();
+        var card = await h.SeedDecisionAsync("First question.");
+        producer.OnFirstSend = async _ =>
+        {
+            h.Clock.Advance(TimeSpan.FromSeconds(1));
+            await using var other = h.NewDb();
+            var row = await other.Cards.SingleAsync(c => c.Id == card);
+            row.ConcurrencyToken = Guid.NewGuid();
+            other.CardRevisions.Add(new CardRevision
+            {
+                Id = Guid.NewGuid(), CardId = card, RevisionNumber = ++row.RevisionCount, Kind = CardRevisionKind.Move,
+                FromStatus = CardStatus.Backlog, ToStatus = CardStatus.NeedsDecision, ToColumnId = row.BoardColumnId,
+                Reason = "Second question.", CreatedAt = h.Clock.GetUtcNow().UtcDateTime,
+            });
+            await other.SaveChangesAsync();
+            h.Clock.Advance(TimeSpan.FromSeconds(1));
+        };
+
+        await h.Notifier.SweepAsync(CancellationToken.None);
+        await h.Notifier.SweepAsync(CancellationToken.None);
+        await h.Notifier.SweepAsync(CancellationToken.None);
+
+        producer.Sent.Count.ShouldBe(2);
+        producer.Sent[1].Text!.ShouldContain("Second question.");
     }
 
     [Test]
@@ -153,10 +199,12 @@ public class DecisionCardNotifierTests
         public FakeAntiphonMessagingClient Messaging { get; private set; }
         public DecisionCardNotifier Notifier { get; private set; }
 
-        public static async Task<Harness> CreateAsync(IAntiphonMessagingProducer? producer = null, bool wakeOnDecision = true)
+        public static async Task<Harness> CreateAsync(IAntiphonMessagingProducer? producer = null, bool wakeOnDecision = true,
+            ThrowOnceSaveInterceptor? saveFault = null)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-            var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+            var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(TestDbFixture.CreateDbContextOptions(schema.ConnectionString))
+                .AddInterceptors(saveFault is null ? [] : [saveFault]).Options);
             var clock = new FakeTimeProvider(new DateTimeOffset(2026, 8, 27, 12, 0, 0, TimeSpan.Zero));
             var messaging = producer as FakeAntiphonMessagingClient ?? new FakeAntiphonMessagingClient();
             return new Harness(schema, db, clock, producer ?? messaging, messaging,

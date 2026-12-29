@@ -88,8 +88,14 @@ public sealed class IncidentPageNotifier
             {
                 foreach (var channelId in channelIds)
                     await _channels.SendAsync(channelId, ping, ct);
-                incident.HumanNotifiedAt = now;
-                await _work.SaveAsync(ct);
+                forgotten |= await NotificationReceipt.SaveAsync(_work, async again =>
+                {
+                    var row = again
+                        ? (await _store.ListCandidatesAsync(kinds, cutoff, ct)).SingleOrDefault(i => i.Id == incident.Id)
+                        : incident;
+                    if (row is not null)
+                        row.HumanNotifiedAt = now;
+                }, _logger, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

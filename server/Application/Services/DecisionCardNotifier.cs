@@ -52,10 +52,16 @@ public sealed class DecisionCardNotifier
             {
                 // Send all configured channels before the shared stamp. A failed send leaves the
                 // stamp unset, so the next tick retries rather than losing the decision question.
+                // Stamped with the time before the send: a question asked during it is newer and still gets its ping.
+                var askedBefore = _time.GetUtcNow().UtcDateTime;
                 foreach (var channelId in channelIds)
                     await _channels.SendAsync(channelId, AwayDigestFormatter.FormatDecisionPing(item, _settings), ct);
-                card.DecisionNotifiedAt = _time.GetUtcNow().UtcDateTime;
-                await _work.SaveAsync(ct);
+                forgotten |= await NotificationReceipt.SaveAsync(_work, async again =>
+                {
+                    var row = again ? (await _store.ListDecisionCardsAsync([card.Id], ct)).SingleOrDefault() : card;
+                    if (row is not null)
+                        row.DecisionNotifiedAt = askedBefore;
+                }, _logger, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

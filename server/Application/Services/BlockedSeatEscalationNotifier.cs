@@ -93,15 +93,18 @@ public sealed class BlockedSeatEscalationNotifier
                 try
                 {
                     await _channels.SendAsync(channelId, text, ct);
-                    _store.AddEvent(new AgentTaskEvent
+                    await NotificationReceipt.SaveAsync(_work, _ =>
                     {
-                        Id = Guid.NewGuid(),
-                        AgentTaskId = task.Id,
-                        Type = AgentTaskEventType.BlockedSeatEscalated,
-                        Detail = channelId.ToString("D"),
-                        At = _time.GetUtcNow().UtcDateTime,
-                    });
-                    await _work.SaveAsync(ct);
+                        _store.AddEvent(new AgentTaskEvent
+                        {
+                            Id = Guid.NewGuid(),
+                            AgentTaskId = task.Id,
+                            Type = AgentTaskEventType.BlockedSeatEscalated,
+                            Detail = channelId.ToString("D"),
+                            At = _time.GetUtcNow().UtcDateTime,
+                        });
+                        return Task.CompletedTask;
+                    }, _logger, ct);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {

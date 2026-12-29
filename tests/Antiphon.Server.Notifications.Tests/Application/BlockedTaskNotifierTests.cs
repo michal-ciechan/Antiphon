@@ -82,6 +82,23 @@ public class BlockedTaskNotifierTests
         producer.Sent.Count(reply => Pinged(reply) == next).ShouldBe(1);
     }
 
+    /// <summary>The ping is out, so one failed save of its receipt must not send it again.</summary>
+    [Test]
+    public async Task One_failed_save_of_the_receipt_does_not_ping_twice()
+    {
+        await using var h = await Harness.CreateAsync(saveFault: new ThrowOnceSaveInterceptor(when: db => db.ChangeTracker
+            .Entries<AgentTaskEvent>().Any(e => e.State == EntityState.Added && e.Entity.Type == AgentTaskEventType.HumanNotified)));
+        await h.SeedChannelAsync();
+        Guid[] tasks = [await h.SeedBlockedAsync("First?"), await h.SeedBlockedAsync("Second?"), await h.SeedBlockedAsync("Third?")];
+
+        await h.Notifier.SweepAsync(CancellationToken.None);
+        await h.Notifier.SweepAsync(CancellationToken.None);
+
+        tasks.Select(task => PingsFor(h, task).Count).ShouldBe([1, 1, 1]);
+        foreach (var task in tasks)
+            (await h.NotifiedAsync(task)).ShouldHaveSingleItem();
+    }
+
     [Test]
     public async Task A_task_that_blocks_again_after_being_answered_is_pinged_again()
     {
@@ -283,10 +300,12 @@ public class BlockedTaskNotifierTests
             Notifier = BuildNotifier();
         }
 
-        public static async Task<Harness> CreateAsync(IAntiphonMessagingProducer? producer = null)
+        public static async Task<Harness> CreateAsync(IAntiphonMessagingProducer? producer = null,
+            ThrowOnceSaveInterceptor? saveFault = null)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-            var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+            var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(TestDbFixture.CreateDbContextOptions(schema.ConnectionString))
+                .AddInterceptors(saveFault is null ? [] : [saveFault]).Options);
             var clock = new FakeTimeProvider(new DateTimeOffset(2026, 8, 26, 12, 0, 0, TimeSpan.Zero));
             var messaging = producer as FakeAntiphonMessagingClient ?? new FakeAntiphonMessagingClient();
             var settings = new DigestSettings { WakeOnBlocked = true, TimeZone = "Europe/London" };

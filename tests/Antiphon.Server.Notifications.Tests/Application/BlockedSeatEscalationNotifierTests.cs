@@ -101,6 +101,22 @@ public class BlockedSeatEscalationNotifierTests
         producer.Sent.Count(reply => Paged(reply) == next).ShouldBe(1);
     }
 
+    /// <summary>The page is out, so one failed save of its receipt must not send it again.</summary>
+    [Test]
+    public async Task One_failed_save_of_the_receipt_does_not_page_twice()
+    {
+        await using var h = await Harness.CreateAsync(saveFault: new ThrowOnceSaveInterceptor(when: db =>
+            db.ChangeTracker.Entries<AgentTaskEvent>().Any(e => e.State == EntityState.Added && IsSeatStamp(e.Entity))));
+        await h.SeedChannelAsync();
+        var task = await h.SeedAsync();
+
+        await h.Notifier.SweepAsync(CancellationToken.None);
+        await h.Notifier.SweepAsync(CancellationToken.None);
+
+        PagesFor(h, task).ShouldHaveSingleItem();
+        (await h.EventsAsync(task)).Count(IsSeatStamp).ShouldBe(1);
+    }
+
     [Test]
     public async Task C1803_UnderTheBoundDoesNotPage()
     {
@@ -280,10 +296,12 @@ public class BlockedSeatEscalationNotifierTests
             Notifier = BuildNotifier();
         }
 
-        public static async Task<Harness> CreateAsync(IAntiphonMessagingProducer? producer = null)
+        public static async Task<Harness> CreateAsync(IAntiphonMessagingProducer? producer = null,
+            ThrowOnceSaveInterceptor? saveFault = null)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-            var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+            var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(TestDbFixture.CreateDbContextOptions(schema.ConnectionString))
+                .AddInterceptors(saveFault is null ? [] : [saveFault]).Options);
             var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 9, 18, 0, 0, TimeSpan.Zero));
             var messaging = producer as FakeAntiphonMessagingClient ?? new FakeAntiphonMessagingClient();
             var digest = new DigestSettings { WakeOnBlocked = true, TimeZone = "Europe/London" };

@@ -74,6 +74,24 @@ public class IncidentPageNotifierTests
         producer.Sent.Count.ShouldBe(2, "one page for each incident");
     }
 
+    /// <summary>The page is out, so one failed save of its stamp must not send it again.</summary>
+    [Test]
+    public async Task One_failed_save_of_the_stamp_does_not_page_twice()
+    {
+        await using var h = await Harness.CreateAsync(saveFault: new ThrowOnceSaveInterceptor(when: db =>
+            db.ChangeTracker.Entries<AgentIncident>().Any(e => e.State == EntityState.Modified)));
+        await h.SeedDigestChannelAsync();
+        var agent = await h.SeedAlwaysOnBoundAgentAsync("PM");
+        for (var i = 1; i <= 3; i++)
+            await h.SeedIncidentAsync(agent.Id, AgentIncidentKind.ChannelReplyLost, AlertSeverity.Critical,
+                "TurnIncomplete", $"A reply this agent owed telegram:{i} was never sent.");
+
+        await h.Notifier.SweepAsync(CancellationToken.None);
+        await h.Notifier.SweepAsync(CancellationToken.None);
+
+        h.Messaging.SentReplies.Count.ShouldBe(3);
+    }
+
     [Test]
     public async Task A_non_always_on_agent_is_not_pinged()
     {
@@ -229,10 +247,12 @@ public class IncidentPageNotifierTests
             Notifier = BuildNotifier();
         }
 
-        public static async Task<Harness> CreateAsync(IAntiphonMessagingProducer? producer = null)
+        public static async Task<Harness> CreateAsync(IAntiphonMessagingProducer? producer = null,
+            ThrowOnceSaveInterceptor? saveFault = null)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-            var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+            var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(TestDbFixture.CreateDbContextOptions(schema.ConnectionString))
+                .AddInterceptors(saveFault is null ? [] : [saveFault]).Options);
             var clock = new FakeTimeProvider(new DateTimeOffset(2026, 9, 3, 15, 16, 0, TimeSpan.Zero));
             var messaging = producer as FakeAntiphonMessagingClient ?? new FakeAntiphonMessagingClient();
             var settings = new DigestSettings
