@@ -56,7 +56,11 @@ public sealed class BlockedTaskNotifier
                     await _work.SaveAsync(ct);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
-                { _logger.LogWarning(ex, "Blocked task ping for {TaskId} to {ChannelId} failed", task.Id, channelId); }
+                {
+                    // CARD-2866: an unsaved receipt would fail the save of every later task, which is then pinged again.
+                    _work.Discard();
+                    _logger.LogWarning(ex, "Blocked task ping for {TaskId} to {ChannelId} failed", task.Id, channelId);
+                }
             }
         }
     }
