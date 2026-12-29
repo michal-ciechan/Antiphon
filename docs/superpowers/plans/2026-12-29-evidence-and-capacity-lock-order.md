@@ -10,9 +10,15 @@
 - V-4. Hold the fenced session instead of the task to expose the session/provider edge. With no wait row, probe session NOWAIT while the fenced save waits for the task (W-3). Use the shared test Postgres with one isolated schema per argument, the existing bounded lock probe and no new sleeps. Preserve the transaction and identity predicates.
 - R-1. Inspect fresh TRX membership and build provenance, check the OS branches and impacted globs, run evidence-diff from the full base and require a clean merge-tree against fetched master.
 
+- R-2. Keep the existing lock probes, quota and wall dispatch, capacity service, routing, claim and fenced settlement callers from the earlier design. The current store port owns the task and optional runtime fence locks in the same transaction as the provider acquisition. The empty kinds loop still takes no provider lock. Check the session lock sites and preserve the attempt, status, concurrency token and generation checks.
+- R-3. Run the policy, mechanical control, platform, layering, cleanup and nightly guards.
+- R-4. AppDbContext changes select the migration and persistence model rows including the downgrade scan. Use the matching glob rows of `tests/impacted-classes.json` and their migration selectors. There is no schema change. The wider reader index and the full Unit lane belong to qualification.
+
 ## Performance budget
 
 The release assembly uses the Git-only limiter and the existing bounded Git helper. Use a local filtered transfer, no historical checkout. Shared setup is the existing Git object store. Only the cold witness needs a private origin. The old 41-case Linux selection took about 190 seconds, with eight failures. Provisional estimates below include cold builds. Retain timing, build and TRX evidence under `.antiphon/checkpoints/` and compare with the next rc under CARD-1404. No timeout changes.
+
+The five PostgreSQL arguments took 19.4 seconds of test wall time on the red build, including four intentional deadlocks. Test host startup and teardown took 19 and 12.5 seconds. Reuse the serial capacity fixture and the shared database template. Keep separate assembly builds, one at a time. The phase estimates are provisional and include initial compilation. The 30-minute investigation threshold applies to measured selections and runs.
 
 ### Checkpoints
 
@@ -21,7 +27,20 @@ The release assembly uses the Git-only limiter and the existing bounded Git help
 | CP-1 | git-red | tests/Antiphon.Tests.Release | cold | `/*/*/(EvidenceGitFixtureTests*)\|(EvidenceDiffGuardTests*)/(Anchored_fixture_reads_the_complete_tree_from_a_cold_partial_clone*)\|(Refuses_unverifiable_ranges_and_objects*)` | V-1, V-2 | Cold fixtures and missing diagnostic fail | 3 | 5 | |
 | CP-2 | lock-red | tests/Antiphon.Server.CapacityAdmission.Tests | overlap | `/*/*/CapacityLockOrderTests/C1600_settlement_and_row_holder_complete_without_deadlock` | V-3, V-4 | Four cycles and one session assertion fail | 5 | 8 | |
 | CP-3 | final | tests/Antiphon.Tests.Release | evidence | `/*/*/(EvidenceGitFixtureTests*)\|(EvidenceApprovedFixtureGuardTests*)\|(EvidenceDeletionGuardTests*)\|(EvidenceDiffGuardTests*)\|(EvidenceSupplementalDeletionGuardTests*)/*` | V-1, V-2 | All pass | 46 | 6 | |
+| CP-4 | final | tests/Antiphon.Server.CapacityAdmission.Tests | settle | `/*/*/(CapacityLockOrderTests*)\|(ProviderQuotaRefusalAcceptanceTests*)\|(WallRerouteDispatchTests*)/*` | V-3, V-4, R-2 | All pass | 60 | 6 | |
+| CP-5 | final | tests/Antiphon.Server.CapacityRecovery.Tests | unit | `/*/*/CapacityRecoveryServiceUnitTests/*` | R-2 | All pass | 1 | 2 | |
+| CP-6 | final | tests/Antiphon.Server.Routing.Tests | wall | `/*/*/ComplexityWallRerouteTests/*` | R-2 | All pass | 11 | 2 | |
+| CP-7 | final | tests/Antiphon.Tests | fences-and-guards | `/*/*/(AgentTaskCatchUpSettlementTests*)\|(SessionRuntimeActionRecoveryTests*)\|(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(RunnerDefaultMigrationTests*)\|(TestDbFixtureLifecycleTests*)/*` | R-2, R-3, R-4 | All pass | 13 | 6 | |
+| CP-8 | final | CP-7 | claim | `/*/*/AgentTaskDispatchBaseGuardTests/(Stale_claim_preserves_capacity_grant_for_the_fresh_inspection*)\|(C508_GuardRefMismatchWarnedOnce*)\|(C540_ClaimRollbackHasNoCollapsedIntent*)\|(C540_ClaimRollbackKeepsLaterQueuedTaskCustody*)` | R-2 | All pass | 11 | 2 | |
+| CP-9 | final | tests/Antiphon.Tests.Invariants | cleanup | `/*/*/(TestFixtureCleanupGuardTests*)\|(AdditiveMigrationRuleWitnessTests*)/*` | R-3, R-4 | All pass | 2 | 1 | |
+| CP-10 | final | tests/Antiphon.Tests.Scripts | nightly | `/*/*/(LiveLaneRunnerTests*)\|(NightlyCoreGoldenTests*)\|(ImpactedClassesSelectorTests*)/*` | R-3, R-4 | All pass | 3 | 2 | |
+| CP-11 | final | tests/Antiphon.Migrations.Tests | migrations | `/*/*/(BaselineEquivalenceTests*)\|(DatabaseReleaseMigrationTests*)\|(HostLoadPendingEventsMigrationTests*)\|(LegacyMigrationChainTests*)\|(MigrationTargetModelTests*)\|(MigrationWindowGuardTests*)\|(WholeMigrationHistoryTests*)/*` | R-4 | All pass | 7 | 3 | |
+| CP-12 | final | tests/Antiphon.Server.Persistence.Tests | models | `/*/*/(AppDbContextModelTests*)\|(Phase9CapacityRecoveryStoreTests*)\|(ReviewLearnMergedAtMigrationTests*)\|(ReviewOutboxSchemaTests*)\|(ReviewTriggerCoverageStoreTests*)\|(ReviewTriggerStoreTests*)\|(SessionTranscriptSummaryMigrationInvariantTests*)/*` | R-4 | All pass | 7 | 2 | |
+| CP-13 | final | tests/Antiphon.Messaging.Tests | inbox | `/*/*/InboxConversationMigrationTests/*` | R-4 | All pass | 1 | 1 | |
+| CP-14 | final | tests/Antiphon.Server.AgentTui.Tests | agent-migration | `/*/*/AgentTuiSecretMigrationPolicyTests/*` | R-4 | All pass | 1 | 1 | |
 
 ## Mutation handoff
 
 Pending method-scoped SourceLanding controls. PC-1 remove the anchor fetch and expect the cold comparison to fail. PC-2a omit the object ID on cat-file failure and PC-2b return zero on malformed size. Both must fail `EvidenceDiffGuardTests/Refuses_unverifiable_ranges_and_objects`.
+
+PC-2c omit the unreadable tree object ID and expect `EvidenceSupplementalDeletionGuardTests/Refuses_nonrecoverable_deleted_blob` to fail. PC-3 (W-1) defer the supersede row lock until after the provider. PC-4a (W-3) lock the session first on the standalone fenced save. PC-4b omit only the session pre-lock before the provider. Use `CapacityLockOrderTests/C1600_settlement_and_row_holder_complete_without_deadlock` for each, expecting the task cycle, session NOWAIT refusal and session cycle respectively. The earlier S1 cancel/retry combined controls also need the pre-lock removed to expose the inversion.

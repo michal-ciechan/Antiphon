@@ -612,6 +612,8 @@ public sealed partial class CapacityRecoveryService
         {
             // Joins the caller's transaction when there is one; otherwise owns one per kind.
             await using var owned = await store.Work.BeginAsync(ct);
+            // The shared save can flush a quota block or wall reroute along with the waits.
+            await store.LockSupersedeRowsAsync(taskId, ct);
             await store.TakeProviderLockAsync(kind, ct);
             if (_landBoundary is not null)
                 await _landBoundary.ReachedAsync("capacity-supersede-after-lock", taskId, Guid.Empty, ct);
