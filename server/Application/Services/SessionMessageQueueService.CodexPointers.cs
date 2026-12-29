@@ -121,7 +121,7 @@ public sealed partial class SessionMessageQueueService
 
         DeliveryOutcome ReceiptOutcome(TranscriptConfirm receipt)
         {
-            if (!receipt.Complete) return DeliveryOutcome.Of(DeliveryVerdict.Truncated, receipt.Text);
+            if (!receipt.Complete) return DeliveryOutcome.Difference(body, receipt.Text);
             PointerMilestone(sessionId, attempt, "complete-receipt");
             return DeliveryOutcome.Confirmed(DeliveryConfirmedBy.Transcript, receipt.Kind);
         }

@@ -93,15 +93,16 @@ internal static class ChannelPromptCorrelation
         if (!HasEligibleAttempt(row, prompt, tolerance, allowLegacySentAt: marker is null, out reason))
             return false;
 
+        var text = ClaudePaste.QueuedText(prompt.Kind, prompt.Text!, row.Body);
         if (marker is not null)
         {
             reason = "empty-marked-body";
             if (string.IsNullOrWhiteSpace(WithoutOuterMarker(row.Body))) return false;
             reason = "missing-marker";
-            if (!prompt.Text!.Contains(marker, StringComparison.Ordinal)) return false;
+            if (!text.Contains(marker, StringComparison.Ordinal)) return false;
             reason = "incomplete-marked-body";
             if (!PromptSubmissionMatch.RequiresTextMatch(row.Body)
-                || !PromptSubmissionMatch.IsCompleteIn(row.Body, prompt.Text))
+                || !PromptSubmissionMatch.IsCompleteIn(row.Body, text))
                 return false;
         }
         else
@@ -111,11 +112,11 @@ internal static class ChannelPromptCorrelation
             // absent from the candidate set. Never let that substring create another recipient.
             // Complete markers also exclude provider-wrapped receipts and mixed inline batches.
             reason = "legacy-marked-receipt";
-            if (HasMarkedTransportFrame(prompt.Text!) || ContainsMarker(prompt.Text!))
+            if (HasMarkedTransportFrame(text) || ContainsMarker(text))
                 return false;
             reason = "legacy-content-mismatch";
             var expected = row.Body.ReplaceLineEndings("\n").Trim();
-            var actual = prompt.Text!.ReplaceLineEndings("\n").Trim();
+            var actual = text.ReplaceLineEndings("\n").Trim();
             // A short raw legacy 'done' cannot claim a task header. No weak arm and no lossy
             // whitespace fallback for legacy traffic, including old Grok newline-elided turns.
             if (!PromptSubmissionMatch.RequiresTextMatch(expected)
@@ -139,12 +140,13 @@ internal static class ChannelPromptCorrelation
             || row.Origin is not (QueuedMessageOrigin.Delegation or QueuedMessageOrigin.Check
                 or QueuedMessageOrigin.System or QueuedMessageOrigin.Scheduled)
             || !HasEligibleAttempt(row, prompt, tolerance, allowLegacySentAt: false, out _)
-            || HasMarkedTransportFrame(prompt.Text!)
             || !PromptSubmissionMatch.RequiresTextMatch(row.Body))
             return false;
 
+        var text = ClaudePaste.QueuedText(prompt.Kind, prompt.Text!, row.Body);
+        if (HasMarkedTransportFrame(text)) return false;
         var expected = PromptSubmissionMatch.Normalize(row.Body);
-        var actual = PromptSubmissionMatch.Normalize(prompt.Text!);
+        var actual = PromptSubmissionMatch.Normalize(text);
         // Machine batches use the same heading as channel batches. Their first complete member
         // identifies the outer delivery; a machine body quoted later in channel prose does not.
         if (actual.StartsWith(ChannelPromptFormat.BatchContextMarker, StringComparison.Ordinal))

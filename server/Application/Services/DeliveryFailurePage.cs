@@ -83,12 +83,13 @@ internal static class DeliveryFailurePage
         var session = DelegationReportFormatter.Short(sessionId);
         // CARD-2837. Several ways to park a row fill up its tries, so for these verdicts the count is none.
         var counted = row.DeliveryAttempts < maxAttempts || row.DeliveryVerdict is not (null or DeliveryVerdict.NoTranscriptRecord
-            or DeliveryVerdict.NoSubmitOutput or DeliveryVerdict.Truncated or DeliveryVerdict.ForbiddenBody);
+            or DeliveryVerdict.NoSubmitOutput or DeliveryVerdict.Truncated or DeliveryVerdict.Mismatched or DeliveryVerdict.ForbiddenBody);
         var canSend = reason is not (Reason.SessionEnded or Reason.NoSecondCopy) && !isCompact
-            && row.DeliveryVerdict is not (DeliveryVerdict.Truncated or DeliveryVerdict.ForbiddenBody);
+            && row.DeliveryVerdict is not (DeliveryVerdict.Truncated or DeliveryVerdict.Mismatched or DeliveryVerdict.ForbiddenBody);
         const string look = "Look at the session first: delete the message in the session queue if it is there, otherwise send it ";
         var advice = row.DeliveryVerdict switch
         {
+            DeliveryVerdict.Mismatched => "Check the session before deleting it in the queue.",
             DeliveryVerdict.Truncated => "Delete it in the session queue and send what is missing as a new message.",
             DeliveryVerdict.ForbiddenBody => "Delete it in the session queue.",
             _ when isCompact => "Look at the session, then delete it in the session queue.",
@@ -101,6 +102,7 @@ internal static class DeliveryFailurePage
         {
             Reason.Parked => $"{who}: {message} on session {session} " + row.DeliveryVerdict switch
             {
+                DeliveryVerdict.Mismatched => "arrived with extra or different text and is parked. ",
                 DeliveryVerdict.Truncated => "arrived only in part and is parked. ",
                 DeliveryVerdict.ForbiddenBody => "is parked, because the queue does not type it into this agent. ",
                 _ when !counted => "was typed, but nothing confirms that it arrived. It is parked. ",

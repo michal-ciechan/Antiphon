@@ -195,8 +195,10 @@ public class C2837ParkedPageTests
         (await PageAsync(h)).Detail.ShouldNotContain("Send now");
     }
 
-    /// <summary>These two are never typed again, not by "Send now" either.</summary>
+    /// <summary>These are never typed again, even by "Send now".</summary>
     [Test]
+    [Arguments(DeliveryVerdict.Mismatched,
+        "arrived with extra or different text and is parked. Check the session before deleting it in the queue.")]
     [Arguments(DeliveryVerdict.Truncated,
         "arrived only in part and is parked. Delete it in the session queue and send what is missing as a new message.")]
     [Arguments(DeliveryVerdict.ForbiddenBody,

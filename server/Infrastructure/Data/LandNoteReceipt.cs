@@ -55,19 +55,20 @@ internal static class LandNoteReceipt
 
     /// <summary>
     /// CARD-1073. Same rows as <see cref="Prompts"/>, in sequence order, projecting sequence and
-    /// text only and stopping at the first <see cref="IsReceipt"/> match.
+    /// prompt kind and text, stopping at the first <see cref="IsReceipt"/> match.
     /// </summary>
     public static async Task<ReceiptPrompt?> FirstReceiptAsync(
         IQueryable<TranscriptEntry> prompts, string expected, CancellationToken ct)
     {
         await foreach (var row in prompts
             .OrderBy(p => p.Sequence)
-            .Select(p => new { p.Sequence, p.Text })
+            .Select(p => new { p.Sequence, p.Kind, p.Text })
             .AsAsyncEnumerable()
             .WithCancellation(ct))
         {
-            if (row.Text is not null && IsReceipt(expected, row.Text))
-                return new ReceiptPrompt(row.Sequence, row.Text);
+            var text = ClaudePaste.QueuedText(row.Kind, row.Text, expected);
+            if (text is not null && IsReceipt(expected, text))
+                return new ReceiptPrompt(row.Sequence, text);
         }
 
         return null;

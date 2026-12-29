@@ -46,7 +46,8 @@ internal static class ParkedMessageText
     {
         _ when state == SendNowState.Arrived => new("It arrived after all. You can delete it here.", false),
         _ when state == SendNowState.MaybeArrived => new(Unproven(verdict, "the agent") + LookFirst, false),
-        // These two are never typed again, whatever the terminal shows.
+        // A submitted or forbidden body must not be typed again.
+        DeliveryVerdict.Mismatched => new("It arrived with extra or different text. Check the session before deleting it here.", false),
         DeliveryVerdict.Truncated => new("Only a part of it arrived. Delete it, and send what is missing as a new message.", false),
         DeliveryVerdict.ForbiddenBody => new("The queue does not type this into the agent. Delete it.", false),
         _ => new(state switch
