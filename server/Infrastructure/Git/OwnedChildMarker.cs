@@ -119,6 +119,8 @@ internal sealed class OwnedChildMarker : IDisposable
             }
         }
 
+        // Give other pending cancellations the handle before any expensive procfs I/O.
+        await Task.Yield();
         var result = await SweepLinuxOrphansAsync(process.Id, log).ConfigureAwait(false);
         if (!process.HasExited)
         {
@@ -144,9 +146,11 @@ internal sealed class OwnedChildMarker : IDisposable
         {
             while (deadline.Remaining > TimeSpan.Zero)
             {
-                signals += await members.SignalAsync(root, deadline, cleanup.Token).ConfigureAwait(false);
-                if (deadline.Remaining == TimeSpan.Zero) break;
-                result = await members.ProbeAsync(root, deadline, cleanup.Token).ConfigureAwait(false);
+                var sweep = await members.SweepAsync(root, deadline, cleanup.Token).ConfigureAwait(false);
+                signals += sweep.Attempts;
+                // A pass which saw a member cannot prove its own signal succeeded.
+                // An already empty pass needs no second walk of the same host.
+                result = sweep.Observed;
                 if (result.State == OwnedGitMembershipState.Empty) break;
                 await Task.Delay(25, cleanup.Token).ConfigureAwait(false);
             }
