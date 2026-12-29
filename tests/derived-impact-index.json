@@ -29544,9 +29544,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs",
-      "classes": 185,
+      "classes": 186,
       "reason": "cap",
-      "owed": 160,
+      "owed": 161,
       "first": [
         "AgentTaskLandRefusedRetryTests",
         "AgentTaskLandRegistrationSafetyTests",
@@ -29681,6 +29681,7 @@
         "ReleaseGateAuthorityContractTests",
         "ReleaseGatePublicationAuthorityTests",
         "ReleaseGateStatusTests",
+        "ReleaseImageProofTests",
         "ReleasePromoteTests",
         "ReleasePublishTests",
         "ReleaseTagAllocatorTests",

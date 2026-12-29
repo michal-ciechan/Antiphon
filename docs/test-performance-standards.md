@@ -295,6 +295,23 @@ the stored attempt without repeated setup, filesystem scans or retries. The fina
 client and caller rows share one analyzer build, as do the queue and its policy
 and roster checks. The other projects cover skip policy and dispatcher impact.
 
+The [CARD-2872 image proof tests](superpowers/plans/2026-12-29-card-2872-release-image-proof.md)
+own tiny repositories and candidate folders. LibGit2Sharp seeds the pin in
+process. Setup and cleanup launch no children. The two early refusals start
+none. Each build fixture starts Git twice for the input list and archive.
+Successful admission reads one list per pin, so the same-pin case starts three
+Git calls and the reuse case four. The slow Windows estimate is 3.6 to 7.2
+seconds for two to four calls including the Git launcher. The first Linux
+green case bodies took 0.01 to 0.22 seconds each. The Git-only limiter allows
+two to four isolated cases by default. There are no sleeps or global locks.
+
+The Docker stand-in observes the staged bytes, build order, container isolation
+and tag cleanup. Failure cases change one observation. One archive serves all
+four builds. Git supplies directory IDs without a recursive scan and admission
+compares the input maps in linear time. The release tests and Shadow hop shared
+one analyzer build. The filter selected all eleven new cases. After moving
+the class to the Git lane, only that release class and the updated index need fresh evidence.
+
 The [CARD-2869 snapshot tests](superpowers/plans/2026-12-29-card-2869-snapshot-staging.md)
 start zero native children on either OS. Independent cases own their temporary
 paths. The fixture writes a synthetic ACL and a one-word target directly. A

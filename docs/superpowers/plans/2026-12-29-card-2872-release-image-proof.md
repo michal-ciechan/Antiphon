@@ -16,7 +16,8 @@ master, previews and the later Linux pack credit decision independent.
   mechanical contract, placement guidance and layering guards.
 - R-4 checks the task history with evidence-diff and merge-tree against fetched master.
 
-Use S1 for the failing launch cases, S2 with analyzers for green. Keep the
+Use S1 for the failing launch cases, S2 with analyzers for green. S3 selects
+CP-7 for the Git limiter change and CP-6 for its regenerated index. Keep the
 Docker Desktop build on the release pin as a separate operator witness. No
 full lane, database, service, sleep or production runner. The fixture owns
 its files and uses the existing process limiter for Git. Use tiny committed
@@ -32,3 +33,4 @@ inputs and in-process Docker observations. No OS-specific product branches.
 | CP-4 | S2 | tests/Antiphon.Tests | guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)/*` | R-3 | TestClassificationPolicyTests, TestClassificationGuardTests, SlowTestRegistryMergeTests, SlowTestTripwireTests, NativeLinuxPolicyWitnessTests, TestLaneCategoryGuardTests, MechanicalPcContractTests, TaskPlatformGuidanceTests, C1729LayeringGuardTests | 9 | 8 |
 | CP-5 | S2 | CP-2 | shadow-hop | `/*/*/ChangeAwareReleaseTests/C1313_ParameterHopsInProcess` | R-1 | C1313_ParameterHopsInProcess | 1 | 2 |
 | CP-6 | S2 | tests/Antiphon.Tests.Invariants | index | `/*/*/(TestFixtureCleanupGuardTests*)\|(DerivedImpactIndexInvariantTests*)/*` | R-2 | TestFixtureCleanupGuardTests, DerivedImpactIndexInvariantTests | 4 | 5 |
+| CP-7 | S3 | tests/Antiphon.Tests.Release | git-lane | `/*/*/ReleaseImageProofTests/*` | V-1, V-2, V-3 | Refuses_before_start_and_preserves_previous_run, Builds_only_archived_inputs_and_checks_both_apphosts_in_one_disconnected_container, Reuses_a_different_pin_only_for_an_identical_build_tree, Rejects_tampering_and_incomplete_resealed_evidence, Failed_proof_removes_only_its_tags_and_cannot_launch | 11 | 3 |
