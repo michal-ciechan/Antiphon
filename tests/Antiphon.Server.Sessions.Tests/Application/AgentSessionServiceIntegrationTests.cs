@@ -1189,13 +1189,16 @@ public class AgentSessionServiceIntegrationTests
             warning.Message.ShouldContain("Failed");
             if (scenario == "legacy")
             {
-                warning.Message.ShouldContain("sessionGenerationV1");
+                warning.Message.ShouldContain("too old to tell this session's process from another");
                 warning.Message.ShouldContain("scripts/antiphon restart-session-runner");
+                warning.Message.ShouldNotContain("sessionGenerationV1");
             }
             else
             {
                 warning.Message.ShouldContain("no matching start time");
-                warning.Message.ShouldNotContain("restart-session-runner");
+                warning.Message.ShouldContain("close only that process");
+                warning.Message.ShouldContain("scripts/antiphon restart-session-runner");
+                warning.Message.ShouldNotContain("cannot restore");
             }
         }
         await using var scan = schema.CreateDbContext();
@@ -1368,12 +1371,13 @@ public class AgentSessionServiceIntegrationTests
 
         refusal.Code.ShouldBe("agent_delete_session_live");
         refusal.Message.ShouldContain(h.SessionId.ToString());
-        refusal.Message.ShouldContain("sessionGenerationV1");
+        refusal.Message.ShouldContain("close only that process");
         refusal.Message.ShouldContain("scripts/antiphon restart-session-runner");
+        refusal.Message.ShouldContain("Otherwise check the runner is connected, and retry.");
+        refusal.Message.ShouldNotContain("sessionGenerationV1");
+        refusal.Message.ShouldNotContain("cannot restore");
         refusal.Message.ShouldNotContain("--hard");
         refusal.Message.ShouldNotContain("--kill-sessions");
-        refusal.Message.ShouldContain("no matching start time");
-        refusal.Message.ShouldContain("verify");
         refusal.Message.ShouldNotContain("Stop the session, then delete the agent");
         await using var verify = CreateContext();
         (await verify.Agents.AnyAsync(a => a.Id == h.AgentId)).ShouldBeTrue();
@@ -1738,8 +1742,10 @@ public class AgentSessionServiceIntegrationTests
         var warning = alerts.Items.ShouldHaveSingleItem();
         warning.SessionId.ShouldBe(session.Id);
         warning.Severity.ShouldBe(AlertSeverity.Warning);
-        warning.Detail.ShouldContain("sessionGenerationV1");
-        warning.Detail.ShouldContain("scripts/antiphon restart-session-runner");
+        var legacy = warning.Detail.ShouldNotBeNull();
+        legacy.ShouldContain("too old to tell this session's process from another");
+        legacy.ShouldContain("scripts/antiphon restart-session-runner");
+        legacy.ShouldNotContain("sessionGenerationV1");
     }
 
     [Test]
@@ -1769,9 +1775,15 @@ public class AgentSessionServiceIntegrationTests
         warning.SessionId.ShouldBe(session.Id);
         var detail = warning.Detail.ShouldNotBeNull();
         detail.ShouldContain("no matching start time");
-        detail.ShouldContain("verify");
-        detail.ShouldNotContain("restart-session-runner");
-        (await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == session.Id)).Status.ShouldBe(SessionStatus.Stopping);
+        detail.ShouldContain("close only that process");
+        detail.ShouldContain("scripts/antiphon restart-session-runner");
+        detail.ShouldContain("main checkout");
+        detail.ShouldNotContain("cannot restore");
+        detail.ShouldNotContain("generation");
+        var row = await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == session.Id);
+        row.Status.ShouldBe(SessionStatus.Stopping);
+        row.FailureReason.ShouldBe(
+            "The process has no matching start time for this session. To avoid closing someone else's work, close only that process, then run scripts/antiphon restart-session-runner from the main checkout on the desktop, then retry.");
     }
 
     [Test]
@@ -1799,7 +1811,11 @@ public class AgentSessionServiceIntegrationTests
         runner.CapabilityFailure = null;
         runner.AdvertiseSessionGeneration = false;
         await service.KillAsync(session.Id, SessionTerminationSource.OperatorRequest, default);
-        alerts.Items.ShouldHaveSingleItem().Detail.ShouldContain("sessionGenerationV1");
+        var preserved = alerts.Items.ShouldHaveSingleItem().Detail.ShouldNotBeNull();
+        preserved.ShouldContain("too old to tell this session's process from another");
+        preserved.ShouldNotContain("sessionGenerationV1");
+        (await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == session.Id)).FailureReason
+            .ShouldBe("The desktop runner is too old to tell this session's process from another. From the main checkout on the desktop, run scripts/antiphon restart-session-runner, then retry.");
         runner.KillCalls.ShouldBe(0);
         runner.KillGenerationCalls.ShouldBeEmpty();
     }

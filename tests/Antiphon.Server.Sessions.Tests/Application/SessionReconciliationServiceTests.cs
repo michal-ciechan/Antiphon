@@ -1135,7 +1135,11 @@ public class SessionReconciliationServiceTests
                 .ShouldHaveSingleItem();
             refusal.Severity.ShouldBe(AlertSeverity.Warning);
             refusal.SessionId.ShouldBe(sessionId);
-            refusal.Detail.ShouldNotBeNull().ShouldContain("no matching start time");
+            var mismatch = refusal.Detail.ShouldNotBeNull();
+            mismatch.ShouldContain("no matching start time");
+            mismatch.ShouldContain("close only that process");
+            mismatch.ShouldContain("scripts/antiphon restart-session-runner");
+            mismatch.ShouldNotContain("cannot restore");
         }
         finally
         {
@@ -1176,7 +1180,10 @@ public class SessionReconciliationServiceTests
                 .ShouldHaveSingleItem();
             refusal.Severity.ShouldBe(AlertSeverity.Warning);
             refusal.SessionId.ShouldBe(sessionId);
-            refusal.Detail.ShouldNotBeNull().ShouldContain("scripts/antiphon restart-session-runner");
+            var legacy = refusal.Detail.ShouldNotBeNull();
+            legacy.ShouldContain("too old to tell this session's process from another");
+            legacy.ShouldContain("scripts/antiphon restart-session-runner");
+            legacy.ShouldNotContain("sessionGenerationV1");
 
             runner.Features = null;
             await using var db2 = CreateContext();
