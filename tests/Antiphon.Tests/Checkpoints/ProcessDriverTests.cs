@@ -15,7 +15,7 @@ public sealed class ProcessDriverTests : CheckpointTestBase
             "ASPNETCORE_URLS", "DOTNET_URLS", "ASPNETCORE_HTTP_PORTS", "DOTNET_HTTPS_PORTS",
             "sessionrunner__Herdr__Enabled", "PhoneHome__ServerOrigin", "PhoneHome__SecretPath",
             "ConnectionStrings__DefaultConnection", "CUSTOMCONNSTR_Messaging", "Messaging__BootstrapServers",
-            "ANTIPHON_API", "ANTIPHON_TASK_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
+            "ANTIPHON_API", "ANTIPHON_TASK_TOKEN", "ANTIPHON_TASK_ID", "ANTIPHON_SESSION_ID", "CLAUDE_CODE_OAUTH_TOKEN",
             StorageCase.Worktree, StorageCase.Hold, "ANTIPHON_CHECKPOINT_NONCE",
         ];
         var saved = keys.ToDictionary(key => key, Environment.GetEnvironmentVariable);
@@ -74,7 +74,9 @@ public sealed class ProcessDriverTests : CheckpointTestBase
         var child = factory.Runs.Single().StartInfo.Environment;
         child.ContainsKey(StorageCase.Worktree).ShouldBeFalse();
         child.ContainsKey(StorageCase.Hold).ShouldBeFalse();
-        foreach (var key in new[] { "ANTIPHON_TASK_ID", "ANTIPHON_SESSION_ID", "ANTIPHON_BUILD_SLOT_MAXCPUCOUNT", "OTHER" })
+        child.ContainsKey("ANTIPHON_TASK_ID").ShouldBeFalse();
+        child.ContainsKey("ANTIPHON_SESSION_ID").ShouldBeFalse();
+        foreach (var key in new[] { "ANTIPHON_BUILD_SLOT_MAXCPUCOUNT", "OTHER" })
             child[key].ShouldBe(env[key]);
     }
 

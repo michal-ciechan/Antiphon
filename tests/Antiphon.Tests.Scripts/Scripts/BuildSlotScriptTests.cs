@@ -195,7 +195,7 @@ public sealed class BuildSlotScriptTests
         [
             "ASPNETCORE_URLS", "DOTNET_URLS", "ASPNETCORE_HTTPS_PORTS", "SessionRunner__BuildSlots__MaxCpuCount",
             "phonehome__Enabled", "ConnectionStrings__DefaultConnection", "Messaging__BootstrapServers",
-            "ANTIPHON_API", "ANTIPHON_TASK_TOKEN", "ANTIPHON_PHONE_HOME_SECRET_SOURCE",
+            "ANTIPHON_API", "ANTIPHON_TASK_TOKEN", "ANTIPHON_TASK_ID", "ANTIPHON_SESSION_ID", "ANTIPHON_PHONE_HOME_SECRET_SOURCE",
             "ANTIPHON_CHECKPOINT_WORKTREE", "ANTIPHON_CHECKPOINT_HOLD_GIB",
         ];
         const string explicitKey = "ASPNETCORE_HTTP_PORTS";
@@ -244,6 +244,53 @@ public sealed class BuildSlotScriptTests
         {
             foreach (var (key, value) in saved)
                 Environment.SetEnvironmentVariable(key, value);
+        }
+    }
+
+    [Test, NotInParallel]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void C2862_failed_diagnostic_preserves_the_child_exit(bool closed)
+    {
+        const string key = "ANTIPHON_CHECKPOINT_HOLD_GIB";
+        var saved = Environment.GetEnvironmentVariable(key);
+        try
+        {
+            Environment.SetEnvironmentVariable(key, "23");
+            using var world = new SlotWorld();
+            using var stderr = new UnwritableStderr(closed);
+            using var output = new StringWriter();
+            world.RealChildren = BuildSlotHost.Production(world.Fixture.Out, stderr, null, CancellationToken.None, output).Children;
+            world.Variables["PATH"] = Environment.GetEnvironmentVariable("PATH");
+            var options = new BuildSlotOptions
+            {
+                Label = "c2862-stderr",
+                Command = ["dotnet", "exec", Harness, "cli-echo"],
+                WorkingDirectory = world.Fixture.Root,
+                Environment = new Dictionary<string, string> { ["CLI_ECHO_EXIT"] = "23", ["CLI_ECHO_ENV"] = key },
+            };
+
+            BuildSlot.Run(options, world.Host()).ShouldBe(23);
+            stderr.Attempts.ShouldBe(1);
+            using var echo = JsonDocument.Parse(output.ToString());
+            echo.RootElement.GetProperty("environment").GetProperty(key).ValueKind.ShouldBe(JsonValueKind.Null);
+            world.Order().ShouldBe("POST,DELETE");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(key, saved);
+        }
+    }
+
+    private sealed class UnwritableStderr(bool closed) : StringWriter
+    {
+        public int Attempts { get; private set; }
+
+        public override void WriteLine(string? value)
+        {
+            Attempts++;
+            if (closed) throw new ObjectDisposedException(nameof(UnwritableStderr));
+            throw new IOException("No space left on device");
         }
     }
 
