@@ -31,12 +31,8 @@ internal static partial class AssemblyHooks
     }
 
     [After(Assembly)]
-    public static async Task DisposeAsync()
-    {
-        // The dispatch fixture shares one seed repository and one phone-home host for the whole run.
-        try { await RefOnlyDispatchFixture.DisposeSharedAsync(); }
-        finally { await WebTestAssemblyBootstrap.DisposeAsync(); }
-    }
+    // The dispatch fixture shares one seed repository and one phone-home host for the whole run.
+    public static Task DisposeAsync() => WebTestAssemblyBootstrap.DisposeAsync(RefOnlyDispatchFixture.DisposeSharedAsync);
 
     private static void RequireLimiter<TLimit>(params Type[] types) where TLimit : TUnit.Core.Interfaces.IParallelLimit, new()
     {

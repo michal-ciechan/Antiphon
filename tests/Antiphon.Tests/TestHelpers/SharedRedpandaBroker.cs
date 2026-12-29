@@ -301,5 +301,10 @@ internal sealed class SharedRedpandaBroker(Func<Task<RedpandaContainer>> start, 
 internal static class SharedRedpandaBrokerHooks
 {
     [After(Assembly)]
-    public static Task StopSharedBrokersAsync() => SharedRedpandaBroker.C519.StopAsync(TimeSpan.FromSeconds(60));
+    public static async Task StopSharedBrokersAsync()
+    {
+        // The After(Class) of a C519 class can still delete topics on this broker.
+        await WebTestAssemblyBootstrap.WaitForClassTeardownsAsync();
+        await SharedRedpandaBroker.C519.StopAsync(TimeSpan.FromSeconds(60));
+    }
 }
