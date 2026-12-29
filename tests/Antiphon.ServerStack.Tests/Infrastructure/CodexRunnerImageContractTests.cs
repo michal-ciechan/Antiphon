@@ -28,6 +28,9 @@ public sealed class CodexRunnerImageContractTests
     // Microsoft's 9.0.20 release metadata, sdk.files dotnet-sdk-linux-x64.tar.gz.
     private const string Net9SdkSha512 = "e8685293a3512178e0de1bb3c1663e31fdf9d761af705094bf833cc1ff6b9a18c543aa4141f0216503c98039c719585a6d32905b0bbb3279e93b7e7616e047c3";
 
+    // Microsoft's 9.0.23 release metadata, the same file entry: the packs that SDK 10.0.405 selects (CARD-0916).
+    private const string Net9DefaultSdkSha512 = "612bae8e90be6e69b65b904647b88a28d0d8c4d79ed4b208d9fdfa61ab34be57e6fd018ab46c3897dc08aad203380130e6af3e748f742a09aa11f8f189cab7e8";
+
     // npm's dist.integrity for @openai/codex@0.177.4-linux-x64, verified against the downloaded tarball on
     // 2026-12-13 (CARD-2437; sha512sum of codex-0.177.4-linux-x64.tgz equals this value in hex).
     private const string NpmIntegrity =
@@ -249,10 +252,21 @@ public sealed class CodexRunnerImageContractTests
             });
         install.ShouldContain("&& rm /tmp/net9-sdk.tar.gz");
 
+        // CARD-0916: the SDK-selected packs come from their own archive through the same install chain.
+        var defaults = stages.Single(stage => stage.Name == "net9-default-packs").Body;
+        defaults.ShouldContain("ARG NET9_DEFAULT_SDK_VERSION=9.0.321\n", customMessage: "default-pin-pair");
+        defaults.ShouldContain("ARG NET9_DEFAULT_PACK_VERSION=9.0.23\n", customMessage: "default-pin-pair");
+        defaults.ShouldContain("ARG NET9_DEFAULT_SDK_SHA512=" + Net9DefaultSdkSha512 + "\n", customMessage: "default-pin-pair");
+        Run(defaults, "dotnet-sdk-${NET9_DEFAULT_SDK_VERSION}-linux-x64.tar.gz")
+            .Replace("NET9_DEFAULT_", "NET9_").Replace("/opt/net9-default-packs", "/opt/net9-packs")
+            .ShouldBe(install, "default-pack-install-chain");
+
         stages.Single(stage => stage.Name == "build").From.ShouldContain("sdk:10.0", customMessage: "sdk10-policy");
         var testing = stages.Single(stage => stage.Name == "session-testing").Body;
         Order(testing, "COPY --from=build /usr/share/dotnet /usr/share/dotnet",
             "COPY --from=net9-packs /opt/net9-packs/packs/ /usr/share/dotnet/packs/").ShouldBeTrue("packs-visible-after-sdk-copy");
+        Order(testing, "COPY --from=build /usr/share/dotnet /usr/share/dotnet",
+            "COPY --from=net9-default-packs /opt/net9-default-packs/packs/ /usr/share/dotnet/packs/").ShouldBeTrue("default-packs-visible-after-sdk-copy");
         dockerfile.ShouldContain("dotnet --list-sdks | grep -E '^10\\.'");
 
         var probe = Read("docker/session-runner-grok/verify-codex-image.sh");
