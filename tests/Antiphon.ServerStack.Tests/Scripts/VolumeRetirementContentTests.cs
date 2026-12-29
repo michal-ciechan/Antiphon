@@ -844,8 +844,13 @@ public sealed class VolumeRetirementContentTests(VolumeRetirementContentSeed rep
             """);
         setup.Exit.ShouldBe(0, setup.Output);
         var dotGit = Path.Combine(nested, ".git");
-        const string admin = "../.fixture-admin";
-        Directory.Move(dotGit, Path.GetFullPath(Path.Combine(nested, admin)));
+        const string admin = ".fixture-admin";
+        var adminPath = Path.Combine(nested, admin);
+        Directory.Move(dotGit, adminPath);
+        // Keep the common directory within the fixture so its audit path identifies the
+        // nested checkout. Exclude the directory from the checkout's status.
+        var info = Directory.CreateDirectory(Path.Combine(adminPath, "info"));
+        await File.AppendAllTextAsync(Path.Combine(info.FullName, "exclude"), "\n/.fixture-admin/\n");
         if (symlink)
             Directory.CreateSymbolicLink(dotGit, admin);
         else
