@@ -458,12 +458,20 @@ public sealed class QualificationSupervisorTests
         var world = runs.World;
         var checkout = world.Directory("checkout");
         var state = world.Directory("state");
+        const string api = "http://127.0.0.1:1";
+        var operatorTokenFile = Path.Combine(state, "operator-token");
         world.Git.Reply("rev-parse", new NightlyGitResult(0, "0123456789abcdef0123456789abcdef01234567" + Environment.NewLine));
         var launcher = new RecordingLauncher(_ => new NightlyLaunchResult { ExitCode = 7 });
         var host = new NightlyHost
         {
             Clock = world.Clock, Git = world.Git.Run, Launcher = launcher, Processes = world.Processes, Probe = world.Probe, Out = world.Fixture.Out,
             Error = world.Fixture.Error, Trace = world.Fixture.Trace, Qualification = world.Seams,
+            Variables = key => key switch
+            {
+                "ANTIPHON_API" => api,
+                "ANTIPHON_OPERATOR_TOKEN_FILE" => operatorTokenFile,
+                _ => null!,
+            },
         };
         var config = LaunchRecord(world, "go", checkout, "-NoSync", "-RunId", Run, "-StateRoot", state);
         var slots = new List<(BuildSlotOptions Options, TextWriter? Capture)>();
@@ -482,6 +490,11 @@ public sealed class QualificationSupervisorTests
         {
             "C:/pwsh/pwsh.exe", "-NoProfile", "-File", Path.Combine(checkout, "scripts", "nightly-run.ps1"), "-NoSync", "-RunId", Run, "-StateRoot", state,
         });
+        var child = BuildSlotProcesses.StartInfo(new BuildSlotChild(slot.Options.Command[0], slot.Options.Command.Skip(1).ToArray(),
+            checkout, slot.Options.Environment, 0));
+        child.Environment.GetValueOrDefault("ANTIPHON_API").ShouldBe(api, "the qualification controller can address its report server");
+        child.Environment.GetValueOrDefault("ANTIPHON_OPERATOR_TOKEN_FILE")
+            .ShouldBe(operatorTokenFile, "the qualification controller can authenticate its report");
         world.Out.ShouldContain("build-slot -> nightly-run -NoSync -RunId " + Run);
         world.Out.ShouldContain(" exit 7");
     }
