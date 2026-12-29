@@ -29750,12 +29750,10 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LiveFixtureText.cs",
-      "classes": 33,
+      "classes": 31,
       "reason": "cap",
-      "owed": 8,
+      "owed": 6,
       "first": [
-        "GrokRulesAutoCompactionCalibrationTests",
-        "GrokRulesCompactionAcceptanceTests",
         "GrokSignInRuntimeTests",
         "HostJqPrerequisiteScriptTests",
         "NightlyNativeOwnershipTests",
@@ -29764,8 +29762,6 @@
         "VolumeRetirementReceiptTests"
       ],
       "owedClasses": [
-        "GrokRulesAutoCompactionCalibrationTests",
-        "GrokRulesCompactionAcceptanceTests",
         "GrokSignInRuntimeTests",
         "HostJqPrerequisiteScriptTests",
         "NightlyNativeOwnershipTests",
@@ -60240,6 +60236,8 @@
       "classes": [
         "Card1619LinuxHostExitTests",
         "Card1619StopIntentTests",
+        "Card1653FreshLaunchIdentityTests",
+        "Card1653SocketDirTests",
         "DirectSessionRunnerClientDisposalTests",
         "HostCustodyTests",
         "LinuxPtyHostLauncherTests",
@@ -61460,6 +61458,7 @@
       "path": "src/Antiphon.SessionRunner.Contracts/LinuxProcessIdentity.cs",
       "classes": [
         "Card1619LinuxStopIntentTests",
+        "Card1653FreshLaunchIdentityTests",
         "HerdrAdoptionSweepTests",
         "HerdrPaneChildKillTests",
         "LandIndexCustodyTests",
@@ -72134,6 +72133,7 @@
       "classes": [
         "CodexBootPointerCanaryTests",
         "CodexBootWedgeProbeTests",
+        "CodexCommandLengthSessionTests",
         "CodexHerdrRealCliStubProxyCanaryTests",
         "CodexRealCliStubProxyCanaryTests",
         "CodexRealServiceAdapterTests",
@@ -74380,8 +74380,6 @@
         "BuildSlotEndToEndTests",
         "BuildSlotScriptTests",
         "C1793SessionPwshCacheTests",
-        "Card1653FreshLaunchIdentityTests",
-        "Card1653SocketDirTests",
         "CardFileGitFailureAcceptanceTests",
         "ChannelOutboundRecoveryTests",
         "ClaudeCompactionCanaryTests",
@@ -74394,6 +74392,8 @@
         "FakeClaudeContractTests",
         "FakeGrokContractTests",
         "GrokDelegateEndToEndTests",
+        "GrokRulesAutoCompactionCalibrationTests",
+        "GrokRulesCompactionAcceptanceTests",
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesLiveMappedDispatchTests",
         "HerdrAlwaysOnChannelParityTests",
