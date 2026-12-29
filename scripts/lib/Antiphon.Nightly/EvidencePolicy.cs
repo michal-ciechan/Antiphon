@@ -461,7 +461,8 @@ namespace Antiphon.Nightly
             internal byte[] Read(params string[] arguments)
             {
                 var result = git(repository, arguments);
-                if (result == null || result.ExitCode != 0 || result.Bytes == null) throw new EvidenceRefusal("git_result_" + arguments[0]);
+                if (result == null || result.ExitCode != 0 || result.Bytes == null)
+                    throw new EvidenceRefusal("git_result_" + arguments[0] + (arguments[0] == "cat-file" ? " oid=" + arguments[^1] : ""));
                 return result.Bytes;
             }
 
@@ -544,7 +545,7 @@ namespace Antiphon.Nightly
             internal long BlobSize(string oid)
             {
                 var text = ReadLine("cat-file", "-s", oid);
-                if (!Count.IsMatch(text) || !long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var size)) throw new EvidenceRefusal("blob_size");
+                if (!Count.IsMatch(text) || !long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var size)) throw new EvidenceRefusal("blob_size oid=" + oid);
                 return size;
             }
 
@@ -563,7 +564,7 @@ namespace Antiphon.Nightly
                     {
                         if (fields[0] != "160000" || fields[3] != "-") throw new EvidenceRefusal("tree_gitlink");
                     }
-                    else if (!Count.IsMatch(fields[3]) || !long.TryParse(fields[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out size)) throw new EvidenceRefusal("tree_size");
+                    else if (!Count.IsMatch(fields[3]) || !long.TryParse(fields[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out size)) throw new EvidenceRefusal("tree_size oid=" + fields[2]);
                     var path = record.Substring(tab + 1);
                     if (!IsSafePath(path)) throw new EvidenceRefusal("tree_path");
                     entries.Add(new TreeEntry { Path = path, Mode = fields[0], Oid = fields[2], Bytes = size, Type = fields[1] });
