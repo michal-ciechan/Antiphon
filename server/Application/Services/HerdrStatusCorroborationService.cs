@@ -157,6 +157,7 @@ public sealed class HerdrStatusCorroborationService : IHerdrStatusCorroboration
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            work.Discard();
             _logger.LogDebug(ex, "Herdr corroboration evaluation failed for {SessionId}", sessionId);
             return false;
         }
