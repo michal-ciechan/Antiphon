@@ -84,6 +84,37 @@ public class DecisionCardNotifierTests
         (await h.NotifiedAtAsync(card)).ShouldNotBeNull();
     }
 
+    /// <summary>A card edited while its ping went out cannot take the stamp. That is its own failure: the next card's
+    /// stamp must be saved, or it is pinged again on every sweep.</summary>
+    [Test]
+    public async Task A_card_edited_during_its_ping_does_not_cost_the_next_card_its_stamp()
+    {
+        var producer = new FirstSendProducer();
+        await using var h = await Harness.CreateAsync(producer);
+        await h.SeedChannelAsync();
+        Guid[] cards = [await h.SeedDecisionAsync("First?"), await h.SeedDecisionAsync("Second?")];
+        Guid Pinged(ChannelReply reply) => cards.Single(id => reply.Text!.Contains($"CARD-{id.ToString("N")[..4]}"));
+        producer.OnFirstSend = async reply =>
+        {
+            var target = Pinged(reply);
+            await using var other = h.NewDb();
+            var card = await other.Cards.SingleAsync(c => c.Id == target);
+            card.Title = "Edited meanwhile";
+            card.ConcurrencyToken = Guid.NewGuid();
+            await other.SaveChangesAsync();
+        };
+
+        await h.Notifier.SweepAsync(CancellationToken.None);
+        var edited = Pinged(producer.Sent[0]);
+        var next = cards.Single(id => id != edited);
+        (await h.NotifiedAtAsync(edited)).ShouldBeNull();
+        (await h.NotifiedAtAsync(next)).ShouldNotBeNull();
+
+        await h.Notifier.SweepAsync(CancellationToken.None);
+        producer.Sent.Count(reply => Pinged(reply) == next).ShouldBe(1);
+        (await h.NotifiedAtAsync(edited)).ShouldNotBeNull("the next sweep reads the edited card and stamps it");
+    }
+
     [Test]
     public async Task Wake_on_decision_false_sends_nothing()
     {
@@ -202,6 +233,8 @@ public class DecisionCardNotifierTests
             await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(_schema.ConnectionString));
             return await db.Cards.Where(c => c.Id == cardId).Select(c => c.DecisionNotifiedAt).SingleAsync();
         }
+
+        public AppDbContext NewDb() => new(TestDbFixture.CreateDbContextOptions(_schema.ConnectionString));
 
         public async ValueTask DisposeAsync()
         {

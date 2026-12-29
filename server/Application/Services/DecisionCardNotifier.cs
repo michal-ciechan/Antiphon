@@ -38,8 +38,14 @@ public sealed class DecisionCardNotifier
         if (decisions.Count == 0) return;
 
         var cards = await _store.ListDecisionCardsAsync(decisions.Keys, ct);
-        foreach (var card in cards)
+        var forgotten = false;
+        foreach (var listed in cards)
         {
+            // A failed card took the tracked state of the others with it: read this one again.
+            var card = forgotten
+                ? (await _store.ListDecisionCardsAsync([listed.Id], ct)).SingleOrDefault()
+                : listed;
+            if (card is null) continue;
             var item = decisions[card.Id];
             if (card.DecisionNotifiedAt is not null && card.DecisionNotifiedAt >= item.SinceUtc) continue;
             try
@@ -53,6 +59,9 @@ public sealed class DecisionCardNotifier
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                // CARD-2866: an unsaved stamp would fail the save of every later card, which is then pinged again.
+                _work.Discard();
+                forgotten = true;
                 _logger.LogWarning(ex, "Decision card ping for {CardId} failed", card.Id);
             }
         }
