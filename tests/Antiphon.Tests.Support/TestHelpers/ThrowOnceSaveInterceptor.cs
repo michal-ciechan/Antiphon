@@ -16,23 +16,27 @@ public sealed class ThrowOnceSaveInterceptor : SaveChangesInterceptor
     /// database) cannot use up the one shot. It is evaluated at SavingChanges, before the
     /// change tracker accepts the changes.
     /// </param>
-    public ThrowOnceSaveInterceptor(bool onSaving = true, bool onSaved = false, Func<DbContext, bool>? when = null)
+    /// <param name="fault">What the save throws instead, for example the cancellation of a server stop.</param>
+    public ThrowOnceSaveInterceptor(bool onSaving = true, bool onSaved = false, Func<DbContext, bool>? when = null,
+        Exception? fault = null)
     {
         ThrowOnSaving = onSaving;
         ThrowOnSaved = onSaved;
         When = when;
+        Fault = fault;
     }
 
     public bool ThrowOnSaving { get; }
     public bool ThrowOnSaved { get; }
     public Func<DbContext, bool>? When { get; }
+    public Exception? Fault { get; }
 
     public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
         DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
     {
         _targeted = When is null || (eventData.Context is { } context && When(context));
         if (ThrowOnSaving && _targeted && Interlocked.Exchange(ref _saving, 1) == 0)
-            throw new InvalidOperationException("ThrowOnceSaveInterceptor: SavingChangesAsync");
+            throw Fault ?? new InvalidOperationException("ThrowOnceSaveInterceptor: SavingChangesAsync");
         return base.SavingChangesAsync(eventData, result, cancellationToken);
     }
 

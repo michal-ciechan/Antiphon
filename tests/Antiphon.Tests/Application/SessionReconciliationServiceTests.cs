@@ -1536,6 +1536,79 @@ public class SessionReconciliationServiceTests
     public Task A_failed_or_superseded_transition_never_counts_and_a_post_commit_publish_failure_never_refunds(string shape) =>
         TransitionFailureShapeAsync(shape, foreign: null);
 
+    /// <summary>The scan goes on after a re-adoption that could not be saved. The agent pass saves through the same
+    /// context, so it must not write the rolled-back re-adoption along with its own change.</summary>
+    [Test]
+    public async Task A_failed_re_adoption_is_not_written_by_the_later_agent_pass()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        Store.Value = schema.ConnectionString;
+        var phantom = await SeedAgentAsync(NewMarker(), AgentStatus.Running, Guid.NewGuid(), DateTime.UtcNow.AddHours(-1));
+        await TransitionFailureShapeAsync("save", foreign: null);
+        await using var db = CreateContext();
+        (await db.Agents.SingleAsync(a => a.Id == phantom)).Status.ShouldBe(AgentStatus.Failed, "the agent pass saved");
+    }
+
+    /// <summary>A server stop during that save ends the scan instead. What it left must not wait in the context either:
+    /// whoever saves through it next would write it without the row lock and the generation check.</summary>
+    [Test]
+    public async Task A_re_adoption_cancelled_in_its_save_leaves_nothing_for_a_later_save()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        Store.Value = schema.ConnectionString;
+        var (agentId, sessionId, startedAt) = await SeedWorkingAgentWithSessionAsync(
+            NewMarker(), SessionStatus.Failed, staleAgent: true, agentStatus: AgentStatus.Failed);
+        var flapState = new SessionReAdoptionState();
+        await using (var scan = CreateContext(new ThrowOnceSaveInterceptor(
+            when: db => db.ChangeTracker.Entries<AgentSession>().Any(e => e.State == EntityState.Modified),
+            fault: new OperationCanceledException())))
+        {
+            var service = BuildService(scan, RunnerRunning(sessionId, startedAt), new MockEventBus(), reAdoptions: flapState);
+            await Should.ThrowAsync<OperationCanceledException>(() => service.ScanAsync(CancellationToken.None));
+            await scan.SaveChangesAsync();
+        }
+
+        flapState.CountFor(sessionId).ShouldBe(0);
+        await using var verify = CreateContext();
+        (await verify.AgentSessions.SingleAsync(s => s.Id == sessionId)).Status.ShouldBe(SessionStatus.Failed);
+        (await verify.Agents.SingleAsync(a => a.Id == agentId)).Status.ShouldBe(AgentStatus.Failed);
+        (await verify.AgentIncidents.CountAsync(i => i.SessionId == sessionId)).ShouldBe(0);
+    }
+
+    /// <summary>Forgetting one failed re-adoption must not lose the next one in the same scan, whose row was read
+    /// before the failure.</summary>
+    [Test]
+    public async Task A_failed_re_adoption_does_not_stop_the_next_one_in_the_same_scan()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        Store.Value = schema.ConnectionString;
+        var (_, first, firstStart) = await SeedWorkingAgentWithSessionAsync(
+            NewMarker(), SessionStatus.Failed, staleAgent: true, agentStatus: AgentStatus.Failed);
+        var (secondAgent, second, secondStart) = await SeedWorkingAgentWithSessionAsync(
+            NewMarker(), SessionStatus.Failed, staleAgent: true, agentStatus: AgentStatus.Failed);
+        var flapState = new SessionReAdoptionState();
+        var runner = RunnerRunning(first, firstStart);
+        runner.Sessions = [.. runner.Sessions, .. RunnerRunning(second, secondStart).Sessions];
+        await using (var scan = CreateContext(new ThrowOnceSaveInterceptor(when: db => db.ChangeTracker.Entries<AgentSession>()
+            .Any(e => e.State == EntityState.Modified && e.Entity.Id == first))))
+            (await BuildService(scan, runner, new MockEventBus(), reAdoptions: flapState).ScanAsync(CancellationToken.None))
+                .ShouldBe(1);
+
+        await using (var verify = CreateContext())
+        {
+            (await verify.AgentSessions.SingleAsync(s => s.Id == first)).Status.ShouldBe(SessionStatus.Failed);
+            (await verify.AgentSessions.SingleAsync(s => s.Id == second)).Status.ShouldBe(SessionStatus.Running);
+            (await verify.Agents.SingleAsync(a => a.Id == secondAgent)).Status.ShouldBe(AgentStatus.Running);
+        }
+
+        await using (var scan = CreateContext())
+            await BuildService(scan, runner, new MockEventBus(), reAdoptions: flapState).ScanAsync(CancellationToken.None);
+        flapState.CountFor(first).ShouldBe(1, "the next scan re-adopts it under the lock and counts it");
+        await using var after = CreateContext();
+        (await after.AgentSessions.SingleAsync(s => s.Id == first)).Status.ShouldBe(SessionStatus.Running);
+        (await after.AgentIncidents.CountAsync(i => i.SessionId == first)).ShouldBe(1);
+    }
+
     private static async Task TransitionFailureShapeAsync(string shape, SessionRunnerSessionDto? foreign)
     {
         var marker = NewMarker();
