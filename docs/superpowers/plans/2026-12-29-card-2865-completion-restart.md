@@ -8,7 +8,7 @@ Save a TaskCompletion obligation with every reported session settlement and canc
 
 - V-1 kills a server host after PostgreSQL commits and before a queue insertion. Cover Blocked and Failed with and without a profile, Succeeded and Canceled. A new host sees one saved note keyed to the event.
 - V-2 checks ordinary stop, repeated startup, and another restart after one submitted UserPrompt before confirmation. Require one queue identity and the exact transcript sequence. Record EF commands for the ordinary settle including immediate reconciliation.
-- V-3 stops the caller. Leave an unattempted linked Pending row without input or false receipt. At receipt expiry cancel it and close the note even for Blocked if the caller is gone.
+- V-3 stops the caller or holds its turn open. After eight days a Blocked task's current question or earlier Completed report followed by a land conflict still has one linked Pending row with zero attempts and no receipt. On return the caller gets one prompt for that note. Only Succeeded, Failed and Canceled tasks lose an unsent completion at the seven-day deadline.
 - V-4 exercises the standing caller's Fresh start through a single confirmed prompt on the new session, with and without the first queue insert.
 - V-5 loses the queue insert after a dispatched unsafe cleanup failure. Require the saved Failed event and linked obligation, then one confirmed prompt. Recover dead-session failures by the same key.
 - V-6 pauses the first server before the save and lets another cancel or settle the same report. Require one event, one note and one row. Lock the task before session and provider rows and check the original attempt and status under that lock.
@@ -25,13 +25,22 @@ Save a TaskCompletion obligation with every reported session settlement and canc
 | Competing servers reach the save | The committed end and one note survive. | Two_servers_commit_one_end |
 | Host dies after commit, before insert | Startup queues the saved event once for all six report variants. | Hard_stop_after_commit_recovers_one_prompt |
 | Failure saved but insert lost | One failure report on recovery. | Post_dispatch_failure_recovers_after_queue_insert_is_lost |
-| Caller stops, then resumes or stays away | Pending until return, then one prompt. After expiry no input or false receipt. | Stopped_caller_keeps_the_obligation_without_a_submission (both) |
+| Caller stops or cannot take input during a turn | A Blocked question stays Pending even after eight days. One prompt when the caller resumes or the turn ends. | Stopped_caller_keeps_the_obligation_without_a_submission (both), Deaf_caller_gets_the_question_once_when_its_turn_finally_ends |
+| Caller stays away after the task succeeds, fails or is canceled | Pending just before seven days. At seven days the row is canceled without a receipt. No prompt on return. | Finished_task_unsent_note_expires_after_seven_days (all three) |
 | Fresh replaces the caller before recovery, during insert or after insert | Only the successor gets the pending report. | Fresh_start_carries_the_stopped_callers_note_to_one_confirmed_prompt (all three) |
 | Task is retried and requeued | The old unsent report remains history. | Obsolete_end_is_closed_before_first_send, PreDispatchFailureDeliveryTests.Pre_dispatch_snapshot_survives_task_retry |
 | Blocked task is answered and reopened | No stale question, even when already queued. A later end owns its own report. | Obsolete_end_is_closed_before_first_send, AgentTaskSettlementRaceTests.the_answer_turn_settles_the_task_and_delivers_one_done_note |
-| Land conflicts while caller is busy | The completed report plus the land conflict notice. | Conflict_change_preserves_the_busy_callers_report (false) |
+| Land sets a finished task back to Blocked while the caller is busy | After eight days the caller still gets the original completed report once plus the separate conflict notice. | Conflict_change_preserves_the_busy_callers_report (false) |
 | A helper resolves a merge-back conflict while caller is busy | The original report plus an explicit update naming the owner in the helper's saved header. | Conflict_change_preserves_the_busy_callers_report (true) |
 | Host stops after enqueue, after submission before confirmation, or after receipt | One queue identity, one prompt, confirmation from its transcript sequence. | Ordinary_restart_keeps_one_prompt |
+
+### Cost of keeping an open task's note
+
+**Observed in V-3.** Each unanswered question kept one completion notification and one linked Pending queue row through day eight. The land conflict kept the same pair for the completed report. Its separate land notice follows the request's own lifetime. The caller's return yielded one confirmed prompt per saved completion.
+
+**Operational impact.** For N such unsent completions the scanner can keep revisiting N notifications and their N queue rows indefinitely. The rule sets no overall cap. Operators see the Blocked task in the attention list and, after the warning threshold, unconfirmed receipts grouped by task. A stopped caller does not trigger the separate aged-queue alert. Delivery confirms the note. Answering the question reopens the task and retires its stale input. Cancel or a close that ends the task supersedes the question. A still-current report becomes eligible for expiry when the task finishes, using the original note's age.
+
+**Unknown in production.** The number of affected tasks, their wait times, retained bytes and extra scan time were not measured. The note reserves no extra execution seat. A task waiting for input can itself keep its seat while parking is disabled.
 
 ## Performance budget
 

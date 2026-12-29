@@ -2620,9 +2620,12 @@ The scan carries a late insert to the standing owner's current session too.
 The original snapshot stays fixed. Before first enqueue and first submission,
 check the event against the current attempt and settlement time. A land conflict
 or its resolution keeps the Completed report. The land notice or the helper's
-header conveys the update. Reopened tasks retire stale input. Once attempted, the existing receipt
-rules apply. An unclaimed Blocked report ages out on the same receipt deadline
-as a terminal report, without ending the task or recording a receipt.
+header conveys the update. Reopened tasks retire stale input. Once attempted,
+the existing receipt rules apply. An unsent task completion can expire only
+while the task is Succeeded, Failed or Canceled. The default deadline is seven
+days from the note's creation. While the task is Blocked, its current question
+or a Completed report followed by a land conflict stays pending until the
+caller can receive it or the task changes and supersedes it.
 
 ### Profile-v1 completion obligation (CARD-0544 D-9)
 
