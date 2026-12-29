@@ -8,6 +8,7 @@ import {
   ATTENTION_VISUALS,
   ageSeconds,
   groupOf,
+  groupCensusCount,
   homeBucketCounts,
   homeBucketOf,
   keyOf,
@@ -446,6 +447,17 @@ describe('attentionVisuals', () => {
         item({ kind: 'ParkedMessage', severity: 'Error' }),
       ]),
     ).toEqual({ blocked: 1, broken: 2, review: 1 })
+  })
+
+  it('counts parked critical rows once across loaded and undisplayed rows', () => {
+    const ordinary = item({ kind: 'ParkedMessage', severity: 'Error' })
+    const critical = item({ kind: 'ParkedMessage', severity: 'Critical' })
+    const kindCounts = [{ kind: 'ParkedMessage' as const, count: 3, criticalCount: 2 }]
+    for (const items of [[ordinary], [critical], [ordinary, critical]]) {
+      expect(homeBucketCounts(items, kindCounts)).toEqual({ blocked: 2, broken: 1, review: 0 })
+      expect(groupCensusCount('now', items, kindCounts)).toBe(2)
+      expect(groupCensusCount('broken', items, kindCounts)).toBe(1)
+    }
   })
 
   it('draws CapacityRecoveryExhausted and includes it in every-kind coverage', () => {
