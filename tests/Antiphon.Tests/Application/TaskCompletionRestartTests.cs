@@ -129,7 +129,7 @@ public sealed class TaskCompletionRestartTests
             .Where(n => n.TaskId == request.Id).ToListAsync()).ShouldHaveSingleItem("the end must commit its own caller note");
         var source = await db.AgentTaskEvents.SingleAsync(e => e.Id == committed.SourceEventId);
         source.AgentTaskId.ShouldBe(task.Id);
-        source.At.ShouldBe(task.CompletedAt);
+        source.At.ShouldBe(task.CompletedAt.ShouldNotBeNull());
         committed.Body.ShouldContain(request.Report);
         await ScanAsync(connection);
         await ScanAsync(connection, request.Caller);
