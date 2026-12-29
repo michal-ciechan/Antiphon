@@ -210,11 +210,11 @@ public sealed class SessionReconciliationService
             {
                 if (now - session.LastSeenAt >= TimeSpan.FromMinutes(10))
                 {
-                    await using var transaction = await _unitOfWork.BeginAsync(ct);
+                    await using var step = await LockedStep.BeginAsync(_unitOfWork, ct);
                     if (await _store.DeferCancellationAsync(session, ct) != 1) continue;
                     await RunnerSlotService.RecordDeferredKillAsync(_store.RunnerSlots, _unitOfWork, runnerId,
                         session.Id, session.StartedAt, DirectResumeCancellation.DeferredReason, ct);
-                    await transaction.CommitAsync(ct);
+                    await step.SaveAndCommitAsync(ct);
                     finished++;
                     continue;
                 }

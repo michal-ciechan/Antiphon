@@ -106,6 +106,39 @@ public class PhoneHomeReconciliationTests
         result.Rows.ShouldNotContain(r => r.SessionId == remote.Id);
     }
 
+    [Test]
+    public async Task A_cancellation_that_could_not_be_deferred_is_not_half_written_by_the_next_pass()
+    {
+        const string fencePending = "Waiting for the session runner to fence the canceled resume generation.";
+        const string killDeferred = "Waiting for the deferred kill of a canceled launch.";
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var seed = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var pending = await SeedAsync(seed, "grok-linux", SessionStatus.Stopping);
+        pending.FailureReason = fencePending;
+        pending.LastSeenAt = DateTime.UtcNow.AddMinutes(-11);
+        await seed.SaveChangesAsync();
+        var lost = await SeedAsync(seed, "grok-linux", SessionStatus.Running);
+
+        var fault = new ThrowOnceSaveInterceptor(when: context => context.ChangeTracker.Entries<AgentIncident>()
+            .Any(e => e.State == EntityState.Added && e.Entity.SessionId == pending.Id));
+        await using (var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(
+            TestDbFixture.CreateDbContextOptions(schema.ConnectionString)).AddInterceptors(fault).Options))
+            await Build(db, new InventoryDirectory(new RunnerInventory.Available([]))).ScanAsync(CancellationToken.None);
+
+        await using (var verify = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
+        {
+            (await verify.AgentSessions.SingleAsync(s => s.Id == lost.Id)).Status.ShouldBe(SessionStatus.Failed, "the later pass saved");
+            (await verify.AgentSessions.SingleAsync(s => s.Id == pending.Id)).FailureReason.ShouldBe(fencePending);
+            (await verify.AgentIncidents.CountAsync(i => i.SessionId == pending.Id)).ShouldBe(0, "the deferral was rolled back whole");
+        }
+
+        await using (var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
+            await Build(db, new InventoryDirectory(new RunnerInventory.Available([]))).ScanAsync(CancellationToken.None);
+        await using var after = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        (await after.AgentSessions.SingleAsync(s => s.Id == pending.Id)).FailureReason.ShouldBe(killDeferred);
+        (await after.AgentIncidents.CountAsync(i => i.SessionId == pending.Id)).ShouldBe(1);
+    }
+
     private static async Task<AgentSession> SeedAsync(AppDbContext db, string runnerId, SessionStatus status)
     {
         var session = new AgentSession
