@@ -339,6 +339,23 @@ public sealed class PipelineHandoffPilotTests
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     [Test]
+    public async Task C1840_TaskAdmissionRejectsAChildWithTheWrongRole()
+    {
+        await using var host = await PilotHost.CreateAsync();
+        using var saved = await host.Client.PostAsJsonAsync(host.Url, host.Request("eligible", "bind child"));
+        saved.StatusCode.ShouldBe(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
+        var action = (await saved.Content.ReadFromJsonAsync<PipelineHandoffActionDto>())!.Action;
+        action.NextStage.ShouldBe(AgentTaskRole.Code);
+        var task = new CreateAgentTaskRequest("child", Title: "wrong role", Role: AgentTaskRole.Review,
+            Workspace: WorkspaceMode.Worktree, WorkingDirectory: host.World.RepositoryPath, Card: host.World.Card.Id.ToString());
+
+        using var refused = await host.Client.PostAsJsonAsync($"{host.Url}/{action.Id:D}/child",
+            new PipelineHandoffChildRequest(task, AcceptSpend: true));
+        await AssertProblemAsync(refused, HttpStatusCode.Conflict, "handoff_scope_changed");
+        (await host.ReadAsync()).Action.ChildTaskId.ShouldBeNull();
+    }
+
+    [Test]
     public async Task C1840_ChildPostRejectsMismatchedBinding()
     {
         await using var host = await PilotHost.CreateAsync();

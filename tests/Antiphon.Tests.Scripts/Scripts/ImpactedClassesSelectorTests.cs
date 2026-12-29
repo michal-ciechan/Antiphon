@@ -1589,6 +1589,64 @@ public sealed partial class ImpactedClassesSelectorTests
     }
 
     [Test]
+    public async Task C1945_dispatch_warning_source_selects_only_the_compiling_project()
+    {
+        var result = await RunAsync(Root(), "--path", "tests/Antiphon.E2E/DispatchBaseWarningDeliveryE2ETests.cs", "--json");
+        result.Exit.ShouldBe(0, result.Text);
+        using var json = JsonDocument.Parse(result.Stdout);
+        var rows = FilterRows(json.RootElement, "filters").Concat(FilterRows(json.RootElement, "windowsFilters")).ToList();
+        AssertProjectOf(rows, "DispatchBaseWarningDeliveryE2ETests", "tests/Antiphon.E2E");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C1945_queue_service_selects_the_windows_pretyping_witness(bool merge)
+    {
+        const string path = "server/Application/Services/SessionMessageQueueService.cs";
+        var result = await RunAsync(Root(), merge ? ["--merge-subset", "--path", path, "--json"] : ["--path", path, "--json"]);
+        result.Exit.ShouldBe(0, result.Text);
+        using var json = JsonDocument.Parse(result.Stdout);
+        var windows = FilterRows(json.RootElement, "windowsFilters");
+        AssertProjectOf(windows, "DispatchBaseWarningDeliveryE2ETests", "tests/Antiphon.E2E");
+        windows.ShouldContain(row => row.Filter.Contains("/C540_PreTypingCrashRecoversWarnings", StringComparison.Ordinal));
+        var portable = FilterRows(json.RootElement, "filters");
+        portable.ShouldNotContain(row => row.Filter.Contains("DispatchBaseWarningDeliveryE2ETests", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public async Task A_selected_class_without_a_compiling_project_is_refused_by_name()
+    {
+        var scratch = Path.Combine(Path.GetTempPath(), "impacted-unowned-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            WriteScratch(scratch, "tests/Antiphon.Tests/Antiphon.Tests.csproj", "<Project><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup></Project>");
+            WriteScratch(scratch, "tests/Shared/UnownedTests.cs", "public sealed class UnownedTests { [Test] public void Case() { } }");
+            WriteScratch(scratch, "tests/impacted-classes.json", """{"schema":1,"kinds":[{"id":"unowned","globs":["src/example.cs"],"classes":["UnownedTests"]}]}""");
+            var result = await RunAsync(Root(), "--repo", scratch, "--path", "src/example.cs", "--json");
+            result.Exit.ShouldBe(1, result.Text);
+            result.Text.ShouldContain("no compiling test project for 'UnownedTests'");
+        }
+        finally
+        {
+            DeleteTree(scratch);
+        }
+    }
+
+    [Test]
+    public async Task C1983_runner_compose_selects_readers_and_binds_remote_methods()
+    {
+        var rows = await ProjectRowsAsync(Root(), false, "docker-compose.server2-runner.yml");
+        AssertProjectOf(rows, "DockerStackContractTests", "tests/Antiphon.Tests");
+        AssertProjectOf(rows, "VolumeRetirementWrapperTests", "tests/Antiphon.ServerStack.Tests");
+        var remote = rows.Single(row => row.Filter.Contains("/RemoteScriptContractTests/", StringComparison.Ordinal));
+        remote.Filter.ShouldContain("C1195_Retention_probe_is_app_uid_and_does_not_copy_image_content");
+        remote.Filter.ShouldContain("C1008_Recycle_preserves_tmp_copyup");
+        rows.ShouldNotContain(row => row.Filter.Contains("(RemoteScriptContractTests*)", StringComparison.Ordinal));
+        rows.ShouldNotContain(row => row.Filter.Contains("C1008HostFixtureSetupInsertionTests", StringComparison.Ordinal));
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task C1847_split_tests_and_shared_sources_select_their_compiling_projects(bool merge)
