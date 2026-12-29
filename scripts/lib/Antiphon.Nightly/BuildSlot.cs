@@ -526,6 +526,7 @@ namespace Antiphon.Nightly
             if (child == null) throw new ArgumentNullException(nameof(child));
             var start = new ProcessStartInfo(child.FileName) { UseShellExecute = false, WorkingDirectory = child.WorkingDirectory ?? "" };
             foreach (var argument in child.Arguments ?? Array.Empty<string>()) start.ArgumentList.Add(argument ?? "");
+            Antiphon.Build.BuildChildEnvironment.RemoveProductionSettings(start.Environment);
             foreach (var pair in child.Environment ?? new Dictionary<string, string>())
             {
                 if (pair.Value == null) start.Environment.Remove(pair.Key);

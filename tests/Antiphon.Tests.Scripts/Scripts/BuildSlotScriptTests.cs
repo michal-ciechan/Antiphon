@@ -208,7 +208,7 @@ public sealed class BuildSlotScriptTests
             using var output = new StringWriter();
             world.RealChildren = new BuildSlotProcesses(null, output, CancellationToken.None);
             world.Variables["PATH"] = Environment.GetEnvironmentVariable("PATH");
-            const string cpu = "ANTIPHON_BUILD_SLOT_MAXCPUCOUNT";
+            const string lease = BuildSlotBroker.LeaseVariable;
             var options = new BuildSlotOptions
             {
                 Label = "c0825-environment",
@@ -216,7 +216,7 @@ public sealed class BuildSlotScriptTests
                 WorkingDirectory = world.Fixture.Root,
                 Environment = new Dictionary<string, string>
                 {
-                    ["CLI_ECHO_ENV"] = string.Join(',', removed.Append(explicitKey).Append(cpu)),
+                    ["CLI_ECHO_ENV"] = string.Join(',', removed.Append(explicitKey).Append(lease)),
                     [explicitKey] = "0",
                 },
             };
@@ -226,7 +226,7 @@ public sealed class BuildSlotScriptTests
             removed.Where(key => environment.GetProperty(key).ValueKind != JsonValueKind.Null)
                 .ShouldBeEmpty("the launched command sees no inherited production keys");
             environment.GetProperty(explicitKey).GetString().ShouldBe("0");
-            environment.GetProperty(cpu).GetString().ShouldBe("3");
+            environment.GetProperty(lease).GetString().ShouldBe(Lease);
             world.Order().ShouldBe("POST,DELETE");
         }
         finally

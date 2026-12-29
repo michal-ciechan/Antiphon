@@ -209,6 +209,20 @@ duration already includes its children. In one Windows trace, 547 git calls took
 12. Does the executed filter select just the intended classes and cases, including parameter
     rows and any matches introduced by wildcards?
 
+The [CARD-0825 child environment witnesses](superpowers/plans/2026-12-29-card-0825-build-child-environment.md)
+exercise two checkpoint start records in process and one real slot child under
+the existing assembly-local limiter. Windows start cost for that child is about
+0.6 seconds before its work. Setup sets synthetic values in the test host and
+restores them in a finally block. Each environment test runs isolated while those
+values are set. The fixtures use a small map, an empty scratch directory or the
+existing slot fixture, and one child JSON line. The slot broker uses a fake clock.
+There are no added sleeps, service starts, repository reads, or repeated child
+environment scans. Assertions observe absent keys, explicit replacement, and
+the retained PATH or lease marker. The two manual entry points reuse cached tools
+and each starts one shim. Red builds select the two methods. Final shares each
+project's analyzer-enabled build across its named tests and excludes the full Unit
+lane. The measured counts and timings come from fresh TRX and checkpoint receipts.
+
 The [CARD-0770, CARD-0769 and CARD-0764 checkpoint repairs](superpowers/plans/2026-12-28-checkpoint-three-repairs.md)
 reuse the checkpoint fixtures. Each new portable case starts zero children and creates only the
 directory, console log or scripted TRX needed for its assertion. The wait cases use a zero wait

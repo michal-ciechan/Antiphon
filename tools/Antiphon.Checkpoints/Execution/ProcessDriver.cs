@@ -69,6 +69,7 @@ public sealed class ProcessDriver : IDriver
             foreach (var argument in resolved)
                 psi.ArgumentList.Add(argument);
         }
+        Antiphon.Build.BuildChildEnvironment.RemoveProductionSettings(psi.Environment);
         foreach (var prefix in request.ClearedEnvironmentPrefixes)
         {
             foreach (var inherited in psi.Environment.Keys.Where(key => key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList())

@@ -5,7 +5,7 @@ The Code brief supplies the plan and test design. At the checkpoint driver and b
 ## Verification design
 
 - V-1. At the checkpoint driver, observe the actual build and test start environments from a polluted parent. The build sees no production settings. The test start keeps an explicit loopback URL and both starts keep PATH. The parent remains polluted until the fixture restores it.
-- V-2. Through build-slot's real child launcher, run the staged echo executable with a polluted parent and a scripted lease. Observe absent production keys, an explicit replacement and the CPU grant in the child, plus lease release.
+- V-2. Through build-slot's real child launcher, run the staged echo executable with a polluted parent and a scripted lease. Observe absent production keys, an explicit replacement and the lease marker in the child, plus lease release.
 - V-3. Run the PowerShell front door and direct row verb with a harmless dotnet shim. Observe the environment inside the shim and require it to exit before any real build. Verify unchanged argument forwarding through CheckpointLauncherTests. Use the committed slice SHA for both manual probes.
 - R-1. Run ProcessDriverTests, BuildSlotScriptTests and CheckpointLauncherTests, plus the checkpoint-build-contracts impact selection.
 - R-2. Run the nine Final guard classes in CP-6. Check the live runner's environment names and audit the CLI dependencies on scrubbed names. Run evidence-diff against the full task base and merge-tree against fetched master.
@@ -16,7 +16,7 @@ V-1 uses two scripted handles and no children. V-2 starts one staged console chi
 
 ## Positive controls
 
-PC-1 removes the checkpoint scrub call and runs the exact V-1 method. PC-2 removes the build-slot scrub call and runs the exact V-2 method. Both await method-scoped SourceLanding Mutation. The two launch boundary changes use the same production policy.
+PC-1 removes the checkpoint scrub call and runs the exact V-1 method. PC-2 removes the build-slot scrub call and runs the exact V-2 method. Both await method-scoped SourceLanding Mutation. See the [unbound candidates](../mutations/2026-12-29-card-0825-candidates.md).
 
 ### Checkpoints
 

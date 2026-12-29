@@ -1948,6 +1948,15 @@ A first entry publish took 5 s, an install from the cache 0.1 s.
 
 ### Build slots (CARD-0589)
 
+CARD-0825 removes inherited production listener, runner, database, messaging,
+and credential configuration before launching a checkpoint row child or a
+build-slot command. `scripts/run-checkpoint.ps1` uses the same row driver.
+Explicit checkpoint row and fixture environment settings are applied after the
+scrub. Run authenticated `scripts/antiphon card`, `delegate`, and task-bound
+`checkpoints run` from the delegate shell. Those commands need the API origin
+and authentication from that shell. A build-slot child starts without inherited
+`ANTIPHON_API`, `ANTIPHON_TASK_TOKEN`, or the alternative Antiphon credentials.
+
 CARD-1506: Windows build/test children use the single policy in
 `scripts/lib/BuildDriverEnvironment.cs`: shared compilation, server/concurrent GC,
 MSBuild server use and node reuse are disabled before child startup. The build-slot
