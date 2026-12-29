@@ -2020,6 +2020,7 @@
         "tests/Antiphon.ServerStack.Tests/Scripts/RollingVolumeRecycleDockerTests.cs",
         "tests/Antiphon.Server.Git.Tests/Infrastructure/LandingGitTests.cs",
         "tests/Antiphon.Server.Git.Tests/Infrastructure/LinuxOwnedGitProcessTests.cs",
+        "tests/Antiphon.Server.Git.Tests/Infrastructure/LinuxOwnedGitProcessTests.Hooks.cs",
         "tests/Antiphon.Server.Git.Tests/Infrastructure/OwnedProcessTreeTests.cs",
         "tests/Antiphon.Tests.Tui/Agents/PtyHostReconnectTests.cs",
         "tests/Antiphon.Tests.Tui/Agents/PtyHostSlowReaderTests.cs"
@@ -6455,7 +6456,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "1838b843b515ee31e5251fb8187d57248450311627417127e3b0ecfa9e3bebb2",
+  "catalogHash": "e77afc81b2ef5e1e332332939a435eb545b09ca4ff97eaeb64ebe443b217c946",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",
