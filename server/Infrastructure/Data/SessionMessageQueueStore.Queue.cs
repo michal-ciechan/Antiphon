@@ -319,6 +319,22 @@ public sealed partial class SessionMessageQueueStore
         db.AgentTasks.AsNoTracking().Where(t => t.Id == taskId)
             .Select(t => new TaskParentRow(t.ParentSessionId, t.RootTaskId)).FirstOrDefaultAsync(ct);
 
+    public Task<List<AgentTaskLandNotification>> LockObsoleteEndsAsync(Guid[] taskIds, Guid[] notificationIds,
+        CancellationToken ct)
+    {
+        // Keep the task revisions stable through the queue's first attempt commit. Lock
+        // batched siblings in id order. Only these task ids enter the locking subquery.
+        var locked = db.AgentTasks.FromSqlInterpolated(
+            $"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = ANY({taskIds}) ORDER BY \"Id\" FOR UPDATE");
+        var current = LandNotificationStore.CurrentEnds(db, locked)
+            .Where(e => notificationIds.Contains(e.NotificationId)).Select(e => e.NotificationId);
+        return db.AgentTaskLandNotifications.Where(n => notificationIds.Contains(n.Id) && !n.IsLegacy
+                && (n.Kind == LandNotificationKind.DeliveryFailure
+                    || n.Kind == LandNotificationKind.TaskCompletion && n.CompletionSnapshotJson != null)
+                && !current.Contains(n.Id))
+            .ToListAsync(ct);
+    }
+
     public Task<List<AgentTaskLandNotification>> ListCompletionNotificationsAsync(
         IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
         db.AgentTaskLandNotifications.AsNoTracking()

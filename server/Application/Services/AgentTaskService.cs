@@ -3295,10 +3295,14 @@ public sealed class AgentTaskService
         AgentTask canceled;
         try
         {
-            await _store.ReloadAsync(observed, ct);
+            // The initial claim ended before we waited for the process-local gates.
+            await using var edit = await _store.BeginAsync(ct);
+            observed = await _store.LockForCancellationAsync(id, interactive, ct)
+                ?? throw new NotFoundException(nameof(AgentTask), id);
             if (observed.Attempt != attempt || observed.AgentSessionId != recipient)
                 throw new ConflictException("The task attempt changed before cancellation.");
             canceled = await CancelCurrentAsync(observed, reason, ct, stopSession: true);
+            await edit.CommitAsync(ct);
         }
         finally { gate?.Release(); }
         return await AfterCancelCommitAsync(canceled, ct);
@@ -3322,21 +3326,19 @@ public sealed class AgentTaskService
         try
         {
             // A reviewer claimed in the meantime needs generation-conditional release on the next pass.
-            await using var edit = observed.Status == AgentTaskStatus.Queued ? await _store.UnitOfWork.BeginAsync(ct) : null;
-            if (edit is not null && !await _store.TryLockQueuedRevisionAsync(id, observed.ConcurrencyToken, ct))
+            await using var edit = await _store.UnitOfWork.BeginAsync(ct);
+            if (observed.Status == AgentTaskStatus.Queued && !await _store.TryLockQueuedRevisionAsync(id, observed.ConcurrencyToken, ct))
                 return;
             var task = await _store.FindOpenSupersededReviewerAsync(
                 id, true, observed.AgentSessionId, observed.Attempt, ct);
-            if (task is null || !await ReleaseSupersededReviewSessionAsync(task, ct))
-                return;
-            var current = await _store.FindTaskTrackedAsync(id, ct)
-                ?? throw new NotFoundException(nameof(AgentTask), id);
-            await _store.ReloadAsync(current, ct);
-            if (current.Attempt != task.Attempt || current.AgentSessionId != task.AgentSessionId)
+            if (task is null) return;
+            var current = await _store.LockForCancellationAsync(id, interactive: false, ct);
+            if (current is null || current.Status != task.Status || current.Attempt != task.Attempt
+                || current.AgentSessionId != task.AgentSessionId || !await ReleaseSupersededReviewSessionAsync(current, ct))
                 return;
             canceled = await CancelCurrentAsync(current,
                 "A newer review iteration superseded this reviewer.", ct, stopSession: false);
-            if (edit is not null) await edit.CommitAsync(ct);
+            await edit.CommitAsync(ct);
         }
         finally
         {

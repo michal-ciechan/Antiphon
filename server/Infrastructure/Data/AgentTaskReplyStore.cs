@@ -102,6 +102,21 @@ public sealed class AgentTaskReplyStore(AppDbContext db) : IAgentTaskReplyStore
         db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {taskId} FOR UPDATE", ct);
 
+    public Task<bool> TryLockSettlementAsync(AgentTask task, CancellationToken ct)
+    {
+        // The tracker already contains the prepared end. Read the prior identity under the
+        // database lock without overwriting it or holding a lock over external preparation.
+        var entry = db.Entry(task);
+        var revision = entry.Property(t => t.ConcurrencyToken).OriginalValue;
+        var status = entry.Property(t => t.Status).OriginalValue;
+        var attempt = entry.Property(t => t.Attempt).OriginalValue;
+        var session = entry.Property(t => t.AgentSessionId).OriginalValue;
+        return db.AgentTasks.FromSqlInterpolated(
+                $"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {task.Id} FOR UPDATE")
+            .AsNoTracking().AnyAsync(t => t.Status == status && t.Attempt == attempt
+                && t.AgentSessionId == session && t.ConcurrencyToken == revision, ct);
+    }
+
     public Task<bool> TryLockQueuedRevisionAsync(Guid taskId, Guid revision, CancellationToken ct) =>
         new AgentTaskDispatcherPartialsStore(db).IsQueuedRevisionUnlockedAsync(taskId, revision, ct);
 

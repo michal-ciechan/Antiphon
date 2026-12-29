@@ -91,6 +91,8 @@ internal static class LandNotificationDestinationAssertions
         public Task<DateTime> SessionStartedAtByIdAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
         public Task<DateTime?> SessionStartedAtOrDefaultByIdAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
         public Task<string> SessionCwdByIdAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
+        public Task<CurrentTaskEnd?> CurrentEndAsync(Guid notificationId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<Guid?> StandingSuccessorAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
         public Task<Guid> RootTaskIdByIdAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
         public Task<SessionQueuedMessage> MessageByIdAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
         public Task<SessionQueuedMessage?> MessageOrDefaultByIdAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
