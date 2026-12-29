@@ -222,7 +222,7 @@ namespace Antiphon.LiveLane
         /// CARD-0769 adds one Windows command-row witness to the Linux exclusions.
         /// CARD-0774 adds the Unix output-pipe witness to the Windows exclusions; reseals this pin.
         /// </summary>
-        public const string Pinned = "e66ed58de39067c2c54bcf6ab64d28ae69b5d404c8b38ac57d79ae494342faf8";
+        public const string Pinned = "f57223c1bd18001258428d065616690ce37a367fcbba9c6ccfb49a3c8cfae63d";
 
         /// <summary>The policy the census reads, under a root.</summary>
         public const string PolicyPath = "tests/test-execution-policy.json";

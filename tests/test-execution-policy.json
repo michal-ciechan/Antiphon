@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "cbab61947f93946ce009238eca5a949dbdaba67d9e710d63033aa14fa4e1833a",
+  "policyHash": "e7572a69a4bc722646f4970d58dc667364039b50ad76fdbb43a8b848f35bcdc0",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -4315,7 +4315,7 @@
     }
   ],
   "selectionCatalog": {
-    "hash": "1838b843b515ee31e5251fb8187d57248450311627417127e3b0ecfa9e3bebb2",
+    "hash": "e5ca2e5a65f5c26110405ddf475ec3f359227e95a727b4227083a8fb1efbcb9f",
     "path": "tests/test-selection-policy.json"
   }
 }
