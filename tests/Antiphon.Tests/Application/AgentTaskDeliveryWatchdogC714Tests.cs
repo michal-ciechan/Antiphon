@@ -116,6 +116,46 @@ public partial class AgentTaskDeliveryWatchdogTests
     }
 
     [Test]
+    public async Task C2866_a_rolled_back_arm_2_failure_is_not_reported_with_the_next_task()
+    {
+        var tasks = new List<Guid>();
+        for (var i = 0; i < 2; i++)
+        {
+            var task = await SeedDispatchedTaskAsync(dispatchedMinutesAgo: 11, kind: AgentKind.Grok);
+            var sessionId = task.AgentSessionId!.Value;
+            var at = DateTime.UtcNow.AddMinutes(-1);
+            await using (var db = CreateContext())
+            {
+                db.TranscriptEntries.AddRange(
+                    Row(sessionId, 1, TranscriptKinds.UserPrompt, "a human typed here", at, at),
+                    Row(sessionId, 2, TranscriptKinds.AssistantText, "A finished answer with no task marker.", at, at, "msg_human"),
+                    Row(sessionId, 3, TranscriptKinds.TurnEnd, null, at, at, "msg_human"));
+                await db.SaveChangesAsync();
+            }
+
+            await SeedUncorrelatedIncidentAsync(sessionId, minutesAgo: 5);
+            tasks.Add(task.Id);
+        }
+
+        // The order of the sweep is not stated, so the fault takes whichever of the two comes first.
+        var (harness, _) = CreateHarness(saveFault: new ThrowOnceSaveInterceptor(when: db => db.ChangeTracker
+            .Entries<AgentTaskEvent>().Any(e => tasks.Contains(e.Entity.AgentTaskId) && e.Entity.Type == AgentTaskEventType.Failed)));
+        await harness.FailNeverStartedAsync(CancellationToken.None);
+
+        await using var verify = CreateContext();
+        var rows = await verify.AgentTasks.Where(t => tasks.Contains(t.Id)).ToListAsync();
+        rows.Count(t => t.Status == AgentTaskStatus.Failed).ShouldBe(1, "the task after the fault is still failed");
+        var open = rows.Single(t => t.Status == AgentTaskStatus.Dispatched).Id;
+        (await verify.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == open && e.Type == AgentTaskEventType.Failed))
+            .ShouldBeFalse("its failure was rolled back");
+
+        await harness.FailNeverStartedAsync(CancellationToken.None);
+        await using var after = CreateContext();
+        (await after.AgentTasks.SingleAsync(t => t.Id == open)).Status.ShouldBe(AgentTaskStatus.Failed, "the next sweep retries it");
+        (await after.AgentTaskEvents.CountAsync(e => e.AgentTaskId == open && e.Type == AgentTaskEventType.Failed)).ShouldBe(1);
+    }
+
+    [Test]
     public async Task C714_housekeeping_only_still_never_started()
     {
         var (harness, stopper) = CreateHarness();

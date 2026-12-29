@@ -8626,6 +8626,29 @@ public sealed partial class AgentTaskDispatcher
     private async Task<bool> TryFailArm2ConditionalAsync(
         AgentTask task, string reason, Guid notificationId, Arm2Attempt observed, CancellationToken ct)
     {
+        var addedBefore = _store.CaptureAddedEntities();
+        try
+        {
+            if (!await WriteArm2FailureAsync(task, reason, notificationId, observed, ct))
+                return false;
+        }
+        catch
+        {
+            // CARD-2866: the Failed event and the caller's notice outlive the rollback in the tracker, and the next
+            // task's save would tell the caller that a task failed which still runs.
+            await DiscardUncommittedHoldAsync(task, addedBefore);
+            throw;
+        }
+
+        _queue.SupervisionChanged(task.Id);
+        _store.Attach(task);
+        await ReleaseTaskConsumersAsync(task);
+        return true;
+    }
+
+    private async Task<bool> WriteArm2FailureAsync(
+        AgentTask task, string reason, Guid notificationId, Arm2Attempt observed, CancellationToken ct)
+    {
         var now = UtcNow();
         var newToken = Guid.NewGuid();
         await using var tx = await _store.BeginAsync(ct);
@@ -8679,9 +8702,6 @@ public sealed partial class AgentTaskDispatcher
 
         await _store.SaveAsync(ct);
         await tx.CommitAsync(ct);
-        _queue.SupervisionChanged(task.Id);
-        _store.Attach(task);
-        await ReleaseTaskConsumersAsync(task);
         return true;
     }
 

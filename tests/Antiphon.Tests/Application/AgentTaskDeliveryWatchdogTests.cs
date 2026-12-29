@@ -2508,14 +2508,16 @@ public partial class AgentTaskDeliveryWatchdogTests
         List<string>? logs = null,
         DelegationSettings? settings = null,
         SessionReconciliationSettings? reconciliation = null,
-        TimeProvider? sweepClock = null)
+        TimeProvider? sweepClock = null,
+        ThrowOnceSaveInterceptor? saveFault = null)
     {
         var stopper = new RecordingSessionStopper();
         var services = new ServiceCollection();
         services.AddLogging();
         if (logs is not null)
             services.AddSingleton<ILogger<AgentTaskDispatcher>>(new ListLogger<AgentTaskDispatcher>(logs));
-        services.AddDbContext<AppDbContext>(o => o.UseNpgsql(TestDbFixture.ConnectionString));
+        services.AddDbContext<AppDbContext>(o => o.UseNpgsql(TestDbFixture.ConnectionString)
+            .AddInterceptors(saveFault is null ? [] : [saveFault]));
         services.AddSingleton<IEventBus, MockEventBus>();
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(Options.Create(new SupervisionSettings()));
