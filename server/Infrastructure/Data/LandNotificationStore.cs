@@ -55,15 +55,14 @@ public sealed class LandNotificationStore(AppDbContext db) : ILandNotificationSt
         join t in tasks on n.TaskId equals t.Id
         join e in db.AgentTaskEvents on n.SourceEventId equals e.Id
         where e.AgentTaskId == t.Id && (e.LoadAttempt == null || e.LoadAttempt == t.Attempt)
-            && (t.CompletedAt == e.At || t.CompletedAt == null && t.Status == AgentTaskStatus.Blocked
+            && (t.CompletedAt == e.At || t.CompletedAt == null && e.Type == AgentTaskEventType.Blocked
                 && t.FailureCode == AgentTaskFailureCode.SubscriptionQuotaExceeded)
             && (t.Status == AgentTaskStatus.Blocked && e.Type == AgentTaskEventType.Blocked
                 || t.Status == AgentTaskStatus.Failed && e.Type == AgentTaskEventType.Failed
-                // Merge-back can block a completed report in the same settlement.
-                // Resolving it later changes the status without changing CompletedAt.
-                || e.Type == AgentTaskEventType.Completed && t.Status ==
-                    (db.AgentTaskEvents.Any(c => c.AgentTaskId == t.Id && c.At == e.At
-                        && c.Type == AgentTaskEventType.Conflicted) ? AgentTaskStatus.Blocked : AgentTaskStatus.Succeeded)
+                // A land conflict and its resolution change status on the same report.
+                // A reply clears CompletedAt and a retry advances the attempt.
+                || e.Type == AgentTaskEventType.Completed
+                    && (t.Status == AgentTaskStatus.Succeeded || t.Status == AgentTaskStatus.Blocked)
                 || t.Status == AgentTaskStatus.Canceled && e.Type == AgentTaskEventType.Canceled)
         select new CurrentTaskEnd { NotificationId = n.Id, RootTaskId = t.RootTaskId, FailureReason = t.FailureReason };
 

@@ -562,6 +562,19 @@ The first repair run measured the same counts. The Final rows share one
 analyzer build per project, with exact method partitions for the large
 settlement class and the dispatcher receipt file and statement budgets.
 
+The last CARD-2865 repair adds seven in-process cases with no additional
+child launches on either OS. Each independent schema comes from the shared
+template. Only the superseded case needs a review node and only the helper
+case needs another delegate. Seed the conflict rows directly and run the
+helper settlement in process. The runner stop signals a second connection
+to edit one task. The 500 ms lock budget on that writer bounds a regression,
+with no sleep or load prerequisite. Fresh runs from the insert interceptor.
+Advance the recovery deadline on the fake clock. Each scan checks a new
+delivery stage or another restart, with no tree walks or shell setup.
+The existing limiter still covers just the six crash children. CP-40 selects
+the ten stop, conflict and replacement cases before repair. CP-2 includes
+them in the one analyzer-enabled Final build shared by the main rows.
+
 The [five old faults pack](superpowers/plans/2026-12-29-five-old-faults.md) keeps the cache
 seed witness in the shell contract project. Each parameter row starts one Bash harness
 on Linux (WSL starts it on Windows) and about 14 filesystem and Bash executable starts

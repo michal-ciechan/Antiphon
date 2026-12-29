@@ -119,12 +119,7 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
                 await uow.SaveAsync(ct);
                 return;
             }
-            // A Fresh start normally moves the Pending row. If the server stopped before
-            // enqueue, follow the same standing owner when recovering the saved note.
             var end = IsTaskEnd(note);
-            if (end && note.QueueMessageId is null && destination.Status is SessionStatus.Stopped or SessionStatus.Failed
-                && await store.StandingSuccessorAsync(session, ct) is Guid successor)
-                session = successor;
 
             // C488: the create and relink sites below wake once. A row already linked at the
             // start of this pass is the lost-wakeup case and must not be counted twice.
@@ -134,6 +129,11 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
             if (note.QueueMessageId is null)
             {
                 var existing = await store.MessageBySourceNotificationAsync(note.Id, ct);
+                // A lost acknowledgement may still name the old row. Recover its
+                // identity first, even if Fresh already picked the next session.
+                if (end && existing?.AgentSessionId != session && destination.Status is SessionStatus.Stopped or SessionStatus.Failed
+                    && await store.StandingSuccessorAsync(session, ct) is Guid successor)
+                    session = successor;
                 if (existing is not null)
                 {
                     if (existing.AgentSessionId != session || existing.ContentDigest != note.ContentDigest)
@@ -292,6 +292,20 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
                 }
                 else uow.Discard();
                 return;
+            }
+            // Fresh can commit after the producer chose its destination but before
+            // the insert. Follow the row's actual session on every later scan.
+            if (end && linkedBeforeThisPass && row.Status == QueuedMessageStatus.Pending && row.DeliveryAttempts == 0
+                && row.AgentSessionId == deliveredTo && row.SourceLandNotificationId == note.Id && row.ContentDigest == note.ContentDigest
+                && (carried ?? destination).Status is SessionStatus.Stopped or SessionStatus.Failed
+                && await store.StandingSuccessorAsync(deliveredTo, ct) is Guid next)
+            {
+                if (!await messages.CarryPendingCompletionAsync(row, next, ct))
+                {
+                    uow.Discard();
+                    return;
+                }
+                deliveredTo = next;
             }
             if (note.Kind == LandNotificationKind.Held && row.Status == QueuedMessageStatus.Pending
                 && row.DeliveryAttempts == 0 && await RequestTerminalAsync(note, ct))
