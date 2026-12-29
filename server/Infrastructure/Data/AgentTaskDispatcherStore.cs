@@ -292,23 +292,41 @@ public sealed partial class AgentTaskDispatcherStore(
     public Task<bool> HasTaskOnSeatAsync(Guid agentId, Guid sessionId, CancellationToken ct) =>
         db.AgentTasks.AnyAsync(t => t.AgentId == agentId || t.AgentSessionId == sessionId, ct);
 
+    private IQueryable<TaskSupervisionNotice> PendingNotices(Guid sessionId) =>
+        db.TaskSupervisionNotices.Where(n => n.RecipientSessionId == sessionId && n.State == TaskSupervisionNoticeState.Pending);
+
     public Task<bool> GhostSeatHasOpenWorkAsync(Guid agentId, Guid sessionId, CancellationToken ct) =>
         db.AgentTasks.AsNoTracking().AnyAsync(t =>
             (t.AgentId == agentId || t.AgentSessionId == sessionId)
             && (t.SourceLandingOperationId != null || t.Status == AgentTaskStatus.Queued
                 || t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working
-                || t.Status == AgentTaskStatus.Blocked), ct);
+                || t.Status == AgentTaskStatus.Blocked || PendingNotices(sessionId).Any()), ct);
 
-    public async Task<bool> HasSeatHoldAsync(Guid agentId, Guid sessionId, Guid taskId, DateTime cutoff, CancellationToken ct) =>
-        await db.AgentSessions.AnyAsync(s => s.Id == sessionId && (
+    public async Task<bool> HasSeatHoldAsync(
+        Guid agentId, Guid sessionId, AgentTask task, Guid? reportEventId, DateTime cutoff, CancellationToken ct)
+    {
+        var taskId = task.Id;
+        // A retained Blocked event cannot make a later deadline owe another report.
+        if (reportEventId is Guid report && task.ReplyTo == AgentTaskReplyTo.Session && task.ParentSessionId is Guid caller
+            && (task.ReceivedReportSessionId != caller || task.ReceivedReportCompletedAt != task.CompletedAt)
+            && await db.AgentTaskEvents.AnyAsync(e => e.Id == report && e.AgentTaskId == taskId
+                && e.Type == AgentTaskEventType.Failed && e.At == task.CompletedAt
+                && !db.AgentTaskLandNotifications.Any(n => n.SourceEventId == e.Id && n.TaskId == taskId
+                    && n.ParentSessionId == caller && n.Kind == LandNotificationKind.TaskCompletion
+                    && n.ConfirmedAt != null && n.ConfirmingPromptSequence != null), ct))
+            return true;
+
+        return await db.AgentSessions.AnyAsync(s => s.Id == sessionId && (
             PoolDelegateReleaseQueries.Reservations(db).Any(p => p.AgentId == agentId)
             || db.Agents.Any(a => a.Id != agentId && a.PersistentSessionId == sessionId.ToString())
             || db.Cards.Any(c => c.OwnerSessionId == s.Id)
-            || db.AgentTasks.Any(t => (t.AgentSessionId == s.Id || t.AgentId == agentId || t.ParentSessionId == s.Id)
+            || PendingNotices(sessionId).Any()
+            || db.AgentTasks.Any(t => (t.AgentSessionId == s.Id || t.AgentId == agentId || t.ParentSessionId == s.Id || t.ParentTaskId == taskId)
                 && (t.Status != AgentTaskStatus.Succeeded && t.Status != AgentTaskStatus.Failed && t.Status != AgentTaskStatus.Canceled
                     || t.AgentSessionId == s.Id && (t.CompletedAt == null || t.CompletedAt >= cutoff || t.RepliedAt >= cutoff
                         || t.SourceLandingOperationId != null)))), ct)
-        || await new TerminalRunnerSeatReleaseStore(db).HasPendingDeliveryAsync(sessionId, taskId, ct);
+            || await new TerminalRunnerSeatReleaseStore(db).HasPendingDeliveryAsync(sessionId, taskId, ct);
+    }
 
     public Task<bool> HasUnpublishedSeatIncidentAsync(Guid sessionId, DateTime startedAt, CancellationToken ct) =>
         db.AgentIncidents.AnyAsync(i => i.SessionId == sessionId && i.CreatedAt >= startedAt

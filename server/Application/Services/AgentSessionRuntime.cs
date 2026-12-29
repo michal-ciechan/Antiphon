@@ -2561,10 +2561,6 @@ public sealed partial class AgentSessionRuntime
     internal Task<bool> RequestGenerationKillAsync(AgentSession session, CancellationToken ct) =>
         RequestGenerationKillAsync(session, SessionTerminationSource.SystemRequest, ct);
 
-    internal Task<RunnerKillGenerationResult?> RequestFailedSessionStopAsync(AgentSession session, CancellationToken ct) =>
-        RequestGenerationKillAsync(session.Id, SessionGeneration.Normalize(session.StartedAt),
-            TimeSpan.FromMilliseconds(Math.Max(100, _settings.KillGraceMs)), session, false, ct);
-
     internal async Task<bool> RequestGenerationKillAsync(
         AgentSession session, SessionTerminationSource source, CancellationToken ct)
     {

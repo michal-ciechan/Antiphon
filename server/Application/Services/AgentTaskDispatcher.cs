@@ -4424,10 +4424,11 @@ public sealed partial class AgentTaskDispatcher
         var reason =
             $"{verdict.Summary} "
             + "The task is Failed, not escalated and not retried: a bigger model cannot finish a "
-            + "task that never ends, and re-running it is your call. The session was NOT killed "
-            + $"— read session {sessionId} for what it was actually doing before you decide.";
+            + "task that never ends, and re-running it is your call. The session was NOT killed by the deadline. "
+            + "The pool can end an idle remote worker after two minutes of proven inactivity and keep its checkout. "
+            + $"Read session {sessionId} before deciding whether to retry.";
         if (wait is { IsWait: true })
-            reason = verdict.Summary + $" The task is Failed. The session was not killed; its runner seat may still be occupied. New Refine calls on this task are refused. Preserve the worktree and pending queue, then inspect session {sessionId} and its runner seat before choosing recovery.";
+            reason = verdict.Summary + $" The task is Failed. The session was not killed; its runner seat may still be occupied. An idle remote worker can later release its seat and keep the checkout. New Refine calls on this task are refused. Preserve the worktree and pending queue, then inspect session {sessionId} and its runner seat before choosing recovery.";
         else if (_providerWait is not null && task.AgentKind == AgentKind.ClaudeCode && wait is null)
             reason += " Current provider dialog observation unavailable; the ordinary deadline still applies.";
         if (bindRefusal.Outcome == BindRefusalOutcome.UnreportedActivity)

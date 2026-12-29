@@ -251,12 +251,12 @@ public sealed partial class AgentTaskDispatcher
             if (_terminalSeatRelease?.OwnsAutomaticPath(task) == true)
                 continue;
 
-            // A deadline can end a task without a report or settlement mirror inspection.
-            // Start observing its idle window now. The runner retains the checkout on release.
+            // A previous Blocked report can survive a reply and the subsequent deadline.
+            // Only a report for this failure needs a caller receipt.
             var remote = sessionRunnerIds[sessionId];
-            var unreported = remote is not null && task.RunnerId == remote && task.DispatchedAt == generation
-                && UnreportedFailure(task) && !missingTurnBoundary.Contains(sessionId);
-            if (aged || unreported)
+            var failedRemote = remote is not null && task.RunnerId == remote && task.DispatchedAt == generation
+                && FailedWithoutProgressCheck(task) && !missingTurnBoundary.Contains(sessionId);
+            if (aged || failedRemote)
             {
                 if (aged && probedDesktop || task.Workspace != WorkspaceMode.Worktree || missingTurnBoundary.Contains(sessionId)
                     || attempts >= GhostSeatRelease.MaxReleaseAttemptsPerSweep
@@ -395,10 +395,11 @@ public sealed partial class AgentTaskDispatcher
 
     private static readonly TimeSpan FinishedIdleLimit = TimeSpan.FromDays(1);
 
-    private static bool UnreportedFailure(AgentTask task) =>
-        task is { Status: AgentTaskStatus.Failed, Result: null, ReportEvidence: AgentTaskReportEvidence.Legacy,
-            FailureCode: null, CompletionProgressEvidenceJson: null, VerificationCustodyContractVersion: null,
-            SourceLandingOperationId: null, RepliedAt: null } && !AgentTaskRoles.IsSpecialist(task.Role);
+    private static bool FailedWithoutProgressCheck(AgentTask task) =>
+        task is { Status: AgentTaskStatus.Failed, FailureCode: null, VerificationCustodyContractVersion: null,
+            SourceLandingOperationId: null } && !AgentTaskRoles.IsSpecialist(task.Role)
+        // A report alone has schema version zero. A progress evaluation stays with CARD-1719.
+        && TaskProgressJson.TryReadEvidence(task.CompletionProgressEvidenceJson) is null;
 
     private async Task<bool> ReleaseFinishedSeatAsync(
         AgentTask task, Agent agent, Guid id, DateTime generation, string? remote, DateTime now, CancellationToken ct)
@@ -458,8 +459,17 @@ public sealed partial class AgentTaskDispatcher
             if (!PoolDelegateRelease.CanRelease(agent) || !StillWarm(agent, id) || agent.PoolReservedForRootTaskId is not null
                 || await _store.ReadAdmissionRevisionAsync(task.Id, task.ConcurrencyToken, task.Status, ct) is not { } current
                 || current.Attempt != task.Attempt || current.AgentSessionId != id || current.AgentId != agent.Id
-                || current.DispatchedAt != task.DispatchedAt || remote is not null && !UnreportedFailure(current)
-                || await _store.HasSeatHoldAsync(agent.Id, id, task.Id, cutoff, ct))
+                || current.DispatchedAt != task.DispatchedAt || remote is not null && !FailedWithoutProgressCheck(current))
+                return false;
+
+            Guid? reportEventId = null;
+            if (remote is not null && current.CompletionProgressEvidenceJson is { } json)
+            {
+                var report = TaskProgressJson.TryReadReportSettlement(json);
+                if (report is null || report.Attempt != current.Attempt) return false;
+                reportEventId = report.EventId;
+            }
+            if (await _store.HasSeatHoldAsync(agent.Id, id, current, reportEventId, cutoff, ct))
                 return false;
 
             var session = await _store.FindTrackedSessionAsync(id, ct);
@@ -485,15 +495,42 @@ public sealed partial class AgentTaskDispatcher
             var result = await runner.ReleaseTerminalSeatAsync(id, new(action, request, observed.Token), ct);
             if (!result.ConfirmsExit || result.ActionId != action || result.SessionId != id
                 || !SessionGeneration.Equal(result.AcceptedStartedAt, generation)) return false;
+            var ended = UtcNow();
+            if (remote is not null)
+            {
+                var since = new DateTime?[] { current.CompletedAt, current.RepliedAt, last, session.LastSeenAt,
+                    session.CodexTokenCountAt }.Max()!.Value;
+                RecordSeatRelease(current, session, now - since, ended);
+            }
             SessionTermination.Record(session, SessionTerminationSource.SystemRequest);
             session.Status = SessionStatus.Stopped;
-            session.EndedAt = session.LastSeenAt = UtcNow();
+            session.EndedAt = session.LastSeenAt = ended;
             FinishPoolRetire(agent, hasIncident: true, session.LastSeenAt);
             await _store.SaveAsync(ct);
             await tx.CommitAsync(ct);
             return true;
         }
         finally { gate.Release(); }
+    }
+
+    private void RecordSeatRelease(AgentTask task, AgentSession session, TimeSpan idle, DateTime ended)
+    {
+        var checkout = (task.RemoteWorktreePath ?? session.RunnerCwd ?? session.Cwd).ReplaceLineEndings(" ");
+        // CARD-0837 can supply the stopped mirror inspection here when available.
+        var detail = $"Task {DelegationReportFormatter.Short(task.Id)} ended session {session.Id:D} after "
+            + $"{(long)idle.TotalSeconds} seconds idle. Kept checkout {checkout} on {session.RunnerId}. Unpushed work was not inspected.";
+        var audit = new AgentTaskEvent
+        {
+            Id = Guid.NewGuid(), AgentTaskId = task.Id, Type = AgentTaskEventType.Warning, At = ended, Detail = detail,
+        };
+        _store.Tasks.AddTaskEvent(audit);
+        if (task.ReplyTo == AgentTaskReplyTo.Session && task.ParentSessionId is Guid caller)
+            _store.Add(new AgentTaskLandNotification
+            {
+                Id = Guid.NewGuid(), TaskId = task.Id, SourceEventId = audit.Id, Kind = LandNotificationKind.SeatRelease,
+                ParentSessionId = caller, ReplyTo = task.ReplyTo, Body = detail, ContentDigest = DelegationNoteDigest.Compute(detail),
+                State = LandNotificationState.Queued, CreatedAt = ended, NextAttemptAt = ended,
+            });
     }
 
     // Local trouble needs attention. An unavailable origin (null) only defers the probe.
