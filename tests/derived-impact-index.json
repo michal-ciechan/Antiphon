@@ -55649,7 +55649,8 @@
         "AgentSessionLaunchFailureTests",
         "AgentSessionServiceIntegrationTests",
         "Phase9RunAttemptStallStoreTests",
-        "RunAttemptStallDetectorTests"
+        "RunAttemptStallDetectorTests",
+        "SessionReconciliationExitEvidenceTests"
       ]
     },
     {
@@ -69226,6 +69227,7 @@
         "CapacityLockOrderTests",
         "CodexCliObservationGapTests",
         "ReviewEndToEndApiTests",
+        "SessionReconciliationExitEvidenceTests",
         "SettlementLockOrderTests",
         "TaskWorktreeRetirementTests"
       ]
@@ -69700,7 +69702,8 @@
       "classes": [
         "DelegationDispatchRecoveryBoundaryTests",
         "GhostSeatReleaseTests",
-        "QueuedInputWatchdogTests"
+        "QueuedInputWatchdogTests",
+        "SessionReconciliationExitEvidenceTests"
       ]
     },
     {
