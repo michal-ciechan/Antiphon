@@ -1,11 +1,9 @@
-using System.IO.Pipes;
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
-using Microsoft.Win32.SafeHandles;
 using Microsoft.Extensions.Options;
 
 namespace Antiphon.SessionRunner;
@@ -158,27 +156,11 @@ public sealed class HerdrClient : IHerdrLabelReader
         ArgumentException.ThrowIfNullOrWhiteSpace(method);
         EnsureEnabled();
 
-        var requestId = Guid.NewGuid().ToString("N");
         var endpoint = ResolveSocketPath();
-        await using var connection = await HerdrTransport.ConnectAsync(
-            endpoint, _settings.ConnectTimeoutMs, cancellationToken);
-        var writer = CreateWriter(connection.Stream);
-        var reader = CreateReader(connection.Stream);
-        try
-        {
-            var instanceId = identifyServer ? connection.InstanceId : null;
-            var result = await RequestAsync(endpoint, connection.InstanceId, writer, reader,
-                new HerdrRequest(requestId, method, parameters), false, cancellationToken);
-            return (result, instanceId, endpoint);
-        }
-        finally
-        {
-            // Herdr intentionally closes normal request pipes after its response. StreamWriter can
-            // surface that expected close while flushing during Dispose; never let cleanup mask the
-            // response/protocol outcome above.
-            DisposeQuietly(writer);
-            DisposeQuietly(reader);
-        }
+        var request = new HerdrRequest(Guid.NewGuid().ToString("N"), method, parameters);
+        var (connection, result) = await OpenRequestAsync(endpoint, request, false, cancellationToken);
+        await using (connection)
+            return (result, identifyServer ? connection.InstanceId : null, endpoint);
     }
 
     // --- typed wrappers (CARD-0160 B2 / plan §8). agent.prompt is deliberately not wrapped. ---
@@ -531,76 +513,69 @@ public sealed class HerdrClient : IHerdrLabelReader
         // the long-lived stream, rather than accepting an arbitrary server that happens to speak NDJSON.
         await ConnectAndValidateAsync(cancellationToken);
 
-        var requestId = Guid.NewGuid().ToString("N");
-        var endpoint = ResolveSocketPath();
-        await using var connection = await HerdrTransport.ConnectAsync(
-            endpoint, _settings.ConnectTimeoutMs, cancellationToken);
-        var writer = CreateWriter(connection.Stream);
-        var reader = CreateReader(connection.Stream);
-        try
-        {
-            await RequestAsync(endpoint, connection.InstanceId, writer, reader,
-                new HerdrRequest(requestId, "events.subscribe", new { subscriptions }), true, cancellationToken);
-            // GitHub #250: herdr 0.9 subscriptions start with live events (no replayed history), so a caller's
-            // initial snapshot runs here, after the acknowledgement: events from now on wait in the pipe.
-            if (afterSubscribed is not null)
-                await afterSubscribed(cancellationToken);
+        var request = new HerdrRequest(Guid.NewGuid().ToString("N"), "events.subscribe", new { subscriptions });
+        var (subscription, _) = await OpenRequestAsync(ResolveSocketPath(), request, true, cancellationToken);
+        await using var connection = subscription;
+        // GitHub #250: herdr 0.9 subscriptions start with live events (no replayed history), so a caller's
+        // initial snapshot runs here, after the acknowledgement: events from now on wait in the pipe.
+        if (afterSubscribed is not null)
+            await afterSubscribed(cancellationToken);
 
-            while (true)
+        while (true)
+        {
+            using var message = await ReadResponseAsync(connection.Reader, cancellationToken);
+            var root = message.RootElement;
+            // GitHub #250: herdr 0.9 ends a subscription with one error line under its request id: events_lost
+            // when this reader fell behind retained history, server_unavailable when history is gone.
+            if (root.TryGetProperty("error", out _) && !root.TryGetProperty("event", out _))
+                _ = RequireResult(message, request.Id, allowSuffixedId: true);
+            if (!root.TryGetProperty("event", out var eventName)
+                || !root.TryGetProperty("data", out var data)
+                || eventName.ValueKind != JsonValueKind.String)
             {
-                using var message = await ReadResponseAsync(reader, cancellationToken);
-                var root = message.RootElement;
-                // GitHub #250: herdr 0.9 ends a subscription with one error line under its request id: events_lost
-                // when this reader fell behind retained history, server_unavailable when history is gone.
-                if (root.TryGetProperty("error", out _) && !root.TryGetProperty("event", out _))
-                    _ = RequireResult(message, requestId, allowSuffixedId: true);
-                if (!root.TryGetProperty("event", out var eventName)
-                    || !root.TryGetProperty("data", out var data)
-                    || eventName.ValueKind != JsonValueKind.String)
-                {
-                    throw new HerdrProtocolException("Herdr emitted a malformed subscription event.");
-                }
-
-                yield return new HerdrEvent(eventName.GetString()!, data.Clone());
+                throw new HerdrProtocolException("Herdr emitted a malformed subscription event.");
             }
-        }
-        finally
-        {
-            DisposeQuietly(writer);
-            DisposeQuietly(reader);
+
+            yield return new HerdrEvent(eventName.GetString()!, data.Clone());
         }
     }
 
-    private static StreamWriter CreateWriter(Stream stream) => new(
-        stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), leaveOpen: true)
-    { AutoFlush = true };
-
-    private static StreamReader CreateReader(Stream stream) => new(
-        stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), detectEncodingFromByteOrderMarks: false,
-        leaveOpen: true);
-
-    private static void DisposeQuietly(IDisposable disposable)
+    // One budget through the correlated reply. An acknowledged event stream belongs to the caller.
+    private async Task<(HerdrConnection Connection, JsonElement Result)> OpenRequestAsync(
+        string endpoint, HerdrRequest request, bool subscribing, CancellationToken cancellationToken)
     {
+        var timeoutMs = Math.Max(1, _settings.ConnectTimeoutMs);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(timeoutMs), _clock);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, cancellationToken);
+        HerdrConnection? connection = null;
         try
         {
-            disposable.Dispose();
+            connection = await HerdrTransport.ConnectAsync(endpoint, linked.Token);
+            var result = await RequestAsync(endpoint, connection, request, subscribing, linked.Token);
+            return (connection, result);
         }
-        catch (IOException)
+        catch (Exception ex)
         {
-            // Normal request pipes are server-closed before the client disposes its writer.
+            if (connection is not null) await connection.DisposeAsync();
+            if (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
+                throw new HerdrBackendUnavailableException(
+                    $"Herdr is unavailable: '{request.Method}' at '{endpoint}' did not complete within {timeoutMs} ms.", ex);
+            if (ex is IOException or SocketException or UnauthorizedAccessException || connection is null && ex is ArgumentException)
+                throw new HerdrBackendUnavailableException($"Herdr is unavailable: could not reach endpoint '{endpoint}'.", ex);
+            throw;
         }
     }
 
-    private async Task<JsonElement> RequestAsync(string endpoint, string? instanceId, StreamWriter writer,
-        StreamReader reader, HerdrRequest request, bool subscribing, CancellationToken cancellationToken)
+    private async Task<JsonElement> RequestAsync(string endpoint, HerdrConnection connection,
+        HerdrRequest request, bool subscribing, CancellationToken cancellationToken)
     {
         var profile = _profile;
-        if (profile?.Matches(endpoint, instanceId) != true)
+        if (profile?.Matches(endpoint, connection.InstanceId) != true)
             profile = null;
         profile?.RequireAvailable(request.Method);
         var json = JsonSerializer.Serialize(request, _jsonOptions);
-        await writer.WriteLineAsync(json.AsMemory(), cancellationToken);
-        using var response = await ReadResponseAsync(reader, cancellationToken);
+        await connection.Stream.WriteAsync(Encoding.UTF8.GetBytes(json + "\n"), cancellationToken);
+        using var response = await ReadResponseAsync(connection.Reader, cancellationToken);
         try
         {
             // Only the initial correlated response can describe method support.

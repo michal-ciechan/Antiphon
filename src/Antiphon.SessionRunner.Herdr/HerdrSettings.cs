@@ -18,7 +18,7 @@ public sealed class HerdrSettings
     /// <summary>Explicit native endpoint for this runner instance. Overrides session and environment discovery.</summary>
     public string? SocketPath { get; set; }
 
-    /// <summary>Bound on opening a local connection to Herdr.</summary>
+    /// <summary>Bound on a local RPC through its reply, including the events.subscribe acknowledgement.</summary>
     public int ConnectTimeoutMs { get; set; } = 5_000;
 
     /// <summary>
