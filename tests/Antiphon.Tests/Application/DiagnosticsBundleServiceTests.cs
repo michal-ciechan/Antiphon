@@ -9,7 +9,6 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -19,7 +18,7 @@ namespace Antiphon.Tests.Application;
 
 /// <summary>
 /// CARD-0179 R1 — zip members, best-effort errors.txt, and no transcript text in the archive.
-/// Shared Postgres: every seed is tagged with a unique marker and deleted afterwards.
+/// Isolate the boardless agent from other tests that backfill boards for every such agent.
 /// </summary>
 [Category("Integration")]
 public class DiagnosticsBundleServiceTests
@@ -34,8 +33,9 @@ public class DiagnosticsBundleServiceTests
         var logs = CreateLogDirs(marker);
         try
         {
-            var (agentId, sessionId) = await SeedAsync(marker);
-            await using var db = CreateContext();
+            await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+            var (agentId, sessionId) = await SeedAsync(schema, marker);
+            await using var db = schema.CreateDbContext();
             var runner = new FakeRunner { BufferText = "prompt> " };
             var service = CreateService(db, runner, logs);
 
@@ -84,7 +84,6 @@ public class DiagnosticsBundleServiceTests
         }
         finally
         {
-            await CleanupAsync(marker);
             DeleteLogDirs(logs);
         }
     }
@@ -96,8 +95,9 @@ public class DiagnosticsBundleServiceTests
         var logs = CreateLogDirs(marker);
         try
         {
-            var (agentId, sessionId) = await SeedAsync(marker);
-            await using var db = CreateContext();
+            await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+            var (agentId, sessionId) = await SeedAsync(schema, marker);
+            await using var db = schema.CreateDbContext();
             var runner = new FakeRunner { BufferError = new InvalidOperationException("runner buffer down") };
             var service = CreateService(db, runner, logs);
 
@@ -115,7 +115,6 @@ public class DiagnosticsBundleServiceTests
         }
         finally
         {
-            await CleanupAsync(marker);
             DeleteLogDirs(logs);
         }
     }
@@ -152,12 +151,12 @@ public class DiagnosticsBundleServiceTests
             }));
     }
 
-    private static async Task<(Guid AgentId, Guid SessionId)> SeedAsync(string marker)
+    private static async Task<(Guid AgentId, Guid SessionId)> SeedAsync(IsolatedTestSchema schema, string marker)
     {
         var now = DateTime.UtcNow;
         var sessionId = Guid.NewGuid();
         var agentId = Guid.NewGuid();
-        await using var db = CreateContext();
+        await using var db = schema.CreateDbContext();
         db.Projects.Add(new Project
         {
             Id = Guid.NewGuid(),
@@ -224,21 +223,6 @@ public class DiagnosticsBundleServiceTests
         await db.SaveChangesAsync();
         return (agentId, sessionId);
     }
-
-    private static async Task CleanupAsync(string marker)
-    {
-        await using var db = CreateContext();
-        var agentIds = await db.Agents.Where(a => a.Name == marker).Select(a => a.Id).ToListAsync();
-        var sessionIds = await db.AgentSessions.Where(s => s.Cwd.EndsWith(marker)).Select(s => s.Id).ToListAsync();
-        await db.AgentIncidents.Where(i => i.AgentId != null && agentIds.Contains(i.AgentId.Value)).ExecuteDeleteAsync();
-        await db.SessionQueuedMessages.Where(m => sessionIds.Contains(m.AgentSessionId)).ExecuteDeleteAsync();
-        await db.TranscriptEntries.Where(t => sessionIds.Contains(t.AgentSessionId)).ExecuteDeleteAsync();
-        await db.Agents.Where(a => agentIds.Contains(a.Id)).ExecuteDeleteAsync();
-        await db.AgentSessions.Where(s => sessionIds.Contains(s.Id)).ExecuteDeleteAsync();
-        await db.Projects.Where(p => p.Name == marker).ExecuteDeleteAsync();
-    }
-
-    private static AppDbContext CreateContext() => new(TestDbFixture.CreateDbContextOptions());
 
     private static string ReadEntry(ZipArchive zip, string name)
     {
