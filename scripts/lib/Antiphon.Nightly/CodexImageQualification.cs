@@ -7,7 +7,7 @@
 //       --results-root <fresh dir> [--skip-build]
 //
 // It builds ONE image target in the foreground (or, with --skip-build, checks a separately built CARD-0904 image), then grades
-// eight Codex rows, the Grok and jq version rows and, for the SDK-bearing session-testing target, a net9 offline apphost row by
+// eight Codex rows, the Grok and jq version rows and, for the SDK-bearing session-testing target, a net9/net10 offline apphost row by
 // running docker/session-runner-grok/verify-codex-image.sh inside throwaway containers of that image: phone-home disabled,
 // --network none, no published port, no Docker socket, not privileged, and only this run's own volumes. session-testing's DinD
 // entrypoint is overridden so no credential-dependent entrypoint boots. The production init-state script runs read-only from
@@ -320,7 +320,12 @@ namespace Antiphon.Nightly
             private string Probe(string row, string user, string[] extra)
             {
                 var mounts = row == "net9-offline"
-                    ? new[] { "--mount", PackagesMount, "--mount", ScratchMount }
+                    ? new[]
+                    {
+                        "--mount", PackagesMount,
+                        "--mount", ScratchMount,
+                        "--mount", "type=bind,source=" + CheckoutPath("global.json") + ",target=/c660/global.json,readonly",
+                    }
                     : new[]
                     {
                         "--mount", "type=volume,source=" + _work + ",target=/work",

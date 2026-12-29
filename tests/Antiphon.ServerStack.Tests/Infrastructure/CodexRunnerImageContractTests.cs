@@ -262,7 +262,7 @@ public sealed class CodexRunnerImageContractTests
         probe.ShouldContain("NUGET_PACKAGES=/home/app/.nuget/packages");
         probe.ShouldContain("<fallbackPackageFolders><clear/></fallbackPackageFolders>");
         probe.ShouldContain("<UseAppHost>true</UseAppHost>");
-        probe.ShouldContain("dotnet build \"$root/project/Offline.csproj\" --no-restore");
+        probe.ShouldContain("dotnet build \"$project/Offline.csproj\" --no-restore");
         // The qualification grades the row for session-testing only, as uid 1654 (the command in process, CodexImageWorld).
         var qualification = new CodexImageWorld();
         qualification.Run().Lines[0].ShouldEndWith(" net9-offline=ok");

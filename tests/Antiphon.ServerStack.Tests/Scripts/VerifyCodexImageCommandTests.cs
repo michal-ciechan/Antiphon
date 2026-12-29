@@ -134,6 +134,7 @@ public sealed class VerifyCodexImageCommandTests
             .. isolation, "--user", "1654:1654", "--tmpfs", "/c660-home:exec,uid=1654,gid=1654,mode=0700",
             "--mount", "type=volume,source=" + owner + "-packages,target=/home/app/.nuget/packages,volume-nocopy",
             "--mount", "type=volume,source=" + owner + "-scratch,target=/var/cache/antiphon/nuget-scratch,volume-nocopy",
+            "--mount", "type=bind,source=" + Path.Combine(CodexImageWorld.Checkout, "global.json") + ",target=/c660/global.json,readonly",
             "--mount", probeBind, image, "/c660/verify-codex-image.sh", "net9-offline"]);
         world.ProbeCall("no-baked-auth")[Array.IndexOf(world.ProbeCall("no-baked-auth"), "--user") + 1].ShouldBe("0:0");
         world.ProbeCall("preserve-arm")[^2..].ShouldBe(["preserve-arm", CodexImageWorld.Token]);

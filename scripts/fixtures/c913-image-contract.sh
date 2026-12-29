@@ -68,6 +68,7 @@ sed -e "s|/c660-home|$root/home|g" \
     -e "s|/var/cache/antiphon/nuget-scratch|$root/scratch|g" \
     -e "s|/usr/share/dotnet|$root/dotnet|g" \
     "$repo/docker/session-runner-grok/verify-codex-image.sh" > "$root/probe.sh"
+cp "$repo/global.json" "$root/global.json"
 cat > "$root/bin/id" <<'SH'
 #!/bin/sh
 printf '1654\n'
@@ -77,26 +78,29 @@ cat > "$root/bin/dotnet" <<'SH'
 set -eu
 printf '%s\n' "$*" >> "$C913_ROOT/trace"
 case "$1" in
- --version) echo 10.0.401 ;;
- --list-sdks) echo '10.0.401 [/usr/share/dotnet/sdk]' ;;
+ --version)
+    cmp -s global.json "$C913_ROOT/global.json" || exit 16
+    echo 10.0.499
+    ;;
  --list-runtimes) echo 'Microsoft.NETCore.App 9.0.20 [/usr/share/dotnet/shared/Microsoft.NETCore.App]' ;;
  restore)
-    [ "$C913_FAULT" != restore ] || exit 17
+    framework=$(sed -n 's|.*<TargetFramework>\(.*\)</TargetFramework>.*|\1|p' "$2")
+    printf '%s\n' "$framework" >> "$C913_ROOT/restores"
+    cp "$2" "$C913_ROOT/project-$framework"
+    [ "$C913_FAULT" != "restore-$framework" ] || exit 17
     printf '%s\n' "HOME=$HOME" "DOTNET_CLI_HOME=${DOTNET_CLI_HOME:-}" "NUGET_PACKAGES=${NUGET_PACKAGES:-}" "NUGET_SCRATCH=${NUGET_SCRATCH:-}" "DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=${DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE:-}" > "$C913_ROOT/environment"
-    cp "$2" "$C913_ROOT/project"
-    find "$C913_ROOT/home" -name NuGet.Config -exec cp {} "$C913_ROOT/config" \;
+    cp NuGet.Config "$C913_ROOT/config"
     ;;
  build)
-    directory=$(dirname "$2")
-    for suffix in net9.0 net9.0/linux-x64; do
-        mkdir -p "$directory/bin/Debug/$suffix"
-        cat > "$directory/bin/Debug/$suffix/Offline" <<'NATIVE'
+    directory=${2%/*}
+    output="$directory/bin/Debug/${directory##*/}"
+    mkdir -p "$output"
+    cat > "$output/Offline" <<'NATIVE'
 #!/bin/sh
 [ "$C913_FAULT" != native-exit ] || exit 19
-if [ "$C913_FAULT" = token ]; then echo wrong; else echo net9-offline-ok; fi
+if [ "$C913_FAULT" = token ]; then echo wrong; else echo offline-apphost-ok; fi
 NATIVE
-        [ "$C913_FAULT" = not-executable ] || chmod 755 "$directory/bin/Debug/$suffix/Offline"
-    done
+    [ "$C913_FAULT" = not-executable ] || chmod 755 "$output/Offline"
     if [ "$C913_FAULT" = post-cache ]; then mkdir -p "$NUGET_PACKAGES/microsoft.netcore.app.ref/9.0.20"; fi
     # A failed build can leave an executable. Its exit must gate acceptance itself.
     [ "$C913_FAULT" != build ] || exit 18
@@ -119,21 +123,27 @@ fresh() {
         chmod 755 "$root/dotnet/packs/$pack/9.0.20/runtimes/linux-x64/native/apphost"
     done
     : > "$root/trace"
+    : > "$root/restores"
 }
 fresh
 bash "$root/probe.sh" net9-offline > "$root/out" 2>&1 || { cat "$root/out"; fail probe-success; }
-if grep -Eq 'RuntimeFrameworkVersion|TargetLatestRuntimePatch|TargetingPackVersion' "$root/project"; then
-    fail sdk-default-project-overrides-pack-selection
-fi
 [ -f "$root/config" ] && grep -Fq '<packageSources><clear/></packageSources>' "$root/config" &&
     grep -Fq '<fallbackPackageFolders><clear/></fallbackPackageFolders>' "$root/config" || fail sources-and-fallbacks-cleared
 pass sources-and-fallbacks-cleared
-for token in '<TargetFramework>net9.0</TargetFramework>' '<UseAppHost>true</UseAppHost>' '<RuntimeIdentifier>linux-x64</RuntimeIdentifier>' '<SelfContained>false</SelfContained>' '<RuntimeFrameworkVersion>9.0.20</RuntimeFrameworkVersion>' '<TargetLatestRuntimePatch>false</TargetLatestRuntimePatch>' '<FrameworkReference Include="Microsoft.AspNetCore.App"'; do
-    grep -Fq "$token" "$root/project" || fail project-contract
- done
-grep -Fq 'Microsoft.AspNetCore.Http' "$root/home/net9-offline/project/Program.cs" || fail aspnet-compiled-use
+[ "$(cat "$root/restores")" = "$(printf '%s\n' net9.0 net10.0)" ] || fail both-default-restores
+for framework in net9.0 net10.0; do
+    project="$root/project-$framework"
+    for token in "<TargetFramework>$framework</TargetFramework>" '<UseAppHost>true</UseAppHost>' '<FrameworkReference Include="Microsoft.AspNetCore.App"' '<NuGetAudit>false</NuGetAudit>'; do
+        grep -Fq "$token" "$project" || fail "$framework-project-contract"
+    done
+    if grep -Eq 'RuntimeFrameworkVersion|TargetLatestRuntimePatch|TargetingPackVersion|RuntimeIdentifier|SelfContained' "$project"; then
+        fail "$framework-sdk-default-project-overrides-pack-selection"
+    fi
+    grep -Fq 'Microsoft.AspNetCore.Http' "$root/home/net9-offline/project/$framework/Program.cs" || fail "$framework-aspnet-compiled-use"
+    grep -Fxq "C913_OFFLINE $framework restore=0 build=0 native-run=0 stdout=offline-apphost-ok" "$root/out" || fail "$framework-receipt"
+done
+pass sdk-default-net9-and-net10
 grep -Fxq 'DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true' "$root/environment" || fail no-workload-traffic
-grep -Fq 'NuGetAudit=false' "$root/trace" || fail no-audit-traffic
 for directory in packages scratch home; do
     fresh; printf warm > "$root/$directory/.warm"
     if bash "$root/probe.sh" net9-offline > "$root/out" 2>&1; then fail "warm-$directory-refused"; fi
@@ -151,10 +161,13 @@ for pack in Microsoft.NETCore.App.Host.linux-x64 Microsoft.NETCore.App.Ref Micro
     done
     pass "missing-$pack-refused"
 done
-for C913_FAULT in restore build not-executable native-exit token post-cache; do
+for C913_FAULT in restore-net9.0 restore-net10.0 build not-executable native-exit token post-cache; do
     fresh
     if bash "$root/probe.sh" net9-offline > "$root/out" 2>&1; then fail "$C913_FAULT-refused"; fi
     grep -q '^restore ' "$root/trace" || fail fault-setup
+    case "$C913_FAULT" in
+        restore-*) grep -Fq "C660_ROW net9-offline fail ${C913_FAULT#restore-} offline restore exit=17:" "$root/out" || fail "$C913_FAULT-diagnosis" ;;
+    esac
     pass "$C913_FAULT-refused"
 done
 ! grep -q unexpected-call "$root/trace" || fail offline-no-inner-lease

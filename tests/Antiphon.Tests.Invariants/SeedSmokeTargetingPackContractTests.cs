@@ -13,8 +13,6 @@ public sealed class SeedSmokeTargetingPackContractTests
     [Test]
     [Arguments("scripts/c590-remote.sh", "Microsoft.NETCore.App")]
     [Arguments("scripts/c590-remote.sh", "Microsoft.AspNetCore.App")]
-    [Arguments("docker/session-runner-grok/verify-codex-image.sh", "Microsoft.NETCore.App")]
-    [Arguments("docker/session-runner-grok/verify-codex-image.sh", "Microsoft.AspNetCore.App")]
     public void Net9_smoke_reference_selects_the_image_targeting_pack(string scriptPath, string framework)
     {
         var root = DockerStackDocuments.RepoRoot;
