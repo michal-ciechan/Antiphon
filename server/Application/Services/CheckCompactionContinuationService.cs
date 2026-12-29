@@ -729,8 +729,13 @@ public sealed class CheckCompactionContinuationService
         var queued = await _store.FindLatestQueuedForNotificationAsync(publication.NotificationId, ct);
         if (queued?.LastDeliveryBaselineSequence is not long floor)
             return LegacyReceipt.Handled;
-        var receipt = (await _store.ListUserPromptsAfterAsync(parent, floor, ct))
-            .FirstOrDefault(t => PromptSubmissionMatch.IsCompleteIn(body, t.Text!));
+        var prompts = await _store.ListUserPromptsAfterAsync(parent, floor, ct);
+        var receipt = prompts.FirstOrDefault(t => PromptSubmissionMatch.IsCompleteIn(body, t.Text!));
+        // CARD-2871: over the typing limit the caller was sent a pointer to the note's inbox file.
+        if (receipt is null && queued.AgentSessionId == parent && OwnedSpillPointer.Is(queued)
+            && await OwnedSpillPointer.LeadsToAsync(queued, body, publication.ContentDigest,
+                await _store.FindSessionAsync(parent, ct), ct))
+            receipt = prompts.FirstOrDefault(t => PromptSubmissionMatch.IsCompleteIn(queued.Body, t.Text!));
         if (receipt is null)
             return LegacyReceipt.Handled;
 

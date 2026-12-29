@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -237,6 +238,72 @@ public class CheckCompactionReceiptTests
         await SweepAsync(schema.ConnectionString);
         await AssertOpenAsync(schema.ConnectionString, w,
             "invalid evidence that belongs to this run withholds recovery instead of falling through");
+    }
+
+    /// <summary>
+    /// CARD-2871: a legacy check note over the 1,024-byte typing limit reaches the caller as a pointer to its inbox
+    /// file. That prompt closes the episode like the inline note does, but only while the note is behind it.
+    /// </summary>
+    [Test]
+    [Arguments("local", 1_024, true)]
+    [Arguments("local", 1_025, true)]
+    [Arguments("remote", 1_025, true)]
+    [Arguments("file-changed", 1_025, false)]
+    public async Task Legacy_note_over_the_typing_limit_is_a_caller_receipt(string arm, int bytes, bool recovered)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var h = await CallerAsync(schema.ConnectionString,
+            configureServices: s => s.AddSingleton<RemoteSpillCourier>());
+        var w = await SeedAsync(schema.ConnectionString, h);
+        var body = "c2871 legacy check note ".PadRight(bytes, 'n');
+        LegacyCheckNotePublication publication;
+        await using (var db = NewDb(schema.ConnectionString))
+        {
+            await db.AgentSessions.Where(s => s.Id == h.SessionId)
+                .ExecuteUpdateAsync(u => u.SetProperty(s => s.Cwd, h.TempRoot));
+            if (arm == "remote")
+                await db.AgentSessions.Where(s => s.Id == h.SessionId).ExecuteUpdateAsync(u => u
+                    .SetProperty(s => s.RunnerId, "c2871-runner").SetProperty(s => s.RunnerStoreId, Guid.NewGuid())
+                    .SetProperty(s => s.RunnerCwd, "/runner/only/c2871"));
+            publication = HistoricalPublication(w, w.EpisodeId, w.RunId, w.SubjectId, w.PriorGeneration);
+            publication.InterpreterAcceptedStartedAt = w.Generation;
+            publication.ParentSessionId = h.SessionId;
+            publication.Body = body;
+            publication.ContentDigest = DelegationNoteDigest.Compute(body);
+            var source = new AgentTaskEvent
+            {
+                Id = publication.SourceEventId, AgentTaskId = w.SubjectId, Type = AgentTaskEventType.Check, Detail = body,
+                At = w.Generation,
+            };
+            db.AddRange(source, publication, new AgentTaskLandNotification
+            {
+                Id = publication.NotificationId, TaskId = w.SubjectId, SourceEventId = source.Id,
+                Kind = LandNotificationKind.LegacyCheckNote, ReplyTo = AgentTaskReplyTo.Session,
+                ParentSessionId = h.SessionId, Body = body, ContentDigest = publication.ContentDigest,
+                CreatedAt = w.Generation, NextAttemptAt = w.Generation, State = LandNotificationState.AwaitingReceipt,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await h.Queue.EnqueueAsync(h.SessionId, body, MessageSendMode.WhenIdle, CancellationToken.None,
+            QueuedMessageOrigin.Check, AgentTaskCheckService.ConversationKey(w.SubjectId), w.SubjectId,
+            publication.ContentDigest, sourceLandNotificationId: publication.NotificationId);
+
+        await using (var db = NewDb(schema.ConnectionString))
+        {
+            var row = await db.SessionQueuedMessages.AsNoTracking().SingleAsync();
+            h.Adapter.SubmittedBodies.ShouldHaveSingleItem().ShouldBe(row.Body);
+            if (bytes == 1_024) row.Body.ShouldBe(body);
+            else row.Body.ShouldContain(TypedBodySpill.PointerHeadline);
+            if (arm == "file-changed")
+                await File.AppendAllTextAsync(TypedBodySpill.InboxAbsolutePath(h.TempRoot, row.Id.ToString("D")), "x");
+        }
+        await SweepAsync(schema.ConnectionString);
+
+        await using var verify = NewDb(schema.ConnectionString);
+        var episode = await verify.CheckCompactionRecoveries.AsNoTracking().SingleAsync(r => r.Id == w.EpisodeId);
+        episode.State.ShouldBe(recovered ? CheckCompactionRecoveryState.Recovered : CheckCompactionRecoveryState.AwaitingCheck);
+        episode.UsefulCheckTaskId.ShouldBe(recovered ? w.RunId : null);
     }
 
     // ---- G-4: only the winning attempt earned the receipt -------------------------------------
@@ -591,11 +658,13 @@ public class CheckCompactionReceiptTests
         DateTime RunCreatedAt);
 
     private static Task<BridgeQueueHarness> CallerAsync(
-        string connectionString, Action<DbContextOptionsBuilder>? configureDbContext = null) =>
+        string connectionString, Action<DbContextOptionsBuilder>? configureDbContext = null,
+        Action<IServiceCollection>? configureServices = null) =>
         ClaudeDialogFixture.CreateBridgeAsync(new()
         {
             ConnectionString = connectionString,
             ConfigureDbContext = configureDbContext,
+            ConfigureServices = configureServices,
         });
 
     /// <summary>
