@@ -35,6 +35,160 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 public sealed partial class PhoneHomeRollingRunnerTests
 {
+    // Operation 32 before the commit list was added. Detach and sequencer refusals
+    // returned before reading HEAD. Exercise the actual missing JSON member.
+    private sealed class ListlessPublisher(string? tip, string relation, string? refusal) : IRunnerMirrorPublisher
+    {
+        public Task<PhoneHomeWorkspacePublishResponse?> PublishAsync(
+            AgentTask task, string baselineSha, string? remoteSha, CancellationToken ct) =>
+            Task.FromResult(JsonSerializer.SerializeToElement(new
+            {
+                tip, relation, descendsFromBaseline = tip is null ? (bool?)null : true,
+                dirty = false, pushed = false, refusal,
+            }, PhoneHomeFraming.Json).Deserialize<PhoneHomeWorkspacePublishResponse>(PhoneHomeFraming.Json));
+    }
+
+    [Test]
+    [Arguments("published", AgentTaskRole.Review)]
+    [Arguments("master", AgentTaskRole.Review)]
+    [Arguments("pin", AgentTaskRole.Custom)]
+    [Arguments("landing", AgentTaskRole.Code)]
+    [Arguments("behind", AgentTaskRole.Code)]
+    [Arguments("rebase", AgentTaskRole.Custom)]
+    [Arguments("master-only", AgentTaskRole.Code)]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task C0837_Final_listless_reply_warns_once(string ending, AgentTaskRole role)
+    {
+        await using var world = await RunnerSettlementWorld.CreateAsync(role);
+        var git = world.Git;
+        var pushed = role == AgentTaskRole.Code ? await git.RunnerPushAsync("first.txt", "first") : git.Baseline;
+        var tip = git.Baseline;
+        if (ending is "master" or "landing" or "master-only")
+        {
+            await git.EnsureRunnerAsync();
+            if (ending != "master-only") ScratchGit.Detach(git.Runner);
+            File.WriteAllText(Path.Combine(git.Runner, "land.txt"), "land");
+            tip = ScratchGit.CommitPath(git.Runner, "land.txt", "land", "c0837");
+            ScratchGit.Push(git.Runner, "HEAD:refs/heads/master");
+            ScratchGit.RefSha(git.Origin, "refs/heads/master").ShouldBe(tip);
+        }
+        var reply = ending switch
+        {
+            "behind" => new ListlessPublisher(tip, "behind", null),
+            "master-only" => new ListlessPublisher(tip, "descends", null),
+            "rebase" => new ListlessPublisher(null, "unknown", "sequencer_active"),
+            _ => new ListlessPublisher(null, "unknown", "not_on_branch"),
+        };
+        world.ConfigureServices = services => services.AddScoped(_ => git.Service(publisher: reply));
+        await world.RestartServicesAsync();
+
+        await world.SettleAsync(RunnerSettlementWorld.Report("Work complete."));
+
+        var note = (await world.NoteAsync())!.Body;
+        world.Task.Status.ShouldBe(AgentTaskStatus.Succeeded, note);
+        ScratchGit.Head(git.Worktree).ShouldBe(pushed);
+        note.Split("commits could not be checked").Length.ShouldBe(2, note);
+        note.ShouldNotContain("commits not pushed");
+        note.ShouldNotContain("cherry-pick");
+        (await world.EventsAsync()).Count(e => e.Type == AgentTaskEventType.Warning
+            && e.Detail.Contains("commits could not be checked")).ShouldBe(1);
+    }
+
+    [Test]
+    [Arguments("diverged", RemoteSettlementSyncReasons.MirrorDiverged)]
+    [Arguments("behind", RemoteSettlementSyncReasons.MirrorDiverged)]
+    [Arguments("descends", RemoteSettlementSyncReasons.MirrorPublishFailed)]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task C0837_Final_listless_first_push_still_blocks(string relation, string reason)
+    {
+        await using var world = await RunnerSettlementWorld.CreateAsync();
+        var reply = new ListlessPublisher(new string('a', 40), relation, null);
+        world.ConfigureServices = services => services.AddScoped(_ => world.Git.Service(publisher: reply));
+        await world.RestartServicesAsync();
+        await world.SettleAsync(RunnerSettlementWorld.Report("Work complete."));
+        world.Task.Status.ShouldBe(AgentTaskStatus.Blocked);
+        world.Evidence()!.RemoteSync!.Reason.ShouldBe(reason);
+    }
+
+    [Test]
+    [Arguments("caller-gone", AgentTaskStatus.Canceled)]
+    [Arguments("silent", AgentTaskStatus.Canceled)]
+    [Arguments("failed", AgentTaskStatus.Failed)]
+    [Arguments("blocked", AgentTaskStatus.Blocked)]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task C0837_Final_stop_is_committed_before_inspection(string ending, AgentTaskStatus expected)
+    {
+        await using var rolling = await RollingWorld.StartAsync();
+        await using var world = await RunnerSettlementWorld.CreateAsync(profiled: ending == "failed");
+        var clock = new ControlledTimeProvider(DateTimeOffset.UtcNow);
+        world.ConfigureServices = services =>
+        {
+            services.AddSingleton<ISessionRunnerDirectory>(rolling.RunnerDirectory);
+            // Measure one real silent cancel. The report cases exercise the exact deadline in virtual time.
+            if (ending != "silent") services.AddSingleton<TimeProvider>(clock);
+        };
+        await world.RestartServicesAsync();
+        var inspecting = new TaskCompletionSource<PhoneHomeFrame>(TaskCreationOptions.RunContinuationsAsynchronously);
+        rolling.PeerA.SilentWhen(frame => frame.Operation == PhoneHomeOperation.WorkspacePublish
+            && inspecting.TrySetResult(frame));
+        using var caller = new CancellationTokenSource();
+        await using var scope = world.Services.CreateAsyncScope();
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        Task stop = expected == AgentTaskStatus.Canceled
+            ? scope.ServiceProvider.GetRequiredService<AgentTaskService>().CancelAsync(world.TaskId, caller.Token, "Stop here.")
+            : world.SettleAsync("Stop here.\n" + DelegationReportFormatter.ReportToken(world.TaskId, ending));
+        var frame = await inspecting.Task.WaitAsync(RunnerSyncKit.SliceReturnGuard);
+        await world.ReloadAsync();
+        var saved = world.Task.Status;
+        var pending = await world.NoteAsync();
+        var obligation = (await world.ObligationsAsync()).SingleOrDefault();
+        const string missing = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa unfinished work";
+        if (ending == "caller-gone") caller.Cancel();
+        // Release the old path too, so the red assertion never leaves an inspection running.
+        if (ending == "caller-gone" || saved != expected)
+            await rolling.PeerA.EmitAsync(new PhoneHomeFrame(PhoneHomeFrameKind.Result, frame.Epoch,
+                frame.RequestId, frame.Operation, JsonSerializer.SerializeToElement(
+                    new PhoneHomeWorkspacePublishResponse(missing[..40], "descends", true, false, false, null, [missing]),
+                    PhoneHomeFraming.Json)));
+        else if (ending != "silent")
+            clock.Advance(TimeSpan.FromSeconds(15));
+        try { await stop.WaitAsync(RunnerSyncKit.SliceReturnGuard); }
+        catch (OperationCanceledException) when (caller.IsCancellationRequested) { }
+        Console.WriteLine($"C0837 stop={ending} elapsedMs={timer.ElapsedMilliseconds} savedAtInspection={saved}");
+        saved.ShouldBe(expected);
+        pending.ShouldBeNull();
+        await world.ReloadAsync();
+        world.Task.Status.ShouldBe(expected);
+        var warning = ending == "caller-gone" ? missing : "could not be inspected";
+        var note = (await world.NoteAsync()).ShouldNotBeNull();
+        note.Body.ShouldContain("Stop here.");
+        note.Body.Split(warning).Length.ShouldBe(2, note.Body);
+        (await world.EventsAsync()).Count(e => e.Type == AgentTaskEventType.Warning && e.Detail.Contains(warning)).ShouldBe(1);
+        rolling.PeerA.RequestCount(PhoneHomeOperation.WorkspacePublish).ShouldBe(1);
+        frame.Payload!.Value.Deserialize<PhoneHomeWorkspacePublishRequest>(PhoneHomeFraming.Json)!.Publish.ShouldBeFalse();
+        if (ending == "failed")
+        {
+            obligation.ShouldNotBeNull();
+            note.SourceLandNotificationId.ShouldBe(obligation.Id);
+            (await world.ObligationsAsync()).Single().CompletionSnapshotJson.ShouldBe(obligation.CompletionSnapshotJson);
+        }
+    }
+
+    [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public async Task C0837_Final_cancel_with_runner_away()
+    {
+        await using var world = await RunnerSettlementWorld.CreateAsync();
+        await using var scope = world.Services.CreateAsyncScope();
+        var service = scope.ServiceProvider.GetRequiredService<AgentTaskService>();
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        await service.CancelAsync(world.TaskId, default, "Stop here.");
+        Console.WriteLine($"C0837 stop=away elapsedMs={timer.ElapsedMilliseconds}");
+        await world.ReloadAsync();
+        world.Task.Status.ShouldBe(AgentTaskStatus.Canceled);
+        (await world.NoteAsync())!.Body.ShouldContain("could not be inspected");
+    }
+
     [Test]
     [Arguments("pin", AgentTaskRole.Custom, "detached")]
     [Arguments("master", AgentTaskRole.Review, "detached")]
