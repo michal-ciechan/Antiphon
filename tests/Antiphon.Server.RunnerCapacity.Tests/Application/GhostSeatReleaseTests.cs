@@ -45,7 +45,7 @@ public sealed class GhostSeatReleaseTests
     public async Task C2857_Deadline_without_a_report_releases_only_its_proven_idle_remote_seat(string scenario, CancellationToken ct)
     {
         await using var world = await World.StartAsync();
-        var task = await world.SeedFailedAsync(0, null, null, kind: AgentKind.Codex);
+        await world.SeedFailedAsync(0, null, null, kind: AgentKind.Codex);
         await world.ListFreshDispatchAsync();
         await using var db = world.Open();
         var session = await db.AgentSessions.SingleAsync(ct);
@@ -56,10 +56,7 @@ public sealed class GhostSeatReleaseTests
         var remote = world.Directory.Remote = new DesktopRunner
         {
             Store = session.RunnerStoreId!.Value,
-            Live = world.Directory.Listed.Single() with
-            {
-                TaskConversations = [new(task.Id, task.Attempt, generation, "native")],
-            },
+            Live = world.Directory.Listed.Single(),
             Captured = true,
         };
         await world.RetireAsync();
