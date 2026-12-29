@@ -96,6 +96,12 @@ public interface IExpectationSnapshotStore
 
     /// <summary>The session's start, or null when there is no such session.</summary>
     Task<DateTime?> FindSessionStartedAtAsync(Guid sessionId, CancellationToken ct);
+
+    /// <summary>The whole queue row, untracked, or null.</summary>
+    Task<SessionQueuedMessage?> FindQueuedMessageAsync(Guid id, CancellationToken ct);
+
+    /// <summary>The session, untracked, or null.</summary>
+    Task<AgentSession?> FindSessionAsync(Guid sessionId, CancellationToken ct);
 }
 
 public sealed record ExpectationBoardRow(Guid Id, Guid ProjectId, DateTime? ArchivedAt);
@@ -136,7 +142,8 @@ public sealed record ExpectationNoteRow(
     string Body,
     bool IsLegacy,
     bool HasCompletionSnapshot,
-    string? CompletionDeliveryJson);
+    string? CompletionDeliveryJson,
+    string? ContentDigest);
 
 public sealed record ExpectationQueueRow(
     Guid Id,

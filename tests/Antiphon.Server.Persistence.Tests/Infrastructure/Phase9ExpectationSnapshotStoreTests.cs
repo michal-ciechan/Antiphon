@@ -200,7 +200,7 @@ public sealed class Phase9ExpectationSnapshotStoreTests
         var outbox = await store.ListOutboxNotesAsync(agentId, null, null, default);
         outbox.Select(n => n.Id).ShouldBe([first.Id, second.Id]);
         outbox[1].ShouldBe(new ExpectationNoteRow(second.Id, task.Id, LandNotificationKind.Outcome, LandNotificationState.AwaitingReceipt,
-            second.CreatedAt, parent.Id, null, null, "note 2", false, false, "{\"x\":1}"));
+            second.CreatedAt, parent.Id, null, null, "note 2", false, false, "{\"x\":1}", second.ContentDigest));
         (await store.ListOutboxNotesAsync(agentId, first.CreatedAt, first.Id, default)).Select(n => n.Id).ShouldBe([second.Id]);
         (await store.ListOutboxNotesAsync(agentId, first.CreatedAt, null, default)).Count.ShouldBe(2);
         (await store.ListEligibleOutboxNoteIdsAsync([first.Id, confirmed.Id, legacy.Id, foreignNote.Id], agentId, default))

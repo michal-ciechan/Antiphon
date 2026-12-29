@@ -89,7 +89,7 @@ public sealed class ExpectationSnapshotReaderUnitTests
         for (var index = 0; index <= IExpectationSnapshotStore.NotePageSize; index++)
         {
             store.Outbox.Add(new ExpectationNoteRow(Guid.NewGuid(), Guid.NewGuid(), LandNotificationKind.Outcome,
-                LandNotificationState.Queued, At.AddMinutes(index), parent, null, null, "note", false, false, null));
+                LandNotificationState.Queued, At.AddMinutes(index), parent, null, null, "note", false, false, null, null));
         }
 
         var snapshot = await new ExpectationSnapshotReader(store).ReadAsync(directive, Digest, At, ExpectationProbeInput.None, default);
@@ -190,6 +190,8 @@ public sealed class ExpectationSnapshotReaderUnitTests
             throw Unexpected("ordered-prompts");
 
         public Task<DateTime?> FindSessionStartedAtAsync(Guid sessionId, CancellationToken ct) => throw Unexpected("generation");
+        public Task<SessionQueuedMessage?> FindQueuedMessageAsync(Guid id, CancellationToken ct) => throw Unexpected("queue-row");
+        public Task<AgentSession?> FindSessionAsync(Guid sessionId, CancellationToken ct) => throw Unexpected("session");
 
         private Task<T> Record<T>(string call, T result)
         {

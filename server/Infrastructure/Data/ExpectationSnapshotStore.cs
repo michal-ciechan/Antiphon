@@ -246,7 +246,8 @@ public sealed class ExpectationSnapshotStore(AppDbContext db) : IExpectationSnap
                 note.Body,
                 note.IsLegacy,
                 note.CompletionSnapshotJson != null,
-                note.CompletionDeliveryJson))
+                note.CompletionDeliveryJson,
+                note.ContentDigest))
             .Take(IExpectationSnapshotStore.NotePageSize + 1)
             .ToListAsync(ct);
     }
@@ -328,6 +329,12 @@ public sealed class ExpectationSnapshotStore(AppDbContext db) : IExpectationSnap
 
     public Task<DateTime?> FindSessionStartedAtAsync(Guid sessionId, CancellationToken ct) =>
         db.AgentSessions.Where(s => s.Id == sessionId).Select(s => (DateTime?)s.StartedAt).SingleOrDefaultAsync(ct);
+
+    public Task<SessionQueuedMessage?> FindQueuedMessageAsync(Guid id, CancellationToken ct) =>
+        db.SessionQueuedMessages.AsNoTracking().SingleOrDefaultAsync(m => m.Id == id, ct);
+
+    public Task<AgentSession?> FindSessionAsync(Guid sessionId, CancellationToken ct) =>
+        db.AgentSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
 
     private IQueryable<TranscriptEntry>? Prompts(ExpectationReceiptQuery query) =>
         LandNoteReceipt.Prompts(db.TranscriptEntries.AsNoTracking(), query.Session, query.IsLegacy, query.Kind,

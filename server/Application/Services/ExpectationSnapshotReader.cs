@@ -650,10 +650,23 @@ public sealed class ExpectationSnapshotReader
             _supervision.DeliveryVerification.UnobservableBaselineConfirmClockToleranceSeconds), ct);
         if (texts is null)
             return false;
-        if (!texts.Any(text => LandNoteReceiptMatch.IsReceipt(expected, text)))
+        if (!texts.Any(text => LandNoteReceiptMatch.IsReceipt(expected, text))
+            && (rendering is not null || !await IsPointerReceivedAsync(row, keyed.Id, session, texts, ct)))
             return false;
         return rendering?.SpillPath is not { } spillPath
             || await AgentTaskLandNotificationService.FileHasSha256Async(spillPath, rendering.SpillSha256, ct);
+    }
+
+    /// <summary>CARD-2871: over the typing limit the queue typed a pointer to the note's inbox file, not the note.</summary>
+    private async Task<bool> IsPointerReceivedAsync(
+        ExpectationNoteRow note, Guid queueId, Guid session, List<string> texts, CancellationToken ct)
+    {
+        if (texts.Count == 0 || await _store.FindQueuedMessageAsync(queueId, ct) is not { } typed
+            || !OwnedSpillPointer.Is(typed)
+            || !texts.Any(text => LandNoteReceiptMatch.IsReceipt(typed.Body, text)))
+            return false;
+        return await OwnedSpillPointer.LeadsToAsync(typed, note.Body, note.ContentDigest,
+            await _store.FindSessionAsync(session, ct), ct);
     }
 
     private static List<ExpectationAdmissionCandidate> Admission(

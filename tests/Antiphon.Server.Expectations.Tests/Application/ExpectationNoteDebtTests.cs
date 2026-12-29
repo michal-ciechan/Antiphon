@@ -62,6 +62,46 @@ public sealed class ExpectationNoteDebtTests
             new[] { note.Id, unrelated.Id }.OrderBy(x => x).ToArray());
     }
 
+    /// <summary>
+    /// CARD-2871: a note over the typing limit was typed as a pointer to its inbox file. The prompt with that pointer
+    /// is the note's receipt while the note is behind it.
+    /// </summary>
+    [Test]
+    [Arguments("held", false)]
+    [Arguments("changed", true)]
+    [Arguments("other-row", true)]
+    [Arguments("path-only", true)]
+    public async Task C2871_Note_typed_as_a_pointer_is_received_only_with_the_note_behind_it(string arm, bool debt)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var world = await ExpectationTestWorld.CreateAsync(schema.ConnectionString);
+        var task = Guid.NewGuid();
+        var linked = Queue(world, task, QueuedMessageOrigin.Delegation, world.Now.AddMinutes(-20), 1);
+        var (source, note) = ExpectationTestWorld.Note(task, world.OwnedSessionId,
+            LandNotificationState.AwaitingReceipt, world.Now.AddMinutes(-20), queueMessageId: linked.Id);
+        linked.SourceLandNotificationId = note.Id;
+        linked.Status = QueuedMessageStatus.Sent;
+        linked.DeliveryAttempts = 1;
+        linked.LastDeliveryBaselineSequence = 5;
+        linked.LastDeliveryStartedAt = world.Now.AddMinutes(-19);
+        var path = TypedBodySpill.InboxRelativePath((arm == "other-row" ? Guid.NewGuid() : linked.Id).ToString("D"));
+        linked.Body = TypedBodySpill.PointerHeadline + " Read it in full before you do anything else: " + path;
+        linked.RemoteSpillBody = arm == "changed" ? note.Body + "x" : note.Body;
+        linked.RemoteSpillRelativePath = path;
+        await using (var db = world.Db())
+        {
+            db.AgentTasks.Add(world.Task(task, AgentTaskStatus.Succeeded, world.Now.AddMinutes(-30)));
+            db.AgentTaskEvents.Add(source);
+            db.AgentTaskLandNotifications.Add(note);
+            db.SessionQueuedMessages.Add(linked);
+            db.TranscriptEntries.Add(ExpectationTestWorld.Transcript(world.OwnedSessionId, 6, TranscriptKinds.UserPrompt,
+                world.Now.AddMinutes(-19), arm == "path-only" ? "Did you read " + path + "?" : linked.Body));
+            await db.SaveChangesAsync();
+        }
+
+        (await ReadAsync(world)).Notes.Select(n => n.NotificationId).ShouldBe(debt ? [note.Id] : Array.Empty<Guid>());
+    }
+
     [Test]
     public async Task C650_Confirmed_superseded_and_noncaller_rows_are_excluded()
     {
