@@ -188,6 +188,31 @@ public sealed class ReleaseImageProofTests
     }
 
     [Test]
+    public void Interrupted_probe_removes_its_container_before_its_images()
+    {
+        using var docker = new DockerFixture { Fault = "interrupt-probe" };
+        docker.Run().ShouldBe(BuildSlot.Interrupted);
+        docker.RunningContainer.ShouldBeNull();
+        docker.Removed.ShouldBe(docker.Tags);
+        var probe = docker.Leases.Last().Command;
+        var name = Option(probe, "--name");
+        name.ShouldBe(docker.Tags[0].Split(':')[0]);
+        docker.Commands.Where(command => command[3] == "container").Single()
+            .ShouldBe(["docker", "--context", "private-builder", "container", "rm", "--force", name]);
+        Directory.Exists(docker.Leases.Last().WorkingDirectory).ShouldBeFalse();
+        Launch(docker.World, docker.Pin, "Full").Refusal.ShouldBe("release-image-proof-red:probe:exit-130");
+    }
+
+    [Test]
+    public void Bare_ignore_negation_refuses_before_building()
+    {
+        using var docker = new DockerFixture(serverIgnore: "src/ignored.cs\n  !  \n");
+        docker.Run().ShouldNotBe(0);
+        docker.Leases.ShouldBeEmpty();
+        docker.Receipt["proof"]!["result"]!.GetValue<string>().ShouldBe("archive:bare-ignore-negation:Dockerfile.dockerignore");
+    }
+
+    [Test]
     public void Reuses_a_different_pin_only_for_an_identical_build_tree()
     {
         using var docker = new DockerFixture();
@@ -268,6 +293,7 @@ public sealed class ReleaseImageProofTests
         public List<IReadOnlyList<string>> Commands { get; } = [];
         public List<string> Tags { get; } = [];
         public List<string> Removed { get; } = [];
+        public string? RunningContainer { get; private set; }
         public string Archived { get; private set; } = "";
         public List<string> ExtraFiles { get; } = [];
         public List<string[]> Contexts { get; } = [];
@@ -296,8 +322,18 @@ public sealed class ReleaseImageProofTests
             {
                 var args = launch.Arguments;
                 Commands.Add([launch.FileName, .. args]);
-                if (args[3] == "rm")
+                if (args[2] == "container" && args[3] == "rm" && args[4] == "--force")
                 {
+                    if (RunningContainer != args.Last()) return new NightlyLaunchResult
+                    {
+                        ExitCode = 1, StandardErrorText = $"Error response from daemon: No such container: {args.Last()}\n",
+                    };
+                    RunningContainer = null;
+                    return new NightlyLaunchResult { ExitCode = 0 };
+                }
+                if (args[2] == "image" && args[3] == "rm")
+                {
+                    if (RunningContainer != null && args.Last() == Tags[0]) return new NightlyLaunchResult { ExitCode = 1 };
                     Removed.Add(args.Last());
                     return new NightlyLaunchResult { ExitCode = Fault == "cleanup" && Removed.Count == 1 ? 1 : 0 };
                 }
@@ -363,6 +399,11 @@ public sealed class ReleaseImageProofTests
                     return Fault == "build" && Tags.Count == 2 ? 9 : 0;
                 }
                 if (slot.Command[3] != "run") return 1;
+                if (Fault == "interrupt-probe")
+                {
+                    RunningContainer = slot.Command.Contains("--name") ? Option(slot.Command, "--name") : "docker-assigned-name";
+                    return BuildSlot.Interrupted;
+                }
                 if (Fault == "native")
                 {
                     capture.WriteLine("PROBE_FAILED net9.0-run");
