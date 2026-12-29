@@ -50,8 +50,6 @@ Antiphon.Tests.Application.ChannelPromptCorrelationTests
 
 # CARD-0442: real delegate command POST and service-backed worktree preview.
 Antiphon.Tests.Application.DelegateScriptWorktreeBaseTests
-# CARD-0788: real completion outbox, busy caller, and recovery-cut delivery matrix.
-Antiphon.Tests.Application.CompletionWarningDeliveryTests
 
 # CARD-1061: sequential native NTFS junction commands and bounded process/pipe timeout witnesses.
 Antiphon.Tests.Application.ChannelReplyAttachmentReaderWindowsTests
@@ -65,15 +63,6 @@ Antiphon.Tests.Application.ChannelOutboundUnifiedTransportTests
 Antiphon.Tests.Application.ChannelOutboundProbeModelTests
 # CARD-1033: real Git, isolated PostgreSQL and local CardDone execute/cutoff/settling policy.
 Antiphon.Tests.Application.CardWorktreeCleanupRecoveryTests
-
-# CARD-1232: isolated PostgreSQL delivery recovery, persistence cuts and scratch-Git claim rollback; cold witness measured 18.7s.
-Antiphon.Tests.Application.PreDispatchFailureDeliveryTests
-
-# CARD-1519: isolated PostgreSQL, hosted admission and owned shutdown barriers; the first control run measured 17-22s.
-Antiphon.Tests.Application.DispatcherAdmissionSchedulingTests
-
-# CARD-2130: isolated PostgreSQL row-lock holders and hosted admission alert and deadline witnesses.
-Antiphon.Tests.Application.DispatcherLockedQueueTests
 
 # CARD-1472: real Git, isolated PostgreSQL and reply settlement under repository lease contention.
 Antiphon.Tests.Application.BlockedReplyReportRetentionTests

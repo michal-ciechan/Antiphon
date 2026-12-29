@@ -590,6 +590,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.DispatchPipeline\\.Tests/.*$",
+      "sets": [
+        "server.dispatch-pipeline"
+      ],
+      "full": false,
+      "id": "P-SERVER-DISPATCH-PIPELINE"
+    },
+    {
+      "partition": "",
       "pattern": "^tests/Antiphon\\.Server\\.DispatchBase\\.Tests/.*$",
       "sets": [
         "server.dispatch-base"
@@ -5473,6 +5482,34 @@
       "members": [],
       "prerequisites": [],
       "id": "server.task-parking",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Server.DispatchPipeline.Tests/Antiphon.Server.DispatchPipeline.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds group 4c selects the dispatch pipeline, hold, admission and handoff tests on edits of their project. Server edits stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.dispatch-pipeline",
       "platforms": [
         "any"
       ],

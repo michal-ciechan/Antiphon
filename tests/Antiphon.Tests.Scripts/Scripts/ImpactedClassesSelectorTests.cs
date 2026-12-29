@@ -459,7 +459,7 @@ public sealed partial class ImpactedClassesSelectorTests
 
     private static readonly string[] LandPublicationClasses = ["AgentTaskLandNotificationRecoveryTests"];
 
-    private static readonly string[] LandNotificationClasses = ["PreDispatchFailureDeliveryTests"];
+    private static readonly string[] DispatchPipelineClasses = ["PreDispatchFailureDeliveryTests"];
 
     private static readonly string[] ExpectationClasses = ["ExpectationDebtTests"];
 
@@ -467,8 +467,7 @@ public sealed partial class ImpactedClassesSelectorTests
     private const string LandNotificationDerivedFilter =
         "/*/*/(AgentTaskReplyIntegrationTests*)"
         // CARD-2422: the layering-guard row selects the guard for every server source path.
-        + "|(C1729LayeringGuardTests*)"
-        + "|(PreDispatchFailureDeliveryTests*)/*";
+        + "|(C1729LayeringGuardTests*)/*";
 
     private const string LandDeliveryDerivedFilter =
         "/*/*/(AgentTaskLandHeldNotificationTests*)|(AgentTaskLandMonitoringTests*)"
@@ -583,8 +582,6 @@ public sealed partial class ImpactedClassesSelectorTests
             .Where(line => line.StartsWith("treenodeFilter=", StringComparison.Ordinal))
             .ToArray();
         lines.ShouldBe(["treenodeFilter=" + LandNotificationDerivedFilter]);
-        foreach (var name in LandNotificationClasses)
-            lines[0].ShouldContain("(" + name + "*)", Case.Sensitive, name);
 
         var ran = await RunAsync(root, "--path", path, "--json");
         ran.Exit.ShouldBe(0, ran.Text);
@@ -600,6 +597,7 @@ public sealed partial class ImpactedClassesSelectorTests
             ("tests/Antiphon.E2E", e2e),
             ("tests/Antiphon.Server.DataRetention.Tests", "/*/*/(DataRetentionServiceTests*)/*"),
             ("tests/Antiphon.Server.DispatchBase.Tests", "/*/*/(AgentTaskDispatchBaseGuardTests*)|(DispatchBaseNotificationTests*)/*"),
+            ("tests/Antiphon.Server.DispatchPipeline.Tests", "/*/*/(PreDispatchFailureDeliveryTests*)/*"),
             ("tests/Antiphon.Server.Expectations.Tests", "/*/*/(ExpectationDebtTests*)/*"),
             ("tests/Antiphon.Server.LandDelivery.Tests", LandDeliveryDerivedFilter),
             ("tests/Antiphon.Server.LandPublication.Tests", "/*/*/(AgentTaskLandNotificationRecoveryTests*)|(AgentTaskLandPublicationTests*)/*"),
@@ -679,7 +677,7 @@ public sealed partial class ImpactedClassesSelectorTests
             lane.ShouldBe(row.Windows ? "required" : null, row.Kind + " windows lane");
         }
 
-        Strings(kinds["land-notification"], "classes").ShouldBe(LandNotificationClasses.Concat(LandDeliveryClasses).Concat(LandPublicationClasses).Concat(ReceiptScanClasses).Concat(ExpectationClasses), ignoreOrder: true);
+        Strings(kinds["land-notification"], "classes").ShouldBe(DispatchPipelineClasses.Concat(LandDeliveryClasses).Concat(LandPublicationClasses).Concat(ReceiptScanClasses).Concat(ExpectationClasses), ignoreOrder: true);
         Strings(kinds["server-git-start-sites"], "globs").ShouldBe(ServerGitStartSites, ignoreOrder: true);
         var migrations = Strings(kinds["migrations"], "classes");
         foreach (var name in DowngradeCallerClasses)
@@ -715,12 +713,12 @@ public sealed partial class ImpactedClassesSelectorTests
         }
 
         // The why-missed witnesses stay required as reverse edges change with the checkout.
+        AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.DispatchPipeline.Tests", DispatchPipelineClasses);
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.Expectations.Tests", ExpectationClasses);
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.LandDelivery.Tests", LandDeliveryClasses);
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.LandPublication.Tests", LandPublicationClasses);
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.ReceiptScan.Tests", ReceiptScanClasses);
-        AssertWhyMissedClassFilter(filters, "tests/Antiphon.Tests",
-            [.. LandNotificationClasses, "ServerGitProcessTests", "ProcessSpawnLimitTests"]);
+        AssertWhyMissedClassFilter(filters, "tests/Antiphon.Tests", "ServerGitProcessTests", "ProcessSpawnLimitTests");
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Tests.Release", "LandGraphLandRefreshTests");
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Tests.Scripts", "TestSelectionTests");
         filters.ShouldContain(("tests/Antiphon.Tests.Scripts", LinuxOnlyCensusFilter));

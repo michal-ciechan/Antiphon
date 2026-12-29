@@ -79,6 +79,7 @@
     "server-post-land-mutation",
     "server-standing-sessions",
     "server-task-parking",
+    "server-dispatch-pipeline",
     "server-dispatch-base",
     "server-review-evidence",
     "server-sessions",
@@ -175,6 +176,7 @@
         "server-post-land-mutation",
         "server-standing-sessions",
         "server-task-parking",
+        "server-dispatch-pipeline",
         "server-dispatch-base",
         "server-review-evidence",
         "server-sessions",
@@ -276,6 +278,7 @@
         "server-post-land-mutation",
         "server-standing-sessions",
         "server-task-parking",
+        "server-dispatch-pipeline",
         "server-dispatch-base",
         "server-review-evidence",
         "server-sessions",
@@ -2911,6 +2914,7 @@
     "tests/Antiphon.Server.PostLandMutation.Tests/Antiphon.Server.PostLandMutation.Tests.csproj",
     "tests/Antiphon.Server.StandingSessions.Tests/Antiphon.Server.StandingSessions.Tests.csproj",
     "tests/Antiphon.Server.TaskParking.Tests/Antiphon.Server.TaskParking.Tests.csproj",
+    "tests/Antiphon.Server.DispatchPipeline.Tests/Antiphon.Server.DispatchPipeline.Tests.csproj",
     "tests/Antiphon.Server.DispatchBase.Tests/Antiphon.Server.DispatchBase.Tests.csproj",
     "tests/Antiphon.Server.ReviewEvidence.Tests/Antiphon.Server.ReviewEvidence.Tests.csproj",
     "tests/Antiphon.Server.Sessions.Tests/Antiphon.Server.Sessions.Tests.csproj",
@@ -3515,6 +3519,13 @@
       "name": "Antiphon.Server.TaskParking.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.TaskParking.Tests",
+      "mode": "unattended"
+    },
+    "server-dispatch-pipeline": {
+      "project": "tests/Antiphon.Server.DispatchPipeline.Tests/Antiphon.Server.DispatchPipeline.Tests.csproj",
+      "name": "Antiphon.Server.DispatchPipeline.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.DispatchPipeline.Tests",
       "mode": "unattended"
     },
     "server-dispatch-base": {
@@ -4239,6 +4250,12 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.TaskParking.Tests/Antiphon.Server.TaskParking.Tests.csproj",
       "reason": "Smaller builds step 5bb gives the tests of blocked task parking and task ceilings their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.DispatchPipeline.Tests/Antiphon.Server.DispatchPipeline.Tests.csproj",
+      "reason": "Smaller builds group 4c gives the tests of the dispatch pipeline, its holds, admission and handoffs, their own nightly and rc suite."
     },
     {
       "role": "primary",
