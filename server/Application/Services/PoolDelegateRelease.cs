@@ -73,9 +73,16 @@ internal static class PoolDelegateRelease
         var session = await store.ReadSessionStateAsync(id, ct);
         if (session is null || session.Status is not (SessionStatus.Stopped or SessionStatus.Failed))
             return false;
-        return runtime is not null
-            ? !runtime.IsLiveOrUnknown(id, session.RunnerId)
-            : session.RunnerId is null && session.Status == SessionStatus.Stopped;
+        if (runtime is null)
+            return session.RunnerId is null && session.Status == SessionStatus.Stopped;
+        try
+        {
+            return !await runtime.IsLiveOrUnknownAsync(id, session.RunnerId, ct);
+        }
+        catch (Exception ex) when (RunnerDeadline.Expired(ex, ct))
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -91,6 +98,11 @@ internal static class PoolDelegateRelease
             try
             {
                 await kill(sid, ct);
+            }
+            catch (Exception ex) when (RunnerDeadline.Expired(ex, ct))
+            {
+                logger.LogWarning("Runner unavailable stopping pool delegate '{Name}' session {SessionId}", agent.Name, sid);
+                return KillOutcome.SessionStillLive;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

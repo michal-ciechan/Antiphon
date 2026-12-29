@@ -40,7 +40,7 @@ public sealed partial class SessionMessageQueueService
         var trimmed = (body ?? string.Empty).Trim();
         if (trimmed.Length == 0)
             return ExpectationSendResult.Refuse("empty_body");
-        if (!(await _runtime.ListLiveSessionsAsync(ct)).Contains(sessionId))
+        if (!(await _runtime.ListSweepCandidatesAsync(includeUnknownRemote: false, ct)).Contains(sessionId))
             return ExpectationSendResult.Refuse("destination_not_live");
 
         var sessionLock = GetLock(sessionId);

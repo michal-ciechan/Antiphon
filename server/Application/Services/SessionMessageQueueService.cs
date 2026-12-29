@@ -2337,7 +2337,7 @@ public sealed partial class SessionMessageQueueService
 
         // CARD-0679 (review 87af1bf6): an unknown phone-home session keeps its queued work moving;
         // a runner that is really unreachable leaves the row Pending (BackendUnreachable).
-        var live = (await _runtime.ListLiveOrUnknownSessionsAsync(ct)).ToHashSet();
+        var live = (await _runtime.ListSweepCandidatesAsync(includeUnknownRemote: true, ct)).ToHashSet();
         await using (var candidateScope = _scopeFactory.CreateAsyncScope())
         {
             var candidateStore = candidateScope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
@@ -2359,6 +2359,11 @@ public sealed partial class SessionMessageQueueService
                 var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
                 if (await CanWriteResumeInputAsync(store, sessionId, ct) && !await ReadWorkingAsync(store, sessionId, ct))
                     result = await DeliverNextLockedAsync(store, sessionId, ct);
+            }
+            catch (Exception ex) when (RunnerDeadline.Expired(ex, ct))
+            {
+                _logger.LogDebug("Stranded queue deferred after runner deadline for session {SessionId}", sessionId);
+                continue;
             }
             finally
             {
@@ -6875,7 +6880,7 @@ public sealed partial class SessionMessageQueueService
 
             if (!await CanWriteResumeInputAsync(store, sessionId, ct))
                 return new LocalCommandPollResult.Skipped("receipt readiness pending");
-            if (!(await _runtime.ListLiveSessionsAsync(ct)).Contains(sessionId))
+            if (!(await _runtime.ListSweepCandidatesAsync(includeUnknownRemote: false, ct)).Contains(sessionId))
                 return new LocalCommandPollResult.Skipped("not live");
             if (!await IsAcceptingInputAsync(sessionId, ct))
                 return new LocalCommandPollResult.Skipped("not Running");
