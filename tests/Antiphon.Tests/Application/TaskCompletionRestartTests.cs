@@ -106,7 +106,9 @@ public sealed class TaskCompletionRestartTests
     }
 
     [Test]
-    public async Task Fresh_start_carries_the_stopped_callers_note_to_one_confirmed_prompt()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Fresh_start_carries_the_stopped_callers_note_to_one_confirmed_prompt(bool missedInsert)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var connection = schema.ConnectionString;
@@ -118,7 +120,7 @@ public sealed class TaskCompletionRestartTests
         var request = await SeedAsync(connection, caller.TempRoot, AgentTaskStatus.Blocked, false, parent: caller.SessionId);
         await db.AgentSessions.Where(s => s.Id == caller.SessionId)
             .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Stopped));
-        await TaskCompletionCrashWorker.SettleAsync(request, connection);
+        await TaskCompletionCrashWorker.SettleAsync(request, connection, missedInsert ? new RejectQueueInsert() : null);
         SystemPromptLaunchWorld.Factory(caller).ConfigureNext.Enqueue(adapter =>
             adapter.OnSubmitted = async body =>
             {
@@ -129,6 +131,7 @@ public sealed class TaskCompletionRestartTests
         var fresh = await SystemPromptLaunchWorld.StartAsync(caller, fresh: true);
         var successor = Guid.Parse(fresh.PersistentSessionId!);
         successor.ShouldNotBe(caller.SessionId);
+        if (missedInsert) await ScanAsync(connection, clock: new FakeTimeProvider(DateTimeOffset.UtcNow.AddMinutes(6)));
         await ScanAsync(connection, successor);
         await ScanAsync(connection);
         var note = await db.AgentTaskLandNotifications.SingleAsync(n => n.TaskId == request.Id);
@@ -202,7 +205,11 @@ public sealed class TaskCompletionRestartTests
         var pause = new PauseBeforeSave();
         var first = TaskCompletionCrashWorker.SettleAsync(request, connection, pause);
         await Task.WhenAny(first, pause.Ready.Task);
-        if (first.IsCompleted) await first;
+        if (first.IsCompleted)
+        {
+            await first;
+            throw new InvalidOperationException("First server never reached its end save.");
+        }
         var second = TaskCompletionCrashWorker.SettleAsync(request, connection);
         try
         {
@@ -213,6 +220,7 @@ public sealed class TaskCompletionRestartTests
                 $"SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE {pid} = ANY(pg_blocking_pids(pid))) AS \"Value\"")
                 .SingleAsync(guard.Token)) await Task.Yield();
             if (pid == 0) await Task.WhenAny(second, Task.Delay(Timeout.Infinite, guard.Token));
+            guard.Token.ThrowIfCancellationRequested();
         }
         finally
         {
@@ -271,7 +279,8 @@ public sealed class TaskCompletionRestartTests
                 .SetProperty(t => t.Status, AgentTaskStatus.Working).SetProperty(t => t.CompletedAt, (DateTime?)null));
 
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow.AddHours(1));
-        await ScanAsync(connection, request.Caller, clock, scan: !alreadyQueued);
+        if (!alreadyQueued) await ScanAsync(connection, clock: clock);
+        await ScanAsync(connection, request.Caller, scan: false);
         await ScanAsync(connection, clock: clock);
         var closed = await db.AgentTaskLandNotifications.SingleAsync(n => n.TaskId == request.Id);
         closed.State.ShouldBe(LandNotificationState.NotRequired);
