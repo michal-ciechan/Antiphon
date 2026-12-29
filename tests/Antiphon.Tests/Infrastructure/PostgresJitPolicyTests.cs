@@ -122,6 +122,13 @@ public sealed class PostgresJitPolicyTestsSetup
     }
 
     [Test]
+    public void suppress_leaves_unrecognized_switches_unchanged()
+    {
+        var input = Connection(options: "-c jit=on -Z --").ConnectionString;
+        ApplicationPostgresConnection.SuppressJit(input).ShouldBe(input);
+    }
+
+    [Test]
     public void disable_false_leaves_the_string_unchanged()
     {
         var input = Connection(options: "-c jit=on").ConnectionString;
@@ -363,6 +370,21 @@ public sealed class PostgresJitPolicyTests
         await AssertBoundary(raw, "-c application_name=label\\\\", "escaped-trailing-backslash", "label\\", jitOff: true);
         await AssertBoundary(raw, "", "empty", null, jitOff: true);
         await AssertBoundary(raw, "-c jit=on\\", "dangling-jit-on", null, jitOff: false, unchanged: true);
+    }
+
+    [Test]
+    [Arguments("-d -- -c jit=on")]
+    [Arguments("-ed -- -c jit=on")]
+    public async Task option_argument_that_looks_like_a_terminator_keeps_startup_working(string options)
+    {
+        var input = WithOptions(RawShared(), options);
+        var raw = await TryOpenAsync(input);
+        raw.Ok.ShouldBeTrue($"PostgreSQL rejected the original startup options, state={raw.State}");
+        raw.Jit.ShouldBe("on");
+
+        var applied = await TryOpenAsync(ApplicationPostgresConnection.SuppressJit(input));
+        applied.Ok.ShouldBeTrue($"PostgreSQL rejected the rewritten startup options, state={applied.State}");
+        applied.Jit.ShouldBe("off");
     }
 
     [Test]
