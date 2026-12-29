@@ -20,8 +20,8 @@ internal static class DerivedImpactIndexBuilder
 {
     internal const int Cap = 25;
     // Grows with the test tree (2.0 MB at CARD-1729 Phase 9 batch z16; 2.5 MB at the 2026-12-27
-    // merge of the release stamp, baseline, queue and publisher). The cap guards runaway growth.
-    internal const int ByteLimit = 2_600_000;
+    // merge of the release stamp, baseline, queue and publisher; 2.6 MB on 2026-12-29). The cap guards runaway growth.
+    internal const int ByteLimit = 3_000_000;
     internal const int OwedFirstNames = 8;
 
     // A direct type use outranks a path or dotted script literal, which outranks a one-hop project reference.
