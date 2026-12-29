@@ -186,7 +186,7 @@ public sealed class SafeDeleteTrackedPathDifferentialTests : CheckpointTestBase
     [Test]
     public async Task on_linux_an_index_changed_within_two_seconds_is_reloaded_until_it_ages()
     {
-        if (!OperatingSystem.IsLinux()) Skip.Test("the Linux age rule (an inode can be reused at once); NTFS trusts its file id");
+        NativeLinuxGate.Require("the Linux age rule (an inode can be reused at once); NTFS trusts its file id");
         var repo = Repository();
         Seed(repo, ["a.txt", "b.txt"], []);
         CheckpointFixtureProcess.Git(repo, "add", "--", "a.txt");

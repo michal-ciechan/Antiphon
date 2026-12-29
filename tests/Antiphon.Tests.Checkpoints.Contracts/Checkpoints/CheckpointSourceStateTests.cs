@@ -40,8 +40,7 @@ public sealed class CheckpointSourceStateTests
         // Linux only: a file name byte that is not UTF-8 (NTFS names are UTF-16). Untracked files are never listed
         // (operator, 2026-12-21: tracked files only), so such a name cannot make the capture unknown.
         // APFS (macOS) also refuses a name that is not valid UTF-8 (EILSEQ), so no such file can exist there.
-        if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
-            Skip.Test("non-UTF-8 file names need a byte-named filesystem");
+        NativeLinuxGate.Require("non-UTF-8 file names need a byte-named filesystem");
         var repo = new GitFixture();
         try { NonUtf8NameIsNotRead(repo); }
         finally
