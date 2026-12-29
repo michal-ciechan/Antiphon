@@ -16,8 +16,8 @@ The release assembly uses the Git-only limiter and the existing bounded Git help
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Environment |
 |---|---|---|---|---|---|---|---|---|---|
-| CP-1 | git-red | tests/Antiphon.Tests.Release | cold | `/*/*/(EvidenceGitFixtureTests)\|(EvidenceDiffGuardTests)/(Anchored_fixture_reads_the_complete_tree_from_a_cold_partial_clone)\|(Refuses_unverifiable_ranges_and_objects)` | V-1, V-2 | Cold fixture and missing diagnostic fail | 2 | 5 | |
-| CP-3 | final | tests/Antiphon.Tests.Release | evidence | `/*/*/(EvidenceGitFixtureTests)\|(EvidenceApprovedFixtureGuardTests)\|(EvidenceDeletionGuardTests)\|(EvidenceDiffGuardTests)\|(EvidenceSupplementalDeletionGuardTests)/*` | V-1, V-2 | All pass | 45 | 6 | |
+| CP-1 | git-red | tests/Antiphon.Tests.Release | cold | `/*/*/(EvidenceGitFixtureTests*)\|(EvidenceDiffGuardTests*)/(Anchored_fixture_reads_the_complete_tree_from_a_cold_partial_clone*)\|(Refuses_unverifiable_ranges_and_objects*)` | V-1, V-2 | Cold fixture and missing diagnostic fail | 2 | 5 | |
+| CP-3 | final | tests/Antiphon.Tests.Release | evidence | `/*/*/(EvidenceGitFixtureTests*)\|(EvidenceApprovedFixtureGuardTests*)\|(EvidenceDeletionGuardTests*)\|(EvidenceDiffGuardTests*)\|(EvidenceSupplementalDeletionGuardTests*)/*` | V-1, V-2 | All pass | 45 | 6 | |
 
 ## Mutation handoff
 
