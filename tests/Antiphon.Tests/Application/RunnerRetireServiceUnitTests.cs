@@ -544,7 +544,7 @@ public sealed class RunnerRetireServiceUnitTests
     /// CARD-2436: a phone-home directory whose inventory the test writes. Its live client answers a forced retire the way the
     /// runner does (KillAllAsync: every non-exited listed session exits) and records each retire's force flag.
     /// </summary>
-    private sealed class PhoneHomeDirectory : IPhoneHomeRunnerDirectory
+    internal sealed class PhoneHomeDirectory : IPhoneHomeRunnerDirectory
     {
         private readonly Dictionary<string, List<SessionRunnerSessionDto>> _inventory = new(StringComparer.Ordinal);
         public List<bool> Retires { get; } = [];
