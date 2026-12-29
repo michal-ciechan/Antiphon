@@ -4,7 +4,9 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -17,6 +19,102 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 public class PhoneHomeReconciliationTests
 {
+    [Test]
+    public async Task C2883_Silent_local_list_spares_its_sessions_and_both_other_owners_still_close_phantoms()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var local = await SeedAsync(db, null, SessionStatus.Running);
+        await SeedAsync(db, "east", SessionStatus.Running);
+        await SeedAsync(db, "west", SessionStatus.Running);
+        var silent = new SilentHandler();
+        using var http = new HttpClient(silent);
+        var runner = new SessionRunnerHttpClient(http, null!, Options.Create(
+            new SessionRunnerSettings { BaseUrl = "http://127.0.0.1" }));
+        var real = new PhoneHomeRunnerDirectory(runner, Options.Create(new PhoneHomeRunnerSettings()), null!, TimeProvider.System);
+        var directory = new InventoryDirectory(new RunnerInventory.Available([]))
+        {
+            KnownRunnerIds = ["local", "east", "west"],
+            Read = (owner, ct) => owner is null
+                ? real.GetInventoryAsync(null, ct)
+                : Task.FromResult<RunnerInventory>(new RunnerInventory.Available([])),
+        };
+        var service = Build(db, directory);
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        var closed = await service.ScanAsync(default);
+        Console.WriteLine($"Three runners with one silent list took {timer.Elapsed.TotalSeconds:F3}s");
+        silent.Calls.ShouldBe(1);
+        closed.ShouldBe(2);
+        var rows = await db.AgentSessions.AsNoTracking().ToListAsync();
+        rows.Single(s => s.Id == local.Id).Status.ShouldBe(SessionStatus.Running);
+        rows.Where(s => s.RunnerId != null).Select(s => s.Status).ShouldBe([SessionStatus.Failed, SessionStatus.Failed]);
+    }
+
+    [Test]
+    [Arguments("recheck")]
+    [Arguments("get")]
+    [Arguments("stop")]
+    public async Task C2883_Only_the_caller_can_stop_the_pass_during_a_remote_refresh(string fault)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        await SeedAsync(db, "east", SessionStatus.Running);
+        await SeedAsync(db, "east", SessionStatus.Running);
+        var west = await SeedAsync(db, "west", SessionStatus.Running);
+        using var stop = new CancellationTokenSource();
+        var eastLists = 0;
+        var westLists = 0;
+        var eastGets = 0;
+        var directory = new InventoryDirectory(new RunnerInventory.Available([]))
+        {
+            KnownRunnerIds = ["east", "west"],
+            Read = (owner, _) =>
+            {
+                if (owner == "west") westLists++;
+                else if (++eastLists > 1 && fault == "recheck")
+                    return Task.FromResult<RunnerInventory>(new RunnerInventory.Unavailable("timeout"));
+                return Task.FromResult<RunnerInventory>(new RunnerInventory.Available([]));
+            },
+            Local = new FakeSessionRunnerClient
+            {
+                GetOverride = (id, ct) =>
+                {
+                    if (id == west.Id) throw new KeyNotFoundException();
+                    eastGets++;
+                    if (fault == "stop")
+                    {
+                        stop.Cancel();
+                        ct.ThrowIfCancellationRequested();
+                    }
+                    throw new PhoneHomeTransportException(PhoneHomeProblemTypes.RequestTimeout, "silent");
+                },
+            },
+        };
+
+        var service = Build(db, directory);
+        if (fault == "stop")
+            await Should.ThrowAsync<OperationCanceledException>(() => service.ScanAsync(stop.Token));
+        else
+            (await service.ScanAsync(stop.Token)).ShouldBe(1);
+        eastLists.ShouldBe(2, "one initial list and one recheck");
+        eastGets.ShouldBe(fault == "recheck" ? 0 : 1);
+        (westLists > 0).ShouldBe(fault != "stop");
+        var rows = await db.AgentSessions.AsNoTracking().ToListAsync();
+        rows.Where(s => s.RunnerId == "east").ShouldAllBe(s => s.Status == SessionStatus.Running && s.EndedAt == null);
+        rows.Single(s => s.Id == west.Id).Status.ShouldBe(fault == "stop" ? SessionStatus.Running : SessionStatus.Failed);
+    }
+
+    private sealed class SilentHandler : HttpMessageHandler
+    {
+        public int Calls { get; private set; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Calls++;
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            throw new InvalidOperationException();
+        }
+    }
+
     [Test]
     public async Task Unavailable_owner_does_not_close_rows_or_block_local_scan()
     {
@@ -139,7 +237,7 @@ public class PhoneHomeReconciliationTests
         (await after.AgentIncidents.CountAsync(i => i.SessionId == pending.Id)).ShouldBe(1);
     }
 
-    private static async Task<AgentSession> SeedAsync(AppDbContext db, string runnerId, SessionStatus status)
+    private static async Task<AgentSession> SeedAsync(AppDbContext db, string? runnerId, SessionStatus status)
     {
         var session = new AgentSession
         {
@@ -154,8 +252,8 @@ public class PhoneHomeReconciliationTests
             StartedAt = DateTime.UtcNow.AddMinutes(-10),
             LastSeenAt = DateTime.UtcNow,
             RunnerId = runnerId,
-            RunnerStoreId = Guid.NewGuid(),
-            RunnerCwd = "/work",
+            RunnerStoreId = runnerId is null ? null : Guid.NewGuid(),
+            RunnerCwd = runnerId is null ? null : "/work",
         };
         db.AgentSessions.Add(session);
         await db.SaveChangesAsync();
@@ -183,14 +281,15 @@ public class PhoneHomeReconciliationTests
 
     private sealed class InventoryDirectory(RunnerInventory inventory) : ISessionRunnerDirectory
     {
-        public ISessionRunnerClient Local { get; } = new EmptyClient();
-        public IReadOnlyList<string> KnownRunnerIds => ["local", "grok-linux"];
+        public ISessionRunnerClient Local { get; init; } = new EmptyClient();
+        public IReadOnlyList<string> KnownRunnerIds { get; init; } = ["local", "grok-linux"];
+        public Func<string?, CancellationToken, Task<RunnerInventory>>? Read { get; init; }
         public Guid? GetLiveStoreId(string? runnerId) => null;
         public ISessionRunnerClient Resolve(string? runnerId) => Local;
         public Task<SessionRunnerOwner?> GetOwnerAsync(Guid sessionId, CancellationToken ct) => Task.FromResult<SessionRunnerOwner?>(null);
         public Task<SessionRunnerBinding> GetBindingAsync(Guid sessionId, CancellationToken ct) => Task.FromResult<SessionRunnerBinding>(SessionRunnerBinding.Local.Instance);
         public Task<RunnerInventory> GetInventoryAsync(string? runnerId, CancellationToken ct) =>
-            Task.FromResult(runnerId is null ? new RunnerInventory.Available([]) : inventory);
+            Read?.Invoke(runnerId, ct) ?? Task.FromResult(runnerId is null ? new RunnerInventory.Available([]) : inventory);
     }
 
     private sealed class FlippingDirectory : ISessionRunnerDirectory

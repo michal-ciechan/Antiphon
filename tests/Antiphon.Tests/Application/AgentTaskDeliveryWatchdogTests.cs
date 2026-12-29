@@ -36,6 +36,38 @@ namespace Antiphon.Tests.Application;
 public partial class AgentTaskDeliveryWatchdogTests
 {
     [Test]
+    public async Task C2883_A_silent_list_defers_both_starting_sessions_without_killing_or_failing_either()
+    {
+        var first = await SeedDispatchedTaskAsync(dispatchedMinutesAgo: 11, sessionStatus: SessionStatus.Starting);
+        var second = await SeedDispatchedTaskAsync(dispatchedMinutesAgo: 11, sessionStatus: SessionStatus.Starting);
+        try
+        {
+            var calls = 0;
+            var runner = new FakeSessionRunnerClient
+            {
+                ListOverride = _ =>
+                {
+                    calls++;
+                    throw new TaskCanceledException("deadline");
+                },
+            };
+            var (dispatcher, stopper) = CreateHarness(runnerClient: runner);
+            await dispatcher.FailNeverStartedAsync(default);
+            calls.ShouldBe(1);
+            stopper.Killed.ShouldNotContain(first.AgentSessionId!.Value);
+            stopper.Killed.ShouldNotContain(second.AgentSessionId!.Value);
+            await using var verify = CreateContext();
+            (await verify.AgentTasks.SingleAsync(t => t.Id == first.Id)).Status.ShouldBe(AgentTaskStatus.Dispatched);
+            (await verify.AgentTasks.SingleAsync(t => t.Id == second.Id)).Status.ShouldBe(AgentTaskStatus.Dispatched);
+        }
+        finally
+        {
+            await RetireSeededTaskAsync(first);
+            await RetireSeededTaskAsync(second);
+        }
+    }
+
+    [Test]
     public async Task Explicit_runner_transcript_mismatch_fails_the_task_but_does_not_kill_the_session()
     {
         var (harness, stopper) = CreateHarness(runnerClient: new MismatchRunnerClient());

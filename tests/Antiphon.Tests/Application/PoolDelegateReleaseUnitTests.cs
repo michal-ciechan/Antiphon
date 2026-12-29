@@ -18,6 +18,22 @@ namespace Antiphon.Tests.Application;
 public sealed class PoolDelegateReleaseUnitTests
 {
     [Test]
+    public async Task C2883_A_kill_deadline_keeps_the_owner_and_caller_cancellation_propagates()
+    {
+        var store = new FakeStore();
+        var session = Guid.NewGuid();
+        store.Sessions[session] = new(SessionStatus.Running, "east");
+        var agent = new Agent { Id = Guid.NewGuid(), Name = "pool" };
+        using var stop = new CancellationTokenSource();
+        Task<PoolDelegateRelease.KillOutcome> KillAsync() => PoolDelegateRelease.KillAndVerifyAsync(
+            store, agent, session, (_, _) => throw new TaskCanceledException(), NullLogger.Instance, null, stop.Token);
+
+        (await KillAsync()).ShouldBe(PoolDelegateRelease.KillOutcome.SessionStillLive);
+        stop.Cancel();
+        await Should.ThrowAsync<TaskCanceledException>(() => KillAsync());
+    }
+
+    [Test]
     [Arguments(null, null, false)]
     [Arguments(SessionStatus.Stopped, null, true)]
     [Arguments(SessionStatus.Stopped, "runner-a", false)]
