@@ -1334,12 +1334,15 @@ public sealed class PostgresSnapshotTests
         var expired = WritePartial(dest, "antiphon-20261123T000000Z.dump.partial", old);
         var fresh = WritePartial(dest, "antiphon-20261124T000001Z.dump.partial", old.AddHours(2));
         var boundary = WritePartial(dest, "antiphon-20261124T000002Z.dump.partial", old.AddHours(1));
+        var foreign = WritePartial(dest, "antiphon-not-ours.dump.partial", old);
         var similar = WritePartial(dest, "antiphon-20261123T000000Z.dump.partial.old", old);
         var nested = WritePartial(child, Path.GetFileName(expired), old);
         var outside = WritePartial(world.Root, Path.GetFileName(expired), old);
+        var directory = Directory.CreateDirectory(Path.Combine(dest, "antiphon-20261123T000001Z.dump.partial"));
+        directory.LastWriteTimeUtc = old;
 
-        world.Fake = new SnapshotDockerFake { Scenario = "good" };
-        string[] args = ["--plain", "--destination", dest, "--sync-root", world.Sync, "--staging-path", world.Stage];
+        world.Fake = new SnapshotDockerFake { Scenario = "publish", DumpBytes = 4096, HasTableData = true };
+        string[] args = ["--plain", "--destination", dest, "--sync-root", world.Sync, "--staging-path", world.Stage, "--minimum-dump-bytes", "4096"];
         var plan = world.Run(args);
         plan.Exit.ShouldBe(0, plan.ToString());
         File.Exists(expired).ShouldBeTrue();
@@ -1347,8 +1350,9 @@ public sealed class PostgresSnapshotTests
         var run = world.Run([.. args, "--execute"]);
         run.Exit.ShouldBe(0, run.ToString());
         File.Exists(expired).ShouldBeFalse();
-        foreach (var other in new[] { fresh, boundary, similar, nested, outside })
+        foreach (var other in new[] { fresh, boundary, foreign, similar, nested, outside })
             File.ReadAllText(other).ShouldBe("partial fixture");
+        Directory.Exists(directory.FullName).ShouldBeTrue();
 
         static string WritePartial(string folder, string name, DateTime modified)
         {
