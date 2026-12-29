@@ -71,7 +71,23 @@ public sealed class NightlyHostTests
     }
 
     [Test]
-    public void Watched_launch_kills_the_child_when_its_timeout_expires()
+    public void Protected_child_has_a_separate_process_group_and_returns_the_command_exit_code()
+    {
+        NativeLinuxGate.Require("CARD-2872: process group IDs come from Linux /proc.");
+        static string Group(IEnumerable<string> status) =>
+            status.Single(line => line.StartsWith("NSpgid:", StringComparison.Ordinal));
+
+        var run = new WatchedLauncher().Run(new NightlyLaunch("/bin/sh", ["-c", "cat /proc/$$/status; exit 23"],
+            Environment.CurrentDirectory, TimeoutMilliseconds: 3000, CaptureOutput: true, ProtectFromCtrlC: true));
+
+        run.ExitCode.ShouldBe(23);
+        Group(run.StandardOutputText.Split('\n')).ShouldNotBe(Group(File.ReadLines("/proc/self/status")));
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void Watched_launch_kills_the_child_when_its_timeout_expires(bool protectFromCtrlC)
     {
         using var fixture = NightlyFixture.Create("nightly-host");
         var environment = CurrentEnvironment();
@@ -79,7 +95,7 @@ public sealed class NightlyHostTests
         var watch = Stopwatch.StartNew();
 
         var run = new WatchedLauncher().Run(new NightlyLaunch("dotnet", ["exec", EchoHost, "cli-echo", "--result-file", fixture.PathOf("held.json")],
-            fixture.Root, TimeoutMilliseconds: 3000, Environment: environment));
+            fixture.Root, TimeoutMilliseconds: 3000, Environment: environment, ProtectFromCtrlC: protectFromCtrlC));
 
         run.TimedOut.ShouldBeTrue();
         run.ExitCode.ShouldBe(1);
