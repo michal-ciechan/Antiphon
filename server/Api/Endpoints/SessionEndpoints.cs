@@ -156,9 +156,9 @@ public static class SessionEndpoints
 
         sessions.MapQueuePrune();
         sessions.MapGet("/{id:guid}/messages/canceled", async (
-            Guid id, long? since, int? limit, SessionMessageQueueService queue, CancellationToken cancellationToken) =>
+            Guid id, long? since, int? limit, bool? unread, SessionMessageQueueService queue, CancellationToken cancellationToken) =>
             Results.Ok(await queue.ListCanceledNotesAsync(
-                id, since ?? 0, limit ?? SessionMessageQueueService.PendingNotePageDefault, cancellationToken)));
+                id, since ?? 0, limit ?? SessionMessageQueueService.PendingNotePageDefault, cancellationToken, unread ?? false)));
 
         sessions.MapExpectationHoldRelease();
         sessions.MapQueuedMessageAbandon();

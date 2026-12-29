@@ -43,6 +43,20 @@ public sealed class DelegationLeaseSettingsTests
         new DelegationSettings().LandYieldToDispatchMaxSeconds.ShouldBe(90);
     }
 
+    /// <summary>CARD-2878. Old withheld notes are folded after a day; 0 turns it off.</summary>
+    [Test]
+    [Arguments(-1, false)]
+    [Arguments(0, true)]
+    [Arguments(8760, true)]
+    [Arguments(8761, false)]
+    public void C2878_FoldWithheldNotesAfterHours_defaults_to_24_and_is_validated(int hours, bool valid)
+    {
+        new DelegationSettings().FoldWithheldNotesAfterHours.ShouldBe(24);
+        var result = new DelegationSettingsValidator().Validate(null, new DelegationSettings { FoldWithheldNotesAfterHours = hours });
+
+        (result.Failures ?? []).Any(f => f.Contains("Delegation:FoldWithheldNotesAfterHours")).ShouldBe(!valid);
+    }
+
     /// <summary>CARD-1076 D-2. The remote-prep push budget defaults to 20 minutes and rejects 0.</summary>
     [Test]
     [Arguments(0, false)]

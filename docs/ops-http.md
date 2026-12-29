@@ -1364,7 +1364,32 @@ What a cancellation does to what hangs on a note is the same as for the single `
 `GET /api/sessions/{id}/messages/canceled?since={sequence}&limit={n}` returns the canceled
 messages with their text, paged like `pending-notes`, until data retention removes them. That
 time (`QueuedMessageRetentionDays`, 30) counts from the cancellation.
-`record` says who pruned them and why.
+`record` says who pruned them and why. `unread=true` returns only the notes about an ended task
+whose result its caller has not read. At the command line this is `scripts/antiphon delegate
+inbox --canceled [--unread] [--full] [--since N] [--session <guid>]`; it changes nothing.
+
+#### One line instead of old notes at a restart (CARD-2878)
+
+When a session starts again after its notes were withheld, the first flush does the same by
+itself, with the same rules for what stays. Notes that were older than
+`Delegation:FoldWithheldNotesAfterHours` (default 24, 0 = off, at most 8760) when the session
+started are canceled, and one note takes their place:
+
+    [older notes] 214 note(s) that waited since before this session was started again on ...
+    were not typed, because they were older than 24 hours: 150 check(s), 60 task note(s),
+    4 system note(s). 3 task(s) among them ended and nobody has read the result, ...
+
+- It names up to 20 unread tasks, newest first, and the command that lists the rest. Their
+  results stay owed: caller wakes and keep-six count tasks, not queue rows.
+- It happens once for each start (generation), before the first note is typed. The audit record
+  `queue-prune` of that start is written in the same transaction, so a server restart or a
+  second flush makes no second line.
+- Nothing is folded when nothing was withheld before the start. The evidence is a note with
+  `FirstWithheldAt`, or the supervisor's alert that the session stopped receiving messages.
+  A runner that adopts the same process again is no new start.
+- The line is typed like any other note and is itself never folded.
+- When the database does not answer in time, the old notes wait for the next flush and
+  everything else is typed.
 
 ### Provider input waits (CARD-1518)
 

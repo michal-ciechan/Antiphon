@@ -43,6 +43,8 @@ public sealed class SessionQueuePruneTests(AbandonWebAppFactory factory)
             .ShouldAllBe(m => m.Item1!.StartsWith("note ")
                 && m.Item2!.EndsWith($"2 waiting note(s) canceled by session {session:D}. Reason: read them elsewhere"));
         canceled.GetProperty("messages").GetArrayLength().ShouldBe(2);
+        (await client.GetFromJsonAsync<JsonElement>($"/api/sessions/{session}/messages/canceled?unread=true"))
+            .GetProperty("messages").GetArrayLength().ShouldBe(0, "they are about no task");
         (await client.GetFromJsonAsync<JsonElement>($"/api/sessions/{session}/messages")).GetProperty("messages").GetArrayLength().ShouldBe(1);
     }
 

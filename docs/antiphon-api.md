@@ -522,8 +522,9 @@ POST   /api/sessions/{id}/messages/prune     cancel a session's stale notes in o
                                              confirm?, reason? }. A repeated confirmation: `alreadyDone`. The session's own X-Antiphon-Task-Token or
                                              X-Antiphon-Operator-Token. 409 queue_prune_changed carries a fresh `preview`;
                                              409 session_queue_busy: try again. See ops-http.md
-GET    /api/sessions/{id}/messages/canceled?since={sequence}&limit={n}  canceled messages with text; `record` says who
-                                             pruned or abandoned one and why (null for a single DELETE)
+GET    /api/sessions/{id}/messages/canceled?since={sequence}&limit={n}&unread={bool}  canceled messages with text; `record`
+                                             says who pruned or abandoned one and why (null for a single DELETE);
+                                             `unread=true`: only notes about a task whose result nobody has read
 POST   /api/sessions/{id}/messages/{messageId}/abandon  { "reason": "..." }; X-Antiphon-Operator-Token required
 POST   /api/sessions/{id}/messages/{messageId}/send-now
                                              Promote this pending row. 200 includes lastDelivery

@@ -21,6 +21,9 @@
 //            [--timeout-minutes N] [--heartbeat-minutes N] [--json]
 //   inbox    [--limit N]   this session's own held notes (CARD-2719), oldest first, nothing typed: printed, then marked received.
 //            create says when notes to your session are withheld (an adopted session); collect its report here, or with watch/status.
+//   inbox    --canceled [--unread] [--full] [--since sequence] [--limit N] [--session guid]
+//            the notes that were canceled without being typed (CARD-2878), one line each: after a long deaf time a restart types one
+//            line instead of the old notes. --unread: only those about a task whose result nobody has read. --full: the whole text.
 //   prune-inbox [--older-than-hours N] [--include Ui,Channel,Mention,Scheduled,OpenTask,OpenLanding,FailedLanding,Instructions,SupervisionNotice]
 //            [--session guid] [--confirm value --reason text]
 //            counts this session's stale notes that were never typed (CARD-2878), by kind and age, without text. Run it again
@@ -179,7 +182,7 @@ namespace Antiphon.Nightly
             "--message-file", "--ceiling-action", "--episode-id", "--extend-minutes", "--verify", "--expected-source-sha", "--review-evidence-id",
             "--from-task", "--reviewed-source-sha", "--reviewed-source-clean", "--found", "--verdict", "--note", "--areas-dir",
             "--ids-file", "--state-file", "--until", "--timeout-minutes", "--heartbeat-minutes", "--limit",
-            "--session", "--older-than-hours", "--include", "--confirm", "--reason",
+            "--session", "--older-than-hours", "--include", "--confirm", "--reason", "--since",
         };
 
         private static readonly string[] Switches =
@@ -187,7 +190,7 @@ namespace Antiphon.Nightly
             "--orchestrator", "--fresh-worktree", "--cold-workspace", "--own-worktree", "--worktree", "--shared", "--read-only", "--allow-direct-edits", "--may-push-master",
             "--ignore-subscription-quota", "--allow-unauthenticated-provider", "--ignore-model-disabled", "--ignore-concurrency-limit", "--no-commit",
             "--pin", "--ignore-routing-pin", "--refuse-if-exhausted", "--no-inherit-env", "--interrupt", "--now", "--operator-extend", "--recover-reviewed-source",
-            "--ignore-known-broken-target", "--clean", "--json",
+            "--ignore-known-broken-target", "--clean", "--json", "--canceled", "--unread", "--full",
         };
 
         // The flags each verb reads (--capability is every verb's).
@@ -205,7 +208,7 @@ namespace Antiphon.Nightly
             },
             ["status"] = Array.Empty<string>(),
             ["watch"] = new[] { "--ids-file", "--state-file", "--until", "--timeout-minutes", "--heartbeat-minutes", "--json" },
-            ["inbox"] = new[] { "--limit" },
+            ["inbox"] = new[] { "--limit", "--canceled", "--unread", "--full", "--since", "--session" },
             ["prune-inbox"] = new[] { "--session", "--older-than-hours", "--include", "--confirm", "--reason" },
             ["land"] = new[] { "--verify", "--expected-source-sha", "--review-evidence-id", "--from-task", "--recover-reviewed-source", "--ignore-known-broken-target" },
             ["reply"] = new[] { "--message", "--message-file", "--ceiling-action", "--episode-id", "--extend-minutes", "--operator-extend", "--ceiling-reason" },
@@ -345,6 +348,10 @@ namespace Antiphon.Nightly
             }
             if (flags.Has("--session") && !Guid.TryParse(flags.Value("--session"), out _))
                 throw new NightlyUsageException("--session must be a GUID, not '" + flags.Value("--session") + "'");
+            if (verb == "inbox" && !flags.Switch("--canceled")
+                && (flags.Switch("--unread") || flags.Switch("--full") || flags.Has("--since") || flags.Has("--session")))
+                throw new NightlyUsageException("--unread, --full, --since and --session go with inbox --canceled.");
+            if (flags.Has("--since")) flags.Int("--since", 0);
             if (flags.Has("--older-than-hours")) flags.Int("--older-than-hours", 0);
             if (flags.Has("--confirm") != flags.Has("--reason"))
                 throw new NightlyUsageException("--confirm and --reason go together: run prune-inbox without them for the preview first.");
@@ -971,6 +978,7 @@ namespace Antiphon.Nightly
             // after its lease, typed or collected again, so a failed acknowledgement loses nothing.
             private int Inbox()
             {
+                if (_o.Switch("--canceled")) return CanceledNotes();
                 var limit = _o.Has("--limit") ? int.Parse(_o.Text("--limit"), CultureInfo.InvariantCulture) : 10;
                 var page = Request("POST", "/api/agent-tasks/caller-notes/collect", new JsonObject { ["limit"] = limit });
                 var notes = BoardCli.Items(BoardCli.Get(page, "notes"));
@@ -1014,6 +1022,35 @@ namespace Antiphon.Nightly
                 return 0;
             }
 
+            // CARD-2878: what was canceled without being typed. Reads only, so it needs no token.
+            private int CanceledNotes()
+            {
+                var session = _o.Has("--session") ? _o.Text("--session") : _o.Environment.SessionId;
+                if (string.IsNullOrWhiteSpace(session))
+                    throw new DelegateRefusal("No session: ANTIPHON_SESSION_ID is not set. Pass --session <guid>.", 2);
+                var page = Request("GET", "/api/sessions/" + session + "/messages/canceled?since=" + (_o.Has("--since") ? _o.Text("--since") : "0")
+                    + "&limit=" + (_o.Has("--limit") ? _o.Text("--limit") : "50") + (_o.Switch("--unread") ? "&unread=true" : ""), null);
+                var notes = BoardCli.Items(BoardCli.Get(page, "messages"));
+                if (notes.Count == 0) Out.WriteLine("No canceled notes" + (_o.Switch("--unread") ? " about an unread task result" : "") + " in session " + session + ".");
+                foreach (var note in notes)
+                {
+                    var body = T(note, "body");
+                    var head = "seq " + T(note, "sequence") + ", " + T(note, "origin") + ", queued " + T(note, "createdAt")
+                        + (Truthy(note, "sourceTaskId") ? ", task " + T(note, "sourceTaskId").Substring(0, 8) : "");
+                    if (_o.Switch("--full"))
+                    {
+                        Out.WriteLine("=== " + head + " ===");
+                        Out.WriteLine(body);
+                        continue;
+                    }
+                    var line = body.Split('\n')[0].Trim();
+                    Out.WriteLine(head + ": " + (line.Length > 160 ? line.Substring(0, 160) + "..." : line));
+                }
+                if (Truthy(page, "truncated"))
+                    Out.WriteLine("There are more: repeat the command with --since " + T(page, "nextSince") + ".");
+                return 0;
+            }
+
             // CARD-2878: first the counts, then with the preview's own confirm value the cancellation of exactly those notes.
             private int PruneInbox()
             {
@@ -1053,7 +1090,7 @@ namespace Antiphon.Nightly
                     Out.WriteLine(Same(T(answer, "alreadyDone"), "true")
                         ? "These " + Number(count) + " note(s) were already canceled at " + T(answer, "canceledAt") + "."
                         : "Canceled " + Number(count) + " note(s) of session " + session + ".");
-                    Out.WriteLine("They stay readable: GET /api/sessions/" + session + "/messages/canceled");
+                    Out.WriteLine("They stay readable: scripts/antiphon delegate inbox --canceled" + (_o.Has("--session") ? " --session " + session : ""));
                     return 0;
                 }
                 Out.WriteLine(Number(count) + " stale note(s) never typed into session " + session + ", older than " + T(answer, "olderThanHours") + " h"

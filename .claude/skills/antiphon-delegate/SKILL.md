@@ -389,6 +389,9 @@ automatically — see "What the delegate is told" below; don't type them into `-
   held notes oldest first, types nothing, marks them received only after printing, and says how
   many remain (`--limit N`, default 10). When hundreds of old notes wait, `delegate prune-inbox`
   counts them and, with the `--confirm` value it prints and a `--reason`, cancels them.
+- **A note that begins with `[older notes]`** stands for old notes that were not typed after your
+  session was started again. Read the task results it names with `delegate status <id>`;
+  `delegate inbox --canceled --unread` lists all notes about unread results.
 - **A stage run self-reports a finding line.** Review/Test/Merge/Deploy/`--on-agent` get a stage by default; pass `--stage` for a Debug/Docs/Custom dispatch that is actually a verify, cleanup, etc. The brief asks for `[antiphon-finding:<id> found\|clean]` on the line before the report token. If you judged differently from the delegate:
   ```sh
   scripts/antiphon delegate finding <taskId> --stage Review --found "hole in X; dispatched a fix"

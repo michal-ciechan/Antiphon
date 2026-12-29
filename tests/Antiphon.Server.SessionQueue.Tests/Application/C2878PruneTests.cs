@@ -23,7 +23,7 @@ namespace Antiphon.Tests.Application;
 [NotInParallel("MessageQueue")]
 public class C2878PruneTests
 {
-    private const string Text = "text that a preview must not show";
+    internal const string Text = "text that a preview must not show";
     private static readonly CancellationToken Ct = CancellationToken.None;
 
     [Test]
@@ -499,7 +499,7 @@ public class C2878PruneTests
         (preview.Count, preview.Kept.Keys.SingleOrDefault()).ShouldBe((kept is null ? 1 : 0, kept));
     }
 
-    private static SessionQueuedMessage New(BridgeQueueHarness h, long sequence, QueuedMessageOrigin origin, Action<SessionQueuedMessage> shape)
+    internal static SessionQueuedMessage New(BridgeQueueHarness h, long sequence, QueuedMessageOrigin origin, Action<SessionQueuedMessage> shape)
     {
         var row = new SessionQueuedMessage
         {
@@ -510,7 +510,7 @@ public class C2878PruneTests
         return row;
     }
 
-    private static async Task<Guid> RowAsync(BridgeQueueHarness h, QueuedMessageOrigin origin, Action<SessionQueuedMessage> shape)
+    internal static async Task<Guid> RowAsync(BridgeQueueHarness h, QueuedMessageOrigin origin, Action<SessionQueuedMessage> shape)
     {
         await using var db = h.CreateObserverContext();
         var last = await db.SessionQueuedMessages.Where(m => m.AgentSessionId == h.SessionId).MaxAsync(m => (long?)m.Sequence) ?? 0;
@@ -521,7 +521,7 @@ public class C2878PruneTests
     }
 
     /// <summary>A note from the land outbox, with its land request when <paramref name="waits"/> says whether that is still open.</summary>
-    private static async Task<Guid> LandRowAsync(
+    internal static async Task<Guid> LandRowAsync(
         BridgeQueueHarness h, Guid task, LandNotificationKind kind, AgentTaskEventType type, bool? waits = null)
     {
         var note = Guid.NewGuid();
@@ -557,7 +557,7 @@ public class C2878PruneTests
         return note;
     }
 
-    private static async Task<Guid> TaskAsync(BridgeQueueHarness h, AgentTaskStatus status, Guid? session)
+    internal static async Task<Guid> TaskAsync(BridgeQueueHarness h, AgentTaskStatus status, Guid? session)
     {
         var id = Guid.NewGuid();
         await using var db = h.CreateObserverContext();
@@ -572,7 +572,7 @@ public class C2878PruneTests
         return id;
     }
 
-    private static async Task<Dictionary<Guid, QueuedMessageStatus>> StatusesAsync(BridgeQueueHarness h)
+    internal static async Task<Dictionary<Guid, QueuedMessageStatus>> StatusesAsync(BridgeQueueHarness h)
     {
         await using var db = h.CreateObserverContext();
         return await db.SessionQueuedMessages.AsNoTracking().Where(m => m.AgentSessionId == h.SessionId)

@@ -16,11 +16,12 @@ public sealed partial class SessionMessageQueueStore
             .OrderBy(m => m.Sequence)
             .Select(m => new
             {
-                m.Id, m.Sequence, m.Origin, m.CreatedAt, m.HoldUntil,
+                m.Id, m.Sequence, m.Origin, m.CreatedAt, m.HoldUntil, m.SourceTaskId, m.FirstWithheldAt,
                 Attempted = m.DeliveryAttempts != 0 || m.LastDeliveryStartedAt != null || m.SentAt != null
                     || m.DeliveryVerdict != null || m.SubmissionStartedAt != null,
                 Notice = m.SourceTaskSupervisionNoticeId != null,
                 Claimed = m.Origin == QueuedMessageOrigin.Supervision && m.SourceTaskSupervisionNoticeId == null
+                    || m.Origin == QueuedMessageOrigin.System && m.Body.StartsWith(PruneRow.FoldLinePrefix)
                     || m.MaintenanceKind != RemoteControlMaintenanceKind.None
                     || m.RuntimeActionKey != null || m.RulesRefreshKey != null || m.PinRefreshKey != null
                     || m.ResumesPromptSequence != null || m.DeferredFromRunAttemptId != null
@@ -53,7 +54,7 @@ public sealed partial class SessionMessageQueueStore
             })
             .ToListAsync(ct))
         .Select(m => new PruneRow(m.Id, m.Sequence, m.Origin, m.CreatedAt, m.HoldUntil, m.Attempted, m.Claimed, m.OpenTask,
-            m.Land ?? PruneLand.None, m.Notice, m.Instructions))
+            m.Land ?? PruneLand.None, m.Notice, m.Instructions, m.SourceTaskId, m.FirstWithheldAt))
         .ToList();
 
     public Task<int> CancelUntypedAsync(Guid sessionId, IReadOnlyList<Guid> ids, DateTime now, CancellationToken ct) =>
@@ -67,15 +68,44 @@ public sealed partial class SessionMessageQueueStore
             .SetProperty(m => m.Status, QueuedMessageStatus.Canceled)
             .SetProperty(m => m.CanceledAt, now), ct);
 
+    public async Task<DateTime?> LockSessionGenerationAsync(Guid sessionId, CancellationToken ct) =>
+        (await db.Database.SqlQuery<DateTime?>(
+            $"""SELECT "StartedAt" AS "Value" FROM "AgentSessions" WHERE "Id" = {sessionId} FOR UPDATE""").ToListAsync(ct)).SingleOrDefault();
+
     public Task<AuditRecord?> FindAuditAsync(Guid id, CancellationToken ct) =>
         db.AuditRecords.AsNoTracking().SingleOrDefaultAsync(a => a.Id == id, ct);
 
-    public async Task<List<CanceledNoteDto>> ListCanceledNotesAsync(Guid sessionId, long since, int take, CancellationToken ct)
+    // The caller's wake has the rule for a result nobody read. A failure without a report counts too, until somebody looks.
+    // The caller is the task's own: after a move to a new conversation the note is here and the task may name the old one.
+    private IQueryable<AgentTask> UnreadTasks(DateTime now)
     {
-        var rows = await db.SessionQueuedMessages.AsNoTracking()
-            .Where(m => m.AgentSessionId == sessionId && m.Sequence > since && m.Status == QueuedMessageStatus.Canceled)
-            .OrderBy(m => m.Sequence).Take(take)
-            .Select(m => new { m.Id, m.Sequence, m.Origin, Body = m.RemoteSpillBody ?? m.Body, m.CreatedAt, m.CanceledAt })
+        var owed = CallerWakeStore.OwedReports(db, now, null).Select(t => t.Id);
+        return db.AgentTasks.AsNoTracking().Where(t =>
+            (t.Status == AgentTaskStatus.Succeeded || t.Status == AgentTaskStatus.Failed || t.Status == AgentTaskStatus.Canceled)
+            && (owed.Contains(t.Id) || t.Status == AgentTaskStatus.Failed && (t.Result == null || t.Result == "")
+                && t.LastPolledResultAt == null && t.ReadAt == null));
+    }
+
+    public Task<List<Guid>> ListUnreadTasksAsync(IReadOnlyList<Guid> taskIds, DateTime now, CancellationToken ct) =>
+        UnreadTasks(now).Where(t => taskIds.Contains(t.Id))
+            .OrderByDescending(t => t.CompletedAt).ThenBy(t => t.Id).Select(t => t.Id).ToListAsync(ct);
+
+    public Task<DateTime?> LastDeafAlertAsync(Guid sessionId, DateTime before, CancellationToken ct) =>
+        db.Alerts.Where(a => a.SessionId == sessionId && a.CreatedAt < before && a.DedupKey.StartsWith(DeafSession.AlertKeyPrefix))
+            .MaxAsync(a => (DateTime?)a.CreatedAt, ct);
+
+    public async Task<List<CanceledNoteDto>> ListCanceledNotesAsync(
+        Guid sessionId, long since, int take, bool unread, DateTime now, CancellationToken ct)
+    {
+        var canceled = db.SessionQueuedMessages.AsNoTracking()
+            .Where(m => m.AgentSessionId == sessionId && m.Sequence > since && m.Status == QueuedMessageStatus.Canceled);
+        if (unread)
+        {
+            var tasks = UnreadTasks(now).Select(t => t.Id);
+            canceled = canceled.Where(m => m.Origin == QueuedMessageOrigin.Delegation && tasks.Contains(m.SourceTaskId!.Value));
+        }
+        var rows = await canceled.OrderBy(m => m.Sequence).Take(take)
+            .Select(m => new { m.Id, m.SourceTaskId, m.Sequence, m.Origin, Body = m.RemoteSpillBody ?? m.Body, m.CreatedAt, m.CanceledAt })
             .ToListAsync(ct);
         // An abandon is recorded under the message's id, a prune under its own, at the instant its messages carry.
         var ids = rows.Select(m => m.Id).ToList();
@@ -88,6 +118,6 @@ public sealed partial class SessionMessageQueueStore
         return rows.Select(m => new CanceledNoteDto(m.Id, m.Sequence, m.Origin.ToString(), m.Body, m.CreatedAt, m.CanceledAt,
             (records.FirstOrDefault(a => a.Id == m.Id)
                 ?? records.FirstOrDefault(a => a.CreatedAt == m.CanceledAt && a.Summary.StartsWith(prune, StringComparison.Ordinal)))
-                ?.Summary)).ToList();
+                ?.Summary, m.SourceTaskId)).ToList();
     }
 }

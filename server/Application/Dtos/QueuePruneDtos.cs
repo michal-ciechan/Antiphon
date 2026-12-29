@@ -20,9 +20,13 @@ public sealed record QueuePruneDto(
     int Count, DateTime? Oldest, DateTime? Newest, IReadOnlyList<QueuePruneKindDto> Kinds,
     IReadOnlyDictionary<string, int> Kept, string? Confirm, DateTime? CanceledAt = null, bool AlreadyDone = false);
 
-/// <summary>One canceled message with its text. <see cref="Record"/> says who canceled it and why, when that was written down.</summary>
+/// <summary>
+/// One canceled message with its text. <see cref="Record"/> says who canceled it and why, when that was written down;
+/// <see cref="SourceTaskId"/> is the task it was about.
+/// </summary>
 public sealed record CanceledNoteDto(
-    Guid Id, long Sequence, string Origin, string Body, DateTime CreatedAt, DateTime? CanceledAt, string? Record);
+    Guid Id, long Sequence, string Origin, string Body, DateTime CreatedAt, DateTime? CanceledAt, string? Record,
+    Guid? SourceTaskId = null);
 
 public sealed record CanceledNotePageDto(
     Guid SessionId, long Since, long NextSince, bool Truncated, IReadOnlyList<CanceledNoteDto> Messages);

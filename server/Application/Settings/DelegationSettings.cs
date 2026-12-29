@@ -131,6 +131,12 @@ public sealed class DelegationSettings
     /// </summary>
     public bool ShrinkPolledCompletionNotes { get; set; } = true;
 
+    /// <summary>
+    /// CARD-2878: when a session starts again after its notes were withheld, Antiphon's own notes that were older than
+    /// this many hours at the start are not typed; one line says so and how to read them. 0 types them all.
+    /// </summary>
+    public int FoldWithheldNotesAfterHours { get; set; } = 24;
+
     public int ReplyExcerptHeadChars { get; set; } = 1_800;
     public int ReplyExcerptTailChars { get; set; } = 900;
 
@@ -1464,6 +1470,8 @@ public sealed class DelegationSettingsValidator : IValidateOptions<DelegationSet
 
         if (options.RunnerSyncDebtMaxAttempts < 0)
             failures.Add("Delegation:RunnerSyncDebtMaxAttempts must be zero or positive.");
+        if (options.FoldWithheldNotesAfterHours is < 0 or > 8760)
+            failures.Add("Delegation:FoldWithheldNotesAfterHours must be between 0 and 8760.");
         if (options.LandYieldToDispatchMaxSeconds is < 0 or > 600)
             failures.Add("Delegation:LandYieldToDispatchMaxSeconds must be between 0 and 600.");
         if (options.CheckInterpreterFirstAttemptSeconds is { } firstAttempt

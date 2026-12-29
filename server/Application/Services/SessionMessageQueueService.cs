@@ -2959,6 +2959,7 @@ public sealed partial class SessionMessageQueueService
         var attemptSession = await store.RequireSessionGenerationKindAsync(sessionId, ct);
         var sessionGeneration = SessionGeneration.Normalize(attemptSession.StartedAt);
         var sessionKind = attemptSession.AgentKind;
+        pending = await FoldWithheldNotesAsync(store, sessionId, pending, sessionGeneration, ct);
         pending = pending.Where(m => !StandingResumeNote.IsNote(m)
             || m.RuntimeActionKey == StandingResumeNote.Key(sessionGeneration)).ToList();
         if (await CancelDeadBriefsAsync(store, pending, sessionGeneration, ct))

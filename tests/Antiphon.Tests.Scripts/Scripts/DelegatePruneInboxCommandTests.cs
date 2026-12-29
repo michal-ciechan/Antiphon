@@ -55,6 +55,26 @@ public sealed class DelegatePruneInboxCommandTests
     }
 
     [Test]
+    [Arguments("", 0, "seq 7, Delegation, queued 2026-12-14T08:00:00Z, task aaaaaaaa: Task aaaaaaaa finished")]
+    [Arguments("--unread --since 5 --limit 9", 5, "seq 7, Delegation, queued 2026-12-14T08:00:00Z, task aaaaaaaa: Task aaaaaaaa finished")]
+    [Arguments("--full", 0, "=== seq 7, Delegation, queued 2026-12-14T08:00:00Z, task aaaaaaaa ===\nTask aaaaaaaa finished\nthe report")]
+    public void Canceled_notes_are_listed_without_a_change(string flags, int since, string told)
+    {
+        var http = new RecordingOperatorHttp(_ => new NightlyReportHttpResponse(200, """
+            {"truncated":true,"nextSince":7,"messages":[{"sequence":7,"origin":"Delegation","createdAt":"2026-12-14T08:00:00Z",
+             "sourceTaskId":"aaaaaaaa-0000-0000-0000-000000000000","body":"Task aaaaaaaa finished\nthe report"}]}
+            """));
+        var run = DelegateCommandRun.Run(http.Transport, ["inbox", "--canceled", .. flags.Split(' ', StringSplitOptions.RemoveEmptyEntries)], Own());
+
+        run.Exit.ShouldBe(0, run.All);
+        var call = http.Calls.ShouldHaveSingleItem();
+        (call.Method, call.Path).ShouldBe(("GET", $"/api/sessions/{Session}/messages/canceled?since={since}"
+            + (since == 0 ? "&limit=50" : "&limit=9&unread=true")));
+        run.Output.Replace("\r\n", "\n").ShouldBe(told + "\nThere are more: repeat the command with --since 7.\n");
+        DelegateCommandRun.Run(http.Transport, ["inbox", "--unread"], Own()).Error.ShouldContain("go with inbox --canceled");
+    }
+
+    [Test]
     public void Another_session_needs_the_operator_token_and_wrong_use_sends_nothing()
     {
         var http = new RecordingOperatorHttp(_ => new NightlyReportHttpResponse(200, Answer));

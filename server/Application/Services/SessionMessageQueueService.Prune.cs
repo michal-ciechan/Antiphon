@@ -36,6 +36,8 @@ public sealed partial class SessionMessageQueueService
     /// <summary>How long one statement of it may take, waiting for a row lock included. A test shortens it.</summary>
     internal TimeSpan PruneStatementTimeout { get; set; } = TimeSpan.FromSeconds(15);
 
+    private string PruneStatementTimeoutText => PruneStatementTimeout.TotalMilliseconds.ToString("F0", CultureInfo.InvariantCulture);
+
     /// <summary>Notes of these origins may go without being named. A new origin stays until somebody decides otherwise.</summary>
     private static readonly QueuedMessageOrigin[] PruneOrigins =
         [QueuedMessageOrigin.System, QueuedMessageOrigin.Check, QueuedMessageOrigin.Delegation];
@@ -100,8 +102,7 @@ public sealed partial class SessionMessageQueueService
         async Task<QueuePruneDto> CancelAsync(ISessionMessageQueueStore store)
         {
             await using var tx = await store.BeginAsync(ct);
-            await store.SetLocalStatementTimeoutAsync(
-                PruneStatementTimeout.TotalMilliseconds.ToString("F0", CultureInfo.InvariantCulture), ct);
+            await store.SetLocalStatementTimeoutAsync(PruneStatementTimeoutText, ct);
             _ = await store.LockSessionRowAsync(scope.SessionId, ct)
                 ?? throw new NotFoundException(nameof(AgentSession), scope.SessionId);
             var now = MicrosecondNow();
@@ -122,11 +123,7 @@ public sealed partial class SessionMessageQueueService
                     "queue_prune_changed", new Dictionary<string, object?> { ["preview"] = fresh });
             }
 
-            store.Add(new AuditRecord
-            {
-                Id = recordId, EventType = AuditEventType.ToolInvocation, CreatedAt = now,
-                Summary = $"{PruneRow.RecordKey(scope.SessionId)} {ids.Count} waiting note(s) canceled by {by}. Reason: {reason}"
-            });
+            store.Add(PruneRecord(recordId, scope.SessionId, now, ids.Count, by, reason));
             await store.SaveAsync(ct);
             await tx.CommitAsync(ct);
             _logger.LogInformation("Pruned {Count} waiting notes of session {SessionId}", ids.Count, scope.SessionId);
@@ -146,6 +143,12 @@ public sealed partial class SessionMessageQueueService
             ? count : null;
     }
 
+    private static AuditRecord PruneRecord(Guid id, Guid sessionId, DateTime now, int count, string by, string reason) => new()
+    {
+        Id = id, EventType = AuditEventType.ToolInvocation, CreatedAt = now,
+        Summary = $"{PruneRow.RecordKey(sessionId)} {count} waiting note(s) canceled by {by}. Reason: {reason}"
+    };
+
     // PostgreSQL stores microseconds. The record and its messages must carry the same instant.
     private DateTime MicrosecondNow() => new(UtcNow().Ticks / 10 * 10, DateTimeKind.Utc);
 
@@ -158,12 +161,7 @@ public sealed partial class SessionMessageQueueService
         var kept = new SortedDictionary<string, int>(StringComparer.Ordinal);
         foreach (var row in await store.ListPruneRowsAsync(scope.SessionId, ct))
         {
-            var why = row.Attempted ? "attempted"
-                : row.Claimed ? "claimed"
-                : row.HoldUntil > now ? "held"
-                : row.CreatedAt > before || row.Sequence > through ? "newer"
-                : NamedKind(row) is { } kind && !scope.Include.Contains(kind) ? kind
-                : null;
+            var why = WhyKept(row, now, before, through, scope.Include);
             if (why is null) rows.Add(row);
             else kept[why] = kept.GetValueOrDefault(why) + 1;
         }
@@ -176,6 +174,15 @@ public sealed partial class SessionMessageQueueService
             rows.Count == 0 ? null : rows.Min(r => r.CreatedAt), rows.Count == 0 ? null : rows.Max(r => r.CreatedAt),
             kinds, kept, rows.Count == 0 ? null : Confirmation(scope, before, rows)));
     }
+
+    /// <summary>Why a row stays, or null for a stale note of Antiphon that nobody got.</summary>
+    private static string? WhyKept(PruneRow row, DateTime now, DateTime before, long through, IReadOnlyList<string> include) =>
+        row.Attempted ? "attempted"
+        : row.Claimed ? "claimed"
+        : row.HoldUntil > now ? "held"
+        : row.CreatedAt > before || row.Sequence > through ? "newer"
+        : NamedKind(row) is { } kind && !include.Contains(kind) ? kind
+        : null;
 
     /// <summary>The name under which a row stays unless asked for, or null for an ordinary note of Antiphon.</summary>
     private static string? NamedKind(PruneRow row) =>
@@ -200,7 +207,8 @@ public sealed partial class SessionMessageQueueService
     }
 
     /// <summary>Canceled messages of the session with their text and, where recorded, who canceled them and why.</summary>
-    public async Task<CanceledNotePageDto> ListCanceledNotesAsync(Guid sessionId, long since, int limit, CancellationToken ct)
+    public async Task<CanceledNotePageDto> ListCanceledNotesAsync(
+        Guid sessionId, long since, int limit, CancellationToken ct, bool unread = false)
     {
         since = Math.Max(0, since);
         limit = Math.Clamp(limit <= 0 ? PendingNotePageDefault : limit, 1, PendingNotePageMax);
@@ -208,7 +216,7 @@ public sealed partial class SessionMessageQueueService
         var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
         if (!await store.SessionExistsUntrackedAsync(sessionId, ct))
             throw new NotFoundException(nameof(AgentSession), sessionId);
-        var rows = await store.ListCanceledNotesAsync(sessionId, since, limit + 1, ct);
+        var rows = await store.ListCanceledNotesAsync(sessionId, since, limit + 1, unread, UtcNow(), ct);
         var page = new List<CanceledNoteDto>();
         var bytes = 0L;
         foreach (var row in rows)
