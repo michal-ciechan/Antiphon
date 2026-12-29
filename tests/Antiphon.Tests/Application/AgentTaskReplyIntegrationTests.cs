@@ -5689,48 +5689,13 @@ public partial class AgentTaskReplyIntegrationTests
         TestScopeFactory? factory = null,
         DelegationSettings? settings = null,
         TimeProvider? timeProvider = null,
-        ILogger<AgentTaskReplyService>? logger = null)
-    {
-        settings ??= new DelegationSettings { ReplyInlineMaxChars = 20_000 };
-        return new AgentTaskReplyService(
-            factory ?? new TestScopeFactory(),
-            Options.Create(settings),
-            new MockEventBus(),
-            timeProvider ?? TimeProvider.System,
-            logger ?? NullLogger<AgentTaskReplyService>.Instance);
-    }
+        ILogger<AgentTaskReplyService>? logger = null) =>
+        AgentTaskReplySeeds.CreateService(factory ?? new TestScopeFactory(), settings, timeProvider, logger);
 
-    internal static async Task<(AgentTask Task, Guid SessionId)> SeedDispatchedTaskAsync(
+    internal static Task<(AgentTask Task, Guid SessionId)> SeedDispatchedTaskAsync(
         string workingDirectory, Guid? parentSessionId = null, Action<AgentTask>? configure = null,
-        string? connectionString = null)
-    {
-        var sessionId = await SeedSessionAsync(workingDirectory, connectionString);
-        var id = Guid.NewGuid();
-        var task = new AgentTask
-        {
-            Id = id,
-            RootTaskId = id,
-            ParentSessionId = parentSessionId,
-            ReplyTo = parentSessionId is null ? AgentTaskReplyTo.None : AgentTaskReplyTo.Session,
-            Title = "Seeded delegate",
-            Goal = "Do the thing.",
-            Kind = AgentTaskKind.Worker,
-            Role = AgentTaskRole.Docs,
-            ModelLevel = AgentModelLevel.Medium,
-            Workspace = WorkspaceMode.Shared,
-            WorkingDirectory = workingDirectory,
-            AgentSessionId = sessionId,
-            Status = AgentTaskStatus.Dispatched,
-            CreatedAt = DateTime.UtcNow,
-            DispatchedAt = DateTime.UtcNow,
-        };
-        configure?.Invoke(task);
-
-        await using var db = CreateContext(connectionString);
-        db.AgentTasks.Add(task);
-        await db.SaveChangesAsync();
-        return (task, sessionId);
-    }
+        string? connectionString = null) =>
+        AgentTaskReplySeeds.SeedDispatchedTaskAsync(connectionString ?? ReplyConnection, workingDirectory, parentSessionId, configure);
 
     /// <summary>
     /// A second task on a session and agent that already exist — the warm-pool reuse shape, and the
@@ -5786,28 +5751,8 @@ public partial class AgentTaskReplyIntegrationTests
         return agent.Id;
     }
 
-    internal static async Task<Guid> SeedSessionAsync(string cwd, string? connectionString = null)
-    {
-        var sessionId = Guid.NewGuid();
-        var now = DateTime.UtcNow;
-        await using var db = CreateContext(connectionString);
-        db.AgentSessions.Add(new AgentSession
-        {
-            Id = sessionId,
-            CardId = null,
-            DefinitionName = "fake",
-            AgentKind = AgentKind.ClaudeCode,
-            Status = SessionStatus.Running,
-            Cwd = cwd,
-            Cols = 120,
-            Rows = 30,
-            CreatedAt = now,
-            StartedAt = now,
-            LastSeenAt = now,
-        });
-        await db.SaveChangesAsync();
-        return sessionId;
-    }
+    internal static Task<Guid> SeedSessionAsync(string cwd, string? connectionString = null) =>
+        AgentTaskReplySeeds.SeedSessionAsync(connectionString ?? ReplyConnection, cwd);
 
     /// <summary>
     /// A prompt, optional assistant text, then a TurnEnd — the shape a real turn leaves.
@@ -5820,40 +5765,13 @@ public partial class AgentTaskReplyIntegrationTests
     /// identity on the boundary there is nothing to wait for. Pass one to exercise the identity gate
     /// (see <see cref="SeedSplitTurnAsync"/> for the split shape it was written for).
     /// </summary>
-    private static async Task SeedTurnAsync(
+    private static Task SeedTurnAsync(
         Guid sessionId, string prompt, string? assistantText, int? inputTokens = null, int? outputTokens = null,
         int? cacheReadTokens = null, int? cacheCreationTokens = null, int entriesPerApiCall = 1,
         DateTime? timestamp = null, string? turnEndApiCallId = null, string? stopReason = null,
-        bool closingVerdict = true, string? connectionString = null)
-    {
-        assistantText = TurnSeeding.ApplyClosingVerdict(prompt, assistantText, closingVerdict);
-        await using var db = CreateContext(connectionString);
-        var seq = await db.TranscriptEntries
-            .Where(t => t.AgentSessionId == sessionId)
-            .MaxAsync(t => (long?)t.Sequence) ?? 0;
-
-        db.TranscriptEntries.Add(NewEntry(sessionId, ++seq, TranscriptKinds.UserPrompt, prompt));
-        if (assistantText is not null)
-        {
-            var apiCallId = $"msg_{Guid.NewGuid():N}";
-            for (var i = 0; i < entriesPerApiCall; i++)
-            {
-                var entry = NewEntry(sessionId, ++seq, TranscriptKinds.AssistantText, assistantText);
-                entry.ApiCallId = apiCallId;
-                entry.Timestamp = timestamp;
-                entry.InputTokens = inputTokens;
-                entry.OutputTokens = outputTokens;
-                entry.CacheReadTokens = cacheReadTokens;
-                entry.CacheCreationTokens = cacheCreationTokens;
-                db.TranscriptEntries.Add(entry);
-            }
-        }
-        var end = NewEntry(sessionId, ++seq, TranscriptKinds.TurnEnd, null);
-        end.StopReason = stopReason ?? TranscriptKinds.StopReasons.EndTurn;
-        end.ApiCallId = turnEndApiCallId;
-        db.TranscriptEntries.Add(end);
-        await db.SaveChangesAsync();
-    }
+        bool closingVerdict = true, string? connectionString = null) =>
+        AgentTaskReplySeeds.SeedTurnAsync(connectionString ?? ReplyConnection, sessionId, prompt, assistantText, inputTokens, outputTokens,
+            cacheReadTokens, cacheCreationTokens, entriesPerApiCall, timestamp, turnEndApiCallId, stopReason, closingVerdict);
 
     /// <summary>
     /// CARD-0159: existing settlement tests predate the closing-line contract. Appending the
@@ -6217,99 +6135,20 @@ public partial class AgentTaskReplyIntegrationTests
     /// terminal on it (see <see cref="AttachTerminal"/>) and carry the note all the way to the
     /// recipient's transcript.
     /// </summary>
-    internal sealed class TestScopeFactory : IServiceScopeFactory, IServiceScope, IServiceProvider
-    {
-        private readonly ServiceProvider _provider;
-        private readonly bool _freshScopes;
-
-        /// <summary>Records what the settle path asked to stop — the ephemeral-cleanup assertion.</summary>
-        /// <remarks>Its kills close the session row like the real stopper does (CARD-0691 D-3).</remarks>
-        public RecordingSessionStopper Stopper { get; }
-
-        public TestScopeFactory(
-            string? worktreeRoot = null,
-            SupervisionSettings? supervision = null,
-            DelegationSettings? delegation = null,
-            bool routingPins = false,
-            RecordingGitWorkspaceService? gitSpy = null,
-            Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor? saveInterceptor = null,
-            LandDeliveryBoundary? boundary = null,
-            Action<IServiceCollection>? configureServices = null,
-            string? connectionString = null,
-            bool freshScopes = false,
-            bool registerReplies = false)
-        {
-            _freshScopes = freshScopes;
-            connectionString ??= ReplyConnection;
-            Stopper = new RecordingSessionStopper { StopsSessionsIn = connectionString };
-            var services = new ServiceCollection();
-            services.AddLogging();
-            if (boundary is not null) services.AddSingleton<LandDeliveryBoundary>(boundary);
-            services.AddDbContext<AppDbContext>(o =>
-            {
-                o.UseNpgsql(connectionString);
-                if (saveInterceptor is not null)
-                    o.AddInterceptors(saveInterceptor);
-            });
-            services.AddSingleton<Antiphon.Server.Application.Interfaces.IEventBus, MockEventBus>();
-            services.AddSingleton(Options.Create(supervision ?? new SupervisionSettings()));
-            services.AddSingleton(Options.Create(new ChannelBridgeSettings()));
-            services.AddSingleton(Options.Create(delegation ?? new DelegationSettings()));
-            services.AddSingleton(TimeProvider.System);
-            services.AddSingleton(Options.Create(new AgentSessionSettings()));
-            services.AddSingleton<AgentSessionRuntime>();
-            services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
-            services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
-            services.TryAddScoped<IAgentTaskReplyStore, AgentTaskReplyStore>();
-            services.AddSingleton<SessionMessageQueueService>();
-            services.AddApiErrorRecoveryPersistence();
-            services.AddSingleton<ApiErrorRecoveryService>();
-            // Production (Program.cs) registers CapacityRecoveryService unconditionally.
-            services.AddSingleton<CapacityRecoveryService>();
-            services.AddScoped<Antiphon.Server.Application.Interfaces.ICapacityRecoveryStore, Antiphon.Server.Infrastructure.Data.CapacityRecoveryStore>();
-            services.AddScoped<Antiphon.Server.Application.Interfaces.IModelAvailabilityStore, Antiphon.Server.Infrastructure.Data.ModelAvailabilityStore>(); services.AddScoped<ModelAvailability>();
-            // The settle path's collaborators: merge-back, the Merge-task spawner, ephemeral cleanup.
-            services.AddSingleton<Antiphon.Server.Application.Interfaces.IDelegateSessionStopper>(Stopper);
-            services.AddSingleton<DelegationWorkspaceResolver>();
-            services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
-            services.AddScoped<AgentTaskService>();
-            if (registerReplies) services.AddSingleton<AgentTaskReplyService>();
-            if (routingPins)
-            {
-                services.AddScoped<IRoutingPinStore, RoutingPinStore>();
-                services.AddScoped<RoutingPinService>();
-            }
-            services.AddScoped<AgentReviewCheckpointService>();
-            services.TryAddScoped<IAgentReviewCheckpointStore, AgentReviewCheckpointStore>();
-            services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
-            services.AddScoped<AgentFilesService>();
-            services.TryAddScoped<IAgentFilesStore, AgentFilesStore>();
-            services.AddScoped<IWorkspaceProgressProbe>(sp => sp.GetRequiredService<AgentFilesService>());
-            services.AddDelegationWorktreeGraph(new GitSettings
-            {
-                WorktreeBasePath = worktreeRoot ?? CurrentCase?._worktrees.Path ?? Path.Combine(Path.GetTempPath(), "antiphon-reply-wt"),
-                WorktreeStaleAfterDays = 7,
-                WorktreeJanitorIntervalHours = 24,
-            }, workspaceGit: gitSpy);
-            services.AddSingleton(Options.Create(new DeliverablesSettings
-            {
-            }));
-            services.AddSingleton<DeliverableBundleService>();
-            configureServices?.Invoke(services);
-            _provider = services.BuildServiceProvider();
-        }
-
-        /// <summary>
-        /// One shared scope by default, so every pass sees one change tracker. <c>freshScopes</c> gives each pass its
-        /// own scope and context, as the singleton service has in production (CARD-2712 later-pass checks).
-        /// </summary>
-        public IServiceScope CreateScope() => _freshScopes ? _provider.CreateScope() : this;
-        public IServiceProvider ServiceProvider => _provider;
-        public object? GetService(Type serviceType) => _provider.GetService(serviceType);
-        public void Dispose() { }
-
-        private sealed class TempWorkspaceMarker;
-    }
+    internal sealed class TestScopeFactory(
+        string? worktreeRoot = null,
+        SupervisionSettings? supervision = null,
+        DelegationSettings? delegation = null,
+        bool routingPins = false,
+        RecordingGitWorkspaceService? gitSpy = null,
+        Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor? saveInterceptor = null,
+        LandDeliveryBoundary? boundary = null,
+        Action<IServiceCollection>? configureServices = null,
+        string? connectionString = null,
+        bool freshScopes = false,
+        bool registerReplies = false)
+        : AgentTaskReplyScopeFactory(connectionString ?? ReplyConnection, worktreeRoot ?? CurrentCase?._worktrees.Path,
+            supervision, delegation, routingPins, gitSpy, saveInterceptor, boundary, configureServices, freshScopes, registerReplies);
 
     internal sealed class TempWorkspace : IDisposable
     {

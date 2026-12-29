@@ -219,7 +219,7 @@ public sealed class ChannelOutboundUnifiedPathTests
     public async Task C519_Deferred_runtime_releases_without_claiming_publication()
     {
         await using var isolated = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await AgentTaskReplyIntegrationTests.VerifyDeferredRuntimeAsync(isolated);
+        await OutboundConversionScenarios.VerifyDeferredRuntimeAsync(isolated);
     }
 
     // A world's teardown (its harness and its cloned database: about 0.1 s of each ~0.35 s world on the HP laptop on AC)

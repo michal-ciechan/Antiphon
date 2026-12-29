@@ -110,7 +110,7 @@ public partial class AgentTaskReplyIntegrationTests
         terminal.SubmittedBodies.ShouldBe(new[] { inputs[0].Body, inputs[1].Body });
 
         clock.Advance(TimeSpan.FromMinutes(settings.DeliveryFailTimeoutMinutes + 1));
-        await using var provider = AgentTaskSettlementRaceTests.BuildHarness(services =>
+        await using var provider = SettlementRaceKit.BuildHarness(services =>
         {
             services.AddSingleton<TimeProvider>(clock);
             services.AddSingleton(replies);

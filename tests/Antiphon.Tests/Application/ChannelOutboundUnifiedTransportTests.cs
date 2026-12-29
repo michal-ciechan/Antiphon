@@ -713,7 +713,7 @@ public sealed class ChannelOutboundUnifiedTransportTests
             var convertedText = w.Answer + " converted by the linked worker";
             await File.WriteAllTextAsync(Path.Combine(output, "manifest.json"), JsonSerializer.Serialize(new
                 { version = 1, deliveryId = delivery.Id, disposition = "converted", replacementText = convertedText, files = Array.Empty<object>() }));
-            await AgentTaskReplyIntegrationTests.SettleExistingConversionTaskAsync(w.Schema.ConnectionString, taskId, workerSession);
+            await OutboundConversionScenarios.SettleExistingConversionTaskAsync(w.Schema.ConnectionString, taskId, workerSession);
             if (cut == "result-committed")
             {
                 await using var child = await w.StartProbeAsync("before-conversion-claim", offset: 120, deliveryId: delivery.Id);

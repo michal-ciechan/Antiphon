@@ -1000,7 +1000,7 @@ public sealed class ChannelOutboundRecoveryTests
                                 mime = "application/pdf", length = convertedBytes.Length,
                                 sha256 = Sha256(convertedBytes).ToLowerInvariant() } },
                         }));
-                    await AgentTaskReplyIntegrationTests.SettleExistingConversionTaskAsync(
+                    await OutboundConversionScenarios.SettleExistingConversionTaskAsync(
                         isolated.ConnectionString, taskId, dispatchedSessionId!.Value);
                 }
                 await using (var settled = new AppDbContext(
