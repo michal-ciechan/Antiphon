@@ -217,6 +217,12 @@ namespace Antiphon.Nightly
         private const string RunnerCompose = "docker-compose.server2-runner.yml";
         private const string TempRunnerCompose = "docker-compose.server2-runner.temp.yml";
         private const string RemoteScriptClass = "RemoteScriptContractTests";
+        private static readonly string[] AdditionalRunnerComposeReaders =
+        {
+            "RetiredTempContainerDockerTests", "RollingVolumeRecycleDockerTests", "RunnerLinuxCompilerPolicyTests",
+            "VolumeRetirementDockerTests", "VolumeRetirementPublicationTests",
+        };
+
         // These cases read the YAML directly or reach C1008HostFixture and its shared seed.
         private static readonly string[] RunnerComposeRemoteMethods =
         {
@@ -251,7 +257,6 @@ namespace Antiphon.Nightly
             "C1105_Resume_state_init_image_follows_the_journal",
             "C1105_V218_dry_run_reaches_the_generation_line",
             "C1105_Verify_tmp_accepts_an_absent_pty_host",
-            "C1195_Retention_probe_is_app_uid_and_does_not_copy_image_content",
             "C1338_Retire_temp_dry_run_lists_exactly_the_temp_volumes",
             "C1374_Host_census_recovers_transient_reads",
             "C849_Deploy_prepares_and_verifies_before_acceptance",
@@ -1143,6 +1148,8 @@ namespace Antiphon.Nightly
                     }
                 }
                 _projects.Add(new TestProject(project, defaultItems, items));
+                if (_legacyReleaseDirectories != null && !_legacyReleaseDirectories.Contains(project))
+                    _legacyReleaseDirectories.Add(project);
             }
         }
 
@@ -1153,9 +1160,7 @@ namespace Antiphon.Nightly
             {
                 if (_legacyReleaseDirectories != null)
                 {
-                    yield return _legacyReleaseDirectories.Concat(_projects.Select(project => project.Directory))
-                        .Where(directory => file.StartsWith(directory + "/", StringComparison.Ordinal))
-                        .OrderByDescending(directory => directory.Length).FirstOrDefault() ?? ImpactedProjects.Default;
+                    yield return ImpactedProjects.LegacyDirectory(_legacyReleaseDirectories, file);
                     yield break;
                 }
                 var linkedTests = _census.TestSources.Contains((file, className));
@@ -1402,8 +1407,10 @@ namespace Antiphon.Nightly
                 }
             }
             if (!_options.ReleaseUncapped && !_options.MergeSubset && paths.Count > 0
-                && paths.All(path => path is RunnerCompose or TempRunnerCompose))
-                SelectRunnerComposeReaders(index, result);
+                && paths.All(path => path is RunnerCompose or TempRunnerCompose)
+                && result.Whole.Contains(RemoteScriptClass)
+                && AdditionalRunnerComposeReaders.All(_censusNames.Contains))
+                SelectRunnerComposeReaders(index, result, includeBase: paths.Contains(RunnerCompose));
             foreach (var className in result.Windows) result.Whole.Remove(className);
             var derived = Sorted(result.Whole.Concat(result.Windows));
             foreach (var method in result.Methods)
@@ -1421,7 +1428,7 @@ namespace Antiphon.Nightly
             return result;
         }
 
-        private void SelectRunnerComposeReaders(ImpactedDerivedIndex index, ImpactedDerived result)
+        private void SelectRunnerComposeReaders(ImpactedDerivedIndex index, ImpactedDerived result, bool includeBase)
         {
             // Schedule the complete index selection for these two inputs. A new edge cannot
             // displace another reader into an unexecuted remainder.
@@ -1439,14 +1446,12 @@ namespace Antiphon.Nightly
                 "C1008HostFixtureSetupInsertionTests", "C1008PlatformContractTests",
                 "DockerStackDocumentationTests", "RollingVolumeRecycleCensusChurnTests",
             });
-            foreach (var reader in new[]
-            {
-                "RetiredTempContainerDockerTests", "RollingVolumeRecycleDockerTests", "RunnerLinuxCompilerPolicyTests",
-                "VolumeRetirementDockerTests", "VolumeRetirementPublicationTests",
-            })
+            foreach (var reader in AdditionalRunnerComposeReaders)
                 AddDerivedClass(index, reader, result.Whole, result.Windows);
-            if (result.Whole.Remove(RemoteScriptClass))
-                result.Methods.AddRange(RunnerComposeRemoteMethods.Select(method => RemoteScriptClass + "/" + method));
+            result.Whole.Remove(RemoteScriptClass);
+            result.Methods.AddRange(RunnerComposeRemoteMethods.Select(method => RemoteScriptClass + "/" + method));
+            if (includeBase)
+                result.Methods.Add(RemoteScriptClass + "/C1195_Retention_probe_is_app_uid_and_does_not_copy_image_content");
             result.Owed.RemoveAll(row => row.Classes?.All(name => result.Whole.Contains(name) || result.Windows.Contains(name)) == true);
         }
 
