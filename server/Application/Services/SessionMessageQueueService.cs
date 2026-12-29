@@ -5336,7 +5336,14 @@ public sealed partial class SessionMessageQueueService
             {
                 if (!match.Complete)
                 {
-                    return DeliveryOutcome.Difference(body, match.Text);
+                    var difference = DeliveryOutcome.Difference(body, match.Text);
+                    _logger.LogWarning(
+                        "Delivery to session {SessionId} reached a {TranscriptKind} record past sequence "
+                        + "{Baseline} after {Enters} Enter(s) but {Reason} "
+                        + "(sent {Sent} normalized chars, recorded {Recorded})",
+                        sessionId, match.Kind, observable ? baseline.MaxSequence : 0, entersSent,
+                        Describe(difference.Verdict), difference.SentLength, difference.RecordedLength);
+                    return difference;
                 }
 
                 _logger.LogDebug(
