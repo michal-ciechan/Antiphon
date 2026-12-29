@@ -30295,6 +30295,7 @@
       "path": ".dockerignore",
       "classes": [
         "DockerStackContractTests",
+        "ImpactedClassesSelectorTests",
         "ServerDockerInputsTests"
       ]
     },
@@ -30519,6 +30520,7 @@
         "CustomBuildOutputGuardTests",
         "DeployAmServiceTests",
         "DockerStackContractTests",
+        "ImpactedClassesSelectorTests",
         "IncrementalSelectionSoundnessInvariantTests",
         "RcInputManifestTests",
         "RcInputOwnersMapTests",
@@ -30862,8 +30864,10 @@
         "DockerStackContractTests",
         "GrokRunnerImageContractTests",
         "GrokSha256PinTests",
+        "ImpactedClassesSelectorTests",
         "JqRunnerImageContractInvariantTests",
         "SeedSmokeTargetingPackContractTests",
+        "ServerDockerInputsTests",
         "VerifyCodexImageCommandTests",
         "VerifyDindRunnerScriptTests",
         "VerifyPhoneHomeGrokScriptTests"
@@ -57777,6 +57781,18 @@
       ]
     },
     {
+      "path": "src/Antiphon.Analyzers/Layering/allowlist.txt",
+      "classes": [
+        "ImpactedClassesSelectorTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.Analyzers/Layering/layers.txt",
+      "classes": [
+        "ImpactedClassesSelectorTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.Analyzers/LayeringAnalyzer.cs",
       "classes": [
         "C1729LayeringGuardTests",
@@ -71873,18 +71889,6 @@
       "path": "tests/Antiphon.Tests/Invariants/TestLaneCategoryGuardTests.cs",
       "classes": [
         "PlanCoverageBindingInvariantTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Layering/allowlist.txt",
-      "classes": [
-        "ImpactedClassesSelectorTests"
-      ]
-    },
-    {
-      "path": "tests/Antiphon.Tests/Layering/layers.txt",
-      "classes": [
-        "ImpactedClassesSelectorTests"
       ]
     },
     {
