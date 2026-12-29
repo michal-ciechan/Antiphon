@@ -10,6 +10,25 @@ namespace Antiphon.Tests.Scripts;
 public sealed class EvidenceGitFixtureTests
 {
     [Test]
+    public async Task Anchored_fixture_reads_the_complete_tree_from_a_cold_partial_clone()
+    {
+        await using var full = await EvidenceGitFixture.CreateAsync();
+        var anchor = await full.AddCommitAsync(full.Base, ".antiphon/report.md", "report"u8.ToArray());
+        await full.GitAsync("update-ref", "refs/heads/master", anchor);
+        await full.GitAsync("config", "uploadpack.allowFilter", "true");
+        var expected = await full.TreeAsync(anchor);
+        var cold = Path.Combine(full.Root, "cold");
+        await full.GitAsync("clone", "--no-local", "--no-checkout", "--filter=blob:none", "--", full.Repo, cold);
+        var missing = await full.GitAsync("-C", cold, "rev-list", "--objects", "--no-object-names",
+            "--missing=print", "--no-walk", anchor);
+        foreach (var entry in expected)
+            missing.ShouldContain("?" + entry.Oid, entry.Path);
+
+        await using var borrowed = await EvidenceGitFixture.CreateAsync(anchored: true, source: cold, anchor: anchor);
+        (await borrowed.TreeAsync(anchor)).ShouldBe(expected);
+    }
+
+    [Test]
     public async Task C1051_DisposeAsync_RemovesReadOnlyGitObject()
     {
         var fixture = await EvidenceGitFixture.CreateAsync();

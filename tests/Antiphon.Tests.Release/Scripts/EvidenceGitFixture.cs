@@ -33,7 +33,7 @@ internal sealed class EvidenceGitFixture : IAsyncDisposable
         internal string Digest => PathHash(Delete);
     }
 
-    internal static async Task<EvidenceGitFixture> CreateAsync(bool anchored = false)
+    internal static async Task<EvidenceGitFixture> CreateAsync(bool anchored = false, string? source = null, string anchor = Anchor)
     {
         var f = new EvidenceGitFixture();
         try
@@ -41,7 +41,7 @@ internal sealed class EvidenceGitFixture : IAsyncDisposable
             Directory.CreateDirectory(f.Root);
             Directory.CreateDirectory(Path.Combine(f.Root, "home"));
             if (anchored)
-                await f.RequiredAsync("git", ["clone", "--shared", "--no-checkout", "--", Source, f.Repo], cwd: f.Root);
+                await f.RequiredAsync("git", ["clone", "--shared", "--no-checkout", "--", source ?? Source, f.Repo], cwd: f.Root);
             else
             {
                 Directory.CreateDirectory(f.Repo);
@@ -59,11 +59,11 @@ internal sealed class EvidenceGitFixture : IAsyncDisposable
             if (anchored)
             {
                 // Only borrow the evidence subtree, without checking out any historical payload.
-                var tree = (await f.GitAsync("rev-parse", Anchor + ":.antiphon")).Trim();
+                var tree = (await f.GitAsync("rev-parse", anchor + ":.antiphon")).Trim();
                 await f.GitAsync("read-tree", "--prefix=.antiphon/", tree);
             }
             await f.PutAsync("outside.txt", Encoding.UTF8.GetBytes("fixture source"));
-            f.Base = await f.CommitIndexAsync(anchored ? [Anchor] : [], "fixture base");
+            f.Base = await f.CommitIndexAsync(anchored ? [anchor] : [], "fixture base");
             await f.GitAsync("update-ref", "refs/heads/master", f.Base);
             await f.GitAsync("symbolic-ref", "HEAD", "refs/heads/master");
             return f;
