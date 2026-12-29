@@ -751,6 +751,7 @@ public sealed class AgentSessionCancelledTurnTests
             storedCard.CurrentWorktreeId.ShouldBe(worktree.Id);
             worktree.Status.ShouldBe(WorktreeStatus.Active);
             hooks.Calls.ShouldContain("before_run");
+            adapter.KillCount.ShouldBe(0, "no turn outcome permits an unconditional kill");
 
             if (expectedPhase == RunPhase.TimedOut)
             {
@@ -759,9 +760,9 @@ public sealed class AgentSessionCancelledTurnTests
                 session.EndedAt.ShouldNotBeNull();
                 session.TerminationSource.ShouldBe(SessionTerminationSource.SystemRequest);
                 attempt.CompletedAt.ShouldNotBeNull();
-                adapter.KillCount.ShouldBe(1);
+                adapter.KillGenerationCalls.ShouldBe([session.StartedAt]);
                 adapter.Disposed.ShouldBeTrue();
-                adapter.Lifecycle.ShouldBe(new[] { "Kill", "Dispose" });
+                adapter.Lifecycle.ShouldBe(["KillGeneration", "Dispose"]);
                 hooks.Calls.ShouldNotContain("after_run");
             }
             else
@@ -771,7 +772,7 @@ public sealed class AgentSessionCancelledTurnTests
                 session.FailureReason.ShouldBeNull();
                 session.TerminationSource.ShouldBe(SessionTerminationSource.Unknown);
                 session.ExitCode.ShouldBeNull();
-                adapter.KillCount.ShouldBe(0);
+                adapter.KillGenerationCalls.ShouldBeEmpty();
                 adapter.Disposed.ShouldBeFalse();
                 adapter.Lifecycle.ShouldBeEmpty();
                 adapter.Exited.IsCompleted.ShouldBeFalse();
