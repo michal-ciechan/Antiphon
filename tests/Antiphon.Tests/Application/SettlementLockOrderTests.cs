@@ -88,7 +88,7 @@ public sealed class SettlementLockOrderTests
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         using var fixture = new PickupFixture(schema.ConnectionString);
-        await using var harness = await fixture.Start();
+        await using var harness = await fixture.Start(services => services.AddScoped<IAgentTaskStore, AgentTaskStore>());
         await using var db = fixture.Db();
         var (task, session) = Seed(db);
         session.DefinitionName = GitHubReviewWorker.Definition;
@@ -261,6 +261,8 @@ public sealed class SettlementLockOrderTests
     {
         var (task, session) = Seed(db);
         session.RunnerId = task.RunnerId = Runner;
+        session.RunnerStoreId = Guid.NewGuid();
+        session.RunnerCwd = "/fixture";
         db.SessionRunnerStates.Add(new SessionRunnerState
             { RunnerId = Runner, Draining = true, DrainedAt = session.StartedAt, UpdatedAt = session.StartedAt });
         return (task, session);
