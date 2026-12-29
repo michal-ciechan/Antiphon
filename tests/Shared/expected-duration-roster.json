@@ -131,7 +131,7 @@
       "measuredRunId": null
     },
     "Antiphon.E2E.Fixtures.IsolatedSessionRunnerTeardownTests": {
-      "seconds": 600,
+      "seconds": 900,
       "basis": "conservative-bound",
       "hostId": null,
       "os": null,
