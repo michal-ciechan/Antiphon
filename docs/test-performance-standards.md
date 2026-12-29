@@ -221,7 +221,9 @@ sessions skip a failed probe and the next scan gets fresh evidence.
 The initial red filters build three projects. The additional probe cases
 require one changed test project build. Green class filters share a single
 analyzer build per project, with TRX inspection for wildcard and parameter
-coverage.
+coverage. The two dispatcher stop cases use those same fixtures and one
+build per changed revision. The recovery selection limits a 381-case class
+to C2756 stop decisions and the existing statement budgets.
 
 CARD-2874 and CARD-2876 add zero process starts in setup, execution or cleanup
 for their changed witnesses on Linux and Windows. The guard fixtures write one

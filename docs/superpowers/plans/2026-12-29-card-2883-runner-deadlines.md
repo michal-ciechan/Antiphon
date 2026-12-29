@@ -7,14 +7,14 @@ Code d4a4d88e starts at 868302ae6a340c6d6cbb6f7b9d819017445738a1. The card, brie
 - V-1 exercises three owners with the first HTTP List silent. Record elapsed scan time. Both healthy owners must close their missing sessions and the first keeps its own.
 - V-2 tests a refresh deadline after a confirmed absence, an HTTP fault, remote recheck failure, a phone-home request timeout and recovery on the next scan. No speculative exit, no further probe for a silent owner.
 - V-3 stops the caller during a runner request. Require cancellation and no later owner visit.
-- V-4 defers unavailable delivery, pool and pending slot decisions and skips an unacknowledged idle retirement. Confirm a second owner is reached.
+- V-4 defers unavailable delivery, pool and pending slot decisions and skips an unacknowledged idle retirement. Confirm a second owner is reached. A timeout during a stop cannot justify a replacement or a successful kill stamp.
 - V-5 keeps remote prompt and stranded queue watchdog work moving during a local outage. Destructive live-list queries must still propagate uncertainty.
 - R-1 retains owner, lock, generation, re-adoption, cancellation and seat evidence behavior. Audit loop callers and record the decisions in the report.
 - R-2 runs the requested guard batch, matched impact rows, analyzer builds, evidence diff and merge tree. No OS branch change.
 
-Two red groups (the second covers secondary probes) and one green group, sharing each project's native output. Use the existing in-process fixtures, isolated database schemas and a scripted WebSocket. Only the HTTP list measurement needs the default three-second deadline. Estimates include builds and are provisional on the shared host.
+Two red groups (the second covers secondary probes) and one green group, sharing each project's native output. Use the existing in-process fixtures, isolated database schemas and a scripted WebSocket. Each of the two follow-up groups shares one Antiphon.Tests build. Both stop cases reuse the existing database and in-process stoppers. Only the HTTP list measurement needs the default three-second deadline. Estimates include builds and are provisional on the shared host.
 
-CP-4 through CP-7 rerun the red cases with their classes. CP-8 through CP-17 and CP-19 through CP-25 include the guards, matched impact rows and adjacent classes. The Windows-only impact method `AgentTaskLandDeliveryE2ETests/C488_ReviewDeliveryCrashMatrix_Batch4` needs the native Windows host and is reported separately.
+CP-4 through CP-7 rerun the red cases with their classes. CP-8 through CP-17 and CP-19 through CP-25 include the guards, matched impact rows and adjacent classes. Follow-up CP-26 through CP-29 isolate two stop calls in the dispatcher. Use the affected C2756 methods plus the statement budgets in the 381-case recovery class, whose full cost exceeds 30 minutes. The Windows-only impact method `AgentTaskLandDeliveryE2ETests/C488_ReviewDeliveryCrashMatrix_Batch4` needs the native Windows host and is reported separately.
 
 ### Checkpoints
 
@@ -45,3 +45,7 @@ CP-4 through CP-7 rerun the red cases with their classes. CP-8 through CP-17 and
 | CP-23 | green | tests/Antiphon.Server.Hosting.Tests | abandon | `/*/*/SessionQueueAbandonTests/*` | R-2 | pass | 1 | 4 |
 | CP-24 | green | tests/Antiphon.Server.StandingSessions.Tests | switch | `/*/*/StandingSessionSwitchConcurrencyTests/*` | R-2 | pass | 1 | 4 |
 | CP-25 | green | tests/Antiphon.Server.DispatchConcurrency.Tests | pooled | `/*/*/DispatchConcurrencyDispatchTests/*` | R-2 | pass | 1 | 4 |
+| CP-26 | stops | tests/Antiphon.Tests | cleanup-red | `/*/*/AgentTaskDeliveryWatchdogTests/C2883_An_unanswered_cleanup*` | V-4 | before fix | 1 | 6 |
+| CP-27 | stops | CP-26 | generation-red | `/*/*/DelegationDispatchRecoveryBoundaryTests/C2756_Never_replace_unproven_dispatch` | V-4 | before fix | 12 | 3 |
+| CP-28 | cleanup | tests/Antiphon.Tests | delivery-stops | `/*/*/AgentTaskDeliveryWatchdogTests/*` | V-4, R-1 | pass | 95 | 8 |
+| CP-29 | cleanup | CP-28 | generation-stops | `/*/*/DelegationDispatchRecoveryBoundaryTests/(C2756_*)\|(C1149_C1150_Statement_budgets*)` | V-4, R-1, R-2 | pass | 26 | 5 |
