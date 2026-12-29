@@ -43,14 +43,7 @@ internal static class ReadOnlyDirectory
         if (!OperatingSystem.IsWindows()) return "holder unknown: Restart Manager requires Windows";
         try
         {
-            // Restart Manager takes files, not directories. Query the survivors in one session
-            // without parsing a localized exception message or following directory links.
-            var files = Directory.EnumerateFiles(root, "*", new EnumerationOptions
-            {
-                RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false,
-            }).Take(128).ToArray();
-            if (files.Length == 0) return "holder unknown: no remaining file for Restart Manager";
-            return Task.Run(() => WindowsFileLockOwners.QueryFiles(files))
+            return Task.Run(() => WindowsFileLockOwners.QueryTree(root))
                 .WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
         }
         catch (Exception ex)
@@ -62,10 +55,11 @@ internal static class ReadOnlyDirectory
     internal static void ClearReadOnly(string path)
     {
         var attributes = File.GetAttributes(path);
+        if ((attributes & FileAttributes.ReparsePoint) != 0) return;
         if ((attributes & FileAttributes.ReadOnly) != 0)
             File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
 
-        if ((attributes & FileAttributes.Directory) == 0 || (attributes & FileAttributes.ReparsePoint) != 0)
+        if ((attributes & FileAttributes.Directory) == 0)
             return;
 
         foreach (var entry in Directory.EnumerateFileSystemEntries(path, "*", new EnumerationOptions

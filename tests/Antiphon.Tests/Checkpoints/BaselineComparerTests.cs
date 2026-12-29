@@ -1,3 +1,4 @@
+using Antiphon.Tests.TestHelpers;
 using Antiphon.Checkpoints;
 using Shouldly;
 using TUnit.Core;
@@ -211,7 +212,7 @@ public sealed class BaselineComparerTests : CheckpointTestBase
         finally
         {
             if (Directory.Exists(checkout))
-                Directory.Delete(checkout, recursive: true);
+                ReadOnlyDirectory.Delete(checkout);
         }
     }
 

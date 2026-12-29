@@ -454,14 +454,10 @@ public sealed class TempRootSweepAnchoredDeleteTests
 
     private static void RemoveScratch(string sandbox)
     {
-        try
-        {
-            if (!Directory.Exists(sandbox)) return;
-            var root = Path.GetFullPath(sandbox);
-            UnlinkLinks(root, root);
-            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        if (!Directory.Exists(sandbox)) return;
+        var root = Path.GetFullPath(sandbox);
+        UnlinkLinks(root, root);
+        if (Directory.Exists(root)) ReadOnlyDirectory.Delete(root);
     }
 
     private static void UnlinkLinks(string directory, string root)

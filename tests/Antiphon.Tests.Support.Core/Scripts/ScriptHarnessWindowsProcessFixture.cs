@@ -1,3 +1,4 @@
+using Antiphon.Tests.TestHelpers;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -175,8 +176,8 @@ internal sealed class ScriptHarnessWindowsProcessFixture : IDisposable
             // Direct W4 bypasses the coordinator intentionally. Its fixture owns
             // these scratch paths and performs the coordinator's deletion only
             // after the retained root/child/grandchild handles have signaled.
-            if (Directory.Exists(Request.ResultsDirectory)) Directory.Delete(Request.ResultsDirectory, true);
-            if (Directory.Exists(Request.ControlDirectory)) Directory.Delete(Request.ControlDirectory, true);
+            if (Directory.Exists(Request.ResultsDirectory)) ReadOnlyDirectory.Delete(Request.ResultsDirectory);
+            if (Directory.Exists(Request.ControlDirectory)) ReadOnlyDirectory.Delete(Request.ControlDirectory);
         }
 
         public async ValueTask DisposeAsync()
@@ -313,7 +314,7 @@ internal sealed class ScriptHarnessWindowsProcessFixture : IDisposable
         finally
         {
             foreach (var process in _processes) process.Dispose();
-            if (Directory.Exists(DirectoryPath)) Directory.Delete(DirectoryPath, true);
+            if (Directory.Exists(DirectoryPath)) ReadOnlyDirectory.Delete(DirectoryPath);
         }
         rescued.ShouldBeFalse("Emergency sweep rescued a live process; ordinary custody proof failed.");
     }

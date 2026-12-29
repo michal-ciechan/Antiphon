@@ -184,7 +184,7 @@ internal static class ScriptHarnessProcess
                         if (Directory.Exists(results))
                             throw new IOException("Owned script results remain after cleanup.");
                     }
-                    if (Directory.Exists(control)) Directory.Delete(control, true);
+                    if (Directory.Exists(control)) ReadOnlyDirectory.Delete(control);
                 }
                 catch (Exception ex) { cleanupErrors.Add("owned-path deletion: " + ex.Message); }
             }

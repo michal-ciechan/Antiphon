@@ -356,24 +356,15 @@ internal static class RemoteWorkspacePreparerFixture
 
         private static void TryDeleteOwned(string path, string prefix)
         {
-            try
-            {
-                if (string.IsNullOrEmpty(path) || !Directory.Exists(path))
-                    return;
-                var full = Path.GetFullPath(path);
-                var temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
-                var name = Path.GetFileName(full);
-                if (!string.Equals(Path.GetDirectoryName(full), temp, StringComparison.Ordinal)
-                    || !name.StartsWith(prefix, StringComparison.Ordinal))
-                    return;
-                Directory.Delete(full, recursive: true);
-            }
-            catch (IOException)
-            {
-            }
-            catch (UnauthorizedAccessException)
-            {
-            }
+            if (string.IsNullOrEmpty(path) || !Directory.Exists(path))
+                return;
+            var full = Path.GetFullPath(path);
+            var temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
+            var name = Path.GetFileName(full);
+            if (!string.Equals(Path.GetDirectoryName(full), temp, StringComparison.Ordinal)
+                || !name.StartsWith(prefix, StringComparison.Ordinal))
+                return;
+            ReadOnlyDirectory.Delete(full);
         }
     }
 

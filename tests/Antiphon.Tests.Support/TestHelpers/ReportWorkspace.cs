@@ -113,11 +113,7 @@ internal sealed class ReportWorkspace : IAsyncDisposable
     public ValueTask DisposeAsync()
     {
         AssertOwned(Main);
-        if (Directory.Exists(Root))
-        {
-            foreach (var file in Directory.EnumerateFiles(Root, "*", SearchOption.AllDirectories)) File.SetAttributes(file, FileAttributes.Normal);
-            Directory.Delete(Root, true);
-        }
+        if (Directory.Exists(Root)) ReadOnlyDirectory.Delete(Root);
         return ValueTask.CompletedTask;
     }
     private void AssertOwned(string path) => Path.GetFullPath(path).StartsWith(Root + Path.DirectorySeparatorChar,

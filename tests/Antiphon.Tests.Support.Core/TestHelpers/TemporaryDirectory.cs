@@ -7,8 +7,6 @@ internal sealed class TemporaryDirectory(string prefix) : IDisposable
 
     public void Dispose()
     {
-        try { ReadOnlyDirectory.Delete(Path); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
+        if (Directory.Exists(Path)) ReadOnlyDirectory.Delete(Path);
     }
 }

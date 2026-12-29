@@ -131,7 +131,7 @@ public sealed class CheckpointEofStallTests
             }
             catch
             {
-                Directory.Delete(_directory, recursive: true);
+                ReadOnlyDirectory.Delete(_directory);
                 throw;
             }
         }
@@ -167,7 +167,7 @@ public sealed class CheckpointEofStallTests
             _inspectionTimes[1].ShouldBe(stream.StallStarted + CheckpointFileReader.StallDeadline);
         }
 
-        public void Dispose() => Directory.Delete(_directory, recursive: true);
+        public void Dispose() => ReadOnlyDirectory.Delete(_directory);
     }
 
     private sealed class EofStallStream(byte[] original, ControlledTimeProvider clock, Action duringStall) : MemoryStream(original, writable: false)

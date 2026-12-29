@@ -436,7 +436,7 @@ internal sealed class RepairSourceWorld : IAsyncDisposable
         if (Services is not null) await Services.DisposeAsync();
         if (Schema is not null) await Schema.DisposeAsync();
         Repo.Dispose();
-        try { ReadOnlyDirectory.Delete(Remote); } catch { }
+        if (Directory.Exists(Remote)) ReadOnlyDirectory.Delete(Remote);
     }
 
     internal sealed record WorldSnapshot(

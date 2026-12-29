@@ -83,7 +83,7 @@ internal sealed class WorktreeLockChild : IAsyncDisposable
             var full = Path.GetFullPath(_scratch);
             if (!WorktreeNativeIO.Within(full, Path.GetTempPath()) || !Path.GetFileName(full).StartsWith("antiphon-c443-child-", StringComparison.Ordinal))
                 throw new InvalidOperationException("Child cleanup escaped owned scratch");
-            Directory.Delete(full, recursive: true);
+            ReadOnlyDirectory.Delete(full);
         }
     }
 

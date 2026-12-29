@@ -70,7 +70,7 @@ internal sealed class C590BridgeWorld : IC590BridgeWorld, IC1609Processes, IDisp
 
     public void Dispose()
     {
-        try { ReadOnlyDirectory.Delete(Root); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        if (Directory.Exists(Root)) ReadOnlyDirectory.Delete(Root);
     }
 
     public NightlyHost Host(StringWriter output, StringWriter error) => new()

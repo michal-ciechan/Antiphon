@@ -190,15 +190,7 @@ internal sealed class CrashRoot(string fullPath) : IAsyncDisposable
             return ValueTask.CompletedTask;
         }
 
-        try
-        {
-            Directory.Delete(FullPath, recursive: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Console.WriteLine($"CARD-1494 could not delete crash-worker root {FullPath}: {ex.Message}");
-        }
-
+        ReadOnlyDirectory.Delete(FullPath);
         return ValueTask.CompletedTask;
     }
 }

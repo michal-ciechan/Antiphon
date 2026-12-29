@@ -50,7 +50,7 @@ internal sealed class C849FrontDoorWorld : IDisposable
 
     public void Dispose()
     {
-        try { ReadOnlyDirectory.Delete(Root); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        if (Directory.Exists(Root)) ReadOnlyDirectory.Delete(Root);
     }
 
     /// <summary>A path the scenarios wrote with $CHECKOUT and backslashes.</summary>

@@ -85,8 +85,15 @@ public sealed class DelegationScratchRepo : IDisposable
             RedirectStandardError = true,
         };
         foreach (var a in args) psi.ArgumentList.Add(a);
-        using var process = System.Diagnostics.Process.Start(psi);
-        process?.WaitForExit(30_000);
+        using var process = System.Diagnostics.Process.Start(psi) ?? throw new IOException("git did not start");
+        var drains = Task.WhenAll(process.StandardOutput.ReadToEndAsync(), process.StandardError.ReadToEndAsync());
+        if (!process.WaitForExit(30_000))
+        {
+            process.Kill(entireProcessTree: true);
+            if (!process.WaitForExit(5000)) throw new IOException($"git pid={process.Id} did not exit");
+            throw new TimeoutException("Fixture git timed out");
+        }
+        drains.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
     }
 
     private static string FindRepoRoot()
@@ -103,8 +110,6 @@ public sealed class DelegationScratchRepo : IDisposable
 
     public void Dispose()
     {
-        try { ReadOnlyDirectory.Delete(Path); }
-        catch (IOException) { /* a live pty's lock must not fail the test */ }
-        catch (UnauthorizedAccessException) { /* a live pty's lock must not fail the test */ }
+        if (Directory.Exists(Path)) ReadOnlyDirectory.Delete(Path);
     }
 }

@@ -495,13 +495,7 @@ internal sealed class C0824SlotTransportWorld : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await Rig.DisposeAsync();
-        try
-        {
-            ReadOnlyDirectory.Delete(Root);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-        }
+        if (Directory.Exists(Root)) ReadOnlyDirectory.Delete(Root);
     }
 
     /// <summary>The desktop half: HEAD is the scratch base, origin is the scratch origin, a push is a no-op.</summary>

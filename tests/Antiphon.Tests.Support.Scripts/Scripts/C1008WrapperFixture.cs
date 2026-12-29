@@ -84,6 +84,6 @@ internal sealed class C1008WrapperFixture : IDisposable
     public void Dispose()
     {
         using var teardownPhase = TestTiming.BeginPhase(TestPhaseKind.FixtureTeardown, "delete-tree");
-        Directory.Delete(Root, recursive: true);
+        ReadOnlyDirectory.Delete(Root);
     }
 }

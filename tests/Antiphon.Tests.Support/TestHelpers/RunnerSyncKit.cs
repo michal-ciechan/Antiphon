@@ -446,9 +446,7 @@ internal static class RunnerSyncKit
         public static void DeleteTree(string root)
         {
             if (!Directory.Exists(root)) return;
-            foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
-                File.SetAttributes(file, FileAttributes.Normal);
-            Directory.Delete(root, recursive: true);
+            ReadOnlyDirectory.Delete(root);
         }
     }
 

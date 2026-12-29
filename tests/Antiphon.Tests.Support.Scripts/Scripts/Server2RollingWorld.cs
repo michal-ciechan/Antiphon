@@ -1,3 +1,4 @@
+using Antiphon.Tests.TestHelpers;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
@@ -274,7 +275,7 @@ internal sealed class Server2RollingWorld : IServer2RollingWorld, IDisposable
 
     public void Dispose()
     {
-        if (_ownsRoot && Directory.Exists(Root)) Directory.Delete(Root, recursive: true);
+        if (_ownsRoot && Directory.Exists(Root)) ReadOnlyDirectory.Delete(Root);
     }
 }
 

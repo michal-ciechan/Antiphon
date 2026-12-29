@@ -216,7 +216,7 @@ internal sealed class PhoneHomeHostedRunner : IAsyncDisposable
         _loggers?.Dispose();
         _stop.Dispose();
         Commands?.ReleaseList.Dispose();
-        if (Directory.Exists(_root)) Directory.Delete(_root, true);
+        if (Directory.Exists(_root)) ReadOnlyDirectory.Delete(_root);
     }
 
     public sealed class HeldActivity : SaveChangesInterceptor

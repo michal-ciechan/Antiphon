@@ -128,7 +128,10 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
     }
 
     /// <summary>Removes a clean run's diagnostic root without masking teardown evidence on failure.</summary>
-    public Task DeleteRunDirectoryBestEffortAsync() => DeleteDirectoryBestEffortAsync(RunDirectory);
+    public void DeleteRunDirectory()
+    {
+        if (Directory.Exists(RunDirectory)) ReadOnlyDirectory.Delete(RunDirectory);
+    }
 
     private Process StartProcess(int port, RunnerChildDirectories directories)
     {
@@ -215,14 +218,7 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
             using (TestTrace.ChunkSpan("E2E isolated runner process wait"))
                 await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
         }
-        catch (InvalidOperationException)
-        {
-            // The child exited between inspection and kill.
-        }
-        catch (TimeoutException)
-        {
-            // S2 owns the graceful kill-all-first teardown. S1 only guarantees this child is stopped.
-        }
+        catch (InvalidOperationException) when (process.HasExited) { }
         finally
         {
             await DrainOutputAsync();
@@ -276,10 +272,10 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
     /// Reaps detached hosts left by a previously crashed E2E process. This intentionally examines
     /// only the fixed E2E TestOutput/runner root; no production manifest directory is ever swept.
     /// </summary>
-    internal static async Task SweepCrashedRunsAsync(string runnerRoot, IProcessInspector processes)
+    internal static Task SweepCrashedRunsAsync(string runnerRoot, IProcessInspector processes)
     {
         if (!Directory.Exists(runnerRoot))
-            return;
+            return Task.CompletedTask;
 
         foreach (var runDirectory in Directory.EnumerateDirectories(runnerRoot, "run-*", SearchOption.TopDirectoryOnly))
         {
@@ -301,8 +297,9 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
                 }
             }
 
-            await DeleteDirectoryBestEffortAsync(runDirectory);
+            if (Directory.Exists(runDirectory)) ReadOnlyDirectory.Delete(runDirectory);
         }
+        return Task.CompletedTask;
     }
 
     private static bool IsConcurrentRunner(string runDirectory, IProcessInspector processes)
@@ -328,28 +325,6 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
         string.Equals(process.Name, expectedName, StringComparison.OrdinalIgnoreCase)
         && (process.StartTimeUtc.ToUniversalTime() - expectedStartTimeUtc.ToUniversalTime()).Duration()
             <= ProcessStartTimeTolerance;
-
-    private static async Task DeleteDirectoryBestEffortAsync(string path)
-    {
-        for (var attempt = 0; attempt < 5; attempt++)
-        {
-            try
-            {
-                if (!Directory.Exists(path))
-                    return;
-
-                foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
-                    File.SetAttributes(file, FileAttributes.Normal);
-
-                Directory.Delete(path, recursive: true);
-                return;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                await Task.Delay(TimeSpan.FromMilliseconds(100 * (attempt + 1)));
-            }
-        }
-    }
 
     private sealed record RunnerMarker(int Pid, DateTime ProcessStartTimeUtc);
 
@@ -441,6 +416,7 @@ internal sealed class SystemProcessInspector : IProcessInspector
             using var process = Process.GetProcessById(pid);
             if (!process.HasExited)
                 process.Kill(entireProcessTree: true);
+            if (!process.WaitForExit(5000)) throw new IOException($"E2E host pid={pid} did not exit");
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {

@@ -134,7 +134,7 @@ internal sealed class Card1619NativeExitFixture : IAsyncDisposable
             catch (InvalidOperationException) { }
             finally { process.Dispose(); }
         }
-        if (Directory.Exists(Root)) Directory.Delete(Root, true);
+        if (Directory.Exists(Root)) ReadOnlyDirectory.Delete(Root);
     }
 
     private static string StartTicks(int pid)
