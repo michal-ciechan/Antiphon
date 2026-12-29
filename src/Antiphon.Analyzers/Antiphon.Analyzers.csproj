@@ -23,7 +23,7 @@
 
   <ItemGroup>
     <!-- The CARD-1729 layer map and allow list LayeringAnalyzer checks (ANT1012-ANT1015); RcBoundary reads the same map. -->
-    <EmbeddedResource Include="..\..\tests\Antiphon.Tests\Layering\layers.txt" LogicalName="Antiphon.Analyzers.Layering.layers.txt" />
-    <EmbeddedResource Include="..\..\tests\Antiphon.Tests\Layering\allowlist.txt" LogicalName="Antiphon.Analyzers.Layering.allowlist.txt" />
+    <EmbeddedResource Include="Layering\layers.txt" LogicalName="Antiphon.Analyzers.Layering.layers.txt" />
+    <EmbeddedResource Include="Layering\allowlist.txt" LogicalName="Antiphon.Analyzers.Layering.allowlist.txt" />
   </ItemGroup>
 </Project>

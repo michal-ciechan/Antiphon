@@ -262,8 +262,8 @@ public sealed class LayeringAnalyzerTests
             ("server/../scripts/lib/Build.cs", "class Build { Svc s; }"),
         ])).ShouldBe([
             "ANT1014 partial type Reader has parts in layers Application and Core; keep a type's parts in one layer",
-            "ANT1013 server/core/Value.cs no longer names Svc; delete its row from tests/Antiphon.Tests/Layering/allowlist.txt",
-            "ANT1014 server/other/Unknown.cs matches no rule in tests/Antiphon.Tests/Layering/layers.txt; add it to a rule",
+            "ANT1013 server/core/Value.cs no longer names Svc; delete its row from src/Antiphon.Analyzers/Layering/allowlist.txt",
+            "ANT1014 server/other/Unknown.cs matches no rule in src/Antiphon.Analyzers/Layering/layers.txt; add it to a rule",
         ]);
     }
 
@@ -272,7 +272,7 @@ public sealed class LayeringAnalyzerTests
     {
         (await Reported("# slice test\nserver/core/Value.cs -> Svc @ server/app/Svc.cs",
             [("server/app/Svc.cs", "class Svc {}"), ("server/core/Value.cs", "class Value { Svc s; }")]))
-            .ShouldBe(["ANT1015 tests/Antiphon.Tests/Layering/allowlist.txt: missing-mode-header"]);
+            .ShouldBe(["ANT1015 src/Antiphon.Analyzers/Layering/allowlist.txt: missing-mode-header"]);
     }
 
     [Test]

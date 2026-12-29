@@ -6,7 +6,7 @@ using TUnit.Core;
 namespace Antiphon.Tests.Scripts;
 
 // CARD-2422. C1729LayeringGuardTests censuses every tracked server/**/*.cs file (git ls-files -- server) against
-// tests/Antiphon.Tests/Layering/{layers,allowlist}.txt (since 2026-12-26 by path: LayeringAnalyzer checks the names when the
+// src/Antiphon.Analyzers/Layering/{layers,allowlist}.txt (since 2026-12-26 by path: LayeringAnalyzer checks the names when the
 // server builds), so a server file added or moved can break it. Before the analyzer, a source edit could too: 277440a2c (CARD-2126)
 // added an Infrastructure -> Application edge that first went red in the rc/2026-12-07.28 Full run, and two Code
 // branches (CARD-2424 S4, CARD-2418 S4) went red on it only at Review or the rc gate. The derived index reaches the
@@ -24,8 +24,8 @@ public sealed partial class ImpactedClassesSelectorTests
     [Arguments("server/Api/Endpoints/C2422SyntheticHostEdge.cs")]
     [Arguments("server/Composition/C2422SyntheticHostEdge.cs")]
     [Arguments("server/Program.cs")]
-    [Arguments("tests/Antiphon.Tests/Layering/allowlist.txt")]
-    [Arguments("tests/Antiphon.Tests/Layering/layers.txt")]
+    [Arguments("src/Antiphon.Analyzers/Layering/allowlist.txt")]
+    [Arguments("src/Antiphon.Analyzers/Layering/layers.txt")]
     public async Task C2422_layer_root_paths_select_the_layering_guard(string path)
     {
         var ran = await RunAsync(Root(), "--path", path, "--json");
@@ -66,7 +66,7 @@ public sealed partial class ImpactedClassesSelectorTests
 
     // The row covers the whole census, today and after a new server top-level directory: every tracked server file the
     // guard reads (C1729LayeringRepository: git ls-files -- server, *.cs, not server/Migrations, no bin/obj) matches one
-    // of its globs, and so do the two files it reads beside the test.
+    // of its globs, and so do the two files embedded in the analyzer.
     [Test]
     public async Task C2422_layering_row_globs_cover_every_file_the_guard_reads()
     {
@@ -80,7 +80,7 @@ public sealed partial class ImpactedClassesSelectorTests
             .Where(p => p.EndsWith(".cs", StringComparison.Ordinal))
             .Where(p => !p.StartsWith("server/Migrations/", StringComparison.Ordinal)
                 && !p.Split('/').Any(s => s is "bin" or "obj" || s.StartsWith("bin-", StringComparison.Ordinal)))
-            .Concat(["tests/Antiphon.Tests/Layering/layers.txt", "tests/Antiphon.Tests/Layering/allowlist.txt"])
+            .Concat(["src/Antiphon.Analyzers/Layering/layers.txt", "src/Antiphon.Analyzers/Layering/allowlist.txt"])
             .ToArray();
         census.Length.ShouldBeGreaterThan(1000, "nonempty-census");
         census.Where(path => !globs.Any(glob => glob.IsMatch(path))).ShouldBeEmpty("guard-read files the layering row misses");

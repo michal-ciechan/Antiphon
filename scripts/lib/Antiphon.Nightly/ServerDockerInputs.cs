@@ -130,7 +130,7 @@ namespace Antiphon.Nightly
                 foreach (var failure in MissingInputs(repository, files, required, copies, rules))
                     missing.Add((stage == "server-build" ? "" : dockerfile + ": ") + failure);
             }
-            if (linked.Count == 0) throw new InvalidOperationException("No projects or linked Compile inputs found");
+            if (linked.Count == 0) throw new InvalidOperationException("No projects or linked inputs found");
             foreach (var failure in missing) output.WriteLine("DOCKER INPUT missing " + failure);
             output.WriteLine("DOCKER INPUT projects=" + projects.Count + " linked=" + linked.Count + " missing=" + missing.Count);
             return missing.Count == 0 ? Complete : Missing;
@@ -162,11 +162,11 @@ namespace Antiphon.Nightly
                     foreach (var include in item.GetAttribute(attribute).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                     {
                         // Package assets (e.g. ConPTY) arrive at restore, not through the checkout.
-                        if (include.StartsWith("$(Pkg", StringComparison.Ordinal)) continue;
+                        if (item.Name == "Content" && include.StartsWith("$(Pkg", StringComparison.Ordinal)) continue;
                         if (Dynamic.IsMatch(include)) throw new InvalidOperationException("Dynamic " + kind + " needs guard support: " + include);
                         var parent = import ? files.Path.GetDirectoryName(file) : directory;
                         var pathInRepo = files.Path.Combine(repository, parent ?? "", include.Replace('\\', '/'));
-                        var relative = Normalize(files.Path.GetRelativePath(repository, pathInRepo));
+                        var relative = Normalize(files.Path.GetRelativePath(repository, pathInRepo).Replace('\\', '/'));
                         if (item.Name == "ProjectReference" || import)
                         {
                             Visit(import ? project : relative, relative);

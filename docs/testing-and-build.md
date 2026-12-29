@@ -766,6 +766,14 @@ must already be on the landing target; a source commit introducing it cannot be
 assumed to resolve its own first landing conflict. Other registries and Markdown
 files do not use this union rule.
 
+### Docker build inputs
+
+Run `scripts/antiphon check-server-docker-inputs` without Docker. CI and `ServerDockerInputsTests`
+check the server and runner publish stages. The guard follows project references (including analyzers)
+and imports, expands linked file globs and checks explicit embedded resources, including local ones.
+It checks each file against that Dockerfile's ignore rules and COPY destinations before publish.
+Use literal repository paths for these inputs. NuGet supplies package assets at restore.
+
 ### Repository analyzers (2026-12-26)
 
 `src/Antiphon.Analyzers` holds repository rules that the
@@ -780,7 +788,7 @@ them. Each rule is an error with an `ANT` id:
 | ANT1005, ANT1006 | `WorkspaceAdmissionPolicyAnalyzer` | only HTTP handlers select `WorkspaceAdmissionWaitPolicy.Interactive`; the admission entry points default to `Background` | `WorkspaceAdmissionPolicyGuardTests` |
 | ANT1007, ANT1008 | `HerdrBoundaryAnalyzer` | non-Herdr server code reaches Herdr through `IHerdrLane` ([herdr-sessions.md](herdr-sessions.md)) | `HerdrBoundaryGuardTests`, `herdr-boundary-allowlist.txt` |
 | ANT1009-ANT1011 | `CodexBoundaryAnalyzer` | Codex types and `AgentKind.Codex` branches stay in Codex files; Server.Core and Server.Runners hold no Codex code ([agent-kinds.md](agent-kinds.md)) | `CodexBoundaryGuardTests`, `codex-boundary-allowlist.txt` |
-| ANT1012-ANT1015 | `LayeringAnalyzer` | CARD-1729 layer edges, against `tests/Antiphon.Tests/Layering/layers.txt` and `allowlist.txt` (embedded in the analyzer; RcBoundary reads the same map) | the syntax census of `C1729LayeringGuardTests` |
+| ANT1012-ANT1015 | `LayeringAnalyzer` | CARD-1729 layer edges, against `src/Antiphon.Analyzers/Layering/layers.txt` and `allowlist.txt` (embedded in the analyzer; RcBoundary reads the same map) | the syntax census of `C1729LayeringGuardTests` |
 | ANT1016, ANT1017 | `TestFixtureCleanupAnalyzer` | a tests/ file that sets up Git removes its trees with `ReadOnlyDirectory.Delete`, not a raw recursive delete, beyond the counted rows in `TestFixtureCleanupAnalyzer.Allowed` | the source scan of `TestFixtureCleanupGuardTests` |
 | ANT1018, ANT1019 | `BuildSlotClientClockAnalyzer` | a test `BuildSlotClient` with a fake clock or delay and a finite wait also injects the `timeProvider` (CARD-2072) | `BuildSlotClientClockGuardTests` |
 | ANT1020 | `PostgresConnectionPolicyAnalyzer` | outside tests/, PostgreSQL connections, data sources and provider registrations go through `PostgresConnection`, except the sites tied to their argument in `AllowedBuilders` and `AllowedRegistrations` | the Roslyn compile of `PostgresConnectionPolicyGuardTests` |
@@ -818,7 +826,7 @@ and Antiphon.Review.Artifacts.Postgres, which calls the PostgreSQL provider, the
 (Antiphon.AppHost and the three SessionRunner projects) and Antiphon.SessionRunner.Abstractions (the runner boundaries) do. A project that cannot take the reference is covered by its
 guard, which runs the same analyzer over that project's sources: `PostgresConnectionPolicyGuardTests` does so for
 Antiphon.Nightly, which is in the CLI launcher's input closure (the launcher must not rebuild for an analyzer or the
-layering files it embeds from tests/), and `HostedPumpCancellationGuardTests` for the published Antiphon.Messaging*
+layering files it embeds), and `HostedPumpCancellationGuardTests` for the published Antiphon.Messaging*
 packages and the service image built from their directories alone. Since 2026-12-27 neither guard reads the checkout:
 `UnanalyzedProjects` (Antiphon.Tests.Invariants) reads the tracked project files and each guard reads only the sources of
 the projects that run no analyzers and whose project-reference closure can reach its API (an Npgsql or PostgreSQL package;

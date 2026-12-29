@@ -13,6 +13,7 @@
         "**/.dockerignore",
         "**/Dockerfile",
         "**/Dockerfile.dockerignore",
+        "src/Antiphon.Analyzers/Layering/**",
         "scripts/lib/Antiphon.Nightly/ServerDockerInputs.cs"
       ],
       "classes": [
@@ -605,7 +606,7 @@
         "server/Composition/**/*.cs",
         "server/Domain/**/*.cs",
         "server/Infrastructure/**/*.cs",
-        "tests/Antiphon.Tests/Layering/**",
+        "src/Antiphon.Analyzers/Layering/**",
         "tests/Antiphon.Tests/Invariants/C1729LayeringGuardTests.cs"
       ],
       "classes": [

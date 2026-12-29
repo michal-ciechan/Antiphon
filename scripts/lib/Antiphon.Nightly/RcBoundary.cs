@@ -139,7 +139,7 @@ namespace Antiphon.Nightly
         private static readonly Regex PrefixShape = new Regex(@"^Antiphon\.Tests(?:\.[A-Za-z_][A-Za-z0-9_]*)+$");
 
         /// <summary>
-        /// The boundary map: tests/Antiphon.Tests/Layering/layers.txt ([edges], [rules]) and
+        /// The boundary map: src/Antiphon.Analyzers/Layering/layers.txt ([edges], [rules]) and
         /// scripts/lib/rc-boundary-prefixes.json under the repository root. Refuses a malformed, unknown or missing entry.
         /// </summary>
         public static RcBoundaryMap ReadMap(string repoRoot)
@@ -147,7 +147,7 @@ namespace Antiphon.Nightly
             var map = new RcBoundaryMap();
             var rules = new List<RcBoundaryRule>();
             var section = "";
-            foreach (var raw in File.ReadAllLines(Path.Combine(repoRoot, "tests", "Antiphon.Tests", "Layering", "layers.txt")))
+            foreach (var raw in File.ReadAllLines(Path.Combine(repoRoot, "src", "Antiphon.Analyzers", "Layering", "layers.txt")))
             {
                 var line = raw.Split('#')[0].Trim();
                 if (line.Length == 0) continue;

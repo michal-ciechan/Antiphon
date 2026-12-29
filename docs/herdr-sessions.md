@@ -145,7 +145,7 @@ the label follow service with `IHerdrLabelFollowStore` and `IUnitOfWork`. The Pe
 implementation and the manual edit path share `HerdrPlacementLock` in
 `server/Infrastructure/Data/`.
 
-In the layer map (`tests/Antiphon.Tests/Layering/layers.txt`, which `LayeringAnalyzer` checks) these files
+In the layer map (`src/Antiphon.Analyzers/Layering/layers.txt`, which `LayeringAnalyzer` checks) these files
 are the `Herdr` layer: `Herdr -> Core, Persistence`, `Host -> ..., Herdr`, and
 `Application -> Core, Persistence, Herdr` because the server assembly references the project; which
 Application files may name a Herdr type is `HerdrBoundaryAnalyzer`'s finer rule (the fallbacks above).
