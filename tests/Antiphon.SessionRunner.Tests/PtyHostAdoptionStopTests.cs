@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.Pipes;
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using Antiphon.PtyHost.Protocol;
 using Antiphon.SessionRunner.Contracts;
@@ -92,6 +93,7 @@ public sealed class PtyHostAdoptionStopTests
         var row = JsonNode.Parse(File.ReadAllText(world.ManifestPath))!.AsObject();
         var id = world.SessionId;
         var proof = row["hostIdentity"].ShouldNotBeNull();
+        proof["image"]!.GetValue<string>().ShouldBe(world.StandIn.MainModule!.FileName);
         switch (variant)
         {
             case "missing-start":
@@ -120,7 +122,7 @@ public sealed class PtyHostAdoptionStopTests
 
         (await world.AdoptAsync(ct: ct)).ShouldBe(0);
 
-        if (variant is "boot" or "generation" or "image" or "namespace")
+        if (variant is "boot" or "generation" or "namespace")
         {
             world.StandIn.HasExited.ShouldBeFalse();
             world.Runtime.Get(id).ExitReason.ShouldBe("ProcessVanished");
@@ -137,6 +139,7 @@ public sealed class PtyHostAdoptionStopTests
             stop.Status.ShouldBe("Starting");
             AssertSpared(world, id, path);
         }
+        world.Runtime.StopIntents.Snapshot(id, world.Runtime.Get(id).AcceptedStartedAt.ShouldNotBeNull()).ShouldBeNull();
     }
 
     [Test]
@@ -244,7 +247,22 @@ public sealed class PtyHostAdoptionStopTests
     [Test]
     [Arguments(true)]
     [Arguments(false)]
-    public async Task Stop_ends_both_adopted_host_and_nonreading_agent(bool legacy, CancellationToken ct)
+    public Task Stop_ends_both_adopted_host_and_nonreading_agent(bool legacy, CancellationToken ct) =>
+        CheckAdoptedStopAsync(legacy, StopScenario.BlockedInput, ct);
+
+    [Test]
+    public Task A_changed_image_path_preserves_the_running_host_agent_and_manifest(CancellationToken ct) =>
+        CheckAdoptedStopAsync(false, StopScenario.ChangedImage, ct);
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public Task Generation_stop_ends_host_and_agent_even_with_the_host_frozen_on_Linux(bool legacy, CancellationToken ct) =>
+        CheckAdoptedStopAsync(legacy, StopScenario.Generation, ct);
+
+    private enum StopScenario { BlockedInput, ChangedImage, Generation }
+
+    private static async Task CheckAdoptedStopAsync(bool legacy, StopScenario scenario, CancellationToken ct)
     {
         var root = TestSessionLogRoot.Create("c1653-peer");
         var settings = new SessionRunnerSettings { SessionLogPath = root, PtyHostLingerHours = 1 };
@@ -252,6 +270,8 @@ public sealed class PtyHostAdoptionStopTests
         var id = Guid.NewGuid();
         var path = PtyHostManifest.PathFor(settings.PtyHostManifestDir, id);
         var request = Nonreader(id, root);
+        if (scenario != StopScenario.BlockedInput)
+            request = request with { AcceptedStartedAt = SessionGeneration.Normalize(DateTime.UtcNow) };
         RunnerSessionDto launched;
         using (TestTiming.BeginPhase(TestPhaseKind.ProcessWait, "c1653-owned-real-host-launch"))
         await using (var first = new SessionRunnerRuntime(Options.Create(settings), logger))
@@ -262,39 +282,80 @@ public sealed class PtyHostAdoptionStopTests
         try
         {
             var manifest = PtyHostManifest.TryLoad(path).ShouldNotBeNull();
-            manifest.HostIdentity.ShouldNotBeNull();
+            var identity = manifest.HostIdentity.ShouldNotBeNull();
+            var pid = owned.ShouldNotBeNull().Pid;
+            manifest.HostPid.ShouldBe(pid);
             if (legacy)
             {
                 var row = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
                 row.Remove("hostIdentity").ShouldBeTrue();
                 File.WriteAllText(path, row.ToJsonString());
+                manifest = manifest with { HostIdentity = null };
                 if (OperatingSystem.IsLinux())
                     File.Delete(PtyHostProcessIdentity.StopPipe(manifest.PipeName, manifest.HostInstanceId!.Value));
             }
-            await using var runtime = new SessionRunnerRuntime(Options.Create(settings), logger);
-            using (TestTiming.BeginPhase(TestPhaseKind.ProcessWait, "c1653-owned-real-host-adoption"))
-                (await runtime.AdoptOrphanedHostsAsync(new SystemProcessLivenessProbe(), ct)).ShouldBe(1);
-            runtime.Get(id).Pid.ShouldBe(child.Id);
-            if (!legacy && OperatingSystem.IsLinux())
+            if (scenario == StopScenario.ChangedImage && OperatingSystem.IsLinux())
             {
-                using var wrong = new NamedPipeClientStream(".",
-                    PtyHostProcessIdentity.StopPipe(manifest.PipeName, manifest.HostInstanceId!.Value),
-                    PipeDirection.InOut, PipeOptions.Asynchronous);
-                await wrong.ConnectAsync(1000, ct);
-                await wrong.WriteAsync(Guid.NewGuid().ToByteArray(), ct);
-                (await wrong.ReadAsync(new byte[1], ct)).ShouldBe(0);
-                child.HasExited.ShouldBeFalse();
+                var shadow = Directory.GetDirectories(settings.PtyHostBinDir).Single();
+                Path.GetDirectoryName(identity.Image).ShouldBe(shadow);
+                Directory.Delete(shadow, recursive: true);
+                new FileInfo($"/proc/{pid}/exe").LinkTarget.ShouldBe(identity.Image + " (deleted)");
+            }
+            else if (scenario == StopScenario.ChangedImage)
+            {
+                // Windows locks a running executable. Give the manifest a stale path instead.
+                var stale = Path.Combine(root, Path.GetFileName(identity.Image));
+                manifest = manifest with { HostIdentity = identity with { Image = stale } };
+                manifest.SaveAtomic(path);
             }
 
-            await runtime.SendInputAsync(id, new string('a', 20 * 1024), ct);
-            var blocked = runtime.SendInputAsync(id, new string('b', 1024 * 1024), ct);
-            blocked.IsCompleted.ShouldBeFalse();
-            var stopped = await runtime.KillAsync(id, TimeSpan.Zero, ct);
-            await blocked.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            logger.Text.ShouldContain("did not confirm a kill");
-            stopped.Status.ShouldBe("Exited", logger.Text);
+            await using var runtime = new SessionRunnerRuntime(Options.Create(settings), logger);
+            using (TestTiming.BeginPhase(TestPhaseKind.ProcessWait, "c1653-owned-real-host-adoption"))
+                (await runtime.AdoptOrphanedHostsAsync(new SystemProcessLivenessProbe(), ct)).ShouldBe(1, logger.Text);
+            var adopted = runtime.Get(id);
+            adopted.Status.ShouldBe("Running");
+            adopted.HostPid.ShouldBe(pid);
+            adopted.Pid.ShouldBe(child.Id);
+            child.HasExited.ShouldBeFalse();
+            PtyHostManifest.TryLoad(path).ShouldBe(manifest);
+
+            if (scenario == StopScenario.BlockedInput)
+            {
+                if (!legacy && OperatingSystem.IsLinux())
+                {
+                    using var wrong = new NamedPipeClientStream(".",
+                        PtyHostProcessIdentity.StopPipe(manifest.PipeName, manifest.HostInstanceId!.Value),
+                        PipeDirection.InOut, PipeOptions.Asynchronous);
+                    await wrong.ConnectAsync(1000, ct);
+                    await wrong.WriteAsync(Guid.NewGuid().ToByteArray(), ct);
+                    (await wrong.ReadAsync(new byte[1], ct)).ShouldBe(0);
+                    child.HasExited.ShouldBeFalse();
+                }
+
+                await runtime.SendInputAsync(id, new string('a', 20 * 1024), ct);
+                var blocked = runtime.SendInputAsync(id, new string('b', 1024 * 1024), ct);
+                blocked.IsCompleted.ShouldBeFalse();
+                var stopped = await runtime.KillAsync(id, TimeSpan.Zero, ct);
+                await blocked.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                logger.Text.ShouldContain("did not confirm a kill");
+                stopped.Status.ShouldBe("Exited", logger.Text);
+            }
+            else
+            {
+                if (OperatingSystem.IsLinux())
+                {
+                    // Force the verified fallback, including when /proc reports a deleted executable.
+                    const int sigStop = 19;
+                    Signal(pid, sigStop).ShouldBe(0);
+                    while (!File.ReadLines($"/proc/{pid}/status").Any(line => line.StartsWith("State:\tT", StringComparison.Ordinal)))
+                        await Task.Delay(10, ct);
+                }
+                var stop = await runtime.KillGenerationAsync(id, request.AcceptedStartedAt.ShouldNotBeNull(), TimeSpan.Zero, ct);
+                stop.Outcome.ShouldBe(KillGenerationOutcomes.Killed, logger.Text);
+            }
             await TestSessionTeardown.AssertHostGoneAsync(owned, TimeSpan.FromSeconds(2));
             child.WaitForExit(2000).ShouldBeTrue("the agent must also end");
+            runtime.LiveSessionCount.ShouldBe(0);
             await runtime.ReleaseSlotAsync(id, "session-stop", TimeSpan.FromSeconds(2), ct);
             File.Exists(path).ShouldBeFalse();
             File.Exists(path + ".unproven").ShouldBeFalse();
@@ -305,6 +366,9 @@ public sealed class PtyHostAdoptionStopTests
             TestSessionTeardown.KillHost(agent);
         }
     }
+
+    [DllImport("libc", EntryPoint = "kill")]
+    private static extern int Signal(int pid, int signal);
 
     [Test]
     public async Task Four_resyncs_hold_the_host_until_the_next_sweep(CancellationToken ct)
