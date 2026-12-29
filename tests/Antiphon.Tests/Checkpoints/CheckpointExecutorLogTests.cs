@@ -24,11 +24,13 @@ public sealed class CheckpointExecutorLogTests : CheckpointTestBase
         var sink = new GatedSink { GateFirstAppend = true };
         await using var writer = new ExecutorLogWriter(sink);
         var first = writer.AppendAsync("BUILD SLOT grant id=A");
-        await sink.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(60), cancellationToken);
-        var second = writer.AppendAsync("BUILD SLOT release id=B");
-        sink.ActiveWrites.ShouldBe(1);
-        sink.Overlaps.ShouldBe(0);
-        sink.OpenFirst();
+        var second = await QueueWhileFirstAppendIsGatedAsync(sink, () =>
+        {
+            var append = writer.AppendAsync("BUILD SLOT release id=B");
+            sink.ActiveWrites.ShouldBe(1);
+            sink.Overlaps.ShouldBe(0);
+            return append;
+        }, cancellationToken);
         await Task.WhenAll(first, second);
         await writer.FlushAsync(cancellationToken);
         sink.Lines.Count.ShouldBe(2);
@@ -39,15 +41,34 @@ public sealed class CheckpointExecutorLogTests : CheckpointTestBase
         var callbackSink = new GatedSink { GateFirstAppend = true };
         await using var callbackWriter = new ExecutorLogWriter(callbackSink);
         var producerA = Task.Run(() => callbackWriter.Note("BUILD SLOT grant id=callback-A"));
-        await callbackSink.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(60), cancellationToken);
-        var producerB = Task.Run(() => callbackWriter.Note("BUILD SLOT release id=callback-B"));
-        callbackSink.OpenFirst();
+        var producerB = await QueueWhileFirstAppendIsGatedAsync(callbackSink,
+            () => Task.Run(() => callbackWriter.Note("BUILD SLOT release id=callback-B")), cancellationToken);
         await Task.WhenAll(producerA, producerB);
         await callbackWriter.FlushAsync(cancellationToken);
         callbackSink.Lines.Count.ShouldBe(2);
         callbackSink.Lines.Count(line => line.EndsWith("id=callback-A", StringComparison.Ordinal)).ShouldBe(1);
         callbackSink.Lines.Count(line => line.EndsWith("id=callback-B", StringComparison.Ordinal)).ShouldBe(1);
         callbackSink.Overlaps.ShouldBe(0);
+    }
+
+    [Test]
+    public async Task cancelled_entry_wait_opens_the_append_gate()
+    {
+        var sink = new GatedSink { GateFirstAppend = true };
+        using var canceled = new CancellationTokenSource();
+        canceled.Cancel();
+        await Should.ThrowAsync<OperationCanceledException>(() => QueueWhileFirstAppendIsGatedAsync(sink,
+            () => throw new InvalidOperationException("no append entered"), canceled.Token));
+        sink.FirstReleased.ShouldBeTrue("a writer disposing after a canceled wait needs an open gate");
+    }
+
+    private static async Task<Task> QueueWhileFirstAppendIsGatedAsync(GatedSink sink, Func<Task> queue,
+        CancellationToken cancellationToken)
+    {
+        await sink.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(60), cancellationToken);
+        var queued = queue();
+        sink.OpenFirst();
+        return queued;
     }
 
     [Test]
@@ -239,6 +260,7 @@ public sealed class CheckpointExecutorLogTests : CheckpointTestBase
         public int ActiveWrites => Volatile.Read(ref _active);
         public int Overlaps { get; private set; }
         public int FailureAttempts { get; private set; }
+        public bool FirstReleased => _firstRelease.Task.IsCompletedSuccessfully;
 
         public async Task AppendAsync(string line, CancellationToken cancellationToken)
         {
