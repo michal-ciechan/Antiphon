@@ -101,6 +101,48 @@ public partial class ReviewPollingApiTests
     }
 
     [Test]
+    public async Task Claimed_callback_cannot_spend_or_clear_a_later_admission_of_the_same_head()
+    {
+        const int number = 2317;
+        await PendingRoundAsync(number, "c2317", debounce: 3600, max: null, async world =>
+        {
+            await world.PushAsync(FixedHeadSha, "c2317-a");
+            world.Poller.Dispose();
+            world.Clock.Advance(TimeSpan.FromHours(1));
+            var state = new ReviewPollingState();
+            using var restarted = new ReviewPoller(world.Scopes, state, world.Polling, world.Clock,
+                NullLogger<ReviewPoller>.Instance, policy: world.Snapshot);
+            var gate = state.GateForIdentity(DefaultIdentity.Key);
+            var now = world.Clock.GetUtcNow().UtcDateTime;
+            using (await gate.EnterPrAsync(number, default))
+            {
+                // An overdue timer claims A synchronously, then waits for the PR while B and A are admitted.
+                await restarted.RearmPendingRoundsAsync(default);
+                gate.Peek().Readers.ShouldBe(2);
+                await using var scope = world.Scopes.CreateAsyncScope();
+                var service = ActivatorUtilities.CreateInstance<ReviewService>(scope.ServiceProvider, new ReviewViewer("ops", null, []));
+                var id = Guid.Parse(world.Id);
+                await service.HoldRoundAsync(id, PendingSecondHead, now, "dana", 3600, null, default);
+                await service.HoldRoundAsync(id, FixedHeadSha, now, "dana", 3600, null, default);
+            }
+
+            // The writer joins the claimed callback, including its finally block.
+            using (await gate.EnterAllAsync(default))
+            {
+                var pending = await PendingAsync(world);
+                pending.GetProperty("updatesSinceReview").GetInt32().ShouldBe(3);
+                Near(pending.GetProperty("dueAt").GetDateTime(), now.AddHours(1));
+                (await world.IterationsAsync()).ShouldBe(1);
+            }
+            await restarted.RearmPendingRoundsAsync(default);
+            world.Clock.Advance(TimeSpan.FromHours(1));
+            var run = await WaitForAsync(world.Client, world.Id, "AwaitingFixes", iterations: 2);
+            Iteration(run, 2).GetProperty("headSha").GetString().ShouldBe(FixedHeadSha);
+            run.TryGetProperty("pendingRound", out _).ShouldBeFalse();
+        });
+    }
+
+    [Test]
     public async Task C308_a_restarted_poller_keeps_the_original_due_time_and_starts_exactly_one_round()
     {
         const int number = 3083;
