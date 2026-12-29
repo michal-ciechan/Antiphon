@@ -518,27 +518,16 @@ namespace Antiphon.Nightly
                 if (hostBytes != containerBytes) return Failed(5, "verify-failed");
                 if (PostgresSnapshotSession.Exists(destFile) || PostgresSnapshotSession.Exists(destPartial)) return Failed(7, "copy-failed");
                 File.Copy(hostDump, destPartial, true);
-                var partialBytes = new FileInfo(destPartial).Length;
-                if (partialBytes != hostBytes) return Failed(7, "copy-failed");
-                File.Move(destPartial, destFile);
-                published = true;
-                var sent = s.Native(docker, new[] { "cp", destFile, sourceContainer + ":" + verifyRemote });
-                if (sent.Exit != 0)
-                {
-                    PostgresSnapshotSession.RemovePartial(destFile);
-                    published = false;
-                    return Failed(5, "verify-failed");
-                }
+                var destBytes = new FileInfo(destPartial).Length;
+                if (destBytes != hostBytes) return Failed(7, "copy-failed");
+                var sent = s.Native(docker, new[] { "cp", destPartial, sourceContainer + ":" + verifyRemote });
+                if (sent.Exit != 0) return Failed(5, "verify-failed");
                 var again = s.Native(docker, new[] { "exec", sourceContainer, "pg_restore", "--list", verifyRemote });
                 s.Native(docker, new[] { "exec", sourceContainer, "rm", "-f", verifyRemote });
                 var againLines = again.Lines.Where(line => !string.IsNullOrWhiteSpace(line)).ToArray();
-                var destBytes = new FileInfo(destFile).Length;
-                if (again.Exit != 0 || !PlainVerified(againLines, destBytes, minimumBytes))
-                {
-                    PostgresSnapshotSession.RemovePartial(destFile);
-                    published = false;
-                    return Failed(5, "verify-failed");
-                }
+                if (again.Exit != 0 || !PlainVerified(againLines, destBytes, minimumBytes)) return Failed(5, "verify-failed");
+                File.Move(destPartial, destFile);
+                published = true;
                 var tables = PlainTableCount(againLines);
                 var prefix = PostgresSnapshotSession.Sha256Prefix(destFile);
                 var prune = s.UpdatePlainRetention(destDir, keep, destName);

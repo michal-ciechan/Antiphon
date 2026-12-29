@@ -2095,6 +2095,12 @@ internal static class AntiphonComposition
         builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.SubscriptionUsageMonitorHostedService>();
         builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.SessionHealthHostedService>();
         builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.AlertDigestFlushHostedService>();
+        if (builder.Configuration[PostgresSnapshotWatchdog.BackupDirectoryKey] is { } backupDirectory &&
+            !string.IsNullOrWhiteSpace(backupDirectory))
+        {
+            builder.Services.AddSingleton(new PostgresSnapshotWatchdog.Settings(backupDirectory));
+            builder.Services.AddHostedService<PostgresSnapshotWatchdog>();
+        }
         builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.AwayDigestHostedService>();
         builder.Services.AddHostedService<Antiphon.Server.Infrastructure.Supervision.DataRetentionHostedService>();
         builder.Services.AddHostedService<OrchestratorTickHostedService>();

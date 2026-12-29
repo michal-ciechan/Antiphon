@@ -130,8 +130,7 @@ C# of the `C:\src\Antiphon` checkout, so keep that checkout at the reviewed
 commit. A copy of `postgres-snapshot.ps1` left in the runner directory also runs
 `C:\src\Antiphon`'s CLI. `scripts/windmill/job-status.ps1` is gone: remove a
 runner copy of it. When the CLI cannot be built or started, each launcher exits
-9 with one stderr line and posts nothing (Windmill records the failed run); the
-08:00 check runs through the same CLI.
+9 with one stderr line and posts nothing. Windmill records the failed run.
 Delete SOURCE-SHA.txt if it is present, and do not write SOURCE-SHA.txt again.
 That stale file was a 40-hex git id. A pin left in it does not select a script.
 
@@ -211,8 +210,45 @@ and volume unless `-KeepScratch`. The desktop target still refuses a plain
 drill (`plain-drill-unsupported`).
 
 `u/lndcobra/antiphon_postgres_snapshot_stale` runs at `0 0 8 * * *`
-Europe/London. It posts only when no plain dump and no exit-0 status is newer
-than 26 hours. A healthy 07:50 run does not send a second message.
+Europe/London until the desktop server watchdog takes over. This legacy job
+uses a 26-hour window and shares the snapshot job's launcher.
+
+### Desktop server snapshot watchdog
+
+Set the desktop AppHost server's local configuration under the Windows account
+that runs it. The empty default disables the watchdog. Point it at the local
+backup folder holding the plain dumps.
+
+```powershell
+dotnet user-secrets set "PostgresSnapshotWatchdog:BackupDirectory" (Join-Path $env:USERPROFILE 'antiphon-backups') --id antiphon-server
+```
+
+Start the desktop server and scheduled snapshot job from the release that
+contains CARD-2876. The job publishes the final `.dump` name after the copied
+bytes pass the second verification. Only the snapshot publisher should write
+final dump names. From 08:00 Europe/London, the server checks at startup and
+each minute until it finds a good dump or records an alert for the day. It uses
+the timestamp in finalized dump names, so a broken launcher, partial dump,
+failed status write or missing
+Windmill job cannot make yesterday's dump count for today. A verified local
+dump counts even when the cloud copy or the job message fails.
+
+The server records one Error alert per missed London day and uses the existing
+alert routing. Set an intended channel's alert threshold to Error or Warning (or
+Info) and keep `Alerts:RoutingEnabled` on for channel delivery. Once this is
+active, disable the legacy `antiphon_postgres_snapshot_stale` schedule in
+Windmill to use a single source for stale notifications. Keep the stale schedule
+disabled if job definitions are re-registered. Keep the 07:50 snapshot schedule
+enabled. A later good dump clears the freshness condition and past alerts remain
+in history.
+
+Handle old staging residue in a separate desktop task. Once all snapshot runs
+are idle, inspect `%LOCALAPPDATA%\antiphon\postgres-snapshot-staging` under
+the backup owner account. Check that the exact directory is the retired
+staging root, that it and the selected children are owned by that account,
+that no path traverses a link and that no live process holds a child. Report
+names and sizes only. Remove the verified residue once, by exact path, as part
+of that desktop cleanup task.
 
 ### Status line
 
@@ -223,6 +259,9 @@ and an optional `detail`. A staging refusal from the scheduled child records
 the failure immediately and sends `DB backup: FAIL exit 3 staging-parent src=server2`
 for the server2 target, even when `snapshot-status.json` still describes a prior
 backup. Windmill also records the child's nonzero exit.
+If the message fails, the job writes a notification failure to stderr and
+returns the sender's nonzero exit when the snapshot itself passed. A failing
+snapshot keeps its own exit.
 This job writes `C:\Users\lndco\antiphon-backups\job-status\db-backup.json`.
 `scripts\antiphon.cmd job-status` is the script's own entry (`--job`, `--icon`,
 `--status`, `--detail`, `--record-path`, `--send`, `--stale-check`). Tests call
@@ -251,5 +290,4 @@ These jobs are not changed here.
 
 An 08:00 digest can read each `job-status/*.json` file and post one message of
 `JobStatus.FormatLine` rows. Until that exists, this backup posts its own line
-at 07:50. The 08:00 stale check stays the second signal and stays quiet when a
-success is newer than 26 hours.
+at 07:50. The desktop server watchdog covers missed backups from 08:00.
