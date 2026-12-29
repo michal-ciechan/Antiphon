@@ -18,7 +18,7 @@ Save a TaskCompletion obligation with every reported session settlement and canc
 
 ## Performance budget
 
-Use one PostgreSQL clone per independent case. Seed only the two sessions, task and turns. One owned dotnet child per hard stop under ProcessSpawnLimit, about 0.6 seconds of launch cost per child on Windows plus runtime setup. Other new cases run in process. Use file notification and the real post-save interceptor, with no timing race or sleeps. Share the analyzer-enabled Final build across main rows.
+Use one PostgreSQL clone per independent case. Seed only the two sessions, task and turns. One owned dotnet child per hard stop under ProcessSpawnLimit, about 0.6 seconds of launch cost per child on Windows plus runtime setup. Other new cases run in process. Use file notification and the commit interceptor, with no timing race or sleeps. Share the analyzer-enabled Final build across main rows.
 
 The initial CP-3 produced a 74 MiB TUnit report over the 25 MiB evidence limit. CP-3 and CP-9 through CP-12 partition the same 504 cases by class and method prefix. CP-13 through CP-16 cover the four spawn-limit roster files matched by the new process limiter.
 
@@ -52,7 +52,7 @@ The initial CP-3 produced a 74 MiB TUnit report over the 25 MiB evidence limit. 
 | CP-24 | Final | CP-2 | canary | `/*/*/CodexBootPointerCanaryTests/*` | R-2 | canary regression | 1 | 4 |
 | CP-25 | Final | CP-5 | harness | `/*/*/DelegationHarnessCensusTests/*` | R-2 | harness regression | 1 | 4 |
 | CP-26 | Final | CP-7 | stores | `/*/*/(Phase9ParkAndLandNotificationStoreTests*)\|(Phase9SessionMessageQueueStoreTests*)/*` | R-2 | stores regression | 2 | 4 |
-| CP-27 | Final | tests/Antiphon.Server.LandDelivery.Tests | notices | `/*/*/(AgentTaskLandHeldNotificationTests*)\|(AgentTaskLandNotificationParkFollowUpTests*)\|(AgentTaskLandNotificationPersistenceTests*)\|(AgentTaskLandNotificationReconcileLoadTests*)\|(AgentTaskLandNotificationRescanTests*)/*` | R-2 | notices regression | 5 | 7 |
+| CP-27 | Final | tests/Antiphon.Server.LandDelivery.Tests | notices | `/*/*/(AgentTaskLandHeldNotificationTests*)\|(AgentTaskLandNotificationParkFollowUpTests*)\|(AgentTaskLandNotificationPersistenceTests*)\|(AgentTaskLandNotificationReconcileLoadTests*)/*` | R-2 | notices regression | 4 | 7 |
 | CP-28 | Final | CP-27 | watermarks | `/*/*/(AgentTaskLandReceiptTests*)\|(AgentTaskLandReceiptWatermarkSafetyTests*)\|(AgentTaskLandReceiptWatermarkTests*)/*` | R-2 | watermarks regression | 3 | 7 |
 | CP-29 | Final | tests/Antiphon.Server.Expectations.Tests | expectations | `/*/*/ExpectationDebtTests/*` | R-2 | expectations regression | 1 | 4 |
 | CP-30 | Final | tests/Antiphon.Server.ReceiptScan.Tests | scans | `/*/*/(LandNotificationDestinationUnitTests*)\|(LandReceiptScanCacheTests*)\|(ReceiptScanDestinationTests*)/*` | R-2 | scans regression | 3 | 7 |
@@ -63,6 +63,9 @@ The initial CP-3 produced a 74 MiB TUnit report over the 25 MiB evidence limit. 
 | CP-35 | Final | tests/Antiphon.Server.SessionQueue.Tests | drop | `/*/*/SessionMessageQueuePhoneHomeDropTests/*` | R-2 | drop regression | 1 | 4 |
 | CP-36 | Final | tests/Antiphon.Server.StandingSessions.Tests | switch | `/*/*/StandingSessionSwitchConcurrencyTests/*` | R-2 | switch regression | 1 | 4 |
 | CP-37 | Final | tests/Antiphon.E2E | probe | `/*/*/LandDeliveryFixtureProbeTests/*` | R-2 | probe regression | 1 | 4 |
+| CP-38 | Final | CP-27 | rescan | `/*/*/AgentTaskLandNotificationRescanTests/*` | R-2 | Rescan and backoff | 1 | 3 |
+
+The repair runs CP-17 and CP-18 red first, then CP-2 and CP-20 include the same cases on Final. CP-19 covers the changed dead-session receipt file and the method-scoped budget. CP-21 through CP-38 cover the remaining Linux glob matches, the changed stores and receipt destination rules. The Windows-only AgentTaskLandDeliveryE2ETests row remains on its native host.
 
 ## Positive controls
 

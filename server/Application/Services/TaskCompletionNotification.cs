@@ -139,6 +139,13 @@ public static class TaskCompletionNotification
         CompletionSnapshotJson = JsonSerializer.Serialize(snapshot, Json),
     };
 
+    // Keep multiline recovery guidance in the header when the report fit inline.
+    internal static string FailureHeader(string body, string reason)
+    {
+        var suffix = "\n\n" + reason.ReplaceLineEndings("\n");
+        return body.EndsWith(suffix, StringComparison.Ordinal) ? body[..^suffix.Length] : body.Split('\n')[0];
+    }
+
     public static string ConversationKey(Guid rootTaskId) => $"{KeyPrefix}{rootTaskId:N}";
 
     public static string Sha256(string text) =>
