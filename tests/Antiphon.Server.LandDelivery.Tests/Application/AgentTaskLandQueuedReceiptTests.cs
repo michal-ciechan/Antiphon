@@ -215,7 +215,9 @@ public sealed class AgentTaskLandQueuedReceiptTests
             var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
             try
             {
-                var note = await LandReceiptFixture.SeedAsync(db, harness.SessionId);
+                var note = kind == LandNotificationKind.DeliveryFailure
+                    ? await LandReceiptFixture.SeedDeliveryFailureAsync(db, harness.SessionId)
+                    : await LandReceiptFixture.SeedAsync(db, harness.SessionId);
                 if (note.Kind != kind)
                 {
                     note.Kind = kind;
