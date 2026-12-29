@@ -933,8 +933,15 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         public void SetTranscript(SessionRunnerTranscriptDto transcript) =>
             _transcripts[transcript.SessionId] = transcript;
 
-        public Task<IReadOnlyList<SessionRunnerSessionDto>> ListAsync(CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<SessionRunnerSessionDto>>([]);
+        public Exception? ListError { get; set; }
+        public int ListCalls { get; private set; }
+
+        public Task<IReadOnlyList<SessionRunnerSessionDto>> ListAsync(CancellationToken ct)
+        {
+            ListCalls++;
+            if (ListError is not null) throw ListError;
+            return Task.FromResult<IReadOnlyList<SessionRunnerSessionDto>>([]);
+        }
 
         public Task<SessionRunnerSessionDto> StartAsync(Guid sessionId, AgentLaunchSpec spec, CancellationToken ct)
             => throw new NotSupportedException();

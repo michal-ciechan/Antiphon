@@ -2062,7 +2062,9 @@ public class AgentTaskPoolTests
     }
 
     [Test]
-    public async Task the_janitor_keeps_the_row_when_the_kill_did_not_take()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task the_janitor_keeps_the_row_when_the_kill_did_not_take(bool silent)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         using var workspace = new TempWorkspace();
@@ -2070,6 +2072,7 @@ public class AgentTaskPoolTests
         var (dispatcher, stopper, provider) = CreateHarness(connectionString: cs);
         await using var ownedProvider = provider;
         stopper.StopsSessionsIn = null;
+        if (silent) stopper.Throws = new TaskCanceledException("stop deadline");
         var (agentId, sessionId) = await SeedWarmAgentAsync(
             workspace.Path, AgentModelLevel.Medium, idleMinutes: 10, connectionString: cs);
         await SeedProvedIdleAsync(sessionId, cs);
@@ -2098,6 +2101,7 @@ public class AgentTaskPoolTests
             var (next, nextStopper, nextProvider) = CreateHarness(connectionString: cs);
             await using var nextOwnedProvider = nextProvider;
             nextStopper.StopsSessionsIn = null;
+            nextStopper.Throws = stopper.Throws;
             await next.RetireIdleWarmAgentsAsync(CancellationToken.None);
             kills += nextStopper.Killed.Count(id => id == sessionId);
         }
@@ -2107,8 +2111,10 @@ public class AgentTaskPoolTests
         var stopped = await final.Agents.SingleAsync(a => a.Id == agentId);
         stopped.Status.ShouldBe(AgentStatus.Stopped, "the retry budget is spent; stop churning, keep the row");
         stopped.PoolKillRetries.ShouldBe(3);
-        (await final.AgentIncidents.Where(i => i.AgentId == agentId).ToListAsync())
-            .ShouldHaveSingleItem().Kind.ShouldBe(AgentIncidentKind.DelegateReleaseUnresolved);
+        var incident = (await final.AgentIncidents.Where(i => i.AgentId == agentId).ToListAsync()).ShouldHaveSingleItem();
+        incident.Kind.ShouldBe(AgentIncidentKind.DelegateReleaseUnresolved);
+        incident.Message.ShouldNotContain("killed");
+        incident.Message.ShouldContain("3");
     }
 
     [Test]
