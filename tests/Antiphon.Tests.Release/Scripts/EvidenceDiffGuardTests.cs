@@ -267,7 +267,15 @@ public sealed class EvidenceDiffGuardTests
         var objectPath = Path.Combine(f.Repo, ".git", "objects", e.Oid[..2], e.Oid[2..]);
         File.SetAttributes(objectPath, FileAttributes.Normal);
         File.Delete(objectPath);
-        (await f.HistoryAsync(f.Base, head)).Exit.ShouldBe(2);
+        var missing = await f.HistoryAsync(f.Base, head);
+        missing.Exit.ShouldBe(2);
+        missing.Output.ShouldContain("EVIDENCE error reason=git_result_cat-file oid=" + e.Oid);
+        missing.Output.ShouldNotContain("EVIDENCE result");
+        var badSize = await f.HistoryAsync(f.Base, head,
+            f.Fault(a => a[0] == "cat-file", _ => new(0, "BAD\n"u8.ToArray())));
+        badSize.Exit.ShouldBe(2);
+        badSize.Output.ShouldContain("EVIDENCE error reason=blob_size oid=" + e.Oid);
+        badSize.Output.ShouldNotContain("EVIDENCE result");
     }
 
     [Test]
