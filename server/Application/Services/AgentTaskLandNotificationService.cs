@@ -279,7 +279,7 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
             // CARD-0544 D-9: a Completion may legitimately be rendered (distilled, shrunk, batched,
             // spilled); its receipt compares the committed wire rendering instead of the raw Body.
             // Other kinds keep the immutable body, including when the queue typed its owned
-            // spill pointer: the pointer is receipt only while its file still has those bytes.
+            // spill pointer: that is the receipt when the pointer leads to those bytes (CARD-2880).
             var expected = note.Body;
             TaskCompletionNotification.Delivery? rendering = null;
             if (TaskCompletionNotification.HasSnapshot(note))
@@ -307,28 +307,20 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
             }
             else if (row.Body != note.Body)
             {
-                var ownedPointer = row.Body.Contains(TypedBodySpill.PointerHeadline, StringComparison.Ordinal)
-                    && row.Body.Contains(TypedBodySpill.InboxRelativePath(row.Id.ToString("D")),
-                        StringComparison.Ordinal);
-                if (ownedPointer)
+                if (OwnedSpillPointer.Is(row))
                 {
-                    var saved = row.RemoteSpillBody;
-                    if (saved is null)
-                    {
-                        var cwd = await store.SessionCwdByIdAsync(session, ct);
-                        if (!string.IsNullOrWhiteSpace(cwd))
-                        {
-                            var path = TypedBodySpill.InboxAbsolutePath(cwd, row.Id.ToString("D"));
-                            if (File.Exists(path)) saved = await File.ReadAllTextAsync(path, ct);
-                        }
-                    }
-                    if (saved != note.Body)
+                    // The file lies with the session the row was typed to, and that must be the session scanned below.
+                    // Its folder is read only when the row no longer holds the text.
+                    var leads = row.AgentSessionId == deliveredTo && await OwnedSpillPointer.LeadsToAsync(row, note.Body,
+                        note.ContentDigest, row.RemoteSpillBody is null ? await store.SessionFolderByIdAsync(deliveredTo, ct) : null, ct);
+                    if (!leads)
                     {
                         note.LastErrorCode = "queue_pointer_content_mismatch";
                         note.LastErrorAt = now;
                         await uow.SaveAsync(ct);
                         return;
                     }
+                    if (note.LastErrorCode == "queue_pointer_content_mismatch") note.LastErrorCode = null;
                     expected = row.Body;
                 }
                 else note.LastErrorCode = "queue_payload_changed_unconfirmed";
