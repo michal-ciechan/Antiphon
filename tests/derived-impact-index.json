@@ -29149,14 +29149,14 @@
       "reason": "cap",
       "owed": 836,
       "first": [
+        "PhoneHomeStrandedQueueTests",
         "AgentTaskCardBindingTests",
         "AgentTaskLandApprovalRequestTests",
         "PhoneHomeQueuedTurnTests",
         "AttentionSettlementTests",
         "CapacityLockOrderTests",
         "ComplexityDispatcherTests",
-        "DefaultRunnerRerouteTests",
-        "StandingResumeReceiptReadinessTests"
+        "DefaultRunnerRerouteTests"
       ],
       "owedClasses": [
         "AdmissionClass53RetryTests",
@@ -29767,6 +29767,7 @@
         "PhoneHomeRunnerRetirementCycleTests",
         "PhoneHomeSessionRoutingTests",
         "PhoneHomeStandingLaunchTests",
+        "PhoneHomeStrandedQueueTests",
         "PhoneHomeTaskCreateTests",
         "PhoneHomeTranscriptIncidentTests",
         "PinnedAgentKindTests",
@@ -29969,7 +29970,6 @@
         "TestDbFixtureIsolationTests",
         "TestDbRuntimeWarmupTests",
         "TestSchemaSnapshotTests",
-        "TrackerBidirectionalSyncTests",
         "TrackerCardStatePushServiceTests",
         "TrackerTokenResolverTests",
         "TransactionPortsTests",
@@ -56428,14 +56428,16 @@
       "path": "server/Infrastructure/IssueTrackers/GitHubIssuesTracker.ReviewPickup.cs",
       "classes": [
         "GitHubIssuesTrackerWriteTests",
-        "IssueTrackerAdapterTests"
+        "IssueTrackerAdapterTests",
+        "TrackerBidirectionalSyncTests"
       ]
     },
     {
       "path": "server/Infrastructure/IssueTrackers/GitHubIssuesTracker.cs",
       "classes": [
         "GitHubIssuesTrackerWriteTests",
-        "IssueTrackerAdapterTests"
+        "IssueTrackerAdapterTests",
+        "TrackerBidirectionalSyncTests"
       ]
     },
     {
@@ -73852,7 +73854,6 @@
         "DispatchHoldVisibilityTests",
         "DurableRunnerSpillReceiptTests",
         "LaunchEnvLayersIntegrationTests",
-        "PhoneHomeStrandedQueueTests",
         "PhoneHomeTaskDispatchProjectionTests",
         "PostgresStartupSafetyTests",
         "ProjectReadinessCollationTests",
@@ -73860,7 +73861,8 @@
         "RunnerSlotEndpointTests",
         "TaskPlatformDispatchTests",
         "TestDbFixtureLazyInitializationTests",
-        "TestDbFixtureLifecycleTests"
+        "TestDbFixtureLifecycleTests",
+        "TrackerBidirectionalSyncTests"
       ]
     },
     {
