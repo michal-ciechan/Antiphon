@@ -67,8 +67,16 @@ internal static class PtyHostFakeHost
     {
         if (!File.Exists(pidFile)) return;
         var published = await ReadIdentityAsync(pidFile);
-        using var host = FixtureProcessHandles.Open(published.Pid,
-            _ => throw new PlatformNotSupportedException("Stopping a detached fake host requires pidfd."));
+        using var host = FixtureProcessHandles.Open(published.Pid, _ =>
+        {
+            // Without pidfd (Linux before 5.3) check the generation again, then signal at once.
+            if (FixtureProcessIdentity.Read(published.Pid)?.StartTime == published.StartTime)
+            {
+                using var process = System.Diagnostics.Process.GetProcessById(published.Pid);
+                process.Kill();
+            }
+            return Task.CompletedTask;
+        });
         if (host is null || host.Identity.StartTime != published.StartTime || host.HasExited) return;
 
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(2));

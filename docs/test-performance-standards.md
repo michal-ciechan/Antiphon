@@ -213,8 +213,10 @@ For CARD-2295, the Linux publication witness uses one private socket-fixture roo
 starts the actual fake launcher and one short-lived leaf. The success path starts
 one `mv` for exact-target publication and removes the old `dirname` child. The
 socket and fresh-launch cases reuse their existing per-case pipe and launch setup.
-Generation capture and handle-based cleanup run in process with the existing
-assembly-local limiter. The Windows lane has no fake-launcher process cost.
+Generation capture runs in process. Cleanup uses a pidfd when the kernel has
+one, and otherwise reads the start time again before signalling that process.
+Both stay in process with the existing assembly-local limiter. The Windows
+lane has no fake-launcher process cost.
 
 For CARD-2521, the Windows canaries keep one loopback stub and private Codex home
 per launch. The incident comparison runs a short control and a long turn. The
