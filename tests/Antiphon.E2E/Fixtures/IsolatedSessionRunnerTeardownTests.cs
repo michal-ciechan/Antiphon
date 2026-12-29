@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Antiphon.PtyHost.Protocol;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 
@@ -69,6 +70,40 @@ public class IsolatedSessionRunnerTeardownTests
             Directory.Exists(concurrent).ShouldBeTrue();
             Directory.Exists(crashed).ShouldBeFalse();
             processes.KilledPids.ShouldBe([302]);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task Old_run_that_cannot_be_deleted_does_not_stop_the_sweep()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"antiphon-e2e-sweep-{Guid.NewGuid():N}");
+        var stuck = Path.Combine(root, "run-stuck");
+        var gone = Path.Combine(root, "run-gone");
+        var log = new StringWriter();
+        try
+        {
+            Directory.CreateDirectory(stuck);
+            File.WriteAllText(Path.Combine(stuck, "marker"), "keep");
+            Directory.CreateDirectory(gone);
+
+            await IsolatedSessionRunner.SweepCrashedRunsAsync(root, new FakeProcessInspector(),
+                delete: path =>
+                {
+                    if (path == stuck) throw new IOException("access denied");
+                    ReadOnlyDirectory.Delete(path);
+                },
+                log: log);
+
+            Directory.Exists(stuck).ShouldBeTrue();
+            File.ReadAllText(Path.Combine(stuck, "marker")).ShouldBe("keep");
+            Directory.Exists(gone).ShouldBeFalse();
+            log.ToString().ShouldContain(stuck);
+            log.ToString().ShouldContain("access denied");
         }
         finally
         {

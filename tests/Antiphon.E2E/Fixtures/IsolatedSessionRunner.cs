@@ -272,11 +272,14 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
     /// Reaps detached hosts left by a previously crashed E2E process. This intentionally examines
     /// only the fixed E2E TestOutput/runner root; no production manifest directory is ever swept.
     /// </summary>
-    internal static Task SweepCrashedRunsAsync(string runnerRoot, IProcessInspector processes)
+    internal static Task SweepCrashedRunsAsync(string runnerRoot, IProcessInspector processes,
+        Action<string>? delete = null, TextWriter? log = null)
     {
         if (!Directory.Exists(runnerRoot))
             return Task.CompletedTask;
 
+        delete ??= ReadOnlyDirectory.Delete;
+        log ??= Console.Error;
         foreach (var runDirectory in Directory.EnumerateDirectories(runnerRoot, "run-*", SearchOption.TopDirectoryOnly))
         {
             if (IsConcurrentRunner(runDirectory, processes))
@@ -297,7 +300,17 @@ internal sealed class IsolatedSessionRunner : IAsyncDisposable, IIsolatedSession
                 }
             }
 
-            if (Directory.Exists(runDirectory)) ReadOnlyDirectory.Delete(runDirectory);
+            if (!Directory.Exists(runDirectory)) continue;
+            try
+            {
+                delete(runDirectory);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Another run's folder. One leftover must not fault the cached sweep or the next start.
+                if (Directory.Exists(runDirectory))
+                    log.WriteLine($"left {runDirectory}: {ex.Message}");
+            }
         }
         return Task.CompletedTask;
     }
