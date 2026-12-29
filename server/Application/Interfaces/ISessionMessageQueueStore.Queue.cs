@@ -186,7 +186,11 @@ public partial interface ISessionMessageQueueStore
 
     Task<TaskParentRow?> FindTaskParentAsync(Guid taskId, CancellationToken ct);
 
-    Task<List<AgentTaskLandNotification>> LockObsoleteEndsAsync(Guid[] taskIds, Guid[] notificationIds, CancellationToken ct);
+    Task<bool> HasObsoleteEndsAsync(Guid[] notificationIds, CancellationToken ct);
+
+    /// <summary>Null if another server already moved, retired or attempted a member of this first attempt.</summary>
+    Task<List<AgentTaskLandNotification>?> LockObsoleteEndsAsync(Guid sessionId, Guid[] rowIds,
+        Guid[] taskIds, Guid[] notificationIds, CancellationToken ct);
 
     Task<List<AgentTaskLandNotification>> ListCompletionNotificationsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct);
 

@@ -2071,6 +2071,16 @@ public sealed partial class SessionMessageQueueService
                     throw new ConflictException(SendNowHold("Draft or no readable empty composer", message.CreatedAt));
             }
 
+            var firstCompletion = FirstCompletionAttempt(message);
+            async Task<bool> RetiredAsync(ITransactionScope? claim = null)
+            {
+                var result = await RetireObsoleteEndsAsync(store, [message], ct, claim, beforeCall);
+                if (result == FlushResult.Recompose) _completionNotes?.TryEnqueue(sessionId);
+                return result is not null;
+            }
+            if (firstCompletion && await RetiredAsync())
+                return await BuildQueueDtoAsync(store, sessionId, MaxAttempts, ct);
+
             var baseline = await CaptureTranscriptBaselineAsync(store, sessionId, ct);
             ChannelPromptCorrelation.PrepareFirstAttempt(message);
             var sendNowBody = await SpillQueueBodyAsync(
@@ -2089,8 +2099,8 @@ public sealed partial class SessionMessageQueueService
                 throw new ConflictException("The message's text could not be written to the session's inbox folder; nothing was typed.");
             if (await CancelExpiredBriefsAsync(store, [message], ct))
                 return await BuildQueueDtoAsync(store, sessionId, MaxAttempts, ct);
-            await using var claim = FirstCompletionAttempt(message) ? await store.BeginOrJoinAsync(ct) : null;
-            if (claim is not null && await RetireObsoleteEndsAsync(store, [message], claim, ct))
+            await using var claim = firstCompletion ? await store.BeginOrJoinAsync(ct) : null;
+            if (claim is not null && await RetiredAsync(claim))
                 return await BuildQueueDtoAsync(store, sessionId, MaxAttempts, ct);
             var startedAt = UtcNow();
             BootPromptDeliveryHistory.RecordAttempt(store.BootHistory, message, startedAt);
@@ -2679,7 +2689,7 @@ public sealed partial class SessionMessageQueueService
         return await store.SessionIsRunningAsync(sessionId, ct);
     }
 
-    internal enum FlushResult { Nothing, Delivered, Failed, LateConfirmed }
+    internal enum FlushResult { Nothing, Delivered, Failed, LateConfirmed, Recompose }
 
     private async Task EnsureRulesAllowOrdinaryInputAsync(Guid sessionId, CancellationToken ct, bool answer = false)
     {
@@ -2895,6 +2905,23 @@ public sealed partial class SessionMessageQueueService
         Guid sessionId,
         CancellationToken ct,
         LateConfirmCollector? lateConfirmed = null)
+    {
+        // Only a committed retirement of at least one pending row can request another
+        // pass. Keep the same session gate, but reread the queue and all admission gates.
+        var retired = false;
+        while (true)
+        {
+            var result = await DeliverNextPassLockedAsync(store, sessionId, ct, lateConfirmed);
+            if (result != FlushResult.Recompose)
+                return retired && result == FlushResult.Nothing ? FlushResult.LateConfirmed : result;
+            retired = true;
+            store.DetachTracked<SessionQueuedMessage>();
+            if (await ReadWorkingAsync(store, sessionId, ct)) return FlushResult.LateConfirmed;
+        }
+    }
+
+    private async Task<FlushResult> DeliverNextPassLockedAsync(
+        ISessionMessageQueueStore store, Guid sessionId, CancellationToken ct, LateConfirmCollector? lateConfirmed)
     {
         FlushResult TemporaryBlock()
         {
@@ -3287,6 +3314,10 @@ public sealed partial class SessionMessageQueueService
             }
         }
 
+        var firstCompletion = run.Any(FirstCompletionAttempt);
+        if (firstCompletion && await RetireObsoleteEndsAsync(store, run, ct) is { } early)
+            return early;
+
         foreach (var member in run)
             ChannelPromptCorrelation.PrepareFirstAttempt(member);
 
@@ -3338,6 +3369,7 @@ public sealed partial class SessionMessageQueueService
                 sessionId);
             return FlushResult.Failed;
         }
+        var beforeSpill = firstCompletion && body != composed ? store.CaptureValues(head) : null;
         HoldGeneratedSpillBytes(head, composed, body);
         BindGeneratedSpill(sessionId, head, body);
         if (!await HoldSpillBodyForDeliveryAsync(store, sessionId, head, body, ct))
@@ -3430,10 +3462,9 @@ public sealed partial class SessionMessageQueueService
         var baseline = await CaptureTranscriptBaselineAsync(store, sessionId, ct);
         if (await CancelExpiredBriefsAsync(store, run, ct)) return FlushResult.Nothing;
         var freeze = committedWire is null && completionRows.Count > 0;
-        var firstCompletion = run.Any(FirstCompletionAttempt);
         await using var claim = freeze || firstCompletion ? await store.BeginOrJoinAsync(ct) : null;
-        if (firstCompletion && await RetireObsoleteEndsAsync(store, run, claim!, ct))
-            return FlushResult.LateConfirmed;
+        if (firstCompletion && await RetireObsoleteEndsAsync(store, run, ct, claim, beforeSpill) is { } lateRetirement)
+            return lateRetirement;
         foreach (var m in run)
         {
             if (m.RulesRefreshKey is not null && m.RulesDeadlineAt is null)
@@ -3893,15 +3924,24 @@ public sealed partial class SessionMessageQueueService
         row.DeliveryAttempts == 0 && row.SourceLandNotificationId != null && row.SourceTaskId != null
         && row.ConversationKey?.StartsWith(TaskCompletionNotification.KeyPrefix, StringComparison.Ordinal) == true;
 
-    // A task can reopen while its caller is busy. Retire only never-attempted rows.
-    // A batch containing one must be recomposed without that member on the next flush.
-    private async Task<bool> RetireObsoleteEndsAsync(ISessionMessageQueueStore store,
-        IReadOnlyList<SessionQueuedMessage> run, ITransactionScope claim, CancellationToken ct)
+    // Avoid composing or spilling a known obsolete end. A task can still reopen during
+    // composition, so the first-attempt claim always makes the final decision.
+    private async Task<FlushResult?> RetireObsoleteEndsAsync(ISessionMessageQueueStore store,
+        IReadOnlyList<SessionQueuedMessage> run, CancellationToken ct, ITransactionScope? claim = null,
+        ITrackedValues? beforeSpill = null)
     {
         var first = run.Where(FirstCompletionAttempt).ToDictionary(m => m.SourceLandNotificationId!.Value);
-        var obsolete = await store.LockObsoleteEndsAsync(first.Values.Select(m => m.SourceTaskId!.Value).ToArray(),
-            first.Keys.ToArray(), ct);
-        if (obsolete.Count == 0) return false;
+        var ids = first.Keys.ToArray();
+        if (claim is null && !await store.HasObsoleteEndsAsync(ids, ct)) return null;
+        await using var early = claim is null ? await store.BeginOrJoinAsync(ct) : null;
+        var head = run[0];
+        var obsolete = await store.LockObsoleteEndsAsync(head.AgentSessionId, first.Values.Select(m => m.Id).ToArray(),
+            first.Values.Select(m => m.SourceTaskId!.Value).ToArray(), ids, ct);
+        if (obsolete is null) return FlushResult.LateConfirmed;
+        if (obsolete.Count == 0) return null;
+        // BindGeneratedSpill already acknowledged the staged delegation pointer. Undo
+        // its held bytes and path (and SendNow's pointer) before saving any cancellation.
+        if (beforeSpill is not null) store.RestoreValues(head, beforeSpill);
         var now = UtcNow();
         foreach (var note in obsolete)
         {
@@ -3911,8 +3951,8 @@ public sealed partial class SessionMessageQueueService
             CloseObsoleteEnd(note, now);
         }
         await store.SaveAsync(ct);
-        await claim.CommitAsync(ct);
-        return true;
+        await (claim ?? early!).CommitAsync(ct);
+        return FlushResult.Recompose;
     }
 
     /// <summary>CARD-0544 D-9. The Completion obligations (untracked) whose keyed rows are in this run.</summary>
