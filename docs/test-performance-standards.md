@@ -229,8 +229,10 @@ in-process identity tests can substitute scripted reads. The assertions cover
 process lifetime, cancellation, journals and lock release. The census reads procfs
 once per pass and revalidates only candidates because exec, UID and PID can change.
 There is no nested process-table walk for each member. The assembly's single
-process slot contains the real hooks and their rescue. No new global lock or
-per-case build is needed. The unchanged Git-only roster still owns C1076.
+process slot contains the real hooks and their rescue. Isolate the hook method
+and the unreadable later holder from concurrent starts in the test host. Every
+such start can inherit the same child lock and interfere with last-close assertions.
+The unchanged Git-only roster still owns C1076.
 The red hook arguments took 1.09 to 6.82 seconds on Linux in 20261229-164712-6719.
 These provisional samples include fixture teardown. The final class filters reuse
 one analyzer build per project. Inspect the parameter rows separately in fresh TRX.
