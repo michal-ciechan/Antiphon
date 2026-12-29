@@ -75292,6 +75292,7 @@
         "NightlyTestsRunTests",
         "OutputDistillationApplyCanaryTests",
         "OwnedPtyFixtureCleanupWindowsTests",
+        "PtyHostAdoptionStopTests",
         "ScriptHarnessWindowsOwnershipTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionMessageQueuePtyIntegrationTests",
