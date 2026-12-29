@@ -74,11 +74,17 @@ public sealed class HeldPipeProcessContractTests : CheckpointTestBase
             """, cancellationToken);
         var output = new StringWriter();
         var clock = Stopwatch.StartNew();
-        var result = await new RowRunner(new ProcessDriver(), new RuntimePlatform()).RunAsync(new RowRequest
+        var time = new FakeTimeProvider();
+        var deadline = TimeSpan.FromSeconds(4);
+        var run = new RowRunner(new ProcessDriver(), new RuntimePlatform(), time).RunAsync(new RowRequest
         {
             Name = "CP-held", Command = "sh " + script, WorkingDirectory = dir, ResultsDirectory = Path.Combine(dir, "rows"),
-            Deadline = TimeSpan.FromSeconds(4),
+            Deadline = deadline,
         }, output, cancellationToken);
+        while (!holder.Lives() || OperatingSystem.IsLinux() && !silent.Lives())
+            await Task.Delay(50, cancellationToken);
+        time.Advance(deadline);
+        var result = await run.WaitAsync(Prompt, cancellationToken);
 
         clock.Elapsed.ShouldBeLessThan(Prompt);
         result.TimedOut.ShouldBeTrue();
@@ -140,8 +146,7 @@ public sealed class HeldPipeProcessContractTests : CheckpointTestBase
             """) with { OnPipeHeld = notes.Add }, limit.Token);
         if (atLimit)
         {
-            while (!server.Started) await Task.Delay(50, cancellationToken);
-            await Task.Delay(500, cancellationToken);
+            while (!server.Lives() || !work.Lives()) await Task.Delay(50, cancellationToken);
             limit.Cancel();
             await Should.ThrowAsync<OperationCanceledException>(() => run.WaitAsync(Prompt, cancellationToken));
         }

@@ -160,6 +160,7 @@ public sealed class ProcessDriver : IDriver
                 }
                 catch (OperationCanceledException) when (drain.IsCancellationRequested)
                 {
+                    if (process is IRowEndReport report) report.NoteDrainTimeout();
                     const string message = "process kill drain timed out after 10s; abandoning redirected output";
                     lock (outputGate)
                     {

@@ -11,6 +11,8 @@ internal interface IRowEndReport
     string? HeldPipe { get; }
     /// <summary>Every process that was ended with the row.</summary>
     string? Ended { get; }
+    /// <summary>Records a holder if the post-kill drain expires before handover can report it.</summary>
+    void NoteDrainTimeout();
 }
 
 /// <summary>A line of the child's output could not be handed over (a full disk). The child has been ended.</summary>
@@ -136,9 +138,21 @@ internal sealed class UnixRowProcessHandle : IProcessHandle, IRowEndReport
             if (_sinceEnd.Elapsed > WriterBound && await OnlyLaterOutputAsync(cancellationToken).ConfigureAwait(false)) break;
             before = now;
         }
-        if (HeldPipe is null)
-            lock (_gate) _held[0] = default;
+        NoteUnknownHolder();
         foreach (var pump in _pumps) pump.Abandon();
+    }
+
+    public void NoteDrainTimeout()
+    {
+        if (HasExited && _pumps.Any(pump => pump.HasWriter))
+            NoteUnknownHolder();
+    }
+
+    private void NoteUnknownHolder()
+    {
+        lock (_gate)
+            if (_held.Count == 0)
+                _held[0] = default;
     }
 
     // Two looks: a block that was just read is in neither the pipe nor the reader's hands.
@@ -276,8 +290,9 @@ internal sealed class UnixRowProcessHandle : IProcessHandle, IRowEndReport
         public bool Busy => _busy;
         /// <summary>Everything written so far has been handed over.</summary>
         public bool IsIdle => Done.IsCompleted || !_busy && UnixRowProcessTable.Look(_descriptor).Empty;
+        public bool HasWriter => _descriptor >= 0 && UnixRowProcessTable.Look(_descriptor).HasWriter;
         /// <summary>More was handed over than the pipe can have held when the child ended, and somebody can still write.</summary>
-        public bool PastChild => Read > _childsLast && UnixRowProcessTable.Look(_descriptor).HasWriter;
+        public bool PastChild => Read > _childsLast && HasWriter;
         public void ChildEnded() => _childsLast = Read + _bytes.Length + UnixRowProcessTable.Capacity(_descriptor);
 
         private async Task ReadAsync()
