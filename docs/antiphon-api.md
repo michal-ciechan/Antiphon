@@ -1978,6 +1978,13 @@ rated it.`, `Evidence` carries the issue key/URL, the first line of the body, an
 `scripts/antiphon delegate` triage command (see [workflow-tracker-block.md](workflow-tracker-block.md)), and
 `Actions` is `[OpenCard]`.
 
+`AttentionKind.TrackerPushRefused = 78` (CARD-2879) is a `Warning`: GitHub refuses to close or reopen the
+issue of a card, so both differ. One row per card, `ConditionKey` `tracker-push-refused:{cardId}`,
+`SinceUtc` the first refusal, `Evidence` the reason: `not signed in` (401), `no permission` (403),
+`not found` (404), `no longer there` (410) or `not valid` (422). `Actions` is `[PushAgain, OpenCard]`;
+`PushAgain` is `POST /api/boards/{boardId}/tracker/sync`, whose result names the cards refused in that run
+in `boards[].refused` (`cardId`, `reason`). See [workflow-tracker-block.md](workflow-tracker-block.md).
+
 `AttentionKind.CommitRecoveryPending = 41` (CARD-0547; appended after 40, not renumbered) is an
 `Error` row for a Dispatched/Working task whose oldest unresolved commit-recovery obligation is
 older than two minutes: settlement made a gated commit but could not save its record, and the

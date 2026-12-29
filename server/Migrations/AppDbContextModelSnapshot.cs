@@ -7717,6 +7717,13 @@ namespace Antiphon.Server.Migrations
                     b.Property<int>("Origin")
                         .HasColumnType("integer");
 
+                    b.Property<string>("PushRefusal")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime?>("PushRefusedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("RawPayloadJson")
                         .IsRequired()
                         .HasColumnType("jsonb");

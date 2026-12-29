@@ -550,6 +550,8 @@ export interface TrackerSyncBoardResultDto {
   stateChanges: number
   creates: number
   skips: string[]
+  /** CARD-2879: the cards whose issue GitHub would not close or open. An older server does not send it. */
+  refused?: { cardId: string; reason: string }[]
   error?: string | null
 }
 

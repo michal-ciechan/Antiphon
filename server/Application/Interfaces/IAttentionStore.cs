@@ -204,6 +204,12 @@ public interface IAttentionStore
     /// <summary>Unrated non-operator imports still Auto and in Backlog.</summary>
     Task<List<ExternalIssueRef>> ListImportedIssueReviewsAsync(CancellationToken ct) => throw new NotSupportedException();
 
+    /// <summary>
+    /// CARD-2879: links whose last state push was refused and whose card and issue still differ, with card and column.
+    /// Not of an archived card, nor of a board whose tracker is off.
+    /// </summary>
+    Task<List<ExternalIssueRef>> ListRefusedPushesAsync(CancellationToken ct) => throw new NotSupportedException();
+
     /// <summary>In Progress cards with no owner session, no open non-specialist task and no live card session.</summary>
     Task<List<AttentionStalledCardRow>> ListStalledCardCandidatesAsync(CancellationToken ct) => throw new NotSupportedException();
 

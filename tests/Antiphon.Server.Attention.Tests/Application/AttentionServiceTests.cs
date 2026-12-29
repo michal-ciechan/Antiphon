@@ -222,6 +222,31 @@ public partial class AttentionServiceTests
             i => i.CardId == cardId && i.Kind == AttentionKind.ImportedIssueNeedsReview);
     }
 
+    // ---- CARD-2879: TrackerPushRefused ------------------------------------------------------------
+
+    [Test]
+    [Arguments(CardStatus.Done, "open", "Done here, but issue #30 is still open on GitHub.")]
+    [Arguments(CardStatus.Canceled, "open", "Canceled here, but issue #30 is still open on GitHub.")]
+    [Arguments(CardStatus.Backlog, "closed", "Open here, but issue #30 is still closed on GitHub.")]
+    public async Task A_refused_push_is_one_warning_that_names_both_states(CardStatus status, string issue, string headline)
+    {
+        await using var scenario = new Scenario();
+        var refusedAt = new DateTime(2026, 12, 28, 9, 0, 0, DateTimeKind.Utc);
+        var (cardId, boardId) = await scenario.AddRefusedPushAsync("CARD-0431", "Export payouts as CSV", status, issue, refusedAt);
+
+        var item = (await ItemsForAsync(scenario)).Where(i => i.CardId == cardId).ShouldHaveSingleItem();
+
+        item.Kind.ShouldBe(AttentionKind.TrackerPushRefused);
+        item.Severity.ShouldBe(AlertSeverity.Warning);
+        item.Title.ShouldBe("CARD-0431 — Export payouts as CSV");
+        item.Headline.ShouldBe(headline);
+        item.Evidence.ShouldBe("GitHub refused the change (no permission). Every sync tries again.");
+        item.SinceUtc.ShouldBe(refusedAt);
+        item.Actions.ShouldBe([AttentionAction.PushAgain, AttentionAction.OpenCard]);
+        item.BoardId.ShouldBe(boardId);
+        item.ConditionKey.ShouldBe($"tracker-push-refused:{cardId:D}");
+    }
+
     // ---- 1. BlockedQuestion ---------------------------------------------------------------------
 
     [Test]
@@ -3500,6 +3525,22 @@ public partial class AttentionServiceTests
             _boards.Add(boardId);
             _cards.Add(cardId);
             return (cardId, boardId);
+        }
+
+        /// <summary>A card a person rated, so that it is no imported issue to review, with a push GitHub refused.</summary>
+        public async Task<(Guid CardId, Guid BoardId)> AddRefusedPushAsync(
+            string identifier, string title, CardStatus status, string issueState, DateTime refusedAt)
+        {
+            var ids = await AddImportedIssueCardAsync(identifier, title, "", "bob", authorIsOperator: false, CardImportanceProvenance.Human);
+            await using var db = CreateContext();
+            var issueRef = await db.ExternalIssueRefs.Include(r => r.Card).ThenInclude(c => c.Board).SingleAsync(r => r.CardId == ids.CardId);
+            issueRef.Card.Board.TrackerKind = TrackerKind.GitHubIssues;
+            issueRef.Card.Status = status;
+            issueRef.LastKnownExternalState = issueState;
+            issueRef.PushRefusedAt = refusedAt;
+            issueRef.PushRefusal = "no permission";
+            await db.SaveChangesAsync();
+            return ids;
         }
 
         public async Task<(Guid CardId, Guid BoardId, DateTime MovedAt)> AddNeedsDecisionCardAsync(

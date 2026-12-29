@@ -452,6 +452,13 @@ public enum AttentionKind
     /// <c>master-ci:{repository}:{workflowId}:master</c>.
     /// </summary>
     MasterCiFailed = 77,
+
+    /// <summary>
+    /// CARD-2879: GitHub refuses to close or reopen the issue of a card (401, 403, 404, 410 or 422; never an outage or a rate
+    /// limit), so card and issue differ. Warning. One row for each card; it goes when both agree, and while the card is
+    /// archived or the tracker is off. Every bidirectional sync tries again. Key <c>tracker-push-refused:{cardId:D}</c>.
+    /// </summary>
+    TrackerPushRefused = 78,
 }
 
 public sealed record CardPublicationDto(Guid BoardId, Guid CardId, string Identifier, CardStatus Status,
@@ -511,6 +518,9 @@ public enum AttentionAction
 
     /// <summary>Operator-only POST /api/sessions/{id}/messages/{messageId}/abandon. Never resends.</summary>
     AbandonMessage = 12,
+
+    /// <summary>CARD-2879: <c>POST /api/boards/{boardId}/tracker/sync</c>, which pushes the card's state once more.</summary>
+    PushAgain = 13,
 }
 
 /// <summary>

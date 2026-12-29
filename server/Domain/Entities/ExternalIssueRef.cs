@@ -37,5 +37,14 @@ public class ExternalIssueRef
     /// </summary>
     public bool? AuthorIsOperator { get; set; }
 
+    /// <summary>
+    /// CARD-2879: since when the tracker refuses to close or open the issue as the card says: the first refusal, kept while
+    /// the later runs are refused too. Null = the last push was not refused.
+    /// </summary>
+    public DateTime? PushRefusedAt { get; set; }
+
+    /// <summary>Why, in two or three words of our own ("no permission"). Never the tracker's answer, which could name something private.</summary>
+    public string? PushRefusal { get; set; }
+
     public Card Card { get; set; } = null!;
 }

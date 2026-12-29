@@ -100,6 +100,7 @@ const ALL_KINDS: AttentionKind[] = [
   'OperatorRunnerReset',
   'WorkspaceSlotPoolDegraded',
   'RepositoryMaintenanceNeeded',
+  'TrackerPushRefused',
 ]
 
 function item(overrides: Partial<AttentionItemDto> & { kind: AttentionKind }): AttentionItemDto {
@@ -518,6 +519,13 @@ it('C2711_visual', () => {
   const row = item({ kind, conditionKey: 'repository-git-maintenance:/repo' })
   expect(homeBucketOf(row)).toBe('review')
   expect(keyOf(row)).toBe('repository-git-maintenance:/repo')
+})
+
+it('C2879_visual', () => {
+  const visual = visualOf('TrackerPushRefused')
+  expect(visual).toMatchObject({ label: 'Not on GitHub', color: 'warning' })
+  expect(visual.hint).toBe('Antiphon could not close or reopen the issue. Usually the token may not write there, or the repository is archived.')
+  expect(targetOf(item({ kind: 'TrackerPushRefused', cardId: 'c', boardId: 'b' }))).not.toBeNull()
 })
 
 it('C2683_visual', () => {

@@ -1,8 +1,7 @@
-import type { AttentionAction, AttentionDto, AttentionItemDto, AttentionKind } from '../../api/attention'
+import type { AttentionDto, AttentionItemDto, AttentionKind } from '../../api/attention'
 import type { StubRoutes } from '../../stories/support/stubApi'
 import { BOARD_ID, BOARDS, HELD, ago, session, sessionRoutes } from '../agents/agentsSeed'
 import { COLUMNS, DECIDE, DECIDE_TOO, QUESTION } from '../board/cardSeed'
-import { REFUSED_PUSH_ACTION, REFUSED_PUSH_KIND } from './attentionVisuals'
 import { BLOCKED, BLOCKED_DETAIL, FAILED, WORKING, blocked } from '../delegations/taskSeed'
 
 // One afternoon's attention list on payments-api, from a question only a person can answer down to a failure that is only history.
@@ -39,10 +38,10 @@ export const MASTER_CI_ROW = row('MasterCiFailed' as AttentionKind, 'Error', 'Ma
       + 'url=https://github.com/michal-ciechan/Antiphon/actions/runs/4821000001',
   })
 
-/** CARD-2879. Made up: the server does not send these yet. GitHub would not take the card's state over. */
+/** CARD-2879. GitHub would not take the card's state over. */
 const refusedPush = (n: number, title: string, headline: string, minutes: number) =>
-  row(REFUSED_PUSH_KIND as AttentionKind, 'Warning', `CARD-0${n} — ${title}`, headline, minutes, {
-    cardId: `card-${n}`, boardId: BOARD_ID, actions: [REFUSED_PUSH_ACTION as AttentionAction, 'OpenCard'],
+  row('TrackerPushRefused', 'Warning', `CARD-0${n} — ${title}`, headline, minutes, {
+    cardId: `card-${n}`, boardId: BOARD_ID, actions: ['PushAgain', 'OpenCard'],
     evidence: 'GitHub refused the change (no permission). Every sync tries again.',
   })
 export const REFUSED_CLOSE_ROW = refusedPush(431, 'Export payouts as CSV', 'Done here, but issue #142 is still open on GitHub.', 385)

@@ -34,7 +34,8 @@ import {
   type AttentionAction,
   type AttentionItemDto,
 } from '../../api/attention'
-import { getApiErrorMessage } from '../../api/client'
+import { useSyncTracker, type TrackerSyncRunResultDto } from '../../api/boards'
+import { ApiError, getApiErrorMessage } from '../../api/client'
 import { useClearModelAvailabilityHold } from '../../api/modelAvailability'
 import { cancelQueuedMessage, sendQueuedMessageNow, stopSession } from '../../api/sessions'
 import { useSuggestion } from '../../shared/suggestions'
@@ -50,8 +51,6 @@ import {
   keyOf,
   openAttentionCount,
   masterCiBadge,
-  refusedPushBadge,
-  REFUSED_PUSH_ACTION,
   targetOf,
   visualOf,
   type AttentionGroupKey,
@@ -245,12 +244,7 @@ export function AttentionRow({
   const testsRed = useSuggestion('master-ci-tests-red')
   const named = useSuggestion('master-ci-named')
   const github = useSuggestion('master-ci-github')
-  // CARD-2879. Off in the app, where the server does not send this kind yet.
-  const notOnGitHub = useSuggestion('push-not-on-github')
-  const refused = useSuggestion('push-github-refused')
-  const visual = masterCiBadge(item.kind, testsRed, named, github)
-    ?? refusedPushBadge(item.kind, notOnGitHub, refused)
-    ?? visualOf(item.kind)
+  const visual = masterCiBadge(item.kind, testsRed, named, github) ?? visualOf(item.kind)
   const Icon = visual.icon
   const target = targetOf(item)
   const seconds = ageSeconds(item)
@@ -341,6 +335,21 @@ const ACTION_LABEL: Record<AttentionAction, string> = {
   ClearHold: 'Clear hold',
   Continue: 'Continue with authority',
   AbandonMessage: 'Abandon message',
+  PushAgain: 'Try again',
+}
+
+/** What a sync of the whole board did for this one card (CARD-2879). */
+function pushAgainOutcome(result: TrackerSyncRunResultDto, item: AttentionItemDto): { done: boolean; message: string } {
+  const refused = result.boards.flatMap((b) => b.refused ?? []).find((r) => r.cardId === item.cardId)
+  if (refused) return { done: false, message: `GitHub refused again (${refused.reason}).` }
+  // The headline is the only place of the row that names the issue.
+  const key = /#\d+/.exec(item.headline)?.[0]
+  const issue = key ? `issue ${key}` : 'the issue'
+  // A skip that names no issue is about the whole board.
+  const missed = result.boards.some((b) => b.error || b.skips.some((s) => !s.startsWith('#') || s.startsWith(`${key} `)))
+  return missed
+    ? { done: false, message: `The sync could not update ${issue}. Every sync tries again.` }
+    : { done: true, message: `${issue[0].toUpperCase()}${issue.slice(1)} is up to date on GitHub.` }
 }
 
 /** Verbs that destroy work. Colour is the only warning a one-click button gets. */
@@ -376,9 +385,6 @@ export function AttentionRowActions({
   const [killAsked, setKillAsked] = useState(false)
   const [abandonAsked, setAbandonAsked] = useState(false)
   const queryClient = useQueryClient()
-  // CARD-2879. The button is drawn only; what it does comes with the server half, once a version is chosen.
-  const notOnGitHub = useSuggestion('push-not-on-github')
-  const refused = useSuggestion('push-github-refused')
 
   const settle = (success: string, failure: string) => ({
     onSuccess: () => {
@@ -402,6 +408,7 @@ export function AttentionRowActions({
   })
   const kill = useMutation({ mutationFn: () => stopSession(item.sessionId!) })
   const clearHold = useClearModelAvailabilityHold()
+  const syncTracker = useSyncTracker(item.boardId ?? '')
 
   const pending =
     retry.isPending ||
@@ -411,7 +418,8 @@ export function AttentionRowActions({
     sendNow.isPending ||
     dropMessage.isPending ||
     kill.isPending ||
-    clearHold.isPending
+    clearHold.isPending ||
+    syncTracker.isPending
 
   const target = targetOf(item)
   const shortSession = item.sessionId ? item.sessionId.replace(/-/g, '').slice(0, 8) : 'unknown'
@@ -465,13 +473,29 @@ export function AttentionRowActions({
           settle('Hold cleared', 'Could not clear the model hold'),
         )
         return
+      case 'PushAgain':
+        syncTracker.mutate(undefined, {
+          onSuccess: (result) => {
+            void queryClient.invalidateQueries({ queryKey: attentionKeys.all })
+            const outcome = pushAgainOutcome(result, item)
+            if (outcome.done) onDone?.()
+            notifications.show({ color: outcome.done ? 'green' : 'red', message: outcome.message })
+          },
+          onError: (error) => {
+            void queryClient.invalidateQueries({ queryKey: attentionKeys.all })
+            const running = error instanceof ApiError && (error.body as { code?: string } | null)?.code === 'tracker_sync_running'
+            notifications.show(running
+              ? { color: 'yellow', message: 'A sync is already running. Look again in a moment.' }
+              : { color: 'red', message: getApiErrorMessage(error, 'Could not start the sync') })
+          },
+        })
+        return
     }
   }
 
   // A verb whose subject the row does not carry cannot be offered — the server names the actions and
   // the ids separately, so this is the one place they are checked against each other.
   const usable = item.actions.filter((action) => {
-    if ((action as string) === REFUSED_PUSH_ACTION) return notOnGitHub || refused
     if (
       action === 'Reply' ||
       action === 'Retry' ||
@@ -483,6 +507,7 @@ export function AttentionRowActions({
     if (action === 'SendNow' || action === 'CancelMessage' || action === 'AbandonMessage')
       return item.sessionId !== null && item.messageId !== null
     if (action === 'KillSession') return item.sessionId !== null
+    if (action === 'PushAgain') return Boolean(item.boardId && item.cardId)
     if (action === 'ClearHold') return Boolean(item.modelKind && item.modelAlias)
     return target !== null
   })
@@ -501,7 +526,7 @@ export function AttentionRowActions({
             disabled={pending}
             onClick={() => run(action)}
           >
-            {(action as string) === REFUSED_PUSH_ACTION ? 'Try again' : ACTION_LABEL[action]}
+            {ACTION_LABEL[action]}
           </Button>
         ))}
       </Group>

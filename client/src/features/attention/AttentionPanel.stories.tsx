@@ -3,14 +3,12 @@ import type { Meta, StoryObj } from '@storybook/react'
 import type { ReactNode } from 'react'
 import { screen, userEvent, within } from 'storybook/test'
 import { NEVER, status } from '../../stories/support/stubApi'
-import { parseSuggestions } from '../../shared/suggestions'
 import { inApp, storyApi } from '../agents/agentsSeed'
 import { GROK_BUSY, NOT_CONFIRMED, NO_INPUT_BOX, parkedRow } from '../agents/parkedSeed'
 import { AttentionPanel } from './AttentionPanel'
 import {
   BLOCKED_ROW, LEAKED_ROW, MASTER_CI_ROW, REFUSED_CLOSE_ROW, REFUSED_REOPEN_ROW, attentionOf, attentionRoutes,
 } from './attentionSeed'
-import { REFUSED_PUSH_BADGES } from './attentionVisuals'
 
 /** The attention list itself (see Pages/Attention for the page): everything that is stuck, worst first. */
 const meta: Meta<typeof AttentionPanel> = {
@@ -101,15 +99,8 @@ export const ParkedMessages: Story = {
   beforeEach: () => storyApi(attentionRoutes(attentionOf([NOT_CONFIRMED, NO_INPUT_BOX, GROK_BUSY].map(parkedRow)))),
 }
 
-/**
- * CARD-2879. Today a refused push shows nowhere in this list, so Before has no such line. After adds one for a finished card
- * and one for a reopened card.
- */
-const refusedPushes: Story['beforeEach'] = ({ globals }) => {
-  const on = parseSuggestions(globals.suggest)
-  const shown = on === 'all' || Object.keys(REFUSED_PUSH_BADGES).some((id) => on.has(id))
-  return storyApi(attentionRoutes(attentionOf([BLOCKED_ROW, ...(shown ? [REFUSED_CLOSE_ROW, REFUSED_REOPEN_ROW] : []), LEAKED_ROW])))
-}
+/** CARD-2879. GitHub would not close the issue of a finished card, and would not open that of a reopened one. */
+const refusedPushes = () => storyApi(attentionRoutes(attentionOf([BLOCKED_ROW, REFUSED_CLOSE_ROW, REFUSED_REOPEN_ROW, LEAKED_ROW])))
 
 export const RefusedPushOnPhone: Story = { ...RedTestsOnPhone, beforeEach: refusedPushes }
 export const RefusedPushDesktop: Story = { ...RedTestsDesktop, beforeEach: refusedPushes }

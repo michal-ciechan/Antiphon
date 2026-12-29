@@ -651,12 +651,24 @@ public sealed partial class ExternalTrackerSyncService
         foreach (var staleRef in staleRefs)
         {
             if (goneIds.Contains(staleRef.ExternalId))
+            {
+                changed |= TrackerPushRefusal.Clear(staleRef);
                 continue;
+            }
 
             if (currentByExternalId.TryGetValue(staleRef.ExternalId, out var current)
                 && activeStates.Contains(current.State.Trim()))
             {
                 continue;
+            }
+
+            // CARD-2879: GitHub would not close the issue, and somebody closed it there. Nothing is left to push.
+            if (staleRef.PushRefusedAt is not null
+                && TrackerCardStatePushService.IsTerminal(staleRef.Card)
+                && string.Equals(current?.State, "closed", StringComparison.OrdinalIgnoreCase))
+            {
+                staleRef.LastKnownExternalState = "closed";
+                changed |= TrackerPushRefusal.Clear(staleRef);
             }
 
             if (await LocalReopenWinsAsync(board, tracker, config, staleRef, current, ct))

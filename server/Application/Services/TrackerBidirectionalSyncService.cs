@@ -210,8 +210,9 @@ public sealed class TrackerBidirectionalSyncService
             await CardLifecycleTransitions.PublishQueueRemovalAsync(_eventBus, removal, ct);
 
         // (3) pushes OUT
+        var refused = new List<TrackerPushRefused>();
         var (commentsOut, labelsChanged, stateChanges) = await PushOutboundAsync(
-            board, bi, config, refsByExternalId, pulledIssues, utcNow, stored, skips, ct);
+            board, bi, config, refsByExternalId, pulledIssues, utcNow, stored, skips, refused, ct);
 
         // (4) creates
         var creates = await CreateMissingIssuesAsync(
@@ -226,7 +227,8 @@ public sealed class TrackerBidirectionalSyncService
         {
             ExternalReopens = externalReopens,
             StatusAdvances = statusAdvances,
-            Changes = stored
+            Changes = stored,
+            Refused = refused
         };
     }
 
@@ -473,6 +475,7 @@ public sealed class TrackerBidirectionalSyncService
         DateTime utcNow,
         List<TrackerSyncChange> changes,
         List<string> skips,
+        List<TrackerPushRefused> refused,
         CancellationToken ct)
     {
         var commentsOut = 0;
@@ -502,6 +505,14 @@ public sealed class TrackerBidirectionalSyncService
             {
                 // The card keeps its own state until the push works (CARD-2875), so each run has to say that it did not.
                 skips.Add($"{issueRef.ExternalKey} not {(TrackerCardStatePushService.IsTerminal(card) ? "closed" : "opened")}: {state.Failure}");
+                if (state.Refusal is not null)
+                {
+                    refused.Add(new TrackerPushRefused(card.Id, state.Refusal));
+                    // Saved before a later issue can fail the board. An outage leaves an earlier refusal as it is.
+                    if (TrackerPushRefusal.Set(issueRef, state.Refusal, utcNow))
+                        await _unitOfWork.SaveAsync(ct);
+                }
+
                 continue;
             }
 

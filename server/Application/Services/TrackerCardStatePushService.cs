@@ -42,7 +42,8 @@ public sealed class TrackerCardStatePushService : ICardStatePush
         _timeProvider = timeProvider;
     }
 
-    public sealed record StatePushOutcome(int Changed, string? Failure);
+    /// <param name="Refusal">Why the tracker will refuse the next try too, in our own words; null when it may work (CARD-2879).</param>
+    public sealed record StatePushOutcome(int Changed, string? Failure, string? Refusal = null);
 
     public async Task<TrackerCardStatePushResult?> PushForCardAsync(Guid cardId, CancellationToken ct)
     {
@@ -162,7 +163,7 @@ public sealed class TrackerCardStatePushService : ICardStatePush
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogWarning(ex, "Close push failed for {ExternalId}", issueRef.ExternalId);
-                return new StatePushOutcome(0, ex.Message);
+                return new StatePushOutcome(0, ex.Message, TrackerPushRefusal.ReasonOf(ex));
             }
 
             await SavePushedStateAsync(issueRef, "closed", utcNow);
@@ -189,7 +190,7 @@ public sealed class TrackerCardStatePushService : ICardStatePush
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     _logger.LogWarning(ex, "Reopen push failed for {ExternalId}", issueRef.ExternalId);
-                    return new StatePushOutcome(0, ex.Message);
+                    return new StatePushOutcome(0, ex.Message, TrackerPushRefusal.ReasonOf(ex));
                 }
 
                 await SavePushedStateAsync(issueRef, "open", utcNow);
@@ -198,6 +199,7 @@ public sealed class TrackerCardStatePushService : ICardStatePush
             }
         }
 
+        TrackerPushRefusal.Clear(issueRef);
         return new StatePushOutcome(0, null);
     }
 
@@ -244,6 +246,7 @@ public sealed class TrackerCardStatePushService : ICardStatePush
     private async Task SavePushedStateAsync(ExternalIssueRef issueRef, string state, DateTime utcNow)
     {
         issueRef.LastKnownExternalState = state;
+        TrackerPushRefusal.Clear(issueRef);
         await _unitOfWork.SaveAsync(CancellationToken.None);
         issueRef.LastOutboundSyncedAt = utcNow;
     }
