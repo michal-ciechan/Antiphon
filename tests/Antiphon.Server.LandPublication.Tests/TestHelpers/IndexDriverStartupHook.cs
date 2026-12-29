@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Reflection;
 using System.Text.Json;
 using Antiphon.Tests.TestHelpers;
 using static Antiphon.Tests.TestHelpers.IndexDriverFixture;
@@ -9,7 +8,7 @@ internal static class StartupHook
 {
     public static void Initialize()
     {
-        if (Assembly.GetEntryAssembly() != typeof(StartupHook).Assembly ||
+        if (System.Reflection.Assembly.GetEntryAssembly() != typeof(StartupHook).Assembly ||
             Environment.GetEnvironmentVariable(RequestVariable) is not { } json) return;
         Environment.SetEnvironmentVariable("DOTNET_STARTUP_HOOKS", null);
         var step = JsonSerializer.Deserialize<Step>(json)!;

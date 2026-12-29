@@ -53,7 +53,7 @@ public sealed class LandIndexCustodyTests
             Alive(leaf).ShouldBeFalse("restart left the index driver's child running");
             root.ShouldNotBeNull();
             Alive(root).ShouldBeFalse();
-            operation.ChildOperation.ShouldContain("index");
+            operation.ChildOperation.ShouldNotBeNull().ShouldContain("index");
             operation.ChildProcessStartTicks.GetValueOrDefault().ShouldBeGreaterThan(0L);
             driver.JournalPid.ShouldBe(operation.ChildProcessId);
             Directory.GetFiles(Children(repo)).ShouldBeEmpty();
