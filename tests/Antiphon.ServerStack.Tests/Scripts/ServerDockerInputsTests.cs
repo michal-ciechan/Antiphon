@@ -19,6 +19,52 @@ public sealed class ServerDockerInputsTests
     private const string ServerProject = """<Project><ItemGroup><Compile Include="../scripts/lib/Server.cs" Link="Server.cs" /></ItemGroup></Project>""";
 
     [Test]
+    public void Published_server_and_runner_projects_have_all_inputs_before_publish()
+    {
+        var run = Check(DelegateScriptRunner.RepoRoot);
+        run.Exit.ShouldBe(ServerDockerInputs.Complete, run.Output);
+    }
+
+    [Test]
+    public void Referenced_project_import_and_embedded_resource_need_server_copies()
+    {
+        WithFixture(root =>
+        {
+            Write(root, "COPY scripts/lib/*.cs scripts/lib/");
+            File.WriteAllText(Path.Combine(root, "src/Helper/Helper.csproj"),
+                """<Project><Import Project="../../rules.props" /></Project>""");
+            File.WriteAllText(Path.Combine(root, "rules.props"),
+                """<Project><ItemGroup><EmbeddedResource Include="..\..\rules.txt" Link="local.txt" /></ItemGroup></Project>""");
+            File.WriteAllText(Path.Combine(root, "rules.txt"), "required");
+            var run = Check(root);
+            run.Exit.ShouldBe(ServerDockerInputs.Missing);
+            run.Lines.ShouldContain("DOCKER INPUT missing rules.props (no COPY to /src/rules.props before publish)");
+            run.Lines.ShouldContain("DOCKER INPUT missing rules.txt (no COPY to /src/rules.txt before publish)");
+        });
+    }
+
+    [Test]
+    public void Runner_checks_every_publish_with_its_own_context_and_copy_rules()
+    {
+        WithFixture(root =>
+        {
+            Write(root, "COPY scripts/lib/*.cs scripts/lib/");
+            var runner = Path.Combine(root, "docker/session-runner-grok/Dockerfile");
+            File.AppendAllText(runner, " && dotnet publish src/Helper/Helper.csproj\n");
+            File.WriteAllText(runner + ".dockerignore", "scripts/lib/Helper.cs\n");
+            var run = Check(root);
+            run.Exit.ShouldBe(ServerDockerInputs.Missing);
+            run.Lines.ShouldContain("DOCKER INPUT missing docker/session-runner-grok/Dockerfile: scripts/lib/Helper.cs (dockerignore excludes input)");
+
+            File.WriteAllText(runner + ".dockerignore", "");
+            File.WriteAllText(runner, File.ReadAllText(runner).Replace("COPY . .", "COPY src/ src/"));
+            run = Check(root);
+            run.Exit.ShouldBe(ServerDockerInputs.Missing);
+            run.Lines.ShouldContain("DOCKER INPUT missing docker/session-runner-grok/Dockerfile: scripts/lib/Helper.cs (no COPY to /src/scripts/lib/Helper.cs before publish)");
+        });
+    }
+
+    [Test]
     [Arguments("missing-copy", "", 1, "", "", "", false)]
     [Arguments("glob-copy", "COPY scripts/lib/*.cs scripts/lib/", 0, "", "", "", false)]
     [Arguments("directory-copy", "COPY scripts/lib/ scripts/lib/", 0, "", "", "", false)]
@@ -40,7 +86,7 @@ public sealed class ServerDockerInputsTests
             run.Exit.ShouldBe(expected, name + "\n" + run.Output);
             if (expected == 1) run.Output.ShouldContain("DOCKER INPUT missing scripts/lib/");
             if (expected == 2) run.Lines.ShouldHaveSingleItem().ShouldStartWith("DOCKER INPUT error: ");
-            else run.Lines.Last().ShouldStartWith("DOCKER INPUT projects=2 linked=2 missing=" + (run.Lines.Length - 1));
+            else run.Lines.Last().ShouldStartWith("DOCKER INPUT projects=3 linked=2 missing=" + (run.Lines.Length - 1));
         });
     }
 
@@ -55,14 +101,14 @@ public sealed class ServerDockerInputsTests
             run.Lines.ShouldBe([
                 "DOCKER INPUT missing scripts/lib/Helper.cs (source absent)",
                 "DOCKER INPUT missing scripts/lib/Server.cs (dockerignore excludes input)",
-                "DOCKER INPUT projects=2 linked=2 missing=2",
+                "DOCKER INPUT projects=3 linked=2 missing=2",
             ]);
 
             Write(root, "COPY scripts/lib/*.cs other/");
             Check(root).Lines.ShouldBe([
                 "DOCKER INPUT missing scripts/lib/Helper.cs (no COPY to /src/scripts/lib/Helper.cs before publish)",
                 "DOCKER INPUT missing scripts/lib/Server.cs (no COPY to /src/scripts/lib/Server.cs before publish)",
-                "DOCKER INPUT projects=2 linked=2 missing=2",
+                "DOCKER INPUT projects=3 linked=2 missing=2",
             ]);
         });
     }
@@ -129,12 +175,12 @@ public sealed class ServerDockerInputsTests
     [Test]
     [Arguments("""<Compile Include="$(Root)/x.cs" />""", 2, "DOCKER INPUT error: Dynamic Compile Include needs guard support: $(Root)/x.cs")]
     [Arguments("""<Compile Include="../../../x.cs" />""", 2, "DOCKER INPUT error: Path escapes root: ../../x.cs")]
-    [Arguments("""<Compile Include="../scripts/lib/Server.cs;../scripts/lib/Helper.cs" />""", 0, "DOCKER INPUT projects=2 linked=2 missing=0")]
-    [Arguments("""<Compile Include="Local.cs" /><Compile Remove="../scripts/lib/Other.cs" />""", 0, "DOCKER INPUT projects=2 linked=1 missing=0")]
+    [Arguments("""<Compile Include="../scripts/lib/Server.cs;../scripts/lib/Helper.cs" />""", 0, "DOCKER INPUT projects=3 linked=2 missing=0")]
+    [Arguments("""<Compile Include="Local.cs" /><Compile Remove="../scripts/lib/Other.cs" />""", 0, "DOCKER INPUT projects=3 linked=1 missing=0")]
     [Arguments("<Compile", 2, "DOCKER INPUT error: ")]
     // CARD-1729: a wildcard include stands for the files it matches, each checked like a literal one.
-    [Arguments("""<Compile Include="../scripts/lib/*.cs" />""", 0, "DOCKER INPUT projects=2 linked=2 missing=0")]
-    [Arguments("""<Compile Include="..\scripts\**\S*.cs" />""", 0, "DOCKER INPUT projects=2 linked=2 missing=0")]
+    [Arguments("""<Compile Include="../scripts/lib/*.cs" />""", 0, "DOCKER INPUT projects=3 linked=2 missing=0")]
+    [Arguments("""<Compile Include="..\scripts\**\S*.cs" />""", 0, "DOCKER INPUT projects=3 linked=2 missing=0")]
     [Arguments("""<Compile Include="../scripts/none/**/*.cs" />""", 2, "DOCKER INPUT error: Wildcard Compile Include matches no file: ../scripts/none/**/*.cs")]
     public void Linked_includes_are_read_from_every_project(string items, int expected, string line)
     {
@@ -219,8 +265,12 @@ public sealed class ServerDockerInputsTests
     private static void Write(string root, string copy, string ignore = "", string before = "", string after = "", bool missingSource = false,
         string workdir = "WORKDIR /src", string stage = "FROM sdk AS server-build", string serverProject = ServerProject)
     {
-        foreach (var directory in new[] { "server", "src/Helper", "scripts/lib" })
+        foreach (var directory in new[] { "server", "src/Helper", "src/Runner", "docker/session-runner-grok", "scripts/lib" })
             Directory.CreateDirectory(Path.Combine(root, directory));
+        File.WriteAllText(Path.Combine(root, "src/Runner/Runner.csproj"), "<Project />");
+        File.WriteAllText(Path.Combine(root, "docker/session-runner-grok/Dockerfile"),
+            "FROM sdk AS build\nWORKDIR /src\nCOPY . .\nRUN dotnet publish src/Runner/Runner.csproj");
+        serverProject = serverProject.Replace("<Project>", """<Project><ItemGroup><ProjectReference Include="../src/Helper/Helper.csproj" OutputItemType="Analyzer" /></ItemGroup>""");
         File.WriteAllText(Path.Combine(root, "server", "Server.csproj"), serverProject + "\n");
         File.WriteAllText(Path.Combine(root, "src", "Helper", "Helper.csproj"),
             """<Project><ItemGroup><Compile Include="../../scripts/lib/Helper.cs"><Link>Helper.cs</Link></Compile></ItemGroup></Project>""" + "\n");
