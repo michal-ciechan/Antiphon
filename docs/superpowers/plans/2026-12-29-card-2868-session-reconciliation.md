@@ -21,8 +21,8 @@ One assembly PostgreSQL fixture, one isolated clone per concurrent case, one or 
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | red | tests/Antiphon.Tests | before | `/*/*/SessionReconciliationExitEvidenceTests/C2868_*` | V-1, V-2, V-3, R-1 | before fix | 8 | 10 |
 | CP-2 | red | CP-1 | budgets-before | `/*/*/DelegationDispatchRecoveryBoundaryTests/C1149_C1150_Statement_budgets` | R-2 | before fix | 14 | 5 |
-| CP-3 | green | tests/Antiphon.Tests | reconciliation | `/*/*/(SessionReconciliationExitEvidenceTests)\|(SessionReconciliationServiceTests)\|(SessionReconciliationPolicyTests)/*` | V-1, V-2, V-3, R-1 | pass | 17 | 10 |
+| CP-3 | green | tests/Antiphon.Tests | reconciliation | `/*/*/(SessionReconciliationExitEvidenceTests*)\|(SessionReconciliationServiceTests*)\|(SessionReconciliationPolicyTests*)/*` | V-1, V-2, V-3, R-1 | pass | 17 | 10 |
 | CP-4 | green | CP-3 | budgets | `/*/*/DelegationDispatchRecoveryBoundaryTests/C1149_C1150_Statement_budgets` | R-2 | pass | 14 | 5 |
-| CP-5 | green | CP-3 | guards | `/*/*/(TestClassificationPolicyTests)\|(TestClassificationGuardTests)\|(SlowTestRegistryMergeTests)\|(SlowTestTripwireTests)\|(NativeLinuxPolicyWitnessTests)\|(TestLaneCategoryGuardTests)\|(MechanicalPcContractTests)\|(TaskPlatformGuidanceTests)\|(C1729LayeringGuardTests)/*` | R-3 | pass | 9 | 5 |
+| CP-5 | green | CP-3 | guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)/*` | R-3 | pass | 9 | 5 |
 | CP-6 | green | tests/Antiphon.Tests.Invariants | fixtures | `/*/*/TestFixtureCleanupGuardTests/*` | R-3 | pass | 1 | 3 |
 | CP-7 | green | tests/Antiphon.Server.PhoneHome.Tests | owner | `/*/*/PhoneHomeReconciliationTests/*` | R-1 | pass | 5 | 5 |
