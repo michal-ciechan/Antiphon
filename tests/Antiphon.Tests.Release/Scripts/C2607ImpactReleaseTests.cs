@@ -1360,7 +1360,7 @@ public sealed class C2607ImpactReleaseTests(ImpactHistory history)
                     var text = stem + "-tests.log";
                     File.WriteAllText(text, run + "\n");
                     File.SetLastWriteTimeUtc(text, NightTime);
-                    rows.Add(new { id = suite, chunk, log = text, coverageComplete = true, observedInvariantUids = invariant ? new[] { "K", "K-B" } : null, timedOut = false, skipped = false, result = fail ? "fail" : "pass", exitCode = fail ? 1 : only ? 8 : 0 });
+                    rows.Add(new { id = suite, chunk, log = text, coverageComplete = true, observedInvariantUids = invariant ? new[] { "K", "K-B" } : null, timedOut = false, skipped = false, result = fail ? "fail" : "pass", exitCode = fail ? 1 : only ? 8 : 0, processExitTolerated = only });
                     if (suite == "client")
                     {
                         Write(stem + ".json", new { success = true, numFailedTests = 0, numPassedTests = 1 });
