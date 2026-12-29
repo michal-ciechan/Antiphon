@@ -506,6 +506,8 @@ public sealed class TrackerBidirectionalSyncService
             {
                 await PushExportTitleBodyAsync(tracker, config, issueRef, ct);
                 issueRef.LastOutboundSyncedAt = utcNow;
+                // Public now: saved before a later issue can fail, or the next run pushes and announces it again (CARD-2870).
+                await _unitOfWork.SaveAsync(CancellationToken.None);
                 changes.Add(Change(TrackerSyncChangeKind.ContentPushed, issueRef));
             }
         }

@@ -111,6 +111,73 @@ public class TrackerCardStatePushServiceTests
         }
     }
 
+    /// <summary>CARD-2870: the search for our own comment allows 60 seconds for two clocks. A real second closing inside
+    /// them is still told: only our newest state comment can be the one that this push already posted.</summary>
+    [Test]
+    [Arguments(10, 20)]
+    [Arguments(30, 45)]
+    [Arguments(60, 120)]
+    public async Task A_second_closing_soon_after_a_reopen_is_commented_too(int reopenAfter, int closeAfter)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var tempRoot = NewTempRoot();
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 8, 24, 12, 0, 0, TimeSpan.Zero));
+        var start = clock.GetUtcNow().UtcDateTime;
+        AppDbContext Open() => new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        try
+        {
+            Guid cardId, done, backlog;
+            await using (var seed = Open())
+            {
+                var graph = await SeedLinkedBoardAsync(seed, tempRoot, clock);
+                (cardId, done, backlog) = (graph.Card.Id, graph.DoneColumn.Id, graph.Card.BoardColumnId);
+            }
+
+            var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                Clock = clock,
+                EchoPostedComments = true,
+                Candidates = [Issue("acme/app#1", "open", "Title", "Body", ["status:backlog"])],
+            };
+            async Task Step(bool close, string reason)
+            {
+                await using (var db = Open())
+                {
+                    var card = await db.Cards.SingleAsync(c => c.Id == cardId);
+                    var now = clock.GetUtcNow().UtcDateTime;
+                    card.BoardColumnId = close ? done : backlog;
+                    card.Status = close ? CardStatus.Done : CardStatus.Backlog;
+                    card.CompletedAt = close ? now : null;
+                    card.TerminalReason = close ? reason : null;
+                    card.UpdatedAt = now;
+                    db.CardRevisions.Add(new CardRevision
+                    {
+                        Id = Guid.NewGuid(), CardId = cardId, RevisionNumber = ++card.RevisionCount,
+                        Kind = close ? CardRevisionKind.Move : CardRevisionKind.Reopen, EditedBy = "op", Reason = reason, CreatedAt = now,
+                    });
+                    await db.SaveChangesAsync();
+                }
+
+                await using var push = Open();
+                clock.Advance(TimeSpan.FromSeconds(1));
+                (await NewSut(push, fake, clock).PushForCardAsync(cardId, CancellationToken.None))!.Outcome
+                    .ShouldBe(close ? TrackerCardStatePushOutcome.Closed : TrackerCardStatePushOutcome.Reopened);
+            }
+
+            await Step(true, "first close");
+            clock.Advance(start.AddSeconds(reopenAfter) - clock.GetUtcNow().UtcDateTime);
+            await Step(false, "reopen");
+            clock.Advance(start.AddSeconds(closeAfter) - clock.GetUtcNow().UtcDateTime);
+            await Step(true, "second close");
+
+            fake.PostCommentCalls.Count.ShouldBe(3);
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, true); } catch (IOException) { }
+        }
+    }
+
     private static TrackerCardStatePushService NewSut(
         AppDbContext db,
         IIssueTracker tracker,

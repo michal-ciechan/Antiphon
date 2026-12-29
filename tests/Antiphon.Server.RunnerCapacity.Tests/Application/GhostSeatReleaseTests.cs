@@ -913,6 +913,57 @@ public sealed class GhostSeatReleaseTests
         fault.CouldBeCanceled.ShouldBe(false, "the release budget must not cut the record of an ended process");
     }
 
+    /// <summary>CARD-2870: reconciliation and the next pool sweep finish a release whose rows were not saved, or whose
+    /// commit succeeded while its answer was lost. In every shape nothing holds the worktree afterwards.</summary>
+    [Test]
+    [Arguments("exited 0", "save")]
+    [Arguments("exited 1", "save")]
+    [Arguments("missing", "save")]
+    [Arguments("exited 0", "commit")]
+    public async Task A_release_that_was_not_confirmed_is_finished_by_reconciliation_and_the_pool(string runner, string shape)
+    {
+        IInterceptor fault = shape == "save" ? new ReleaseSaveFault() : new LostCommitAnswer();
+        await using var world = await World.StartAsync(saves: fault);
+        await world.SeedDesktopAsync("first", AgentTaskStatus.Failed);
+        await world.SweepUntilQualifiedAsync();
+        world.Desktop.Stops.ShouldBe(1);
+        var live = world.Desktop.Live;
+        SessionRunnerSessionDto? gone = runner == "missing" ? null
+            : live with { Status = "Exited", ExitCode = runner.EndsWith('0') ? 0 : 1, ExitReason = AgentExitReason.KilledByRequest };
+        world.Desktop.Live = gone ?? live with { SessionId = Guid.NewGuid(), Status = "Exited" };
+        world.Directory.Listed = gone is null ? [] : [gone];
+        await using (var db = world.Open())
+            await new SessionReconciliationService(new SessionReconciliationStore(db), new EfUnitOfWork(db), new EfRowLocks(db),
+                HerdrLane.ForContext(new HerdrLaneStore(db)), world.Desktop, new MockEventBus(), new NoAlerts(),
+                new RunnerReachabilityState(), new SessionReAdoptionState(), new SessionGenerationCompatState(),
+                new PtyHostCensusProbe(), new PtyHostCensusAlertState(), Options.Create(new SessionReconciliationSettings { CensusAlertEnabled = false }),
+                new FakeTimeProvider(new DateTimeOffset(world.CurrentTime, TimeSpan.Zero)),
+                NullLogger<SessionReconciliationService>.Instance).ScanAsync(default);
+        await world.RetireAsync();
+        await using var verify = world.Open();
+        (await verify.AgentSessions.SingleAsync()).Status.ShouldNotBe(SessionStatus.Running);
+        (await verify.Agents.CountAsync(a => a.PoolIdleSince != null)).ShouldBe(0);
+    }
+
+    private sealed class NoAlerts : IAlertService
+    {
+        public Task RaiseAsync(AlertRaise raise, CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class LostCommitAnswer : DbTransactionInterceptor
+    {
+        private bool _done;
+
+        public override Task TransactionCommittedAsync(
+            DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            if (_done || !eventData.Context!.ChangeTracker.Entries<AgentSession>().Any(e => e.Entity.Status == SessionStatus.Stopped))
+                return Task.CompletedTask;
+            _done = true;
+            throw new InvalidOperationException("connection lost after the commit");
+        }
+    }
+
     private sealed class ReleaseSaveFault : SaveChangesInterceptor
     {
         public bool? CouldBeCanceled { get; private set; }

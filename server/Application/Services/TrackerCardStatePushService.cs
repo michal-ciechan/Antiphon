@@ -200,8 +200,9 @@ public sealed class TrackerCardStatePushService : ICardStatePush
 
     /// <summary>
     /// CARD-2870: the comment goes out before the state, so when the state call failed after it, the comment is already on
-    /// the issue and no row says so. The issue itself is asked: a comment of this card with the same first line, not older
-    /// than the change it announces, is that comment. The slack is the comment pull's own, for two clocks.
+    /// the issue and no row says so. The issue itself is asked: when the newest state comment of this card, not older than
+    /// the change it announces, has the same first line, it is that comment. The slack is the comment pull's own, for two
+    /// clocks.
     /// </summary>
     private static async Task PostStateCommentOnceAsync(
         IBidirectionalIssueTracker tracker,
@@ -213,11 +214,17 @@ public sealed class TrackerCardStatePushService : ICardStatePush
     {
         var since = changedAt.AddSeconds(-60);
         var posted = await tracker.FetchCommentsSinceAsync(config, since, ct);
-        if (posted.Any(c => string.Equals(c.IssueExternalId, issueRef.ExternalId, StringComparison.Ordinal)
-                            && c.CreatedAt >= since
-                            && string.Equals(FirstLine(c.Body), FirstLine(body), StringComparison.Ordinal)
-                            && TrackerSyncMarkers.TryReadTrailingSystemCommentMarker(c.Body, out var cardId)
-                            && cardId == issueRef.CardId))
+        string[] headlines = [$"Card {issueRef.Card.Identifier} closed as ", $"Card {issueRef.Card.Identifier} reopened "];
+        // Only the newest one decides: closed, reopened and closed again within the slack is a new closing.
+        var last = posted
+            .Where(c => string.Equals(c.IssueExternalId, issueRef.ExternalId, StringComparison.Ordinal)
+                        && c.CreatedAt >= since
+                        && headlines.Any(h => c.Body.StartsWith(h, StringComparison.Ordinal))
+                        && TrackerSyncMarkers.TryReadTrailingSystemCommentMarker(c.Body, out var cardId)
+                        && cardId == issueRef.CardId)
+            .OrderBy(c => c.CreatedAt)
+            .LastOrDefault();
+        if (last is not null && string.Equals(FirstLine(last.Body), FirstLine(body), StringComparison.Ordinal))
             return;
 
         await tracker.PostCommentAsync(config, issueRef.ExternalId, body, ct);

@@ -550,6 +550,60 @@ public class TrackerBidirectionalSyncTests
         }
     }
 
+    /// <summary>CARD-2870: pushed content is public at once, so its stamp is saved at once. Otherwise each run that fails on
+    /// a later issue pushes and announces it again.</summary>
+    [Test]
+    public async Task Pushed_content_is_announced_once_when_a_later_issue_keeps_failing()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var tempRoot = NewTempRoot();
+        var clock = new FakeTimeProvider(FaultStart);
+        AppDbContext Open() => new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        try
+        {
+            await using (var seed = Open())
+            {
+                var graph = await SeedLinkedBoardAsync(seed, tempRoot, clock, origin: ExternalIssueOrigin.AntiphonExport);
+                var other = NewCard(graph, clock.GetUtcNow().UtcDateTime);
+                other.ExternalIssueRef = new ExternalIssueRef
+                {
+                    Id = Guid.NewGuid(), CardId = other.Id, Card = other, TrackerKind = TrackerKind.GitHubIssues,
+                    ExternalId = "acme/app#2", ExternalKey = "#2", Url = "https://github.test/2", RawPayloadJson = "{}",
+                    LastSyncedAt = clock.GetUtcNow().UtcDateTime, Origin = ExternalIssueOrigin.AntiphonExport,
+                    LastKnownExternalState = "open",
+                };
+                seed.Cards.Add(other);
+                await seed.SaveChangesAsync();
+            }
+
+            clock.Advance(TimeSpan.FromMinutes(1));
+            var labels = 0;
+            var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                Candidates = [Issue("acme/app#1", "open", "T", "B", []), Issue("acme/app#2", "open", "T", "B", [])],
+            };
+            var announced = new List<string>();
+            for (var run = 0; run < 4; run++)
+            {
+                labels = 0;
+                // The first issue gets its labels in the first run; the second one's always fail.
+                fake.Fault = c => c == "label" && (run > 0 || ++labels == 2) ? new HttpRequestException("label") : null;
+                await using var db = Open();
+                var board = (await NewSut(db, fake, clock).RunAsync(null, CancellationToken.None)).Boards.Single();
+                board.Error.ShouldNotBeNull();
+                announced.AddRange(board.Changes.Select(c => $"{c.Kind}{c.ExternalKey}"));
+                clock.Advance(TimeSpan.FromHours(3));
+            }
+
+            announced.Count(a => a.StartsWith("ContentPushed", StringComparison.Ordinal)).ShouldBe(1, string.Join(",", announced));
+            announced.ShouldBeUnique();
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, true); } catch (IOException) { }
+        }
+    }
+
     [Test]
     public async Task Loop_pin_b_Antiphon_comment_out_echo_stamps_ExternalCommentId_with_zero_new_rows()
     {

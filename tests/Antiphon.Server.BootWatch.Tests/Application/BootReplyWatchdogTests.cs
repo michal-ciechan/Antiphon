@@ -378,6 +378,51 @@ public class BootReplyWatchdogTests
         watches[mine.Single(id => id != failed)].ShouldBe(1, "the next session is still armed");
     }
 
+    private sealed class WatchNeverSaves(Guid bad) : SaveChangesInterceptor
+    {
+        public int Hits { get; private set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (eventData.Context!.ChangeTracker.Entries<AgentSession>()
+                .Any(e => e.State == EntityState.Modified && e.Entity.Id == bad))
+            {
+                Hits++;
+                throw new InvalidOperationException("this watch never saves");
+            }
+
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+    }
+
+    /// <summary>CARD-2870: wherever it stands in the list, a session whose watch never saves costs only its own watch.</summary>
+    [Test]
+    public async Task A_watch_that_never_saves_does_not_cost_the_other_sessions_theirs()
+    {
+        await using var a = new Scenario();
+        await using var b = new Scenario();
+        await using var c = new Scenario();
+        Guid[] all = [a.SessionId, b.SessionId, c.SessionId];
+        foreach (var scenario in new[] { a, b, c })
+            await scenario.SeedPromptAsync(minutesAgo: 1);
+
+        foreach (var bad in all)
+        {
+            await using (var reset = CreateContext())
+                await reset.AgentSessions.Where(s => all.Contains(s.Id)).ExecuteUpdateAsync(set => set
+                    .SetProperty(s => s.BootPromptSequence, (long?)null).SetProperty(s => s.BootReplyDueAt, (DateTime?)null));
+            var fault = new WatchNeverSaves(bad);
+            for (var tick = 0; tick < 3; tick++)
+                await a.SweepAsync(interceptor: fault);
+
+            fault.Hits.ShouldBe(3, "one try per tick");
+            await using var verify = CreateContext();
+            (await verify.AgentSessions.Where(s => all.Contains(s.Id) && s.BootPromptSequence == null).Select(s => s.Id).ToListAsync())
+                .ShouldBe([bad]);
+        }
+    }
+
     [Test]
     public async Task C1403_sweep_checks_unarmed_sessions_in_one_command()
     {

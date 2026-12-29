@@ -280,6 +280,9 @@ public sealed partial class AgentTaskDispatcher
                 catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
                     _logger.LogWarning(ex, "Deferred idle release of session {SessionId} for task {TaskId}", sessionId, task.Id);
+                    // The commit can have landed although its answer was lost: a stopped agent gets no fresh idle time.
+                    if (row.Agent.Status == AgentStatus.Stopped)
+                        retire.Remove(row.Agent);
                 }
                 continue;
             }
