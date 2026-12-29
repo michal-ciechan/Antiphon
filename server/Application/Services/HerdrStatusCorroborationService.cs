@@ -75,6 +75,7 @@ public sealed class HerdrStatusCorroborationService : IHerdrStatusCorroboration
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
+                work.Discard();
                 _logger.LogWarning(ex,
                     "Herdr corroboration failed for session {SessionId}; sweep continues", sessionId);
             }

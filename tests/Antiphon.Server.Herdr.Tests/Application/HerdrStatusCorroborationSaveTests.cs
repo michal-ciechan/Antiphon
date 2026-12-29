@@ -21,11 +21,13 @@ public sealed class HerdrStatusCorroborationSaveTests
     /// <summary>One session's incident that cannot be saved must not be sent again with the next session's: a row that
     /// never saves would silence every later session of the sweep.</summary>
     [Test]
-    public async Task An_incident_that_could_not_be_saved_is_not_sent_with_the_next_session()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task An_incident_that_could_not_be_saved_is_not_sent_with_the_next_session(bool cancelledByAnother)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var fault = new ThrowOnceSaveInterceptor(when: context => context.ChangeTracker.Entries<AgentIncident>()
-            .Any(e => e.State == EntityState.Added));
+            .Any(e => e.State == EntityState.Added), fault: cancelledByAnother ? new OperationCanceledException() : null);
         var client = DispatchProxy.Create<ISessionRunnerClient, HerdrStatusCorroborationUnitTests.RunnerProxy>();
         var now = DateTime.UtcNow;
         await using (var seed = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
