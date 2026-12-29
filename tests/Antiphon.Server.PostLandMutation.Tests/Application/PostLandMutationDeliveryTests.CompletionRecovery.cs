@@ -38,12 +38,12 @@ public sealed partial class PostLandMutationDeliveryTests
     public async Task C699_Recovery_error_sweeps_other_missed_events_without_waiting_fifteen_minutes()
     {
         var commands = new RecoveryCommands();
+        var fault = new QueueInsertFault();
         await using var settled = await SettleMutationAsync(new()
         {
-            ConfigureDbContext = o => o.AddInterceptors(commands),
-        });
-        await using (var db = settled.World.Host.CreateContext())
-            await db.SessionQueuedMessages.Where(m => m.SourceTaskId == settled.World.TaskId).ExecuteDeleteAsync();
+            ConfigureDbContext = o => o.AddInterceptors(commands, fault),
+        }, fault: fault);
+        fault.Triggered.ShouldBeTrue();
         // This witnesses recovery and stamping. An idle delivery can hold the queue lock,
         // leaving the second task for a five-second busy retry on this frozen clock.
         await SetWorkingAsync(settled.Bridge, settled.World.Host.Schema.ConnectionString, settled.Bridge.SessionId, true);
@@ -56,9 +56,7 @@ public sealed partial class PostLandMutationDeliveryTests
             var missed = Guid.NewGuid();
             await using (var db = settled.World.Host.CreateContext())
             {
-                await db.AgentTasks.Where(t => t.Id == settled.World.TaskId).ExecuteUpdateAsync(s => s
-                    .SetProperty(t => t.CompletionNoteQueuedAt, (DateTime?)null)
-                    .SetProperty(t => t.CompletionNoteDigest, (string?)null));
+                (await db.AgentTasks.SingleAsync(t => t.Id == settled.World.TaskId)).CompletionNoteQueuedAt.ShouldBeNull();
                 db.AgentTasks.Add(new AgentTask
                 {
                     Id = missed, RootTaskId = missed, Title = "missed event", Goal = "recover",
@@ -70,17 +68,17 @@ public sealed partial class PostLandMutationDeliveryTests
             }
             commands.FailNextRecoveryRead = true;
             settled.Bridge.Provider.GetRequiredService<CompletionNoteFlushQueue>().Recovery.Check(settled.World.TaskId);
+            // The worker's error must sweep the unrelated historical task on its own.
             await UntilAsync(async () =>
             {
                 await using var db = settled.World.Host.CreateContext();
-                return await db.AgentTasks.CountAsync(t => (t.Id == missed || t.Id == settled.World.TaskId)
-                    && t.CompletionNoteQueuedAt != null) == 2
-                    && commands.Failures == 1
-                    && await db.SessionQueuedMessages.CountAsync(m => m.SourceTaskId == missed) == 1
-                    && await db.SessionQueuedMessages.CountAsync(m => m.SourceTaskId == settled.World.TaskId) == 1;
-            }, "one targeted failure must sweep both the requested task and an unrelated missed event", 10);
+                return commands.Failures == 1 && await db.AgentTasks.AnyAsync(t => t.Id == missed && t.CompletionNoteQueuedAt != null);
+            }, "the error must wake the sweep before any new queue insert can signal it", 10);
+            await ScanCompletionAsync(settled);
             commands.Failures.ShouldBe(1);
             await using var verify = settled.World.Host.CreateContext();
+            (await verify.AgentTasks.CountAsync(t => (t.Id == missed || t.Id == settled.World.TaskId)
+                && t.CompletionNoteQueuedAt != null)).ShouldBe(2);
             (await verify.SessionQueuedMessages.CountAsync(m => m.SourceTaskId == missed)).ShouldBe(1);
             (await verify.SessionQueuedMessages.CountAsync(m => m.SourceTaskId == settled.World.TaskId)).ShouldBe(1);
         }
@@ -126,27 +124,28 @@ public sealed partial class PostLandMutationDeliveryTests
     public async Task C699_Settlement_event_recovers_failed_publication_without_polling()
     {
         var fault = new FailFirstCompletionInsert();
+        var commands = new RecoveryCommands();
         var clock = new RecoveryClock();
         CompletionNoteWorkHostedService? worker = null;
         try
         {
             await using var settled = await SettleMutationAsync(new()
             {
-                ConfigureDbContext = o => o.AddInterceptors(fault),
+                ConfigureDbContext = o => o.AddInterceptors(fault, commands),
             }, beforeSettlement: async h =>
             {
                 worker = RecoveryWorker(h, clock);
                 await worker.StartAsync(default);
                 await clock.TimerCreated.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                commands.Sql.Clear();
             });
             fault.Failures.ShouldBe(1);
-            await UntilAsync(async () =>
-            {
-                await using var db = settled.World.Host.CreateContext();
-                return await db.AgentTasks.AnyAsync(t => t.Id == settled.World.TaskId
-                    && t.CompletionNoteQueuedAt != null);
-            }, "settlement/publication failure must wake recovery without advancing the sweep clock", 5);
+            await UntilAsync(() => Task.FromResult(commands.Sql.Any(sql =>
+                sql.Contains("\"SourceLandingOperationId\" IS NOT NULL", StringComparison.Ordinal))),
+                "settlement must wake recovery without advancing the sweep clock", 5);
+            await ScanCompletionAsync(settled);
             await using var verify = settled.World.Host.CreateContext();
+            (await verify.AgentTasks.SingleAsync(t => t.Id == settled.World.TaskId)).CompletionNoteQueuedAt.ShouldNotBeNull();
             (await verify.SessionQueuedMessages.CountAsync(m => m.SourceTaskId == settled.World.TaskId)).ShouldBe(1);
             await worker!.StopAsync(default);
         }
@@ -164,6 +163,8 @@ public sealed partial class PostLandMutationDeliveryTests
         {
             ConfigureDbContext = o => o.AddInterceptors(fault),
         }, fault: fault);
+        fault.Triggered.ShouldBeTrue();
+        Guid? queuedId = null;
         for (var restart = 0; restart < 2; restart++)
         {
             var clock = new RecoveryClock();
@@ -172,9 +173,12 @@ public sealed partial class PostLandMutationDeliveryTests
             try
             {
                 await clock.TimerCreated.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                var note = await ScanCompletionAsync(settled);
+                queuedId ??= note.QueueMessageId.ShouldNotBeNull();
+                note.QueueMessageId.ShouldBe(queuedId);
                 await using var db = settled.World.Host.CreateContext();
                 (await db.AgentTasks.SingleAsync(t => t.Id == settled.World.TaskId)).CompletionNoteQueuedAt.ShouldNotBeNull();
-                (await db.SessionQueuedMessages.CountAsync(m => m.SourceTaskId == settled.World.TaskId)).ShouldBe(1);
+                (await db.SessionQueuedMessages.SingleAsync(m => m.SourceTaskId == settled.World.TaskId)).Id.ShouldBe(queuedId.Value);
             }
             finally { await worker.StopAsync(default); }
         }
