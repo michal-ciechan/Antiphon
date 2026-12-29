@@ -38,6 +38,7 @@
     <Compile Include="../Antiphon.SessionRunner.Tests/ScratchGit.cs" Link="TestHelpers/ScratchGit.cs" />
     <Compile Include="../Antiphon.SessionRunner.Tests/TestHelpers/PhoneHomeTestWebSocket.cs" Link="TestHelpers/PhoneHomeTestWebSocket.cs" />
     <Compile Include="../Shared/TestShell.cs" Link="TestHelpers/TestShell.cs" />
+    <Compile Include="../Antiphon.Tests/Application/ParallelWorlds.cs" Link="Linked/ParallelWorlds.cs" />
     <Compile Include="../Antiphon.Tests/ReflectionMode.cs" Link="ReflectionMode.cs" />
     <Compile Include="../Shared/NativeLinuxPolicyWitness.cs" Link="Shared/NativeLinuxPolicyWitness.cs" />
     <Compile Include="../Shared/NativeLinuxPolicyWitnessTests.cs" Link="Shared/NativeLinuxPolicyWitnessTests.cs" />
