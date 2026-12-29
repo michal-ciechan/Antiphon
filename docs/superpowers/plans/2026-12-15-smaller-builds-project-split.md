@@ -2249,6 +2249,60 @@ Without a price: AgentTaskWorktreeBaseResolverUnitTests, CardSiblingInspectionQu
 | Antiphon.Tests.Application.WorktreeStartRefDispatchTests | Antiphon.Tests | Antiphon.Server.DispatchBase.Tests |
 
 
+### Group 4c — The dispatch pipeline, holds, admission and handoffs
+
+25 classes with 190 methods and 298 cases leave Antiphon.Tests. Nothing of this is built or run yet.
+
+| New project | Classes | Methods | Cases | Seconds | What it takes |
+|---|---:|---:|---:|---:|---|
+| Antiphon.Server.DispatchPipeline.Tests | 20 | 164 | 226 | 1,284 | new, suite server-dispatch-pipeline: the pipeline status and its settings, holds, admission and sweeps, the refusals before a claim, the cancellation, the handoff to the next stage |
+| Antiphon.Server.Routing.Tests | 4 | 21 | 67 | 52 | placement when every runner is taken, the runner binding, the alias of a dispatched model |
+| Antiphon.Server.PostLandMutation.Tests | 1 | 5 | 5 | 28 | DispatcherLeaseSpanTests, because one case builds PostLandMutationWorld |
+
+**Against the cut.** Three classes stay, and four come along.
+
+- PipelineSpeedIntegrationTests stays, 49 cases. Its correction cases start the checkpoint tool, and it would be the only class of the new project that needs it. ReviewEvidence has that reference, but the class runs alone for 403 seconds, and with it that project would pass 30 minutes in one lane.
+- DispatchHoldLedgerTests stays, 45 cases. It finds the repository through DelegateScriptRunner, which brings Antiphon.Nightly. It also has a row in the CARD-2082 roster.
+- DispatchConcurrencyMigrationTests stays, 3 cases. The CARD-2082 roster has a row for it, and for this class alone the assembly census, and with it every Merge, would build the new project.
+- PreDispatchFailureDeliveryTests and RolePolicyToolBundleDispatchTests come from batches 4a and 4d. The first is built on the harness of the second.
+- CompletionWarningDeliveryTests comes from batch 4f, because PipelineHandoffPilotTests runs one of its tests.
+- DispatchCancellationTests came to master after the cut.
+
+**The helper commit.** PilotHost was nested in PipelineHandoffPilotTests, and the pipeline speed tests called three test methods of that class. They are PilotHost and PipelineHandoffScenarios now. Both files stay in Antiphon.Tests and the new project compiles them by link, because Antiphon.Tests.Support has no test host and Antiphon.Tests.Support.Web does not see C544World. DispatcherAdmissionFixture and LeaseSpanRecorder go with their only users.
+
+**No lane change.** Every limiter, key, marker and category is as before. The cut counted 1,369 seconds as one wide, and that was wrong: the 730 seconds of AgentTaskPipelineStatusTests have a limit of four. AgentTaskPipelineEndpointTests is in the same file and runs alone, for 12 seconds. With the strict lane, 429 seconds, that makes 441 seconds one wide, and PreDispatchFailureDeliveryTests (14 cases) without a price.
+
+Without a price: AgentTaskPipelineStatusServiceUnitTests, DispatchCancellationTests, DispatchHoldAttributionTests, DispatchModelAliasUnitTests, DispatcherLockedQueueTests, DispatcherSweepLifetimeRegistrationTests, DispatcherSweepLifetimeTests, KeepSixProjectionTests, KeepSixValidationTests, LeaseTurnScenarioTests, OrchestratorDispatchBudgetTests, PipelineHandoffObservationTests, PreDispatchFailureDeliveryTests, RoutingBindingCacheTests, RoutingSessionRunnerClientForwardingTests.
+
+| Class | Old project | New project |
+|---|---|---|
+| Antiphon.Tests.Application.AgentTaskPipelineEndpointTests | Antiphon.Tests | Antiphon.Server.DispatchPipeline.Tests |
+| Antiphon.Tests.Application.AgentTaskPipelineStatusServiceUnitTests | Antiphon.Tests | Antiphon.Server.DispatchPipeline.Tests |
+| Antiphon.Tests.Application.AgentTaskPipelineStatusTests | Antiphon.Tests | Antiphon.Server.DispatchPipeline.Tests |
+| Antiphon.Tests.Application.CompletionWarningDeliveryTests | Antiphon.Tests | Antiphon.Server.DispatchPipeline.Tests |
+| Antiphon.Tests.Application.DispatchCancellationTests | Antiphon.Tests | Antiphon.Server.DispatchPipeline.Tests |
+| Antiphon.Tests.Application.DispatchHoldAttributionTests | Antiphon.Tests | Antiphon.Server.DispatchPipeline.Tests |
+| Antiphon.Tests.Application.DispatchHoldVisibilityTests | Antiphon.Tests | Antiphon.Server.DispatchPipeline.Tests |
+| Antiphon.Tests.Application.DispatchModelAliasUnitTests | Antiphon.Tests | Antiphon.Server.Routing.Tests |
+| Antiphon.Tests.Application.DispatcherAdmissionSchedulingTests | Antiphon.Tests | Antiphon.Server.DispatchPipeline.Tests |
+| Antiphon.Tests.Application.DispatcherLeaseSpanTests | Antiphon.Tests | Antiphon.Server.PostLandMutation.Tests |
+| Antiphon.Tests.Application.DispatcherLockedQueueTests | Antiphon.Tests | Antiphon.Server.DispatchPipeline.Tests |
+| Antiphon.Tests.Application.DispatcherSweepLifetimeRegistrationTests | Antiphon.Tests | Antiphon.Server.DispatchPipeline.Tests |
+| Antiphon.Tests.Application.DispatcherSweepLifetimeTests | Antiphon.Tests | Antiphon.Server.DispatchPipeline.Tests |
+| Antiphon.Tests.Application.EffectiveSettingsPipelineTests | Antiphon.Tests | Antiphon.Server.DispatchPipeline.Tests |
+| Antiphon.Tests.Application.KeepSixProjectionTests | Antiphon.Tests | Antiphon.Server.DispatchPipeline.Tests |
+| Antiphon.Tests.Application.KeepSixValidationTests | Antiphon.Tests | Antiphon.Server.DispatchPipeline.Tests |
+| Antiphon.Tests.Application.LeaseTurnScenarioTests | Antiphon.Tests | Antiphon.Server.DispatchPipeline.Tests |
+| Antiphon.Tests.Application.OrchestratorDispatchBudgetTests | Antiphon.Tests | Antiphon.Server.DispatchPipeline.Tests |
+| Antiphon.Tests.Application.PipelineHandoffObservationTests | Antiphon.Tests | Antiphon.Server.DispatchPipeline.Tests |
+| Antiphon.Tests.Application.PipelineHandoffPilotTests | Antiphon.Tests | Antiphon.Server.DispatchPipeline.Tests |
+| Antiphon.Tests.Application.PreDispatchFailureDeliveryTests | Antiphon.Tests | Antiphon.Server.DispatchPipeline.Tests |
+| Antiphon.Tests.Application.RolePolicyToolBundleDispatchTests | Antiphon.Tests | Antiphon.Server.DispatchPipeline.Tests |
+| Antiphon.Tests.Application.RoutingExhaustedPlacementTests | Antiphon.Tests | Antiphon.Server.Routing.Tests |
+| Antiphon.Tests.Infrastructure.RoutingBindingCacheTests | Antiphon.Tests | Antiphon.Server.Routing.Tests |
+| Antiphon.Tests.Infrastructure.RoutingSessionRunnerClientForwardingTests | Antiphon.Tests | Antiphon.Server.Routing.Tests |
+
+
 ### Groups 4 and 5 — the cut and the order
 
 Read on 90d314836b and on master 31f53d8078 of 2026-12-28. The commits are those of seven days on master that touched a test file of the area; the first number leaves out the split itself, generated files and commits that touch more than 30 test files.
@@ -2278,7 +2332,7 @@ Five linked mirror classes have no file here and are not in the table.
 |---|---|---|---:|---:|---:|---:|---:|
 | 1 | 5a | Review evidence, verification rounds, interim verification. Prepared on refactor/split-group5a-review-evidence | 34 | 338 | 2,696 | 15 | 2 |
 | 2 | 4a | The base of a dispatched worktree: selection, siblings, notifications. Prepared on refactor/split-group4a-dispatch-base | 25 | 516 | 4,236 | 9 | 6 |
-| 3 | 4c | Pipeline status, speed and handoff, holds, admission, sweeps | 24 | 346 | 1,553 | 14 | 9 |
+| 3 | 4c | Pipeline status and handoff, holds, admission, sweeps. Prepared on refactor/split-group4c-dispatch-pipeline | 25 | 298 | 1,364 | 15 | 9 |
 | 4 | 5c | Scripts and the two stacks, as far as the CARD-2082 roster lets them go | 24 | 411 | 81 | 20 | 14 |
 | 5 | 4b | Channels, distillation and the outbound transport | 28 | 482 | 2,868 | 15 | 19 |
 | 6 | 4d | Task create, list, capability, pricing | 44 | 578 | 537 | 24 | 20 |
@@ -2299,8 +2353,9 @@ The replies and the dispatcher were changed 40 and 48 times in the last week. Th
 | 4b | Antiphon.Server.OutboundDelivery.Tests | 9 | 122 | 1,057 | 1,057 | 6 (2) |
 | 4b | Antiphon.Server.Channels.Tests | 11 | 217 | 200 | 194 | 5 (0) |
 | 4b | Antiphon.Server.Distillation.Tests | 5 | 124 | 330 | 330 | 3 (2) |
-| 4c | Antiphon.Server.DispatchPipeline.Tests (new) | 20 | 279 | 1,501 | 1,369 | 11 (0) |
+| 4c | Antiphon.Server.DispatchPipeline.Tests (new) | 20 | 226 | 1,284 | 441 | 12 (1) |
 | 4c | Antiphon.Server.Routing.Tests | 4 | 67 | 52 | 52 | 3 (0) |
+| 4c | Antiphon.Server.PostLandMutation.Tests | 1 | 5 | 28 | 28 | 0 (0) |
 | 4d | Antiphon.Server.TaskCreate.Tests (new) | 43 | 570 | 521 | 48 | 24 (0) |
 | 4e | Antiphon.Server.DispatchRecovery.Tests (new) | 1 | 567 | 3,505 | 0 | 0 (0) |
 | 4e | Antiphon.Server.Dispatcher.Tests (new) | 22 | 280 | 100 | 17 | 17 (0) |
@@ -2323,29 +2378,29 @@ The replies and the dispatcher were changed 40 and 48 times in the last week. Th
 
 So Antiphon.Tests can shrink to about 63 classes with 678 cases, and to 25 with 422 if the rules move too.
 
-### After group 5a — Map of what Antiphon.Tests still holds
+### After group 4c — Map of what Antiphon.Tests still holds
 
-418 classes with about 3,845 methods and 6,038 cases. The rows are the count after group 1 without the classes that left with groups 2, 3 and 5a. The column "Names no server type" of the rows that lost classes in group 3 was not counted again and is empty there. MatrixChildReceiptTests, which left with group 2, is still in the row of its old area. It takes the larger of two counts, the source text and the last discovery, because a data source can run code. Seconds are the sum of the last recorded class costs, and only a third of the classes have one. Heat counts the commits since 2026-12-12, without the split commits and without commits that touch more than 30 files: quiet is below 8, warm below 20, hot from 20. It matters less now, because the landings are short and the other sessions pause for them.
+369 classes with about 3,466 methods and 5,250 cases. The total is a new count. The rows are the count after group 1 without the classes that left since, so they do not add up to it exactly. The column "Names no server type" of the rows that lost classes in group 3 was not counted again and is empty there. MatrixChildReceiptTests, which left with group 2, is still in the row of its old area. It takes the larger of two counts, the source text and the last discovery, because a data source can run code. Seconds are the sum of the last recorded class costs, and only a third of the classes have one. Heat counts the commits since 2026-12-12, without the split commits and without commits that touch more than 30 files: quiet is below 8, warm below 20, hot from 20. It matters less now, because the landings are short and the other sessions pause for them.
 
 | Group | Area | Classes | Methods | Cases | Names no server type | Seconds | Heat |
 |---|---|---:|---:|---:|---:|---:|---|
 | 1 | **Without the server** | done | | | | | |
-| 2 | **Landing, what is left** | 13 | 81 | 141 | | | |
-| | Classes that wait for another group | 13 | 81 | 141 | | | |
+| 2 | **Landing, what is left** | 11 | 73 | 131 | | | |
+| | Classes that wait for another group | 11 | 73 | 131 | | | |
 | 3 | **Sessions and runners** | 30 | 137 | 166 |  | 131 |  |
 | | Session runtime | 2 | 9 | 9 |  | - | hot |
 | | Grok, Codex and Claude | 22 | 73 | 75 |  | 7 | hot |
 | | Runner and phone home | 1 | 1 | 1 |  | 4 | hot |
 | | Session queue | 4 | 50 | 53 |  | 120 | hot |
 | | Standing sessions and specialists | 1 | 4 | 28 |  | - | warm |
-| 4 | **Dispatch and replies** | 176 | 2035 | 3563 | 48 | 14100 | |
-| | Dispatcher | 71 | 786 | 1715 | 24 | 8856 | hot |
-| | Task reply and settlement | 30 | 487 | 719 | 0 | 1447 | hot |
-| | Task create and list | 44 | 426 | 584 | 0 | 708 | hot |
+| 4 | **Dispatch and replies** | 131 | 1665 | 2801 | | 8887 | |
+| | Dispatcher | 29 | 415 | 985 | | 4072 | hot |
+| | Task reply and settlement | 29 | 504 | 708 | 0 | 1214 | hot |
+| | Task create and list | 42 | 410 | 563 | 0 | 512 | hot |
 | | Channels and distillation | 28 | 308 | 514 | 24 | 2868 | warm |
 | | Parking and task ceilings | 2 | 27 | 27 | 0 | 201 | quiet |
 | | Delegate CLI | 1 | 1 | 4 | 0 | 20 | quiet |
-| 5 | **The rest** | 200 | 1596 | 2172 |  | 984 |  |
+| 5 | **The rest** | 199 | 1591 | 2164 |  | 968 |  |
 | | Platform and hosting | 48 | 363 | 475 | 4 | 91 | hot |
 | | Review evidence | 18 | 65 | 144 |  | - | warm |
 | | Test infrastructure | 37 | 253 | 384 |  | 637 | hot |
@@ -2358,12 +2413,11 @@ So Antiphon.Tests can shrink to about 63 classes with 678 cases, and to 25 with 
 | | Repository mirrors | 3 | 30 | 30 | 30 | - | quiet |
 | | Cards and boards | 3 | 18 | 18 | 0 | 30 | quiet |
 | | Expectations | 1 | 8 | 9 | 0 | - | quiet |
-| | Instructions and bundles | 1 | 5 | 8 | 0 | 16 | quiet |
 
 The order is the order of the groups. Channels are in group 4, because three of their classes settle tasks with the private service harness of AgentTaskReplyIntegrationTests. What is left of group 3 are the 30 classes that stay, in the section above, and MatrixChildReceiptTests, which left already.
 
 **What groups 4 and 5 find in Support now.** The worlds of the review evidence and the completion (C544World and its rig), RunnerSyncKit, RemoteWorkspacePreparerFixture, RefOnlyDispatchFixture, RunnerSettlementWorld, DefaultRunnerKit, the agent control and supervision fixtures, InternalDecisionFixtures, DispatchBaseGuardFixture, DecisionQuestionTestService, and the session state, transcript and launch fixtures of 3b. LoadTimeoutParallelLimit and AbsenceCertificateShape stay compiled by link.
 
-**What group 4 has to bring itself.** DispatchSiblingSeed and SiblingInspectionDispatch (five classes each), the harness nested in AgentTaskReplyIntegrationTests (five classes and TerminalTaskResidueTests) and the one nested in AgentTaskDispatchBaseGuardTests (four and DelegateBranchDeliveryTests). DelegateBranchDeliveryTests, SourceLandingCapabilityDeferTests and TerminalTaskResidueTests wait for it since group 2.
+**What group 4 still has to bring itself.** The harness nested in AgentTaskReplyIntegrationTests: five classes, SiblingToolReportBoundaryTests and TerminalTaskResidueTests use it, and the last waits for it since group 2. The seeds of the dispatch base are in Support since group 4a.
 
 The cut of groups 4 and 5, their order and what stays for good are in the section above.
