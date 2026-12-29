@@ -236,11 +236,12 @@ public partial class AgentTaskReplyIntegrationTests
             services.AddSingleton<TimeProvider>(clock));
         var settings = new DelegationSettings();
         var service = CreateService(factory, settings, clock);
-        var (task, session) = await AskAsync(workspace.Path, kind, service, refine: true);
+        var (task, session) = await AskAsync(workspace.Path, kind, service, refine: true, clock: clock);
         await service.AnswerAsync(task.Id, "Use master.", default);
         await using var db = CreateContext();
         var inputs = db.SessionQueuedMessages.AsNoTracking().Where(m => m.AgentSessionId == session);
         var correction = await inputs.OrderBy(m => m.Sequence).FirstAsync();
+        correction.CreatedAt.ShouldBeGreaterThanOrEqualTo(task.DispatchedAt.ShouldNotBeNull());
         await SeedTurnAsync(session, correction.Body, "Correction only.");
         await service.OnTurnEndAsync(session, default);
         var tasks = db.AgentTasks.AsNoTracking().Where(t => t.Id == task.Id);
@@ -302,7 +303,8 @@ public partial class AgentTaskReplyIntegrationTests
     }
 
     private static async Task<(AgentTask Task, Guid Session)> AskAsync(
-        string path, AgentKind kind, AgentTaskReplyService service, bool refine, bool secondCorrection = false)
+        string path, AgentKind kind, AgentTaskReplyService service, bool refine, bool secondCorrection = false,
+        FakeTimeProvider? clock = null)
     {
         var parent = await SeedSessionAsync(path);
         var (task, session) = await SeedDispatchedTaskAsync(path, parent, t => t.AgentKind = kind);
@@ -310,6 +312,8 @@ public partial class AgentTaskReplyIntegrationTests
         (await db.AgentSessions.SingleAsync(s => s.Id == session)).AgentKind = kind;
         db.TranscriptEntries.Add(NewEntry(session, 1, TranscriptKinds.UserPrompt, DelegationReportFormatter.TaskMarker(task.Id)));
         await db.SaveChangesAsync();
+        // The dispatch seed uses wall time. A correction from before dispatch belongs to a different attempt.
+        clock?.SetUtcNow(DateTimeOffset.UtcNow);
         if (refine) await service.RefineAsync(task.Id, "Use separate paths.", default);
         if (secondCorrection) await service.RefineAsync(task.Id, "Check both paths.", default);
         await FinishAsync(service, task, session, "Which branch?", "blocked");

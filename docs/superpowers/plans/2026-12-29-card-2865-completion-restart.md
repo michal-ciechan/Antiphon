@@ -31,7 +31,7 @@ The initial CP-3 produced a 74 MiB TUnit report over the 25 MiB evidence limit. 
 | CP-9 | Final | CP-2 | reply-9 | `/*/*/AgentTaskReplyIntegrationTests/a*` | R-1 | Reply partition | 119 | 5 |
 | CP-10 | Final | CP-2 | reply-10 | `/*/*/AgentTaskReplyIntegrationTests/(C0*)\|(C1*)\|(C2*)\|(C6*)\|(C7*)\|(Cy*)` | R-1 | Reply partition | 99 | 5 |
 | CP-11 | Final | CP-2 | reply-11 | `/*/*/AgentTaskReplyIntegrationTests/C5*` | R-1 | Reply partition | 125 | 5 |
-| CP-12 | Final | CP-2 | reply-12 | `/*/*/AgentTaskReplyIntegrationTests/(u*)\|(c*)\|(t*)\|(b*)\|(r*)\|(D*)\|(I*)\|(G*)\|(P*)\|(m*)\|(s*)\|(g*)` | R-1 | Reply partition | 58 | 5 |
+| CP-12 | Final | CP-2 | reply-12 | `/*/*/AgentTaskReplyIntegrationTests/(u*)\|(co*)\|(t*)\|(b*)\|(r*)\|(D*)\|(I*)\|(G*)\|(P*)\|(m*)\|(s*)` | R-1 | Reply partition | 58 | 5 |
 | CP-13 | Final | CP-2 | roster-13 | `/*/*/ProcessSpawnLimitTests/*` | R-2 | Spawn roster | 1 | 3 |
 | CP-14 | Final | tests/Antiphon.Tests.AssemblyCensus | roster-14 | `/*/*/CheckpointLaneCensusTests/*` | R-2 | Spawn roster | 1 | 3 |
 | CP-15 | Final | tests/Antiphon.SessionRunner.Tests | roster-15 | `/*/*/ProcessSpawnLimitTests/*` | R-2 | Spawn roster | 1 | 3 |
