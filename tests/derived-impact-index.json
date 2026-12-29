@@ -30621,26 +30621,34 @@
     },
     {
       "path": "tests/Shared/ReadOnlyDirectory.cs",
-      "classes": 63,
+      "classes": 74,
       "reason": "cap",
-      "owed": 38,
+      "owed": 49,
       "first": [
+        "UnsafeDeleteRecoveryTests",
+        "AgentTaskDispatchBaseGuardTests",
+        "AnchoredPathDeleteWitnessTests",
+        "AppHostWorktreeGuardTests",
+        "BaselineComparerTests",
+        "C1818GcOwnerRobustnessTests",
         "C487ReadOnlyCleanupWitnessTests",
-        "CardCliE2ETests",
-        "CardReviewServiceIntegrationTests",
-        "CheckpointShapeConflictTests",
-        "CheckpointTaskScriptTests",
-        "CheckpointWindowsAnchoredDeleteTests",
-        "ContractSnapshotTests",
-        "DelegateCheckProbeTests"
+        "CardCliE2ETests"
       ],
       "owedClasses": [
+        "AgentTaskDispatchBaseGuardTests",
+        "AnchoredPathDeleteWitnessTests",
+        "AppHostWorktreeGuardTests",
+        "BaselineComparerTests",
+        "C1818GcOwnerRobustnessTests",
         "C487ReadOnlyCleanupWitnessTests",
         "CardCliE2ETests",
         "CardReviewServiceIntegrationTests",
+        "CheckpointBuildBindingPathTests",
+        "CheckpointOpenFlagTests",
         "CheckpointShapeConflictTests",
         "CheckpointTaskScriptTests",
         "CheckpointWindowsAnchoredDeleteTests",
+        "CheckpointWindowsAnchoredPathDeleteWitnessTests",
         "ContractSnapshotTests",
         "DelegateCheckProbeTests",
         "DevAspireTests",
@@ -30671,15 +30679,18 @@
         "ShellFixtureLineEndingContractTests",
         "SolutionImpactTests",
         "SourceRevisionStampContractTests",
+        "TempRootSweepAnchoredDeleteTests",
+        "UnsafeDeleteRecoveryTests",
         "VolumeRetirementContentTests",
+        "WorktreeOutputLockTests",
         "WorktreeTreeListingTests"
       ]
     },
     {
       "path": "tests/Shared/TestHelperOutput.cs",
-      "classes": 62,
+      "classes": 63,
       "reason": "cap",
-      "owed": 37,
+      "owed": 38,
       "first": [
         "CodexProviderEndpointProjectionTests",
         "DelegationBriefCeilingPtyTests",
@@ -30692,6 +30703,7 @@
       ],
       "owedClasses": [
         "Card1277PtyHostFixtureTests",
+        "CheckpointRecoveryWindowsTests",
         "CheckpointRepeatHostTests",
         "CheckpointTempLifecycleTests",
         "CheckpointTerminalReceiptTests",
@@ -73150,6 +73162,7 @@
         "CheckpointHeadSourceInProcessTests",
         "CheckpointOwnedOutputTests",
         "CheckpointReceiptSafetyTests",
+        "CheckpointRecoveryWindowsTests",
         "CheckpointShadowCustodyTests",
         "CheckpointSourceExecutionTests",
         "CheckpointSourceGitBoundsTests",
@@ -73163,7 +73176,8 @@
         "OutputCleanupContractTests",
         "OutputCleanupTests",
         "ReportBudgetWorkspacePortabilityTests",
-        "SafeDeleteTrackedPathDifferentialTests"
+        "SafeDeleteTrackedPathDifferentialTests",
+        "TimeoutProcessContractTests"
       ]
     },
     {
@@ -75222,6 +75236,7 @@
         "C0824WindowsSlotHolderTests",
         "C0824WorkspaceSlotServerTests",
         "ChannelReplyAttachmentReaderWindowsTests",
+        "CheckpointRecoveryWindowsTests",
         "DesktopAppHostProcessLifetimeTests",
         "DirectoryLinkFixtureWindowsTests",
         "HerdrLabelFollowSchedulingTests",
@@ -75274,14 +75289,13 @@
     {
       "path": "tests/Shared/ReadOnlyDirectory.cs",
       "classes": [
-        "AgentTaskDispatchBaseGuardTests",
         "AgentTaskLandBareRepositoryCleanupTests",
-        "AppHostWorktreeGuardTests",
         "C0824WorkspaceSlotCustodyTests",
         "C0824WorkspaceSlotResetTests",
         "C1441RunnerGitMaintenanceTests",
         "C1817RunnerRepositoryMaintenanceTests",
-        "C1818GcOwnerRobustnessTests",
+        "CheckpointEofStallTests",
+        "CheckpointTempScopeTests",
         "CompletedCardWorkspaceRemovalTests",
         "GitRepositoryContractTests",
         "GitWorkspaceRepositoryProbeTests",
@@ -75290,6 +75304,7 @@
         "LandNonCodeSkipTests",
         "LibGit2WorktreeAddVsGitTests",
         "OutputCleanupContractTests",
+        "OutputCleanupTests",
         "PostLandEarlyWarningTests",
         "QualificationCheckoutSourceTests",
         "QualificationRestartTests",
