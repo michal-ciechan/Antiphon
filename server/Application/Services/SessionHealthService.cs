@@ -174,6 +174,7 @@ public sealed class SessionHealthService
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                _work.Discard();
                 _logger.LogWarning(ex,
                     "Session health pass failed for agent {AgentName} session {SessionId}", agent.Name, session.Id);
             }
@@ -273,11 +274,12 @@ public sealed class SessionHealthService
         entry.ConsecutiveZeroConnProbes = 0;
         if (!entry.DegradedAlerted)
         {
-            entry.DegradedAlerted = true;
             await RecordAsync(agent.Id, session.Id, AgentIncidentKind.RcDegraded, AlertSeverity.Warning,
                 "Remote-control bridge has zero connections while the child reports armed; "
                 + "degrading monitoring rather than sending /remote-control or restarting.",
                 ct);
+            // Only once it is stored: a failed save reports it again after the next streak.
+            entry.DegradedAlerted = true;
             _logger.LogWarning(
                 "Agent {AgentName}: RC bridge degraded on session {SessionId}; not re-arming or killing",
                 agent.Name, session.Id);

@@ -56,6 +56,49 @@ public class SessionHealthTests
         }
     }
 
+    /// <summary>One agent's incident that cannot be saved must not be sent again with the next agent's, and must still be
+    /// reported by a later tick.</summary>
+    [Test]
+    public async Task An_incident_that_could_not_be_saved_is_not_sent_with_the_next_agent_and_is_reported_later()
+    {
+        var tempRoot = NewTempRoot();
+        try
+        {
+            // The alert's save carries the incident and survives a failure on its own; the incident's save after it does not.
+            static bool Incident(DbContext db) => db.ChangeTracker.Entries<AgentIncident>()
+                .Any(e => e.State == EntityState.Added && e.Entity.Kind == AgentIncidentKind.RcDegraded);
+            static bool Alert(DbContext db) => db.ChangeTracker.Entries<Alert>().Any(e => e.State == EntityState.Added);
+            await using var harness = BuildHarness(tempRoot, saveFaults:
+            [
+                new ThrowOnceSaveInterceptor(when: db => Incident(db) && Alert(db)),
+                new ThrowOnceSaveInterceptor(when: db => Incident(db) && !Alert(db)),
+            ]);
+            var one = await CreateSupervisedRunningAgentAsync(harness, tempRoot);
+            var two = await CreateSupervisedRunningAgentAsync(harness, tempRoot);
+            harness.Runner.Sessions = [RunnerDto(one.SessionId, pid: 4242, lastSeq: 10), RunnerDto(two.SessionId, pid: 4243, lastSeq: 10)];
+            harness.Probe.Armed = true;
+            harness.Probe.Connections = 0;
+            async Task<int> ReportedAsync()
+            {
+                await using var verify = CreateContext();
+                return await verify.AgentIncidents.CountAsync(i => i.Kind == AgentIncidentKind.RcDegraded
+                    && (i.AgentId == one.Agent.Id || i.AgentId == two.Agent.Id));
+            }
+
+            await harness.Health().TickAsync(CancellationToken.None);
+            await harness.Health().TickAsync(CancellationToken.None);
+            (await ReportedAsync()).ShouldBe(1);
+
+            await harness.Health().TickAsync(CancellationToken.None);
+            await harness.Health().TickAsync(CancellationToken.None);
+            (await ReportedAsync()).ShouldBe(2);
+        }
+        finally
+        {
+            await CleanupAsync(tempRoot);
+        }
+    }
+
     [Test]
     public async Task C514_Repeated_rc_degradation_never_kills()
     {
@@ -342,7 +385,8 @@ public class SessionHealthTests
 
     private static Harness BuildHarness(
         string tempRoot,
-        int idleQuietMinutes = 0)
+        int idleQuietMinutes = 0,
+        ThrowOnceSaveInterceptor[]? saveFaults = null)
     {
         var clock = new MutableTimeProvider(DateTimeOffset.UtcNow);
         var runner = new ControllableRunnerClient();
@@ -355,7 +399,7 @@ public class SessionHealthTests
             {
                 npgsql.MigrationsAssembly(AppDbContext.MigrationsAssembly);
                 npgsql.SetPostgresVersion(16, 0);
-            }));
+            }).AddInterceptors(saveFaults ?? []));
         var eventBus = new MockEventBus();
         services.AddSingleton(eventBus);
         services.AddSingleton<IEventBus>(eventBus);
