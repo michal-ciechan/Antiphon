@@ -473,7 +473,6 @@ public sealed partial class ImpactedClassesSelectorTests
         + "|(C0824RefOnlyLandingTests*)|(C0824RefOnlyReceiptTests*)"
         // CARD-2422: the layering-guard row selects the guard for every server source path.
         + "|(C1729LayeringGuardTests*)"
-        + "|(CheckNoteDeliveryHandoffTests*)"
         + "|(CompletionNoteDurableSweepTests*)"
         + "|(DispatchBaseNotificationTests*)"
         + "|(LandEvidenceWarningDeliveryTests*)"
@@ -602,9 +601,10 @@ public sealed partial class ImpactedClassesSelectorTests
         ran.Exit.ShouldBe(0, ran.Text);
         using var json = JsonDocument.Parse(ran.Stdout);
         json.RootElement.GetProperty("treenodeFilter").GetString().ShouldBe(LandNotificationDerivedFilter);
-        // The sweep now exercises receipt delivery. The displaced reader stays in the capped remainder.
+        // The sweep and the prune tests (CARD-2878) exercise receipt delivery. The displaced readers stay in the capped remainder.
         var owed = json.RootElement.GetProperty("owed").EnumerateArray().Single(row => row.GetProperty("path").GetString() == path);
         Strings(owed, "first").ShouldContain("AgentTaskCommitEndpointTests");
+        Strings(owed, "first").ShouldContain("CheckNoteDeliveryHandoffTests");
         // The printed treenodeFilter stays the Antiphon.Tests row; the E2E row is the Linux probe only.
         FilterRows(json.RootElement, "filters").ShouldBe([
             ("tests/Antiphon.E2E", e2e),
@@ -614,6 +614,7 @@ public sealed partial class ImpactedClassesSelectorTests
             ("tests/Antiphon.Server.LandPublication.Tests", "/*/*/(AgentTaskLandNotificationRecoveryTests*)|(AgentTaskLandPublicationTests*)/*"),
             ("tests/Antiphon.Server.PostLandMutation.Tests", "/*/*/(PostLandMutationDeliveryTests*)/*"),
             ("tests/Antiphon.Server.ReceiptScan.Tests", "/*/*/(LandNotificationDestinationUnitTests*)|(LandReceiptScanCacheTests*)|(ReceiptScanDestinationIntegrationTests*)/*"),
+            ("tests/Antiphon.Server.SessionQueue.Tests", "/*/*/(C2878PruneTests*)/*"),
             ("tests/Antiphon.Server.TaskParking.Tests", "/*/*/(BlockedTaskParkDeliveryTests*)/*"),
             ("tests/Antiphon.Server.WorktreeCleanup.Tests", "/*/*/(WorktreeLandingCleanupRetryTests*)/*"),
             ("tests/Antiphon.Tests", LandNotificationDerivedFilter),
