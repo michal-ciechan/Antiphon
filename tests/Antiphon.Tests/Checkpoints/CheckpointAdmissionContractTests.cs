@@ -260,7 +260,7 @@ public sealed class CheckpointAdmissionContractTests : CheckpointTestBase
         failed.When(CheckpointFixtures.IsRun, (request, _) =>
         {
             CheckpointFixtures.WriteResults(CheckpointFixtures.TrxFile(request), ("N.Proof.assertion", "Failed"), ("N.Proof.control", "Passed"));
-            return Task.FromResult(new DriverResult(1, "", ""));
+            return Task.FromResult(new DriverResult(2, "", ""));
         });
         var failedRuntime = new CheckpointApp.Runtime { EnvironmentLookup = _ => null, HostSnapshotText = "fixture", GitSnapshotText = "fixture", SourceBranch = "fixture", SourceCapture = _ => CheckpointFixtures.CleanSource(),
             Driver = failed, Slots = new FixedSlotClient("off"), Output = TextWriter.Null };

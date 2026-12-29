@@ -1281,7 +1281,7 @@ public sealed class RunSchedulerTests : CheckpointTestBase
         {
             CheckpointFixtures.WriteResults(CheckpointFixtures.TrxFile(request),
                 ("Antiphon.Tests.ExampleSurfaceTests.case", fails ? "Failed" : "Passed"));
-            return Task.FromResult(new DriverResult(fails ? 1 : 0, "", ""));
+            return Task.FromResult(new DriverResult(fails ? 2 : 0, "", ""));
         });
         using var deadline = new CancellationTokenSource(ArmHangBound);
         var started = System.Diagnostics.Stopwatch.GetTimestamp();

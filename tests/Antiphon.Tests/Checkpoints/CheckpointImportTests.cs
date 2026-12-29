@@ -221,7 +221,8 @@ public sealed class CheckpointImportTests : CheckpointTestBase
         {
             var first = request.Arguments.Contains("run.trx");
             CheckpointFixtures.WriteResults(CheckpointFixtures.TrxFile(request), (flaky, first ? "Failed" : "Passed"));
-            return Task.FromResult(new DriverResult(first ? 1 : 0, "", ""));
+            // Only a zero exit still reaches a known-flaky rerun (CARD-2859).
+            return Task.FromResult(new DriverResult(0, "", ""));
         });
         var retryEnvironment = new Dictionary<string, string> { [name] = "target-only" };
         // CARD-1267: a no-build row needs the build-source receipt of the output it reuses, or it

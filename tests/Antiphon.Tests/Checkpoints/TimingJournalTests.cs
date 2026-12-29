@@ -133,7 +133,7 @@ public sealed class TimingJournalTests : CheckpointTestBase
         driver.When(CheckpointFixtures.IsRun, (request, _) =>
         {
             CheckpointFixtures.WriteResults(CheckpointFixtures.TrxFile(request), ("Antiphon.Tests.Sample.alpha", "Failed"));
-            return Task.FromResult(new DriverResult(1, "", ""));
+            return Task.FromResult(new DriverResult(2, "", ""));
         });
         var working = Fresh("work");
         Directory.CreateDirectory(Path.Combine(working, "tests/Antiphon.Tests"));

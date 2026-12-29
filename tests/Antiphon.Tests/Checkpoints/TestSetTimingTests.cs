@@ -213,7 +213,7 @@ public sealed class TestSetTimingTests : CheckpointTestBase
         driver.When(CheckpointFixtures.IsRun, (request, _) =>
         {
             CheckpointFixtures.WriteResults(CheckpointFixtures.TrxFile(request), ("Antiphon.Tests.Sample.alpha", "Failed"));
-            return Task.FromResult(new DriverResult(1, "", ""));
+            return Task.FromResult(new DriverResult(2, "", ""));
         });
         var result = await Run(driver, Request("CP-fail", root, buildId: "build-a"));
         result.ExitCode.ShouldBe(ExitCodes.FailedTests);
