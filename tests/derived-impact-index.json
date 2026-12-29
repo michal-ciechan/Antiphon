@@ -23921,18 +23921,18 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionGeneration.cs",
-      "classes": 134,
+      "classes": 135,
       "reason": "cap",
-      "owed": 109,
+      "owed": 110,
       "first": [
+        "TranscriptSinceClientTests",
         "AgentSessionServiceIntegrationTests",
         "AgentSessionRuntimeTests",
         "RemoteControlModalPersistenceTests",
         "PhoneHomeLaunchConnectionLossTests",
         "RemoteControlConditionalInputTests",
         "AgentTaskReplyIntegrationTests",
-        "CodexStartupDeliveryTests",
-        "DataRetentionServiceTests"
+        "CodexStartupDeliveryTests"
       ],
       "owedClasses": [
         "AgentControlServiceIntegrationTests",
@@ -24041,6 +24041,7 @@
         "StandingRunnerCwdTests",
         "TaskSupervisionVisibilityTests",
         "TerminalSeatReleaseTests",
+        "TranscriptSinceClientTests",
         "UnixPtyArgvAdmissionTests",
         "WorkspaceSourceVerificationWireTests",
         "WorktreeDefaultCallerTests"
@@ -60885,13 +60886,13 @@
         "PhoneHomeTaskDispatchProjectionTests",
         "ResumeAfterRunnerMoveTests",
         "RunnerCapacityCountTests",
+        "RunnerClaudeAdapterEffortPromptTests",
         "RunnerMultilinePromptDeliveryTests",
         "RunnerReadJsonTests",
         "RunnerSessionGenerationTests",
         "RunnerTerminalSessionGenerationTests",
         "SessionReconciliationServiceTests",
-        "SessionRunnerGenerationWireTests",
-        "TranscriptSinceClientTests"
+        "SessionRunnerGenerationWireTests"
       ]
     },
     {
