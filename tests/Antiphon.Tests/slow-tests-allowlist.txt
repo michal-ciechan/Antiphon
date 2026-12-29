@@ -12,12 +12,6 @@ Antiphon.Tests.Application.BlockedTaskParkStateTests
 Antiphon.Tests.Scripts.MeasureSessionStateCacheScriptTests
 # CARD-0487: historical allowance, startup concurrency cost.
 Antiphon.Tests.ProgramStartupConcurrencyTests
-# CARD-0508: real Git default-branch selection and cherry containment.
-Antiphon.Tests.Application.WorktreeBaseSelectionTests
-# CARD-0540: real dispatcher/Git/schema checks; 20-tip probe census measured 59.3s, ordinary rows 3-39s.
-Antiphon.Tests.Application.AgentTaskDispatchBaseGuardTests
-# CARD-0508: real dispatcher claim capture against a real Git repo.
-Antiphon.Tests.Application.DispatchBaseNotificationTests
 # CARD-0487: historical allowance, headed slash-command reconciliation.
 Antiphon.Tests.Application.SlashCommandMenuReconciliationTests
 # CARD-0487: historical allowance, smoke factory/container cost.
@@ -46,28 +40,14 @@ Antiphon.Tests.Application.HerdrQueueReplyTests
 Antiphon.Tests.Application.AgentTaskScopedListTests
 # CARD-0515: factory-cloned database per HTTP case; same isolated-store inheritance as sibling endpoint tests.
 Antiphon.Tests.Application.AgentTaskScopedListEndpointTests
-# CARD-0613: real dispatcher tick, real Git worktree and occupied sibling branch per start-ref case.
-Antiphon.Tests.Application.WorktreeStartRefDispatchTests
 # CARD-0613: real dispatch, real divergent Git history, settlement and a 12-row delivery-recovery matrix.
 Antiphon.Tests.Application.ContinuationSettlementTests
-# CARD-0644: real Git fresh-worktree admission and dispatcher provisioning; 120s case budget.
-Antiphon.Tests.Application.WorktreeDefaultAdmissionTests
-# CARD-0644: real Git retired-worktree continuation at a frozen tip; 120s case budget.
-Antiphon.Tests.Application.WorktreeDefaultContinuationTests
 # CARD-0644: real Git/schema retained-caller regressions (factories, settlement, card launch, nightly guard); 120s case budget.
 Antiphon.Tests.Application.WorktreeDefaultCallerTests
 
 # CARD-0584: real queue timeout/retry, Postgres and runtime/publication replay.
 Antiphon.Tests.Application.ChannelPromptCorrelationTests
 
-# CARD-0442: real Git ancestry and isolated PostgreSQL candidate selection.
-Antiphon.Tests.Application.AgentTaskWorktreeBaseResolverTests
-# CARD-1480: real Git sync-debt source verification and isolated PostgreSQL candidate selection.
-Antiphon.Tests.Application.AgentTaskWorktreeBaseSyncDebtTests
-# CARD-0442: real create, dispatch and land against scratch Git and isolated PostgreSQL.
-Antiphon.Tests.Application.AgentTaskWorktreeContinuityTests
-# CARD-0442: real create admission and source-boundary fixtures.
-Antiphon.Tests.Application.AgentTaskWorktreeBaseCreateTests
 # CARD-0442: real delegate command POST and service-backed worktree preview.
 Antiphon.Tests.Application.DelegateScriptWorktreeBaseTests
 # CARD-0788: real completion outbox, busy caller, and recovery-cut delivery matrix.
@@ -85,13 +65,6 @@ Antiphon.Tests.Application.ChannelOutboundUnifiedTransportTests
 Antiphon.Tests.Application.ChannelOutboundProbeModelTests
 # CARD-1033: real Git, isolated PostgreSQL and local CardDone execute/cutoff/settling policy.
 Antiphon.Tests.Application.CardWorktreeCleanupRecoveryTests
-
-# CARD-1349: bounded inspection integration uses isolated PostgreSQL and owned real Git graphs.
-Antiphon.Tests.Application.DispatchSiblingInspectionTests
-# CARD-1349: off-tick inspection queue, claim fences and brief recovery on isolated PostgreSQL with real Git.
-Antiphon.Tests.Application.DispatcherSiblingInspectionSchedulingTests
-# CARD-1349: committed block logs and inspection attention on isolated PostgreSQL with real Git.
-Antiphon.Tests.Application.DispatchBaseInspectionDiagnosticsTests
 
 # CARD-1232: isolated PostgreSQL delivery recovery, persistence cuts and scratch-Git claim rollback; cold witness measured 18.7s.
 Antiphon.Tests.Application.PreDispatchFailureDeliveryTests

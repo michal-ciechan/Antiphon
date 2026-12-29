@@ -67,6 +67,7 @@
     <InternalsVisibleTo Include="Antiphon.Server.RunnerSettlement.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Sessions.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.ReviewEvidence.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.DispatchBase.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
   </ItemGroup>
   <ItemGroup>

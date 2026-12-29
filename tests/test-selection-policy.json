@@ -590,6 +590,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.DispatchBase\\.Tests/.*$",
+      "sets": [
+        "server.dispatch-base"
+      ],
+      "full": false,
+      "id": "P-SERVER-DISPATCH-BASE"
+    },
+    {
+      "partition": "",
       "pattern": "^tests/Antiphon\\.Server\\.ReviewEvidence\\.Tests/.*$",
       "sets": [
         "server.review-evidence"
@@ -5464,6 +5473,34 @@
       "members": [],
       "prerequisites": [],
       "id": "server.task-parking",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Server.DispatchBase.Tests/Antiphon.Server.DispatchBase.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds group 4a selects the tests of the base of a dispatched worktree on edits of their project. Server edits stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.dispatch-base",
       "platforms": [
         "any"
       ],

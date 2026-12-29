@@ -465,11 +465,9 @@ public sealed partial class ImpactedClassesSelectorTests
 
     // CARD-1820. Undeclared classes stay on this Linux row. The hand windows:only e2e class does not.
     private const string LandNotificationDerivedFilter =
-        "/*/*/(AgentTaskDispatchBaseGuardTests*)"
-        + "|(AgentTaskReplyIntegrationTests*)"
+        "/*/*/(AgentTaskReplyIntegrationTests*)"
         // CARD-2422: the layering-guard row selects the guard for every server source path.
         + "|(C1729LayeringGuardTests*)"
-        + "|(DispatchBaseNotificationTests*)"
         + "|(PreDispatchFailureDeliveryTests*)/*";
 
     private const string LandDeliveryDerivedFilter =
@@ -601,6 +599,7 @@ public sealed partial class ImpactedClassesSelectorTests
         FilterRows(json.RootElement, "filters").ShouldBe([
             ("tests/Antiphon.E2E", e2e),
             ("tests/Antiphon.Server.DataRetention.Tests", "/*/*/(DataRetentionServiceTests*)/*"),
+            ("tests/Antiphon.Server.DispatchBase.Tests", "/*/*/(AgentTaskDispatchBaseGuardTests*)|(DispatchBaseNotificationTests*)/*"),
             ("tests/Antiphon.Server.Expectations.Tests", "/*/*/(ExpectationDebtTests*)/*"),
             ("tests/Antiphon.Server.LandDelivery.Tests", LandDeliveryDerivedFilter),
             ("tests/Antiphon.Server.LandPublication.Tests", "/*/*/(AgentTaskLandNotificationRecoveryTests*)|(AgentTaskLandPublicationTests*)/*"),
