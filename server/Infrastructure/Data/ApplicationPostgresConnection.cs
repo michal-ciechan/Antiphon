@@ -42,7 +42,7 @@ public static class ApplicationPostgresConnection
         if (Interlocked.Exchange(ref _unappliedWarning, 1) == 0)
         {
             Log.Warning(
-                "Postgres JIT suppression left startup Options unchanged because a trailing backslash would consume the appended separator.");
+                "Postgres JIT suppression left startup Options unchanged because the connection policy could not be safely appended.");
         }
     }
 }
