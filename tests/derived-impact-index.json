@@ -483,9 +483,9 @@
     },
     {
       "path": ".gitignore",
-      "classes": 195,
+      "classes": 196,
       "reason": "cap",
-      "owed": 170,
+      "owed": 171,
       "first": [
         "DelegationWorktreeTests",
         "LibGit2VsGitInspectionTests",
@@ -623,6 +623,7 @@
         "NightlyRunTests",
         "NightlyVerificationContractTests",
         "OutputDistillationDeliveryTests",
+        "PhoneHomeRollingRunnerTests",
         "PlanCatalogServiceTests",
         "PostLandEarlyWarningTests",
         "ProcessSpawnLimitTests",
@@ -1208,14 +1209,14 @@
       "reason": "cap",
       "owed": 145,
       "first": [
+        "ReviewEvidenceSettlementTests",
         "ReviewPollingApiTests",
         "WorktreeDefaultCallerTests",
         "AgentContextContractTests",
         "AgentSessionServiceIntegrationTests",
         "AgentTaskStandingAgentDispatchTests",
         "AppHostWorktreeGuardTests",
-        "CapacityAdmissionLifecycleTests",
-        "ChannelE2ETests"
+        "CapacityAdmissionLifecycleTests"
       ],
       "owedClasses": [
         "AgentContextContractTests",
@@ -1294,7 +1295,6 @@
         "NamedSlotColdResetTests",
         "NightlyHealthTests",
         "NightlyVerificationContractTests",
-        "PhoneHomeRollingRunnerTests",
         "PipelineHandoffPilotTests",
         "PipelineSpeedIntegrationTests",
         "PostLandEarlyWarningTests",
@@ -1315,6 +1315,7 @@
         "ReviewEvidenceConsistencyTests",
         "ReviewEvidenceDeliveryTests",
         "ReviewEvidenceResettlementTests",
+        "ReviewEvidenceSettlementTests",
         "ReviewExtensionTests",
         "ReviewFileClassifierTests",
         "ReviewFinalPromptCacheHitTests",
@@ -7819,9 +7820,9 @@
     },
     {
       "path": "server/Application/Services/DelegationReportFormatter.cs",
-      "classes": 198,
+      "classes": 199,
       "reason": "cap",
-      "owed": 173,
+      "owed": 174,
       "first": [
         "PostLandMutationWorktreeTests",
         "ClosingReportNudgeLifecycleTests",
@@ -7943,6 +7944,7 @@
         "PerTaskFinalUnitLaneWitnessTests",
         "PermissionWaitTests",
         "PhoneHomeLaunchTransportTests",
+        "PhoneHomeRollingRunnerTests",
         "PhoneHomeTaskDispatchProjectionTests",
         "PinnedProfileLaunchSpecTests",
         "PolledCompletionNoteShrinkTests",
@@ -28682,15 +28684,17 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/ControlledTimeProvider.cs",
-      "classes": 28,
+      "classes": 29,
       "reason": "cap",
-      "owed": 3,
+      "owed": 4,
       "first": [
+        "CheckpointWindowsReadModeTests",
         "HostCleanupCheckpointReadDeadlineTests",
         "StaleWorkingTranscriptWatchdogTests",
         "TimingJournalTests"
       ],
       "owedClasses": [
+        "CheckpointWindowsReadModeTests",
         "HostCleanupCheckpointReadDeadlineTests",
         "StaleWorkingTranscriptWatchdogTests",
         "TimingJournalTests"
@@ -30465,8 +30469,8 @@
         "LandGraphEvaluationTests",
         "LandNonCodeSkipTests",
         "LandingGitTests",
+        "PhoneHomeRollingRunnerTests",
         "RepairSourceDispatchTests",
-        "ReviewEvidenceSettlementTests",
         "RunnerSettlementSyncTests",
         "TaskProgressGitTests",
         "WorktreeBaseSelectionTests",
@@ -66204,6 +66208,7 @@
         "C2546WorkspaceSlotRecoveryTests",
         "C2682WarmRetentionTests",
         "CompletedCardWorkspaceRemovalTests",
+        "PhoneHomeRollingRunnerTests",
         "RunnerWorkspaceBindingTests",
         "RunnerWorkspaceServiceTests",
         "SlotResetHolderScanTests",
@@ -72197,11 +72202,11 @@
         "CheckpointTaskOwnershipTests",
         "CheckpointTempScopeTests",
         "CheckpointTimingHarnessTests",
-        "CheckpointWindowsReadModeTests",
         "CodexCliObservationGapTests",
         "GrokRulesReadyOrderingTests",
         "HostCleanupCheckpointAuthorityTests",
         "HttpResilienceRegistrationTests",
+        "PhoneHomeRollingRunnerTests",
         "ResilienceBudgetTests",
         "ReviewEndToEndApiTests",
         "RunSchedulerTests",
@@ -73369,6 +73374,7 @@
         "C0824RefOnlyReceiptTests",
         "C0824RefOnlySyncTests",
         "PendingSettlementDeliveryTests",
+        "PhoneHomeRollingRunnerTests",
         "ReviewEvidenceResettlementTests",
         "RunnerTaskSettlementTests",
         "SettlementSyncRecoveryTests"
