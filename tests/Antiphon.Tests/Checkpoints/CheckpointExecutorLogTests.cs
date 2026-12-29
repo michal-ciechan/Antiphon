@@ -60,15 +60,23 @@ public sealed class CheckpointExecutorLogTests : CheckpointTestBase
         await Should.ThrowAsync<OperationCanceledException>(() => QueueWhileFirstAppendIsGatedAsync(sink,
             () => throw new InvalidOperationException("no append entered"), canceled.Token));
         sink.FirstReleased.ShouldBeTrue("a writer disposing after a canceled wait needs an open gate");
+        await using var writer = new ExecutorLogWriter(sink);
+        await writer.AppendAsync("BUILD SLOT release id=after-cancellation");
+        sink.Lines.Single().ShouldEndWith("id=after-cancellation");
     }
 
     private static async Task<Task> QueueWhileFirstAppendIsGatedAsync(GatedSink sink, Func<Task> queue,
         CancellationToken cancellationToken)
     {
-        await sink.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(60), cancellationToken);
-        var queued = queue();
-        sink.OpenFirst();
-        return queued;
+        try
+        {
+            await sink.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(60), cancellationToken);
+            return queue();
+        }
+        finally
+        {
+            sink.OpenFirst();
+        }
     }
 
     [Test]
