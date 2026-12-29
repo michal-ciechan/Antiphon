@@ -21,6 +21,29 @@ namespace Antiphon.Tests.Application;
 public sealed class ExpectationDirectDeliveryTests
 {
     [Test]
+    public async Task C2883_Repair_a_silent_list_leaves_the_nudge_open_until_one_confirmed_delivery()
+    {
+        var runner = new BridgeQueueHarness.EmptyRunnerClient();
+        await using var f = await ExpectationDeliveryFixture.CreateAsync(runner: runner);
+        var nudge = await f.NudgeAsync();
+        runner.ListError = new TaskCanceledException("runner deadline");
+
+        await Should.ThrowAsync<TaskCanceledException>(() => f.DeliverAsync(nudge.Id));
+        var open = await f.ReloadAsync(nudge.Id);
+        open.AttemptState.ShouldBe(ExpectationAttemptState.None);
+        open.OperatorOutboxState.ShouldBe(ExpectationOperatorOutboxState.None);
+        f.Harness.Adapter.Inputs.ShouldBeEmpty();
+
+        runner.ListError = null;
+        (await f.DeliverAsync(nudge.Id)).Outcome.ShouldBe(ExpectationSendOutcome.Confirmed);
+        await f.DeliverAsync(nudge.Id);
+        f.Harness.Adapter.SubmittedBodies.ShouldBe([nudge.Body]);
+        var sent = await f.ReloadAsync(nudge.Id);
+        sent.AttemptState.ShouldBe(ExpectationAttemptState.Confirmed);
+        sent.OperatorOutboxState.ShouldBe(ExpectationOperatorOutboxState.None);
+    }
+
+    [Test]
     public async Task C650_Working_caller_receives_prompt_without_note_or_lease_progress()
     {
         await using var f = await ExpectationDeliveryFixture.CreateAsync();

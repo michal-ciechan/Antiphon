@@ -33,6 +33,52 @@ namespace Antiphon.Tests.Application;
 public class OrchestratorServiceIntegrationTests
 {
     [Test]
+    public async Task C2883_Repair_a_silent_list_keeps_claims_and_dispatches_another_board()
+    {
+        await using var db = CreateContext();
+        var tempRoot = NewTempRoot();
+        try
+        {
+            var busy = CreateGraph(tempRoot);
+            var next = CreateGraph(Path.Combine(tempRoot, "other"));
+            next.Card.Identifier = "OTHER-2883";
+            db.AddRange(busy.Project, next.Project);
+            var second = AddCard(busy, "C2883", busy.ActiveColumn);
+            await db.SaveChangesAsync();
+            var claims = new[] { busy.Card, second };
+            foreach (var card in claims)
+            {
+                var session = NewSession(card.Id, SessionStatus.Running);
+                db.AgentSessions.Add(session);
+                card.OwnerSessionId = session.Id;
+            }
+            await db.SaveChangesAsync();
+
+            var runner = new BridgeQueueHarness.EmptyRunnerClient { ListError = new TaskCanceledException("deadline") };
+            var adapter = new FakeAgentProtocolAdapter { PromptOutput = "OK" };
+            await using var harness = BuildHarness(tempRoot, [adapter], runner: runner);
+            var result = await harness.Orchestrator.PollTickAsync(default);
+            await harness.LaunchQueue.WaitForIdleAsync(TimeSpan.FromSeconds(10), default);
+
+            runner.ListCalls.ShouldBe(1);
+            result.Dispatched.ShouldBe(1);
+            adapter.SentPrompt.ShouldContain(next.Card.Identifier);
+            await using var verify = CreateContext();
+            foreach (var card in claims)
+            {
+                (await verify.Cards.SingleAsync(c => c.Id == card.Id)).OwnerSessionId.ShouldBe(card.OwnerSessionId);
+                (await verify.AgentSessions.SingleAsync(s => s.Id == card.OwnerSessionId)).Status.ShouldBe(SessionStatus.Running);
+                (await verify.RetrySchedules.AnyAsync(r => r.CardId == card.Id)).ShouldBeFalse();
+            }
+        }
+        finally
+        {
+            await CleanupProjectsByTempRootAsync(tempRoot);
+            DeleteDirectoryBestEffort(tempRoot);
+        }
+    }
+
+    [Test]
     public async Task Orchestrator_dispatch_of_an_assigned_agent_derives_its_model_tier()
     {
         await using var db = CreateContext();
@@ -1276,7 +1322,8 @@ public class OrchestratorServiceIntegrationTests
         IReadOnlyList<IAgentProtocolAdapter> adapters,
         int pollIntervalSeconds = 30,
         IReadOnlyList<IIssueTracker>? issueTrackers = null,
-        string defaultKind = "Raw")
+        string defaultKind = "Raw",
+        ISessionRunnerClient? runner = null)
     {
         var services = new ServiceCollection();
         services.AddDbContext<AppDbContext>(options =>
@@ -1317,6 +1364,7 @@ public class OrchestratorServiceIntegrationTests
         services.AddSingleton<IWorktreeManager>(new FakeWorktreeManager(Path.Combine(tempRoot, "worktrees")));
         services.AddSingleton<IWorkspaceHookRunner>(new WorkspaceHookRunner(NullLogger<WorkspaceHookRunner>.Instance));
         services.AddScoped<WorkspaceHookService>();
+        if (runner is not null) services.AddSingleton(runner);
         services.AddSingleton<AgentSessionRuntime>();
         services.TryAddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
         services.TryAddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();

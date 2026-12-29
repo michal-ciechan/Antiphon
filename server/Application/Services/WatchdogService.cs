@@ -45,7 +45,7 @@ public sealed class WatchdogService
         if (!_settings.Enabled)
             return 0;
 
-        var liveSessionIds = await _runtime.ListLiveSessionsAsync(ct);
+        var liveSessionIds = (await _runtime.ListSweepCandidatesAsync(includeUnknownRemote: false, ct)).Candidates;
         if (liveSessionIds.Count == 0)
             return 0;
 
@@ -101,7 +101,7 @@ public sealed class WatchdogService
                     await _runtime.SendModalKeyAsync(sessionId, "2", ct);
                     responded++;
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || RunnerDeadline.Expired(ex, ct))
                 {
                     _logger.LogWarning(ex, "Watchdog could not select No in session {SessionId}", sessionId);
                     continue;
@@ -154,7 +154,7 @@ public sealed class WatchdogService
                     ct);
                 responded++;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || RunnerDeadline.Expired(ex, ct))
             {
                 _logger.LogWarning(ex, "Watchdog failed to respond to session {SessionId}", sessionId);
             }

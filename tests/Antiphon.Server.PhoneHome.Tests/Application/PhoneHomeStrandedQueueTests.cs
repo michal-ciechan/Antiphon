@@ -35,7 +35,12 @@ namespace Antiphon.Tests.Application;
 public class PhoneHomeStrandedQueueTests
 {
     [Test]
-    public async Task Stranded_delegation_brief_on_a_phone_home_session_is_delivered()
+    public Task Stranded_delegation_brief_on_a_phone_home_session_is_delivered() => DeliverBriefAsync(false);
+
+    [Test]
+    public Task C2883_A_local_deadline_does_not_starve_a_remote_stranded_brief() => DeliverBriefAsync(true);
+
+    private static async Task DeliverBriefAsync(bool silentLocal)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var host = await PhoneHomeTestHost.StartAsync(connectionString: schema.ConnectionString);
@@ -52,6 +57,8 @@ public class PhoneHomeStrandedQueueTests
         using var stop = new CancellationTokenSource();
         (await Pump(host, h).RunCycleAsync(stop.Token)).ShouldBeTrue("the catch-up List ran and recovered the runner");
 
+        if (silentLocal)
+            host.Local.ListFault = new TaskCanceledException("local list deadline");
         var flushed = await h.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
 
         flushed.ShouldBe(1, "the stranded-queue watchdog serves a live phone-home session like a local one");

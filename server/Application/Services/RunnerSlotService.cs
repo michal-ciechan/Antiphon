@@ -110,8 +110,10 @@ public static partial class RunnerSlotService
         clock ??= TimeProvider.System;
         var pending = await store.ListPendingAsync(localCustodyOnly, ct);
         var finished = new List<Guid>();
+        var silent = new HashSet<string>(StringComparer.Ordinal);
         foreach (var intent in pending)
         {
+            ct.ThrowIfCancellationRequested();
             try
             {
                 if (intent.SessionId is not Guid sessionId)
@@ -122,6 +124,7 @@ public static partial class RunnerSlotService
 
                 if (TryParseKillGeneration(intent.FailureReason!, out var killRunnerId, out var generation))
                 {
+                    if (silent.Contains(killRunnerId)) continue;
                     if (await KillGenerationAsync(directory, store, work, intent.Id, killRunnerId, sessionId, generation, clock, ct,
                         closeStopping: true) is not null)
                         finished.Add(sessionId);
@@ -131,6 +134,7 @@ public static partial class RunnerSlotService
                 if (intent.FailureReason!.StartsWith(PendingCustodyReleasePrefix, StringComparison.Ordinal))
                 {
                     if (CustodyReleaseRetry.Parse(intent.FailureReason) is { } retry
+                        && !silent.Contains(retry.RunnerId)
                         && retry.NotBefore <= clock.GetUtcNow().UtcDateTime
                         && await RetryCustodyReleaseAsync(directory, store, work, intent.Id, sessionId, clock, ct))
                         finished.Add(sessionId);
@@ -139,7 +143,17 @@ public static partial class RunnerSlotService
 
                 var (runnerId, fromOrphanSweep) = ParsePending(intent.FailureReason!);
 
-                var listed = await directory.Resolve(runnerId).ListAsync(ct);
+                if (silent.Contains(runnerId)) continue;
+                IReadOnlyList<SessionRunnerSessionDto> listed;
+                try
+                {
+                    listed = await directory.Resolve(runnerId).ListAsync(ct);
+                }
+                catch (Exception ex) when (RunnerDeadline.Expired(ex, ct))
+                {
+                    silent.Add(runnerId);
+                    continue;
+                }
                 if (listed.Any(session => session.SessionId == sessionId))
                     continue;
                 if (fromOrphanSweep)

@@ -2662,11 +2662,23 @@ public sealed partial class AgentTaskDispatcher
                     {
                         runnerList = await _runnerClient!.ListAsync(ct);
                     }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    catch (Exception ex) when (ex is not OperationCanceledException || RunnerDeadline.Expired(ex, ct))
                     {
                         _logger.LogDebug(ex,
-                            "Delivery watchdog could not list runner sessions while considering a Starting deferral");
+                            "Runner {RunnerId} unavailable, deferring Starting sessions", PhoneHomeProtocol.LocalRunnerId);
                     }
+                }
+
+                if (owner is null)
+                {
+                    if (runnerList is null)
+                    {
+                        await HoldForOwnerAsync(task, PhoneHomeProtocol.LocalRunnerId, living: false, ct,
+                            generation: sessionSnap.StartedAt);
+                        continue;
+                    }
+
+                    _deadSessions?.EndHold(task.Id);
                 }
 
                 var runnerSession = (owner is null ? runnerList : ownerLists![owner])?.FirstOrDefault(s => s.SessionId == sessionId);
@@ -2955,15 +2967,19 @@ public sealed partial class AgentTaskDispatcher
             {
                 try
                 {
-                    await _sessions.KillAsync(sessionId, CancellationToken.None);
+                    await _sessions.KillAsync(sessionId, ct);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || RunnerDeadline.Expired(ex, ct))
                 {
-                    _logger.LogWarning(
-                        ex, "Could not stop never-started session {SessionId} for task {ShortId}",
-                        sessionId, DelegationReportFormatter.Short(task.Id));
+                    withholdKill = true;
+                    _logger.LogWarning(ex,
+                        "Runner {RunnerId} did not confirm the stop of session {SessionId} for task {ShortId}",
+                        owner ?? PhoneHomeProtocol.LocalRunnerId, sessionId, DelegationReportFormatter.Short(task.Id));
                 }
+            }
 
+            if (!withholdKill)
+            {
                 // KillOnAsync writes FailureReason=null on a clean kill. The row is the only
                 // evidence left once RemoveEphemeralAgentAsync deletes the agent (CARD-0340).
                 var killedSession = await _store.FindTrackedSessionAsync(sessionId, ct);
@@ -10326,20 +10342,20 @@ public sealed partial class AgentTaskDispatcher
         {
             PoolDelegateRelease.MarkIdleForJanitor(agent, now);
             _logger.LogWarning(
-                "Kept pool delegate '{Name}': session {SessionId} is still live after kill {Retry}; retrying at the next idle TTL",
+                "Kept pool delegate '{Name}': session {SessionId} stop unconfirmed after attempt {Retry}, retrying at the next idle TTL",
                 agent.Name, sessionId, retries);
             return;
         }
 
         await PoolDelegateRelease.RecordUnresolvedOnceAsync(_store.Tasks.PoolRelease, agent.Id, sessionId,
-            $"The pool janitor killed session {sessionId} of delegate {agent.Name} {retries} times and it is still "
-            + "live; the row is left Stopped with its session for an operator.", now, ct);
+            $"The pool janitor could not confirm that session {sessionId} of delegate {agent.Name} stopped after "
+            + $"{retries} attempts. The delegate is marked Stopped and retains its session for an operator.", now, ct);
         agent.Status = AgentStatus.Stopped;
         agent.PoolIdleSince = null;
         agent.PoolReservedForRootTaskId = null;
         agent.UpdatedAt = now;
         _logger.LogError(
-            "Gave up retiring pool delegate '{Name}': session {SessionId} is still live after {Retries} kills (CARD-0691)",
+            "Gave up retiring pool delegate '{Name}': session {SessionId} stop unconfirmed after {Retries} attempts (CARD-0691)",
             agent.Name, sessionId, retries);
     }
 

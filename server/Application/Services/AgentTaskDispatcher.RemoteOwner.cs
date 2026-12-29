@@ -103,13 +103,15 @@ public sealed partial class AgentTaskDispatcher
         _logger.Log(began ? LogLevel.Information : LogLevel.Debug,
             "Task {ShortId} is not failed: {Why} (session {SessionId})", shortId, hold.Why, sessionId);
 
-        // The desktop runner is held for missing records only (CARD-2807), and it is in no list of configured runners.
+        // A local launch has already waited its delivery grace. Do not start a second wait
+        // or tell the caller the session ended as we would for missing final records.
         var desktop = runnerId == PhoneHomeProtocol.LocalRunnerId;
+        var silentLaunch = desktop && !endReported && !living;
         var lost = living || desktop ? null
             : _runners?.DrainState(runnerId)?.RetiredAt is not null ? "is retired"
             : _runners?.KnownRunnerIds.Contains(runnerId) != true ? "is no longer configured"
             : _phoneHome?.IsRunnerBound(runnerId) == false ? "is disabled in the configuration" : null;
-        if (!living && lost is null && _timeProvider.GetElapsedTime(hold.Since) < SilenceBeforeNote
+        if (!silentLaunch && !living && lost is null && _timeProvider.GetElapsedTime(hold.Since) < SilenceBeforeNote
             || task.ReplyTo != AgentTaskReplyTo.Session || task.ParentSessionId is not Guid parent
             || _deadSessions.CallerTold(sessionId, living, generation))
             return;
@@ -122,6 +124,9 @@ public sealed partial class AgentTaskDispatcher
                 ? $"Task {shortId} (\"{task.Title}\"): session {sessionId:D} is recorded as ended, but {hold.Why}. "
                     + "The task was not failed, because the delegate may still be working there. Its report still settles the task. "
                     + $"If you do not want to wait for it, {cancel}; that also stops the process."
+                : silentLaunch ? $"Task {shortId} (\"{task.Title}\") is still starting because {hold.Why}. "
+                    + $"Session {sessionId:D} may be running. The task stays open until the runner answers. "
+                    + $"Only after confirming that the process is gone, {cancel}."
                 : desktop ? $"Task {shortId} (\"{task.Title}\") cannot finish: the process of session {sessionId:D} on the desktop has "
                     + "ended, but the local runner cannot read its last records. "
                     + "The task was not failed, because its report may be among them. It stays open until they are read. "
@@ -144,7 +149,7 @@ public sealed partial class AgentTaskDispatcher
             _logger.LogDebug(ex, "Task {ShortId} has no caller session left to tell", shortId);
             _deadSessions.MarkCallerTold(sessionId, living, generation);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || RunnerDeadline.Expired(ex, ct))
         {
             _logger.LogWarning(ex, "Could not {What} session {SessionId} the note that task {ShortId} waits for runner {RunnerId}",
                 _deadSessions.CallerTold(sessionId, living, generation) ? "deliver yet to" : "store for", parent, shortId, runnerId);

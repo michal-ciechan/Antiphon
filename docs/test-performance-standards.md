@@ -225,6 +225,37 @@ The rollout check reads the completed fixture in process. Residue checks use WMI
 with a five-second observation window and 250 ms between samples, with no new
 CLI starts or per-case setup. The legacy batch case still tests the stock npm shim.
 
+CARD-2883 adds zero child starts per case in setup, execution or cleanup on
+either OS. The existing shared database fixture isolates seeded rows by schema.
+Other cases use in-process stores, HTTP handlers and a scripted WebSocket.
+Up to three owners expose whether the first blocks the rest. The silent HTTP
+List measures the real three-second limit. Other deadlines use exceptions or
+a cancellation signal without sleeps. Assertions check state, visits and
+cancellation. No CLI replay, new limiter or global lock is needed. Delivery
+retains its existing serialization. Owner state lasts one scan, so later
+sessions skip a failed probe and the next scan gets fresh evidence.
+The initial red filters build three projects. The additional probe cases
+require one changed test project build. Green class filters share a single
+analyzer build per project, with TRX inspection for wildcard and parameter
+coverage. The two dispatcher stop cases use those same fixtures and one
+build per changed revision. The recovery selection limits a 381-case class
+to C2756 stop decisions and the existing statement budgets.
+
+CARD-2883 repair 6f715c85 also starts zero child processes per added case on
+both platforms. It reuses isolated schema fixtures and the existing exclusive
+orchestrator fixture with its fake adapter. The latter waits for the queue's
+idle signal. The launch fixture seeds the dispatch time directly. Get and
+cancel represent deadlines by exceptions. Four sessions and two passes
+expose starvation beyond the two-call limit. The pool test shares the
+three-attempt fixture with the unconfirmed-stop case. Checks cover the
+stored outcome, caller note, attention, attempts, claims and delivery.
+The tick shares its local list and the reconciler shares the deadline
+count per owner. Neither stores an answer across ticks. No shell replay,
+sleep, new global lock or process limiter is needed. The repair uses one
+build per project per checkpoint group, with exact class or method selections
+and TRX inspection. The wider caller inventory is split by project and the
+large dispatcher class by method family to bound the cost of a failed row.
+
 CARD-2874 and CARD-2876 add zero process starts in setup, execution or cleanup
 for their changed witnesses on Linux and Windows. The guard fixtures write one
 small build-file tree per case and call the guard in process. The snapshot
