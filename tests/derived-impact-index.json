@@ -68612,6 +68612,7 @@
       "classes": [
         "C2607ImpactReleaseTests",
         "ChangeAwareReleaseTests",
+        "ReleaseImpactEnvelopeTests",
         "ReleaseSelectionAttemptTests"
       ]
     },
