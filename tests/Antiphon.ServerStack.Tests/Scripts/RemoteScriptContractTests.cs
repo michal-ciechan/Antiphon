@@ -6802,10 +6802,11 @@ public sealed class RemoteScriptContractTests
     // payload and the busy counters are c590-remote.sh's and stay here.
     public void C849_Saved_donor_rejects_unsafe_archives_empty_payload_and_busy_counters()
     {
+        RequireLinuxJq();
         var remote = Remote();
         var output = C849ExtractedShell(
             CacheSeedTreeHarness() + "\n" + SavedImportStandIn() + Block(remote, "c849_saved_copy") + "\n" +
-            Block(remote, "c849_prune_idle") + "\n" +
+            Block(remote, "c849_prune_idle") + "\n" + Block(remote, "c849_status_zero") + "\n" +
             Block(remote, "c849_no_cache_attachments") + "\n" + """
             SERVER2_ROOT="$root/server2"; mkdir -p "$SERVER2_ROOT/cache"
             CASE_DIR="$root/case"; mkdir -p "$CASE_DIR"
@@ -6813,16 +6814,12 @@ public sealed class RemoteScriptContractTests
             C849_PACKAGES=packages; C849_SCRATCH=scratch; C849_NPM=npm
             write_result() { printf 'refusal=%s\n' "$2"; exit "$3"; }
             compose_host() { echo broker; }
-            c849_status_body() { if [ "$1" = server2-temp ]; then printf 'temp-retired'; else printf '%s' "$STATUS"; fi; }
-            jq() {
-                local body; body="$(cat)"
-                case "$body" in
-                    main-zero|broker-idle) return 0 ;;
-                    temp-retired)
-                        [[ "$*" == *'.runnerSessions != null'* ]] && return 1
-                        return 0 ;;
-                    *) return 1 ;;
-                esac
+            c849_status_body() {
+                if [ "$1" = server2-temp ]; then
+                    printf '%s\n' '{"retiredAt":"2026-12-28T00:00:00Z","sessions":0,"queuedTasks":0,"runnerSessions":null,"draining":true,"acceptingNewWork":false,"dispatchEligible":false,"available":false,"redirectTo":"server2","retireWhenIdle":true}'
+                else
+                    printf '{"sessions":0,"queuedTasks":0,"draining":true,"acceptingNewWork":false,"redirectTo":"server2","retireWhenIdle":true%s}\n' "$COUNTER"
+                fi
             }
             docker() {
                 if [ "$1" = run ] && [[ "$*" == *'--entrypoint dotnet'* ]]; then
@@ -6837,7 +6834,7 @@ public sealed class RemoteScriptContractTests
                     return 0
                 fi
                 if [ "$1" = exec ]; then
-                    [ "$2" = main ] && echo 0 || echo broker-idle
+                    [ "$2" = main ] && echo 0 || printf '%s\n' '{"occupied":0,"leases":[]}'
                     return 0
                 fi
                 return 1
@@ -6854,14 +6851,23 @@ public sealed class RemoteScriptContractTests
                 printf '%s code=%s diagnosis=%s\n' "$fault" "$code" "$diagnosis"
                 grep -F "entry source=$SOURCE stage=$STAGE" "$C997_TRACE" >/dev/null && printf 'C997-WRAPPER-ENTRY %s\n' "$fault"
             done
-            for STATUS in main-zero main-busy main-unknown; do
+            for counter in zero busy null omitted string; do
+                case "$counter" in
+                    zero) COUNTER=',"runnerSessions":0' ;;
+                    busy) COUNTER=',"runnerSessions":1' ;;
+                    null) COUNTER=',"runnerSessions":null' ;;
+                    omitted) COUNTER='' ;;
+                    string) COUNTER=',"runnerSessions":"0"' ;;
+                esac
                 ( c849_prune_idle ) > "$root/verdict" 2>&1
-                printf '%s code=%s verdict=%s\n' "$STATUS" "$?" "$(cat "$root/verdict")"
+                printf 'main-%s code=%s verdict=%s\n' "$counter" "$?" "$(cat "$root/verdict")"
+                c849_status_zero server2
+                printf 'strict-%s code=%s\n' "$counter" "$?"
             done
-            STATUS=main-zero; PS_ERROR=yes
+            COUNTER=',"runnerSessions":0'; PS_ERROR=yes
             ( c849_prune_idle ) > "$root/verdict" 2>&1
             printf 'ps-error code=%s verdict=%s\n' "$?" "$(cat "$root/verdict")"
-            STATUS=main-zero; PS_ERROR=no
+            PS_ERROR=no
             ( c849_prune_idle ) > "$root/verdict" 2>&1
             printf 'retired code=%s verdict=%s\n' "$?" "$(cat "$root/verdict")"
             IN_USE=yes
@@ -6872,8 +6878,13 @@ public sealed class RemoteScriptContractTests
             printf 'attachment-unknown code=%s verdict=%s\n' "$?" "$(cat "$root/verdict")"
             """, "repo");
         output.ShouldContain("missing code=2 diagnosis=CacheDonorPackagesEmpty");
-        output.ShouldContain("main-busy code=2 verdict=refusal=CacheConsumersBusy");
-        output.ShouldContain("main-unknown code=2 verdict=refusal=CacheConsumersBusy");
+        output.ShouldContain("main-zero code=0 verdict=");
+        output.ShouldContain("strict-zero code=0");
+        foreach (var counter in new[] { "busy", "null", "omitted", "string" })
+        {
+            output.ShouldContain($"main-{counter} code=2 verdict=refusal=CacheConsumersBusy");
+            output.ShouldContain($"strict-{counter} code=1");
+        }
         output.ShouldContain("ps-error code=2 verdict=refusal=CacheConsumerUnknown");
         output.ShouldContain("retired code=0 verdict=");
         output.ShouldContain("attached code=2 verdict=refusal=CacheConsumersBusy");
