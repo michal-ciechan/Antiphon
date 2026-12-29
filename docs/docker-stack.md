@@ -93,9 +93,11 @@ host qualification does not qualify the image or its activation.
 
 Run `scripts/antiphon verify-card0849-caches --case Fixture --sha <sha>` and
 `--case Inventory --sha <sha>` and retain their receipts. For empty cache volumes use
-`scripts/antiphon verify-card0849-caches --case Seed --cold --sha <sha>`;
-otherwise use the [documented Seed source](#legacy-full-seed-and-maintenance). Stop if Seed or
-the inventory refuses; `Reset` is not an automatic recovery.
+`scripts/antiphon verify-card0849-caches --case Seed --cold --sha <sha>`.
+Populated volumes with a valid marker need no Seed. Normal `deploy-temp` reuses the marker.
+Stop on a Seed or inventory refusal, or if populated volumes lack a valid marker.
+[Full Seed, including `--saved-donor`, Reset and Prune](#legacy-full-seed-and-maintenance)
+require operator confirmation in a separate maintenance window.
 
 Fixture's volume-backed seed verifies npm through its existing UID/GID 1654 writer.
 npm creates `_logs` beside `_cacache`, so verification and checked removal must use
