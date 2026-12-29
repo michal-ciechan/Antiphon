@@ -36,6 +36,43 @@ namespace Antiphon.Tests.Application;
 public partial class AgentTaskDeliveryWatchdogTests
 {
     [Test]
+    public async Task C2883_An_unanswered_cleanup_does_not_stamp_a_kill_or_interrupt_the_next_cleanup()
+    {
+        var first = await SeedDispatchedTaskAsync(dispatchedMinutesAgo: 11);
+        var second = await SeedDispatchedTaskAsync(dispatchedMinutesAgo: 11);
+        try
+        {
+            var (dispatcher, stopper) = CreateHarness();
+            var cleanups = new List<Guid>();
+            dispatcher.BeforeNeverStartedCleanupAsync = (_, sessionId, _) =>
+            {
+                stopper.Throws = null;
+                if (sessionId == first.AgentSessionId || sessionId == second.AgentSessionId)
+                {
+                    cleanups.Add(sessionId);
+                    if (cleanups.Count == 1)
+                        stopper.Throws = new TaskCanceledException("stop deadline");
+                }
+                return Task.CompletedTask;
+            };
+            await dispatcher.FailNeverStartedAsync(default);
+
+            cleanups.Count.ShouldBe(2);
+            stopper.Killed.ShouldContain(cleanups[0]);
+            stopper.Killed.ShouldContain(cleanups[1]);
+            await using var verify = CreateContext();
+            var sessions = await verify.AgentSessions.Where(s => cleanups.Contains(s.Id)).ToDictionaryAsync(s => s.Id);
+            sessions[cleanups[0]].FailureReason.ShouldBeNull();
+            sessions[cleanups[1]].FailureReason.ShouldStartWith("Killed by the delivery watchdog:");
+        }
+        finally
+        {
+            await RetireSeededTaskAsync(first);
+            await RetireSeededTaskAsync(second);
+        }
+    }
+
+    [Test]
     public async Task C2883_A_silent_list_defers_both_starting_sessions_without_killing_or_failing_either()
     {
         var first = await SeedDispatchedTaskAsync(dispatchedMinutesAgo: 11, sessionStatus: SessionStatus.Starting);
