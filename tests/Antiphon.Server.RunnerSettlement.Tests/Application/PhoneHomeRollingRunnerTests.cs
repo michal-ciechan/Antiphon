@@ -170,13 +170,13 @@ public sealed partial class PhoneHomeRollingRunnerTests
         (await world.EventsAsync()).Count(e => e.Type == AgentTaskEventType.Warning && e.Detail.Contains(warning)).ShouldBe(1);
         rolling.PeerA.RequestCount(PhoneHomeOperation.WorkspacePublish).ShouldBe(1);
         frame.Payload!.Value.Deserialize<PhoneHomeWorkspacePublishRequest>(PhoneHomeFraming.Json)!.Publish.ShouldBeFalse();
-        if (ending == "failed")
-        {
-            obligation.ShouldNotBeNull();
-            obligation.QueueMessageId.ShouldBeNull();
-            note.SourceLandNotificationId.ShouldBe(obligation.Id);
-            (await world.ObligationsAsync()).Single().CompletionSnapshotJson.ShouldBe(obligation.CompletionSnapshotJson);
-        }
+        obligation.ShouldNotBeNull();
+        obligation.QueueMessageId.ShouldBeNull();
+        note.SourceLandNotificationId.ShouldBe(obligation.Id);
+        var savedNote = (await world.ObligationsAsync()).Single();
+        savedNote.Body.ShouldBe(note.Body);
+        savedNote.CompletionSnapshotJson.ShouldBe(obligation.CompletionSnapshotJson);
+        TaskCompletionNotification.TryReadSnapshot(savedNote.CompletionSnapshotJson).ShouldNotBeNull().Status.ShouldBe(expected);
     }
 
     [Test]

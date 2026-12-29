@@ -12,10 +12,8 @@ namespace Antiphon.Tests.Application;
 public partial class AgentTaskReplyIntegrationTests
 {
     /// <summary>
-    /// CARD-0544 D-9 unified onto CARD-0527's TaskCompletion kind. A Shared Code task that commits on
-    /// settle is exactly the case both producers claim: profile-v1 mints the snapshot-bearing
-    /// obligation and CARD-0527's legacy mint stands down; a legacy task keeps the snapshot-less row.
-    /// Either way the settlement event owns ONE notification and the parent receives ONE note.
+    /// CARD-2865. Commit on settle shares one snapshot-bearing obligation with every other
+    /// report. Only a commissioned task gets the verification header.
     /// </summary>
     [Test]
     [Arguments(true)]
@@ -48,13 +46,13 @@ public partial class AgentTaskReplyIntegrationTests
         var notification = (await verify.AgentTaskLandNotifications.AsNoTracking()
             .Where(n => n.TaskId == seeded.Task.Id).ToListAsync()).ShouldHaveSingleItem();
         notification.Kind.ShouldBe(LandNotificationKind.TaskCompletion);
-        TaskCompletionNotification.HasSnapshot(notification).ShouldBe(profiled);
+        var snapshot = TaskCompletionNotification.TryReadSnapshot(notification.CompletionSnapshotJson).ShouldNotBeNull();
+        snapshot.ProfileVersion.HasValue.ShouldBe(profiled);
+        snapshot.NoteHeader.Contains("verification=", StringComparison.Ordinal).ShouldBe(profiled);
         var settlementEvent = await verify.AgentTaskEvents.AsNoTracking().SingleAsync(e => e.Id == notification.SourceEventId);
         settlementEvent.AgentTaskId.ShouldBe(seeded.Task.Id);
         settlementEvent.Type.ShouldBe(AgentTaskEventType.Completed);
-        if (profiled)
-            TaskCompletionNotification.TryReadSnapshot(notification.CompletionSnapshotJson)!
-                .SourceEventId.ShouldBe(settlementEvent.Id);
+        snapshot.SourceEventId.ShouldBe(settlementEvent.Id);
 
         var receipt = await AssertParentReceivedNoteAsync(seeded.Parent, seeded.Task, report);
         receipt.Note.SourceLandNotificationId.ShouldBe(notification.Id);

@@ -347,11 +347,13 @@ public sealed class VerificationRoundSettlementTests
         await SettleExistingAsync(world, legacy.Id, world.CallerSessionId);
         await using (var db = world.CreateContext())
         {
-            (await db.AgentTaskLandNotifications.CountAsync(n => n.TaskId == legacy.Id)).ShouldBe(0, "legacy");
-            var direct = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.SourceTaskId == legacy.Id);
-            direct.SourceLandNotificationId.ShouldBeNull("legacy: today's direct note");
-            direct.AgentSessionId.ShouldBe(world.CallerSessionId, "legacy: direct note to caller");
-            direct.NoteHeader.ShouldNotBeNull("legacy").ShouldNotContain("verification=", Case.Sensitive, "legacy header unchanged");
+            var note = await db.AgentTaskLandNotifications.SingleAsync(n => n.TaskId == legacy.Id);
+            note.Kind.ShouldBe(LandNotificationKind.TaskCompletion);
+            TaskCompletionNotification.TryReadSnapshot(note.CompletionSnapshotJson).ShouldNotBeNull().ProfileVersion.ShouldBeNull();
+            var queued = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.SourceTaskId == legacy.Id);
+            queued.SourceLandNotificationId.ShouldBe(note.Id);
+            queued.AgentSessionId.ShouldBe(world.CallerSessionId);
+            queued.NoteHeader.ShouldNotBeNull("legacy").ShouldNotContain("verification=", Case.Sensitive, "legacy header unchanged");
         }
     }
 
