@@ -19,9 +19,28 @@ internal static class ReadOnlyDirectory
     internal static void Delete(string path, Action<string, bool> delete, bool attributesCleared = false)
     {
         using var phase = TestTiming.BeginPhase(TestPhaseKind.Filesystem, "delete-tree");
+        // A root that is itself a link is only unlinked. Walking it would enter the outside target.
+        if (IsReparsePoint(path))
+        {
+            Retry(path, () => delete(path, false));
+            return;
+        }
+
         if (!attributesCleared && Directory.Exists(path))
             ClearReadOnly(path);
 
+        // Recursive delete records access denied on a child junction and leaves the root.
+        // Unlink those links first, then delete the real tree. Access denied retries with a sharing violation.
+        Retry(path, () =>
+        {
+            if (Directory.Exists(path) && !IsReparsePoint(path))
+                UnlinkChildLinks(path);
+            delete(path, true);
+        });
+    }
+
+    private static void Retry(string path, Action delete)
+    {
         // The fixture owns the tree and has joined its writers. A failed recursive delete can
         // already have removed siblings. Retry just the remaining delete, never the test body.
         var started = Stopwatch.GetTimestamp();
@@ -29,16 +48,63 @@ internal static class ReadOnlyDirectory
         {
             try
             {
-                delete(path, true);
+                delete();
                 return;
             }
-            catch (IOException error) when ((uint)error.HResult is 0x80070020 or 0x80070021)
+            catch (Exception error) when (error is UnauthorizedAccessException
+                || error is IOException && (uint)error.HResult is 0x80070020 or 0x80070021 or 0x80070005)
             {
                 var remaining = TimeSpan.FromSeconds(3) - Stopwatch.GetElapsedTime(started);
                 if (remaining <= TimeSpan.Zero)
                     throw new IOException($"Fixture delete failed for {path} (0x{error.HResult:X8}): {error.Message}. {Holders(path)}", error);
                 Thread.Sleep(remaining < TimeSpan.FromMilliseconds(100) ? remaining : TimeSpan.FromMilliseconds(100));
             }
+        }
+    }
+
+    private static bool IsReparsePoint(string path)
+    {
+        try
+        {
+            return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    private static void UnlinkChildLinks(string directory)
+    {
+        foreach (var entry in Directory.EnumerateFileSystemEntries(directory, "*", new EnumerationOptions
+        {
+            AttributesToSkip = 0,
+            RecurseSubdirectories = false,
+            IgnoreInaccessible = false,
+        }))
+        {
+            FileAttributes attributes;
+            try
+            {
+                attributes = File.GetAttributes(entry);
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                continue;
+            }
+
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                // Not the injected delegate: sharing witnesses count that delegate's calls.
+                if ((attributes & FileAttributes.Directory) != 0)
+                    Directory.Delete(entry, recursive: false);
+                else
+                    File.Delete(entry);
+                continue;
+            }
+
+            if ((attributes & FileAttributes.Directory) != 0)
+                UnlinkChildLinks(entry);
         }
     }
 
