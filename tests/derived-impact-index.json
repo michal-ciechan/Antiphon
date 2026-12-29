@@ -23402,21 +23402,22 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Abstractions/SessionRunnerEventHub.cs",
-      "classes": 33,
+      "classes": 34,
       "reason": "cap",
-      "owed": 8,
+      "owed": 9,
       "first": [
         "PtyConditionalReadTests",
+        "PtyHostAdoptionStopTests",
         "ResumeReceiptReadinessTests",
         "RunnerCapacityCountTests",
         "RunnerCustodyReleaseTests",
         "RunnerSessionGenerationTests",
         "RunnerTaskConversationTests",
-        "TranscriptSinceReadTests",
-        "TranscriptTailerBoundPollTests"
+        "TranscriptSinceReadTests"
       ],
       "owedClasses": [
         "PtyConditionalReadTests",
+        "PtyHostAdoptionStopTests",
         "ResumeReceiptReadinessTests",
         "RunnerCapacityCountTests",
         "RunnerCustodyReleaseTests",
@@ -23859,9 +23860,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionGeneration.cs",
-      "classes": 133,
+      "classes": 134,
       "reason": "cap",
-      "owed": 108,
+      "owed": 109,
       "first": [
         "AgentSessionRuntimeTests",
         "RemoteControlModalPersistenceTests",
@@ -23941,6 +23942,7 @@
         "PhoneHomeRollingRunnerTests",
         "PhoneHomeSessionReconnectTests",
         "PhoneHomeStrandedQueueTests",
+        "PtyHostAdoptionStopTests",
         "PtyHostAdoptionTests",
         "PtyHostClientWriteTests",
         "PtyHostSlowReaderTests",
@@ -23985,9 +23987,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/SessionRunnerContracts.cs",
-      "classes": 576,
+      "classes": 577,
       "reason": "cap",
-      "owed": 551,
+      "owed": 552,
       "first": [
         "RunnerTaskConversationTests",
         "C2126HeartbeatHostStatsTests",
@@ -24381,6 +24383,7 @@
         "PtyConditionalReadClientTests",
         "PtyConditionalReadTests",
         "PtyDeliveryCeilingsTests",
+        "PtyHostAdoptionStopTests",
         "PtyHostAdoptionTests",
         "PtyHostReconnectTests",
         "PtyHostSlowReaderTests",
@@ -24600,9 +24603,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Herdr/HerdrClient.cs",
-      "classes": 45,
+      "classes": 46,
       "reason": "cap",
-      "owed": 20,
+      "owed": 21,
       "first": [
         "AgentAttachHerdrTests",
         "ClaudeHerdrRealCliStubProxyCanaryTests",
@@ -24632,6 +24635,7 @@
         "HerdrRunnerObservationTests",
         "NativeResumeGuardTests",
         "PhoneHomeCommandDispatcherTests",
+        "PtyHostAdoptionStopTests",
         "RunnerAbsenceEvidenceRuntimeTests",
         "UnixPtyArgvAdmissionTests"
       ]
@@ -24835,18 +24839,18 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.DecisionPaths.cs",
-      "classes": 96,
+      "classes": 97,
       "reason": "cap",
-      "owed": 71,
+      "owed": 72,
       "first": [
         "HerdrRunnerObservationTests",
         "PhoneHomeBackpressureTests",
+        "PtyHostAdoptionStopTests",
         "RunnerPlatformLaunchTests",
         "TranscriptSinceReadTests",
         "CompactionContinuationStopTests",
         "DelegateBranchDeliveryTests",
-        "GrokHerdrRealCliStubProxyCanaryTests",
-        "GrokRulesHttpAcceptanceTests"
+        "GrokHerdrRealCliStubProxyCanaryTests"
       ],
       "owedClasses": [
         "AgentSessionLaunchFailureTests",
@@ -24899,6 +24903,7 @@
         "PhoneHomeSessionReconnectTests",
         "PtyBackendSeamTests",
         "PtyConditionalReadTests",
+        "PtyHostAdoptionStopTests",
         "PtyHostReconnectTests",
         "PtyHostSlowReaderTests",
         "RemoteControlConditionalInputTests",
@@ -24924,18 +24929,18 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.HerdrHost.cs",
-      "classes": 96,
+      "classes": 97,
       "reason": "cap",
-      "owed": 71,
+      "owed": 72,
       "first": [
         "HerdrRunnerObservationTests",
         "PhoneHomeBackpressureTests",
+        "PtyHostAdoptionStopTests",
         "RunnerPlatformLaunchTests",
         "TranscriptSinceReadTests",
         "CompactionContinuationStopTests",
         "DelegateBranchDeliveryTests",
-        "GrokHerdrRealCliStubProxyCanaryTests",
-        "GrokRulesHttpAcceptanceTests"
+        "GrokHerdrRealCliStubProxyCanaryTests"
       ],
       "owedClasses": [
         "AgentSessionLaunchFailureTests",
@@ -24988,6 +24993,7 @@
         "PhoneHomeSessionReconnectTests",
         "PtyBackendSeamTests",
         "PtyConditionalReadTests",
+        "PtyHostAdoptionStopTests",
         "PtyHostReconnectTests",
         "PtyHostSlowReaderTests",
         "RemoteControlConditionalInputTests",
@@ -25013,9 +25019,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.RunnerSession.Reconnect.cs",
-      "classes": 98,
+      "classes": 99,
       "reason": "cap",
-      "owed": 73,
+      "owed": 74,
       "first": [
         "SessionBufferBoundsTests",
         "C1022BackendLaunchTests",
@@ -25023,8 +25029,8 @@
         "HerdrAttachTests",
         "HerdrRunnerObservationTests",
         "PhoneHomeBackpressureTests",
-        "RunnerPlatformLaunchTests",
-        "SessionRunnerCpuTests"
+        "PtyHostAdoptionStopTests",
+        "RunnerPlatformLaunchTests"
       ],
       "owedClasses": [
         "AgentSessionLaunchFailureTests",
@@ -25081,6 +25087,7 @@
         "PhoneHomePendingPlacementCleanupTests",
         "PhoneHomeSessionReconnectTests",
         "PtyBackendSeamTests",
+        "PtyHostAdoptionStopTests",
         "PtyHostReconnectTests",
         "PtyHostSlowReaderTests",
         "RemoteControlConditionalInputTests",
@@ -25104,9 +25111,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.RunnerSession.cs",
-      "classes": 103,
+      "classes": 104,
       "reason": "cap",
-      "owed": 78,
+      "owed": 79,
       "first": [
         "SessionBufferBoundsTests",
         "C1022BackendLaunchTests",
@@ -25114,8 +25121,8 @@
         "HerdrAttachTests",
         "HerdrRunnerObservationTests",
         "PhoneHomeBackpressureTests",
-        "RunnerPlatformLaunchTests",
-        "SessionRunnerCpuTests"
+        "PtyHostAdoptionStopTests",
+        "RunnerPlatformLaunchTests"
       ],
       "owedClasses": [
         "AgentSessionLaunchFailureTests",
@@ -25177,6 +25184,7 @@
         "PhoneHomePendingPlacementCleanupTests",
         "PhoneHomeSessionReconnectTests",
         "PtyBackendSeamTests",
+        "PtyHostAdoptionStopTests",
         "PtyHostReconnectTests",
         "PtyHostSlowReaderTests",
         "RemoteControlConditionalInputTests",
@@ -25200,18 +25208,18 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.TempSweep.cs",
-      "classes": 96,
+      "classes": 97,
       "reason": "cap",
-      "owed": 71,
+      "owed": 72,
       "first": [
         "HerdrRunnerObservationTests",
         "PhoneHomeBackpressureTests",
+        "PtyHostAdoptionStopTests",
         "RunnerPlatformLaunchTests",
         "TranscriptSinceReadTests",
         "CompactionContinuationStopTests",
         "DelegateBranchDeliveryTests",
-        "GrokHerdrRealCliStubProxyCanaryTests",
-        "GrokRulesHttpAcceptanceTests"
+        "GrokHerdrRealCliStubProxyCanaryTests"
       ],
       "owedClasses": [
         "AgentSessionLaunchFailureTests",
@@ -25264,6 +25272,7 @@
         "PhoneHomeSessionReconnectTests",
         "PtyBackendSeamTests",
         "PtyConditionalReadTests",
+        "PtyHostAdoptionStopTests",
         "PtyHostReconnectTests",
         "PtyHostSlowReaderTests",
         "RemoteControlConditionalInputTests",
@@ -25289,18 +25298,18 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/SessionRunnerRuntime.cs",
-      "classes": 98,
+      "classes": 99,
       "reason": "cap",
-      "owed": 73,
+      "owed": 74,
       "first": [
         "HerdrRunnerObservationTests",
         "PhoneHomeBackpressureTests",
+        "PtyHostAdoptionStopTests",
         "RunnerPlatformLaunchTests",
         "TranscriptSinceReadTests",
         "CompactionContinuationStopTests",
         "DelegateBranchDeliveryTests",
-        "GrokHerdrRealCliStubProxyCanaryTests",
-        "GrokRulesHttpAcceptanceTests"
+        "GrokHerdrRealCliStubProxyCanaryTests"
       ],
       "owedClasses": [
         "AgentSessionLaunchFailureTests",
@@ -25353,6 +25362,7 @@
         "PhoneHomeSessionReconnectTests",
         "PtyBackendSeamTests",
         "PtyConditionalReadTests",
+        "PtyHostAdoptionStopTests",
         "PtyHostReconnectTests",
         "PtyHostSlowReaderTests",
         "RemoteControlConditionalInputTests",
@@ -25617,18 +25627,18 @@
     },
     {
       "path": "tests/Antiphon.SessionRunner.Tests/PtyHostLeakSweep.cs",
-      "classes": 38,
+      "classes": 39,
       "reason": "cap",
-      "owed": 13,
+      "owed": 14,
       "first": [
+        "GrokRulesStoreFailureTests",
         "HerdrAdoptionEmptyPaneIdTests",
         "RunnerPlatformContractTests",
         "RunnerPlatformLaunchTests",
         "RunnerStartupReadinessTests",
         "SessionLivenessTests",
         "DerivedImpactIndexTests",
-        "ImpactedClassesSelectorTests",
-        "C1677TempSweepNativeTests"
+        "ImpactedClassesSelectorTests"
       ],
       "owedClasses": [
         "C1677TempFamilyRegistryTests",
@@ -25638,6 +25648,7 @@
         "C2126CloneFamilySweepTests",
         "C2126EvidenceRetentionTests",
         "DerivedImpactIndexTests",
+        "GrokRulesStoreFailureTests",
         "HerdrAdoptionEmptyPaneIdTests",
         "ImpactedClassesSelectorTests",
         "RunnerPlatformContractTests",
@@ -26632,9 +26643,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 870,
+      "classes": 871,
       "reason": "cap",
-      "owed": 845,
+      "owed": 846,
       "first": [
         "ApiReviewAgentRunnerTests",
         "C2440WorkspacePoolVisibilityTests",
@@ -27169,6 +27180,7 @@
         "PtyConditionalReadClientTests",
         "PtyConditionalReadTests",
         "PtyDeliveryCeilingsTests",
+        "PtyHostAdoptionStopTests",
         "PtyHostAdoptionTests",
         "PtyHostReconnectTests",
         "PtyHostSlowReaderTests",
@@ -30005,35 +30017,38 @@
     },
     {
       "path": "tests/Shared/TestShell.cs",
-      "classes": 26,
+      "classes": 27,
       "reason": "cap",
-      "owed": 1,
+      "owed": 2,
       "first": [
+        "WindowsShellGuardAnalyzerTests",
         "RepositoryAnalyzerTableGuardTests"
       ],
       "owedClasses": [
-        "RepositoryAnalyzerTableGuardTests"
+        "RepositoryAnalyzerTableGuardTests",
+        "WindowsShellGuardAnalyzerTests"
       ]
     },
     {
       "path": "tests/Shared/TestTiming.cs",
-      "classes": 38,
+      "classes": 39,
       "reason": "cap",
-      "owed": 13,
+      "owed": 14,
       "first": [
+        "Card1619LinuxStopIntentTests",
         "Card1653PeerCheckTests",
         "ProjectReadinessCollationTests",
         "RcProjectSelectionTests",
         "WorktreeNoFollowDeleteTests",
         "AgentTaskScopedListEndpointTests",
         "C0824DesktopLegacyReleasePolicyTests",
-        "C1514HostLoadApiTests",
-        "Card2687HotfixCheckTests"
+        "C1514HostLoadApiTests"
       ],
       "owedClasses": [
         "AgentTaskScopedListEndpointTests",
         "C0824DesktopLegacyReleasePolicyTests",
         "C1514HostLoadApiTests",
+        "Card1619LinuxStopIntentTests",
         "Card1653PeerCheckTests",
         "Card2687HotfixCheckTests",
         "CheckpointScriptedBuildFidelityTests",
@@ -59293,6 +59308,12 @@
       ]
     },
     {
+      "path": "src/Antiphon.PtyHost.Protocol/PtyHostProcessIdentity.cs",
+      "classes": [
+        "PtyHostAdoptionStopTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.PtyHost.Protocol/VerificationCustodyStore.cs",
       "classes": [
         "BusySessionGateTests",
@@ -59852,6 +59873,7 @@
         "HerdrAdoptionEmptyPaneIdTests",
         "LegacyWorkspaceRemovalGateTests",
         "PhoneHomeLaunchConnectionLossTests",
+        "PtyHostAdoptionStopTests",
         "PtyHostAdoptionTests",
         "PtyHostReconnectTests",
         "PtyHostSlowReaderTests",
@@ -60451,6 +60473,7 @@
         "HerdrAdoptionSweepTests",
         "HerdrPaneChildKillTests",
         "LinuxRunnerCustodyLifecycleTests",
+        "PtyHostAdoptionStopTests",
         "RepositoryChildRecoveryTests"
       ]
     },
@@ -61710,7 +61733,8 @@
       "path": "src/Antiphon.SessionRunner/PtyHostPeerPolicy.cs",
       "classes": [
         "Card1653PeerCheckTests",
-        "Card1653SocketDirTests"
+        "Card1653SocketDirTests",
+        "PtyHostAdoptionStopTests"
       ]
     },
     {
@@ -66089,9 +66113,9 @@
         "GrokRulesFileLaunchTests",
         "GrokRulesHttpAcceptanceTests",
         "GrokRulesRunnerRefusalTests",
-        "GrokRulesStoreFailureTests",
         "PhoneHomePendingPlacementCleanupTests",
         "PtyBackendSeamTests",
+        "PtyHostAdoptionStopTests",
         "PtyHostAdoptionTests",
         "RemoteControlConditionalInputTests",
         "RunnerChildClaudeTokenInheritanceTests",
@@ -66108,7 +66132,8 @@
         "Card1636AdoptionIdentityTests",
         "Card1653PeerCheckTests",
         "Card1653RefusalRetainsHostTests",
-        "Card1653SocketDirTests"
+        "Card1653SocketDirTests",
+        "PtyHostAdoptionStopTests"
       ]
     },
     {
@@ -74292,6 +74317,7 @@
         "HerdrPaneChildKillTests",
         "HerdrRunnerSessionTests",
         "PtyBackendSeamTests",
+        "PtyHostAdoptionStopTests",
         "PtyHostAdoptionTests",
         "RemoteControlConditionalInputTests",
         "RunnerMultilinePromptDeliveryTests",
@@ -74301,8 +74327,7 @@
         "SessionCpuWatchdogTests",
         "SessionLivenessTests",
         "SpecialistToolPolicyLaunchTests",
-        "TranscriptAdoptionSafetyTests",
-        "WindowsShellGuardAnalyzerTests"
+        "TranscriptAdoptionSafetyTests"
       ]
     },
     {
@@ -74318,12 +74343,12 @@
         "C2549TerminalLeaseReleaseTests",
         "C2639DesktopDiskFloorTests",
         "C2682PendingSlotReleaseTests",
-        "Card1619LinuxStopIntentTests",
         "Card1619RunnerExitTests",
         "Card1653SocketDirTests",
         "CheckpointShapeConflictTests",
         "LinuxOwnedGitProcessTests",
         "NativeLinuxPolicyWitnessMutationTests",
+        "PtyHostAdoptionStopTests",
         "ReleaseImpactEnvelopeTests",
         "ReviewCallCapWorkflowTests",
         "ReviewEndToEndApiTests",
