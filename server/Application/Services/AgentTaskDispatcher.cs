@@ -2669,8 +2669,17 @@ public sealed partial class AgentTaskDispatcher
                     }
                 }
 
-                if (owner is null && runnerList is null)
-                    continue;
+                if (owner is null)
+                {
+                    if (runnerList is null)
+                    {
+                        await HoldForOwnerAsync(task, PhoneHomeProtocol.LocalRunnerId, living: false, ct,
+                            generation: sessionSnap.StartedAt);
+                        continue;
+                    }
+
+                    _deadSessions?.EndHold(task.Id);
+                }
 
                 var runnerSession = (owner is null ? runnerList : ownerLists![owner])?.FirstOrDefault(s => s.SessionId == sessionId);
                 if (runnerSession is not null
@@ -10333,20 +10342,20 @@ public sealed partial class AgentTaskDispatcher
         {
             PoolDelegateRelease.MarkIdleForJanitor(agent, now);
             _logger.LogWarning(
-                "Kept pool delegate '{Name}': session {SessionId} is still live after kill {Retry}; retrying at the next idle TTL",
+                "Kept pool delegate '{Name}': session {SessionId} stop unconfirmed after attempt {Retry}, retrying at the next idle TTL",
                 agent.Name, sessionId, retries);
             return;
         }
 
         await PoolDelegateRelease.RecordUnresolvedOnceAsync(_store.Tasks.PoolRelease, agent.Id, sessionId,
-            $"The pool janitor killed session {sessionId} of delegate {agent.Name} {retries} times and it is still "
-            + "live; the row is left Stopped with its session for an operator.", now, ct);
+            $"The pool janitor could not confirm that session {sessionId} of delegate {agent.Name} stopped after "
+            + $"{retries} attempts. The delegate is marked Stopped and retains its session for an operator.", now, ct);
         agent.Status = AgentStatus.Stopped;
         agent.PoolIdleSince = null;
         agent.PoolReservedForRootTaskId = null;
         agent.UpdatedAt = now;
         _logger.LogError(
-            "Gave up retiring pool delegate '{Name}': session {SessionId} is still live after {Retries} kills (CARD-0691)",
+            "Gave up retiring pool delegate '{Name}': session {SessionId} stop unconfirmed after {Retries} attempts (CARD-0691)",
             agent.Name, sessionId, retries);
     }
 

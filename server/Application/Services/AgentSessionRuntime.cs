@@ -2124,23 +2124,43 @@ public sealed partial class AgentSessionRuntime
             .Distinct()
             .ToList();
 
-    /// <summary>
-    /// Positive candidates for optional work only. A local deadline cannot hide remote sessions.
-    /// Never infer absence from this subset. Destructive callers keep the throwing list methods.
-    /// </summary>
-    internal async Task<IReadOnlyList<Guid>> ListSweepCandidatesAsync(bool includeUnknownRemote, CancellationToken ct)
+    // An optional sweep cannot be used as a complete liveness query. A local failure leaves
+    // remote candidates available. A pending remote inventory cannot disprove a claim either.
+    internal sealed record SessionSweep(IReadOnlyList<Guid> Candidates, IReadOnlySet<string> UnansweredRunnerIds)
     {
+        public bool MayBeLiveLocally(Guid sessionId) =>
+            UnansweredRunnerIds.Contains(PhoneHomeProtocol.LocalRunnerId) || Candidates.Contains(sessionId);
+    }
+
+    internal async Task<SessionSweep> ListSweepCandidatesAsync(bool includeUnknownRemote, CancellationToken ct)
+    {
+        var unanswered = PendingRunnerIds().ToHashSet(StringComparer.Ordinal);
         IReadOnlyList<Guid> live;
         try
         {
             live = await ListLiveSessionsAsync(ct);
         }
-        catch (Exception ex) when (RunnerDeadline.Expired(ex, ct))
+        catch (Exception ex) when (RunnerDeadline.Expired(ex, ct) || ex is HttpRequestException)
         {
-            _logger.LogDebug("Runner {RunnerId} unavailable, polling remote sessions only", PhoneHomeProtocol.LocalRunnerId);
+            ct.ThrowIfCancellationRequested();
+            unanswered.Add(PhoneHomeProtocol.LocalRunnerId);
+            _logger.LogDebug(ex, "Local runner unavailable, polling remote sessions only");
             live = _directory?.LiveRemoteSessionIds().ToArray() ?? [];
         }
-        return includeUnknownRemote ? live.Concat(_directory?.UnknownRemoteSessionIds() ?? []).Distinct().ToList() : live;
+        if (includeUnknownRemote)
+            live = live.Concat(_directory?.UnknownRemoteSessionIds() ?? []).Distinct().ToList();
+        return new(live, unanswered);
+    }
+
+    // A negative answer here makes a nudge permanently Refused. Resolve remote evidence
+    // independently and let an unavailable inventory interrupt the send before its claim.
+    internal async Task<bool> IsLiveForExpectationAsync(Guid sessionId, CancellationToken ct)
+    {
+        if (_directory?.LiveRemoteSessionIds().Contains(sessionId) == true)
+            return true;
+        if (_directory?.UnknownRemoteSessionIds().Contains(sessionId) == true)
+            throw new ServiceUnavailableException("Runner inventory is pending.", "runner_inventory_pending");
+        return (await ListLocalLiveSessionsAsync(ct)).Contains(sessionId);
     }
 
     internal IReadOnlySet<Guid> ListLocalLiveSessions() =>

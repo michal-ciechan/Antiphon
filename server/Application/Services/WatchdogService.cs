@@ -45,7 +45,7 @@ public sealed class WatchdogService
         if (!_settings.Enabled)
             return 0;
 
-        var liveSessionIds = await _runtime.ListSweepCandidatesAsync(includeUnknownRemote: false, ct);
+        var liveSessionIds = (await _runtime.ListSweepCandidatesAsync(includeUnknownRemote: false, ct)).Candidates;
         if (liveSessionIds.Count == 0)
             return 0;
 

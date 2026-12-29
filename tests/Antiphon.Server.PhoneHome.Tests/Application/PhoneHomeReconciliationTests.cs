@@ -46,10 +46,11 @@ public class PhoneHomeReconciliationTests
             },
         };
 
-        var service = Build(db, directory);
-        await service.ScanAsync(default);
+        var state = new RunnerReachabilityState();
+        await Build(db, directory, reachability: state).ScanAsync(default);
         attempts.Count.ShouldBe(2);
-        await service.ScanAsync(default);
+        await Build(db, directory, reachability: state).ScanAsync(default);
+        attempts.Count.ShouldBe(4);
         attempts.Distinct().Count().ShouldBe(4);
         (await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == other.Id)).Status.ShouldBe(SessionStatus.Failed);
         (await db.AgentSessions.AsNoTracking().CountAsync(s => s.Status == SessionStatus.Stopping)).ShouldBe(4);
@@ -325,14 +326,14 @@ public class PhoneHomeReconciliationTests
     }
 
     internal static SessionReconciliationService Build(AppDbContext db, ISessionRunnerDirectory directory,
-        TimeProvider? clock = null, ILaunchOwnership? ownership = null) =>
+        TimeProvider? clock = null, ILaunchOwnership? ownership = null, RunnerReachabilityState? reachability = null) =>
         new(
             new SessionReconciliationStore(db), new EfUnitOfWork(db), new EfRowLocks(db),
             HerdrLane.ForContext(new HerdrLaneStore(db)),
             directory.Local,
             new NullBus(),
             new NullAlerts(),
-            new RunnerReachabilityState(),
+            reachability ?? new RunnerReachabilityState(),
             new SessionReAdoptionState(),
             new SessionGenerationCompatState(),
             new NullCensus(),

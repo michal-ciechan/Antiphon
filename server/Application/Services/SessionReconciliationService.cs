@@ -113,13 +113,14 @@ public sealed class SessionReconciliationService
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         var corrections = 0;
 
-        // One initial inventory per owner. After a deadline none of its other rows can be judged this pass.
+        // Inventory failure stops this owner. A single session deadline only skips its own row.
         foreach (var runnerId in _directory?.KnownRunnerIds ?? [PhoneHomeProtocol.LocalRunnerId])
         {
             ct.ThrowIfCancellationRequested();
             var owner = runnerId == PhoneHomeProtocol.LocalRunnerId ? null : runnerId;
-            var pass = new RunnerPass();
+            var pass = new RunnerPass(_reachability.Position(runnerId));
             corrections += await ReconcileOwnerAsync(owner, now, pass, ct);
+            _reachability.RecordPosition(runnerId, pass.Position);
             if (pass.Unavailable)
             {
                 _logger.LogDebug("Runner {RunnerId} unavailable, deferring reconciliation", runnerId);
@@ -134,7 +135,9 @@ public sealed class SessionReconciliationService
 
     private async Task<int> ReconcileOwnerAsync(string? owner, DateTime now, RunnerPass pass, CancellationToken ct)
     {
-        var corrections = owner is null ? 0 : await RetryDirectResumeCancellationsAsync(owner, now, pass, ct);
+        // Two stuck cancellation fences must not starve the ordinary refreshes on every tick.
+        var refreshFirst = pass.RefreshFirst;
+        var corrections = owner is null || refreshFirst ? 0 : await RetryDirectResumeCancellationsAsync(owner, now, pass, ct);
         if (pass.Unavailable) return corrections;
         var sessions = await TryListRunnerSessionsAsync(owner, ct);
         if (sessions is null)
@@ -144,6 +147,8 @@ public sealed class SessionReconciliationService
         }
 
         corrections += await ReconcileSessionsAsync(sessions, now, owner, pass, ct);
+        if (owner is not null && refreshFirst && !pass.Unavailable)
+            corrections += await RetryDirectResumeCancellationsAsync(owner, now, pass, ct);
         if (pass.Unavailable) return corrections;
         await ResumeInterruptedLaunchesAsync(sessions, now, ct, owner);
         if (owner is not null) return corrections;
@@ -213,8 +218,9 @@ public sealed class SessionReconciliationService
     {
         var pending = await _store.ListPendingCancellationsAsync(runnerId, ct);
         var finished = 0;
-        foreach (var session in pending)
+        foreach (var session in Rotate(pending, pass.Position.AfterCancel, s => s.Id))
         {
+            ct.ThrowIfCancellationRequested();
             if (_ownership?.OwnsGeneration(session.Id, session.StartedAt) == true) continue;
 
             try
@@ -237,8 +243,9 @@ public sealed class SessionReconciliationService
                 }
                 catch (Exception ex) when (RunnerDeadline.Expired(ex, ct))
                 {
-                    pass.Unavailable = true;
-                    break;
+                    pass.Missed(session.Id, cancel: true);
+                    if (pass.Unavailable) break;
+                    continue;
                 }
                 if (!await _store.CompleteCancellationAsync(session.Id, session.CardId, session.StartedAt, now, ct))
                     continue;
@@ -281,8 +288,9 @@ public sealed class SessionReconciliationService
         }
 
         var startingGrace = TimeSpan.FromMilliseconds(Math.Max(0, _settings.StartingGraceMs));
-        foreach (var session in liveSessions)
+        foreach (var session in Rotate(liveSessions, pass.Position.AfterGet, s => s.Id))
         {
+            ct.ThrowIfCancellationRequested();
             if (!LiveStatuses.Contains(session.Status) || DirectResumeCancellation.IsPending(session))
                 continue;
             if (session.Status == SessionStatus.Starting && now - session.StartedAt < startingGrace)
@@ -316,8 +324,12 @@ public sealed class SessionReconciliationService
                     // Preserve earlier confirmed decisions, but an unanswered GET never proves absence.
                     _logger.LogDebug(ex, "Runner {RunnerId} unavailable refreshing session {SessionId}",
                         ownerRunnerId ?? PhoneHomeProtocol.LocalRunnerId, session.Id);
-                    pass.Unavailable = true;
-                    break;
+                    if (RunnerDeadline.Expired(ex, ct))
+                        pass.Missed(session.Id);
+                    else
+                        pass.Unavailable = true;
+                    if (pass.Unavailable) break;
+                    continue;
                 }
 
                 if (snapshot is not null && string.Equals(snapshot.Status, "Running", StringComparison.OrdinalIgnoreCase)
@@ -651,7 +663,7 @@ public sealed class SessionReconciliationService
 
         var corrections = 0;
         var orphans = new List<Guid>();
-        foreach (var runnerSession in running)
+        foreach (var runnerSession in Rotate(running, pass.Position.AfterGet, s => s.SessionId))
         {
             if (!rows.TryGetValue(runnerSession.SessionId, out var row))
             {
@@ -774,7 +786,8 @@ public sealed class SessionReconciliationService
         }
         catch (Exception ex) when (RunnerDeadline.Expired(ex, ct))
         {
-            pass.Unavailable = true;
+            if (herdr) pass.Missed(row.Id);
+            else pass.Unavailable = true;
             return 0;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1223,11 +1236,26 @@ public sealed class SessionReconciliationService
     }
 
     /// <summary>Scoped to one owner and one scan. The next scan probes a silent owner again.</summary>
-    private sealed class RunnerPass
+    private sealed class RunnerPass(RunnerReachabilityState.Cursor start)
     {
+        private int _deadlines;
+        public RunnerReachabilityState.Cursor Position { get; private set; } = start with { RefreshFirst = false };
+        public bool RefreshFirst => start.RefreshFirst;
         public bool Unavailable { get; set; }
         public bool? GenerationAdvertised { get; set; }
+
+        public void Missed(Guid sessionId, bool cancel = false)
+        {
+            Unavailable = ++_deadlines >= 2;
+            Position = cancel
+                ? Position with { AfterCancel = sessionId, RefreshFirst = Unavailable && !RefreshFirst }
+                : Position with { AfterGet = sessionId };
+        }
     }
+
+    // Only the probe order rotates. Confirmed changes still take locks in session ID order.
+    private static IEnumerable<T> Rotate<T>(List<T> sessions, Guid? after, Func<T, Guid> id) =>
+        sessions.OrderBy(s => after is Guid last && id(s).CompareTo(last) <= 0).ThenBy(id);
 
     private Task<Agent?> FindOwningAgentAsync(Guid sessionId, CancellationToken ct) =>
         _store.FindClaimantAsync(sessionId, ct);
