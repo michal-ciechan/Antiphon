@@ -14179,14 +14179,14 @@
       "reason": "cap",
       "owed": 208,
       "first": [
+        "ChannelInputWithheldIncidentTests",
         "ChannelOutboundDiscoveryServiceUnitTests",
         "ChannelOutboundRecoveryTests",
         "Phase9AgentTaskCheckStoreTests",
         "RemoteCompletionSpillTests",
         "RemoteControlRecoveryPtyIntegrationTests",
         "StandingRestartEscalationTests",
-        "AgentSessionLaunchQueueOwnershipTests",
-        "AgentTaskDispatchFailureTests"
+        "AgentSessionLaunchQueueOwnershipTests"
       ],
       "owedClasses": [
         "AgentChannelServiceIntegrationTests",
@@ -14210,7 +14210,6 @@
         "ApiErrorRecoveryServiceTests",
         "AttentionLandReadTests",
         "AttentionScaleProbeTests",
-        "AttentionServiceTests",
         "AttentionSettlementTests",
         "BlockedSeatEscalationNotifierTests",
         "BlockedTaskParkDeliveryTests",
@@ -14241,6 +14240,7 @@
         "CardTaskSettlementTests",
         "ChannelFollowUpAttachmentTests",
         "ChannelInboundRecoveryTests",
+        "ChannelInputWithheldIncidentTests",
         "ChannelMachineTurnTextTests",
         "ChannelOutboundCaptureTests",
         "ChannelOutboundContractTests",
@@ -50935,12 +50935,12 @@
         "AgentTaskDeliveryWatchdogTests",
         "AgentTaskLandNotificationRecoveryTests",
         "AgentTaskReplyIntegrationTests",
+        "AttentionServiceTests",
         "BlockedReplyReportRetentionTests",
         "C0747QueueRowExpiryTests",
         "C2683StandingRecoveryTests",
         "C2719CallerNoteCollectTests",
         "CapacityObsoleteQueueTests",
-        "ChannelInputWithheldIncidentTests",
         "ChannelOutboundCapturePolicyTests",
         "ChannelOutboundDeliveryTests",
         "CheckNoteDeliveryHandoffTests",
@@ -59355,6 +59355,7 @@
         "PostgresConnectionPolicyAnalyzerTests",
         "PostgresConnectionPolicyGuardTests",
         "PostgresIdleTransactionTests",
+        "PostgresJitPolicyTests",
         "PostgresStartupSafetyTests",
         "RepositoryAnalyzerTableGuardTests"
       ]
