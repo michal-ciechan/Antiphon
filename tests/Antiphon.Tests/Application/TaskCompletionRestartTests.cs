@@ -627,7 +627,9 @@ public sealed class TaskCompletionRestartTests
         if (!second && scenario != "only obsolete") live.Add(await AddAsync(AgentTaskStatus.Succeeded));
         if (scenario == "two live") live.Add(await AddAsync(AgentTaskStatus.Succeeded));
         if (remote)
-            await db.AgentSessions.Where(s => s.Id == caller).ExecuteUpdateAsync(u => u.SetProperty(s => s.RunnerCwd, "/runner"));
+            await db.AgentSessions.Where(s => s.Id == caller).ExecuteUpdateAsync(u => u
+                .SetProperty(s => s.RunnerId, "server2").SetProperty(s => s.RunnerStoreId, Guid.NewGuid())
+                .SetProperty(s => s.RunnerCwd, "/runner"));
         if (spill)
         {
             var padding = new string('x', 1100);
@@ -635,7 +637,7 @@ public sealed class TaskCompletionRestartTests
                 .ExecuteUpdateAsync(u => u.SetProperty(m => m.Body, m => m.Body + padding));
         }
         var rows = await db.SessionQueuedMessages.AsNoTracking().Where(m => m.AgentSessionId == caller)
-            .OrderBy(m => m.CreatedAt).ToListAsync();
+            .OrderBy(m => m.Sequence).ToListAsync();
         rows.Count.ShouldBe(live.Count + 1);
         rows.Select(m => m.ConversationKey).Distinct().Single().ShouldBe(TaskCompletionNotification.ConversationKey(root!.Value));
         var obsolete = rows[second ? 1 : 0];
@@ -677,12 +679,9 @@ public sealed class TaskCompletionRestartTests
                 await scope.ServiceProvider.GetRequiredService<AgentTaskLandNotificationService>()
                     .ReconcileAsync(obsolete.SourceLandNotificationId!.Value, default);
             }
-            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-            await using var wakes = host.Services.GetRequiredService<CompletionNoteFlushQueue>().ReadAllAsync(deadline.Token)
-                .GetAsyncEnumerator();
-            (await wakes.MoveNextAsync()).ShouldBeTrue();
-            wakes.Current.ShouldBe(caller);
-            await queue.FlushSessionAsync(wakes.Current, default);
+            var wake = host.Services.GetRequiredService<CompletionNoteFlushQueue>().ShouldBeOfType<ObservedWakes>();
+            wake.Session.ShouldBe(caller);
+            await queue.FlushSessionAsync(wake.Session!.Value, default);
         }
         else if (scenario == "two servers")
         {
@@ -729,11 +728,21 @@ public sealed class TaskCompletionRestartTests
         await ScanAsync(connection);
         foreach (var current in live)
         {
-            prompt.Text.ShouldContain(current.Report);
+            prompt.Text!.ShouldContain(current.Report);
             if (live.Count == 1) prompt.Text.ShouldBe(rows.Single(m => m.SourceTaskId == current.Id).Body);
             var note = await db.AgentTaskLandNotifications.SingleAsync(n => n.TaskId == current.Id);
             note.State.ShouldBe(LandNotificationState.Confirmed);
             note.ConfirmingPromptSequence.ShouldBe(prompt.Sequence);
+        }
+    }
+
+    internal sealed class ObservedWakes : CompletionNoteFlushQueue
+    {
+        public Guid? Session { get; private set; }
+        public override bool TryEnqueue(Guid sessionId)
+        {
+            Session = sessionId;
+            return base.TryEnqueue(sessionId);
         }
     }
 
@@ -944,6 +953,7 @@ internal static class TaskCompletionCrashWorker
             services.AddSingleton<AgentSessionRuntime>();
             services.AddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
             services.AddSingleton<RemoteSpillCourier>();
+            services.AddSingleton<CompletionNoteFlushQueue, TaskCompletionRestartTests.ObservedWakes>();
             services.AddSingleton<SessionMessageQueueService>();
             services.AddScoped<IAgentTaskStore, AgentTaskStore>();
             services.AddScoped<AgentTaskService>();
