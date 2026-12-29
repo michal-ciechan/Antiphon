@@ -221,6 +221,32 @@ wait admission and no repeated scan, lock, or baseline sample. Each checkpoint g
 each selected project once and uses exact method rows or named class rows. The case counts and
 timings come from the run's TRX and checkpoint report.
 
+The [five old faults pack](superpowers/plans/2026-12-29-five-old-faults.md) keeps the cache
+seed witness in the shell contract project. Each parameter row starts one Bash harness
+on Linux (WSL starts it on Windows) and about 14 filesystem and Bash executable starts
+including cleanup. Shell subshells and WSL internals add platform-specific work. The
+fixture writes a few bytes into private directories and injects exits at the post-copy
+gate. Docker and the donor copy boundary are modeled, while the seed, signals, stage
+deletion and exit receipt are real. The existing volume ownership fixture adds real
+npm and UID checks because the Linux permissions are the contract.
+
+The Git roster and name-format tests start zero children. Each Git integration case
+starts 9–24 sequential Git calls, five for its own repository setup and the rest for
+the real contract. Windows startup alone is estimated at 16–43 seconds per integration
+case using the three-process Git launcher estimate above. Teardown uses filesystem
+operations. The private repos allow the assembly's Git-only limiter to admit up to
+four concurrent cases at the default ceiling. The limiter changes scheduling without
+adding starts or sharing mutable Git state.
+
+The changed checkpoint witnesses use in-process drivers, a cancellation receipt, and
+an append gate, with no external test processes or added waits. The append cancellation
+case uses a canceled token before the producer starts, so it can assert gate release
+without depending on disposal or elapsed time. The report case supplies one selected
+and one unused build record, then just the unused record. Counting the selected builds
+adds one linear pass over the existing receipt entries. Red-first builds use exact
+methods. The final analyzer-enabled checkpoint group shares each project's native
+build across its named method or class rows and does not include the full Unit lane.
+
 ### Review
 
 1. Does tracing one case through setup, product code and cleanup support the claimed start
