@@ -344,7 +344,7 @@ public class AgentSessionLaunchFailureTests
         if (card is { } cardId)
             await Should.ThrowAsync<AgentLaunchBlockedException>(fixture.StartCardSessionAsync(cardId, "boot-must-not-be-sent", kind: AgentKind.ClaudeCode));
         else await Should.ThrowAsync<AgentLaunchBlockedException>(fixture.LaunchInteractiveAsync());
-        adapter.Lifecycle.ShouldBe(cardLaunch ? ["Kill", "Dispose"] : ["KillGeneration", "Dispose"]);
+        adapter.Lifecycle.ShouldBe(["KillGeneration", "Dispose"]);
         adapter.Prompts.ShouldBeEmpty();
         await using var db = LaunchFixture.CreateContext();
         var session = card is { } id ? await db.AgentSessions.SingleAsync(s => s.CardId == id)
@@ -462,6 +462,37 @@ public class AgentSessionLaunchFailureTests
         row.FailureReason.ShouldNotContain(sentinel);
         row.TerminationSource.ShouldBe(SessionTerminationSource.SystemRequest);
         row.HerdrSupervisionFailureKind.ShouldBe(HerdrSupervisionFailureKind.NonQualifying);
+    }
+
+    [Test]
+    [Arguments("interactive")]
+    [Arguments("card")]
+    [Arguments("timeout")]
+    public async Task C2857_Unconfirmed_launch_cleanup_owes_the_started_generation(string path)
+    {
+        var adapter = new FakeAgentProtocolAdapter { ReadyResult = path == "timeout", KillResult = false };
+        await using var fixture = await LaunchFixture.CreateAsync(adapter);
+        await using var db = LaunchFixture.CreateContext();
+        AgentSession session;
+        if (path == "interactive")
+        {
+            await Should.ThrowAsync<InvalidOperationException>(fixture.LaunchInteractiveAsync());
+            session = await db.AgentSessions.SingleAsync(s => s.Id == fixture.SessionId);
+        }
+        else
+        {
+            var card = await fixture.CreateCardAsync();
+            var launch = fixture.StartCardSessionAsync(card, "do the work");
+            if (path == "timeout") (await launch).FirstDeltaReceived.ShouldBeFalse();
+            else await Should.ThrowAsync<InvalidOperationException>(launch);
+            session = await db.AgentSessions.SingleAsync(s => s.CardId == card);
+        }
+        session.Status.ShouldBe(SessionStatus.Failed);
+        session.FailureReason.ShouldNotBeNullOrWhiteSpace();
+        adapter.KillGenerationCalls.ShouldBe([session.StartedAt]);
+        var intent = await db.AgentIncidents.SingleAsync(i => i.SessionId == session.Id
+            && i.Kind == AgentIncidentKind.RunnerSlotReleaseIntent);
+        intent.FailureReason.ShouldBe($"pending:kill-generation:local:{session.StartedAt.Ticks}");
     }
 
     // ---- Slice 1: kill before dispose -----------------------------------------------------------
@@ -1407,7 +1438,7 @@ public class AgentSessionLaunchFailureTests
         var start = fixture.StartCardSessionAsync(card, "do the work");
 
         await Should.ThrowAsync<PromptDeliveryException>(start);
-        adapter.Lifecycle.ShouldBe(["Kill", "Dispose"]);
+        adapter.Lifecycle.ShouldBe(["KillGeneration", "Dispose"]);
 
         await using var db = LaunchFixture.CreateContext();
         var session = await db.AgentSessions.SingleAsync(s => s.CardId == card);
@@ -3824,7 +3855,7 @@ public class AgentSessionLaunchFailureTests
         // file exists yet, so there is no ground truth to late-confirm against and the launch fails.
         adapter.Prompts.ShouldBe(
             ["/remote-control", "/rename Card Agent", "do the work", "do the work", "do the work"]);
-        adapter.Lifecycle.ShouldBe(["Kill", "Dispose"]);
+        adapter.Lifecycle.ShouldBe(["KillGeneration", "Dispose"]);
 
         await using var db = LaunchFixture.CreateContext();
         var session = await db.AgentSessions.SingleAsync(s => s.CardId == card);
@@ -3853,7 +3884,7 @@ public class AgentSessionLaunchFailureTests
 
         await Should.ThrowAsync<PromptDeliveryException>(start);
         adapter.Prompts.ShouldBe(["do the work"], "ComposerMayHoldBody skips the remaining re-types");
-        adapter.Lifecycle.ShouldBe(["Kill", "Dispose"]);
+        adapter.Lifecycle.ShouldBe(["KillGeneration", "Dispose"]);
         adapter.Killed.ShouldBeTrue();
 
         await using var db = LaunchFixture.CreateContext();
