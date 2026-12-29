@@ -1785,10 +1785,10 @@
       "reason": "cap",
       "owed": 1,
       "first": [
-        "VolumeRetirementWrapperTests"
+        "RemoteScriptContractTests"
       ],
       "owedClasses": [
-        "VolumeRetirementWrapperTests"
+        "RemoteScriptContractTests"
       ]
     },
     {
@@ -7045,9 +7045,9 @@
         "DefaultRunnerRerouteTests",
         "HeldStandingAgentChainTests",
         "ModelAvailabilityManualTests",
+        "PipelineHandoffPilotTests",
         "AgentTaskAgentKindTests",
-        "AgentTaskAutoTitleTests",
-        "ChannelOutboundIsolatedTests"
+        "AgentTaskAutoTitleTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -31538,7 +31538,6 @@
         "DockerStackDocumentationTests",
         "HostJqPrerequisiteScriptTests",
         "HostStatsProbeParseTests",
-        "RemoteScriptContractTests",
         "RetiredTempContainerHostInvariantTests",
         "RetiredTempContainerHostTests",
         "RetiredTempContainerScriptTests",
@@ -31551,7 +31550,8 @@
         "VerifyDindRunnerScriptTests",
         "VolumeRetirementApplyGateTests",
         "VolumeRetirementContentTests",
-        "VolumeRetirementReceiptTests"
+        "VolumeRetirementReceiptTests",
+        "VolumeRetirementWrapperTests"
       ]
     },
     {
@@ -64429,6 +64429,8 @@
       "path": "tests/Antiphon.E2E/DispatchBaseWarningDeliveryE2ETests.cs",
       "classes": [
         "DispatchBaseWarningRosterTests",
+        "ImpactedClassesCensusTests",
+        "ImpactedClassesSelectorTests",
         "LandDeliveryWaitRoutingTests",
         "PlanCheckpointClassSelectionGuardTests"
       ]
@@ -64903,6 +64905,7 @@
       "path": "tests/Antiphon.LiveClaude.Tests/ClaudeRemoteControlAtStartupCanaryTests.Launch.cs",
       "classes": [
         "ClaudeRemoteControlMenuCanaryTests",
+        "ImpactedClassesSelectorTests",
         "LiveClaudeEvidenceWiringInvariantTests",
         "LiveClaudeEvidenceWiringTests",
         "LiveClaudeExecutableWiringTests",
@@ -67065,6 +67068,8 @@
     {
       "path": "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj",
       "classes": [
+        "DerivedImpactIndexTests",
+        "ImpactedClassesCensusTests",
         "IncrementalSelectionSoundnessInvariantTests",
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
@@ -68713,6 +68718,7 @@
         "C1729LayeringGuardTests",
         "CodexRootExecContractInvariantTests",
         "DerivedImpactIndexInvariantTests",
+        "DerivedImpactIndexTests",
         "LiveLaneGateScanInvariantTests",
         "LiveLaneInventoryInvariantTests",
         "WindowsUnitPlatformAdmissionInvariantTests"
@@ -71159,6 +71165,8 @@
         "AntiphonTestsProjectReferenceGuardTests",
         "BuildLabelTests",
         "CheckpointToolProjectContractTests",
+        "DerivedImpactIndexTests",
+        "ImpactedClassesCensusTests",
         "ImpactedClassesSelectorTests",
         "IncrementalSelectionSoundnessInvariantTests",
         "LandGraphAuditProjectInstanceTests",
@@ -75588,6 +75596,7 @@
         "ChannelOutboundUnifiedTransportTests",
         "DerivedImpactIndexTests",
         "ImpactedClassesCensusTests",
+        "ImpactedClassesSelectorTests",
         "IncrementalSelectionSoundnessInvariantTests",
         "IncrementalSelectionSoundnessTests",
         "LandConflictResolverSpawnTests",
