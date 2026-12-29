@@ -281,6 +281,7 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
                 {
                     messages.CloseObsoleteEnd(note, now);
                     await uow.SaveAsync(ct);
+                    flushes.TryEnqueue(row.AgentSessionId);
                 }
                 else uow.Discard();
                 return;
