@@ -1,8 +1,11 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.IO.Pipes;
 using System.Text.Json;
 using Antiphon.PtyHost.Client;
 using Antiphon.PtyHost.Protocol;
+using Antiphon.TestSupport;
+using Antiphon.Tests.TestHelpers;
 
 namespace Antiphon.SessionRunner.Tests;
 
@@ -15,7 +18,7 @@ internal static class PtyHostFakeHost
     /// <summary>
     /// The launcher needs the host executable and its deps file. The executable is a shell
     /// intermediary that starts a copied sleep whose name contains <c>PtyHost</c> (so the runner's
-    /// teardown name check accepts it), records and prints its pid, and exits 0. The shadow copy
+    /// teardown name check accepts it), publishes its generation, prints its pid, and exits 0. The shadow copy
     /// keeps only the host's deps closure, so the deps file names the sleep copy as an asset.
     /// </summary>
     [System.Runtime.Versioning.SupportedOSPlatform("linux")]
@@ -27,18 +30,50 @@ internal static class PtyHostFakeHost
         var host = Path.Combine(source, "fakePtyHost.exe");
         File.Copy(sleep, host);
         var script = Path.Combine(source, PtyHostLauncher.HostExeName);
-        File.WriteAllText(script,
-            "#!/bin/sh\n"
-            + "\"$(dirname \"$0\")/fakePtyHost.exe\" 60 </dev/null >/dev/null 2>&1 &\n"
-            + $"echo $! > '{Path.Combine(root, "fake-host.pid")}'\n"
-            + "echo $!\n"
-            + "exit 0\n");
+        var publication = Path.Combine(root, "fake-host.pid").Replace("'", "'\"'\"'");
+        File.WriteAllText(script, $$"""
+            #!/bin/sh
+            target='{{publication}}'
+            "${0%/*}/fakePtyHost.exe" 60 </dev/null >/dev/null 2>&1 &
+            pid=$!
+            if IFS= read -r stat < "/proc/$pid/stat" &&
+               printf '%s\n' "$stat" > "$target.tmp" && mv -T -- "$target.tmp" "$target"; then
+                printf '%s\n' "$pid"
+            else
+                kill "$pid" 2>/dev/null
+                wait "$pid" 2>/dev/null
+                exit 1
+            fi
+            """);
         File.WriteAllText(Path.Combine(source, "Antiphon.PtyHost.deps.json"), """{ "c1653": ["fakePtyHost.exe"] }""");
         const UnixFileMode executable = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
             | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
         File.SetUnixFileMode(script, executable);
         File.SetUnixFileMode(host, executable);
         return source;
+    }
+
+    public static async Task<FixtureProcessIdentity> ReadIdentityAsync(string pidFile)
+    {
+        var stat = await LiveFixtureText.ReadWithRetryAsync(pidFile);
+        var separator = stat.IndexOf(' ');
+        if (separator <= 0 || !int.TryParse(stat.AsSpan(0, separator), CultureInfo.InvariantCulture, out var pid) || pid <= 0
+            || !LinuxProcessIdentity.TryParseStartTicks(stat, out var start))
+            throw new InvalidDataException($"Invalid fake host generation in {pidFile}");
+        return new FixtureProcessIdentity(pid, start);
+    }
+
+    public static async Task StopPublishedAsync(string pidFile)
+    {
+        if (!File.Exists(pidFile)) return;
+        var published = await ReadIdentityAsync(pidFile);
+        using var host = FixtureProcessHandles.Open(published.Pid,
+            _ => throw new PlatformNotSupportedException("Stopping a detached fake host requires pidfd."));
+        if (host is null || host.Identity.StartTime != published.StartTime || host.HasExited) return;
+
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        await host.RequestStopAsync(stop.Token);
+        await host.WaitForExitAsync(stop.Token);
     }
 
     /// <summary>

@@ -50,7 +50,7 @@ public class Card1653FreshLaunchIdentityTests
         var logger = new PtyHostStrangerWorld.RecordingLogger();
         await using var peer = await PtyHostFakeHost.FakePeer.StartAsync(sessionId,
             new HelloAckMessage(PtyHostProtocol.Version, "c1653-fake", ackSession, ackStatus, [], ackInstance));
-        var runtime = new SessionRunnerRuntime(Options.Create(settings), logger);
+        await using var runtime = new SessionRunnerRuntime(Options.Create(settings), logger);
         var pidFile = Path.Combine(root, "fake-host.pid");
         try
         {
@@ -74,7 +74,7 @@ public class Card1653FreshLaunchIdentityTests
             }
 
             File.Exists(pidFile).ShouldBeTrue("the fake host source ran");
-            var hostPid = int.Parse((await LiveFixtureText.ReadWithRetryAsync(pidFile)).Trim());
+            var hostPid = (await PtyHostFakeHost.ReadIdentityAsync(pidFile)).Pid;
             var probe = new SystemProcessLivenessProbe();
             var deadline = DateTime.UtcNow.AddSeconds(5);
             while (probe.IsAlive(hostPid, DateTime.UtcNow) && DateTime.UtcNow < deadline)
@@ -83,10 +83,7 @@ public class Card1653FreshLaunchIdentityTests
         }
         finally
         {
-            if (File.Exists(pidFile)
-                && int.TryParse((await LiveFixtureText.ReadWithRetryAsync(pidFile)).Trim(), out var pid))
-                try { using var host = System.Diagnostics.Process.GetProcessById(pid); host.Kill(); } catch { }
-            await runtime.DisposeAsync();
+            await PtyHostFakeHost.StopPublishedAsync(pidFile);
         }
     }
 }
