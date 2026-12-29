@@ -251,7 +251,7 @@ public sealed class TaskCompletionRestartTests
         var caller = await SeedSessionAsync(workspace.Path, connection);
         var (task, session) = await SeedDispatchedTaskAsync(workspace.Path, caller, connectionString: connection);
         var fault = new RejectQueueInsert();
-        await using (var host = RolePolicyToolBundleDispatchTests.BuildProvider(connection, new(), "unused", fault: fault))
+        await using (var host = CapacityDispatcherFixture.CreateDispatcherProvider(connection, fault))
         await using (var scope = host.CreateAsyncScope())
             (await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>()
                 .FailAutoRefusedUnsafeDeleteAsync(task.Id, session, default)).ShouldBeTrue();
