@@ -2789,6 +2789,10 @@ c849_preview() {
         c849_payload_note preview || return $?
     fi
     c849_lock
+    # A cold marker has no recovery payload. Apply the same full-seed gate as prune.
+    if [ -f "$C849_READY" ] && grep -Fxq kind=cold "$C849_READY"; then
+        c849_require_ready
+    fi
     local roots="$CASE_DIR/volumes.txt" recovery recovery_bytes free_bytes available_kb sha now runner status_code status_file project container active broker occupancy
     : > "$roots"
     c849_observe_volume "$C849_PACKAGES" nuget-packages 10737418240 >> "$roots"
