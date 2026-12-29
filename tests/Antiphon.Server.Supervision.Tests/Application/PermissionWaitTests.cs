@@ -90,10 +90,11 @@ public partial class PermissionWaitTests
             customMessage: "V-4: a permission-blocked call must not be diagnosed as confirmed local execution");
         failed.FailureReason.ShouldContain("against its 90-minute budget");
         failed.FailureReason.ShouldContain("Tool execution is not confirmed.");
-        failed.FailureReason.ShouldContain("The session was not killed; its runner seat may still be occupied.");
-        failed.FailureReason.ShouldContain("New Refine calls on this task are refused.");
-        failed.FailureReason.ShouldContain($"Preserve the worktree and pending queue, then inspect session {f.SessionId} and its runner seat before choosing recovery.");
-        callerNotes.ShouldContain(n => n.Body.Contains("current Claude permission dialog"));
+        failed.FailureReason.ShouldStartWith($"Keep the worktree and pending queue. Inspect session {f.SessionId} and its seat before recovery.");
+        failed.FailureReason.ShouldContain("The deadline did not stop the session or free its seat.");
+        failed.FailureReason.ShouldContain("Idle remote seat release keeps the checkout.");
+        failed.FailureReason.ShouldContain("Refine is refused.");
+        callerNotes.ShouldContain(n => n.Body.Contains(failed.FailureReason, StringComparison.Ordinal));
         // Fresh final observation supersedes an earlier affirmative cache, without pausing time.
         foreach (var state in new Antiphon.SessionRunner.Contracts.ProviderDialogState?[] { null, Antiphon.SessionRunner.Contracts.ProviderDialogState.Clear, Antiphon.SessionRunner.Contracts.ProviderDialogState.Unknown })
         {
