@@ -35,6 +35,7 @@ The invariant is that each affected reader still has a filter on its real test p
 | CP-8 | windows | tests/Antiphon.E2E | native-delivery | `/*/*/DispatchBaseWarningDeliveryE2ETests/C540_PreTypingCrashRecoversWarnings` | V-2 | C540_PreTypingCrashRecoversWarnings, 0 failed | 1 | 7 | true |
 | CP-9 | repair-red | tests/Antiphon.Tests.Scripts | repair | `/*/*/(ImpactedClassesSelectorTests*)\|(MergeSubsetPlanTests*)/(C1983_compose_follows*)\|(C2881*)` | V-5, V-6 | 3 executed, 3 fail | 3 | 4 | true |
 | CP-10 | fix | CP-2 | plan | `/*/*/(MergeSubsetPlanTests*)\|(MergeHighRadiusSubsetTests*)/*` | V-6 | both classes, 0 failed | 2 | 6 | true |
+| CP-11 | last-repair-red | tests/Antiphon.Tests.Scripts | last-repair | `/*/*/(ImpactedClassesSelectorTests*)\|(MergeSubsetPlanTests*)/(C1983_compose_keeps_a_reader_implemented_in_another_class*)\|(C2881_explicit_live_lane_method_is_absent_from_filters_and_minimums*)` | V-5, V-6 | 2 executed, 2 fail | 2 | 4 | true |
 
 CP-8 uses the real Windows pty path in `LandDeliveryFixture.InitializeAsync`. The Linux
 worktree can verify the emitted Windows filter. Native execution requires a Windows runner.

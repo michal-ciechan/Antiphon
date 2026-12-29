@@ -1631,6 +1631,44 @@ public sealed partial class ImpactedClassesSelectorTests
     private const string RunnerComposeTemp = "docker-compose." + "server2-runner.temp.yml";
 
     [Test]
+    public void C1983_compose_keeps_a_reader_implemented_in_another_class()
+    {
+        var scratch = Directory.CreateTempSubdirectory("compose-reader-").FullName;
+        try
+        {
+            WriteScratch(scratch, "tests/Antiphon.Tests/Antiphon.Tests.csproj", TestProjectFile);
+            WriteScratch(scratch, "tests/impacted-classes.json", """{"schema":1,"kinds":[]}""");
+            WriteScratch(scratch, "tests/derived-impact-index.json", $$"""
+                {"schema":1,"cappedPaths":[],"edges":[{"path":"{{RunnerComposeBase}}","classes":["RemoteScriptContractTests"]}]}
+                """);
+            WriteScratch(scratch, "tests/Antiphon.Tests/Readers.cs", $$"""
+                class RetiredTempContainerDockerTests {}
+                class RollingVolumeRecycleDockerTests {}
+                class RunnerLinuxCompilerPolicyTests {}
+                class VolumeRetirementDockerTests {}
+                class VolumeRetirementPublicationTests {}
+                class RemoteScriptContractTests
+                {
+                    [Test] void Direct() => File.ReadAllText("{{RunnerComposeBase}}");
+                    [Test] void Indirect() => ComposeHelper.Load();
+                }
+                """);
+            WriteScratch(scratch, "tests/Antiphon.Tests/ComposeHelper.cs", $$"""
+                static class ComposeHelper
+                {
+                    public static string Load() => File.ReadAllText("{{RunnerComposeBase}}");
+                }
+                """);
+            var result = ImpactedClassesRun.Select(scratch, "--path", RunnerComposeBase, "--json");
+            result.Exit.ShouldBe(0, result.Text);
+            using var json = JsonDocument.Parse(result.Stdout);
+            FilterRows(json.RootElement, "filters").ShouldContain(row =>
+                row.Project == "tests/Antiphon.Tests" && row.Filter.Contains("(RemoteScriptContractTests*)"));
+        }
+        finally { DeleteTree(scratch); }
+    }
+
+    [Test]
     public void C1983_compose_follows_new_and_renamed_readers_through_helpers()
     {
         var scratch = Directory.CreateTempSubdirectory("compose-readers-").FullName;
