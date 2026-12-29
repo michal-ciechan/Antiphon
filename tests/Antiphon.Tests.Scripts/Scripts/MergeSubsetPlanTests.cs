@@ -71,9 +71,10 @@ public sealed class MergeSubsetPlanTests
                     && int.TryParse(r.Id[(request.Id.Length + 1)..], out _))).ToArray();
             emitted.AddRange(parts.Select(p => p.Id));
 
+            var companion = request.Id.StartsWith("CP-cut-companion-", StringComparison.Ordinal);
             var cases = inventory[request.Project].SelectMany(type => type.Methods.Select(method =>
                 (Path: $"/Assembly/Namespace/{type.Name}/{method.Name}", method.Cases,
-                    Excluded: type.Explicit || method.Explicit
+                    Excluded: !companion && (type.Explicit || method.Explicit)
                         || (windows ? type.LinuxOnly || method.LinuxOnly : type.WindowsOnly || method.WindowsOnly)))).ToArray();
 #pragma warning disable TPEXP // Same MTP matcher used by MergeHighRadiusSubsetTests.
             static TreeNodeFilter Filter(string text) => (TreeNodeFilter)Activator.CreateInstance(typeof(TreeNodeFilter),
@@ -347,6 +348,7 @@ public sealed class MergeSubsetPlanTests
         var windows = MergeSubsetPlan.Plan(rows, classes, "windows");
 
         linux.Rows.Select(row => row.Id).ShouldBe(rows.Select(row => row.Id));
+        linux.Rows.Select(row => row.Min).ShouldBe([1, 1, 1, 1]);
         windows.Rows.Select(row => row.Id).ShouldBe(new[] { "CP-cut-companion-C495_VersionAdvertisesLandV2" });
     }
 

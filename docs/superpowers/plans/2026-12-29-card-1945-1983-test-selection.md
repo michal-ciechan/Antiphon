@@ -8,7 +8,7 @@ Base `10f6257286f4c810ae7947f29344b1472583d3b2`. Code task `480ff248`. Restart n
 | V-2 | A queue-service edit adds the exact C540 pre-typing witness to the Windows lane in both ordinary and Merge selection. |
 | V-3 | Both runner Compose selections schedule the wrapper and the whole remote-script class. Ordinary Compose-only edits exclude the four non-readers and leave zero owed classes. |
 | V-4 | Locked task admission refuses recovery of an already-bound child with the wrong role using `handoff_child_mismatch`. The existing HTTP recovery case still enforces the same invariant. |
-| V-7 | Both priced plans omit explicit methods from their filters and minimums. Replay the cut range against compiled discovery and execute the affected row. |
+| V-7 | Both priced plans omit explicit methods from automatic selection and its minimums. The native release companion retains its commissioned exact-method rows. Replay the cut range against compiled discovery and execute the affected row. |
 | R-1 | Run the named policy, platform, layering and mechanical contract guards. |
 | R-2 | Compare normalized per-file selections from the full base to the final source for all index paths. Account for every removal and the affected hand-table rows. Run evidence-diff and merge-tree. |
 
