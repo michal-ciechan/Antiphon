@@ -344,7 +344,11 @@ public sealed partial class AttentionStore
                     && EF.Functions.JsonContains(m.RulesReceiptJson,
                         "{\"Generation\":\"" + session.GrokRulesGeneration.Value.ToString() + "\"}"))
             select new { Message = m, Generation = session.GrokRulesGeneration };
-        var total = await eligible.CountAsync(ct);
+        // Only the page projects message bodies. The census needs a single count row per session.
+        var counts = await eligible.GroupBy(row => row.Message.AgentSessionId)
+            .Select(g => new AttentionParkedSessionCount(g.Key, g.Count(),
+                g.Count(row => row.Message.Status != QueuedMessageStatus.Canceled)))
+            .ToListAsync(ct);
         var parked = await eligible
             .OrderBy(m => m.Message.AgentSessionId).ThenBy(m => m.Message.Sequence).ThenBy(m => m.Message.Id)
             .Skip(skip).Take(limit)
@@ -354,7 +358,7 @@ public sealed partial class AttentionStore
                 row.Message.Status == QueuedMessageStatus.Canceled,
                 row.Message.Status == QueuedMessageStatus.Sent))
             .ToListAsync(ct);
-        return new AttentionParkedPage(total, parked);
+        return new AttentionParkedPage(counts, parked);
     }
 
     public Task<List<Guid>> ListChannelBoundAgentIdsAsync(CancellationToken ct) =>

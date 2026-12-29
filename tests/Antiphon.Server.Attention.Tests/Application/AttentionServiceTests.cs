@@ -393,6 +393,20 @@ public partial class AttentionServiceTests
         await scenario.AddChannelAsync(agent);
         var critical = await scenario.AddQueuedMessageAsync(sessions[1], "parked channel reply", attempts: 3);
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(store.ConnectionString));
+        var channelSession = await db.AgentSessions.SingleAsync(s => s.Id == sessions[1]);
+        var generation = Guid.NewGuid();
+        channelSession.AgentKind = AgentKind.Grok;
+        channelSession.GrokRulesGeneration = generation;
+        channelSession.GrokRulesState = GrokRulesState.Failed;
+        var abandoned = new SessionQueuedMessage
+        {
+            Id = Guid.NewGuid(), AgentSessionId = channelSession.Id, Sequence = 2,
+            Body = "abandoned rules read", Origin = QueuedMessageOrigin.System,
+            CreatedAt = DateTime.UtcNow, Status = QueuedMessageStatus.Canceled,
+            RulesRefreshKey = "abandoned", RulesReceiptJson = $$"""{"Generation":"{{generation:D}}"}""",
+        };
+        db.SessionQueuedMessages.Add(abandoned);
+        await db.SaveChangesAsync();
         var service = BuildService(new FakeRunnerClient(), db: db);
 
         var first = await service.GetAsync(CancellationToken.None, parkedLimit: 1);
@@ -402,13 +416,14 @@ public partial class AttentionServiceTests
         first.ParkedMessagesTruncated.ShouldBeTrue();
         first.ParkedMessagesNextSkip.ShouldBe(1);
         var census = first.KindCounts!.Single(row => row.Kind == AttentionKind.ParkedMessage);
-        census.Count.ShouldBe(2);
+        census.Count.ShouldBe(3);
         census.CriticalCount.ShouldBe(1);
 
-        var last = await service.GetAsync(CancellationToken.None, parkedSkip: first.ParkedMessagesNextSkip, parkedLimit: 1);
-        item = last.Items.Single(i => i.Kind == AttentionKind.ParkedMessage);
-        item.MessageId.ShouldBe(critical);
-        item.Severity.ShouldBe(AlertSeverity.Critical);
+        var last = await service.GetAsync(CancellationToken.None, parkedSkip: first.ParkedMessagesNextSkip, parkedLimit: 2);
+        var remaining = last.Items.Where(i => i.Kind == AttentionKind.ParkedMessage).ToList();
+        remaining.Count.ShouldBe(2);
+        remaining.Single(i => i.MessageId == critical).Severity.ShouldBe(AlertSeverity.Critical);
+        remaining.Single(i => i.MessageId == abandoned.Id).Severity.ShouldBe(AlertSeverity.Error);
         last.ParkedMessagesTruncated.ShouldBeFalse();
         last.KindCounts!.Single(row => row.Kind == AttentionKind.ParkedMessage).ShouldBe(census);
     }

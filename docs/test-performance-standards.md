@@ -209,6 +209,35 @@ duration already includes its children. In one Windows trace, 547 git calls took
 12. Does the executed filter select just the intended classes and cases, including parameter
     rows and any matches introduced by wildcards?
 
+The [CARD-1973, CARD-1952 and CARD-1966 regressions](superpowers/plans/2026-12-29-old-cards-f-repairs.md)
+add no per-case Git, Docker CLI or .NET child. The PostgreSQL witness reuses the
+assembly's single test server. Each of the two switch forms opens the original and
+rewritten connections. The two Linux red case bodies took about 0.55 seconds each,
+and their row took 50.285 seconds including the test host and fixture. The unknown
+switch and rollout ordering run in process. The isolated rollout world writes its
+initial state directly and uses a fake clock. It asserts the refusal diagnosis,
+zero drain requests, zero seed calls and the original retirement state.
+
+The saved-settings contract starts one Bash driver for all five file states, ten
+awk children (readers stop on the first invalid setting), and the setup and cleanup commands
+`mktemp`, `unlink` and `rmdir`. Bash subshells isolate each probe and capture the
+reader's result. Windows adds the WSL launcher, estimated at 0.6 seconds before
+Linux startup and children. The contract keeps the existing process limiter. Each
+case owns its file or database schema. PostgreSQL startup is shared per assembly,
+and the attention regression clones one isolated schema and directly seeds the
+rows. A first page of one reaches the split with two sessions and two reads. There
+are no new sleeps, polling deadlines or shared fixture locks.
+
+The rollout wrapper checks saved intent once before its first mutation. The
+separately callable host deploy case validates the file it will use. Operator edits
+between these two calls can cause a later refusal, so the settings file should be
+stable through the phase. Attention aggregates counts per session and resolves
+owners in batches, using the same ownership and channel checks for page bodies
+and the census. Cost grows with eligible sessions and the requested page size.
+Final rows share one analyzer-enabled build per .NET project. The two server-stack
+rows share their project build. The plan names the affected classes and methods
+and keeps assembly-wide coverage in nightly and rc.
+
 The [runner fault tests for CARD-0872, CARD-0857 and CARD-0878](superpowers/plans/2026-12-29-runner-faults.md)
 use one local endpoint or synthetic home per case. The new Herdr request and Grok
 configuration cases start no children. A request signal gates the fake clock, and

@@ -324,6 +324,7 @@ export interface ZombieCensusCandidate {
 export interface AttentionKindCountDto {
   kind: AttentionKind
   count: number
+  criticalCount?: number
 }
 
 export interface AttentionDto {

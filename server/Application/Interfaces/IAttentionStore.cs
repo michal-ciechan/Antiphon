@@ -253,7 +253,7 @@ public interface IAttentionStore
     Task<List<AttentionHistoricalLandGroup>> ListHistoricalLandGroupsAsync(
         AgentTaskEventType[] types, int visibleLines, CancellationToken ct) => throw new NotSupportedException();
 
-    /// <summary>The parked, unconfirmed and abandoned-rules page, counted before the page is read.</summary>
+    /// <summary>The parked, unconfirmed and abandoned-rules page and counts per eligible session.</summary>
     Task<AttentionParkedPage> ListParkedMessagesAsync(int maxAttempts, int skip, int limit, CancellationToken ct) => throw new NotSupportedException();
 
     /// <summary>Distinct agents that own a channel.</summary>
@@ -510,7 +510,9 @@ public sealed record AttentionParkedMessageRow(
     Guid Id, Guid AgentSessionId, string Body, QueuedMessageOrigin Origin, DateTime CreatedAt, int DeliveryAttempts,
     DateTime? LastDeliveryStartedAt, Guid? Generation, bool AbandonedRules, bool Unconfirmed);
 
-public sealed record AttentionParkedPage(int Total, List<AttentionParkedMessageRow> Rows);
+public sealed record AttentionParkedSessionCount(Guid SessionId, int Total, int NonAbandoned);
+
+public sealed record AttentionParkedPage(List<AttentionParkedSessionCount> Counts, List<AttentionParkedMessageRow> Rows);
 
 public sealed record AttentionOwedReportGroup(Guid SessionId, int Count, DateTime? Oldest);
 
