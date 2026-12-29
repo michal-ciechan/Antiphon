@@ -21,7 +21,7 @@ Save a TaskCompletion obligation with every reported session settlement and canc
 | Between end and receipt | What the caller gets | Test (TaskCompletionRestartTests unless named) |
 |---|---|---|
 | Cancel or reviewer retirement waits on the runner | Other task writers can commit. The same attempt, session and status can still commit one cancellation. | Cancel_stop_allows_an_independent_task_writer (both) |
-| Stop succeeds but the end save fails | The cancel request fails. No false success or partial note. Repeat Cancel on the still-open task to commit one end and deliver once. | Cancel_save_after_stop_uses_normal_lock_budget_and_can_be_repeated |
+| Stop succeeds but the end save fails | The injected I/O failure propagates (HTTP 500). Lock contention returns 409. No partial note. Repeat Cancel on the still-open task to commit one end and deliver once. | Cancel_save_after_stop_uses_normal_lock_budget_and_can_be_repeated |
 | Competing servers reach the save | The committed end and one note survive. | Two_servers_commit_one_end |
 | Host dies after commit, before insert | Startup queues the saved event once for all six report variants. | Hard_stop_after_commit_recovers_one_prompt |
 | Failure saved but insert lost | One failure report on recovery. | Post_dispatch_failure_recovers_after_queue_insert_is_lost |
@@ -30,7 +30,7 @@ Save a TaskCompletion obligation with every reported session settlement and canc
 | Task is retried and requeued | The old unsent report remains history. | Obsolete_end_is_closed_before_first_send, PreDispatchFailureDeliveryTests.Pre_dispatch_snapshot_survives_task_retry |
 | Blocked task is answered and reopened | No stale question, even when already queued. A later end owns its own report. | Obsolete_end_is_closed_before_first_send, AgentTaskSettlementRaceTests.the_answer_turn_settles_the_task_and_delivers_one_done_note |
 | Land conflicts while caller is busy | The completed report plus the land conflict notice. | Conflict_change_preserves_the_busy_callers_report (false) |
-| A helper resolves a merge-back conflict while caller is busy | The original report and the saved resolution update. | Conflict_change_preserves_the_busy_callers_report (true) |
+| A helper resolves a merge-back conflict while caller is busy | The original report plus an explicit update naming the owner in the helper's saved header. | Conflict_change_preserves_the_busy_callers_report (true) |
 | Host stops after enqueue, after submission before confirmation, or after receipt | One queue identity, one prompt, confirmation from its transcript sequence. | Ordinary_restart_keeps_one_prompt |
 
 ## Performance budget
@@ -44,7 +44,7 @@ The initial CP-3 produced a 74 MiB TUnit report over the 25 MiB evidence limit. 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | Red | tests/Antiphon.Tests | crash-red | `/*/*/TaskCompletionRestartTests/*` | V-1, V-2, V-3 | Missing durable note on unprofiled or Blocked ends | 11 | 5 |
-| CP-2 | Final | tests/Antiphon.Tests | restart | `/*/*/TaskCompletionRestartTests/*` | V-1 through V-7 | One prompt per available caller | 19 | 5 |
+| CP-2 | Final | tests/Antiphon.Tests | restart | `/*/*/TaskCompletionRestartTests/*` | V-1 through V-7 | One prompt per available caller | 26 | 5 |
 | CP-3 | Final | CP-2 | settlement | `/*/*/(PhoneHomeRollingRunnerTests*)\|(VerificationRoundSettlementTests*)\|(BlockedReplyReportRetentionTests*)/*` | R-1 | All three classes | 103 | 12 |
 | CP-4 | Final | CP-2 | guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(ServerGitProcessTests*)/*` | R-2 | Guards and Git process class | 10 | 4 |
 | CP-5 | Final | tests/Antiphon.Tests.Invariants | cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | Fixture cleanup | 1 | 3 |

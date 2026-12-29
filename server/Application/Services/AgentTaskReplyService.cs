@@ -1654,7 +1654,17 @@ public sealed partial class AgentTaskReplyService
         // A finished Merge task is what un-blocks the conflicted task it was spawned for.
         ResolvedOwner? resolvedOwner = null;
         if (task.Status == AgentTaskStatus.Succeeded && task.Role == AgentTaskRole.Merge)
+        {
             resolvedOwner = await ResolveConflictedParentAsync(services, db, task, now, ct);
+            // CreateMergeTaskAsync gives the helper its owner's caller. Keep the
+            // owner's snapshot intact and put the update in the helper's durable
+            // header, committed with the resolution even if delivery has to wait.
+            if (resolvedOwner is not null)
+            {
+                var update = $"Task {DelegationReportFormatter.Short(resolvedOwner.Owner.Id)} succeeded. {resolvedOwner.Merged.Detail}";
+                workspaceNote = string.IsNullOrEmpty(workspaceNote) ? update : $"{workspaceNote} · {update}";
+            }
+        }
         else if (task.Role == AgentTaskRole.Merge)
             await MergeHelperOutcome.RecordUnresolvedAsync(db.MergeHelpers, task, now, ct);
 
