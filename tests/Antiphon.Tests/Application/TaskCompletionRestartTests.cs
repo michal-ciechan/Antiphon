@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -87,16 +88,209 @@ public sealed class TaskCompletionRestartTests
         await TaskCompletionCrashWorker.SettleAsync(request, connection);
         await ScanAsync(connection);
         var note = await db.AgentTaskLandNotifications.SingleAsync(n => n.TaskId == request.Id);
-        note.State.ShouldBe(LandNotificationState.DestinationUnavailable);
-        note.LastErrorCode.ShouldBe("destination_stopped");
+        var pending = await db.SessionQueuedMessages.SingleOrDefaultAsync(m => m.SourceTaskId == request.Id);
+        pending.ShouldNotBeNull("a stopped caller needs a movable row");
+        pending.SourceLandNotificationId.ShouldBe(note.Id);
+        pending.Status.ShouldBe(QueuedMessageStatus.Pending);
+        pending.DeliveryAttempts.ShouldBe(0);
         note.ConfirmedAt.ShouldBeNull();
-        (await db.SessionQueuedMessages.AnyAsync(m => m.SourceTaskId == request.Id)).ShouldBeFalse();
+
+        await ScanAsync(connection, clock: new FakeTimeProvider(new DateTimeOffset(note.CreatedAt.AddDays(8))));
+        await db.Entry(note).ReloadAsync();
+        await db.Entry(pending).ReloadAsync();
+        note.State.ShouldBe(LandNotificationState.LegacyUnverified);
+        note.LastErrorCode.ShouldBe(AgentTaskLandNotificationService.ReceiptExpiredCode);
+        note.ConfirmedAt.ShouldBeNull();
+        pending.Status.ShouldBe(QueuedMessageStatus.Canceled);
+        pending.DeliveryAttempts.ShouldBe(0);
+    }
+
+    [Test]
+    public async Task Fresh_start_carries_the_stopped_callers_note_to_one_confirmed_prompt()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var connection = schema.ConnectionString;
+        await using var caller = await SystemPromptLaunchWorld.CreateHarnessAsync(true, new()
+        {
+            ConnectionString = connection, PreserveDatabaseOnDispose = true,
+        });
+        await using var db = CreateContext(connection);
+        var request = await SeedAsync(connection, caller.TempRoot, AgentTaskStatus.Blocked, false, parent: caller.SessionId);
+        await db.AgentSessions.Where(s => s.Id == caller.SessionId)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Stopped));
+        await TaskCompletionCrashWorker.SettleAsync(request, connection);
+        SystemPromptLaunchWorld.Factory(caller).ConfigureNext.Enqueue(adapter =>
+            adapter.OnSubmitted = async body =>
+            {
+                var id = adapter.StartedSessionId!.Value;
+                await EntryAsync(id, TranscriptKinds.UserPrompt, body, connection);
+                await EntryAsync(id, TranscriptKinds.TurnEnd, null, connection);
+            });
+        var fresh = await SystemPromptLaunchWorld.StartAsync(caller, fresh: true);
+        var successor = Guid.Parse(fresh.PersistentSessionId!);
+        successor.ShouldNotBe(caller.SessionId);
+        await ScanAsync(connection, successor);
+        await ScanAsync(connection);
+        var note = await db.AgentTaskLandNotifications.SingleAsync(n => n.TaskId == request.Id);
+        var row = (await db.SessionQueuedMessages.Where(m => m.SourceTaskId == request.Id).ToListAsync())
+            .ShouldHaveSingleItem("Fresh must carry the pending completion");
+        row.AgentSessionId.ShouldBe(successor);
+        row.SourceLandNotificationId.ShouldBe(note.Id);
+        row.DeliveryAttempts.ShouldBe(1);
+        var prompt = await db.TranscriptEntries.SingleAsync(e => e.Kind == TranscriptKinds.UserPrompt
+            && e.Text!.Contains(request.Report));
+        prompt.AgentSessionId.ShouldBe(successor);
+        note.ConfirmingPromptSequence.ShouldBe(prompt.Sequence);
+        note.State.ShouldBe(LandNotificationState.Confirmed);
+    }
+
+    [Test]
+    public async Task Post_dispatch_failure_recovers_after_queue_insert_is_lost()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var connection = schema.ConnectionString;
+        using var workspace = new TempWorkspace();
+        var caller = await SeedSessionAsync(workspace.Path, connection);
+        var (task, session) = await SeedDispatchedTaskAsync(workspace.Path, caller, connectionString: connection);
+        var fault = new RejectQueueInsert();
+        await using (var host = RolePolicyToolBundleDispatchTests.BuildProvider(connection, new(), "unused", fault: fault))
+        await using (var scope = host.CreateAsyncScope())
+            (await scope.ServiceProvider.GetRequiredService<AgentTaskDispatcher>()
+                .FailAutoRefusedUnsafeDeleteAsync(task.Id, session, default)).ShouldBeTrue();
+        fault.Hits.ShouldBe(1);
+        await using var db = CreateContext(connection);
+        (await db.AgentTasks.SingleAsync(t => t.Id == task.Id)).Status.ShouldBe(AgentTaskStatus.Failed);
+        (await db.SessionQueuedMessages.AnyAsync(m => m.SourceTaskId == task.Id)).ShouldBeFalse();
+        var failed = await db.AgentTaskEvents.SingleAsync(e => e.AgentTaskId == task.Id && e.Type == AgentTaskEventType.Failed);
+        var note = (await db.AgentTaskLandNotifications.AsNoTracking().Where(n => n.TaskId == task.Id).ToListAsync())
+            .ShouldHaveSingleItem("the Failed save must own the caller note after dispatch");
+        note.SourceEventId.ShouldBe(failed.Id);
+        note.Kind.ShouldBe(LandNotificationKind.DeliveryFailure);
+        note.Body.ShouldContain("Unsafe cleanup approval");
+        await ScanAsync(connection, caller);
+        await ScanAsync(connection);
+        (await db.SessionQueuedMessages.SingleAsync(m => m.SourceTaskId == task.Id)).SourceLandNotificationId.ShouldBe(note.Id);
+        (await db.AgentTaskLandNotifications.SingleAsync(n => n.Id == note.Id)).State.ShouldBe(LandNotificationState.Confirmed);
+    }
+
+    private sealed class RejectQueueInsert : SaveChangesInterceptor
+    {
+        public int Hits { get; private set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData data, InterceptionResult<int> result, CancellationToken ct = default)
+        {
+            if (data.Context!.ChangeTracker.Entries<SessionQueuedMessage>().Any(e => e.State == EntityState.Added))
+            {
+                Hits++;
+                throw new IOException("Lost caller queue insert");
+            }
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    [Test]
+    [Arguments(AgentTaskStatus.Canceled)]
+    [Arguments(AgentTaskStatus.Succeeded)]
+    public async Task Two_servers_commit_one_end(AgentTaskStatus status)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var workspace = new TempWorkspace();
+        var connection = schema.ConnectionString;
+        var request = await SeedAsync(connection, workspace.Path, status, false);
+        await using var db = CreateContext(connection);
+        var pause = new PauseBeforeSave();
+        var first = TaskCompletionCrashWorker.SettleAsync(request, connection, pause);
+        await Task.WhenAny(first, pause.Ready.Task);
+        if (first.IsCompleted) await first;
+        var second = TaskCompletionCrashWorker.SettleAsync(request, connection);
+        try
+        {
+            // The other server either commits its own end or waits for the first task lock.
+            using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var pid = await pause.Ready.Task.WaitAsync(guard.Token);
+            while (!second.IsCompleted && pid != 0 && !await db.Database.SqlQuery<bool>(
+                $"SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE {pid} = ANY(pg_blocking_pids(pid))) AS \"Value\"")
+                .SingleAsync(guard.Token)) await Task.Yield();
+            if (pid == 0) await Task.WhenAny(second, Task.Delay(Timeout.Infinite, guard.Token));
+        }
+        finally
+        {
+            pause.Release.TrySetResult();
+            try { await Task.WhenAll(first, second); }
+            catch (AgentTaskService.AlreadyFinishedException) when (status == AgentTaskStatus.Canceled && first.IsCompletedSuccessfully) { }
+        }
+        (await db.AgentTasks.SingleAsync(t => t.Id == request.Id)).Status.ShouldBe(status);
+        var type = status == AgentTaskStatus.Canceled ? AgentTaskEventType.Canceled : AgentTaskEventType.Completed;
+        (await db.AgentTaskEvents.CountAsync(e => e.AgentTaskId == request.Id && e.Type == type)).ShouldBe(1);
+        (await db.AgentTaskLandNotifications.CountAsync(n => n.TaskId == request.Id)).ShouldBe(1);
+        (await db.SessionQueuedMessages.CountAsync(m => m.SourceTaskId == request.Id)).ShouldBe(1);
+    }
+
+    private sealed class PauseBeforeSave : SaveChangesInterceptor
+    {
+        internal TaskCompletionSource<int> Ready { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData data, InterceptionResult<int> result, CancellationToken ct = default)
+        {
+            var db = data.Context!;
+            if (db.ChangeTracker.Entries<AgentTaskLandNotification>().Any(e => e.State == EntityState.Added))
+            {
+                Ready.TrySetResult(db.Database.CurrentTransaction is null ? 0
+                    : ((Npgsql.NpgsqlConnection)db.Database.GetDbConnection()).ProcessID);
+                await Release.Task.WaitAsync(ct);
+            }
+            return result;
+        }
+    }
+
+    [Test]
+    [Arguments(AgentTaskStatus.Failed, false)]
+    [Arguments(AgentTaskStatus.Blocked, false)]
+    [Arguments(AgentTaskStatus.Blocked, true)]
+    public async Task Obsolete_end_is_closed_before_first_send(AgentTaskStatus status, bool alreadyQueued)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var workspace = new TempWorkspace();
+        var connection = schema.ConnectionString;
+        var request = await SeedAsync(connection, workspace.Path, status, false);
+        await TaskCompletionCrashWorker.SettleAsync(request, connection, alreadyQueued ? null : new RejectQueueInsert());
+        await using var db = CreateContext(connection);
+        (await db.SessionQueuedMessages.AnyAsync(m => m.SourceTaskId == request.Id)).ShouldBe(alreadyQueued);
+        if (status == AgentTaskStatus.Failed)
+        {
+            using var host = TaskCompletionCrashWorker.BuildHost(connection);
+            await using var scope = host.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<AgentTaskService>().RetryAsync(request.Id, default);
+            (await db.AgentTasks.SingleAsync(t => t.Id == request.Id)).Status.ShouldBe(AgentTaskStatus.Queued);
+        }
+        else
+            await db.AgentTasks.Where(t => t.Id == request.Id).ExecuteUpdateAsync(u => u
+                .SetProperty(t => t.Status, AgentTaskStatus.Working).SetProperty(t => t.CompletedAt, (DateTime?)null));
+
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow.AddHours(1));
+        await ScanAsync(connection, request.Caller, clock, scan: !alreadyQueued);
+        await ScanAsync(connection, clock: clock);
+        var closed = await db.AgentTaskLandNotifications.SingleAsync(n => n.TaskId == request.Id);
+        closed.State.ShouldBe(LandNotificationState.NotRequired);
+        closed.ConfirmedAt.ShouldBeNull();
+        (await db.TranscriptEntries.AnyAsync(e => e.Kind == TranscriptKinds.UserPrompt
+            && e.Text!.Contains(request.Report))).ShouldBeFalse();
+        var rows = await db.SessionQueuedMessages.Where(m => m.SourceTaskId == request.Id).ToListAsync();
+        rows.Count.ShouldBe(alreadyQueued ? 1 : 0);
+        if (alreadyQueued)
+        {
+            rows[0].Status.ShouldBe(QueuedMessageStatus.Canceled);
+            rows[0].DeliveryAttempts.ShouldBe(0);
+        }
     }
 
     private static async Task<TaskCompletionCrashWorker.Request> SeedAsync(
-        string connection, string cwd, AgentTaskStatus status, bool profiled, bool mirror = false)
+        string connection, string cwd, AgentTaskStatus status, bool profiled, bool mirror = false, Guid? parent = null)
     {
-        var caller = await SeedSessionAsync(cwd, connection);
+        var caller = parent ?? await SeedSessionAsync(cwd, connection);
         var (task, session) = await SeedDispatchedTaskAsync(cwd, caller, t =>
         {
             if (mirror)
@@ -173,7 +367,7 @@ public sealed class TaskCompletionRestartTests
             && e.Kind == TranscriptKinds.UserPrompt && e.Text!.Contains(request.Report))).ShouldBe(1);
     }
 
-    internal static async Task ScanAsync(string connection, Guid? flush = null, TimeProvider? clock = null)
+    internal static async Task ScanAsync(string connection, Guid? flush = null, TimeProvider? clock = null, bool scan = true)
     {
         using var host = TaskCompletionCrashWorker.BuildHost(connection, clock: clock);
         await host.StartAsync();
@@ -192,7 +386,7 @@ public sealed class TaskCompletionRestartTests
         }
         using var scanner = new AgentTaskLandNotificationHostedService(
             host.Services.GetRequiredService<IServiceScopeFactory>(), NullLogger<AgentTaskLandNotificationHostedService>.Instance);
-        await scanner.ScanLandNotificationsOnceAsync(default);
+        if (scan) await scanner.ScanLandNotificationsOnceAsync(default);
         if (flush is Guid id)
             await host.Services.GetRequiredService<SessionMessageQueueService>().FlushSessionAsync(id, default);
         await host.StopAsync();
@@ -217,19 +411,27 @@ internal static class TaskCompletionCrashWorker
         return SettleAsync(request, Environment.GetEnvironmentVariable(Database)!, new Cut(request));
     }
 
-    private sealed class Cut(Request request) : SaveChangesInterceptor
+    private sealed class Cut(Request request) : SaveChangesInterceptor, IDbTransactionInterceptor
     {
         public override async ValueTask<int> SavedChangesAsync(SaveChangesCompletedEventData eventData, int result,
             CancellationToken cancellationToken = default)
         {
-            if (eventData.Context!.ChangeTracker.Entries<AgentTask>()
+            if (eventData.Context!.Database.CurrentTransaction is null) await ObserveAsync(eventData.Context, cancellationToken);
+            return result;
+        }
+
+        public Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData data, CancellationToken ct = default) =>
+            ObserveAsync(data.Context!, ct);
+
+        private async Task ObserveAsync(DbContext context, CancellationToken cancellationToken)
+        {
+            if (context.ChangeTracker.Entries<AgentTask>()
                 .Any(t => t.Entity.Id == request.Id && t.Entity.Status == request.Status))
             {
                 await File.WriteAllTextAsync(request.Ready, JsonSerializer.Serialize(
                     new { cut = request.Status.ToString(), worker = Environment.ProcessId }), cancellationToken);
                 await Task.Delay(Timeout.Infinite, cancellationToken);
             }
-            return result;
         }
     }
 
