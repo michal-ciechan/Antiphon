@@ -2303,6 +2303,53 @@ Without a price: AgentTaskPipelineStatusServiceUnitTests, DispatchCancellationTe
 | Antiphon.Tests.Infrastructure.RoutingSessionRunnerClientForwardingTests | Antiphon.Tests | Antiphon.Server.Routing.Tests |
 
 
+### Group 5c — Operator commands and the docker stack, held against the server
+
+16 classes with 169 methods and 192 cases leave Antiphon.Tests. Nothing of this is built or run yet.
+
+| New project | Classes | Methods | Cases | Seconds | What it takes |
+|---|---:|---:|---:|---:|---|
+| Antiphon.Server.StackContracts.Tests | 12 | 150 | 173 | 91 | new, suite server-stack-contracts: the commands of Antiphon.Nightly and the docker stack fixture, each held against the server's own types |
+| Antiphon.Server.ApiKeys.Tests | 1 | 9 | 9 | 3 | OperatorTokenFileTests, a credential of the server |
+| Antiphon.Server.RunnerCapacity.Tests | 1 | 1 | 1 | no price | DirectRepoCommandHostsTests, a scheduled command on the direct runner |
+| Antiphon.Tests.Scripts | 2 | 9 | 9 | no price | LiveLaneFingerprintTests and its CARD-2082 half |
+
+**Against the cut.** The cut sent 24 classes to Antiphon.Desktop.Tests, Antiphon.OperatorCli.Tests, Antiphon.Tests.Scripts and Antiphon.ServerStack.Tests. Those four reference no server, and that is why they build quickly. Nearly all of the 24 test a script or a stack file together with a type of the server, so they would have brought it in. One project that has both sides takes them instead. It also takes three classes that had to stay in groups 3b and 4a, because each alone would have brought a tool library into its project: DelegateWatchDeliveryTests, WorktreeDefaultCallerTests and DelegateScriptWorktreeBaseTests.
+
+**What stays in Antiphon.Tests, 12 of the 24.**
+
+- Deferred by the CARD-2082 roster: DockerStackContractTests (132 cases), ServerImagePushCredentialTests (34), SourceRevisionStampContractTests (18), LiveLaneIsolationTests (11), HerdrPaneScriptTests (10), RcBridgeProbePlatformTests (7), ReleaseGateActivationTests (7), RegisteredCallerScriptTests (5) and C1744G1DesktopWinComposeTests (3). If they move, the assembly census has to build their new project with every Merge. Six of them fit StackContracts (all but SourceRevisionStampContractTests, LiveLaneIsolationTests and ReleaseGateActivationTests), so one more census project would free 191 cases at once.
+- LiveLaneEvidenceTests and LiveLaneExecutableTests compile files of the live Claude tests and of the pty tests. They go with the canaries.
+- C2368CheckpointSlotLayoutTests, 3 cases, is in the live lane catalogue and is one of the companions that an rc cut always runs. Both name it with its assembly.
+
+**The helper commit.** The names of the variables of ReviewLiveGitHubTests are ReviewLiveGitHubGate in Antiphon.Tests.Support.Core now, because ReviewEngineScriptsTests compares the command with them. It checks in the source of the live test that the test still reads them. AgentTaskApiHost is in Antiphon.Server.SessionQueue.Tests now and StackContracts compiles it by link.
+
+**What changes in the build of Antiphon.Tests.** It no longer references the docker stack fixture.
+
+**No lane change.** The strict lane of StackContracts has 20 recorded seconds and three classes without a price: CheckpointValidatorCommandTests (11 cases), DelegateWatchDeliveryTests (4) and PostgresRollingStartupTests (1 case, with a limit of 120 seconds). At ten seconds a case that is less than ten minutes.
+
+Without a price: AppHostWatchdogStateDocumentContractTests, AwayDigestSendTests, CheckpointValidatorCommandTests, DelegateWatchDeliveryTests, DirectRepoCommandHostsTests, DockerDeliveryBarrierTests, DockerDeliveryDatabaseTests, DockerDeliveryObservationTests, LiveLaneFingerprintInvariantTests, LiveLaneFingerprintTests, PostgresRollingStartupTests, ReviewEngineScriptsTests.
+
+| Class | Old project | New project |
+|---|---|---|
+| Antiphon.Tests.Api.DelegateWatchDeliveryTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+| Antiphon.Tests.Application.DelegateScriptWorktreeBaseTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+| Antiphon.Tests.Application.DirectRepoCommandHostsTests | Antiphon.Tests | Antiphon.Server.RunnerCapacity.Tests |
+| Antiphon.Tests.Application.WorktreeDefaultCallerTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+| Antiphon.Tests.Infrastructure.CheckpointValidatorCommandTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+| Antiphon.Tests.Infrastructure.DockerDeliveryBarrierTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+| Antiphon.Tests.Infrastructure.DockerDeliveryDatabaseTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+| Antiphon.Tests.Infrastructure.DockerDeliveryObservationTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+| Antiphon.Tests.Infrastructure.OperatorTokenFileTests | Antiphon.Tests | Antiphon.Server.ApiKeys.Tests |
+| Antiphon.Tests.Infrastructure.PostgresRollingStartupTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+| Antiphon.Tests.Invariants.LiveLaneFingerprintInvariantTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.AppHostWatchdogStateDocumentContractTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+| Antiphon.Tests.Scripts.AwayDigestSendTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+| Antiphon.Tests.Scripts.LiveLaneFingerprintTests | Antiphon.Tests | Antiphon.Tests.Scripts |
+| Antiphon.Tests.Scripts.MeasureSessionStateCacheScriptTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+| Antiphon.Tests.Scripts.ReviewEngineScriptsTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+
+
 ### Groups 4 and 5 — the cut and the order
 
 Read on 90d314836b and on master 31f53d8078 of 2026-12-28. The commits are those of seven days on master that touched a test file of the area; the first number leaves out the split itself, generated files and commits that touch more than 30 test files.
@@ -2333,7 +2380,7 @@ Five linked mirror classes have no file here and are not in the table.
 | 1 | 5a | Review evidence, verification rounds, interim verification. Prepared on refactor/split-group5a-review-evidence | 34 | 338 | 2,696 | 15 | 2 |
 | 2 | 4a | The base of a dispatched worktree: selection, siblings, notifications. Prepared on refactor/split-group4a-dispatch-base | 25 | 516 | 4,236 | 9 | 6 |
 | 3 | 4c | Pipeline status and handoff, holds, admission, sweeps. Prepared on refactor/split-group4c-dispatch-pipeline | 25 | 298 | 1,364 | 15 | 9 |
-| 4 | 5c | Scripts and the two stacks, as far as the CARD-2082 roster lets them go | 24 | 411 | 81 | 20 | 14 |
+| 4 | 5c | Operator commands and the docker stack against the server, as far as the CARD-2082 roster lets them go. Prepared on refactor/split-group5c-scripts | 16 | 192 | 94 | 12 | 14 |
 | 5 | 4b | Channels, distillation and the outbound transport | 28 | 482 | 2,868 | 15 | 19 |
 | 6 | 4d | Task create, list, capability, pricing | 44 | 578 | 537 | 24 | 20 |
 | 7 | 5b | Hosting, retention, disk and the small areas, into 18 existing projects; can go in calm pieces | 100 | 1,109 | 520 | 84 | 61 |
@@ -2360,6 +2407,7 @@ The replies and the dispatcher were changed 40 and 48 times in the last week. Th
 | 4e | Antiphon.Server.DispatchRecovery.Tests (new) | 1 | 567 | 3,505 | 0 | 0 (0) |
 | 4e | Antiphon.Server.Dispatcher.Tests (new) | 22 | 280 | 100 | 17 | 17 (0) |
 | 4f | Antiphon.Server.TaskReply.Tests (new) | 32 | 747 | 1,622 | 1,402 | 18 (1) |
+| 5c | Antiphon.Server.StackContracts.Tests (new) | 12 | 173 | 91 | 20 | 9 (3) |
 | 5a | Antiphon.Server.ReviewEvidence.Tests (new) | 34 | 338 | 2,696 | 1,443 | 15 (2) |
 
 **The one lane change** is in batch 4a. Five classes start only git in scratch repositories they own. The preparation changed the lane of two of them; the other three have a case too close to its limit or measure a speed, and one of those three went to a project with a free strict lane. The section of group 4a has the times.
