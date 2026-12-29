@@ -1327,7 +1327,12 @@ The single `DELETE` keeps its own rules and asks for no token.
 A note that arrives after the preview stays. When a counted note was typed, leased or
 canceled meanwhile, or the age or kinds differ, nothing is canceled and the answer is 409
 `queue_prune_changed` with a fresh `preview`. Repeating a confirmation that was carried out
-answers its `canceledAt` again. All rows go in one statement.
+answers `alreadyDone: true` with the recorded `canceledAt` and `count`. 409 `session_queue_busy`
+means that the queue or the session's row was in use; nothing changed, try again. All rows go in
+one statement.
+
+Only notes of origin System, Check and Delegation go by default. `kinds` counts them, with notes
+about a landing that is over as `Landing`.
 
 `kept` counts what stays, by the first reason that holds:
 
@@ -1338,8 +1343,10 @@ answers its `canceledAt` again. All rows go in one statement.
 | `held` | leased by `delegate inbox`, or waiting for a shorter report |
 | `newer` | younger than the age, or later than the preview |
 | `Ui`, `Channel`, `Mention`, `Scheduled` | people's messages and scheduled prompts; name the kind in `include` to cancel them |
-| `OpenTask` | a note about a task that has not ended, such as a question; name it in `include` |
-| `Land` | a landing that was refused, is held, waits too long or has a conflict; name it in `include` |
+| `OpenTask` | a note about a task that has not ended, such as a question or that it waits for its runner; name it in `include` |
+| `OpenLanding` | a note about a landing whose request still waits (held, aged, conflict); name it in `include` |
+| `FailedLanding` | a landing that was refused; name it in `include` |
+| `Instructions` | the standing or orchestrator instructions changed. Antiphon tells a session once, so without a new start it would never hear of it; name it in `include` |
 | `SupervisionNotice` | a notice about a failed task, a late report or a ceiling; name it in `include` |
 
 What a cancellation does to what hangs on a note is the same as for the single `DELETE`:
@@ -1347,14 +1354,15 @@ What a cancellation does to what hangs on a note is the same as for the single `
 - **Finished task:** its report stays with the task (`delegate status`). A failed task stops
   reminding, because a canceled note counts as seen.
 - **Land and completion notification:** the next scan sets it to `Canceled`
-  (`queue_canceled_unconfirmed`). It is not sent again.
+  (`queue_canceled_unconfirmed`). It is not sent again and leaves the attention list.
 - **Supervision notice** (only when named): the notice ends with `queue_message_canceled` and is
   not sent again. A late report stays in the attention list (CARD-2871).
 - **Check note:** it cannot close a compaction episode; a later check does.
 - **Schedule** (only when named): the next fire queues a new prompt.
 
 `GET /api/sessions/{id}/messages/canceled?since={sequence}&limit={n}` returns the canceled
-messages with their text, paged like `pending-notes`, until data retention removes them.
+messages with their text, paged like `pending-notes`, until data retention removes them. That
+time (`QueuedMessageRetentionDays`, 30) counts from the cancellation.
 `record` says who pruned them and why.
 
 ### Provider input waits (CARD-1518)

@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
@@ -114,7 +115,7 @@ public sealed partial class AgentTaskDispatcher
             return;
 
         var cancel = $"cancel the task (POST /api/agent-tasks/{task.Id:D}/cancel)";
-        var header = $"[task {shortId} waits for {(desktop ? "the desktop runner" : $"runner {runnerId}")}]";
+        var header = SystemNoteMarks.RunnerWaitHeader(shortId, desktop ? "the desktop runner" : $"runner {runnerId}");
         try
         {
             await _queue.EnqueueAsync(parent, header + "\n" + (living

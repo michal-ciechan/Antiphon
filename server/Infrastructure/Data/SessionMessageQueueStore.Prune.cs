@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Core;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
@@ -28,19 +29,31 @@ public sealed partial class SessionMessageQueueStore
                     // Only a report about another session's task is a note. The rest is a brief or an answer to this session.
                     || m.Origin == QueuedMessageOrigin.Delegation && (m.SourceTaskId == null
                         || db.AgentTasks.Any(t => t.Id == m.SourceTaskId && t.AgentSessionId == sessionId))
-                    || db.AgentTaskLandNotifications.Any(n => n.Kind == LandNotificationKind.ProviderInputWait
-                        && (n.Id == m.SourceLandNotificationId || n.QueueMessageId == m.Id)),
+                    // Two searches: with one OR the database reads every notification for every row.
+                    || db.AgentTaskLandNotifications.Any(n => n.Kind == LandNotificationKind.ProviderInputWait && n.Id == m.SourceLandNotificationId)
+                    || db.AgentTaskLandNotifications.Any(n => n.Kind == LandNotificationKind.ProviderInputWait && n.QueueMessageId == m.Id),
                 OpenTask = m.Origin == QueuedMessageOrigin.Delegation && db.AgentTasks.Any(t => t.Id == m.SourceTaskId
-                    && t.Status != AgentTaskStatus.Succeeded && t.Status != AgentTaskStatus.Failed
-                    && t.Status != AgentTaskStatus.Canceled),
-                Land = db.AgentTaskLandNotifications.Any(n => n.Id == m.SourceLandNotificationId
-                    && (n.Kind == LandNotificationKind.Held || n.Kind == LandNotificationKind.Aged
-                        || n.Kind == LandNotificationKind.Conflict
-                        || n.Kind == LandNotificationKind.Outcome && db.AgentTaskEvents.Any(e =>
-                            e.Id == n.SourceEventId && e.Type == AgentTaskEventType.LandRefused))),
+                        && t.Status != AgentTaskStatus.Succeeded && t.Status != AgentTaskStatus.Failed
+                        && t.Status != AgentTaskStatus.Canceled)
+                    // This note names its task in the header only.
+                    || m.Origin == QueuedMessageOrigin.System && m.NoteHeader != null && m.NoteHeader.StartsWith(SystemNoteMarks.Task)
+                        && db.AgentTasks.Any(t => t.ParentSessionId == sessionId
+                            && t.Status != AgentTaskStatus.Succeeded && t.Status != AgentTaskStatus.Failed
+                            && t.Status != AgentTaskStatus.Canceled
+                            && m.NoteHeader.StartsWith(SystemNoteMarks.Task + t.Id.ToString().Substring(0, 8) + SystemNoteMarks.WaitsFor)),
+                Land = db.AgentTaskLandNotifications.Where(n => n.Id == m.SourceLandNotificationId
+                        && (n.Kind == LandNotificationKind.Held || n.Kind == LandNotificationKind.Aged
+                            || n.Kind == LandNotificationKind.Conflict || n.Kind == LandNotificationKind.Outcome))
+                    .Select(n => (PruneLand?)(db.AgentTaskLandRequests.Any(r => r.Id == n.RequestId && r.IsPending) ? PruneLand.Open
+                        : n.Kind == LandNotificationKind.Outcome && db.AgentTaskEvents.Any(e =>
+                            e.Id == n.SourceEventId && e.Type == AgentTaskEventType.LandRefused) ? PruneLand.Failed
+                        : PruneLand.Over)).FirstOrDefault(),
+                Instructions = m.Origin == QueuedMessageOrigin.System
+                    && (m.NoteHeader == IOrchestratorInstructionsStore.NoteHeader || m.Body.StartsWith(SystemNoteMarks.PolicyDrift)),
             })
             .ToListAsync(ct))
-        .Select(m => new PruneRow(m.Id, m.Sequence, m.Origin, m.CreatedAt, m.HoldUntil, m.Attempted, m.Claimed, m.OpenTask, m.Land, m.Notice))
+        .Select(m => new PruneRow(m.Id, m.Sequence, m.Origin, m.CreatedAt, m.HoldUntil, m.Attempted, m.Claimed, m.OpenTask,
+            m.Land ?? PruneLand.None, m.Notice, m.Instructions))
         .ToList();
 
     public Task<int> CancelUntypedAsync(Guid sessionId, IReadOnlyList<Guid> ids, DateTime now, CancellationToken ct) =>

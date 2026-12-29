@@ -39,14 +39,14 @@ public sealed class DelegatePruneInboxCommandTests
     }
 
     [Test]
-    [Arguments(200, 3, 0, "Canceled 3 note(s) of session")]
-    [Arguments(200, 0, 0, "These notes were already canceled at 2026-12-29T10:00:00Z.")]
-    [Arguments(409, 0, 1, "run prune-inbox without --confirm and --reason to see what is waiting now")]
-    public void The_confirmation_is_sent_back_and_its_result_told(int status, int count, int exit, string told)
+    [Arguments(200, false, 0, "Canceled 3 note(s) of session")]
+    [Arguments(200, true, 0, "These 3 note(s) were already canceled at 2026-12-29T10:00:00Z.")]
+    [Arguments(409, false, 1, "run prune-inbox without --confirm and --reason to see what is waiting now")]
+    public void The_confirmation_is_sent_back_and_its_result_told(int status, bool already, int exit, string told)
     {
         var http = new RecordingOperatorHttp(_ => new NightlyReportHttpResponse(status, status == 409
             ? """{"code":"queue_prune_changed","detail":"The waiting notes changed since the preview."}"""
-            : $$"""{"count":{{count}},"canceledAt":"2026-12-29T10:00:00Z"}"""));
+            : $$"""{"count":3,"canceledAt":"2026-12-29T10:00:00Z","alreadyDone":{{(already ? "true" : "false")}}}"""));
         var run = DelegateCommandRun.Run(http.Transport, ["prune-inbox", "--confirm", "63.7.abc", "--reason", "stale"], Own());
 
         run.Exit.ShouldBe(exit, run.All);

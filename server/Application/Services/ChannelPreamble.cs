@@ -1,4 +1,5 @@
 using System.Text;
+using Antiphon.Server.Application.Core;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -126,7 +127,7 @@ public static class ChannelPreamble
     /// (never bundle text). Honest that a bundle change is not in the live system prompt.
     /// </summary>
     public static string PolicyDriftNotifyBody(string delta) =>
-        "[System note from Antiphon: your standing instructions changed since you launched — "
+        SystemNoteMarks.PolicyDrift
         + delta
         + ". Reply "
         + ChannelContracts.NoReplyToken

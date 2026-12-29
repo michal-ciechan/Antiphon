@@ -18,7 +18,7 @@ public sealed record QueuePruneKindDto(
 public sealed record QueuePruneDto(
     Guid SessionId, int OlderThanHours, IReadOnlyList<string> Include, DateTime CreatedBefore,
     int Count, DateTime? Oldest, DateTime? Newest, IReadOnlyList<QueuePruneKindDto> Kinds,
-    IReadOnlyDictionary<string, int> Kept, string? Confirm, DateTime? CanceledAt = null);
+    IReadOnlyDictionary<string, int> Kept, string? Confirm, DateTime? CanceledAt = null, bool AlreadyDone = false);
 
 /// <summary>One canceled message with its text. <see cref="Record"/> says who canceled it and why, when that was written down.</summary>
 public sealed record CanceledNoteDto(

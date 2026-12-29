@@ -283,6 +283,8 @@ public sealed partial class AttentionStore
         (from n in db.AgentTaskLandNotifications.AsNoTracking()
          where !n.IsLegacy && n.ConfirmedAt == null && n.State != LandNotificationState.NotRequired
              && n.State != LandNotificationState.LegacyUnverified
+             // CARD-2878: somebody canceled the note. That closes it; nobody is going to receive it.
+             && n.State != LandNotificationState.Canceled
          join t in db.AgentTasks on n.TaskId equals t.Id
          join message in db.SessionQueuedMessages on n.QueueMessageId equals message.Id into messages
          from m in messages.DefaultIfEmpty()

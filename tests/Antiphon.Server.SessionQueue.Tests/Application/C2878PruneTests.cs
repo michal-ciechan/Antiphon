@@ -2,9 +2,12 @@ using System.Diagnostics;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Exceptions;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Data;
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Shouldly;
@@ -30,14 +33,17 @@ public class C2878PruneTests
         var ended = await TaskAsync(h, AgentTaskStatus.Succeeded, null);
         var asking = await TaskAsync(h, AgentTaskStatus.Blocked, null);
         var own = await TaskAsync(h, AgentTaskStatus.Working, h.SessionId);
+        Task<Guid> EndedAsync() => TaskAsync(h, AgentTaskStatus.Succeeded, null);
         var stale = new List<Guid>
         {
             await RowAsync(h, QueuedMessageOrigin.Delegation, m => m.SourceTaskId = ended),
             await RowAsync(h, QueuedMessageOrigin.Check, m => m.SourceTaskId = asking),
             await RowAsync(h, QueuedMessageOrigin.System, m => m.CreatedAt = h.Now.AddDays(-10)),
             await RowAsync(h, QueuedMessageOrigin.System, m => m.HoldUntil = h.Now.AddMinutes(-1)),
-            await LandRowAsync(h, ended, LandNotificationKind.Outcome, AgentTaskEventType.Landed),
+            await LandRowAsync(h, await EndedAsync(), LandNotificationKind.Outcome, AgentTaskEventType.Landed, waits: false),
+            await LandRowAsync(h, await EndedAsync(), LandNotificationKind.Held, AgentTaskEventType.LandRequested, waits: false),
             await LandRowAsync(h, ended, LandNotificationKind.TaskCompletion, AgentTaskEventType.Completed),
+            await RowAsync(h, QueuedMessageOrigin.System, m => m.NoteHeader = $"[task {ended:N}"[..14] + " waits for runner server2]"),
         };
         var stay = new Dictionary<string, List<Guid>>
         {
@@ -58,14 +64,24 @@ public class C2878PruneTests
             ],
             ["held"] = [await RowAsync(h, QueuedMessageOrigin.Check, m => m.HoldUntil = h.Now.AddMinutes(5))],
             ["newer"] = [await RowAsync(h, QueuedMessageOrigin.System, m => m.CreatedAt = h.Now.AddHours(-23))],
-            ["OpenTask"] = [await RowAsync(h, QueuedMessageOrigin.Delegation, m => m.SourceTaskId = asking)],
-            ["Land"] =
+            ["OpenTask"] =
             [
-                await LandRowAsync(h, ended, LandNotificationKind.Outcome, AgentTaskEventType.LandRefused),
-                await LandRowAsync(h, ended, LandNotificationKind.Held, AgentTaskEventType.LandRequested),
-                await LandRowAsync(h, ended, LandNotificationKind.Aged, AgentTaskEventType.LandAged),
-                await LandRowAsync(h, ended, LandNotificationKind.Conflict, AgentTaskEventType.Warning),
+                await RowAsync(h, QueuedMessageOrigin.Delegation, m => m.SourceTaskId = asking),
+                await RowAsync(h, QueuedMessageOrigin.System, m => m.NoteHeader = $"[task {asking:N}"[..14] + " waits for the desktop runner]"),
             ],
+            ["FailedLanding"] = [await LandRowAsync(h, await EndedAsync(), LandNotificationKind.Outcome, AgentTaskEventType.LandRefused, waits: false)],
+            ["OpenLanding"] =
+            [
+                await LandRowAsync(h, await EndedAsync(), LandNotificationKind.Held, AgentTaskEventType.LandRequested, waits: true),
+                await LandRowAsync(h, await EndedAsync(), LandNotificationKind.Aged, AgentTaskEventType.LandAged, waits: true),
+                await LandRowAsync(h, await EndedAsync(), LandNotificationKind.Conflict, AgentTaskEventType.Warning, waits: true),
+            ],
+            ["Instructions"] =
+            [
+                await RowAsync(h, QueuedMessageOrigin.System, m => m.NoteHeader = IOrchestratorInstructionsStore.NoteHeader),
+                await RowAsync(h, QueuedMessageOrigin.System, m => m.Body = ChannelPreamble.PolicyDriftNotifyBody("AGENTS.md")),
+            ],
+            ["99"] = [await RowAsync(h, (QueuedMessageOrigin)99, _ => { })],
             ["SupervisionNotice"] = [await RowAsync(h, QueuedMessageOrigin.Supervision, m => m.SourceTaskSupervisionNoticeId = Guid.NewGuid())],
             ["Ui"] = [await RowAsync(h, QueuedMessageOrigin.Ui, _ => { })],
             ["Channel"] = [await RowAsync(h, QueuedMessageOrigin.Channel, _ => { })],
@@ -75,10 +91,10 @@ public class C2878PruneTests
 
         var preview = await h.Queue.PruneAsync(h.SessionId, new PruneQueueRequest(), "tester", Ct);
 
-        preview.Count.ShouldBe(6);
-        preview.Kinds.Select(k => (k.Kind, k.Count)).ShouldBe([("Check", 1), ("Delegation", 3), ("System", 2)]);
+        preview.Count.ShouldBe(8);
+        preview.Kinds.Select(k => (k.Kind, k.Count)).ShouldBe([("Check", 1), ("Delegation", 2), ("Landing", 2), ("System", 3)]);
         preview.Kinds.Single(k => k.Kind == "System").Ages.ShouldBe(
-            new Dictionary<string, int> { ["7to30d"] = 1, ["1to7d"] = 1 }, ignoreOrder: true);
+            new Dictionary<string, int> { ["7to30d"] = 1, ["1to7d"] = 2 }, ignoreOrder: true);
         (preview.Oldest < h.Now.AddDays(-9), preview.Newest > h.Now.AddDays(-3)).ShouldBe((true, true));
         preview.Kept.OrderBy(k => k.Key).ShouldBe(stay.ToDictionary(s => s.Key, s => s.Value.Count).OrderBy(k => k.Key));
         preview.CanceledAt.ShouldBeNull();
@@ -88,7 +104,7 @@ public class C2878PruneTests
         var late = await RowAsync(h, QueuedMessageOrigin.System, _ => { });
         var done = await h.Queue.PruneAsync(h.SessionId, new PruneQueueRequest(Confirm: preview.Confirm, Reason: "stale"), "tester", Ct);
 
-        (done.Count, done.CanceledAt is null, done.Confirm).ShouldBe((6, false, null));
+        (done.Count, done.CanceledAt is null, done.Confirm).ShouldBe((8, false, null));
         var after = await StatusesAsync(h);
         after.Where(r => r.Value == QueuedMessageStatus.Canceled).Select(r => r.Key).ShouldBe(stale, ignoreOrder: true);
         after[late].ShouldBe(QueuedMessageStatus.Pending, "it came after the preview");
@@ -96,7 +112,7 @@ public class C2878PruneTests
         var canceled = await h.Queue.ListCanceledNotesAsync(h.SessionId, 0, 50, Ct);
         canceled.Messages.Select(m => m.Id).ShouldBe(stale);
         canceled.Messages.ShouldAllBe(m => m.Body == Text && m.CanceledAt == done.CanceledAt
-            && m.Record!.Contains("6 waiting note(s) canceled by tester. Reason: stale"));
+            && m.Record!.Contains("8 waiting note(s) canceled by tester. Reason: stale"));
         h.Adapter.Inputs.ShouldBeEmpty();
     }
 
@@ -106,14 +122,21 @@ public class C2878PruneTests
     [Arguments("Mention", QueuedMessageOrigin.Mention)]
     [Arguments("Scheduled", QueuedMessageOrigin.Scheduled)]
     [Arguments("OpenTask", QueuedMessageOrigin.Delegation)]
-    [Arguments("Land", QueuedMessageOrigin.Delegation)]
+    [Arguments("OpenLanding", QueuedMessageOrigin.Delegation)]
+    [Arguments("FailedLanding", QueuedMessageOrigin.Delegation)]
+    [Arguments("Instructions", QueuedMessageOrigin.System)]
     [Arguments("SupervisionNotice", QueuedMessageOrigin.Supervision)]
     public async Task C2878_A_kind_that_stays_is_canceled_when_it_is_named(string name, QueuedMessageOrigin origin)
     {
         await using var h = await BridgeQueueHarness.CreateAsync();
-        var id = name == "Land"
-            ? await LandRowAsync(h, await TaskAsync(h, AgentTaskStatus.Succeeded, null), LandNotificationKind.Held, AgentTaskEventType.LandRequested)
-            : await RowAsync(h, origin, m => m.SourceTaskSupervisionNoticeId = name == "SupervisionNotice" ? Guid.NewGuid() : null);
+        var id = name.EndsWith("Landing")
+            ? await LandRowAsync(h, await TaskAsync(h, AgentTaskStatus.Succeeded, null), LandNotificationKind.Outcome,
+                AgentTaskEventType.LandRefused, waits: name == "OpenLanding")
+            : await RowAsync(h, origin, m =>
+            {
+                if (name == "SupervisionNotice") m.SourceTaskSupervisionNoticeId = Guid.NewGuid();
+                if (name == "Instructions") m.NoteHeader = IOrchestratorInstructionsStore.NoteHeader;
+            });
         if (name == "OpenTask")
         {
             var asking = await TaskAsync(h, AgentTaskStatus.Blocked, null);
@@ -165,7 +188,11 @@ public class C2878PruneTests
         var done = await h.Queue.PruneAsync(h.SessionId, again, "tester", Ct);
         (await StatusesAsync(h))[second].ShouldBe(QueuedMessageStatus.Canceled);
 
-        (await h.Queue.PruneAsync(h.SessionId, again with { Reason = "a second try" }, "tester", Ct)).CanceledAt.ShouldBe(done.CanceledAt);
+        // What became stale since is not in the second answer: it still waits.
+        await RowAsync(h, QueuedMessageOrigin.System, m => m.Sequence = 1);
+        var repeated = await h.Queue.PruneAsync(h.SessionId, again with { Reason = "a second try" }, "tester", Ct);
+        (repeated.CanceledAt, repeated.Count, repeated.AlreadyDone, done.AlreadyDone).ShouldBe((done.CanceledAt, done.Count, true, false));
+        (repeated.Kinds.Count, repeated.Kept.Count).ShouldBe((0, 0));
         await using var verify = h.CreateObserverContext();
         (await verify.AuditRecords.CountAsync(a => a.Summary.Contains(h.SessionId.ToString()))).ShouldBe(1);
     }
@@ -234,7 +261,170 @@ public class C2878PruneTests
                 h.SessionId, new PruneQueueRequest(Confirm: confirm, Reason: "r"), "tester", Ct))).Code.ShouldBe("session_queue_busy");
         }
         finally { gate.Release(); }
+
+        // Another transaction holds the session's row.
+        h.Queue.PruneStatementTimeout = TimeSpan.FromMilliseconds(300);
+        await using (var other = h.CreateObserverContext())
+        await using (await other.Database.BeginTransactionAsync())
+        {
+            await other.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"AgentSessions\" WHERE \"Id\" = {h.SessionId} FOR UPDATE");
+            (await Should.ThrowAsync<ConflictException>(() => h.Queue.PruneAsync(
+                h.SessionId, new PruneQueueRequest(Confirm: confirm, Reason: "r"), "tester", Ct))).Code.ShouldBe("session_queue_busy");
+        }
         (await StatusesAsync(h))[id].ShouldBe(QueuedMessageStatus.Pending);
+    }
+
+    /// <summary>Rows that another part of Antiphon owns. Each sign alone keeps the row.</summary>
+    [Test]
+    [Arguments("review")]
+    [Arguments("rules")]
+    [Arguments("pin")]
+    [Arguments("resume")]
+    [Arguments("deferred")]
+    [Arguments("specialist")]
+    [Arguments("capacity action")]
+    [Arguments("maintenance")]
+    [Arguments("submission")]
+    [Arguments("provider wait")]
+    public async Task C2878_Rows_that_another_part_owns_stay(string shape)
+    {
+        await using var h = await BridgeQueueHarness.CreateAsync();
+        var id = await RowAsync(h, QueuedMessageOrigin.System, m =>
+        {
+            if (shape == "review") m.ReviewThreadId = Guid.NewGuid();
+            if (shape == "rules") m.RulesRefreshKey = "k";
+            if (shape == "pin") m.PinRefreshKey = "k";
+            if (shape == "resume") m.ResumesPromptSequence = 3;
+            if (shape == "deferred") m.DeferredFromRunAttemptId = Guid.NewGuid();
+            if (shape == "specialist") m.SpecialistInputPolicyJson = "{}";
+            if (shape == "capacity action") m.CapacityRecoveryActionKey = "k";
+            if (shape == "maintenance") m.MaintenanceKind = RemoteControlMaintenanceKind.AutomaticArm;
+            if (shape == "submission") m.SubmissionStartedAt = h.Now.AddDays(-1);
+        });
+        if (shape == "provider wait")
+        {
+            var ended = await TaskAsync(h, AgentTaskStatus.Succeeded, null);
+            await using var db = h.CreateObserverContext();
+            db.AgentTaskLandNotifications.Add(Notification(db, h, ended, LandNotificationKind.ProviderInputWait, AgentTaskEventType.Warning, id));
+            await db.SaveChangesAsync();
+        }
+
+        (await h.Queue.PruneAsync(h.SessionId, new PruneQueueRequest(), "tester", Ct)).Count.ShouldBe(0);
+    }
+
+    [Test]
+    public async Task C2878_Two_callers_at_once_cancel_once()
+    {
+        await using var h = await BridgeQueueHarness.CreateAsync();
+        for (var n = 0; n < 5; n++) await RowAsync(h, QueuedMessageOrigin.System, _ => { });
+        var confirm = (await h.Queue.PruneAsync(h.SessionId, new PruneQueueRequest(), "tester", Ct)).Confirm;
+
+        var both = await Task.WhenAll(Enumerable.Range(0, 2).Select(n => Task.Run(() => h.Queue.PruneAsync(
+            h.SessionId, new PruneQueueRequest(Confirm: confirm, Reason: "r" + n), "caller" + n, Ct))));
+
+        both.Select(b => (b.CanceledAt, b.Count)).Distinct().ShouldBe([(both[0].CanceledAt, 5)]);
+        both.Select(b => b.AlreadyDone).ShouldBe([false, true], ignoreOrder: true);
+        await using var db = h.CreateObserverContext();
+        (await db.AuditRecords.CountAsync(a => a.Summary.Contains(h.SessionId.ToString()))).ShouldBe(1);
+    }
+
+    [Test]
+    public async Task C2878_Canceled_notes_stay_readable_for_the_whole_retention_time()
+    {
+        await using var h = await BridgeQueueHarness.CreateAsync();
+        await RowAsync(h, QueuedMessageOrigin.System, m => m.CreatedAt = h.Now.AddDays(-31));
+        var preview = await h.Queue.PruneAsync(h.SessionId, new PruneQueueRequest(), "tester", Ct);
+        await h.Queue.PruneAsync(h.SessionId, new PruneQueueRequest(Confirm: preview.Confirm, Reason: "stale"), "tester", Ct);
+        await using var db = h.CreateObserverContext();
+        var retention = new DataRetentionStore(db, new EfUnitOfWork(db));
+
+        await retention.DeleteEligibleQueueRowsAsync(h.SessionId, h.Now.AddDays(-30), Ct);
+        (await h.Queue.ListCanceledNotesAsync(h.SessionId, 0, 50, Ct)).Messages.Count.ShouldBe(1, "it was canceled a moment ago");
+
+        await db.SessionQueuedMessages.Where(m => m.AgentSessionId == h.SessionId)
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.CanceledAt, h.Now.AddDays(-31)));
+        await retention.DeleteEligibleQueueRowsAsync(h.SessionId, h.Now.AddDays(-30), Ct);
+        (await h.Queue.ListCanceledNotesAsync(h.SessionId, 0, 50, Ct)).Messages.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task C2878_A_note_that_is_being_typed_is_not_canceled()
+    {
+        await using var h = await BridgeQueueHarness.CreateAsync(new BridgeQueueHarness.HarnessOptions { ClaudeDialogObservation = true });
+        var id = await RowAsync(h, QueuedMessageOrigin.System, _ => { });
+        var confirm = (await h.Queue.PruneAsync(h.SessionId, new PruneQueueRequest(), "tester", Ct)).Confirm;
+        var request = new PruneQueueRequest(Confirm: confirm, Reason: "r");
+        h.Queue.PruneLockWait = TimeSpan.FromMilliseconds(200);
+        string? during = null;
+        QueuePruneDto? preview = null;
+        var submitted = h.Adapter.OnSubmitted;
+        h.Adapter.OnSubmitted = async text =>
+        {
+            during = (await Should.ThrowAsync<ConflictException>(() => h.Queue.PruneAsync(h.SessionId, request, "tester", Ct))).Code;
+            preview = await h.Queue.PruneAsync(h.SessionId, new PruneQueueRequest(), "tester", Ct);
+            if (submitted is not null) await submitted(text);
+        };
+
+        await h.Queue.SendNowAsync(h.SessionId, id, Ct);
+
+        (during, preview?.Count).ShouldBe(("session_queue_busy", 0));
+        (await StatusesAsync(h))[id].ShouldBe(QueuedMessageStatus.Sent);
+        (await Should.ThrowAsync<ConflictException>(() => h.Queue.PruneAsync(h.SessionId, request, "tester", Ct))).Code.ShouldBe("queue_prune_changed");
+    }
+
+    /// <summary>The next reconcile ends the notification of a pruned note. Nobody has to look at it in the attention list.</summary>
+    [Test]
+    public async Task C2878_A_pruned_landing_or_completion_note_leaves_attention()
+    {
+        await using var h = await BridgeQueueHarness.CreateAsync();
+        var ended = await TaskAsync(h, AgentTaskStatus.Succeeded, null);
+        await LandRowAsync(h, ended, LandNotificationKind.TaskCompletion, AgentTaskEventType.Completed);
+        await LandRowAsync(h, ended, LandNotificationKind.Outcome, AgentTaskEventType.Landed, waits: false);
+        await using var db = h.CreateObserverContext();
+        (await new AttentionStore(db).ListUnconfirmedLandNotesAsync(100, 100, Ct)).Count(n => n.TaskId == ended).ShouldBe(2);
+        var preview = await h.Queue.PruneAsync(h.SessionId, new PruneQueueRequest(), "tester", Ct);
+        await h.Queue.PruneAsync(h.SessionId, new PruneQueueRequest(Confirm: preview.Confirm, Reason: "stale"), "tester", Ct);
+
+        foreach (var note in await db.AgentTaskLandNotifications.AsNoTracking().Where(n => n.TaskId == ended).Select(n => n.Id).ToListAsync())
+        {
+            await using var own = h.CreateObserverContext();
+            await new AgentTaskLandNotificationService(new LandNotificationStore(own), new EfUnitOfWork(own), h.Queue,
+                new CompletionNoteFlushQueue(), null!, h.Clock).ReconcileAsync(note, Ct);
+        }
+
+        (await new AttentionStore(db).ListUnconfirmedLandNotesAsync(100, 100, Ct)).ShouldNotContain(n => n.TaskId == ended);
+    }
+
+    /// <summary>The land notifications of the whole installation must not be searched once for every waiting row.</summary>
+    [Test]
+    public async Task C2878_Two_thousand_rows_beside_forty_thousand_land_notifications()
+    {
+        await using var h = await BridgeQueueHarness.CreateAsync();
+        var ended = await TaskAsync(h, AgentTaskStatus.Succeeded, null);
+        await using (var db = h.CreateObserverContext())
+        {
+            db.SessionQueuedMessages.AddRange(Enumerable.Range(1, 2_000).Select(n =>
+                New(h, n, QueuedMessageOrigin.Delegation, m => m.SourceTaskId = ended)));
+            var note = db.AgentTaskLandNotifications.Add(
+                Notification(db, h, ended, LandNotificationKind.TaskCompletion, AgentTaskEventType.Completed, Guid.NewGuid())).Entity;
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO "AgentTaskEvents" SELECT copy.* FROM "AgentTaskEvents" e, generate_series(1, 40000) n,
+                    LATERAL jsonb_populate_record(e, jsonb_build_object('Id', md5('b' || n)::uuid)) copy
+                WHERE e."Id" = {note.SourceEventId};
+                INSERT INTO "AgentTaskLandNotifications" SELECT copy.* FROM "AgentTaskLandNotifications" t, generate_series(1, 40000) n,
+                    LATERAL jsonb_populate_record(t, jsonb_build_object(
+                        'Id', md5('a' || n)::uuid, 'SourceEventId', md5('b' || n)::uuid, 'QueueMessageId', md5('c' || n)::uuid)) copy
+                WHERE t."Id" = {note.Id}
+                """);
+            await db.Database.ExecuteSqlRawAsync("ANALYZE \"AgentTaskLandNotifications\", \"SessionQueuedMessages\"");
+        }
+
+        var clock = Stopwatch.StartNew();
+        (await h.Queue.PruneAsync(h.SessionId, new PruneQueueRequest(), "tester", Ct)).Count.ShouldBe(2_000);
+
+        // One search per row takes about four seconds here, one search for all of them a tenth of a second.
+        clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(1.5));
     }
 
     private static SessionQueuedMessage New(BridgeQueueHarness h, long sequence, QueuedMessageOrigin origin, Action<SessionQueuedMessage> shape)
@@ -258,21 +448,41 @@ public class C2878PruneTests
         return row.Id;
     }
 
-    private static async Task<Guid> LandRowAsync(BridgeQueueHarness h, Guid task, LandNotificationKind kind, AgentTaskEventType type)
+    /// <summary>A note from the land outbox, with its land request when <paramref name="waits"/> says whether that is still open.</summary>
+    private static async Task<Guid> LandRowAsync(
+        BridgeQueueHarness h, Guid task, LandNotificationKind kind, AgentTaskEventType type, bool? waits = null)
+    {
+        var note = Guid.NewGuid();
+        var row = await RowAsync(h, QueuedMessageOrigin.Delegation, m =>
+            (m.SourceTaskId, m.SourceLandNotificationId, m.ContentDigest) = (task, note, "d"));
+        await using var db = h.CreateObserverContext();
+        var notification = Notification(db, h, task, kind, type, row);
+        notification.Id = note;
+        if (waits is { } pending)
+        {
+            notification.RequestId = Guid.NewGuid();
+            db.AgentTaskLandRequests.Add(new AgentTaskLandRequest
+            {
+                Id = notification.RequestId.Value, TaskId = task, RequestedAt = h.Now.AddDays(-3), IsPending = pending,
+                State = pending ? LandRequestState.Held : LandRequestState.Completed, ReplyTo = AgentTaskReplyTo.Session, ParentSessionId = h.SessionId,
+            });
+        }
+        db.AgentTaskLandNotifications.Add(notification);
+        await db.SaveChangesAsync();
+        return row;
+    }
+
+    private static AgentTaskLandNotification Notification(
+        AppDbContext db, BridgeQueueHarness h, Guid task, LandNotificationKind kind, AgentTaskEventType type, Guid row)
     {
         var note = new AgentTaskLandNotification
         {
             Id = Guid.NewGuid(), TaskId = task, SourceEventId = Guid.NewGuid(), Kind = kind, ReplyTo = AgentTaskReplyTo.Session,
             ParentSessionId = h.SessionId, Body = Text, ContentDigest = "d", CreatedAt = h.Now.AddDays(-2),
-            NextAttemptAt = h.Now, State = LandNotificationState.AwaitingReceipt,
+            NextAttemptAt = h.Now, State = LandNotificationState.AwaitingReceipt, QueueMessageId = row,
         };
-        await using (var db = h.CreateObserverContext())
-        {
-            db.AgentTaskEvents.Add(new AgentTaskEvent { Id = note.SourceEventId, AgentTaskId = task, Type = type, At = note.CreatedAt });
-            db.AgentTaskLandNotifications.Add(note);
-            await db.SaveChangesAsync();
-        }
-        return await RowAsync(h, QueuedMessageOrigin.Delegation, m => (m.SourceTaskId, m.SourceLandNotificationId) = (task, note.Id));
+        db.AgentTaskEvents.Add(new AgentTaskEvent { Id = note.SourceEventId, AgentTaskId = task, Type = type, At = note.CreatedAt });
+        return note;
     }
 
     private static async Task<Guid> TaskAsync(BridgeQueueHarness h, AgentTaskStatus status, Guid? session)

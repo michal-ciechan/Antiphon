@@ -164,6 +164,8 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
         return db.SessionQueuedMessages
             .Where(m => (m.Status == QueuedMessageStatus.Sent || m.Status == QueuedMessageStatus.Canceled)
                 && m.CreatedAt < cutoff
+                // A prune promises that its notes stay readable, and they are old already when it cancels them.
+                && (m.CanceledAt == null || m.CanceledAt < cutoff)
                 && !supervision.Any(n => n.Id == m.SourceTaskSupervisionNoticeId || n.QueueMessageId == m.Id)
                 && !resumeNotes.Any(n => n.Id == m.Id)
                 && !db.SessionRuntimeActions.Any(a => a.AgentSessionId == m.AgentSessionId)

@@ -16,25 +16,35 @@ namespace Antiphon.Server.Application.Services;
 /// digest of its ids. Later rows are not in it, and any other change refuses the confirmation with a fresh preview.
 ///
 /// <para>The rows end as the single cancel ends them: Canceled, never deleted, so whatever hangs on them reads the same
-/// state. Only never-typed notes are taken. A person's messages, scheduled prompts, notes about unfinished tasks,
-/// about landings that were refused or wait, and supervision notices stay unless named; briefs, answers to this session,
+/// state. Only never-typed notes are taken, and by default only of the origins in <see cref="PruneOrigins"/>. A person's
+/// messages, scheduled prompts, notes about unfinished tasks, about landings that wait or were refused, about changed
+/// instructions, and supervision notices stay unless named; briefs, answers to this session,
 /// capacity waits and other rows that a part of Antiphon still owns always stay, and the single cancel remains for those.</para>
 /// </summary>
 public sealed partial class SessionMessageQueueService
 {
     public const int PruneOlderThanHoursDefault = 24;
     private const string OpenTaskKind = "OpenTask";
-    private const string LandKind = "Land";
+    private const string OpenLandingKind = "OpenLanding";
+    private const string FailedLandingKind = "FailedLanding";
+    private const string InstructionsKind = "Instructions";
     private const string NoticeKind = "SupervisionNotice";
-    private const string PruneStatementTimeoutMs = "15000";
 
     /// <summary>How long a confirmation waits for the session's queue. A test shortens it.</summary>
     internal TimeSpan PruneLockWait { get; set; } = TimeSpan.FromSeconds(10);
 
+    /// <summary>How long one statement of it may take, waiting for a row lock included. A test shortens it.</summary>
+    internal TimeSpan PruneStatementTimeout { get; set; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>Notes of these origins may go without being named. A new origin stays until somebody decides otherwise.</summary>
+    private static readonly QueuedMessageOrigin[] PruneOrigins =
+        [QueuedMessageOrigin.System, QueuedMessageOrigin.Check, QueuedMessageOrigin.Delegation];
+
     /// <summary>The kinds that stay unless a request names them.</summary>
     private static readonly string[] PruneNamedKinds =
         [nameof(QueuedMessageOrigin.Ui), nameof(QueuedMessageOrigin.Channel), nameof(QueuedMessageOrigin.Mention),
-         nameof(QueuedMessageOrigin.Scheduled), OpenTaskKind, LandKind, NoticeKind];
+         nameof(QueuedMessageOrigin.Scheduled), OpenTaskKind,
+         OpenLandingKind, FailedLandingKind, InstructionsKind, NoticeKind];
 
     private sealed record PruneScope(Guid SessionId, int Hours, IReadOnlyList<string> Include);
 
@@ -60,7 +70,9 @@ public sealed partial class SessionMessageQueueService
         var reason = request.Reason?.Trim();
         if (string.IsNullOrEmpty(reason) || reason.Length > 1000)
             throw new ValidationException("reason", "A reason of 1 to 1000 characters is required.");
-        var result = await ConfirmPruneAsync(scope, request.Confirm.Trim(), reason, by, ct);
+        QueuePruneDto result;
+        try { result = await ConfirmPruneAsync(scope, request.Confirm.Trim(), reason, by, ct); }
+        catch (QueueStatementTimeoutException) { throw QueueBusy(); }
         await PublishQueueChangedAsync(await GetQueueAsync(sessionId, ct), ct);
         return result;
     }
@@ -76,23 +88,30 @@ public sealed partial class SessionMessageQueueService
 
         var sem = GetLock(scope.SessionId);
         if (!await sem.WaitAsync(PruneLockWait, ct))
-            throw new ConflictException("The session's queue is in use. Nothing was canceled; try again.", "session_queue_busy");
+            throw QueueBusy();
         try
         {
             await using var services = _scopeFactory.CreateAsyncScope();
             var store = services.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            return await store.WithinStatementTimeoutAsync(() => CancelAsync(store), ct);
+        }
+        finally { sem.Release(); }
+
+        async Task<QueuePruneDto> CancelAsync(ISessionMessageQueueStore store)
+        {
             await using var tx = await store.BeginAsync(ct);
-            await store.SetLocalStatementTimeoutAsync(PruneStatementTimeoutMs, ct);
+            await store.SetLocalStatementTimeoutAsync(
+                PruneStatementTimeout.TotalMilliseconds.ToString("F0", CultureInfo.InvariantCulture), ct);
             _ = await store.LockSessionRowAsync(scope.SessionId, ct)
                 ?? throw new NotFoundException(nameof(AgentSession), scope.SessionId);
             var now = MicrosecondNow();
-            var (rows, preview) = await PreviewAsync(store, scope, now, ct, cutoff, through);
-            // The record's id comes from the digest, so a confirmation whose answer was lost is answered again.
+            // The record's id comes from the digest, so a confirmation whose answer was lost is answered again: from the record.
             var recordId = new Guid(Convert.FromHexString(parts[2])[..16]);
-            if (await store.FindAuditAsync(recordId, ct) is { } done
-                && done.Summary.StartsWith(PruneRow.RecordKey(scope.SessionId), StringComparison.Ordinal))
-                return preview with { Confirm = null, CanceledAt = done.CreatedAt };
+            if (await store.FindAuditAsync(recordId, ct) is { } done && RecordedCount(done, scope.SessionId) is { } count)
+                return new QueuePruneDto(scope.SessionId, scope.Hours, scope.Include, cutoff, count, null, null, [],
+                    new Dictionary<string, int>(), null, done.CreatedAt, AlreadyDone: true);
 
+            var (rows, preview) = await PreviewAsync(store, scope, now, ct, cutoff, through);
             var ids = rows.Select(r => r.Id).ToList();
             if (!string.Equals(preview.Confirm, confirm, StringComparison.OrdinalIgnoreCase)
                 || await store.CancelUntypedAsync(scope.SessionId, ids, now, ct) != ids.Count)
@@ -113,7 +132,18 @@ public sealed partial class SessionMessageQueueService
             _logger.LogInformation("Pruned {Count} waiting notes of session {SessionId}", ids.Count, scope.SessionId);
             return preview with { Confirm = null, CanceledAt = now };
         }
-        finally { sem.Release(); }
+    }
+
+    private static ConflictException QueueBusy() =>
+        new("The session's queue is in use. Nothing was canceled; try again.", "session_queue_busy");
+
+    /// <summary>The number that a record of this session names, or null for any other record.</summary>
+    private static int? RecordedCount(AuditRecord record, Guid sessionId)
+    {
+        var key = PruneRow.RecordKey(sessionId) + " ";
+        return record.Summary.StartsWith(key, StringComparison.Ordinal)
+            && int.TryParse(record.Summary[key.Length..].Split(' ')[0], NumberStyles.None, CultureInfo.InvariantCulture, out var count)
+            ? count : null;
     }
 
     // PostgreSQL stores microseconds. The record and its messages must carry the same instant.
@@ -138,7 +168,7 @@ public sealed partial class SessionMessageQueueService
             else kept[why] = kept.GetValueOrDefault(why) + 1;
         }
 
-        var kinds = rows.GroupBy(r => NamedKind(r) ?? r.Origin.ToString()).OrderBy(g => g.Key, StringComparer.Ordinal)
+        var kinds = rows.GroupBy(r => NamedKind(r) ?? (r.Land == PruneLand.Over ? "Landing" : r.Origin.ToString())).OrderBy(g => g.Key, StringComparer.Ordinal)
             .Select(g => new QueuePruneKindDto(g.Key, g.Count(), g.Min(r => r.CreatedAt), g.Max(r => r.CreatedAt),
                 g.GroupBy(r => Age(now - r.CreatedAt)).ToDictionary(a => a.Key, a => a.Count())))
             .ToList();
@@ -150,9 +180,11 @@ public sealed partial class SessionMessageQueueService
     /// <summary>The name under which a row stays unless asked for, or null for an ordinary note of Antiphon.</summary>
     private static string? NamedKind(PruneRow row) =>
         row.Notice ? NoticeKind
-        : row.Land ? LandKind
+        : row.Land == PruneLand.Open ? OpenLandingKind
+        : row.Land == PruneLand.Failed ? FailedLandingKind
+        : row.Instructions ? InstructionsKind
         : row.OpenTask ? OpenTaskKind
-        : PruneNamedKinds.Contains(row.Origin.ToString()) ? row.Origin.ToString() : null;
+        : PruneOrigins.Contains(row.Origin) ? null : row.Origin.ToString();
 
     private static string Age(TimeSpan age) =>
         age.TotalDays < 1 ? "under1d" : age.TotalDays < 7 ? "1to7d" : age.TotalDays < 30 ? "7to30d" : "over30d";
