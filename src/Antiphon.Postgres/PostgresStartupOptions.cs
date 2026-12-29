@@ -15,7 +15,10 @@ public static class PostgresStartupOptions
             return true;
         }
 
-        var (tokens, terminator, incompleteEscape) = Scan(options);
+        var (tokens, terminator, incompleteEscape, understood) = Scan(options);
+        // The caller can still connect with the original text when the switch grammar is unfamiliar.
+        if (!understood)
+            return false;
         var added = assignments.Split(' ');
         if (!incompleteEscape && tokens.TakeLast(added.Length).SequenceEqual(added))
             return true;
@@ -42,10 +45,11 @@ public static class PostgresStartupOptions
         return true;
     }
 
-    private static (List<string> Tokens, int Terminator, bool IncompleteEscape) Scan(string options)
+    private static (List<string> Tokens, int Terminator, bool IncompleteEscape, bool Understood) Scan(string options)
     {
         var tokens = new List<string>();
         var i = 0;
+        var needsArgument = false;
         while (i < options.Length)
         {
             while (i < options.Length && IsPgSpace(options[i]))
@@ -72,13 +76,40 @@ public static class PostgresStartupOptions
             }
 
             var token = text.ToString();
-            if (token == "--")
-                return (tokens, start, false);
+            if (needsArgument)
+                needsArgument = false;
+            else if (token == "--")
+                return (tokens, start, false, true);
+            else if (!TryReadSwitch(token, out needsArgument))
+                return (tokens, -1, escaped, false);
             tokens.Add(token);
             if (escaped)
-                return (tokens, -1, true);
+                return (tokens, -1, true, !needsArgument);
         }
-        return (tokens, -1, false);
+        return (tokens, -1, false, !needsArgument);
+    }
+
+    private static bool TryReadSwitch(string token, out bool needsArgument)
+    {
+        needsArgument = false;
+        if (token.StartsWith("--", StringComparison.Ordinal))
+            return token.Contains('=');
+        if (token.Length < 2 || token[0] != '-')
+            return false;
+
+        // process_postgres_switches in PostgreSQL 16. A short switch that takes an argument
+        // consumes the rest of its cluster or the next token, even when that token is "--".
+        for (var i = 1; i < token.Length; i++)
+        {
+            if ("BCcDdfhkNprStvW".Contains(token[i]))
+            {
+                needsArgument = i == token.Length - 1;
+                return true;
+            }
+            if (!"bEeFijlnOPsT".Contains(token[i]))
+                return false;
+        }
+        return true;
     }
 
     private static bool IsPgSpace(char c) =>
