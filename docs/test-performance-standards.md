@@ -523,6 +523,34 @@ new cases add no repeated Git query, growing scan or global lock. The checkpoint
 group shares one analyzer-enabled native build per selected project and selects named
 classes or methods. TRX records the parameter cases and their durations.
 
+#### Capability, receipt, land and review repairs
+
+The [five repairs](superpowers/plans/2026-12-29-receipts-landing-review.md)
+add zero child starts per case on Linux and Windows. The capability pin reads
+the same two instructions. The skip guard scans each source once and keeps its
+existing repository snapshot. The two Linux contracts retain their Git limiter
+and skip before native work on Windows. Each build selector case owns an empty
+directory with at most two empty files. It records the selected file or checks
+refusal before any child call. The root scan ends on a root target. Otherwise
+each candidate directory is visited once. The existing worktree failure test
+needs one deliberately broken project and one real dotnet child to reach the
+build failure path, about 0.6 s of Windows startup before MSBuild.
+
+Each charge case scripts two responses in memory. Each callback case shares
+the class web host and PostgreSQL fixture, seeds one run, advances a fake clock
+and joins the old callback through the repository lock. The existing serial
+review group protects the shared rules and scripted host. The two variants
+distinguish moving and capped deadlines. The admission uses fields already on
+the run. The existing reads at callback start and after refresh cover different
+states because refresh can start a round or hold a new head. No extra query,
+sleep, timeout change or new limiter is needed.
+
+Red uses exact methods or the seven new target cases. The added bare-array and
+capped-deadline cases share a ReviewWeb build. Final shares each project's
+native analyzer build across its rows, including the policy and worktree rows.
+The compiled census requires its project graph. The class filters and fresh
+TRX give membership, argument counts and timings. Windows costs remain provisional.
+
 ### Review
 
 1. Does tracing one case through setup, product code and cleanup support the claimed start
