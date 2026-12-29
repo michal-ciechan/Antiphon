@@ -115,11 +115,16 @@ public sealed class BootReplyWatchdogService
         }
 
         var acted = 0;
-        foreach (var session in live)
+        var forgotten = false;
+        foreach (var listed in live)
         {
             ct.ThrowIfCancellationRequested();
             try
             {
+                // A failed session took the tracked state of the others with it: read this one again.
+                var session = forgotten ? await store.Replies.FindTrackedSessionAsync(listed.Id, ct) : listed;
+                if (session is null)
+                    continue;
                 if (await EvaluateAsync(store, work, session, now, deadline, answered, ct))
                     acted++;
             }
@@ -127,7 +132,11 @@ public sealed class BootReplyWatchdogService
             {
                 _logger.LogWarning(
                     ex, "Boot-reply sweep failed for session {SessionId}; the sweep continues",
-                    session.Id);
+                    listed.Id);
+                // CARD-2870: the next session saves through the same context. The watch this one could not save must not
+                // be written then, over one that a delivery armed meanwhile.
+                work.Discard();
+                forgotten = true;
             }
         }
 

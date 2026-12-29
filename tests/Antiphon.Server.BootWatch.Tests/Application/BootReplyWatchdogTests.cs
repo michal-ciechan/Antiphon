@@ -345,6 +345,39 @@ public class BootReplyWatchdogTests
         (await scenario.SweepAsync()).ShouldBe(1);
     }
 
+    /// <summary>CARD-2870: a watch that could not be saved belongs to the next tick. Written with the next session it would
+    /// replace the watch that a delivery armed meanwhile, and the newer prompt would go unwatched.</summary>
+    [Test]
+    public async Task A_watch_that_could_not_be_saved_is_not_written_with_the_next_session()
+    {
+        await using var one = new Scenario();
+        await using var two = new Scenario();
+        Guid[] mine = [one.SessionId, two.SessionId];
+        await one.SeedPromptAsync(minutesAgo: 1);
+        await two.SeedPromptAsync(minutesAgo: 1);
+
+        Guid? failed = null;
+        var fault = new ThrowOnceSaveInterceptor(when: context =>
+        {
+            var changed = context.ChangeTracker.Entries<AgentSession>()
+                .Where(e => e.State == EntityState.Modified && mine.Contains(e.Entity.Id)).Select(e => e.Entity.Id).ToList();
+            if (failed is not null || changed.Count == 0)
+                return false;
+            failed = changed.Single();
+            using var delivery = CreateContext();
+            delivery.AgentSessions.Where(s => s.Id == failed)
+                .ExecuteUpdate(set => set.SetProperty(s => s.BootPromptSequence, 99L));
+            return true;
+        });
+        await one.SweepAsync(interceptor: fault);
+
+        await using var verify = CreateContext();
+        var watches = await verify.AgentSessions.Where(s => mine.Contains(s.Id))
+            .ToDictionaryAsync(s => s.Id, s => s.BootPromptSequence);
+        watches[failed.ShouldNotBeNull()].ShouldBe(99, "the newer watch stays");
+        watches[mine.Single(id => id != failed)].ShouldBe(1, "the next session is still armed");
+    }
+
     [Test]
     public async Task C1403_sweep_checks_unarmed_sessions_in_one_command()
     {
