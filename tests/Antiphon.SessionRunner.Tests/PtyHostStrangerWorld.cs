@@ -22,7 +22,7 @@ namespace Antiphon.SessionRunner.Tests;
 /// </summary>
 internal sealed class PtyHostStrangerWorld : IAsyncDisposable
 {
-    public enum StatusReplyMode { Running, Error }
+    public enum StatusReplyMode { Running, Error, Resync }
 
     private readonly CancellationTokenSource _stop = new(TimeSpan.FromSeconds(60));
     private readonly ConcurrentQueue<string> _requests = new();
@@ -250,6 +250,8 @@ internal sealed class PtyHostStrangerWorld : IAsyncDisposable
                             new ErrorMessage("c1653", "fixture"),
                         StatusRequestMessage => new StatusReplyMessage(PtyHostStatus.Running, StandIn.Id,
                             StandIn.StartTime.ToUniversalTime(), 80, 24, 0, null, null),
+                        AttachMessage attach when _statusReply == StatusReplyMode.Resync && Connections == 1 =>
+                            new ResyncMessage(attach.LastSeq + 2, attach.LastSeq + 3),
                         AttachMessage => new AttachedMessage(0, 0),
                         _ => null,
                     };

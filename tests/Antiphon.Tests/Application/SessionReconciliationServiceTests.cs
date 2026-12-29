@@ -2200,7 +2200,8 @@ public class SessionReconciliationServiceTests
     /// with the runner's reason, exactly as for the workspace and Herdr pending reasons.
     /// </summary>
     [Test]
-    [Arguments("pty_host_identity_unproven", "restart of the runner")]
+    [Arguments("pty_host_identity_unproven", "sweep")]
+    [Arguments("pty_host_manifest_unreadable", "release")]
     [Arguments("pty_host_unreachable", "stop the session")] // CARD-2785
     public async Task Pty_identity_unproven_pending_row_is_held_and_raises_the_pending_incident(string pending, string remedy)
     {
@@ -2219,8 +2220,8 @@ public class SessionReconciliationServiceTests
                     new SessionRunnerSessionDto(
                         sessionId, Pid: 4242, StartedAt: clock.GetUtcNow().UtcDateTime.AddHours(-1),
                         Status: "Starting", ExitCode: null, ExitReason: AgentExitReason.Unknown,
-                        LastSequence: 0, Adopted: true, Backend: SessionBackends.PtyHost,
-                        Pending: pending)
+                        LastSequence: 0, HostPid: pending == "pty_host_manifest_unreadable" ? null : 4241,
+                        Adopted: true, Backend: SessionBackends.PtyHost, Pending: pending)
                 ]
             };
 
@@ -2253,6 +2254,11 @@ public class SessionReconciliationServiceTests
             incident.SessionId.ShouldBe(sessionId);
             incident.FailureReason.ShouldBe(pending);
             incident.Message.ShouldContain(remedy);
+            if (pending != "pty_host_unreachable")
+            {
+                incident.Message.ShouldContain(pending == "pty_host_manifest_unreadable" ? "unknown" : "4241");
+                incident.Message.ShouldNotContain("restart of the runner");
+            }
             var alert = alerts.For(sessionId).ShouldHaveSingleItem();
             (alert.Title + alert.Detail).ShouldNotContain("Herdr", Case.Insensitive);
             (await verify.AgentSessions.SingleAsync(s => s.Id == sessionId)).Status.ShouldBe(SessionStatus.Running);
