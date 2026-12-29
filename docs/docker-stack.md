@@ -1988,7 +1988,10 @@ package and scratch volumes mounted at the production cache destinations with
 `volume-nocopy`, and a private empty home. It clears sources and fallback folders,
 uses all three image packs (including a compiled ASP.NET type), and records actual
 SDK/runtime, image ID, source SHA, restore/build/native exits and the exact success
-token. The controller holds the build slot; the disconnected child acquires no lease.
+token. With `--skip-build`, stdout and `result.txt` report `imageRevisionLabel=<sha>`
+and `buildContext=unverified` for the matching immutable image. The label records
+what was inspected. Source-bound qualification requires a build observed by the verifier.
+The controller holds the build slot; the disconnected child acquires no lease.
 Ordinary `PackageReference` packages still need online restore or the best-effort
 shared cache. Qualify the image independently of volumes-only cold Seed, then deploy
 to the temporary runner within the approved rolling window.

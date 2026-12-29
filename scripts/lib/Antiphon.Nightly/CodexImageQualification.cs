@@ -13,11 +13,12 @@
 // entrypoint is overridden so no credential-dependent entrypoint boots. The production init-state script runs read-only from
 // this checkout, mounted as state-init mounts it, and the runner-side rows observe the same volume at /state, with a throwaway
 // volume standing in for the host Codex home at /codex-home (state-init) and /state/codex (runner). No external provider is
-// contacted and no real CODEX_HOME is touched.
+// contacted and no real CODEX_HOME is touched. With --skip-build, a matching OCI revision label is an observation.
+// The command did not observe the reused image's build context.
 //
 // Rows: (1) version (2) layout (3) install-readonly (4) no-baked-auth (5) fresh-home (6) trust (7) preserve (8) config-accepted
 // (9) grok-version (10) jq-version; session-testing also grades (11) net9-offline. Lines: "C660 IMAGE NOTE: <reason>" (when
-// there is one), "C660 IMAGE: target=... image=... imageId=... source=... rows=<ok>/<n> <row>=<grade> ...", "C660 IMAGE EXIT
+// there is one), "C660 IMAGE: target=... image=... imageId=... <provenance> rows=<ok>/<n> <row>=<grade> ...", "C660 IMAGE EXIT
 // CODE: <n>"; the same lines go to <results-root>/result.txt once that directory is this run's. Exit 0 every applicable row
 // ok, 1 one or more rows not ok, 2 setup failed (dirty or mismatched source, reused tag, non-fresh results root, no Docker,
 // failed build or image revision mismatch). Every exit first removes the volumes this run created, and only those. docker
@@ -52,13 +53,13 @@ namespace Antiphon.Nightly
         /// <summary>The image tag: built here (unique), or with SkipBuild an existing one.</summary>
         public string Image { get; init; } = "";
 
-        /// <summary>The full 40-hex commit the image must be built from (the checkout's HEAD).</summary>
+        /// <summary>The checkout's full HEAD SHA, passed to a new build or compared with a reused image's label.</summary>
         public string SourceRevision { get; init; } = "";
 
         /// <summary>A fresh directory for the evidence (relative: under the checkout).</summary>
         public string ResultsRoot { get; init; } = "";
 
-        /// <summary>Check a separately built image instead of building one.</summary>
+        /// <summary>Probe a separately built image and report its matching label with unverified build context.</summary>
         public bool SkipBuild { get; init; }
 
         /// <summary>The checkout: the build context, the init and probe scripts, the git checks and a relative results root's base.</summary>
@@ -186,6 +187,7 @@ namespace Antiphon.Nightly
             private readonly string _scratch;
             private readonly string _owner;
             private string _imageId = "none";
+            private string _imageRevisionLabel = "unobserved";
             private string _resultsPath;
 
             public QualificationRun(CodexImageOptions options, NightlyHost host, IFileSystem files, CodexImageSeams seams)
@@ -264,8 +266,10 @@ namespace Antiphon.Nightly
                 _imageId = identity.Output.Trim();
                 if (identity.ExitCode != 0 || !ImageIdentity.IsMatch(_imageId)) return Finish(2, "Image identity is invalid.");
                 var revision = Docker(new[] { "image", "inspect", "--format", RevisionFormat, _imageId }, "image-revision.txt");
-                if (revision.ExitCode != 0 || !string.Equals(revision.Output.Trim(), _o.SourceRevision, StringComparison.Ordinal))
+                var imageRevision = revision.Output.Trim();
+                if (revision.ExitCode != 0 || !string.Equals(imageRevision, _o.SourceRevision, StringComparison.Ordinal))
                     return Finish(2, "Image revision does not match SourceRevision.");
+                _imageRevisionLabel = imageRevision;
 
                 // --- throwaway volumes and probes ---
                 var volumes = new List<string> { _state, _work, _codex };
@@ -343,8 +347,11 @@ namespace Antiphon.Nightly
                 var ok = _rows.Count(row => _grades[row] == "ok");
                 var summary = new List<string>();
                 if (!string.IsNullOrEmpty(reason)) summary.Add("C660 IMAGE NOTE: " + reason);
-                summary.Add(string.Format(CultureInfo.InvariantCulture, "C660 IMAGE: target={0} image={1} imageId={2} source={3} rows={4}/{5} ",
-                        _o.Target, _o.Image, _imageId, _o.SourceRevision, ok, _rows.Count)
+                var provenance = _o.SkipBuild
+                    ? "imageRevisionLabel=" + _imageRevisionLabel + " buildContext=unverified"
+                    : "source=" + _o.SourceRevision;
+                summary.Add(string.Format(CultureInfo.InvariantCulture, "C660 IMAGE: target={0} image={1} imageId={2} {3} rows={4}/{5} ",
+                        _o.Target, _o.Image, _imageId, provenance, ok, _rows.Count)
                     + string.Join(" ", _rows.Select(row => row + "=" + _grades[row])));
                 summary.Add("C660 IMAGE EXIT CODE: " + code.ToString(CultureInfo.InvariantCulture));
                 if (_resultsPath != null && _files.Directory.Exists(_resultsPath)) WriteEvidence("result.txt", string.Join("\n", summary));
