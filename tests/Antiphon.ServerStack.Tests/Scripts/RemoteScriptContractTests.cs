@@ -6912,6 +6912,40 @@ public sealed class RemoteScriptContractTests
 
     [Test]
     [ParallelLimiter<ProcessSpawnLimit>]
+    public void C1952_Temp_settings_preflight_uses_saved_readers_without_deploying()
+    {
+        var remote = Remote();
+        var output = LinuxShell(WorkspaceSlotsReader(remote) + Block(remote, "case_deploy_temp_runner") + "\n" + """
+            root="$(mktemp -d)"; trap 'rmdir "$root"' EXIT
+            CASE=deploy-temp-runner-settings
+            SERVER2_TEMP_ENV="$root/stack.temp.env"
+            require_lane() { [ "$1" = host ]; }
+            write_result() { printf 'diagnosis=%s\n' "$2"; exit "$3"; }
+            c1008_rollout_lock() { printf 'unexpected deployment effect\n'; exit 91; }
+            probe() {
+                (case_deploy_temp_runner) || printf 'exit=%s\n' "$?"
+            }
+            printf 'missing settings\n'; probe
+            for setting in PhoneHome__WorkspaceSlots__Enabled PhoneHome__WorkspaceSlots__ScheduledExecute \
+                PhoneHome__WorkspaceSlots__PoolDiskBudgetGiB ANTIPHON_LINUX_COMPILER_POLICY; do
+                printf '%s\n' "$setting"
+                printf '%s=invalid\n' "$setting" > "$SERVER2_TEMP_ENV"
+                probe
+            done
+            unlink "$SERVER2_TEMP_ENV"
+            """);
+        var lines = output.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        lines.ShouldBe([
+            "missing settings", "diagnosis=",
+            "PhoneHome__WorkspaceSlots__Enabled", "diagnosis=RunnerWorkspaceSlotsSettingInvalid", "exit=2",
+            "PhoneHome__WorkspaceSlots__ScheduledExecute", "diagnosis=RunnerWorkspaceSlotsSettingInvalid", "exit=2",
+            "PhoneHome__WorkspaceSlots__PoolDiskBudgetGiB", "diagnosis=RunnerWorkspaceSlotsSettingInvalid", "exit=2",
+            "ANTIPHON_LINUX_COMPILER_POLICY", "diagnosis=RunnerLinuxCompilerPolicySettingInvalid", "exit=2",
+        ]);
+    }
+
+    [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
     public void C0995_Deploy_temp_checks_host_absence_before_checkout()
     {
         var remote = Remote();

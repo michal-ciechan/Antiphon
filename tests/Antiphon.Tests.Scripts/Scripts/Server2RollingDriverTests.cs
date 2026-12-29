@@ -243,6 +243,35 @@ public sealed class Server2RollingDriverTests
     }
 
     [Test]
+    [Arguments("RunnerWorkspaceSlotsSettingInvalid", false)]
+    [Arguments("RunnerWorkspaceSlotsSettingInvalid", true)]
+    [Arguments("RunnerLinuxCompilerPolicySettingInvalid", false)]
+    [Arguments("RunnerLinuxCompilerPolicySettingInvalid", true)]
+    public void Invalid_temp_settings_refuse_before_drain_and_cache_seed(string diagnosis, bool retired)
+    {
+        var calls = new List<string>();
+        var run = RunC727("invalid-temp-settings", "deploy-temp",
+            Set(("tempContainer", false), ("tempOffline", true), ("tempDraining", retired),
+                ("tempRetiredAt", retired ? JsonValue.Create(RetiredAt) : null)),
+            prepare: world => world.CaseOverride = (hostCase, manifestPath) =>
+            {
+                calls.Add(hostCase);
+                if (hostCase is not ("deploy-temp-runner-settings" or "deploy-temp-runner")) return null;
+                var evidence = Path.Combine(Path.GetDirectoryName(manifestPath)!, hostCase);
+                Directory.CreateDirectory(evidence);
+                File.WriteAllText(Path.Combine(evidence, "c590-result.json"),
+                    new JsonObject { ["accepted"] = false, ["diagnosis"] = diagnosis, ["exit"] = 2 }.ToJsonString());
+                return 2;
+            });
+
+        run.Exit.ShouldBe(2, run.Out);
+        run.Out.ShouldContain(diagnosis);
+        run.Posts.ShouldBeEmpty("invalid settings must leave both the drain and retirement state alone");
+        calls.ShouldBe(["deploy-temp-runner-settings"], "invalid settings must refuse before cache seed or deploy");
+        S(FinalTempStatus(run)["retiredAt"]).ShouldBe(retired ? RetiredAt : "");
+    }
+
+    [Test]
     [Arguments("main")]
     [Arguments("temp")]
     public void T10_same_sha_verification(string variant)

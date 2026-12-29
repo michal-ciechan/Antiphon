@@ -63,6 +63,7 @@ public sealed class C590BridgeTests
 
     [Test]
     [Arguments("deploy-parent", true)]
+    [Arguments("deploy-temp-runner-settings", true)]
     [Arguments("Custody-Containment", false)]
     [Arguments("failure-summary", false)]
     public void A_live_case_without_the_stub_runs_the_bridge(string caseName, bool staged)
