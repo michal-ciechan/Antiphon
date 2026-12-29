@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
@@ -9,6 +10,7 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using Shouldly;
 using TUnit.Core;
@@ -24,6 +26,97 @@ public sealed class CapacityLockOrderTests
 {
     private const string ClaudeKey = "antiphon.capacity.kind.ClaudeCode";
     private const string GrokKey = "antiphon.capacity.kind.Grok";
+
+    [Test]
+    [Timeout(120_000)]
+    [Arguments("quota")]
+    [Arguments("quota-fenced")]
+    [Arguments("quota-fenced-session")]
+    [Arguments("quota-fenced-no-wait")]
+    [Arguments("wall-reroute")]
+    public async Task C1600_settlement_and_row_holder_complete_without_deadlock(string path, CancellationToken ct)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var workspace = new TempWorkspace();
+        using var harness = new WallRerouteFixture.WallRerouteHarness(schema.ConnectionString, workspace.Path);
+        using var scope = harness.CreateScope();
+        var wall = path == "wall-reroute";
+        var noWait = path == "quota-fenced-no-wait";
+        var holdSession = path == "quota-fenced-session";
+        if (wall) await WallRerouteFixture.SeedHardChainAsync(schema);
+        var (task, sessionId, _) = await WallRerouteFixture.SeedWorkingChainTaskAsync(schema, workspace.Path);
+        var error = wall ? "API error (status 503): capacity exhausted" : UsageLimitWallParser.SessionLimitFixtureText;
+        await WallRerouteFixture.SeedApiErrorStubTurnAsync(schema, sessionId, task.Id, error);
+        // Finish adoption first so the overlapping transaction is the dirty settlement.
+        // The capacity wall creates its own live-session wait. Quota normally has none.
+        await scope.ServiceProvider.GetRequiredService<ApiErrorRecoveryService>()
+            .EnsureAdoptedAsync(sessionId, 3, null, "rate_limit", 429, error, ct, raiseIncident: false);
+        if (!wall && !noWait) await EnsureWaitAsync(scope.ServiceProvider, task.Id, ct);
+
+        await using var db = WallRerouteFixture.CreateContext(schema);
+        var generation = await db.AgentSessions.Where(s => s.Id == sessionId).Select(s => s.StartedAt).SingleAsync(ct);
+        var logger = new RecordingLogger<AgentTaskReplyService>();
+        var reply = new AgentTaskReplyService(harness, Options.Create(new DelegationSettings()),
+            new MockEventBus(), TimeProvider.System, logger);
+        var holder = new CapacityRecoveryStore(db);
+        var locks = new EfRowLocks(db);
+        await using var tx = await holder.Work.BeginAsync(ct);
+        if (holdSession) (await locks.LockAsync<AgentSession>(sessionId, ct)).ShouldBeTrue();
+        else (await locks.LockAsync<AgentTask>(task.Id, ct)).ShouldBeTrue();
+        var pid = ((NpgsqlConnection)db.Database.GetDbConnection()).ProcessID;
+        var settle = path.StartsWith("quota-fenced", StringComparison.Ordinal)
+            ? reply.OnTranscriptActionAsync(new SessionRuntimeAction
+            {
+                AgentSessionId = sessionId, AcceptedTaskId = task.Id, AcceptedTaskAttempt = task.Attempt,
+                AcceptedGeneration = generation, Sequence = 3, TurnBoundary = true,
+            }, ct)
+            : reply.OnTurnEndAsync(sessionId, ct);
+        bool holdsProvider;
+        try
+        {
+            var waiter = await CapacityLockProbe.PollBlockedByAsync(
+                schema.ConnectionString, pid, settle, CapacityLockProbe.Deadline, ct);
+            holdsProvider = await CapacityLockProbe.HoldsAdvisoryAsync(schema.ConnectionString, waiter, ClaudeKey, ct);
+            if (noWait)
+                (await CapacityLockProbe.TryNowaitAsync(schema.ConnectionString, "AgentSessions", sessionId, ct))
+                    .ShouldBeTrue("a fenced save waiting for the task cannot hold the session");
+            else
+            {
+                // Complete the competing row -> provider path before asserting on the
+                // observation. Postgres must abort one transaction if the order is inverted.
+                await db.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '15s'", ct);
+                await holder.TakeProviderLockAsync(AgentKind.ClaudeCode, ct);
+            }
+        }
+        finally
+        {
+            await tx.RollbackAsync(CancellationToken.None);
+            await settle;
+        }
+
+        // Turn-end logs storage failures, while the durable transcript path propagates them.
+        foreach (var entry in logger.Entries) Deadlock.ShouldBeFalse(entry.Exception, path);
+        holdsProvider.ShouldBeFalse(path);
+        var saved = await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == task.Id, ct);
+        if (wall)
+        {
+            saved.Status.ShouldBe(AgentTaskStatus.Queued);
+            saved.Attempt.ShouldBe(task.Attempt + 1);
+            saved.ModelLevel.ShouldBe(AgentModelLevel.High);
+        }
+        else
+        {
+            saved.Status.ShouldBe(AgentTaskStatus.Blocked);
+            saved.FailureCode.ShouldBe(AgentTaskFailureCode.SubscriptionQuotaExceeded);
+        }
+        var wait = await db.CapacityRecoveryWaits.SingleOrDefaultAsync(w => w.TaskId == task.Id, ct);
+        if (noWait) wait.ShouldBeNull();
+        else
+        {
+            wait.ShouldNotBeNull().State.ShouldBe(CapacityRecoveryWaitState.Superseded);
+            wait.OutcomeReason.ShouldBe(wall ? $"requeued:Rerouted:attempt-{task.Attempt + 1}" : "subscription-quota-blocked");
+        }
+    }
 
     [Test]
     [Timeout(120_000)]
