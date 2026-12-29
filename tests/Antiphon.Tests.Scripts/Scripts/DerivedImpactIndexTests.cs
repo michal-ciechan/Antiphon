@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Antiphon.TestSupport;
+using Antiphon.Tests.Invariants;
 using Antiphon.Tests.TestHelpers;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Shouldly;
 using TUnit.Core;
 using static Antiphon.Tests.Scripts.DerivedImpactIndexFacts;
@@ -240,7 +242,8 @@ public sealed class DerivedImpactIndexTests
             }
             """);
         fixture.Add("tests/Antiphon.SessionRunner.Tests/PtyHostLeakSweep.cs", "public class PtyHostLeakSweep { }\n");
-        // Interpolate the name so the line-based selector census only sees the declaration in the fixture repo.
+        fixture.Add("tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj", TestProject);
+        // The declaration belongs to the fixture repository.
         fixture.Add($"tests/Antiphon.SessionRunner.Tests/{registryClass}.cs", $$"""
             [Category("Unit")]
             public sealed class {{registryClass}}
@@ -613,7 +616,7 @@ public sealed class DerivedImpactIndexTests
         // The selector compares each old diff to today's declarations, hand table and index.
         // Populate its working tree after recording the synthetic diffs.
         Git(fixture.Root, "rm", "-qrf", "--", "tests");
-        var selectorInputs = Git(root, "ls-files", "--", "tests/*.cs");
+        var selectorInputs = Git(root, "ls-files", "--", "tests/*.cs", "tests/*.csproj");
         selectorInputs.AddRange([
             Path.Combine("tests", "impacted-classes.json"),
             Path.Combine("tests", "derived-impact-index.json"),
@@ -1180,8 +1183,8 @@ public sealed class DerivedImpactIndexTests
         throw new ShouldAssertException("owed row missing for " + path);
     }
 
-    // Class name -> the projects whose directory holds a file declaring it: the historical test projects and every
-    // remainderProjects directory of the selection catalog, the longest directory winning; tests/Antiphon.Tests otherwise.
+    // Read actual type declarations for this comparison. C# snippets in the index tests are
+    // inputs to those tests, so their example types cannot establish a second compiling project.
     private static Dictionary<string, HashSet<string>> DeclaringProjects(string root)
     {
         using var catalog = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "tests", "test-selection-policy.json")));
@@ -1193,23 +1196,21 @@ public sealed class DerivedImpactIndexTests
             .Concat(HistoricalProjects)
             .Distinct(StringComparer.Ordinal)
             .ToArray();
-        var declaration = new System.Text.RegularExpressions.Regex(
-            @"(?m)^[ \t]*(?:(?:public|internal|file|private|protected)[ \t]+)?(?:(?:sealed|static|abstract|partial)[ \t]+)*class[ \t]+([A-Za-z_][A-Za-z0-9_]*)\b");
         var projects = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(root, "tests"), "*.cs", SearchOption.AllDirectories))
+        var sources = CheckoutSnapshot.Files("tests", name => name is "bin" or "obj")
+            .Where(path => path.EndsWith(".cs", StringComparison.Ordinal));
+        foreach (var tree in CheckoutSnapshot.ParseAll(sources))
         {
-            var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
-            if (relative.Contains("/bin/", StringComparison.Ordinal) || relative.Contains("/obj/", StringComparison.Ordinal))
-                continue;
+            var relative = tree.FilePath;
             // CARD-1729 Phase 1: the Checkpoints suite compiles its sources in place from tests/Antiphon.Tests/Checkpoints
             // (linked, <Compile Remove> in the main project), so those files declare their classes in the carved-out project.
             var project = relative.StartsWith("tests/Antiphon.Tests/Checkpoints/", StringComparison.Ordinal)
                 ? "tests/Antiphon.Tests.Checkpoints"
                 : dirs.Where(dir => relative.StartsWith(dir + "/", StringComparison.Ordinal))
                     .OrderByDescending(dir => dir.Length).FirstOrDefault() ?? "tests/Antiphon.Tests";
-            foreach (System.Text.RegularExpressions.Match match in declaration.Matches(File.ReadAllText(file)))
+            foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>())
             {
-                var name = match.Groups[1].Value;
+                var name = declaration.Identifier.ValueText;
                 if (!projects.TryGetValue(name, out var set))
                     projects[name] = set = new HashSet<string>(StringComparer.Ordinal);
                 set.Add(project);
@@ -1323,15 +1324,15 @@ public sealed class DerivedImpactIndexTests
         return (exit, stdout, stdout + error);
     }
 
+    private const string TestProject = "<Project><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup></Project>";
+
     private sealed class Fixture : IDisposable
     {
         public Fixture()
         {
             Root = Path.Combine(Path.GetTempPath(), "derived-index-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Root);
-            const string project = "<Project><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup></Project>";
-            Add("tests/Antiphon.Tests/Antiphon.Tests.csproj", project);
-            Add("tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj", project);
+            Add("tests/Antiphon.Tests/Antiphon.Tests.csproj", TestProject);
         }
 
         public string Root { get; }
