@@ -229,6 +229,20 @@ The checkpoint design uses method filters for red witnesses and one native
 analyzer-enabled build per named project for Final. The full Unit lane stays
 with nightly and release qualification.
 
+The CARD-2876 repair keeps the zero-child budget on Linux and Windows. Each
+watchdog case owns one temporary folder and one in-memory alert store and
+advances the fake clock through 08:00, the deadline, and recovery as needed.
+The cleanup witness seeds tiny partial files directly, uses a 4 KiB fake dump,
+and uses the recorded Docker calls. There are no sleeps, native children,
+shared fixture locks, or repeated host or database setup. Each watchdog tick
+scans the top level once while the day is unresolved. It reads filenames and
+metadata. The publisher scans the admitted destination once for old partials
+and deletes only exact matching files. The checks assert alerts, log reasons
+and preserved or removed files through the production entry points. The red
+selection uses the watchdog class and the exact cleanup method. Final uses
+one analyzer-enabled build per named project and shares the invariant
+project's build between the fixture and snapshot-source guards.
+
 The [CARD-1973, CARD-1952 and CARD-1966 regressions](superpowers/plans/2026-12-29-old-cards-f-repairs.md)
 add no per-case Git, Docker CLI or .NET child. The PostgreSQL witness reuses the
 assembly's single test server. Each of three switch forms opens the original and

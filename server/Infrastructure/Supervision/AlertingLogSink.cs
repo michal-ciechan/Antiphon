@@ -23,6 +23,8 @@ public sealed class AlertingLogSink : ILogEventSink
         "Antiphon.Server.Application.Services.ChannelAlertRouter",
         "Antiphon.Server.Application.Services.AlertDigestFlusher",
         "Antiphon.Server.Infrastructure.Supervision.AlertDigestFlushHostedService",
+        // The watchdog raises its own alert after the backup grace period.
+        typeof(PostgresSnapshotWatchdog).FullName!,
         "Antiphon.Messaging",
     ];
 

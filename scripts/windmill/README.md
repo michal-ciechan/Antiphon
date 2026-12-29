@@ -79,6 +79,11 @@ unchanged and still fails closed without a recipient. `-Plain` writes a
 compressed `pg_dump -Fc` file, with no age step, to
 `C:\Users\lndco\antiphon-backups` (outside OneDrive, user-only ACL). It keeps 14
 plain dumps and prunes only after `pg_restore --list` accepts the new file.
+At the start of an executed plain backup, the publisher removes abandoned
+`antiphon-<UTC timestamp>.dump.partial` files from the top level of its private
+local destination once their last write is more than 24 hours old. A killed
+run may leave one of these files unencrypted. A partial never counts as a
+published backup.
 `snapshot-status.json` records utc, exit, bytes, a 12-character sha256 prefix,
 duration seconds, table count, `mode=plain`, `encryption=none`, and
 `operatorDecision=2026-11-10`. The operator asked for unencrypted compressed
@@ -224,23 +229,28 @@ dotnet user-secrets set "PostgresSnapshotWatchdog:BackupDirectory" (Join-Path $e
 ```
 
 Start the desktop server and scheduled snapshot job from the release that
-contains CARD-2876. The job publishes the final `.dump` name after the copied
-bytes pass the second verification. Only the snapshot publisher should write
-final dump names. From 08:00 Europe/London, the server checks at startup and
-each minute until it finds a good dump or records an alert for the day. It uses
-the timestamp in finalized dump names, so a broken launcher, partial dump,
-failed status write or missing
-Windmill job cannot make yesterday's dump count for today. A verified local
-dump counts even when the cloud copy or the job message fails.
+contains the CARD-2876 repair. The server logs whether the watchdog is off
+because the directory setting is empty or on with the configured folder. The
+watchdog checks at startup and every minute from 08:00 Europe/London. It raises
+one Error alert for the day if the backup is still missing at 09:30 London time.
+To change the deadline, set `PostgresSnapshotWatchdog:AlertAfterLondonTime` to
+the desired London wall time in `HH:mm` format, at or after 08:00. A missing or
+unreadable folder is identified in the log and in the alert at the deadline.
 
-The server records one Error alert per missed London day and uses the existing
-alert routing. Set an intended channel's alert threshold to Error or Warning (or
-Info) and keep `Alerts:RoutingEnabled` on for channel delivery. Once this is
-active, disable the legacy `antiphon_postgres_snapshot_stale` schedule in
-Windmill to use a single source for stale notifications. Keep the stale schedule
-disabled if job definitions are re-registered. Keep the 07:50 snapshot schedule
-enabled. A later good dump clears the freshness condition and past alerts remain
-in history.
+The job publishes the final `.dump` name after the copied bytes pass the
+second verification. Only the snapshot publisher should write final dump
+names. The UTC timestamp in the filename must fall strictly after 07:45
+London time on the day being checked. An afternoon manual backup counts
+for that day. A verified local dump counts even when the cloud copy, the
+status write or the job message fails.
+
+The watchdog keeps checking after a missed-backup alert. A good dump that
+appears later that day ends the check and produces one Info line, “PostgreSQL
+backup is there.” Alerts remain in history. Keep `Alerts:RoutingEnabled` on
+and set the intended channel's minimum alert severity to Info to receive
+both notices. After confirming the watchdog is on, disable the legacy
+`antiphon_postgres_snapshot_stale` schedule in Windmill. Keep it disabled
+when re-registering job definitions and keep the 07:50 snapshot schedule enabled.
 
 Handle old staging residue in a separate desktop task. Once all snapshot runs
 are idle, inspect `%LOCALAPPDATA%\antiphon\postgres-snapshot-staging` under
@@ -289,5 +299,6 @@ These jobs are not changed here.
 ### Later digest
 
 An 08:00 digest can read each `job-status/*.json` file and post one message of
-`JobStatus.FormatLine` rows. Until that exists, this backup posts its own line
-at 07:50. The desktop server watchdog covers missed backups from 08:00.
+`JobStatus.FormatLine` rows. Until that exists, the backup job scheduled at
+07:50 posts its own result. The watchdog starts checking at 08:00 and reports
+a miss from 09:30 by default.

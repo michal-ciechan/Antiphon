@@ -19,10 +19,11 @@ namespace Antiphon.Tests.Application;
 public sealed class PostgresSnapshotWatchdogTests
 {
     [Test]
-    [Arguments(false, "", false)]
-    [Arguments(true, "", false)]
-    [Arguments(true, "offline-test-backups", true)]
-    public void Host_registers_the_watchdog_only_with_an_explicit_backup_directory(bool set, string value, bool expected)
+    [Arguments(false, "", null, false)]
+    [Arguments(true, "", null, false)]
+    [Arguments(true, "offline-test-backups", null, true)]
+    [Arguments(true, "offline-test-backups", "10:00", true)]
+    public void Host_registers_the_watchdog_only_with_an_explicit_backup_directory(bool set, string value, string? deadline, bool expected)
     {
         const string key = "PostgresSnapshotWatchdog:BackupDirectory";
         var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
@@ -32,15 +33,34 @@ public sealed class PostgresSnapshotWatchdogTests
             builder.Configuration[key] = value;
         else
             builder.Configuration[key].ShouldBeNull();
+        const string deadlineKey = "PostgresSnapshotWatchdog:AlertAfterLondonTime";
+        if (deadline is null)
+            builder.Configuration[deadlineKey].ShouldBeNull();
+        else
+            builder.Configuration[deadlineKey] = deadline;
 
         builder.AddAntiphonHost(null, new PostgresConnectionSettings());
 
         builder.Services.Any(registration => registration.ServiceType == typeof(IHostedService) &&
             registration.ImplementationType == typeof(PostgresSnapshotWatchdog))
             .ShouldBe(expected);
+        var settings = (PostgresSnapshotWatchdog.Settings?)builder.Services.SingleOrDefault(
+            registration => registration.ServiceType == typeof(PostgresSnapshotWatchdog.Settings))?.ImplementationInstance;
+        var log = new RecordingLogger<PostgresSnapshotWatchdog>();
+        PostgresSnapshotWatchdog.LogStartup(log, settings);
+        var message = log.Entries.ShouldHaveSingleItem().Message;
         if (expected)
-            builder.Services.Single(registration => registration.ServiceType == typeof(PostgresSnapshotWatchdog.Settings))
-                .ImplementationInstance.ShouldBeOfType<PostgresSnapshotWatchdog.Settings>().BackupDirectory.ShouldBe(value);
+        {
+            var configured = settings.ShouldNotBeNull();
+            configured.BackupDirectory.ShouldBe(value);
+            configured.AlertAfterLondonTime.ShouldBe(deadline is null ? new TimeOnly(9, 30) : new TimeOnly(10, 0));
+            message.ShouldContain($"on, watching {value}");
+        }
+        else
+        {
+            settings.ShouldBeNull();
+            message.ShouldContain($"off because {key} is empty");
+        }
     }
 
     [Test]
@@ -77,7 +97,10 @@ public sealed class PostgresSnapshotWatchdogTests
         using var watcher = fixture.NewWatcher();
         await watcher.CheckAsync(CancellationToken.None);
         fixture.Alerts.Attempts.ShouldBeEmpty("07:59 Europe/London is before the first check");
-        fixture.Clock.Advance(TimeSpan.FromMinutes(91));
+        fixture.Clock.Advance(TimeSpan.FromMinutes(90));
+        await watcher.CheckAsync(CancellationToken.None);
+        fixture.Alerts.Attempts.ShouldBeEmpty("the default grace period includes 09:29 London time");
+        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
         await watcher.CheckAsync(CancellationToken.None);
         await watcher.CheckAsync(CancellationToken.None);
         var (id, raise) = fixture.Alerts.Attempts.ShouldHaveSingleItem();
@@ -93,14 +116,18 @@ public sealed class PostgresSnapshotWatchdogTests
         fixture.Clock.Advance(TimeSpan.FromMinutes(25));
         fixture.Write("antiphon-20260719T065000Z.dump");
         await restarted.CheckAsync(CancellationToken.None);
+        await restarted.CheckAsync(CancellationToken.None);
+        var (recoveryId, recovery) = fixture.Alerts.Attempts.Skip(1).ShouldHaveSingleItem();
+        recovery.Severity.ShouldBe(AlertSeverity.Info);
+        recovery.Title.ShouldBe("PostgreSQL backup is there");
+        recovery.Detail.ShouldBeNull();
+        fixture.Alerts.Rows[recoveryId].RoutedAt = fixture.Clock.GetUtcNow().UtcDateTime;
+
         fixture.Clock.Advance(TimeSpan.FromMinutes(5));
         using var afterRecovery = fixture.NewWatcher();
         await afterRecovery.CheckAsync(CancellationToken.None);
         await afterRecovery.CheckAsync(CancellationToken.None);
-        var recovery = fixture.Alerts.Attempts.Skip(1).ShouldHaveSingleItem().Raise;
-        recovery.Severity.ShouldBe(AlertSeverity.Info);
-        recovery.Title.ShouldBe("PostgreSQL backup is there");
-        recovery.Detail.ShouldBeNull();
+        fixture.Alerts.Attempts.Count.ShouldBe(2, "the delivered recovery survives a restart");
 
         fixture.Clock.Advance(TimeSpan.FromHours(23.5));
         fixture.Write("antiphon-20260720T065000Z.dump");
@@ -112,6 +139,18 @@ public sealed class PostgresSnapshotWatchdogTests
         fixture.Alerts.Attempts.Count.ShouldBe(3);
         fixture.Alerts.Attempts[2].Id.ShouldNotBe(id);
         fixture.Alerts.Attempts[2].Raise.DedupKey.ShouldBe("postgres-backup:2026-07-21");
+    }
+
+    [Test]
+    public async Task A_configured_alert_time_extends_the_grace_period()
+    {
+        using var fixture = new Fixture(new DateTimeOffset(2026, 11, 19, 9, 30, 0, TimeSpan.Zero));
+        using var watcher = fixture.NewWatcher(alertAfter: new TimeOnly(10, 0));
+        await watcher.CheckAsync(CancellationToken.None);
+        fixture.Alerts.Attempts.ShouldBeEmpty();
+        fixture.Clock.Advance(TimeSpan.FromMinutes(30));
+        await watcher.CheckAsync(CancellationToken.None);
+        fixture.Alerts.Attempts.ShouldHaveSingleItem().Raise.Severity.ShouldBe(AlertSeverity.Error);
     }
 
     [Test]
@@ -134,11 +173,18 @@ public sealed class PostgresSnapshotWatchdogTests
     [Arguments(true, "unreadable")]
     public async Task Folder_failure_is_reported_in_log_and_alert(bool unreadable, string reason)
     {
-        using var fixture = new Fixture(new DateTimeOffset(2026, 11, 19, 9, 30, 0, TimeSpan.Zero));
+        using var fixture = new Fixture(new DateTimeOffset(2026, 11, 19, 7, 59, 0, TimeSpan.Zero));
         var path = Path.Combine(fixture.BackupDirectory, unreadable ? new string('a', 300) : "absent");
         using var watcher = fixture.NewWatcher(path);
         await watcher.CheckAsync(CancellationToken.None);
+        fixture.Logger.Entries.ShouldBeEmpty();
+        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
+        await watcher.CheckAsync(CancellationToken.None);
         fixture.Logger.Entries.ShouldHaveSingleItem().Message.ShouldContain(reason);
+        fixture.Alerts.Attempts.ShouldBeEmpty();
+        fixture.Clock.Advance(TimeSpan.FromMinutes(90));
+        await watcher.CheckAsync(CancellationToken.None);
+        fixture.Logger.Entries.Count.ShouldBe(1);
         var alert = fixture.Alerts.Attempts.ShouldHaveSingleItem().Raise;
         alert.Detail.ShouldContain(reason);
         alert.Detail.ShouldContain(path);
@@ -182,6 +228,7 @@ public sealed class PostgresSnapshotWatchdogTests
         public Fixture(DateTimeOffset now)
         {
             Clock = new FakeTimeProvider(now);
+            Directory.CreateDirectory(BackupDirectory);
             _services = new ServiceCollection().AddSingleton<IAlertService>(Alerts)
                 .AddSingleton<IChannelAlertStore>(Alerts).BuildServiceProvider();
         }
@@ -191,12 +238,16 @@ public sealed class PostgresSnapshotWatchdogTests
         public RecordingAlerts Alerts { get; } = new();
         public RecordingLogger<PostgresSnapshotWatchdog> Logger { get; } = new();
 
-        public PostgresSnapshotWatchdog NewWatcher(string? path = null) => new(new(path ?? BackupDirectory), Clock,
-            _services.GetRequiredService<IServiceScopeFactory>(), Logger);
+        public PostgresSnapshotWatchdog NewWatcher(string? path = null, TimeOnly? alertAfter = null)
+        {
+            var settings = new PostgresSnapshotWatchdog.Settings(path ?? BackupDirectory);
+            if (alertAfter is { } deadline)
+                settings = settings with { AlertAfterLondonTime = deadline };
+            return new PostgresSnapshotWatchdog(settings, Clock, _services.GetRequiredService<IServiceScopeFactory>(), Logger);
+        }
 
         public string Write(string name, string content = "verified fixture")
         {
-            Directory.CreateDirectory(BackupDirectory);
             var file = Path.Combine(BackupDirectory, name);
             File.WriteAllText(file, content);
             return file;

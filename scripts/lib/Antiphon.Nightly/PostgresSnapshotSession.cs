@@ -17,6 +17,7 @@ namespace Antiphon.Nightly
     public sealed class PostgresSnapshotSession
     {
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
+        private static readonly Regex PlainPartialName = new Regex(@"\Aantiphon-[0-9]{8}T[0-9]{6}Z\.dump\.partial\z", RegexOptions.CultureInvariant);
         private readonly NightlyHost _host;
         private readonly PostgresSnapshotSeams _seams;
         private FileStream _runLock;
@@ -422,6 +423,26 @@ namespace Antiphon.Nightly
 
         /// <summary>Update-SnapshotPlainRetention through PlainRetention (the real one unless a test observes it).</summary>
         public SnapshotRetention UpdatePlainRetention(string destDir, int keep, string newName) => PlainRetention(destDir, keep, newName);
+
+        // The execute path has admitted this private, link-free destination. A different
+        // writer changing entries in it is unsupported. Only top-level publisher files qualify.
+        internal void RemoveStalePlainPartials(string directory)
+        {
+            var cutoff = _host.UtcNow.AddHours(-24);
+            try
+            {
+                foreach (var file in new DirectoryInfo(directory).EnumerateFiles("antiphon-*.dump.partial",
+                    new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = FileAttributes.ReparsePoint }))
+                {
+                    if (PlainPartialName.IsMatch(file.Name) && file.LastWriteTimeUtc < cutoff)
+                        Delete(file.FullName);
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                _host.Error.WriteLine("postgres-snapshot: partial cleanup: " + e.Message.Replace("\r", " ").Replace("\n", " "));
+            }
+        }
 
         /// <summary>The real Update-SnapshotPlainRetention: no victim may escape the folder, checked before and at each delete.</summary>
         public SnapshotRetention UpdatePlainRetentionCore(string destDir, int keep, string newName)
