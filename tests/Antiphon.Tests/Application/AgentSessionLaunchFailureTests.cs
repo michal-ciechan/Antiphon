@@ -2899,6 +2899,15 @@ public class AgentSessionLaunchFailureTests
         session.Status.ShouldBeOneOf(SessionStatus.Failed, SessionStatus.Stopped);
     }
 
+    // Delete uses the scoped stopper. A Failed desktop session goes through the
+    // runner directory even when its adapter is registered in the test runtime.
+    private static void ConfigureSpecialistDelete(IServiceCollection services, FakeSessionRunnerClient runner)
+    {
+        services.AddScoped<IDelegateSessionStopper>(sp => sp.GetRequiredService<AgentSessionService>());
+        services.AddSingleton<ISessionRunnerClient>(runner);
+        services.AddSingleton<ISessionRunnerDirectory>(new LocalRunnerDirectory(runner));
+    }
+
     /// <summary>
     /// CARD-1190: a specialist delete whose session row is Failed but whose runtime is still
     /// live used to hold the agent row while KillAsync wrote the session. Stop holds the
@@ -2910,13 +2919,12 @@ public class AgentSessionLaunchFailureTests
     public async Task A_ready_gate_stop_versus_delete_does_not_deadlock(CancellationToken cancellationToken)
     {
         var adapter = new FakeAgentProtocolAdapter();
+        var runner = new FakeSessionRunnerClient();
         var barrier = new ConfirmedLockBarrier { CrossWait = true };
-        // The harness registers AgentSessionService but not IDelegateSessionStopper, so Delete
-        // would skip the kill and 409 while the registered adapter is still live. Production
-        // wires the same factory (Program.cs).
         await using var fixture = await LaunchFixture.CreateAsync(adapter, barrier.Configure, services =>
-            services.AddScoped<IDelegateSessionStopper>(sp => sp.GetRequiredService<AgentSessionService>()));
+            ConfigureSpecialistDelete(services, runner));
         fixture.Runtime.Register(fixture.SessionId, adapter);
+        DateTime generation;
         await using (var seed = LaunchFixture.CreateContext())
         {
             var agent = await seed.Agents.SingleAsync(a => a.Id == fixture.AgentId);
@@ -2928,8 +2936,16 @@ public class AgentSessionLaunchFailureTests
             session.TerminationSource = SessionTerminationSource.ProcessExit;
             session.ExitCode = 1;
             session.FailureReason = "Process exited (ProcessExited, code 1).";
+            generation = session.StartedAt;
             await seed.SaveChangesAsync();
         }
+        runner.StopOverride = async (id, expected) =>
+        {
+            if (id != fixture.SessionId || expected != generation)
+                return new(id, false, KillGenerationOutcomes.Mismatch, generation);
+            var stop = await adapter.KillGenerationAsync(generation, TimeSpan.Zero, cancellationToken);
+            return new(id, stop.Killed, stop.Killed ? KillGenerationOutcomes.Killed : KillGenerationOutcomes.ExitUnconfirmed, generation);
+        };
 
         Exception? stopFailure = null;
         var stop = Task.Run(async () =>
@@ -2975,7 +2991,10 @@ public class AgentSessionLaunchFailureTests
         FindPostgres(deleteFailure).ShouldBeNull();
         barrier.ConfirmedSessionAfterExecute.ShouldBeTrue();
         barrier.ConfirmedAgentAfterExecute.ShouldBeTrue();
+        runner.KillGenerationCalls.ShouldBe([(fixture.SessionId, generation)]);
+        runner.KillCalls.ShouldBe(0);
         adapter.Killed.ShouldBeTrue();
+        adapter.Lifecycle.ShouldBe(["KillGeneration", "Dispose"]);
 
         await using var db = LaunchFixture.CreateContext();
         (await db.Agents.AnyAsync(a => a.Id == fixture.AgentId)).ShouldBeFalse();
@@ -2992,8 +3011,9 @@ public class AgentSessionLaunchFailureTests
         CancellationToken cancellationToken)
     {
         var adapter = new FakeAgentProtocolAdapter();
+        var runner = new FakeSessionRunnerClient();
         await using var fixture = await LaunchFixture.CreateAsync(adapter, services =>
-            services.AddScoped<IDelegateSessionStopper>(sp => sp.GetRequiredService<AgentSessionService>()));
+            ConfigureSpecialistDelete(services, runner));
         fixture.Runtime.Register(fixture.SessionId, adapter);
         DateTime originalGeneration;
         await using (var seed = LaunchFixture.CreateContext())
@@ -3031,6 +3051,8 @@ public class AgentSessionLaunchFailureTests
         var conflict = await Should.ThrowAsync<ConflictException>(() =>
             agents.DeleteAsync(fixture.AgentId, cancellationToken));
         conflict.Code.ShouldBe("specialist_delete_generation_changed");
+        runner.KillGenerationCalls.ShouldBeEmpty();
+        runner.KillCalls.ShouldBe(0);
         adapter.Killed.ShouldBeFalse();
         adapter.KillCount.ShouldBe(0);
         adapter.Lifecycle.ShouldBeEmpty();
