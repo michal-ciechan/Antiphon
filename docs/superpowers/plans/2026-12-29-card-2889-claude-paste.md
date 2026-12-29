@@ -64,3 +64,6 @@ are in [the unbound list](../mutations/2026-12-29-card-2889-candidates.md).
 | CP-37 | Final | tests/Antiphon.Tests.Release | tests-release | `/*/*/(IncrementalSelectionSoundnessInvariantTests*)\|(RcInputOwnersMapTests*)/*` | R-1, R-2 | Pass | 2 | 4 |
 | CP-38 | Final | tests/Antiphon.Tests.Scripts | tests-scripts | `/*/*/(ImpactedClassesSelectorTests*)/*` | R-1, R-2 | Pass | 1 | 4 |
 | CP-39 | Final | tests/Antiphon.Server.ContextCompaction.Tests | contextcompaction | `/*/*/(CheckCompactionReceiptTests*)/*` | R-1, R-2 | Pass | 1 | 4 |
+| CP-40 | Repair | tests/Antiphon.Tests | documentation | `/*/*/(RcBridgeProbePlatformTests*)\|(RunnerBranchContractDocumentationTests*)/*` | R-2 | Pass | 2 | 4 |
+| CP-41 | Repair | tests/Antiphon.Tests.Invariants | documentation | `/*/*/(BlockedTaskParkProjectionTests*)\|(MidTurnInterruptDocumentationTests*)/*` | R-2 | Pass | 2 | 4 |
+| CP-42 | Repair | tests/Antiphon.SessionRunner.Tests | documentation | `/*/*/(C1818GcOwnerRobustnessTests*)/*` | R-2 | Pass | 1 | 4 |
