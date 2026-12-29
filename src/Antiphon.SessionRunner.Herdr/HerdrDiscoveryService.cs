@@ -1,8 +1,7 @@
 namespace Antiphon.SessionRunner;
 
 /// <summary>One best-effort startup sample for idle runners. Normal validations refresh it.</summary>
-internal sealed class HerdrDiscoveryService(HerdrClient client, ILogger<HerdrDiscoveryService> logger,
-    TimeProvider? clock = null) : BackgroundService
+internal sealed class HerdrDiscoveryService(HerdrClient client, ILogger<HerdrDiscoveryService> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -10,14 +9,12 @@ internal sealed class HerdrDiscoveryService(HerdrClient client, ILogger<HerdrDis
         if (!client.Settings.Enabled || client.LastValidation.Profile is not null || stoppingToken.IsCancellationRequested)
             return;
 
-        using var deadline = new CancellationTokenSource(
-            TimeSpan.FromMilliseconds(Math.Max(1, client.Settings.ConnectTimeoutMs)), clock ?? TimeProvider.System);
-        using var probe = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, deadline.Token);
         try
         {
-            await client.ConnectAndValidateAsync(probe.Token);
+            // HerdrClient bounds the ping through its reply and links shutdown to the same request.
+            await client.ConnectAndValidateAsync(stoppingToken);
         }
-        catch (OperationCanceledException) when (probe.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
         catch (Exception ex) when (ex is HerdrBackendUnavailableException or HerdrProtocolException or HerdrApiException
             or IOException or UnauthorizedAccessException or InvalidOperationException or FormatException or ArgumentException)
         {
