@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Antiphon.Postgres;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
@@ -383,6 +384,7 @@ public sealed class PostgresJitPolicyTests
     [Test]
     [Arguments("-d -- -c jit=on")]
     [Arguments("-ed -- -c jit=on")]
+    [Arguments("-e-application_name=label -d -- -c jit=on")]
     public async Task option_argument_that_looks_like_a_terminator_keeps_startup_working(string options)
     {
         var input = WithOptions(RawShared(), options);
@@ -390,7 +392,10 @@ public sealed class PostgresJitPolicyTests
         raw.Ok.ShouldBeTrue($"PostgreSQL rejected the original startup options, state={raw.State}");
         raw.Jit.ShouldBe("on");
 
-        var applied = await TryOpenAsync(ApplicationPostgresConnection.SuppressJit(input));
+        var source = Should.NotThrow(() =>
+            PostgresConnection.Create("startup options witness", ApplicationPostgresConnection.SuppressJit(input)),
+            "the application connection policy must accept options that PostgreSQL accepts");
+        var applied = await TryOpenAsync(source.ConnectionString!);
         applied.Ok.ShouldBeTrue($"PostgreSQL rejected the rewritten startup options, state={applied.State}");
         applied.Jit.ShouldBe("off");
     }
