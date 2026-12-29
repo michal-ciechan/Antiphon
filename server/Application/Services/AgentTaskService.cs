@@ -3282,7 +3282,7 @@ public sealed class AgentTaskService
             {
                 var queued = await CancelCurrentAsync(observed, reason, ct, stopSession: false);
                 await claim.CommitAsync(ct);
-                return await AfterCancelCommitAsync(queued, ct);
+                return await AfterCancelCommitAsync(queued, ct, includeReason: !string.IsNullOrWhiteSpace(reason));
             }
             await claim.CommitAsync(ct);
         }
@@ -3301,7 +3301,7 @@ public sealed class AgentTaskService
             canceled = await CancelCurrentAsync(observed, reason, ct, stopSession: true);
         }
         finally { gate?.Release(); }
-        return await AfterCancelCommitAsync(canceled, ct);
+        return await AfterCancelCommitAsync(canceled, ct, includeReason: !string.IsNullOrWhiteSpace(reason));
     }
 
     internal async Task RetireSupersededReviewTaskAsync(Guid id, CancellationToken ct)
@@ -3385,15 +3385,9 @@ public sealed class AgentTaskService
         var trimmed = string.IsNullOrWhiteSpace(reason) ? null : Clamp(reason.Trim(), 4000);
         if (trimmed is not null)
             task.FailureReason = trimmed;
-        var text = trimmed is null ? "Canceled." : "Canceled: " + trimmed;
+        var text = CancellationText(trimmed);
         AddEvent(task.Id, AgentTaskEventType.Canceled, null,
             left is null ? text : $"{Clamp(text, 4000 - left.Length - 1)}\n{left}", now);
-        if (await AgentTaskReplyService.InspectStoppedMirrorAsync(task, _runners, ct) is { } warning)
-        {
-            AddEvent(task.Id, AgentTaskEventType.Warning, null, warning, now);
-            if (task.ReplyTo == AgentTaskReplyTo.Session)
-                await EnqueueParentNoteAsync(task, text, warning, ct);
-        }
         if (task.AgentSessionId is Guid recipient && _replyStore is not null)
             await AgentTaskReplyService.CancelTaskInputsAsync(_replyStore, task, recipient, now, ct);
         await MergeHelperOutcome.RecordUnresolvedAsync(_store.MergeHelper, task, now, ct);
@@ -3401,13 +3395,28 @@ public sealed class AgentTaskService
         return task;
     }
 
+    private static string CancellationText(string? reason) => reason is null ? "Canceled." : "Canceled: " + reason;
+
     // Seat and workspace release probe the queue gate themselves. Only the Canceled
     // commit belongs inside that gate; Continue must reload the terminal row afterward.
-    internal async Task<AgentTaskSummaryDto> AfterCancelCommitAsync(AgentTask task, CancellationToken ct)
+    internal async Task<AgentTaskSummaryDto> AfterCancelCommitAsync(AgentTask task, CancellationToken ct,
+        bool includeReason = true)
     {
         // CARD-1488/1497: no lease waiter, closing-line nudge or parent wait note outlives the
         // cancel. After the commit and the queue gate, best-effort, before the seat goes back.
         await TerminalTaskResidue.RetireAsync(task, _store.TerminalResidue, _messageQueue, _leaseWaiters, _logger, CancellationToken.None);
+        if (AgentTaskReplyService.HasStoppedMirror(task))
+        {
+            // The cancel is durable. A disconnected caller cannot withdraw the warning or the release.
+            ct = CancellationToken.None;
+            if (await AgentTaskReplyService.InspectStoppedMirrorAsync(task, _runners, _timeProvider) is { } warning)
+            {
+                AddEvent(task.Id, AgentTaskEventType.Warning, null, warning, UtcNow());
+                if (task.ReplyTo == AgentTaskReplyTo.Session)
+                    await EnqueueParentNoteAsync(task, CancellationText(includeReason ? task.FailureReason : null), warning, ct);
+                await _store.SaveAsync(ct);
+            }
+        }
         if (task.SourceLandingOperationId is not null) _completionNotes?.Recovery.Check(task.Id);
         if (_seatReleaseScopes is not null)
         {

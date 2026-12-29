@@ -140,6 +140,7 @@ public sealed partial class PhoneHomeRollingRunnerTests
         var frame = await inspecting.Task.WaitAsync(RunnerSyncKit.SliceReturnGuard);
         await world.ReloadAsync();
         var saved = world.Task.Status;
+        var observedAt = timer.ElapsedMilliseconds;
         var pending = await world.NoteAsync();
         var obligation = (await world.ObligationsAsync()).SingleOrDefault();
         const string missing = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa unfinished work";
@@ -154,8 +155,11 @@ public sealed partial class PhoneHomeRollingRunnerTests
             clock.Advance(TimeSpan.FromSeconds(15));
         try { await stop.WaitAsync(RunnerSyncKit.SliceReturnGuard); }
         catch (OperationCanceledException) when (caller.IsCancellationRequested) { }
-        Console.WriteLine($"C0837 stop={ending} elapsedMs={timer.ElapsedMilliseconds} savedAtInspection={saved}");
+        Console.WriteLine($"C0837 stop={ending} elapsedMs={timer.ElapsedMilliseconds} savedAtInspection={saved} observedMs={observedAt}");
         saved.ShouldBe(expected);
+        stop.IsCompletedSuccessfully.ShouldBeTrue();
+        if (expected == AgentTaskStatus.Canceled)
+            world.Services.GetRequiredService<RecordingSessionStopper>().Killed.ShouldContain(world.SessionId);
         pending.ShouldBeNull();
         await world.ReloadAsync();
         world.Task.Status.ShouldBe(expected);
@@ -169,6 +173,7 @@ public sealed partial class PhoneHomeRollingRunnerTests
         if (ending == "failed")
         {
             obligation.ShouldNotBeNull();
+            obligation.QueueMessageId.ShouldBeNull();
             note.SourceLandNotificationId.ShouldBe(obligation.Id);
             (await world.ObligationsAsync()).Single().CompletionSnapshotJson.ShouldBe(obligation.CompletionSnapshotJson);
         }
