@@ -28757,9 +28757,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs",
-      "classes": 184,
+      "classes": 185,
       "reason": "cap",
-      "owed": 159,
+      "owed": 160,
       "first": [
         "AgentTaskLandRefusedRetryTests",
         "AgentTaskLandRegistrationSafetyTests",
@@ -28838,6 +28838,7 @@
         "GitIndexLockPathTests",
         "GitProbeConsoleTests",
         "GitPushUrlCacheTests",
+        "GitServiceTests",
         "GitTreeTemplateTests",
         "GitWorkspaceServiceIndexLockTests",
         "InProcessGitCommandsTests",
@@ -64488,6 +64489,12 @@
     },
     {
       "path": "tests/Antiphon.Server.Git.Tests/Infrastructure/GitDiffSpikeTests.cs",
+      "classes": [
+        "ServerGitProcessSpawnLimitTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.Git.Tests/Infrastructure/GitServiceTests.cs",
       "classes": [
         "ServerGitProcessSpawnLimitTests"
       ]
