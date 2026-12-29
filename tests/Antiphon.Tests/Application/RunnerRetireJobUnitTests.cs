@@ -56,7 +56,8 @@ public sealed class RunnerRetireJobUnitTests
         public void AddIncident(AgentIncident incident) => throw new NotSupportedException();
         public Task<List<RunnerResetSessionRow>> ListResetSessionsAsync(string runnerId, IReadOnlyCollection<Guid> listedIds, CancellationToken ct) =>
             throw new NotSupportedException();
-        public Task<List<AgentTask>> ListOpenBoundTasksAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct) =>
+        public Task<(List<AgentTask> Tasks, List<AgentSession> Sessions)> LockResetRowsAsync(
+            SessionRunnerState state, Guid[] taskIds, Guid[] sessionIds, CancellationToken ct) =>
             throw new NotSupportedException();
     }
 

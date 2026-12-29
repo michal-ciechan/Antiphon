@@ -29,6 +29,9 @@ public interface IAgentControlStore
     /// </summary>
     Task LockAgentUntrackedAsync(Guid agentId, CancellationToken ct);
 
+    /// <summary>Dispatched or working assignments on the old conversation, ordered by task ID.</summary>
+    Task<List<Guid>> ListInFlightTaskIdsAsync(Guid agentId, Guid sessionId, CancellationToken ct);
+
     /// <summary>
     /// <c>SELECT * FROM "AgentSessions" WHERE "Id" = @id FOR UPDATE</c>, untracked. The result is the lock.
     /// </summary>

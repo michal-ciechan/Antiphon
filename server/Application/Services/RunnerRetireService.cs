@@ -171,76 +171,103 @@ public sealed class RunnerRetireService(
             throw new ConflictException(
                 "allowYounger is a preview choice; this preview did not make it.", AllowYoungerNotPreviewed);
 
-        var census = await CensusAsync(runnerId, ticket.Admission, ticket.AllowYounger, ct);
-        if (!census.InventoryAvailable)
-            throw new ConflictException(
-                $"Runner {runnerId} inventory could not be read; reset refused.", InventoryUnavailable);
-        if (!string.Equals(census.Digest, ticket.CensusDigest, StringComparison.Ordinal))
-            throw new ConflictException($"Runner {runnerId} census changed since the preview; preview again.", CensusChanged);
-        if (!census.Admitted)
-            throw new ConflictException(
-                $"Runner {runnerId} reset is not admitted: {string.Join("; ", census.Refusals)}", NotAdmitted);
+        var census = ticket.Acknowledged;
+        if (census is null)
+        {
+            census = await CensusAsync(runnerId, ticket.Admission, ticket.AllowYounger, ct);
+            if (!census.InventoryAvailable)
+                throw new ConflictException(
+                    $"Runner {runnerId} inventory could not be read; reset refused.", InventoryUnavailable);
+            if (!string.Equals(census.Digest, ticket.CensusDigest, StringComparison.Ordinal))
+                throw new ConflictException($"Runner {runnerId} census changed since the preview; preview again.", CensusChanged);
+            if (!census.Admitted)
+                throw new ConflictException(
+                    $"Runner {runnerId} reset is not admitted: {string.Join("; ", census.Refusals)}", NotAdmitted);
+        }
 
-        var failed = await ForceAsync(runnerId, ticket.Reason, census, ticket.Requester, ct);
+        var row = await RequireDrainingAsync(runnerId, ct);
+        if (row.RetiredAt is not null)
+            throw new ConflictException(
+                $"Runner {runnerId} is already retired; the forced retire was not sent.", RetireNotSent);
+        var drainedAt = row.DrainedAt;
+        if (ticket.Acknowledged is null)
+            await SendResetRetireAsync(runnerId, ticket.Reason, ct);
+        else if (ticket.DrainedAt != drainedAt)
+            throw new ConflictException($"Runner {runnerId} drain changed since retirement.", CensusChanged);
+
+        var failed = new List<Guid>();
+        try
+        {
+            await using var tx = await unitOfWork.BeginAsync(ct, joinExisting: false);
+            var known = census.Sessions.Select(s => s.ServerRow).OfType<RunnerResetSessionRow>()
+                .ToDictionary(s => s.SessionId);
+            var taskIds = known.Values.SelectMany(s => s.Tasks).Where(t => t.Status != AgentTaskStatus.Queued)
+                .Select(t => t.TaskId).ToArray();
+            var (tasks, sessions) = await store.LockResetRowsAsync(row, taskIds, known.Keys.ToArray(), ct);
+            if (!row.Draining || row.DrainedAt != drainedAt || row.RetiredAt is not null)
+                throw new ConflictException($"Runner {runnerId} drain changed during retirement.", CensusChanged);
+
+            var now = clock.GetUtcNow();
+            var bound = sessions.Where(s => s.RunnerId == runnerId
+                && (s.StartedAt == default ? s.CreatedAt : s.StartedAt) == known[s.Id].StartedAt).ToList();
+            var boundIds = bound.Select(s => s.Id).ToHashSet();
+            foreach (var task in tasks)
+            {
+                if (task.Status is not (AgentTaskStatus.Dispatched or AgentTaskStatus.Working or AgentTaskStatus.Blocked)
+                    || task.AgentSessionId is not { } id || !boundIds.Contains(id)
+                    || known[id].Attempts.GetValueOrDefault(task.Id) != task.Attempt
+                    || task.LandRequestedAt is not null || task.LandStartedAt is not null)
+                    continue;
+                task.Status = AgentTaskStatus.Failed;
+                task.FailureReason = $"runner {runnerId} reset by operator: {ticket.Reason}";
+                task.CompletedAt = now.UtcDateTime;
+                failed.Add(task.Id);
+            }
+            bound.RemoveAll(s => s.Status is SessionStatus.Failed or SessionStatus.Stopped);
+            FailBoundSessions(runnerId, ticket.Reason, bound, now,
+                ResetAuditMessage(runnerId, ticket.Reason, ticket.Requester, census));
+            Stamp(row, now, $"forced:{ticket.Reason}");
+            await unitOfWork.SaveAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        catch
+        {
+            tickets.RetrySave(ticket, census, drainedAt);
+            unitOfWork.Discard();
+            throw;
+        }
+        Mirror(row);
         var killed = census.Sessions.Where(session => session.RunnerStatus is not null).Select(session => session.SessionId).ToList();
         return new RunnerResetApplyResult(ticket.OperationId, runnerId, killed, failed);
     }
 
-    public Task ForceAsync(string runnerId, string reason, CancellationToken ct) => ForceAsync(runnerId, reason, null, null, ct);
-
-    private async Task<IReadOnlyList<Guid>> ForceAsync(string runnerId, string reason, RunnerResetCensus? census,
-        string? requester, CancellationToken ct)
+    private async Task<SessionRunnerState> RequireDrainingAsync(string runnerId, CancellationToken ct)
     {
         var row = await store.FindStateAsync(runnerId, ct);
         if (row is not { Draining: true })
             throw new ConflictException($"Runner '{runnerId}' is not draining.",
                 PhoneHomeProblemTypes.RunnerNotDraining);
-        if (census is not null)
-        {
-            if (row.RetiredAt is not null)
-                throw new ConflictException(
-                    $"Runner {runnerId} is already retired; the forced retire was not sent.", RetireNotSent);
-            await SendResetRetireAsync(runnerId, reason, ct);
-        }
-
-        var now = clock.GetUtcNow();
-        var sessions = await store.ListBoundSessionsAsync(runnerId, ct);
-        if (census is null && row.RetiredAt is not null)
-        {
-            // CARD-2438: a retired runner can never confirm a kill, so a row still bound to it (a
-            // Stopping row a late kill left behind) would count as bound work forever. Settle it;
-            // the original retirement stamp stands.
-            if (sessions.Count > 0)
-                await FailBoundSessionsAsync(runnerId, reason, sessions, now, ct);
-            return [];
-        }
-
-        var failedTasks = new List<Guid>();
-        if (census is not null)
-        {
-            // The leftover Blocked task would otherwise keep refusing the later RecycleBoundTasks census.
-            var known = census.Sessions.Where(session => session.ServerKnown).Select(session => session.SessionId).ToList();
-            foreach (var task in await store.ListOpenBoundTasksAsync(known, ct))
-            {
-                task.Status = AgentTaskStatus.Failed;
-                task.FailureReason = $"runner {runnerId} reset by operator: {reason}";
-                task.CompletedAt = now.UtcDateTime;
-                failedTasks.Add(task.Id);
-            }
-        }
-
-        await FailBoundSessionsAsync(runnerId, reason, sessions, now, ct, census is null
-            ? null
-            : ResetAuditMessage(runnerId, reason, requester ?? "operator", census));
-
-        if (census is null)
-            await TrySendLegacyRetireAsync(runnerId, reason, ct);
-        await StampAsync(row, clock.GetUtcNow(), $"forced:{reason}", ct);
-        return failedTasks;
+        return row;
     }
 
-    private async Task FailBoundSessionsAsync(
-        string runnerId, string reason, List<AgentSession> sessions, DateTimeOffset now, CancellationToken ct,
+    public async Task ForceAsync(string runnerId, string reason, CancellationToken ct)
+    {
+        var row = await RequireDrainingAsync(runnerId, ct);
+        var sessions = await store.ListBoundSessionsAsync(runnerId, ct);
+        // CARD-2438: a retired runner cannot confirm a late kill. Close any leftover
+        // Stopping rows but preserve the original retirement stamp.
+        if (row.RetiredAt is null || sessions.Count > 0)
+        {
+            FailBoundSessions(runnerId, reason, sessions, clock.GetUtcNow());
+            await unitOfWork.SaveAsync(ct);
+        }
+        if (row.RetiredAt is not null) return;
+        await TrySendLegacyRetireAsync(runnerId, reason, ct);
+        await StampAsync(row, clock.GetUtcNow(), $"forced:{reason}", ct);
+    }
+
+    private void FailBoundSessions(
+        string runnerId, string reason, List<AgentSession> sessions, DateTimeOffset now,
         string? incidentMessage = null)
     {
         foreach (var session in sessions)
@@ -259,7 +286,6 @@ public sealed class RunnerRetireService(
             Message = incidentMessage ?? $"Runner {runnerId} retired by operator: {reason}",
             CreatedAt = now.UtcDateTime,
         });
-        await unitOfWork.SaveAsync(ct);
     }
 
     // Sends the reset's forced retire before any save. Already retired, phone-home unavailable, no live client, or
@@ -376,7 +402,7 @@ public sealed class RunnerRetireService(
                 refusal = $"session {sessionId:D} is blocked on the runner";
         }
         return new RunnerResetSession(sessionId, row is not null, startedAt, Math.Round(age.TotalHours, 2), runnerStatus,
-            agentStatus, row?.Status, tasks, alwaysOn, young, refusal);
+            agentStatus, row?.Status, tasks, alwaysOn, young, refusal) { ServerRow = row };
     }
 
     private static DateTime Utc(DateTime value) =>
@@ -394,17 +420,28 @@ public sealed class RunnerRetireService(
 
     private async Task StampAsync(SessionRunnerState row, DateTimeOffset now, string reason, CancellationToken ct)
     {
+        Stamp(row, now, reason);
+        await SaveAndMirrorAsync(row, ct);
+    }
+
+    private static void Stamp(SessionRunnerState row, DateTimeOffset now, string reason)
+    {
         row.RetiredAt = now;
         row.RetireReason = reason;
         row.UpdatedAt = now;
-        await SaveAndMirrorAsync(row, ct);
-        OrchestratorInstructionsSignal.Fire(services, $"runner-retire {row.RunnerId}");
+    }
+
+    private void Mirror(SessionRunnerState row)
+    {
+        if (directory is IPhoneHomeRunnerDirectory phoneHome)
+            phoneHome.ApplyState(row.RunnerId, RunnerStateService.ToState(row));
+        if (row.RetiredAt is not null)
+            OrchestratorInstructionsSignal.Fire(services, $"runner-retire {row.RunnerId}");
     }
 
     private async Task SaveAndMirrorAsync(SessionRunnerState row, CancellationToken ct)
     {
         await unitOfWork.SaveAsync(ct);
-        if (directory is IPhoneHomeRunnerDirectory phoneHome)
-            phoneHome.ApplyState(row.RunnerId, RunnerStateService.ToState(row));
+        Mirror(row);
     }
 }

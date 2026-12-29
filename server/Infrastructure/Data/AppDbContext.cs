@@ -184,11 +184,12 @@ public partial class AppDbContext : DbContext
     internal async Task LockTaskAndFenceAsync(Guid taskId, CancellationToken ct)
     {
         var locks = new EfRowLocks(this);
+        var fence = RuntimeActionTaskFence;
+        var other = fence?.TaskId ?? taskId;
+        if (other.CompareTo(taskId) < 0) (taskId, other) = (other, taskId);
         await locks.LockAsync<AgentTask>(taskId, ct);
-        if (RuntimeActionTaskFence is not { } fence) return;
-        if (fence.TaskId != taskId)
-            await locks.LockAsync<AgentTask>(fence.TaskId, ct);
-        await locks.LockAsync<AgentSession>(fence.SessionId, ct);
+        if (other != taskId) await locks.LockAsync<AgentTask>(other, ct);
+        if (fence is not null) await locks.LockAsync<AgentSession>(fence.SessionId, ct);
     }
 
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)

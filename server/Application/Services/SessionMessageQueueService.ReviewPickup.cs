@@ -33,8 +33,7 @@ public sealed partial class SessionMessageQueueService
             {
                 row.DeliveryVerdict = DeliveryVerdict.LateConfirmed;
                 row.DeliveryVerdictAt = UtcNow();
-                await FinishAsync(task.Result != null);
-                return FlushResult.LateConfirmed;
+                return await FinishAsync(task.Result != null) ? FlushResult.LateConfirmed : FlushResult.Nothing;
             }
             if (row.LastDeliveryStartedAt < UtcNow() - TimeSpan.FromMinutes(5))
                 await FinishAsync(false);
@@ -76,7 +75,7 @@ public sealed partial class SessionMessageQueueService
         }
         row.DeliveryVerdict = confirmation.Complete ? DeliveryVerdict.Delivered : DeliveryVerdict.NoTranscriptRecord;
         row.DeliveryVerdictAt = UtcNow();
-        await FinishAsync(task.Result != null);
+        if (!await FinishAsync(task.Result != null)) return FlushResult.Nothing;
         return row.DeliveryVerdict == DeliveryVerdict.Delivered ? FlushResult.Delivered : FlushResult.Failed;
 
         async Task OnSubmitted(string accepted)
@@ -88,9 +87,20 @@ public sealed partial class SessionMessageQueueService
                 TranscriptKinds.TurnEnd, null, null, timestamp, null, null, null, null, null, null, null), ct);
         }
 
-        async Task FinishAsync(bool succeeded)
+        async Task<bool> FinishAsync(bool succeeded)
         {
             var tasks = services.GetRequiredService<IAgentTaskStore>();
+            await using var tx = await queue.BeginAsync(ct);
+            await queue.LockAgentTaskAsync(task.Id, ct);
+            await queue.LockSessionIdAsync(session.Id, ct);
+            // The worker and transcript check run outside this transaction. A settlement
+            // or a replacement generation can win before we take both locks.
+            if (await tasks.FindTaskUntrackedAsync(task.Id, ct) is not { Status: AgentTaskStatus.Working } owner
+                || owner.AgentSessionId != session.Id || owner.Attempt != task.Attempt
+                || owner.ConcurrencyToken != task.ConcurrencyToken
+                || await tasks.FindSessionUntrackedAsync(session.Id, ct) is not { Status: SessionStatus.Running } live
+                || live.StartedAt != session.StartedAt)
+                return false;
             var now = UtcNow();
             task.CompletedAt = now;
             task.Status = succeeded ? AgentTaskStatus.Succeeded : AgentTaskStatus.Failed;
@@ -107,8 +117,10 @@ public sealed partial class SessionMessageQueueService
                 Detail = succeeded ? "Verification completed" : "Restricted verification failed"
             });
             await queue.SaveAsync(ct);
+            await tx.CommitAsync(ct);
             await services.GetRequiredService<IEventBus>().PublishToAllAsync("AgentTaskChanged",
                 new { taskId = task.Id, rootId = task.RootTaskId }, ct);
+            return true;
         }
     }
 }

@@ -32,6 +32,11 @@ public sealed class AgentControlStore(AppDbContext db) : IAgentControlStore
         await db.Agents.FromSqlInterpolated($"SELECT * FROM \"Agents\" WHERE \"Id\" = {agentId} FOR UPDATE")
             .AsNoTracking().SingleOrDefaultAsync(ct);
 
+    public Task<List<Guid>> ListInFlightTaskIdsAsync(Guid agentId, Guid sessionId, CancellationToken ct) =>
+        db.AgentTasks.Where(t => t.AgentId == agentId && t.AgentSessionId == sessionId
+                && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working))
+            .OrderBy(t => t.Id).Select(t => t.Id).ToListAsync(ct);
+
     public async Task LockSessionAsync(Guid sessionId, CancellationToken ct) =>
         await db.AgentSessions.FromSqlInterpolated($"SELECT * FROM \"AgentSessions\" WHERE \"Id\" = {sessionId} FOR UPDATE")
             .AsNoTracking().SingleOrDefaultAsync(ct);

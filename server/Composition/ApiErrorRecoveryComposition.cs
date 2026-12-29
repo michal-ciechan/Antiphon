@@ -12,6 +12,7 @@ public static class ApiErrorRecoveryComposition
     public static void AddApiErrorRecoveryPersistence(this IServiceCollection services)
     {
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.TryAddScoped<IRowLocks, EfRowLocks>();
         services.TryAddScoped<ISetBasedWriter, EfSetBasedWriter>();
         services.TryAddScoped<ITranscriptPromptSpanStore, TranscriptPromptSpanStore>();
         services.AddScoped<IApiErrorRecoveryStore, ApiErrorRecoveryStore>();

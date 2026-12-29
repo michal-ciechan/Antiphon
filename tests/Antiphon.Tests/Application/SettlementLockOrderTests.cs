@@ -157,8 +157,13 @@ public sealed class SettlementLockOrderTests
         var other = compete();
         try
         {
-            await CapacityLockProbe.PollBlockedByAsync(schema.ConnectionString, connection.ProcessID,
+            var waiter = await CapacityLockProbe.PollBlockedByAsync(schema.ConnectionString, connection.ProcessID,
                 other, CapacityLockProbe.Deadline, ct);
+            // Inspect the actual waiter, including implicit locks from EF batches and foreign keys.
+            // Close the cycle before asserting so an inversion also exposes the PostgreSQL victim.
+            var inverted = provider
+                ? await CapacityLockProbe.HoldsAdvisoryAsync(schema.ConnectionString, waiter, "antiphon.capacity.kind.ClaudeCode", ct)
+                : !await CapacityLockProbe.TryNowaitAsync(schema.ConnectionString, "AgentSessions", session.Id, ct);
             if (provider)
                 await reply.CapacityRecovery.TakeProviderLockAsync(AgentKind.ClaudeCode, ct);
             else
@@ -170,6 +175,7 @@ public sealed class SettlementLockOrderTests
             }
             if (settlementVictim) await tx.RollbackAsync(ct);
             else await tx.CommitAsync(ct);
+            inverted.ShouldBeFalse($"Backend {waiter} already held the later lock");
         }
         finally
         {

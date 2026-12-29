@@ -521,6 +521,15 @@ public sealed class ApiErrorRecoveryService
         var owningTask = await store.FindWallTaskAsync(sessionId, ct);
         var openTaskId = owningTask?.Id;
 
+        // Inserting the recovery will take a session FK lock. Reserve the rows
+        // before superseding task waits or bumping the provider wave.
+        if (isNew && capacityRecovery is not null)
+        {
+            var locks = services.GetRequiredService<IRowLocks>();
+            if (openTaskId is { } id) await locks.LockAsync<AgentTask>(id, ct);
+            await locks.LockAsync<AgentSession>(sessionId, ct);
+        }
+
         var hold = await availability.UpsertAutoDetectedAsync(
             kind,
             wall.ModelAlias,

@@ -7,6 +7,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers.Ports;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -514,12 +515,14 @@ public sealed class RunnerRetireServiceUnitTests
                     Tasks.Where(t => t.AgentSessionId == s.Id && t.Status is AgentTaskStatus.Queued or AgentTaskStatus.Dispatched
                             or AgentTaskStatus.Working or AgentTaskStatus.Blocked)
                         .Select(t => new RunnerResetTaskRow(t.Id, t.Status, t.LandRequestedAt != null || t.LandStartedAt != null)).ToList(),
-                    Agents.Any(a => a.AlwaysOn && (a.PersistentSessionId == s.Id.ToString("D") || a.Id == s.StandingAgentId))))
+                    Agents.Any(a => a.AlwaysOn && (a.PersistentSessionId == s.Id.ToString("D") || a.Id == s.StandingAgentId)))
+                { Attempts = Tasks.Where(t => t.AgentSessionId == s.Id).ToDictionary(t => t.Id, t => t.Attempt) })
                 .ToList());
 
-        public Task<List<AgentTask>> ListOpenBoundTasksAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct) =>
-            Task.FromResult(Tasks.Where(t => t.AgentSessionId is { } id && sessionIds.Contains(id)
-                && t.Status is AgentTaskStatus.Dispatched or AgentTaskStatus.Working or AgentTaskStatus.Blocked).ToList());
+        public Task<(List<AgentTask> Tasks, List<AgentSession> Sessions)> LockResetRowsAsync(
+            SessionRunnerState state, Guid[] taskIds, Guid[] sessionIds, CancellationToken ct) =>
+            Task.FromResult((Tasks.Where(t => taskIds.Contains(t.Id)).ToList(),
+                Sessions.Where(s => sessionIds.Contains(s.Id)).ToList()));
 
         private IEnumerable<AgentSession> Bound(string runnerId) =>
             Sessions.Where(s => s.RunnerId == runnerId && s.Status != SessionStatus.Stopped && s.Status != SessionStatus.Failed);
@@ -528,16 +531,17 @@ public sealed class RunnerRetireServiceUnitTests
     private sealed class Work : IUnitOfWork
     {
         public int Saves { get; private set; }
-        public bool InTransaction => false;
+        private readonly InMemoryUnitOfWork _work = new InMemoryDatabase().OpenUnitOfWork();
+        public bool InTransaction => _work.InTransaction;
         public Task<ITransactionScope> BeginAsync(CancellationToken ct, IsolationLevel? isolation = null, bool joinExisting = true) =>
-            throw new NotSupportedException();
+            _work.BeginAsync(ct, isolation, joinExisting);
         public Task SaveAsync(CancellationToken ct)
         {
             Saves++;
             return Task.CompletedTask;
         }
         public Task<SaveOutcome> TrySaveAsync(CancellationToken ct, bool captureConcurrencyConflict = true) => throw new NotSupportedException();
-        public void Discard() => throw new NotSupportedException();
+        public void Discard() => _work.Discard();
     }
 
     /// <summary>

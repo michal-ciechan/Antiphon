@@ -8,7 +8,10 @@ public sealed record RunnerResetTaskRow(Guid TaskId, AgentTaskStatus Status, boo
 
 /// <summary>A non-terminal server session that the census joins, with its open tasks and its AlwaysOn owner.</summary>
 public sealed record RunnerResetSessionRow(
-    Guid SessionId, SessionStatus Status, DateTime StartedAt, IReadOnlyList<RunnerResetTaskRow> Tasks, bool AlwaysOn);
+    Guid SessionId, SessionStatus Status, DateTime StartedAt, IReadOnlyList<RunnerResetTaskRow> Tasks, bool AlwaysOn)
+{
+    public IReadOnlyDictionary<Guid, int> Attempts { get; init; } = new Dictionary<Guid, int>();
+}
 
 /// <summary>
 /// CARD-1729 Phase 9, round (d): the persistence behind <c>RunnerRetireService</c>. Drain rows and the sessions a forced
@@ -40,6 +43,7 @@ public interface IRunnerRetireStore
     /// </summary>
     Task<List<RunnerResetSessionRow>> ListResetSessionsAsync(string runnerId, IReadOnlyCollection<Guid> listedIds, CancellationToken ct);
 
-    /// <summary>CARD-2436 D-3: Dispatched, Working and Blocked tasks bound to the sessions, tracked. Queued is not in the set.</summary>
-    Task<List<AgentTask>> ListOpenBoundTasksAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct);
+    /// <summary>Lock the admitted task and session rows in ID order and refresh the drain under lock.</summary>
+    Task<(List<AgentTask> Tasks, List<AgentSession> Sessions)> LockResetRowsAsync(
+        SessionRunnerState state, Guid[] taskIds, Guid[] sessionIds, CancellationToken ct);
 }

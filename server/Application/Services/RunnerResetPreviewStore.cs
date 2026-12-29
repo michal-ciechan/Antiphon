@@ -39,6 +39,9 @@ public sealed record RunnerResetSession(
 {
     /// <summary><c>server=known</c> or <c>server=absent</c>.</summary>
     public string Server => ServerKnown ? "known" : "absent";
+
+    // The runner clock used for age can differ from the server generation.
+    internal RunnerResetSessionRow? ServerRow { get; init; }
 }
 
 /// <summary>A preview: the census, whether it is admitted, and the one-time operation id an apply must present.</summary>
@@ -107,7 +110,11 @@ public sealed record RunnerResetTicket(
     bool AllowYounger,
     DateTimeOffset ExpiresAtUtc,
     string Reason,
-    string Requester);
+    string Requester)
+{
+    internal RunnerResetCensus? Acknowledged { get; init; }
+    internal DateTimeOffset? DrainedAt { get; init; }
+}
 
 /// <summary>
 /// CARD-2436 D-3: the process singleton holding reset preview tickets. A ticket is one-time and expires
@@ -143,4 +150,9 @@ public sealed class RunnerResetPreviewStore
     /// <summary>Consumes the ticket. Only one caller removes it, so a second apply of the same id refuses.</summary>
     public bool Consume(RunnerResetTicket ticket) =>
         _tickets.TryRemove(new KeyValuePair<string, RunnerResetTicket>(ticket.OperationId, ticket));
+
+    // Only a failed database transaction after an acknowledged retire can restore a ticket.
+    // Its original expiry stands and this operation can never send another retire.
+    internal void RetrySave(RunnerResetTicket ticket, RunnerResetCensus census, DateTimeOffset? drainedAt) =>
+        _tickets.TryAdd(ticket.OperationId, ticket with { Acknowledged = census, DrainedAt = drainedAt });
 }

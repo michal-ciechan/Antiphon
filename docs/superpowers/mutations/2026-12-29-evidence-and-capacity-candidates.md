@@ -33,3 +33,20 @@ PostgreSQL 40P01 for cycle cases. A lock timeout or a setup exception gives no c
 
 The earlier CARD-1593 S1 cancel and retry wrap controls need the supersede pre-lock removed
 in addition to the historical transaction wrap. Those controls belong to their original pack.
+
+### CARD-1600 repair after Review 24d0db54
+
+Use `tests/Antiphon.Tests`, class `SettlementLockOrderTests`, one method per variant.
+The four overlaps require both victim arguments. The first three use the reply store's
+deferred save. The wall witness completes the provider edge from the same row holder.
+Use the [repair plan](../plans/2026-12-29-card-1600-settlement-repair.md) and retain a
+baseline, expected red, restore record and green for each variant.
+
+| Variant | Method filter | Defect and required red |
+|---|---|---|
+| PC-5 | `/*/*/SettlementLockOrderTests/Check_start_rechecks_in_flight_tasks` | Move the reserved task lock loop after the session locks. Check or settlement deadlocks with 40P01. |
+| PC-6 | `/*/*/SettlementLockOrderTests/Reset_fails_only_still_open_work` | Swap the two ordered row reads in LockResetRowsAsync. Reset or settlement encounters 40P01. |
+| PC-7 | `/*/*/SettlementLockOrderTests/Pickup_finish_respects_the_winning_settlement` | Swap the two explicit locks in FinishAsync. Pickup or settlement encounters 40P01. |
+| PC-8 | `/*/*/SettlementLockOrderTests/Wall_adoption_waits_before_taking_provider` | Remove the new-adoption row reservation. The session FK and provider create 40P01. |
+| PC-9 | `/*/*/SettlementLockOrderTests/Supersede_locks_both_task_ids_in_order` | Omit the task ID swap. NOWAIT on the larger task fails. |
+| PC-10 | `/*/*/SettlementLockOrderTests/Acknowledged_reset_retries_only_the_database_work` | Omit RetrySave after rollback. The second apply rejects the operation as unknown after the verified save failure. |
