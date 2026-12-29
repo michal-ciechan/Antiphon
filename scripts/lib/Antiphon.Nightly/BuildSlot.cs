@@ -538,9 +538,9 @@ namespace Antiphon.Nightly
                 {
                     diagnostics.WriteLine("BUILD SLOT removed inherited settings " + JsonSerializer.Serialize(removed.OrderBy(name => name, StringComparer.Ordinal)));
                 }
-                catch (Exception error) when (error is IOException or ObjectDisposedException)
+                catch (Exception error) when (error is IOException or ObjectDisposedException or UnauthorizedAccessException)
                 {
-                    // A failed write to stderr must not prevent the child from starting.
+                    // Continue with the prepared child when stderr is unavailable.
                 }
             }
             foreach (var pair in child.Environment ?? new Dictionary<string, string>())
