@@ -685,7 +685,12 @@ public sealed class BlockedReplyReportRetentionTests
         receipt.State.ShouldBe(LandNotificationState.Confirmed);
         var prompt = await db.TranscriptEntries.SingleAsync(t => t.AgentSessionId == world.CallerSessionId
             && t.Sequence == receipt.ConfirmingPromptSequence && t.Kind == TranscriptKinds.UserPrompt);
-        prompt.Text.ShouldContain(note.Body);
+        var delivery = TaskCompletionNotification.TryReadDelivery(receipt.CompletionDeliveryJson).ShouldNotBeNull();
+        delivery.MemberQueueIds.ShouldContain(note.Id);
+        delivery.LogicalNote.ShouldBe(note.Body);
+        prompt.Text.ShouldBe(delivery.WireText);
+        var submitted = delivery.SpillPath is { } path ? await File.ReadAllTextAsync(path) : delivery.WireText;
+        submitted.ShouldContain(note.Body, Case.Sensitive);
         await db.SessionQueuedMessages.Where(m => m.Id == note.Id).ExecuteUpdateAsync(setters => setters
             .SetProperty(m => m.ChannelReplyDiscoveryClosedAt, note.CreatedAt));
         var clock = new FakeTimeProvider(new DateTimeOffset(note.CreatedAt.AddDays(3), TimeSpan.Zero));
