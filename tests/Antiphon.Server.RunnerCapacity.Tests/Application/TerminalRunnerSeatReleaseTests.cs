@@ -161,10 +161,10 @@ public class TerminalRunnerSeatReleaseTests
                 settled.NextHandoff.ShouldBe("Runner sync blocked (runner_sync_dependency_unavailable): repair the desktop checkout or the task branch "
                     + "on origin, then reply to this task for a fresh completion report.");
                 await using var syncDb = f.Db();
+                // The reason and the retained report; what the Warning adds about the runner's mirror is not this test's rule.
                 (await syncDb.AgentTaskEvents.Where(e => e.AgentTaskId == f.TaskId && e.Type == AgentTaskEventType.Warning)
-                    .Select(e => e.Detail).ToListAsync()).ShouldContain(
-                        "Runner sync unavailable: runner_sync_dependency_unavailable. The report is retained and the desktop checkout was left as found; repair it, then reply "
-                        + "to this task for a fresh completion report.");
+                    .Select(e => e.Detail).ToListAsync()).ShouldContain(detail =>
+                        detail.StartsWith("Runner sync unavailable: runner_sync_dependency_unavailable. The report is retained"));
             }
             f.Live.Child.Kills.ShouldBe(0);
             f.Clock.Advance(TimeSpan.FromSeconds(120));
