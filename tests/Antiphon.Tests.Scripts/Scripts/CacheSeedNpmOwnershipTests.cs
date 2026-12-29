@@ -69,8 +69,15 @@ public sealed class CacheSeedNpmOwnershipTests
         using var process = Process.Start(start)!;
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();
-        process.StandardInput.Write(script.Replace("\r\n", "\n"));
-        process.StandardInput.Close();
+        try
+        {
+            process.StandardInput.Write(script.Replace("\r\n", "\n"));
+            process.StandardInput.Close();
+        }
+        catch (IOException)
+        {
+            // The script can end (exit 90 without root) before it has read everything. Its exit code and output decide below.
+        }
         if (!process.WaitForExit(60_000))
         {
             process.Kill(entireProcessTree: true);
