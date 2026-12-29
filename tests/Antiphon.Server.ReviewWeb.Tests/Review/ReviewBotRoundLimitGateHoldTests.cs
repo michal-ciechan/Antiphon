@@ -582,7 +582,7 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
         var run = await RunAsync(held.RunId, ct);
         (run.PendingRoundHead, run.PendingRoundDueAt).ShouldBe((null, null));
 
-        (await service.HoldRoundAsync(approval.RunId, PushedHead, now, "author", 14400, null, ct)).ShouldBe(now.AddHours(4));
+        (await service.HoldRoundAsync(approval.RunId, PushedHead, now, "author", 14400, null, ct)).ShouldNotBeNull().DueAt.ShouldBe(now.AddHours(4));
         (await RunAsync(approval.RunId, ct)).PendingRoundHead.ShouldBe(PushedHead);
     }
 
@@ -596,12 +596,14 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
     {
         var approval = await SeedAsync(ct, nodeId: "human-approve", kind: ReviewGateKind.ApprovalGate, routeOutcome: "clean");
         var now = DateTime.UtcNow;
+        ReviewPendingRoundRow admission;
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var service = ActivatorUtilities.CreateInstance<ReviewService>(scope.ServiceProvider, new ReviewViewer("ops", null, []));
             (await service.HoldRoundAsync(approval.RunId, ReviewedHead, now, "author", 14400, null, ct)).ShouldBeNull();
             (await RunAsync(approval.RunId, ct)).PendingRoundHead.ShouldBeNull();
-            (await service.HoldRoundAsync(approval.RunId, PushedHead, now, "author", 14400, null, ct)).ShouldBe(now.AddHours(4));
+            admission = (await service.HoldRoundAsync(approval.RunId, PushedHead, now, "author", 14400, null, ct)).ShouldNotBeNull();
+            admission.DueAt.ShouldBe(now.AddHours(4));
         }
 
         // A round takes the pushed head before its (late) push event is handled.
@@ -615,7 +617,7 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var service = ActivatorUtilities.CreateInstance<ReviewService>(scope.ServiceProvider, new ReviewViewer("ops", null, []));
-            (await service.RoundStillPendingAsync(approval.RunId, PushedHead, ct)).ShouldBeFalse("its timer starts no second round");
+            (await service.RoundStillPendingAsync(admission, ct)).ShouldBeFalse("its timer starts no second round");
             (await service.HoldRoundAsync(approval.RunId, PushedHead, now.AddMinutes(2), "author", 14400, null, ct)).ShouldBeNull();
         }
 
@@ -832,7 +834,7 @@ public sealed class ReviewBotRoundLimitGateHoldTests(ReviewBotRoundLimitGateHold
     private async Task HoldAsync(Seeded seed, string head, CancellationToken ct)
     {
         await using var scope = factory.Services.CreateAsyncScope();
-        var due = await AsOps(scope.ServiceProvider).HoldRoundAsync(seed.RunId, head, SeedTime, "author", 60, 120, ct);
+        var due = (await AsOps(scope.ServiceProvider).HoldRoundAsync(seed.RunId, head, SeedTime, "author", 60, 120, ct)).ShouldNotBeNull().DueAt;
         due.ShouldBe(SeedTime.AddMinutes(1));
         var run = await RunAsync(seed.RunId, ct);
         run.PendingRoundHead.ShouldBe(head);

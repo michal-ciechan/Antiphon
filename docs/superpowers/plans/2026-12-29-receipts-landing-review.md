@@ -24,7 +24,7 @@ SourceLanding controls remain pending. PC-1 removes Grok from one instruction at
 | CP-3 | Red | tests/Antiphon.Server.ReviewWeb.Tests | charge-red | `/*/*/CompletionModelTests/Billed_chat_without_choices_counts_toward_the_chain_even_after_fallback` | V-4 | Lost first charge | 1 | 3 | |
 | CP-4 | Red | CP-3 | admission-red | `/*/*/ReviewPollingApiTests/Claimed_callback_cannot_spend_or_clear_a_later_admission_of_the_same_head` | V-5 | Old callback consumes new hold | 1 | 4 | |
 | CP-5 | Red | tests/Antiphon.Tests | capability-red | `/*/*/DelegationCapabilityContractTests/docs_contain_capability_ux_sentence` | V-1 | Missing worker option | 1 | 5 | |
-| CP-6 | Final | tests/Antiphon.Server.ReviewWeb.Tests | review | `/*/*/(CompletionModelTests*)\|(ReviewPollingApiTests*)/*` | V-4, R-4, V-5, R-5 | Charges and admission lifetime | 2 | 9 | |
+| CP-6 | Final | tests/Antiphon.Server.ReviewWeb.Tests | review | `/*/*/(CompletionModelTests*)\|(ReviewPollingApiTests*)\|(ReviewBotRoundLimitGateHoldTests*)/*` | V-4, R-4, V-5, R-5 | Charges, admission lifetime and bot gate | 3 | 9 | |
 | CP-7 | Final | tests/Antiphon.Server.LandProtocol.Tests | target | `/*/*/LandBuildTargetTests/*` | V-3, R-3 | Four selections and three refusals | 7 | 3 | |
 | CP-8 | Final | tests/Antiphon.Tests.Invariants | skips | `/*/*/(PlatformSkipGuardTests*)\|(TestFixtureCleanupGuardTests*)/*` | V-2, R-6 | Raw skip census and fixture cleanup | 2 | 4 | |
 | CP-9 | Final | tests/Antiphon.Tests.Checkpoints.Contracts | contracts | `/*/*/(CheckpointSourceStateTests*)\|(SafeDeleteTrackedPathDifferentialTests*)/*` | V-2, R-2 | Execute both Linux cases and sibling contracts | 2 | 5 | |
@@ -37,3 +37,4 @@ SourceLanding controls remain pending. PC-1 removes Grok from one instruction at
 | CP-16 | Windows | tests/Antiphon.Tests.Checkpoints.Contracts | windows | `/*/*/(CheckpointSourceStateTests*)\|(SafeDeleteTrackedPathDifferentialTests*)/*` | R-2 | Native other-host skip reasons in a mixed receipt | 2 | 5 | |
 | CP-17 | VariantsRed | tests/Antiphon.Server.ReviewWeb.Tests | shapes-red | `/*/*/CompletionModelTests/Billed_chat_without_choices_counts_toward_the_chain_even_after_fallback` | V-4 | Empty choices and the card's bare array | 2 | 3 | |
 | CP-18 | VariantsRed | CP-17 | capped-red | `/*/*/ReviewPollingApiTests/Claimed_callback_cannot_spend_or_clear_a_later_admission_of_the_same_head` | V-5 | Different deadlines and a shared maximum deadline | 2 | 4 | |
+| CP-19 | Final | tests/Antiphon.Server.Persistence.Tests | model | `/*/*/(AppDbContextModelTests*)\|(SessionTranscriptSummaryMigrationInvariantTests*)/*` | R-6 | Review store projection impact | 2 | 4 | |

@@ -125,8 +125,11 @@ public partial class ReviewPollingApiTests
                 await using var scope = world.Scopes.CreateAsyncScope();
                 var service = ActivatorUtilities.CreateInstance<ReviewService>(scope.ServiceProvider, new ReviewViewer("ops", null, []));
                 var id = Guid.Parse(world.Id);
+                var claimed = (await service.PendingRoundsAsync(default)).Single(r => r.RunId == id);
                 await service.HoldRoundAsync(id, PendingSecondHead, now, "dana", 3600, maximum, default);
                 await service.HoldRoundAsync(id, FixedHeadSha, now, "dana", 3600, maximum, default);
+                // Cleanup for the old admission must also leave the replacement alone.
+                await service.ReleaseRoundAsync(claimed, default);
             }
 
             // The writer joins the claimed callback, including its finally block.

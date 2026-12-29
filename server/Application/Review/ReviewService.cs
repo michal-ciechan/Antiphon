@@ -781,11 +781,11 @@ public sealed partial class ReviewService(
 
     /// <summary>
     /// GitHub #308: holds the run's next round for a push of <paramref name="head"/> under the update debounce, on the run (so a restart
-    /// re-arms it), and returns when it is due; null when the run is gone or finished, or waits at the bot-round-limit gate (a push
+    /// re-arms it), and returns its admission. Returns null when the run is gone or finished, or waits at the bot-round-limit gate (a push
     /// starts no round there: the refresh records it as behind, with the gate's own status). A due time at or before now means start it
     /// now (the debounce or the maximum wait has passed).
     /// </summary>
-    internal async Task<DateTime?> HoldRoundAsync(Guid id, string head, DateTime pushedAt, string? pushedBy, int debounceSeconds, int? maxSeconds,
+    internal async Task<ReviewPendingRoundRow?> HoldRoundAsync(Guid id, string head, DateTime pushedAt, string? pushedBy, int debounceSeconds, int? maxSeconds,
         CancellationToken ct)
     {
         var run = await store.FindRunAsync(Scope, id, ReviewRunGraph.Subject, tracked: true, ct);
@@ -824,28 +824,26 @@ public sealed partial class ReviewService(
             await unit.SaveAsync(ct);
             await PublishAsync(id, ct);
         }
-        return due;
+        return new(id, run.PendingRoundHead!, due, run.PendingRoundPushes);
     }
 
-    /// <summary>GitHub #308: whether the run still waits for a round on <paramref name="head"/> (no other round has started since).</summary>
-    internal async Task<bool> RoundStillPendingAsync(Guid id, string head, CancellationToken ct) =>
-        await store.FindRunAsync(Scope, id, ReviewRunGraph.Subject, tracked: false, ct) is { PendingRoundHead: { } pending } run
-        && !ReviewRunActivityRule.IsTerminal(run.Status) && string.Equals(pending, head, StringComparison.OrdinalIgnoreCase)
-        && !ReviewPendingRounds.Reviewed(run, pending);
+    /// <summary>Only the callback for the current admission may start its round.</summary>
+    internal async Task<bool> RoundStillPendingAsync(ReviewPendingRoundRow round, CancellationToken ct) =>
+        await store.FindRunAsync(Scope, round.RunId, ReviewRunGraph.Subject, tracked: false, ct) is { } run
+        && round.Matches(run) && !ReviewRunActivityRule.IsTerminal(run.Status) && !ReviewPendingRounds.Reviewed(run, round.Head);
 
     /// <summary>
-    /// GitHub #308: the debounced refresh for <paramref name="head"/> ran without starting a round (refused, paused, failed): the run no
-    /// longer waits for it. A newer push (another head) keeps its own hold; a hold on the same head never moves, so it is this one.
+    /// A refused, paused or failed refresh releases only its own hold. A newer push can return to the same head.
     /// </summary>
-    internal async Task ReleaseRoundAsync(Guid id, string head, CancellationToken ct)
+    internal async Task ReleaseRoundAsync(ReviewPendingRoundRow round, CancellationToken ct)
     {
-        var run = await store.FindRunAsync(Scope, id, ReviewRunGraph.Run, tracked: true, ct);
-        if (run is null || !string.Equals(run.PendingRoundHead, head, StringComparison.OrdinalIgnoreCase))
+        var run = await store.FindRunAsync(Scope, round.RunId, ReviewRunGraph.Run, tracked: true, ct);
+        if (run is null || !round.Matches(run))
             return;
         ReviewPendingRounds.Clear(run);
         run.UpdatedAt = Now();
         await unit.SaveAsync(ct);
-        await PublishAsync(id, ct);
+        await PublishAsync(round.RunId, ct);
     }
 
     /// <summary>GitHub #308: the pending rounds to re-arm when the poller starts.</summary>
