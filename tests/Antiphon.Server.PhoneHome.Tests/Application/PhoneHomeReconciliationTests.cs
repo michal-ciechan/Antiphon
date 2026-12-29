@@ -19,13 +19,49 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 public class PhoneHomeReconciliationTests
 {
+    private const string FencePending = "Waiting for the session runner to fence the canceled resume generation.";
+
     [Test]
-    public async Task C2883_Repair_a_silent_cancel_skips_only_its_generation_and_shares_the_deadline_budget()
+    public async Task C2883_Repair_two_cancel_deadlines_rotate_pending_fences_and_let_refreshes_resume()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        for (var i = 0; i < 4; i++)
+        {
+            var cancel = await SeedAsync(db, "east", SessionStatus.Stopping);
+            cancel.FailureReason = FencePending;
+        }
+        var other = await SeedAsync(db, "east", SessionStatus.Running);
+        var attempts = new List<Guid>();
+        var directory = new InventoryDirectory(new RunnerInventory.Available([]))
+        {
+            KnownRunnerIds = ["east"],
+            Local = new EmptyClient
+            {
+                Cancel = id =>
+                {
+                    attempts.Add(id);
+                    throw new TaskCanceledException("cancel deadline");
+                },
+            },
+        };
+
+        var service = Build(db, directory);
+        await service.ScanAsync(default);
+        attempts.Count.ShouldBe(2);
+        await service.ScanAsync(default);
+        attempts.Distinct().Count().ShouldBe(4);
+        (await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == other.Id)).Status.ShouldBe(SessionStatus.Failed);
+        (await db.AgentSessions.AsNoTracking().CountAsync(s => s.Status == SessionStatus.Stopping)).ShouldBe(4);
+    }
+
+    [Test]
+    public async Task C2883_Repair_a_silent_cancel_skips_only_its_generation()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var cancel = await SeedAsync(db, "east", SessionStatus.Stopping);
-        cancel.FailureReason = DirectResumeCancellation.PendingReason;
+        cancel.FailureReason = FencePending;
         var other = await SeedAsync(db, "east", SessionStatus.Running);
         var attempts = 0;
         var directory = new InventoryDirectory(new RunnerInventory.Available([]))
@@ -236,12 +272,11 @@ public class PhoneHomeReconciliationTests
     [Test]
     public async Task A_cancellation_that_could_not_be_deferred_is_not_half_written_by_the_next_pass()
     {
-        const string fencePending = "Waiting for the session runner to fence the canceled resume generation.";
         const string killDeferred = "Waiting for the deferred kill of a canceled launch.";
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         await using var seed = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
         var pending = await SeedAsync(seed, "grok-linux", SessionStatus.Stopping);
-        pending.FailureReason = fencePending;
+        pending.FailureReason = FencePending;
         pending.LastSeenAt = DateTime.UtcNow.AddMinutes(-11);
         await seed.SaveChangesAsync();
         var lost = await SeedAsync(seed, "grok-linux", SessionStatus.Running);
@@ -255,7 +290,7 @@ public class PhoneHomeReconciliationTests
         await using (var verify = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString)))
         {
             (await verify.AgentSessions.SingleAsync(s => s.Id == lost.Id)).Status.ShouldBe(SessionStatus.Failed, "the later pass saved");
-            (await verify.AgentSessions.SingleAsync(s => s.Id == pending.Id)).FailureReason.ShouldBe(fencePending);
+            (await verify.AgentSessions.SingleAsync(s => s.Id == pending.Id)).FailureReason.ShouldBe(FencePending);
             (await verify.AgentIncidents.CountAsync(i => i.SessionId == pending.Id)).ShouldBe(0, "the deferral was rolled back whole");
         }
 
