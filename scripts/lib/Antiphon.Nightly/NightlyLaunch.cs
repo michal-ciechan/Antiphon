@@ -187,7 +187,7 @@ namespace Antiphon.Nightly
             if (ignoreInterruptInShell)
             {
                 start.ArgumentList.Add("-c");
-                start.ArgumentList.Add("trap '' INT; exec \"$@\"");
+                start.ArgumentList.Add("exec setsid --wait \"$@\"");
                 start.ArgumentList.Add("sh");
                 start.ArgumentList.Add(launch.FileName);
             }
