@@ -641,6 +641,14 @@ public sealed partial class ExternalTrackerSyncService
                 continue;
             }
 
+            if (await LocalReopenWinsAsync(board, tracker, config, staleRef, current, ct))
+            {
+                // The issue is seen closed: that is what makes the next push open it.
+                changed |= staleRef.LastKnownExternalState != "closed";
+                staleRef.LastKnownExternalState = "closed";
+                continue;
+            }
+
             if (!MarkInactive(staleRef, terminalColumn, current?.State, utcNow))
                 continue;
 
@@ -658,6 +666,26 @@ public sealed partial class ExternalTrackerSyncService
             board.UpdatedAt = utcNow;
 
         return changed;
+    }
+
+    /// <summary>
+    /// CARD-2875: whether the card was reopened in Antiphon after its issue was closed and the push that opens the issue
+    /// has not succeeded yet. The closed issue is then the older state and must not close the card again. Only on a board
+    /// that can push: elsewhere the issue would never open, and the tracker decides.
+    /// </summary>
+    private async Task<bool> LocalReopenWinsAsync(
+        Board board, IIssueTracker tracker, IssueTrackerConfig config, ExternalIssueRef issueRef, TrackedIssue? current,
+        CancellationToken ct)
+    {
+        if (tracker is not IBidirectionalIssueTracker || _tokens is null
+            || TrackerCardStatePushService.IsTerminal(issueRef.Card)
+            || !string.Equals(current?.State, "closed", StringComparison.OrdinalIgnoreCase)
+            || await _store.FindLastReopenAtAsync(issueRef.CardId, TrackerActor, ct) is not DateTime reopenedAt
+            || !TrackerCardStatePushService.ReopenAwaitsPush(issueRef, reopenedAt)
+            || current!.ClosedAt > reopenedAt)
+            return false;
+
+        return !string.IsNullOrWhiteSpace((await _tokens.ResolveAsync(config, board.ProjectId, ct))?.ResolvedToken);
     }
 
     private void RememberClosure(Card card, DateTime at) =>

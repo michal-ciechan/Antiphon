@@ -47,6 +47,13 @@ public sealed class ExternalTrackerSyncStore(AppDbContext db) : IExternalTracker
                 && !activeExternalIds.Contains(r.ExternalId))
             .ToListAsync(ct);
 
+    public Task<DateTime?> FindLastReopenAtAsync(Guid cardId, string trackerActor, CancellationToken ct) =>
+        db.CardRevisions
+            .Where(r => r.CardId == cardId && r.Kind == CardRevisionKind.Reopen && r.EditedBy != trackerActor)
+            .OrderByDescending(r => r.RevisionNumber)
+            .Select(r => (DateTime?)r.CreatedAt)
+            .FirstOrDefaultAsync(ct);
+
     public Task<List<Card>> ReadOtherQueuedCardsAsync(Guid agentId, Guid cardId, CancellationToken ct) =>
         OrchestratorStore.ReadOtherQueuedCardsAsync(db, agentId, cardId, ct);
 

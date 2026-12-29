@@ -54,7 +54,9 @@ public sealed record TrackedIssue(
     IReadOnlyList<string> BlockedByExternalIds,
     string Url,
     string RawPayloadJson,
-    string? Author = null);
+    string? Author = null,
+    /// <summary>When a closed issue was closed, if the tracker says so.</summary>
+    DateTime? ClosedAt = null);
 
 /// <summary>CARD-0166: write + comment-pull capabilities. Implemented by GitHub only.</summary>
 public interface IBidirectionalIssueTracker : IIssueTracker

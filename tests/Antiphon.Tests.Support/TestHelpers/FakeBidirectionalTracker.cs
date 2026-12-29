@@ -148,7 +148,9 @@ internal sealed class FakeBidirectionalTracker(TrackerKind kind) : IBidirectiona
 
         SetStateCalls.Add((externalId, state, stateReason));
         Candidates = Candidates.Select(i =>
-            i.ExternalId == externalId ? i with { State = state } : i).ToList();
+            i.ExternalId == externalId
+                ? i with { State = state, ClosedAt = state == "closed" ? Clock.GetUtcNow().UtcDateTime : null }
+                : i).ToList();
     }
 
     public Task<TrackedIssue> CreateIssueAsync(

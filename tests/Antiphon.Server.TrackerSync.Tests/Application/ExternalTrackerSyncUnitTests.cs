@@ -170,6 +170,9 @@ public sealed class ExternalTrackerSyncUnitTests
             return Task.FromResult(new List<ExternalIssueRef>());
         }
 
+        public Task<DateTime?> FindLastReopenAtAsync(Guid cardId, string trackerActor, CancellationToken ct) =>
+            throw new NotSupportedException();
+
         public Task<List<Card>> ReadOtherQueuedCardsAsync(Guid agentId, Guid cardId, CancellationToken ct) =>
             throw new InvalidOperationException("no queued card");
 

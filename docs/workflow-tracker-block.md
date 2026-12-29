@@ -214,7 +214,12 @@ only a human rating (or an explicit `importanceProvenance: Human` edit) clears t
   the status keeps the card where it is, and a board with `import_column: active` skips this (its
   read-side sync already places every non-terminal card). Closing is unchanged: a Done/Canceled
   card closes the issue, and a closed issue drops out of the active fetch and its card is closed by
-  the read-side stale reconciliation, whoever closed it. **Known noise mode (CARD-0171):** a human
+  the read-side stale reconciliation, whoever closed it. **The exception (CARD-2875):** a card
+  reopened in Antiphon whose push has not succeeded yet stays open, on a board that can push (a
+  resolved token), unless GitHub's `closed_at` is later than the reopen. The next bidirectional sync
+  pushes it again, and a state push that fails is named in the board's `skips`. The tick does not
+  push. An issue that is closed and reopened on GitHub while a local close waits for its push looks
+  unchanged to the sync, so the local close still wins there. **Known noise mode (CARD-0171):** a human
   who re-adds a managed label every cycle produces `labelsChanged=1` on every run, so a
   notify-enabled board would say "labels updated on 1 issue" every 3 hours forever. Mitigation is
   documented, not built: if it happens, drop label-only runs from the notification gate behind a

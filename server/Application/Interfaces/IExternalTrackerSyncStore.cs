@@ -26,6 +26,9 @@ public interface IExternalTrackerSyncStore
     Task<List<ExternalIssueRef>> ListStaleRefsAsync(TrackerKind trackerKind, Guid boardId, HashSet<string> activeExternalIds,
         CancellationToken ct);
 
+    /// <summary>When the card was last reopened by anyone but <paramref name="trackerActor"/>, or null.</summary>
+    Task<DateTime?> FindLastReopenAtAsync(Guid cardId, string trackerActor, CancellationToken ct);
+
     /// <summary>The other cards queued on the agent, tracked, in queue order.</summary>
     Task<List<Card>> ReadOtherQueuedCardsAsync(Guid agentId, Guid cardId, CancellationToken ct);
 

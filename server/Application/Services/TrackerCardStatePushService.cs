@@ -130,7 +130,11 @@ public sealed class TrackerCardStatePushService : ICardStatePush
         }
     }
 
-    private static bool IsTerminal(Card card) =>
+    /// <summary>Whether a card reopened at <paramref name="reopenedAt"/> in Antiphon still has to open its issue.</summary>
+    internal static bool ReopenAwaitsPush(ExternalIssueRef issueRef, DateTime reopenedAt) =>
+        issueRef.LastOutboundSyncedAt is null || reopenedAt > issueRef.LastOutboundSyncedAt;
+
+    internal static bool IsTerminal(Card card) =>
         card.BoardColumn.IsTerminal || card.Status is CardStatus.Done or CardStatus.Canceled;
 
     public async Task<StatePushOutcome> PushStateAsync(
@@ -174,8 +178,7 @@ public sealed class TrackerCardStatePushService : ICardStatePush
                             && !string.Equals(r.EditedBy, TrackerActor, StringComparison.Ordinal))
                 .OrderByDescending(r => r.RevisionNumber)
                 .FirstOrDefault();
-            if (reopen is not null
-                && (issueRef.LastOutboundSyncedAt is null || reopen.CreatedAt > issueRef.LastOutboundSyncedAt))
+            if (reopen is not null && ReopenAwaitsPush(issueRef, reopen.CreatedAt))
             {
                 var body = BuildReopenComment(card, reopen);
                 try

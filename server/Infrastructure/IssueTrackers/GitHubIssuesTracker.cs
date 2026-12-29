@@ -345,8 +345,16 @@ public sealed partial class GitHubIssuesTracker : IBidirectionalIssueTracker, IG
             BlockedByExternalIds: [],
             Url: issue.TryGetProperty("html_url", out var url) ? url.GetString() ?? string.Empty : string.Empty,
             RawPayloadJson: issue.GetRawText(),
-            Author: ParseAuthor(issue));
+            Author: ParseAuthor(issue),
+            ClosedAt: ParseClosedAt(issue));
     }
+
+    private static DateTime? ParseClosedAt(JsonElement issue) =>
+        issue.TryGetProperty("closed_at", out var value)
+        && value.GetString() is { Length: > 0 } raw
+        && DateTimeOffset.TryParse(raw, out var closed)
+            ? closed.UtcDateTime
+            : null;
 
     private static string? ParseAuthor(JsonElement issue)
     {

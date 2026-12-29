@@ -204,7 +204,7 @@ public sealed class TrackerBidirectionalSyncService
 
         // (3) pushes OUT
         var (commentsOut, labelsChanged, stateChanges) = await PushOutboundAsync(
-            board, bi, config, refsByExternalId, pulledIssues, utcNow, stored, ct);
+            board, bi, config, refsByExternalId, pulledIssues, utcNow, stored, skips, ct);
 
         // (4) creates
         var creates = await CreateMissingIssuesAsync(
@@ -465,6 +465,7 @@ public sealed class TrackerBidirectionalSyncService
         IReadOnlyList<TrackedIssue> pulledIssues,
         DateTime utcNow,
         List<TrackerSyncChange> changes,
+        List<string> skips,
         CancellationToken ct)
     {
         var commentsOut = 0;
@@ -491,7 +492,11 @@ public sealed class TrackerBidirectionalSyncService
             stateChanges += state.Changed;
             // CARD-2870: what follows stamps LastOutboundSyncedAt, and a reopen older than that stamp is never tried again.
             if (state.Failure is not null)
+            {
+                // The card keeps its own state until the push works (CARD-2875), so each run has to say that it did not.
+                skips.Add($"{issueRef.ExternalKey} not {(TrackerCardStatePushService.IsTerminal(card) ? "closed" : "opened")}: {state.Failure}");
                 continue;
+            }
 
             commentsOut += await PushContentEditCommentsAsync(
                 tracker, config, issueRef, cardChangeWatermark, utcNow, changes, ct);

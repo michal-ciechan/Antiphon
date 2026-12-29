@@ -228,6 +228,7 @@ public class TrackerBidirectionalSyncTests
                     AddEchoRevision(seed, graph.Card, clock, CardRevisionKind.Reopen);
                 }
 
+                await GiveTokenAsync(seed);
                 await seed.SaveChangesAsync();
             }
 
@@ -244,8 +245,7 @@ public class TrackerBidirectionalSyncTests
             var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
             {
                 Candidates = [Issue("acme/app#1", shape == "close" ? "open" : "closed", "T", "B", [])],
-                // A listing of open issues only makes the pull close the reopened card before the push.
-                ListOpenOnly = shape == "close",
+                ListOpenOnly = true,
                 EchoPostedComments = true,
                 Clock = clock,
                 CommentsSince = [new("90", "acme/app#1", "sync-bot", body, "https://github.test/90", before, before)],
@@ -332,6 +332,152 @@ public class TrackerBidirectionalSyncTests
         {
             try { Directory.Delete(tempRoot, true); } catch (IOException) { }
         }
+    }
+
+    /// <summary>CARD-2875: an operator reopened the card and the issue is still closed, because the push failed. The pull,
+    /// with a sync or on the orchestrator tick, does not close the card again; the next push that works opens the issue.
+    /// The stored state may miss our own closing, when the answer to it was lost.</summary>
+    [Test]
+    [Arguments("closed")]
+    [Arguments("open")]
+    public async Task A_reopened_card_stays_open_until_its_push_succeeded(string stored)
+    {
+        await using var world = await ReopenedWorld.CreateAsync(stored);
+        world.StateFails = true;
+        await world.TickAsync();
+        await world.CardAsync(CardStatus.Backlog, issue: "closed");
+
+        for (var run = 0; run < 2; run++)
+        {
+            var result = await world.SyncAsync();
+            result.Error.ShouldBeNull();
+            result.Skips.ShouldHaveSingleItem().ShouldBe("#1 not opened: state");
+            await world.CardAsync(CardStatus.Backlog, issue: "closed");
+        }
+
+        world.StateFails = false;
+        (await world.SyncAsync()).Changes.ShouldContain(c => c.Kind == TrackerSyncChangeKind.ReopenedOnGitHub);
+        await world.CardAsync(CardStatus.Backlog, issue: "open");
+        world.Tracker.PostCommentCalls.ShouldHaveSingleItem().Body.ShouldContain("reopened on Antiphon");
+        world.Tracker.SetStateCalls.ShouldHaveSingleItem().State.ShouldBe("open");
+    }
+
+    /// <summary>What happens on GitHub after the reopen in Antiphon counts, whether the push has succeeded or not. After
+    /// a push that succeeded no closing time is needed to know that.</summary>
+    [Test]
+    [Arguments(false, true)]
+    [Arguments(true, true)]
+    [Arguments(true, false)]
+    public async Task A_later_close_and_reopen_on_GitHub_still_reach_the_card(bool pushed, bool closingTime)
+    {
+        await using var world = await ReopenedWorld.CreateAsync("closed");
+        if (pushed)
+            await world.SyncAsync();
+
+        world.OnGitHub("closed", closingTime);
+        await world.TickAsync();
+        await world.CardAsync(CardStatus.Done, issue: "closed");
+
+        world.OnGitHub("open");
+        await world.SyncAsync();
+        await world.CardAsync(CardStatus.Backlog, issue: "open");
+        world.Tracker.SetStateCalls.Count.ShouldBe(pushed ? 1 : 0);
+    }
+
+    /// <summary>A board that cannot push would keep its card open against the tracker for good: there the tracker wins.</summary>
+    [Test]
+    [Arguments("no token")]
+    [Arguments("read-only tracker")]
+    public async Task A_reopened_card_follows_the_tracker_on_a_board_that_cannot_push(string board)
+    {
+        await using var world = await ReopenedWorld.CreateAsync("closed", token: board != "no token");
+        await world.TickAsync(readOnly: board == "read-only tracker");
+        await world.CardAsync(CardStatus.Done, issue: "closed");
+    }
+
+    private sealed class ReopenedWorld(IsolatedTestSchema schema, string tempRoot, FakeTimeProvider clock) : IAsyncDisposable
+    {
+        public FakeBidirectionalTracker Tracker { get; } = new(TrackerKind.GitHubIssues)
+        {
+            Candidates = [Issue("acme/app#1", "closed", "T", "B", [])
+                with { ClosedAt = clock.GetUtcNow().UtcDateTime.AddHours(-1) }],
+            ListOpenOnly = true,
+            EchoPostedComments = true,
+            Clock = clock,
+        };
+
+        public bool StateFails { get; set; }
+
+        /// <summary>The issue was closed an hour ago; the operator has just reopened the card and nothing was pushed yet.</summary>
+        public static async Task<ReopenedWorld> CreateAsync(string stored, bool token = true)
+        {
+            var clock = new FakeTimeProvider(FaultStart);
+            var world = new ReopenedWorld(await TestDbFixture.CreateIsolatedSchemaAsync(), NewTempRoot(), clock);
+            world.Tracker.Fault = call => call == "state" && world.StateFails ? new HttpRequestException("state") : null;
+            await using var db = world.Open();
+            var graph = await SeedLinkedBoardAsync(db, world.TempRoot, clock);
+            graph.Card.ExternalIssueRef!.LastKnownExternalState = stored;
+            graph.Card.ExternalIssueRef.LastOutboundSyncedAt = clock.GetUtcNow().UtcDateTime.AddHours(-2);
+            AddEchoRevision(db, graph.Card, clock, CardRevisionKind.Reopen);
+            if (token)
+                await GiveTokenAsync(db);
+            await db.SaveChangesAsync();
+            return world;
+        }
+
+        private string TempRoot => tempRoot;
+
+        private AppDbContext Open() => new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+
+        public async Task<TrackerSyncBoardResult> SyncAsync()
+        {
+            clock.Advance(TimeSpan.FromMinutes(5));
+            await using var db = Open();
+            return (await NewSut(db, Tracker, clock).RunAsync(null, CancellationToken.None)).Boards.Single();
+        }
+
+        public async Task TickAsync(bool readOnly = false)
+        {
+            clock.Advance(TimeSpan.FromMinutes(5));
+            await using var db = Open();
+            await NewReadSync(db, readOnly ? new ReadOnlyTracker(Tracker) : Tracker).SyncAsync(clock.GetUtcNow().UtcDateTime, default);
+        }
+
+        /// <summary>A person closes or opens the issue on GitHub.</summary>
+        public void OnGitHub(string state, bool closingTime = true)
+        {
+            clock.Advance(TimeSpan.FromMinutes(5));
+            Tracker.Candidates = [Tracker.Candidates.Single() with
+            {
+                State = state, ClosedAt = state == "closed" && closingTime ? clock.GetUtcNow().UtcDateTime : null,
+            }];
+        }
+
+        public async Task CardAsync(CardStatus expected, string issue)
+        {
+            await using var db = Open();
+            var card = await db.Cards.Include(c => c.ExternalIssueRef).SingleAsync();
+            (card.Status, card.TerminalReason is null).ShouldBe((expected, expected != CardStatus.Done));
+            card.ExternalIssueRef!.LastKnownExternalState.ShouldBe(issue);
+            Tracker.Candidates.Single().State.ShouldBe(issue);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await schema.DisposeAsync();
+            try { Directory.Delete(tempRoot, true); } catch (IOException) { }
+        }
+    }
+
+    private sealed class ReadOnlyTracker(IIssueTracker inner) : IIssueTracker
+    {
+        public TrackerKind Kind => inner.Kind;
+        public Task<IReadOnlyList<TrackedIssue>> FetchCandidatesAsync(IssueTrackerConfig config, CancellationToken ct) =>
+            inner.FetchCandidatesAsync(config, ct);
+        public Task<IReadOnlyList<TrackedIssue>> FetchByStatesAsync(
+            IssueTrackerConfig config, IReadOnlyList<string> states, CancellationToken ct) => inner.FetchByStatesAsync(config, states, ct);
+        public Task<IReadOnlyList<TrackedIssue>> FetchByIdsAsync(
+            IssueTrackerConfig config, IReadOnlyList<string> externalIds, CancellationToken ct) => inner.FetchByIdsAsync(config, externalIds, ct);
     }
 
     /// <summary>The first of two edits is out when the second one fails.</summary>
@@ -2140,10 +2286,8 @@ public class TrackerBidirectionalSyncTests
         ILogger<TrackerCardStatePushService>? pushLogger = null)
     {
         var eventBus = new MockEventBus();
-        var readSync = new ExternalTrackerSyncService(
-            new ExternalTrackerSyncStore(db), new EfUnitOfWork(db), [fake], eventBus, NullLogger<ExternalTrackerSyncService>.Instance);
-        var tokens = new TrackerTokenResolver(
-            new ApiKeyEnvironmentReader(db), new FakeApiKeyProtector(), NullLogger<TrackerTokenResolver>.Instance);
+        var readSync = NewReadSync(db, fake, eventBus);
+        var tokens = NewTokens(db);
         var unitOfWork = new EfUnitOfWork(db);
         var push = new TrackerCardStatePushService(
             new TrackerCardStatePushStore(db), unitOfWork, tokens, [fake], Options.Create(new TrackerSettings()),
@@ -2152,6 +2296,22 @@ public class TrackerBidirectionalSyncTests
             new TrackerBidirectionalSyncStore(db), unitOfWork, readSync, tokens, [fake], eventBus,
             NullLogger<TrackerBidirectionalSyncService>.Instance, clock, push);
     }
+
+    /// <summary>Lets the only board of the schema push: its workflow names a token.</summary>
+    private static async Task GiveTokenAsync(AppDbContext db)
+    {
+        const string variable = "ANTIPHON_TEST_C2875_TOKEN";
+        Environment.SetEnvironmentVariable(variable, "test-token");
+        var workflow = await db.Set<BoardWorkflowDefinition>().SingleAsync();
+        workflow.Content = workflow.Content.Replace("  active_states:", $"  api_key_env: {variable}\n  active_states:");
+    }
+
+    private static TrackerTokenResolver NewTokens(AppDbContext db) =>
+        new(new ApiKeyEnvironmentReader(db), new FakeApiKeyProtector(), NullLogger<TrackerTokenResolver>.Instance);
+
+    private static ExternalTrackerSyncService NewReadSync(AppDbContext db, IIssueTracker tracker, IEventBus? events = null) =>
+        new(new ExternalTrackerSyncStore(db), new EfUnitOfWork(db), [tracker], events ?? new MockEventBus(),
+            NullLogger<ExternalTrackerSyncService>.Instance, tokens: NewTokens(db));
 
     private static async Task<Graph> SeedLinkedBoardAsync(
         AppDbContext db,

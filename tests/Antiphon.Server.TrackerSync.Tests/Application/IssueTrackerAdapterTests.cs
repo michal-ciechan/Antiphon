@@ -230,6 +230,24 @@ public class IssueTrackerAdapterTests
     }
 
     [Test]
+    [Arguments("\"2026-08-24T10:00:00Z\"", true)]
+    [Arguments("null", false)]
+    public async Task GitHubIssuesTracker_reads_when_an_issue_was_closed(string closedAt, bool known)
+    {
+        var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = Json($$"""
+                { "number": 9, "title": "Fix", "state": "closed", "html_url": "https://github.test/9", "labels": [], "closed_at": {{closedAt}} }
+                """)
+        });
+        var config = NewConfig(TrackerKind.GitHubIssues) with { BaseUrl = "https://github.test/api/v3", Repository = "acme/app" };
+
+        var issue = (await new GitHubIssuesTracker(new HttpClient(handler)).FetchByIdsAsync(config, ["acme/app#9"], CancellationToken.None)).Single();
+
+        issue.ClosedAt.ShouldBe(known ? new DateTime(2026, 8, 24, 10, 0, 0, DateTimeKind.Utc) : null);
+    }
+
+    [Test]
     public async Task JiraTracker_jql_filters_to_active_states()
     {
         var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
