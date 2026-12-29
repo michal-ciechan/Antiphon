@@ -322,20 +322,34 @@ public sealed partial class SessionMessageQueueStore
         db.AgentTasks.AsNoTracking().Where(t => t.Id == taskId)
             .Select(t => new TaskParentRow(t.ParentSessionId, t.RootTaskId)).FirstOrDefaultAsync(ct);
 
-    public Task<List<AgentTaskLandNotification>> LockObsoleteEndsAsync(Guid[] taskIds, Guid[] notificationIds,
-        CancellationToken ct)
+    public Task<bool> HasObsoleteEndsAsync(Guid[] notificationIds, CancellationToken ct) =>
+        ObsoleteEnds(db.AgentTasks, notificationIds).AnyAsync(ct);
+
+    public async Task<List<AgentTaskLandNotification>?> LockObsoleteEndsAsync(Guid sessionId, Guid[] rowIds,
+        Guid[] taskIds, Guid[] notificationIds, CancellationToken ct)
     {
         // Keep the task revisions stable through the queue's first attempt commit. Lock
         // batched siblings in id order. Only these task ids enter the locking subquery.
         var locked = db.AgentTasks.FromSqlInterpolated(
             $"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = ANY({taskIds}) ORDER BY \"Id\" FOR UPDATE");
-        var current = LandNotificationStore.CurrentEnds(db, locked)
+        var obsolete = await ObsoleteEnds(locked, notificationIds).ToListAsync(ct);
+        // The local queue gate cannot serialize different servers. Read the pending rows
+        // again after acquiring the task locks, without reusing the tracked selection.
+        var owned = await db.SessionQueuedMessages.FromSqlInterpolated(
+                $"""SELECT * FROM "SessionQueuedMessages" WHERE "Id" = ANY({rowIds}) ORDER BY "Id" FOR UPDATE""")
+            .CountAsync(m => m.AgentSessionId == sessionId && m.Status == QueuedMessageStatus.Pending
+                && m.DeliveryAttempts == 0, ct);
+        return owned == rowIds.Length ? obsolete : null;
+    }
+
+    private IQueryable<AgentTaskLandNotification> ObsoleteEnds(IQueryable<AgentTask> tasks, Guid[] notificationIds)
+    {
+        var current = LandNotificationStore.CurrentEnds(db, tasks)
             .Where(e => notificationIds.Contains(e.NotificationId)).Select(e => e.NotificationId);
         return db.AgentTaskLandNotifications.Where(n => notificationIds.Contains(n.Id) && !n.IsLegacy
                 && (n.Kind == LandNotificationKind.DeliveryFailure
                     || n.Kind == LandNotificationKind.TaskCompletion && n.CompletionSnapshotJson != null)
-                && !current.Contains(n.Id))
-            .ToListAsync(ct);
+                && !current.Contains(n.Id));
     }
 
     public Task<List<AgentTaskLandNotification>> ListCompletionNotificationsAsync(
