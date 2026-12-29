@@ -200,16 +200,17 @@ public sealed class PtyHostAdoptionStopTests
         var request = OperatingSystem.IsWindows()
             ? new RunnerLaunchRequest(id, Path.Combine(Environment.SystemDirectory, "ping.exe"),
                 ["-n", "120", "127.0.0.1"], new Dictionary<string, string>(), root, 80, 24)
-            : new RunnerLaunchRequest(id, TestShell.ShellPath, ["-c", "stty raw -echo && exec sleep 120"],
+            : new RunnerLaunchRequest(id, TestShell.ShellPath, ["-c", "trap '' HUP; stty raw -echo && exec sleep 120"],
                 new Dictionary<string, string>(), root, 80, 24);
         RunnerSessionDto launched;
         using (TestTiming.BeginPhase(TestPhaseKind.ProcessWait, "c1653-owned-real-host-launch"))
         await using (var first = new SessionRunnerRuntime(Options.Create(settings), logger))
             launched = await first.StartAsync(request, ct);
         var owned = TestSessionTeardown.CaptureHost(launched);
+        using var child = Process.GetProcessById(launched.Pid.ShouldNotBeNull());
+        var agent = (child.Id, child.StartTime.ToUniversalTime());
         try
         {
-            using var child = Process.GetProcessById(launched.Pid.ShouldNotBeNull());
             var manifest = PtyHostManifest.TryLoad(path).ShouldNotBeNull();
             manifest.HostIdentity.ShouldNotBeNull();
             if (legacy)
@@ -248,7 +249,11 @@ public sealed class PtyHostAdoptionStopTests
             File.Exists(path).ShouldBeFalse();
             File.Exists(path + ".unproven").ShouldBeFalse();
         }
-        finally { TestSessionTeardown.KillHost(owned); }
+        finally
+        {
+            TestSessionTeardown.KillHost(owned);
+            TestSessionTeardown.KillHost(agent);
+        }
     }
 
     private static void AssertSpared(PtyHostStrangerWorld world, Guid id, string path)
