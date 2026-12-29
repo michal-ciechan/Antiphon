@@ -21,8 +21,23 @@ lock arguments cost 19.4s in the test body. Allow provisionally a minute for ten
 fixture costs separate. No timeout changes. Compare the first repair runs and the next rc
 under CARD-1404. The repair and existing Final rows using the same project share a build.
 
+## Review 0f0498b7
+
+Base `35793d94b4999d43a3aa703b12fb99535d7b82fc`. V-8 overlaps a child's real
+completion enqueue with reset of its runner, including its parent. Pause reset
+on the first session until the note waits for the task stamp. Exercise both
+detector orders. Require the queue row, matching stamp and reset to commit.
+Probe both reserved tasks and the fenced session with KEY SHARE NOWAIT.
+V-9 checks that the acknowledged save error reports the original operation ID
+and expiry. Break the state read before retirement and on a disconnected retry.
+Require one retire and one successful apply. R-6 inspects the branch's new
+reservations and the error mapping. Use CP-27 for red, then the combined Final
+rows including CP-16 and CP-28. Allow 30 seconds of test body for five red
+arguments using the shared template, existing polling bound and no CLI starts.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Environment |
 |---|---|---|---|---|---|---|---|---|---|
 | CP-15 | repair-red | tests/Antiphon.Tests | overlap | `/*/*/SettlementLockOrderTests/*` | V-5, V-6, V-7 | Eight deadlocks, sort and retry failures | 10 | 9 | |
+| CP-27 | strength-red | tests/Antiphon.Tests | reset | `/*/*/SettlementLockOrderTests/(Reset_preserves_the_child_completion_note*)\|(Supersede_locks_both_task_ids_in_order*)\|(Failed_reset_read_leaves_the_preview_usable*)\|(Acknowledged_reset_retries_only_the_database_work*)` | V-8, V-9 | Two deadlocks, KEY SHARE refusal, lost ticket and unmapped error | 5 | 9 | |

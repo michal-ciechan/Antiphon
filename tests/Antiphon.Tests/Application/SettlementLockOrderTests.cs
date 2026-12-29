@@ -84,6 +84,74 @@ public sealed class SettlementLockOrderTests
     [Test]
     [Arguments(true)]
     [Arguments(false)]
+    public async Task Reset_preserves_the_child_completion_note(bool resetVictim, CancellationToken ct)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = WallRerouteFixture.CreateContext(schema);
+        var (task, child) = SeedReset(db);
+        // The child must sort first so we can pause reset before it reaches the parent.
+        var parent = new AgentSession
+        {
+            Id = Guid.Parse("ffffffff-ffff-ffff-ffff-ffffffffffff"), Status = SessionStatus.Running,
+            DefinitionName = "parent", AgentKind = child.AgentKind, CreatedAt = child.CreatedAt,
+            StartedAt = child.StartedAt, LastSeenAt = child.LastSeenAt, RunnerId = Runner,
+            RunnerStoreId = child.RunnerStoreId, RunnerCwd = child.RunnerCwd
+        };
+        task.ParentSessionId = parent.Id;
+        task.ReplyTo = AgentTaskReplyTo.Session;
+        db.Add(parent);
+        await db.SaveChangesAsync(ct);
+        await using var harness = await BridgeQueueHarness.CreateAsync(new()
+        {
+            ConnectionString = schema.ConnectionString, PreserveDatabaseOnDispose = true,
+            AttachSessionId = parent.Id, AttachAgentId = Guid.NewGuid()
+        });
+        await using var applying = WallRerouteFixture.CreateContext(schema);
+        var directory = new RunnerRetireServiceUnitTests.PhoneHomeDirectory();
+        var service = Reset(applying, directory, new());
+        var preview = await PreviewAsync(service, ct);
+        await applying.Database.OpenConnectionAsync(ct);
+        await applying.Database.ExecuteSqlRawAsync(resetVictim
+            ? "SET deadlock_timeout = '10ms'" : "SET deadlock_timeout = '5s'", ct);
+
+        await using var holder = await CapacityLockProbe.OpenAsync(schema.ConnectionString, ct);
+        await using var held = await holder.BeginTransactionAsync(ct);
+        await CapacityLockProbe.HoldRowAsync(holder, held, "AgentSessions", child.Id, ct);
+        var digest = DelegationNoteDigest.Compute("child finished");
+        var reset = service.ApplyAsync(Runner, preview.OperationId, false, ct);
+        Task note = Task.CompletedTask;
+        try
+        {
+            var resetPid = await CapacityLockProbe.PollBlockedByAsync(schema.ConnectionString, holder.ProcessID,
+                reset, CapacityLockProbe.Deadline, ct);
+            note = harness.Queue.EnqueueAsync(parent.Id, "child finished", MessageSendMode.WhenIdle, ct,
+                QueuedMessageOrigin.Delegation, $"task:{task.Id:D}", task.Id, digest, deliverIfIdle: false);
+            // The insert holds KEY SHARE on the parent. The completion stamp now waits on reset's task.
+            await CapacityLockProbe.PollBlockedByAsync(schema.ConnectionString, resetPid, note,
+                CapacityLockProbe.Deadline, ct);
+        }
+        finally
+        {
+            await held.RollbackAsync(CancellationToken.None);
+            await Task.WhenAll(reset, note);
+        }
+
+        directory.Retires.ShouldBe([true]);
+        (await reset).FailedTasks.ShouldBe([task.Id]);
+        var queued = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(ct);
+        queued.AgentSessionId.ShouldBe(parent.Id);
+        queued.SourceTaskId.ShouldBe(task.Id);
+        queued.ContentDigest.ShouldBe(digest);
+        var saved = await db.AgentTasks.AsNoTracking().SingleAsync(ct);
+        saved.CompletionNoteQueuedAt.ShouldBe(queued.CreatedAt);
+        saved.CompletionNoteDigest.ShouldBe(digest);
+        saved.Status.ShouldBe(AgentTaskStatus.Failed);
+        (await db.AgentSessions.CountAsync(s => s.Status == SessionStatus.Failed, ct)).ShouldBe(2);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
     public async Task Pickup_finish_respects_the_winning_settlement(bool settlementVictim, CancellationToken ct)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -213,6 +281,42 @@ public sealed class SettlementLockOrderTests
         }
         foreach (var id in new[] { first.Id, last.Id })
             (await CapacityLockProbe.TryNowaitAsync(schema.ConnectionString, "AgentTasks", id, ct)).ShouldBeFalse();
+        // Both task reservations and the generation fence must still admit FK checks.
+        await using var check = new NpgsqlCommand("""
+            SELECT "Id" FROM "AgentTasks" WHERE "Id" IN (@first, @last) FOR KEY SHARE NOWAIT;
+            SELECT "Id" FROM "AgentSessions" WHERE "Id" = @session FOR KEY SHARE NOWAIT
+            """, holder);
+        check.Parameters.AddWithValue("first", first.Id);
+        check.Parameters.AddWithValue("last", last.Id);
+        check.Parameters.AddWithValue("session", session.Id);
+        await check.ExecuteNonQueryAsync(ct);
+    }
+
+    [Test]
+    public async Task Failed_reset_read_leaves_the_preview_usable(CancellationToken ct)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = WallRerouteFixture.CreateContext(schema);
+        SeedReset(db);
+        await db.SaveChangesAsync(ct);
+        var directory = new RunnerRetireServiceUnitTests.PhoneHomeDirectory();
+        var tickets = new RunnerResetPreviewStore();
+        var service = Reset(db, directory, tickets);
+        var preview = await PreviewAsync(service, ct);
+        await FailStateReadAsync(db, service, preview, ct);
+        directory.Retires.ShouldBeEmpty();
+        await using var retry = WallRerouteFixture.CreateContext(schema);
+        await Reset(retry, directory, tickets).ApplyAsync(Runner, preview.OperationId, false, ct);
+        directory.Retires.ShouldBe([true]);
+    }
+
+    private static async Task FailStateReadAsync(AppDbContext db, RunnerRetireService service,
+        RunnerResetPreview preview, CancellationToken ct)
+    {
+        await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "SessionRunnerStates" RENAME TO unavailable""", ct);
+        var read = await Should.ThrowAsync<PostgresException>(() => service.ApplyAsync(Runner, preview.OperationId, false, ct));
+        read.SqlState.ShouldBe(PostgresErrorCodes.UndefinedTable);
+        await db.Database.ExecuteSqlRawAsync("""ALTER TABLE unavailable RENAME TO "SessionRunnerStates" """, ct);
     }
 
     [Test]
@@ -231,9 +335,14 @@ public sealed class SettlementLockOrderTests
         await db.Database.ExecuteSqlRawAsync("""
             ALTER TABLE "AgentIncidents" ADD CONSTRAINT fail_save CHECK (false)
             """, ct);
-        var error = await Should.ThrowAsync<DbUpdateException>(
+        var error = await Should.ThrowAsync<ServiceUnavailableException>(
             () => service.ApplyAsync(Runner, preview.OperationId, false, ct));
-        error.InnerException.ShouldBeOfType<PostgresException>().ConstraintName.ShouldBe("fail_save");
+        error.InnerException.ShouldBeOfType<DbUpdateException>().InnerException.ShouldBeOfType<PostgresException>()
+            .ConstraintName.ShouldBe("fail_save");
+        error.Code.ShouldBe("runner_reset_save_failed");
+        error.Message.ShouldContain("The runner accepted the retirement");
+        error.Message.ShouldContain($"Repeat apply with the same operation ID {preview.OperationId}");
+        error.Message.ShouldContain($"until {preview.ExpiresAtUtc:O}");
         directory.Retires.ShouldBe([true]);
         (await db.AgentTasks.AsNoTracking().SingleAsync(ct)).Status.ShouldBe(AgentTaskStatus.Working);
         (await db.AgentSessions.AsNoTracking().SingleAsync(ct)).Status.ShouldBe(SessionStatus.Running);
@@ -241,6 +350,7 @@ public sealed class SettlementLockOrderTests
         await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "AgentIncidents" DROP CONSTRAINT fail_save""", ct);
 
         directory.InventoryAvailable = directory.PhoneHomeAvailable = false;
+        await FailStateReadAsync(db, service, preview, ct);
         await using var second = WallRerouteFixture.CreateContext(schema);
         var retry = Reset(second, directory, tickets);
         var applied = await retry.ApplyAsync(Runner, preview.OperationId, false, ct);
