@@ -99,10 +99,13 @@ public sealed class TerminalRunnerSeatReleaseStore(AppDbContext db) : ITerminalR
                 || m.SourceTaskId != null || m.SourceLandNotificationId != null || m.ConversationKey != null)
             && (m.Status == QueuedMessageStatus.Pending
                 || ((m.Status == QueuedMessageStatus.Sent || m.DeliveryAttempts > 0)
-                    && m.DeliveryVerdict != DeliveryVerdict.Delivered && m.DeliveryVerdict != DeliveryVerdict.LateConfirmed)), ct)
+                    && m.DeliveryVerdict != DeliveryVerdict.Delivered && m.DeliveryVerdict != DeliveryVerdict.LateConfirmed
+                    && !db.AgentTaskLandNotifications.Any(n => n.Id == m.SourceLandNotificationId
+                        && n.State == LandNotificationState.LegacyUnverified))), ct)
         || await db.AgentTaskLandNotifications.AnyAsync(n => n.ParentSessionId == sessionId
             && n.ConfirmedAt == null && n.State != LandNotificationState.NotRequired
-            && n.State != LandNotificationState.Canceled && n.State != LandNotificationState.Confirmed, ct)
+            && n.State != LandNotificationState.Canceled && n.State != LandNotificationState.Confirmed
+            && n.State != LandNotificationState.LegacyUnverified, ct)
         || await db.AgentTaskDispatchWarningIntents.AnyAsync(n => n.ParentSessionId == sessionId
             && n.MaterializedAt == null && n.InitialState != LandNotificationState.NotRequired, ct)
         || await db.AgentTasks.AnyAsync(t => t.AgentSessionId == sessionId && t.ReleasedSeatAnswerId != null

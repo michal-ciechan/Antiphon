@@ -556,23 +556,22 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
     }
 
     /// <summary>
-    /// Any committed prompt, above the row's delivery floor, on the session the row was typed to or
-    /// on the note's parent, that the CARD-0641 rule accepts for the note body, the typed row body
-    /// (a spill pointer) or a completion's frozen wire text. No runner pull: a week-old delivery's
-    /// transcript is long since stored.
+    /// Looks for an already committed prompt on the session that owns the receipt. A carried
+    /// completion must use its new destination, just as it does during ordinary reconciliation.
     /// </summary>
     private async Task<bool> HasStoredReceiptAsync(AgentTaskLandNotification note, SessionQueuedMessage row, CancellationToken ct)
     {
+        if (row.LastDeliveryBaselineSequence is null && row.LastDeliveryStartedAt is null) return false;
+        var target = ReceiptScanTarget.FollowsCarriedCompletion(note, row)
+            || ReceiptScanTarget.FollowsQueueDestination(note, row, note.Body)
+            ? row.AgentSessionId : note.ParentSessionId;
+        if (target is not Guid session || session == Guid.Empty) return false;
         var tolerance = (supervision?.Value ?? new SupervisionSettings()).DeliveryVerification.UnobservableBaselineConfirmClockToleranceSeconds;
         var expected = new HashSet<string>(StringComparer.Ordinal) { note.Body, row.Body };
         if (TaskCompletionNotification.TryReadDelivery(note.CompletionDeliveryJson) is { } rendering)
             expected.Add(rendering.WireText);
-        foreach (var session in new[] { row.AgentSessionId, note.ParentSessionId ?? Guid.Empty }.Where(s => s != Guid.Empty).Distinct())
-        {
-            if (row.LastDeliveryBaselineSequence is null && row.LastDeliveryStartedAt is null) continue;
-            foreach (var text in expected)
-                if (await store.FindReceiptAsync(session, note, row, text, tolerance, ct) is not null) return true;
-        }
+        foreach (var text in expected)
+            if (await store.FindReceiptAsync(session, note, row, text, tolerance, ct) is not null) return true;
         return false;
     }
 
