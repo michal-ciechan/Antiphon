@@ -483,11 +483,14 @@ public sealed class Server2RollingDriverTests
         start.RedirectStandardError = true;
         using var deadline = new CancellationTokenSource(timeout);
         using var process = Process.Start(start)!;
-        var output = process.StandardOutput.ReadToEndAsync(deadline.Token);
-        var error = process.StandardError.ReadToEndAsync(deadline.Token);
+        using var stdout = process.StandardOutput;
+        using var stderr = process.StandardError;
+        var output = stdout.ReadToEndAsync(deadline.Token);
+        var error = stderr.ReadToEndAsync(deadline.Token);
         try
         {
-            Task.WhenAll(output, error, process.WaitForExitAsync(deadline.Token)).GetAwaiter().GetResult();
+            var completion = Task.WhenAll(output, error, process.WaitForExitAsync(deadline.Token));
+            completion.WaitAsync(deadline.Token).GetAwaiter().GetResult();
             return (process.ExitCode, output.Result, error.Result);
         }
         catch (OperationCanceledException) when (deadline.IsCancellationRequested)
@@ -553,6 +556,7 @@ public sealed class Server2RollingDriverTests
             {
                 var marker = Path.Combine(world.Root, "seed-accepted");
                 File.Copy(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "fixtures", "c973-cold-seed-accepted.txt"), marker);
+                world.State["markerPath"] = marker;
                 if (!set.ContainsKey("markerVariant")) world.State["markerVariant"] = "valid";
                 if (!set.ContainsKey("seedImageAvailable")) world.State["seedImageAvailable"] = true;
                 world.MarkerReader = Reader(shell, markerReader, remote, Linux(shell, marker));
