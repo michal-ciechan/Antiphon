@@ -7,8 +7,17 @@ namespace Antiphon.Server.Application.Services;
 
 public sealed class PhoneHomeRunnerMirrorPublisher(ISessionRunnerDirectory runners) : IRunnerMirrorPublisher
 {
-    public async Task<PhoneHomeWorkspacePublishResponse?> PublishAsync(
-        AgentTask task, string baselineSha, string? remoteSha, CancellationToken ct)
+    // Once the task has pushed, inspect only. Even an older runner must not complete a partial push.
+    public Task<PhoneHomeWorkspacePublishResponse?> PublishAsync(
+        AgentTask task, string baselineSha, string? remoteSha, CancellationToken ct) =>
+        SendAsync(task, baselineSha, remoteSha, publish: remoteSha is null || remoteSha == baselineSha, ct);
+
+    internal Task<PhoneHomeWorkspacePublishResponse?> InspectAsync(
+        AgentTask task, string baselineSha, CancellationToken ct) =>
+        SendAsync(task, baselineSha, remoteSha: null, publish: false, ct);
+
+    private async Task<PhoneHomeWorkspacePublishResponse?> SendAsync(
+        AgentTask task, string baselineSha, string? remoteSha, bool publish, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(task.RunnerId) || string.IsNullOrWhiteSpace(task.RemoteWorktreePath))
             return null;
@@ -25,8 +34,7 @@ public sealed class PhoneHomeRunnerMirrorPublisher(ISessionRunnerDirectory runne
         if (DelegateBranchName.TryParse(branch, out var owned) && owned.CardNumber is not null
             && (await runner.GetCapabilitiesAsync(ct))?.Features?.Contains(RunnerCapabilityFeatures.WorkspaceCardBranchV1, StringComparer.Ordinal) != true)
             return null;
-        // Once the task has pushed, inspect only. Even an older runner must not complete a partial push.
         return await runner.PublishWorkspaceAsync(new PhoneHomeWorkspacePublishRequest(
-            task.RemoteWorktreePath, branch, baselineSha, remoteSha, Publish: remoteSha is null || remoteSha == baselineSha), ct);
+            task.RemoteWorktreePath, branch, baselineSha, remoteSha, publish), ct);
     }
 }

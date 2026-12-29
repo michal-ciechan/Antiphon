@@ -3366,6 +3366,12 @@ public sealed class AgentTaskService
         var text = trimmed is null ? "Canceled." : "Canceled: " + trimmed;
         AddEvent(task.Id, AgentTaskEventType.Canceled, null,
             left is null ? text : $"{Clamp(text, 4000 - left.Length - 1)}\n{left}", now);
+        if (await AgentTaskReplyService.InspectStoppedMirrorAsync(task, _runners, ct) is { } warning)
+        {
+            AddEvent(task.Id, AgentTaskEventType.Warning, null, warning, now);
+            if (task.ReplyTo == AgentTaskReplyTo.Session)
+                await EnqueueParentNoteAsync(task, text, warning, ct);
+        }
         if (task.AgentSessionId is Guid recipient && _replyStore is not null)
             await AgentTaskReplyService.CancelTaskInputsAsync(_replyStore, task, recipient, now, ct);
         await MergeHelperOutcome.RecordUnresolvedAsync(_store.MergeHelper, task, now, ct);
@@ -5667,14 +5673,18 @@ public sealed class AgentTaskService
             prior.FailureCode);
     }
 
-    internal async Task EnqueueBlockedParentNoteAsync(AgentTask task, string reason, CancellationToken ct)
+    internal Task EnqueueBlockedParentNoteAsync(AgentTask task, string reason, CancellationToken ct) =>
+        EnqueueParentNoteAsync(task, reason, null, ct);
+
+    private async Task EnqueueParentNoteAsync(AgentTask task, string reason, string? warning, CancellationToken ct)
     {
         if (task.ParentSessionId is not Guid parentSession)
             return;
         if (!await _store.SessionExistsAsync(parentSession, ct))
             return;
 
-        var note = DelegationReportFormatter.BuildCompletionNote(task, _settings, reason, land: await LandCompletionFacts.LoadAsync(_store.LandCompletion, task, ct));
+        var note = DelegationReportFormatter.BuildCompletionNote(task, _settings, reason, warning: warning,
+            land: await LandCompletionFacts.LoadAsync(_store.LandCompletion, task, ct));
         var nextSequence = await _store.NextQueuedSequenceAsync(parentSession, ct);
         _store.AddQueuedMessage(new SessionQueuedMessage
         {
