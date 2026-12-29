@@ -117,8 +117,5 @@ Antiphon.Tests.Infrastructure.PostgresJitPolicyTestsComposition
 # CARD-2118: two owned server processes wait on one PostgreSQL migration history.
 Antiphon.Tests.Infrastructure.PostgresRollingStartupTests
 
-# CARD-2463: PostLandMutationWorld with real Git and isolated PostgreSQL; SourceLanding dispatcher ticks over limiter-refused custody reads.
-Antiphon.Tests.Application.SourceLandingCapabilityDeferTests
-
 # CARD-2206: each start exercises the real entry point against an isolated PostgreSQL clone, including sequential upgrade and rollback.
 Antiphon.Tests.Infrastructure.DatabaseReleaseBootTests
