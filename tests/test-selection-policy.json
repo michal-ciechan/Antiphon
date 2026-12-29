@@ -590,6 +590,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.TaskCreate\\.Tests/.*$",
+      "sets": [
+        "server.task-create"
+      ],
+      "full": false,
+      "id": "P-SERVER-TASK-CREATE"
+    },
+    {
+      "partition": "",
       "pattern": "^tests/Antiphon\\.Server\\.StackContracts\\.Tests/.*$",
       "sets": [
         "server.stack-contracts"
@@ -5491,6 +5500,34 @@
       "members": [],
       "prerequisites": [],
       "id": "server.task-parking",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Server.TaskCreate.Tests/Antiphon.Server.TaskCreate.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds group 4d selects the task create, list, capability and pricing tests on edits of their project. Server edits stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.task-create",
       "platforms": [
         "any"
       ],

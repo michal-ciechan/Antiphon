@@ -71,7 +71,7 @@ public sealed class TestFixtureCleanupAnalyzer : DiagnosticAnalyzer
         new("tests/Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.cs", "h.TempRoot", 1, "Reply harness, attachments and plain workspaces; Git fixtures own separate roots."),
         new("tests/Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.cs", "fileRoot", 1, "Reply harness, attachments and plain workspaces; Git fixtures own separate roots."),
         new("tests/Antiphon.Tests/Application/AgentTaskReplyIntegrationTests.cs", "Path", 1, "Reply harness, attachments and plain workspaces; Git fixtures own separate roots."),
-        new("tests/Antiphon.Tests/Application/AgentTaskServiceIntegrationTests.cs", "Path", 1, "Branch for plain workspaces. The declared checkout disposes itself."),
+        new("tests/Antiphon.Server.TaskCreate.Tests/Application/AgentTaskServiceIntegrationTests.cs", "Path", 1, "Branch for plain workspaces. The declared checkout disposes itself."),
         new("tests/Antiphon.Server.StandingSessions.Tests/Application/AgentTaskStandingAgentDispatchTests.cs", "worktreeRoot", 1, "Empty worktree parent and plain workspace."),
         new("tests/Antiphon.Server.StandingSessions.Tests/Application/AgentTaskStandingAgentDispatchTests.cs", "Path", 1, "Empty worktree parent and plain workspace."),
         new("tests/Antiphon.Server.DispatchBase.Tests/Application/AgentTaskWorktreeBaseCreateTests.cs", "temporaryPath", 1, "Plain rejected caller directory or empty provider home."),

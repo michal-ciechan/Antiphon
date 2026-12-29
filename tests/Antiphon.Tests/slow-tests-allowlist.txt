@@ -32,10 +32,6 @@ Antiphon.Tests.TestHelpers.TestDbFixtureLazyInitializationTests
 Antiphon.Tests.Invariants.TestDbFixtureLazyInitializationInvariantTests
 # CARD-0872: isolated queue and HTTP fixture with a real seven-second Herdr reply, 20.6s cold on Linux.
 Antiphon.Tests.Application.HerdrQueueReplyTests
-# CARD-0515: isolated-schema clone per case (same CreateIsolatedSchemaAsync cost as sibling list tests).
-Antiphon.Tests.Application.AgentTaskScopedListTests
-# CARD-0515: factory-cloned database per HTTP case; same isolated-store inheritance as sibling endpoint tests.
-Antiphon.Tests.Application.AgentTaskScopedListEndpointTests
 # CARD-0613: real dispatch, real divergent Git history, settlement and a 12-row delivery-recovery matrix.
 Antiphon.Tests.Application.ContinuationSettlementTests
 
