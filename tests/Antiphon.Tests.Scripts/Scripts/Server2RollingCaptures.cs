@@ -10,7 +10,8 @@ namespace Antiphon.Tests.Scripts;
 /// overrides, and the script's exit, stdout and stderr (a ConciseView error reduced to its message), its fake trace as signatures
 /// and the evidence files it wrote (JSON in sorted-key form; the fixture-only manifests left out). Run ids, operation ids, the
 /// evidence root, timestamps and elapsed times are compared normalised; consecutive runner status polls collapse to their runners
-/// (the script polled on the wall clock, the command on a fake one).
+/// (the script polled on the wall clock, the command on a fake one). Deploy-temp records also
+/// include the CARD-1952 settings preflight and its manifest.
 /// </summary>
 internal static partial class Server2RollingCaptures
 {

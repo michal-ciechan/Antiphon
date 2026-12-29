@@ -49,7 +49,7 @@ public sealed class C590BridgeTests
     public void Live_roster_is_the_bridge_roster_in_its_order()
     {
         DockerStackVerify.LiveCases.ShouldBe([
-            "deploy-parent", "deploy-temp-runner", "retire-temp-runner", "retire-temp-containers", "runner-cache-inventory", "runner-cache-fixture",
+            "deploy-parent", "deploy-temp-runner", "deploy-temp-runner-settings", "retire-temp-runner", "retire-temp-containers", "runner-cache-inventory", "runner-cache-fixture",
             "runner-cache-seed", "runner-cache-reset", "verify-runner-caches", "verify-runner-caches-retired", "runner-cache-prune-preview", "runner-cache-prune",
             "nested-residue", "persistent-restart", "server2-independent-handoff", "git-credential-smoke", "baseline-build-failure", "server-image-payload",
             "runner-image-payload", "testing-runner-payload", "custody-containment", "parent-native-and-command-session", "child-server-image-payload",
