@@ -518,7 +518,7 @@ public class LandingGit : ILandingGit
                 // A normal exit waits for EOF with no second deadline. The budget bounds the kill
                 // path only: a grandchild that keeps a pipe open after success must not become
                 // git_timeout, and the journal stays until those pipes close.
-                await Task.WhenAll(output, error).WaitAsync(ct);
+                await Task.WhenAll(output, error).WaitAsync(owned?.UsesLinuxCensus == true ? ct : CancellationToken.None);
             }
             catch
             {
@@ -598,19 +598,17 @@ public class LandingGit : ILandingGit
                 // EOF proves nothing about a survivor that closed its outputs. Drop our
                 // lock copy and leave the durable entry for inherited-lock recovery.
                 var pendingPipe = members.Survivors == 0 && !StreamsCompleted(streams) && RootExited(process);
-                if (!pendingPipe) journal?.Dispose();
+                journal?.Dispose();
                 WriteChildLog(DecisionLine("repository_child_journal_handoff", process, report,
                     StreamsCompleted(streams), pendingPipe ? "pipe_open" : "join_unconfirmed"));
                 ObserveAbandoned(streams, () =>
                 {
                     try
                     {
-                        // A previously unreadable pipe holder may now have exited.
-                        if (pendingPipe && owned.AnyAlive() == false) journal?.StreamsClosed();
+                        if (pendingPipe) journal?.StreamsClosedIfUnlocked();
                     }
                     finally
                     {
-                        if (pendingPipe) journal?.Dispose();
                         DisposeAbandoned(process, keepUntilClosed);
                     }
                 });

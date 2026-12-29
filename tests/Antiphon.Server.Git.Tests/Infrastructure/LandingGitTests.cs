@@ -1214,6 +1214,7 @@ public sealed class LandingGitTests
     // process that started after the owned root and whose environ is unreadable (another uid, an
     // undumpable or setuid descendant) may be a writer, so the record stays (reason=pipe_open).
     [Test]
+    [NotInParallel] // Unrelated test spawns can inherit the same Linux lock.
     [Timeout(60_000)]
     [NativeLinuxOnly("Linux /proc environ scan.")]
     public async Task C1076_UnreadableEnvironOfALaterProcessKeepsTheJournal(CancellationToken ct)

@@ -23,6 +23,7 @@ public sealed partial class LinuxOwnedGitProcessTests
     [Arguments("landing", "unconfirmed")]
     [Arguments("card", "closed")]
     [Arguments("worktree", "closed")]
+    [NotInParallel] // Other concurrent spawns inherit the lock whose last close we assert.
     [Timeout(30_000)]
     [NativeLinuxOnly("Linux Git hooks can leave a reparented process with or without redirected output.")]
     public async Task Cancelled_git_joins_the_double_forked_hook(string caller, string mode, CancellationToken ct)
@@ -105,7 +106,9 @@ public sealed partial class LinuxOwnedGitProcessTests
                     result.Output.ShouldNotContain("recovered (");
                     File.Exists(record).ShouldBeTrue();
                 }
+                using var child = Process.GetProcessById(orphan);
                 safety.KillAll();
+                await child.WaitForExitAsync(ct);
                 await safety.AssertNoneAliveAsync(TimeSpan.FromSeconds(2), "fixture rescue");
                 RepositoryChildLock.Read(record).ShouldBe(ChildLockState.Free, "the parent closed its copy");
                 return;
