@@ -72,9 +72,6 @@ public sealed class LandingVerifier(ILogger<LandingVerifier>? logger = null, IBu
         {
             Process? Start(ProcessStartInfo start)
             {
-                // The verifier applied the host environment to an empty argv. Never
-                // select a shared compiler for the private driver build.
-                start.Environment["ANTIPHON_LINUX_COMPILER_POLICY"] = "0";
                 start.RedirectStandardInput = true;
                 foreach (var arg in args) start.ArgumentList.Add(arg);
                 configure?.Invoke(start);
