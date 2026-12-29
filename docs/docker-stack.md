@@ -2163,10 +2163,10 @@ If the archive lives elsewhere on server2, replace the example `--saved-donor` v
 with its actual absolute, canonical host path; the host user must be able to read it.
 Do not copy the archive into the checkout. A successful seed keeps a recovery tree sized to the accepted donor at the `recovery=` path in
 `/home/mc/antiphon-server2/cache/seed-accepted`. Retain this tree while its full marker is accepted: removing it invalidates readiness.
-Retire a recovery generation only through an explicit reviewed replacement/reset. A refused seed
-normally removes its own `stage-<run-id>-<suffix>` directory; inspect the cache
-directory for any leftover stage from an interrupted run and remove only that exact
-stage path after confirming no Seed is running. Older root-owned stages may need a
+Retire a recovery generation only through an explicit reviewed replacement/reset. Seed's exit trap
+removes the staging directory it created on refusal, shell error, or handled interruption. If the host
+lost power, Seed was killed with SIGKILL, or cleanup failed, inspect the cache directory and remove
+only the exact leftover stage path after confirming no Seed is running. Older root-owned stages may need a
 scoped `sudo chown -R mc:mc -- <exact-stage-path>` first. Keep the saved archive until
 the recovery copy is no longer needed.
 
@@ -2199,8 +2199,8 @@ scripts/antiphon verify-card0849-caches --case Reset --sha <landed-sha>
 Reset holds the cache maintenance lock, validates all three volume names, labels,
 drivers, root owners and modes, rechecks that no container uses them, and clears only
 their contents. It refuses an accepted marker. Re-run `--case Seed` after Reset. A
-failed Seed removes its temporary staging directory; retained recovery generations
-remain for operator inspection.
+failed Seed releases its temporary stage on exit. Once it has moved the stage to recovery, that
+generation remains available for operator inspection.
 
 The rolling sequence remains explicit: CP-3 Fixture and inventory, Seed, `deploy-temp`,
 `drain-old`, `redeploy-old`, CP-4 Both, `drain-temp`, `retire-temp`, then CP-5 Retired.

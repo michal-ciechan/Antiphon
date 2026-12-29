@@ -23,6 +23,7 @@ BASELINE_SHA="723ac9534fc3fce49b378e287da08b7b11095716"
 HOST_PROJECT="antiphon-runner"
 CHILD_PROJECT="c604${RUN}"
 WROTE=0
+C849_SEED_STAGE=''
 
 # --- lane -------------------------------------------------------------------------------------
 # A daemon whose Name is NOT this process's hostname is a SIBLING: its containers live in another
@@ -1944,12 +1945,14 @@ c849_payload_accept_transfer() {
     printf 'accepted\n' > "$marker" || return 4
 }
 
+c849_seed_cleanup() {
+    [ -n "${C849_SEED_STAGE:-}" ] || return 0
+    c849_payload_fs writer 'rm -rf -- "$1"' bash "$C849_SEED_STAGE" \
+        || printf 'WARN CacheStageCleanupFailed\n' >&2
+}
+
 c849_seed_failure() {
     local donor="$1" diagnosis="$2"
-    if [ -n "${stage:-}" ] && [[ "$stage" == "$(c849_payload_root)"/stage-"$RUN"-* ]] \
-        ; then
-        c849_payload_fs writer '[ -d "$1" ] && [ ! -L "$1" ] && rm -rf -- "$1"' bash "$stage" || true
-    fi
     if [ -n "$donor" ] && [ "$(docker inspect -f '{{.State.Running}}' "$donor" 2>/dev/null || true)" = false ]; then
         docker start "$donor" >/dev/null 2>&1 || true
     fi
@@ -2479,8 +2482,13 @@ c849_seed() {
     if [ "$backend" = host ]; then
         sudo -n install -d -o mc -g mc -m 0700 "$SERVER2_ROOT/cache"
     fi
-    stage="$(c849_payload_fs writer 'mktemp -d "$1/stage-$2-XXXXXXXX"' bash "$(c849_payload_root)" "$RUN")" \
+    # Keep ownership in the shell running the EXIT trap, including on a direct refusal.
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    C849_SEED_STAGE="$(c849_payload_fs writer 'mktemp -d "$1/stage-$2-XXXXXXXX"' bash "$(c849_payload_root)" "$RUN")" \
         || c849_seed_failure "$donor" CacheStageCreateFailed
+    stage="$C849_SEED_STAGE"
     c849_payload_fs writer 'mkdir -m 0700 "$1/packages" "$1/npm"' bash "$stage" || c849_seed_failure "$donor" CacheStageCreateFailed
     if [ -n "$saved" ]; then
         local copy_diagnosis
@@ -2582,6 +2590,7 @@ c849_seed() {
     recovery="$(c849_payload_root)/recovery-$RUN"
     c849_payload_fs reader '[ ! -e "$1" ] && [ ! -L "$1" ]' bash "$recovery" || c849_seed_failure "$donor" CacheRecoveryExists
     c849_payload_fs writer 'mv "$1" "$2"' bash "$stage" "$recovery" || c849_seed_failure "$donor" CacheRecoverySaveFailed
+    C849_SEED_STAGE=''
     if [ -n "$donor" ]; then
         docker start "$donor" >/dev/null || c849_seed_failure "$donor" CacheDonorRestartFailed
         [ "$(docker inspect -f '{{.Id}}' "$donor")" = "$donor" ] \
@@ -3188,7 +3197,7 @@ c849_fixture_inner() {
     case "$inner_phase" in seed|seed-rerun|prune-preview|prune-apply|inventory) ;; *) return 2 ;; esac
     (
         inner_recorded=0
-        trap 'inner_exit=$?; if [ "$inner_recorded" = 0 ]; then c849_fixture_write "$CASE_DIR/fixture-$inner_phase.txt" replace printf "diagnosis=UnhandledExit\nexit=%s\n" "$inner_exit" || exit 2; fi' EXIT
+        trap 'inner_exit=$?; c849_seed_cleanup; if [ "$inner_recorded" = 0 ]; then c849_fixture_write "$CASE_DIR/fixture-$inner_phase.txt" replace printf "diagnosis=UnhandledExit\nexit=%s\n" "$inner_exit" || exit 2; fi' EXIT
         write_result() {
             local inner_diagnosis="${2%% *}"
             if [ "$1" = true ] && [ "$3" = 0 ]; then inner_diagnosis=OK; fi
@@ -11099,7 +11108,7 @@ case_throwaway() {
     write_result true '' 0
 }
 
-trap 'ec=$?; if [ "$WROTE" != 1 ] && [ "$ec" != 0 ]; then write_result false "UnhandledExit $ec" "$ec"; fi' EXIT
+trap 'ec=$?; c849_seed_cleanup; if [ "$WROTE" != 1 ] && [ "$ec" != 0 ]; then write_result false "UnhandledExit $ec" "$ec"; fi' EXIT
 
 detect_lane > /dev/null
 # Preview intercepts before generic checkout, recursive ownership or boot setup.

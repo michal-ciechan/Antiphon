@@ -136,7 +136,7 @@ c849_fixture_helper_acquire reader isolated-image isolated-work
 # The later disposable smoke consumer is outside the ownership boundary under test.
 c849_fixture_launch() { [ "$1" = run ]; }
 set +e
-( c849_seed ) > "$root/seed-output" 2>&1
+( trap 'c849_seed_cleanup' EXIT; c849_seed ) > "$root/seed-output" 2>&1
 status=$?
 set -e
 cat "$root/seed-output"
