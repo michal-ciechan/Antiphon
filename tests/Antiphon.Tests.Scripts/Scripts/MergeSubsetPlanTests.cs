@@ -14,6 +14,52 @@ namespace Antiphon.Tests.Scripts;
 public sealed class MergeSubsetPlanTests
 {
     [Test]
+    public void C2881_plan_preserves_each_compiling_project_and_partial_method_prefix()
+    {
+        var root = RepoRoot();
+        var selection = ImpactedClassesRun.Select(root, "--merge-subset", "--json", "--path",
+            "Directory.Build.targets,server/Application/Services/AgentTaskDispatcher.cs,tests/live-lanes.json");
+        selection.Exit.ShouldBe(0, selection.Text);
+        using var json = JsonDocument.Parse(selection.Stdout);
+        MergeSubsetPlan.RequestRow[] Read(string lane) => json.RootElement.GetProperty(lane).EnumerateArray()
+            .Select(row => new MergeSubsetPlan.RequestRow
+            {
+                Id = row.GetProperty("id").GetString(),
+                Project = row.GetProperty("project").GetString(),
+                Filter = row.GetProperty("treenodeFilter").GetString(),
+            }).ToArray();
+        var portable = Read("filters");
+        var windows = portable.Concat(Read("windowsFilters")).ToArray();
+        var classes = MergeSubsetCatalog.Load(root, windows, null);
+        foreach (var platform in new[] { "linux", "windows" })
+        {
+            var plan = MergeSubsetPlan.Plan(platform == "linux" ? portable : windows, classes, platform);
+            var gate = plan.Rows.SingleOrDefault(r => r.Id == "CP-merge-subset-ReleaseGatePlatformTests");
+            gate.ShouldNotBeNull(platform);
+            gate.Project.ShouldBe("tests/Antiphon.Tests.Scripts");
+            gate.Min.ShouldBe(3, "the second prefix matches two methods in a sibling partial");
+            var main = plan.Rows.Where(r => r.Project == "tests/Antiphon.Tests").ToArray();
+            main.ShouldContain(r => r.Filter.Contains("C1514_Checkpoint_workers_are_separate_from_the_git_lane")
+                || r.Filter.Contains("(ProcessSpawnLimitTests*)") && r.Min >= 90);
+            main.ShouldContain(r => r.Filter.Contains("Forced_retire_requires_the_operator_token")
+                || r.Filter.Contains("(PhoneHomeRollingRunnerTests*)"));
+            main.ShouldContain(r => r.Filter.Contains("StartupArgvMatchesProductionApplyOff")
+                || r.Filter.Contains("(LiveLaneIsolationTests*)"));
+        }
+    }
+
+    [Test]
+    public void C2881_unknown_selected_method_refuses_with_the_project_and_difference()
+    {
+        var row = Companion("Gone", "SelectedTests");
+        var classes = Classes(("SelectedTests", Priced(1, 1, 1, [Method("Present", 1)])));
+        var error = Should.Throw<NightlyRefusal>(() => MergeSubsetPlan.Plan([row], classes, "linux"));
+        error.Message.ShouldContain(row.Project);
+        error.Message.ShouldContain("SelectedTests");
+        error.Message.ShouldContain("Gone");
+    }
+
+    [Test]
     public void fixed_fill_keeps_every_row_at_eight_minutes()
     {
         var plan = MergeSubsetPlan.Fixed(CompanionRows());
