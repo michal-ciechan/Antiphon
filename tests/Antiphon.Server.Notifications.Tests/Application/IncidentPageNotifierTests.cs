@@ -47,6 +47,33 @@ public class IncidentPageNotifierTests
         (await h.IncidentAsync(incident)).HumanNotifiedAt.ShouldNotBeNull();
     }
 
+    /// <summary>An incident removed while its page went out cannot take the stamp. That is its own failure: the next
+    /// incident's stamp must be saved, or it is paged again on every sweep.</summary>
+    [Test]
+    public async Task An_incident_removed_during_its_page_does_not_cost_the_next_one_its_stamp()
+    {
+        var producer = new FirstSendProducer();
+        await using var h = await Harness.CreateAsync(producer);
+        await h.SeedDigestChannelAsync();
+        var agent = await h.SeedAlwaysOnBoundAgentAsync("PM");
+        var now = h.Clock.GetUtcNow().UtcDateTime;
+        var removed = await h.SeedIncidentAsync(agent.Id, AgentIncidentKind.ChannelReplyLost, AlertSeverity.Critical,
+            "TurnIncomplete", "A reply this agent owed telegram:1 was never sent.", now.AddMinutes(-2));
+        var next = await h.SeedIncidentAsync(agent.Id, AgentIncidentKind.ChannelReplyLost, AlertSeverity.Critical,
+            "TurnIncomplete", "A reply this agent owed telegram:2 was never sent.", now.AddMinutes(-1));
+        producer.OnFirstSend = async _ =>
+        {
+            await using var other = h.NewDb();
+            (await other.AgentIncidents.Where(i => i.Id == removed).ExecuteDeleteAsync()).ShouldBe(1);
+        };
+
+        await h.Notifier.SweepAsync(CancellationToken.None);
+        (await h.IncidentAsync(next)).HumanNotifiedAt.ShouldNotBeNull();
+        await h.Notifier.SweepAsync(CancellationToken.None);
+
+        producer.Sent.Count.ShouldBe(2, "one page for each incident");
+    }
+
     [Test]
     public async Task A_non_always_on_agent_is_not_pinged()
     {
@@ -325,7 +352,7 @@ public class IncidentPageNotifierTests
         private IncidentPageNotifier BuildNotifier() =>
             new(new IncidentPageStore(Db), new EfUnitOfWork(Db), _channels, Options.Create(_settings), Clock, NullLogger<IncidentPageNotifier>.Instance);
 
-        private AppDbContext NewDb() =>
+        public AppDbContext NewDb() =>
             new(TestDbFixture.CreateDbContextOptions(_schema.ConnectionString));
     }
 

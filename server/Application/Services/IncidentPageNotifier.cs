@@ -66,8 +66,15 @@ public sealed class IncidentPageNotifier
 
         var names = alwaysOn.ToDictionary(a => a.Id, a => a.Name);
         var now = _time.GetUtcNow().UtcDateTime;
-        foreach (var incident in candidates.Where(i => boundIds.Contains(i.AgentId!.Value)))
+        var forgotten = false;
+        foreach (var listed in candidates.Where(i => boundIds.Contains(i.AgentId!.Value)))
         {
+            // A failed incident took the tracked state of the others with it: read this one again.
+            var incident = forgotten
+                ? (await _store.ListCandidatesAsync(kinds, cutoff, ct)).SingleOrDefault(i => i.Id == listed.Id)
+                : listed;
+            if (incident is null)
+                continue;
             var agentName = names.GetValueOrDefault(incident.AgentId!.Value, "agent");
             var ping = AwayDigestFormatter.FormatIncidentPing(
                 agentName,
@@ -86,6 +93,9 @@ public sealed class IncidentPageNotifier
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                // CARD-2866: an unsaved stamp would fail the save of every later incident, which is then paged again.
+                _work.Discard();
+                forgotten = true;
                 _logger.LogWarning(ex,
                     "Incident ping for {IncidentId} ({Kind}) on agent {AgentId} failed",
                     incident.Id, incident.Kind, incident.AgentId);
