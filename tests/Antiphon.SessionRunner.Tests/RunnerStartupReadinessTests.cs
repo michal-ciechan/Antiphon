@@ -41,6 +41,8 @@ public class RunnerStartupReadinessTests
         fake.Workspaces.Add(new FakeHerdrServer.WorkspaceState("w420", "seed", 1, "t420",
             [new FakeHerdrServer.TabState("t420", "w420", "1", 1, [new FakeHerdrServer.PaneState("p420", "t420", "w420", "term_seed", null, null, null, null, null)])], new Dictionary<string, string>()));
         fake.SetPaneProcessInfo("p420", 1, (dummy.Id, TestShell.ShellName));
+        // The adoption read is held for 5 s below. Since CARD-0872 ConnectTimeoutMs also bounds a read reply, so both budgets
+        // outlast the hold; with the 5 s default the read would time out as the hold ends and park the session Pending.
         var gate = fake.GateMethod("pane.read");
         var listener = new TcpListener(IPAddress.Loopback, 0); listener.Start(); var port = ((IPEndPoint)listener.LocalEndpoint).Port; listener.Stop();
         new[] { 17202, 17203, 17204, 17205, 17280, 17281, 17282 }.ShouldNotContain(port);
@@ -50,7 +52,7 @@ public class RunnerStartupReadinessTests
         foreach (var a in new[] { "--urls", $"http://127.0.0.1:{port}", "--Serilog:LogPath", Path.Combine(root, "logs"),
             "--SessionRunner:Herdr:Enabled", "true", "--SessionRunner:Herdr:Session", fake.Session,
             "--SessionRunner:Herdr:SocketPath", fake.EndpointPath,
-            "--SessionRunner:Herdr:RequestTimeoutMs", "20000", "--SessionRunner:CpuWatchdogEnabled", "false",
+            "--SessionRunner:Herdr:RequestTimeoutMs", "20000", "--SessionRunner:Herdr:ConnectTimeoutMs", "20000", "--SessionRunner:CpuWatchdogEnabled", "false",
             "--SessionRunner:Herdr:StatusPush:Enabled", "false", "--SessionRunner:LivenessSweepIntervalMs", "60000" }) info.ArgumentList.Add(a);
         directories.ApplyTo(info);
         var output = new ConcurrentQueue<string>(); using var runner = new Process { StartInfo = info };
