@@ -24,3 +24,9 @@ Use one PostgreSQL clone per independent case. Seed only the two sessions, task 
 | CP-4 | Final | CP-2 | guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(ServerGitProcessTests*)/*` | R-2 | Guards and Git process class | 10 | 4 |
 | CP-5 | Final | tests/Antiphon.Tests.Invariants | cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | Fixture cleanup | 1 | 3 |
 | CP-6 | Final | tests/Antiphon.Server.Git.Tests | git | `/*/*/(GitIndexLockTests*)\|(ServerGitAssemblyTests*)/*` | R-2 | Both classes | 2 | 3 |
+| CP-7 | Final | tests/Antiphon.Server.Persistence.Tests | store | `/*/*/(AppDbContextModelTests*)\|(SessionTranscriptSummaryMigrationInvariantTests*)\|(Phase9AgentTaskStoreTests*)\|(Phase9AgentTaskReplyStoreTests*)/*` | R-2 | Persistence model and both changed stores | 4 | 4 |
+| CP-8 | Final | CP-2 | runner | `/*/*/RunnerTaskSettlementTests/*` | R-1 | Runner settlements including unprofiled divergence | 1 | 8 |
+
+## Positive controls
+
+PC-1 omits the session obligation for Blocked. PC-2 omits the cancellation obligation. PC-3 restores the profile requirement on Failed and Succeeded. Each uses the exact V-1 method. The [unbound candidates](../mutations/2026-12-29-card-2865-candidates.md) await SourceLanding Mutation.

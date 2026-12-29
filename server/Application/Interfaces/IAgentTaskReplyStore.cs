@@ -111,8 +111,6 @@ public interface IAgentTaskReplyStore
 
     Task StampNudgeIsolatedAsync(AgentTask task, Guid? createdId, DateTime now, long? boundarySequence, CancellationToken ct);
 
-    AgentTaskEvent AddedTerminalEvent(Guid taskId);
-
     bool HasLocalSyncDebt(Guid taskId, int attempt);
 
     bool HasTrackedCommittedEvent(Guid taskId);
@@ -214,8 +212,6 @@ public interface IAgentTaskReplyStore
     Task<ReplyPersistedTask?> ReadPersistedTaskAsync(Guid taskId, CancellationToken ct);
 
     Task<bool> CompletionNotificationExistsAsync(Guid id, Guid sourceEventId, CancellationToken ct);
-
-    Task<Guid> LatestCompletionNotificationIdAsync(Guid taskId, string digest, Guid? preferredId, CancellationToken ct);
 
     Task<Guid?> ReadNotificationQueueMessageIdAsync(Guid notificationId, CancellationToken ct);
 
