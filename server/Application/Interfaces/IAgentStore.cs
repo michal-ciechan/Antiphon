@@ -122,6 +122,9 @@ public interface IAgentStore
     /// <summary>The session's started-at, untracked. Null when the row is missing.</summary>
     Task<DateTime?> ReadSessionStartedAtAsync(Guid sessionId, CancellationToken ct);
 
+    /// <summary>The session's runner id, untracked. Null when the row is missing or the session is local.</summary>
+    Task<string?> ReadSessionRunnerIdAsync(Guid sessionId, CancellationToken ct);
+
     /// <summary>Cards assigned to the agent, tracked, in no particular order.</summary>
     Task<List<Card>> ListCardsAssignedToAsync(Guid agentId, CancellationToken ct);
 

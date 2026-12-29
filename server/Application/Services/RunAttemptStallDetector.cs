@@ -63,7 +63,14 @@ public sealed class RunAttemptStallDetector
                 continue;
             try
             {
-                if (attempt.AgentSession is null || await _runtime.RequestGenerationKillAsync(attempt.AgentSession, ct))
+                if (attempt.AgentSession is { } session)
+                {
+                    var killed = await _runtime.RequestGenerationKillAsync(session, ct);
+                    _runtime.TakeStopRefusal(session.Id);
+                    if (killed)
+                        stopped.Add(attempt);
+                }
+                else
                     stopped.Add(attempt);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

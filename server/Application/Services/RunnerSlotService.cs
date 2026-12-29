@@ -409,6 +409,8 @@ public static partial class RunnerSlotService
 
         if (result?.SessionId == sessionId && result.Outcome == KillGenerationOutcomes.Mismatch)
         {
+            if (!desktop)
+                desktopRefusal?.Invoke(SessionStopGuidance.RemoteMismatch(runnerId));
             await store.MarkPendingAsync(intentId,
                 FailedPrefix + $"runner holds session {sessionId:D} under another generation; nothing killed", ct);
             await transaction.CommitAsync(ct);

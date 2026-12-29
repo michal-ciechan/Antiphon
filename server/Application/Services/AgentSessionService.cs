@@ -2308,7 +2308,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 return killed;
             if (result is null)
             {
-                session.FailureReason = "kill not delivered: remote generation exit was not confirmed.";
+                session.FailureReason = ColumnText.Clip(
+                    refusal ?? "kill not delivered: remote generation exit was not confirmed.", 2000);
                 await store.SaveAsync(ct);
             }
             else
@@ -2324,12 +2325,20 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     private async Task RecordUndeliveredKillAsync(IAgentSessionStore store, AgentSession session, Exception ex,
         Guid? intent)
     {
+        await RecordStoppingReasonAsync(store, session, "kill not delivered: " + ex.Message, intent);
+        _logger.LogWarning(ex,
+            "Kill of session {SessionId} was not delivered; the row stays Stopping for the reconciler's retry", session.Id);
+    }
+
+    private async Task RecordStoppingReasonAsync(IAgentSessionStore store, AgentSession session, string reason,
+        Guid? intent)
+    {
         try
         {
             await using var transaction = await store.BeginAsync(CancellationToken.None);
             if (!await LockStopGenerationAsync(store, session, session.StartedAt, CancellationToken.None)
                 || session.Status != SessionStatus.Stopping) return;
-            session.FailureReason = ColumnText.Clip("kill not delivered: " + ex.Message, 2000);
+            session.FailureReason = ColumnText.Clip(reason, 2000);
             session.LastSeenAt = UtcNow();
             await store.SaveAsync(CancellationToken.None);
             if (intent is Guid id)
@@ -2341,9 +2350,6 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         {
             _logger.LogError(recordEx, "Recording the undelivered kill of session {SessionId} failed", session.Id);
         }
-
-        _logger.LogWarning(ex,
-            "Kill of session {SessionId} was not delivered; the row stays Stopping for the reconciler's retry", session.Id);
     }
 
     public async Task KillAsync(Guid sessionId, SessionTerminationSource source, CancellationToken ct)
@@ -2549,7 +2555,11 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             // CARD-2438 also covers a retired remote runner without a directory. Keep its adapter cleanup.
             try
             {
-                if (!await _runtime.RequestGenerationKillAsync(session, ct)) return;
+                if (!await _runtime.RequestGenerationKillAsync(session, ct))
+                {
+                    _runtime.TakeStopRefusal(sessionId);
+                    return;
+                }
                 await using var transaction = await store.BeginAsync(ct);
                 if (await LockStopGenerationAsync(store, session, generation, ct))
                     await _runtime.DisposeSessionAsync(sessionId);
@@ -2557,6 +2567,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                _runtime.TakeStopRefusal(sessionId);
                 _logger.LogWarning(ex, "Kill of finished session {SessionId} ({Status}) reached no process; the row stays terminal",
                     sessionId, session.Status);
             }
@@ -2582,26 +2593,36 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         }
 
         SessionRunnerSessionDto? exited = null;
+        var refused = false;
         try
         {
             if (await _runtime.RequestGenerationKillAsync(session, source, ct))
                 exited = await ReadAfterKillAsync(sessionId, killed: true, ct);
+            else
+                refused = true;
         }
         catch (Exception ex)
         {
-            // Stopping is durable even if the caller canceled.
+            // Stopping is durable even if the caller canceled. The exception is the reason.
+            _runtime.TakeStopRefusal(sessionId);
             await RecordUndeliveredKillAsync(store, session, ex, intent);
             throw;
         }
 
-        if (exited is null || exited.SessionId != sessionId
+        if (refused || exited is null || exited.SessionId != sessionId
             || exited.AcceptedStartedAt is { } accepted && !SessionGeneration.Equal(accepted, generation)
             || exited.Status != "Exited" && exited.ExitCode is null && exited.ExitSignal is not > 0)
         {
-            await RecordUndeliveredKillAsync(store, session,
-                new InvalidOperationException("Agent process did not exit within the configured grace period."), intent);
+            var guidance = _runtime.TakeStopRefusal(sessionId);
+            if (guidance is not null)
+                await RecordStoppingReasonAsync(store, session, guidance, intent);
+            else
+                await RecordUndeliveredKillAsync(store, session,
+                    new InvalidOperationException("Agent process did not exit within the configured grace period."), intent);
             return;
         }
+
+        _runtime.TakeStopRefusal(sessionId);
 
         await using (var transaction = await store.BeginAsync(ct))
         {
