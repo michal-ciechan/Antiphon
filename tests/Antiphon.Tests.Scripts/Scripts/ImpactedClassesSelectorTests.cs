@@ -1651,7 +1651,8 @@ public sealed partial class ImpactedClassesSelectorTests
         AssertProjectOf(rows, "VolumeRetirementPublicationTests", "tests/Antiphon.ServerStack.Tests");
         AssertProjectOf(rows, "RunnerLinuxCompilerPolicyTests", "tests/Antiphon.ServerStack.Tests");
         var remote = rows.Single(row => row.Filter.Contains("/RemoteScriptContractTests/", StringComparison.Ordinal));
-        remote.Filter.ShouldContain("C1195_Retention_probe_is_app_uid_and_does_not_copy_image_content");
+        remote.Filter.Contains("C1195_Retention_probe_is_app_uid_and_does_not_copy_image_content", StringComparison.Ordinal)
+            .ShouldBe(compose == RunnerComposeBase);
         remote.Filter.ShouldContain("C1008_Recycle_preserves_tmp_copyup");
         rows.ShouldNotContain(row => row.Filter.Contains("(RemoteScriptContractTests*)", StringComparison.Ordinal));
         rows.ShouldNotContain(row => row.Filter.Contains("C1008HostFixtureSetupInsertionTests", StringComparison.Ordinal));

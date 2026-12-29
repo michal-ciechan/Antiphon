@@ -639,6 +639,17 @@ namespace Antiphon.Nightly
             return dirs;
         }
 
+        // The old release index had no project files inventory. Preserve its Checkpoints
+        // carve-out and directory fallback when replaying those pins.
+        internal static string LegacyDirectory(IReadOnlyList<string> directories, string relative)
+        {
+            const string checkpoints = "tests/Antiphon.Tests.Checkpoints";
+            if (directories.Contains(checkpoints) && relative.StartsWith(Default + "/Checkpoints/", StringComparison.Ordinal))
+                return checkpoints;
+            return directories.Where(directory => relative.StartsWith(directory + "/", StringComparison.Ordinal))
+                .OrderByDescending(directory => directory.Length).FirstOrDefault() ?? Default;
+        }
+
         /// <summary>A project's row slug: tests, e2e, messaging, sessionrunner, else the path after tests/ in lower case.</summary>
         public static string Slug(string project)
         {
