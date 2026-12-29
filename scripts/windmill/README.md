@@ -135,10 +135,19 @@ runner copy of it. When the CLI cannot be built or started, each launcher exits
 Delete SOURCE-SHA.txt if it is present, and do not write SOURCE-SHA.txt again.
 That stale file was a 40-hex git id. A pin left in it does not select a script.
 
-Staging is `C:\Users\lndco\antiphon-snapshot-staging`. The default
-under LocalAppData\antiphon fails the parent check on this desktop because
-that folder grants another account full control. The profile directory's
-parents pass, and the CARD-1413 check is unchanged.
+On Windows the snapshot defaults to `<user profile>\antiphon-snapshot-staging`.
+The profile path avoids the writable AppData ancestors that caused
+`staging-parent` on the desktop. The existing ownership and ACL checks still
+apply and an explicit `--staging-path` (PowerShell `-StagingPath`) takes priority.
+The old folder is left in place. On Linux the default stays
+`<LocalApplicationData>/antiphon/postgres-snapshot-staging`, using the temporary
+directory as the base if local application data is unavailable.
+
+The Windmill schedule passes no arguments. Its SSH wrapper calls the existing
+desktop launcher, which loads the CLI from `C:\src\Antiphon`. Once that
+checkout advances to the release containing CARD-2869, the scheduled child
+omits the staging argument and uses the profile default. The job definitions,
+launcher files and their source pin require no update for this change.
 
 ### Source database (snapshot-target)
 
@@ -210,8 +219,10 @@ than 26 hours. A healthy 07:50 run does not send a second message.
 `JobStatus` (`scripts/lib/Antiphon.Nightly/PostgresSnapshotJob.cs`, which replaced
 `scripts/windmill/job-status.ps1`) and `job-status.schema.json`. A job writes one
 JSON object with `job`, `icon`, and `status` (`ok`, `warn`, `fail`, `stale`)
-and an optional `detail`. The renderer prints one line, for example
-`DB backup: OK 0.6 GB`, `DB backup: FAIL exit 3`, or `DB backup: STALE`.
+and an optional `detail`. A staging refusal from the scheduled child records
+the failure immediately and sends `DB backup: FAIL exit 3 staging-parent src=server2`
+for the server2 target, even when `snapshot-status.json` still describes a prior
+backup. Windmill also records the child's nonzero exit.
 This job writes `C:\Users\lndco\antiphon-backups\job-status\db-backup.json`.
 `scripts\antiphon.cmd job-status` is the script's own entry (`--job`, `--icon`,
 `--status`, `--detail`, `--record-path`, `--send`, `--stale-check`). Tests call
