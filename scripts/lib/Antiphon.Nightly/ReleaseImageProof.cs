@@ -96,7 +96,7 @@ public static class ReleaseImageProof
         if (sha.Length != 40 || !ReleaseGateCredit.FullSha(sha)) throw new NightlyUsageException("--sha requires a full lowercase commit SHA");
         if (string.IsNullOrWhiteSpace(context) || string.IsNullOrWhiteSpace(output)) throw new NightlyUsageException(Usage);
 
-        var tagPrefix = "antiphon-proof-" + Guid.NewGuid().ToString("N") + ":";
+        var probeContainer = "antiphon-proof-" + Guid.NewGuid().ToString("N");
         var proof = new Proof(2, sha, new(), new(), new(), "passed");
         var exit = 0;
         var stage = "archive";
@@ -105,9 +105,7 @@ public static class ReleaseImageProof
         var serverSource = Path.Combine(folder.FullName, "server");
         var tags = new List<string>();
         var docker = new[] { "docker", "--context", context };
-
-        NightlyLaunchResult ImageCommand(params string[] arguments) =>
-            host.Launch(new NightlyLaunch("docker", ["--context", context, "image", .. arguments], checkout, CaptureOutput: true));
+        var probeMayRemain = false;
 
         void Leased(string source, string[] command, StringWriter capture = null)
         {
@@ -139,7 +137,7 @@ public static class ReleaseImageProof
             foreach (var target in Targets)
             {
                 stage = "build-" + target;
-                var tag = tagPrefix + target;
+                var tag = probeContainer + ":" + target;
                 var server = target == "server";
                 var file = server ? "Dockerfile" : CodexImageQualification.Dockerfile;
                 var metadata = Path.Combine(folder.FullName, target + ".json");
@@ -152,7 +150,9 @@ public static class ReleaseImageProof
                 var bases = ReadBases(metadata);
 
                 stage = "inspect-" + target;
-                var inspect = ImageCommand("inspect", "--format", "{{.Id}} {{.Size}} " + CodexImageQualification.RevisionFormat, tag);
+                var inspect = host.Launch(new NightlyLaunch("docker",
+                    ["--context", context, "image", "inspect", "--format", "{{.Id}} {{.Size}} " + CodexImageQualification.RevisionFormat, tag],
+                    checkout, CaptureOutput: true));
                 var parts = inspect.StandardOutputText.Trim().Split(' ');
                 if (inspect.ExitCode != 0 || parts.Length != 3 || !ImageId(parts[0]) ||
                     !long.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var size) || size <= 0)
@@ -164,8 +164,11 @@ public static class ReleaseImageProof
 
             stage = "probe";
             using var capture = new StringWriter(CultureInfo.InvariantCulture);
-            Leased(runner, [.. docker, "run", "--rm", "--pull", "never", "--network", "none", "--user", CodexImageQualification.AppUser,
-                "--entrypoint", "/bin/bash", proof.Images[0].Id, "-c", ReleaseImageProbe.Script(runner)], capture);
+            var probe = ReleaseImageProbe.Script(runner);
+            probeMayRemain = true;
+            Leased(runner, [.. docker, "run", "--rm", "--name", probeContainer, "--pull", "never", "--network", "none",
+                "--user", CodexImageQualification.AppUser, "--entrypoint", "/bin/bash", proof.Images[0].Id, "-c", probe], capture);
+            probeMayRemain = false;
             ReleaseImageProbe.Grade(runner, capture.ToString(), proof.Checks);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
@@ -174,14 +177,22 @@ public static class ReleaseImageProof
         }
         finally
         {
-            foreach (var tag in tags)
+            var cleanupStarted = Stopwatch.GetTimestamp();
+            void Remove(params string[] args)
             {
+                var failure = "remove:" + args[^1];
+                var remainingMs = 30_000 - (int)Stopwatch.GetElapsedTime(cleanupStarted).TotalMilliseconds;
                 try
                 {
-                    if (ImageCommand("rm", tag).ExitCode != 0) Fail("remove:" + tag);
+                    if (remainingMs <= 0 || host.Launch(new NightlyLaunch("docker", ["--context", context, .. args],
+                        checkout, TimeoutMilliseconds: remainingMs, CaptureOutput: true, ProtectFromCtrlC: true)).ExitCode != 0)
+                        Fail(failure);
                 }
-                catch (Exception e) when (e is not OutOfMemoryException) { Fail("remove:" + tag); }
+                catch (Exception e) when (e is not OutOfMemoryException) { Fail(failure); }
             }
+
+            if (probeMayRemain) Remove("container", "rm", "--force", probeContainer);
+            foreach (var tag in tags) Remove("image", "rm", tag);
             try { folder.Delete(recursive: true); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Fail("remove-archive"); }
         }

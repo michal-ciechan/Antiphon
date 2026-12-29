@@ -2451,7 +2451,7 @@
     },
     {
       "path": "global.json",
-      "classes": 57,
+      "classes": 58,
       "reason": "allowlist"
     },
     {
@@ -26202,10 +26202,11 @@
     },
     {
       "path": "tests/Antiphon.Server.CardFiles.Tests/Application/CardFileSyncAdmissionTests.cs",
-      "classes": 32,
+      "classes": 33,
       "reason": "cap",
-      "owed": 7,
+      "owed": 8,
       "first": [
+        "GrokStartupSizeTests",
         "LandDeliveryFixtureProbeTests",
         "LandGraphEvaluationTests",
         "LandNonCodeSkipTests",
@@ -26215,6 +26216,7 @@
         "WorkspaceParkPublicationTests"
       ],
       "owedClasses": [
+        "GrokStartupSizeTests",
         "LandDeliveryFixtureProbeTests",
         "LandGraphEvaluationTests",
         "LandNonCodeSkipTests",
@@ -26640,9 +26642,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/Nightly/FakeGit.cs",
-      "classes": 43,
+      "classes": 44,
       "reason": "cap",
-      "owed": 18,
+      "owed": 19,
       "first": [
         "DesktopSlotProvisionTests",
         "KeepSixCommandTests",
@@ -26665,6 +26667,7 @@
         "QualificationInvariantPreflightTests",
         "QualificationRefusalLinesTests",
         "RcStoppedRunSeedTests",
+        "ReleaseImageProofTests",
         "ReleaseStatusTests",
         "RunnerRestartOsTests",
         "ServerDockerInputsTests",
@@ -29579,9 +29582,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs",
-      "classes": 201,
+      "classes": 202,
       "reason": "cap",
-      "owed": 176,
+      "owed": 177,
       "first": [
         "AgentTaskLandPublicationTests",
         "AgentTaskLandRefusedRetryTests",
@@ -29721,6 +29724,7 @@
         "ReleaseGateAuthorityContractTests",
         "ReleaseGatePublicationAuthorityTests",
         "ReleaseGateStatusTests",
+        "ReleaseImageProofTests",
         "ReleasePromoteTests",
         "ReleasePublishTests",
         "ReleaseTagAllocatorTests",
@@ -31054,6 +31058,7 @@
       "classes": [
         "DockerStackContractTests",
         "ImpactedClassesSelectorTests",
+        "ReleaseImageProofTests",
         "ServerDockerInputsTests"
       ]
     },
@@ -31282,6 +31287,7 @@
         "IncrementalSelectionSoundnessInvariantTests",
         "RcInputManifestTests",
         "RcInputOwnersMapTests",
+        "ReleaseImageProofTests",
         "ReviewFileClassifierTests",
         "ServerDockerInputsTests",
         "ServerImagePushCredentialTests",
@@ -31360,6 +31366,12 @@
       "path": "appsettings.json.example",
       "classes": [
         "AgentRegistrySettingsTests"
+      ]
+    },
+    {
+      "path": "client/index.html",
+      "classes": [
+        "ReleaseImageProofTests"
       ]
     },
     {
@@ -31601,6 +31613,7 @@
       "path": "docker/git-minimum-version.sh",
       "classes": [
         "DockerStackContractTests",
+        "ReleaseImageProofTests",
         "ToolchainFloorTwinTests",
         "ToolchainFloorWarningTests"
       ]
@@ -31624,6 +31637,7 @@
         "GrokSha256PinTests",
         "ImpactedClassesSelectorTests",
         "JqRunnerImageContractInvariantTests",
+        "ReleaseImageProofTests",
         "SeedSmokeTargetingPackContractTests",
         "ServerDockerInputsTests",
         "VerifyCodexImageCommandTests",
@@ -31734,6 +31748,7 @@
         "CodexRunnerImageContractTests",
         "DindRunnerContractTests",
         "DockerStackContractTests",
+        "ReleaseImageProofTests",
         "RemoteScriptContractTests"
       ]
     },
@@ -58092,6 +58107,7 @@
         "LinuxTestsRunTests",
         "OutputDistillationApplyRaceTests",
         "OutputDistillationDeliveryTests",
+        "ReleaseImageProofTests",
         "ReleaseImpactRuntimeTests",
         "ReviewEvalCaseFormatTests",
         "ScopeResolverAreaTests",
@@ -63590,6 +63606,7 @@
         "LandNonCodeSkipTests",
         "QualificationRestartTests",
         "RcProjectSelectionTests",
+        "ReleaseImageProofTests",
         "ReleaseImpactEnvelopeTests",
         "ReleaseImpactEvaluationTests",
         "RunnerTaskSettlementTests",
@@ -65435,7 +65452,6 @@
         "Card2687HotfixCheckTests",
         "CardFileBoardLookupTests",
         "DelegateBranchDeliveryTests",
-        "GrokStartupSizeTests",
         "LibGit2FetchVsGitTests",
         "LibGit2PushVsGitTests",
         "LibGit2VsGitWorkingTreeVerdictTests",
@@ -65443,6 +65459,7 @@
         "PlanCheckpointClassSelectionGuardTests",
         "QualificationRestartTests",
         "RcProjectSelectionTests",
+        "ReleaseImageProofTests",
         "ReleaseImpactEnvelopeTests",
         "ReleaseImpactEvaluationTests",
         "RepoCommandExecutorTests",
@@ -69129,6 +69146,7 @@
         "RcStoppedRunSeedTests",
         "ReleaseCutTests",
         "ReleaseGateRunTests",
+        "ReleaseImageProofTests",
         "ReleaseSelectionHopSeedTests",
         "ToolchainFloorWarningTests"
       ]
@@ -75607,6 +75625,7 @@
         "RcInputOwnersMapTests",
         "RcProjectSelectionTests",
         "RebaseOntoTests",
+        "ReleaseImageProofTests",
         "ReleaseImpactEnvelopeTests",
         "ReleasePublishTests",
         "SiblingToolReportBoundaryTests",
