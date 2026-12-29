@@ -14,6 +14,7 @@ internal static class TestWorkerModes
         new(CodexStartupDeliveryWorker.Marker, CodexStartupDeliveryWorker.RunAsync),
         new(LandQueueRaceWorker.Marker, LandQueueRaceWorker.RunAsync),
         new(CheckCompactionCrashWorker.Marker, CheckCompactionCrashWorker.RunAsync),
+        new(Application.TaskCompletionCrashWorker.Marker, Application.TaskCompletionCrashWorker.RunAsync),
         new(LandingRemovalCrashWorker.Marker, LandingRemovalCrashWorker.RunAsync),
         new(RepositoryJournalCrashWorker.Marker, RepositoryJournalCrashWorker.RunAsync),
         new(LandProtocolCrashWorker.Marker, LandProtocolCrashWorker.RunAsync),
