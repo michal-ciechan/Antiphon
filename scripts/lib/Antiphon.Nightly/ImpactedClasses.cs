@@ -190,7 +190,11 @@ namespace Antiphon.Nightly
     }
 
     /// <summary>One filter row: its CHECKPOINT id (merge rows), its project and its treenodeFilter.</summary>
-    internal sealed record ImpactedRow(string Id, string Project, string Filter);
+    internal sealed record ImpactedRow(string Id, string Project, string Filter)
+    {
+        // Expand the portable namespace only where Windows needs narrower filters.
+        internal string WindowsFilter { get; init; }
+    }
 
     /// <summary>One owed capped path: the classes beyond the cap (Classes: all of them, null when the index does not list them).</summary>
     internal sealed record ImpactedOwed(string Path, int Count, IReadOnlyList<string> First, IReadOnlyList<string> Classes);
@@ -899,6 +903,7 @@ namespace Antiphon.Nightly
                 var win = NightlyPolicy.ProfileExclusions(policy, "rc", suite.Id, "windows");
                 var portableForProject = new List<ImpactedRow>();
                 var categoryAdmitsAll = true;
+                var windowsAdmitsAll = true;
                 foreach (var type in declarationsInProject)
                 {
                     owners.Add(type.File);
@@ -912,7 +917,12 @@ namespace Antiphon.Nightly
                         var excludedOnWindows = Excluded(win, type, method.Name);
                         if (method.OptIn && !(excludedOnLinux && excludedOnWindows))
                             throw new NightlyRefusal("repository-invariant-live-method:" + project + ":" + type.Class + "." + method.Name);
-                        if (!excludedOnLinux) portableForProject.Add(new ImpactedRow("CP-invariants-" + id + "-" + method.Name, projectDirectory, filter));
+                        if (excludedOnWindows) windowsAdmitsAll = false;
+                        if (!excludedOnLinux)
+                            portableForProject.Add(new ImpactedRow("CP-invariants-" + id + "-" + method.Name, projectDirectory, filter)
+                            {
+                                WindowsFilter = excludedOnWindows ? "" : filter,
+                            });
                         else
                         {
                             categoryAdmitsAll = false;
@@ -922,7 +932,10 @@ namespace Antiphon.Nightly
                 }
                 if (categoryAdmitsAll && portableForProject.Count > 0)
                     portable.Add(new ImpactedRow("CP-invariants-" + ImpactedProjects.Slug(projectDirectory),
-                        projectDirectory, NightlyTestsPlan.RepositoryInvariantFilter));
+                        projectDirectory, NightlyTestsPlan.RepositoryInvariantFilter)
+                    {
+                        WindowsFilter = windowsAdmitsAll ? null : ClassFilter(declarationsInProject.Select(type => type.Class)),
+                    });
                 else
                     portable.AddRange(portableForProject);
             }
@@ -1251,7 +1264,7 @@ namespace Antiphon.Nightly
             return rows;
         }
 
-        private static string ClassFilter(IEnumerable<string> names)
+        internal static string ClassFilter(IEnumerable<string> names)
         {
             var parts = Sorted(names).Select(name => "(" + name + "*)").ToList();
             return parts.Count == 0 ? "" : "/*/*/" + string.Join("|", parts) + "/*";
