@@ -5,6 +5,21 @@
   "maximumStaleness": 0,
   "kinds": [
     {
+      "id": "docker-build-inputs",
+      "globs": [
+        "**/*.csproj",
+        "**/*.props",
+        "**/*.targets",
+        "**/.dockerignore",
+        "**/Dockerfile",
+        "**/Dockerfile.dockerignore",
+        "scripts/lib/Antiphon.Nightly/ServerDockerInputs.cs"
+      ],
+      "classes": [
+        "ServerDockerInputsTests"
+      ]
+    },
+    {
       "id": "codex-real-cli-boot",
       "globs": [
         "docker/session-runner-grok/Dockerfile",

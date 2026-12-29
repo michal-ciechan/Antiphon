@@ -5,12 +5,11 @@
 //   antiphon-scripts check-server-docker-inputs [--repository <dir>]
 //
 // (scripts/antiphon check-server-docker-inputs on sh, which the CI job's "Check server Docker linked inputs" step runs;
-// scripts\antiphon.cmd check-server-docker-inputs on Windows). Every explicit Compile Include of a project under server/ or
-// src/ that points outside its own project directory is a linked input, and each must reach /src/<path> through a COPY of the
-// Dockerfile's server-build stage before its dotnet publish, without Dockerfile.dockerignore (else .dockerignore) excluding it
-// or one of its parent directories (Docker cannot re-include a child of an excluded directory).
-//
-// It reads files only: no MSBuild evaluation, no build, no Docker, no network. Conditional items count as if they applied;
+// scripts\antiphon.cmd check-server-docker-inputs on Windows). Walk the projects published by the server and runner,
+// including analyzer references. Check their project files, imported files, linked sources and resources against each
+// stage's COPY destinations before publish and that Dockerfile's effective ignore rules. Link is a logical name;
+// Include is the file on disk.
+//// It reads files only: no MSBuild evaluation, no build, no Docker, no network. Conditional items count as if they applied;
 // a dynamic Include ($, @ or %), a wildcard Include (* or ?) that matches no file, a COPY option other than --from, --chown
 // or --chmod, or a COPY with a variable fails closed. A wildcard Include stands for the files it matches (CARD-1729). Lines on host.Out: "DOCKER INPUT missing <path> (<reason>)" for each missing input (by path), then
 // "DOCKER INPUT projects=<n> linked=<n> missing=<n>"; or one "DOCKER INPUT error: <message>". Exit 0 every input copied, 1 an
@@ -58,8 +57,8 @@ namespace Antiphon.Nightly
         public const int Error = 2;
 
         private const RegexOptions Insensitive = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
-        private static readonly Regex From = new Regex(@"^\s*FROM\s+\S+\s+AS\s+(\S+)", Insensitive);
-        private static readonly Regex Publish = new Regex(@"^\s*RUN\s+.*\bdotnet\s+publish\b", Insensitive);
+        private static readonly Regex From = new Regex(@"^\s*FROM\s+\S+(?:\s+AS\s+(\S+))?", Insensitive);
+        private static readonly Regex Publish = new Regex(@"\bdotnet\s+publish\s+(\S+)", Insensitive);
         private static readonly Regex Workdir = new Regex(@"^\s*WORKDIR\s+(\S+)\s*$", Insensitive);
         private static readonly Regex Copy = new Regex(@"^\s*COPY\s+(.+)$", Insensitive);
         private static readonly Regex CopyFrom = new Regex("^--from=", Insensitive);
@@ -69,7 +68,7 @@ namespace Antiphon.Nightly
         private static readonly Regex Wildcard = new Regex("[*?]", RegexOptions.CultureInvariant);
 
         // The files an MSBuild-style wildcard include matches under the directory before its first wildcard segment.
-        private static List<string> ExpandWildcard(IFileSystem files, string projectDirectory, string include, char separator)
+        private static List<string> ExpandWildcard(IFileSystem files, string projectDirectory, string include, char separator, string item)
         {
             var segments = include.Replace('\\', '/').Split('/');
             var fixedCount = 0;
@@ -91,7 +90,7 @@ namespace Antiphon.Nightly
                     if (regex.IsMatch(relative)) matched.Add(files.Path.GetFullPath(file));
                 }
             }
-            if (matched.Count == 0) throw new InvalidOperationException("Wildcard Compile Include matches no file: " + include);
+            if (matched.Count == 0) throw new InvalidOperationException("Wildcard " + item + " matches no file: " + include);
             matched.Sort(StringComparer.Ordinal);
             return matched;
         }
@@ -118,84 +117,116 @@ namespace Antiphon.Nightly
 
         private static int Check(string repository, TextWriter output, IFileSystem files)
         {
-            var separator = files.Path.DirectorySeparatorChar;
-            var required = new HashSet<string>(StringComparer.Ordinal);
-            var projects = new List<string>();
-            foreach (var root in new[] { "server", "src" })
+            var missing = new List<string>();
+            var projects = new HashSet<string>(StringComparer.Ordinal);
+            var linked = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var (dockerfile, stage) in new[] { ("Dockerfile", "server-build"), ("docker/session-runner-grok/Dockerfile", "build") })
             {
-                var directory = files.Path.Combine(repository, root);
-                if (!files.Directory.Exists(directory)) throw new InvalidOperationException("Cannot find path '" + directory + "' because it does not exist.");
-                FindProjects(files, directory, projects);
+                var file = files.Path.Combine(repository, dockerfile);
+                var (copies, roots) = BuildCopies(files.File.ReadAllText(file), stage);
+                var required = ImageInputs(repository, files, roots, projects, linked);
+                var ignore = files.File.Exists(file + ".dockerignore") ? file + ".dockerignore" : files.Path.Combine(repository, ".dockerignore");
+                var rules = IgnoreRules(files.File.ReadAllLines(ignore));
+                foreach (var failure in MissingInputs(repository, files, required, copies, rules))
+                    missing.Add((stage == "server-build" ? "" : dockerfile + ": ") + failure);
             }
-            foreach (var project in projects)
+            if (linked.Count == 0) throw new InvalidOperationException("No projects or linked Compile inputs found");
+            foreach (var failure in missing) output.WriteLine("DOCKER INPUT missing " + failure);
+            output.WriteLine("DOCKER INPUT projects=" + projects.Count + " linked=" + linked.Count + " missing=" + missing.Count);
+            return missing.Count == 0 ? Complete : Missing;
+        }
+
+        private static HashSet<string> ImageInputs(string repository, IFileSystem files, List<string> roots,
+            HashSet<string> projects, HashSet<string> linked)
+        {
+            var required = new HashSet<string>(StringComparer.Ordinal);
+            var visited = new HashSet<(string Project, string File)>();
+            foreach (var root in roots) Visit(root, root);
+            foreach (var shared in new[] { "Directory.Build.props", "Directory.Build.targets", "global.json" })
+                if (files.File.Exists(files.Path.Combine(repository, shared))) required.Add(shared);
+            return required;
+
+            void Visit(string project, string file)
             {
-                var projectDirectory = files.Path.GetDirectoryName(project);
+                if (!visited.Add((project, file))) return;
+                projects.Add(project);
+                required.Add(file);
+                var directory = files.Path.GetDirectoryName(project) ?? "";
                 var xml = new XmlDocument { XmlResolver = null };
-                xml.LoadXml(files.File.ReadAllText(project));
-                foreach (XmlElement item in xml.SelectNodes("//Compile[@Include]"))
+                xml.LoadXml(files.File.ReadAllText(files.Path.Combine(repository, file)));
+                foreach (XmlElement item in xml.SelectNodes("//ItemGroup/*[@Include] | //Import[@Project]"))
                 {
-                    foreach (var include in item.GetAttribute("Include").Split(';'))
+                    var import = item.Name == "Import";
+                    var attribute = import ? "Project" : "Include";
+                    var kind = item.Name + " " + attribute;
+                    foreach (var include in item.GetAttribute(attribute).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                     {
-                        if (Dynamic.IsMatch(include)) throw new InvalidOperationException("Dynamic Compile Include needs guard support: " + include);
-                        // CARD-1729: a wildcard include (*, ** and ?) stands for the files it matches now; each is checked
-                        // like a literal one. A wildcard that matches nothing fails closed.
+                        // Package assets (e.g. ConPTY) arrive at restore, not through the checkout.
+                        if (include.StartsWith("$(Pkg", StringComparison.Ordinal)) continue;
+                        if (Dynamic.IsMatch(include)) throw new InvalidOperationException("Dynamic " + kind + " needs guard support: " + include);
+                        var parent = import ? files.Path.GetDirectoryName(file) : directory;
+                        var pathInRepo = files.Path.Combine(repository, parent ?? "", include.Replace('\\', '/'));
+                        var relative = Normalize(files.Path.GetRelativePath(repository, pathInRepo));
+                        if (item.Name == "ProjectReference" || import)
+                        {
+                            Visit(import ? project : relative, relative);
+                            continue;
+                        }
+                        // Also protect explicitly embedded files after a move into their consuming project.
+                        var external = directory.Length > 0 && !relative.StartsWith(directory.Replace('\\', '/') + "/", StringComparison.Ordinal);
+                        if (!external && item.Name != "EmbeddedResource") continue;
                         var paths = Wildcard.IsMatch(include)
-                            ? ExpandWildcard(files, projectDirectory, include, separator)
-                            : new List<string> { files.Path.GetFullPath(JoinPath(projectDirectory, include.Replace('\\', '/'), separator)) };
+                            ? ExpandWildcard(files, files.Path.Combine(repository, directory), include, files.Path.DirectorySeparatorChar, kind)
+                                .Select(path => files.Path.GetRelativePath(repository, path).Replace('\\', '/'))
+                            : new[] { relative };
                         foreach (var path in paths)
                         {
-                            var relative = files.Path.GetRelativePath(repository, path).Replace('\\', '/');
-                            // Local Compile declarations are already covered by the project directory COPY.
-                            if (!path.StartsWith(projectDirectory + separator, StringComparison.Ordinal)) required.Add(Normalize(relative));
+                            required.Add(path);
+                            if (external) linked.Add(path);
                         }
                     }
                 }
             }
-            if (projects.Count == 0 || required.Count == 0) throw new InvalidOperationException("No projects or linked Compile inputs found");
+        }
 
-            var ignorePath = files.Path.Combine(repository, "Dockerfile.dockerignore");
-            if (!files.File.Exists(ignorePath)) ignorePath = files.Path.Combine(repository, ".dockerignore");
-            var rules = files.File.ReadAllLines(ignorePath).Select(line => line.Trim()).Where(line => line.Length > 0 && !line.StartsWith('#')).ToArray();
-            var copies = ServerBuildCopies(files.File.ReadAllText(files.Path.Combine(repository, "Dockerfile")));
-
-            var missing = new List<string>();
+        private static IEnumerable<string> MissingInputs(string repository, IFileSystem files, HashSet<string> required,
+            List<CopyRule> copies, (bool Negated, Regex Pattern)[] rules)
+        {
+            var separator = files.Path.DirectorySeparatorChar;
+            var sources = copies.Select(copy => copy.Source).Distinct().ToDictionary(source => source, source =>
+                (IsDirectory: files.Directory.Exists(JoinPath(repository, source, separator)), Pattern: GlobPattern(source)));
             foreach (var path in required.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ThenBy(p => p, StringComparer.Ordinal))
             {
                 var expected = "src/" + path;
                 var copied = false;
                 foreach (var copy in copies)
                 {
-                    var source = Normalize(copy.Source);
-                    var sourceDirectory = files.Directory.Exists(JoinPath(repository, source, separator));
+                    var source = copy.Source;
                     string actual = null;
-                    if (sourceDirectory && (source.Length == 0 || path.StartsWith(source + "/", StringComparison.Ordinal)))
+                    if (sources[source].IsDirectory && (source.Length == 0 || path.StartsWith(source + "/", StringComparison.Ordinal)))
                     {
                         var suffix = source.Length == 0 ? path : path.Substring(source.Length + 1);
                         actual = Normalize(copy.Target + "/" + suffix);
                     }
-                    else if (Glob(source, path))
+                    else if (sources[source].Pattern.IsMatch(path))
                     {
                         actual = copy.DirectoryTarget ? Normalize(copy.Target + "/" + path.Split('/')[^1]) : copy.Target;
                     }
-                    if (string.Equals(actual, expected, StringComparison.Ordinal)) copied = true;
+                    if (string.Equals(actual, expected, StringComparison.Ordinal)) { copied = true; break; }
                 }
-                if (!files.File.Exists(JoinPath(repository, path, separator))) missing.Add(path + " (source absent)");
-                else if (IsIgnored(path, rules)) missing.Add(path + " (dockerignore excludes input)");
-                else if (!copied) missing.Add(path + " (no COPY to /" + expected + " before publish)");
+                if (!files.File.Exists(JoinPath(repository, path, separator))) yield return path + " (source absent)";
+                else if (IsIgnored(path, rules)) yield return path + " (dockerignore excludes input)";
+                else if (!copied) yield return path + " (no COPY to /" + expected + " before publish)";
             }
-            foreach (var failure in missing) output.WriteLine("DOCKER INPUT missing " + failure);
-            output.WriteLine("DOCKER INPUT projects=" + projects.Count + " linked=" + required.Count + " missing=" + missing.Count);
-            return missing.Count == 0 ? Complete : Missing;
         }
 
-        // The server-build stage's COPY rules before its dotnet publish (line continuations joined first).
-        private static List<CopyRule> ServerBuildCopies(string dockerfile)
+        // COPYs must precede the first publish. One continued RUN can publish several projects.
+        private static (List<CopyRule>, List<string>) BuildCopies(string dockerfile, string buildStage)
         {
+            var roots = new List<string>();
             var copies = new List<CopyRule>();
             var stage = "";
             var workdir = "";
-            var foundStage = false;
-            var foundPublish = false;
             foreach (var line in Regex.Split(Regex.Replace(dockerfile, @"\\\r?\n", " "), @"\r?\n"))
             {
                 var from = From.Match(line);
@@ -205,13 +236,17 @@ namespace Antiphon.Nightly
                     workdir = "";
                     continue;
                 }
-                if (!string.Equals(stage, "server-build", StringComparison.OrdinalIgnoreCase)) continue;
-                foundStage = true;
-                if (Publish.IsMatch(line))
+                if (!string.Equals(stage, buildStage, StringComparison.OrdinalIgnoreCase)) continue;
+                if (line.TrimStart().StartsWith("RUN ", StringComparison.OrdinalIgnoreCase))
                 {
-                    foundPublish = true;
-                    break;
+                    foreach (Match match in Publish.Matches(line))
+                    {
+                        var root = match.Groups[1].Value.Trim('"');
+                        if (!root.EndsWith(".csproj", StringComparison.Ordinal)) throw new InvalidOperationException("Unsupported publish: " + line);
+                        roots.Add(Normalize(root));
+                    }
                 }
+                if (roots.Count > 0) continue;
                 var dir = Workdir.Match(line);
                 if (dir.Success)
                 {
@@ -229,10 +264,10 @@ namespace Antiphon.Nightly
                 var destination = tokens[^1];
                 var target = Normalize(destination.StartsWith('/') ? destination : workdir + "/" + destination);
                 var directoryTarget = destination.EndsWith('/') || destination == "." || tokens.Length > 2;
-                foreach (var source in tokens.Take(tokens.Length - 1)) copies.Add(new CopyRule(source.TrimStart('/').TrimEnd('/'), target, directoryTarget));
+                foreach (var source in tokens.Take(tokens.Length - 1)) copies.Add(new CopyRule(Normalize(source), target, directoryTarget));
             }
-            if (!foundStage || !foundPublish) throw new InvalidOperationException("Missing server-build stage or dotnet publish");
-            return copies;
+            if (roots.Count == 0) throw new InvalidOperationException("Missing " + buildStage + " stage or dotnet publish");
+            return (copies, roots);
         }
 
         // The exec form: a JSON array of strings.
@@ -243,22 +278,6 @@ namespace Antiphon.Nightly
             return document.RootElement.EnumerateArray()
                 .Select(element => element.ValueKind == JsonValueKind.String ? element.GetString() : throw new InvalidOperationException("Invalid COPY: " + line))
                 .ToArray();
-        }
-
-        // Get-ChildItem -Filter *.csproj -Recurse -File: hidden and system entries skipped, links listed but not entered.
-        private static void FindProjects(IFileSystem files, string directory, List<string> found)
-        {
-            foreach (var file in files.Directory.EnumerateFiles(directory))
-            {
-                if ((files.File.GetAttributes(file) & (FileAttributes.Hidden | FileAttributes.System)) != 0) continue;
-                if (file.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)) found.Add(file);
-            }
-            foreach (var child in files.Directory.EnumerateDirectories(directory))
-            {
-                var attributes = files.File.GetAttributes(child);
-                if ((attributes & (FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint)) != 0) continue;
-                FindProjects(files, child, found);
-            }
         }
 
         // Join-Path: one separator between the parent and the child.
@@ -286,17 +305,26 @@ namespace Antiphon.Nightly
         }
 
         /// <summary>A Docker-style glob ('**/', '**', '*', '?'; '*' and '?' stop at '/') over the whole path, case-sensitive.</summary>
-        public static bool Glob(string pattern, string path)
+        public static bool Glob(string pattern, string path) => GlobPattern(pattern).IsMatch(path);
+
+        private static Regex GlobPattern(string pattern)
         {
             var regex = Regex.Escape(pattern).Replace(@"\*\*/", "(?:.*/)?").Replace(@"\*\*", ".*").Replace(@"\*", "[^/]*").Replace(@"\?", "[^/]");
-            return Regex.IsMatch(path, "^" + regex + "$", RegexOptions.CultureInvariant);
+            return new Regex("^" + regex + "$", RegexOptions.CultureInvariant);
         }
 
         /// <summary>
         /// True when the ignore rules exclude the path or one of its parent directories (Docker cannot re-include a child of
         /// an excluded directory); later rules win, '!' re-includes.
         /// </summary>
-        public static bool IsIgnored(string path, IReadOnlyList<string> rules)
+        public static bool IsIgnored(string path, IReadOnlyList<string> rules) =>
+            IsIgnored(path, IgnoreRules(rules));
+
+        private static (bool Negated, Regex Pattern)[] IgnoreRules(IEnumerable<string> lines) =>
+            lines.Select(line => line.Trim()).Where(line => line.Length > 0 && !line.StartsWith('#'))
+                .Select(line => (line.StartsWith('!'), GlobPattern(line.TrimStart('!').Trim('/')))).ToArray();
+
+        private static bool IsIgnored(string path, (bool Negated, Regex Pattern)[] rules)
         {
             var parts = path.Split('/');
             for (var i = 1; i <= parts.Length; i++)
@@ -304,11 +332,7 @@ namespace Antiphon.Nightly
                 var prefix = string.Join("/", parts.Take(i));
                 var ignored = false;
                 foreach (var rule in rules)
-                {
-                    var negated = rule.StartsWith('!');
-                    var pattern = rule.TrimStart('!').Trim('/');
-                    if (pattern.Length > 0 && Glob(pattern, prefix)) ignored = !negated;
-                }
+                    if (rule.Pattern.IsMatch(prefix)) ignored = !rule.Negated;
                 if (ignored) return true;
             }
             return false;
