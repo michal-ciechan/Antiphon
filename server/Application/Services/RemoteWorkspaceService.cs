@@ -1023,21 +1023,26 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
                 mirrorInspection = RemoteSettlementSyncReasons.MirrorUnavailable;
             }
 
-            // A refused Review repair still goes through its clean-mirror binding gate.
-            // Older runners have no commit list. Never treat a known ahead tip as published.
+            // Without a list we know only the ref relation. Keep the original gate where
+            // we asked for a first push or a clean Review repair, even during a rollout.
+            var requireRelation = observed.State == ProgressRemoteState.Missing || observed.Sha == b || reviewEvidenceRepair;
             var refusal = mirror switch
             {
-                { Refusal: "sequencer_active", UnpublishedCommits: not { Length: 0 } } when !reviewEvidenceRepair => RemoteSettlementSyncReasons.MirrorSequencer,
-                { Refusal: "not_on_branch", UnpublishedCommits: not { Length: 0 } } when !reviewEvidenceRepair => RemoteSettlementSyncReasons.MirrorNotOnBranch,
-                { Relation: "diverged" or "behind", UnpublishedCommits: not { Length: 0 } } => RemoteSettlementSyncReasons.MirrorDiverged,
+                { UnpublishedCommits: null } => mirror.Relation switch
+                {
+                    "diverged" or "behind" when requireRelation => RemoteSettlementSyncReasons.MirrorDiverged,
+                    "descends" when requireRelation && !mirror.Pushed => RemoteSettlementSyncReasons.MirrorPublishFailed,
+                    _ => null,
+                },
+                { Refusal: "sequencer_active", UnpublishedCommits.Length: > 0 } when !reviewEvidenceRepair => RemoteSettlementSyncReasons.MirrorSequencer,
+                { Refusal: "not_on_branch", UnpublishedCommits.Length: > 0 } when !reviewEvidenceRepair => RemoteSettlementSyncReasons.MirrorNotOnBranch,
+                { Relation: "diverged" or "behind", UnpublishedCommits.Length: > 0 } => RemoteSettlementSyncReasons.MirrorDiverged,
                 { Refusal: "push_rejected" } => RemoteSettlementSyncReasons.MirrorPublishFailed,
                 { UnpublishedCommits.Length: > 0 } => RemoteSettlementSyncReasons.MirrorUnpublished,
-                { Refusal: "inspection_unavailable" } when !reviewEvidenceRepair => RemoteSettlementSyncReasons.MirrorUnavailable,
-                { Relation: "descends", Pushed: false, UnpublishedCommits: null } => RemoteSettlementSyncReasons.MirrorUnavailable,
                 _ => null,
             };
             if (refusal is not null)
-                return WithMirror(Outcome(refusal is RemoteSettlementSyncReasons.MirrorPublishFailed or RemoteSettlementSyncReasons.MirrorUnavailable
+                return WithMirror(Outcome(refusal == RemoteSettlementSyncReasons.MirrorPublishFailed
                     ? RemoteSettlementSyncState.Unavailable : RemoteSettlementSyncState.Refused, refusal, fullRef, b, observed.Sha, l0));
             if (mirror?.Pushed == true)
             {
@@ -1079,7 +1084,7 @@ public sealed class RemoteWorkspaceService : IRemoteSettlementSync
             MirrorDirty = mirror?.Dirty,
             MirrorPushed = mirror?.Pushed == true,
             MirrorInspection = mirrorInspection ?? mirror?.Refusal,
-            UnpublishedCommits = mirror?.UnpublishedCommits is { Length: > 0 } commits ? commits : null,
+            UnpublishedCommits = mirror?.UnpublishedCommits,
         };
         switch (observed.State)
         {

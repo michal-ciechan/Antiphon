@@ -1443,14 +1443,11 @@ public sealed partial class AgentTaskReplyService
         }
         if (task.Status == AgentTaskStatus.Failed)
             await TaskSupervisionNoticeWriter.RecordFailureAsync(db.SupervisionNotices, task, settlementEvent, now, ct);
-        // A failed or blocked report never syncs the desktop or attempts first-push recovery.
-        // When settlement already inspected the mirror, reuse that one observation.
+        // Reuse a done report's inspection. A stopped report is inspected only after its save.
         var runnerWarning = remote.Result is { } inspected
             ? MirrorWarning(task, inspected.MirrorSha, inspected.MirrorRelation, inspected.MirrorDirty,
-                inspected.MirrorInspection ?? inspected.Reason, inspected.UnpublishedCommits)
-            : verdict is "failed" or "blocked"
-                ? await InspectStoppedMirrorAsync(task, services.GetService<ISessionRunnerDirectory>(), ct)
-                : null;
+                inspected.MirrorInspection ?? inspected.Reason, inspected.UnpublishedCommits, inspected.MirrorPushed)
+            : null;
         if (remoteBlock is not null)
         {
             var sync = remote.Result!;
@@ -1743,6 +1740,7 @@ public sealed partial class AgentTaskReplyService
             git: gitHeader,
             commitOutcome: commitNote?.Durable == true,
             completion: completion,
+            inspectStoppedMirror: remote.Result is null && verdict is ("failed" or "blocked") && HasStoppedMirror(task),
             reviewRepair: stageRecording?.Repair,
             questionBlock: questionBlock,
             resolvedOwner: resolvedOwner,
@@ -2591,21 +2589,24 @@ public sealed partial class AgentTaskReplyService
         }
     }
 
-    internal static async Task<string?> InspectStoppedMirrorAsync(
-        AgentTask task, ISessionRunnerDirectory? runners, CancellationToken ct)
-    {
-        if (!RemoteWorkspaceService.IsEligible(task) || string.IsNullOrWhiteSpace(task.RemoteWorktreePath))
-            return null;
+    internal static bool HasStoppedMirror(AgentTask task) =>
+        RemoteWorkspaceService.IsEligible(task) && !string.IsNullOrWhiteSpace(task.RemoteWorktreePath);
 
+    private static readonly TimeSpan StoppedMirrorBudget = TimeSpan.FromSeconds(15);
+
+    internal static async Task<string?> InspectStoppedMirrorAsync(
+        AgentTask task, ISessionRunnerDirectory? runners, TimeProvider clock)
+    {
         PhoneHomeWorkspacePublishResponse? mirror = null;
         var baseline = TaskProgressJson.TryReadBaseline(task.ProgressBaselineJson)?.Primary?.LocalSha ?? task.WorktreeBaseSha;
         if (runners is not null && baseline is not null)
         {
+            using var budget = new CancellationTokenSource(StoppedMirrorBudget, clock);
             try
             {
-                mirror = await new PhoneHomeRunnerMirrorPublisher(runners).InspectAsync(task, baseline, ct);
+                mirror = await new PhoneHomeRunnerMirrorPublisher(runners).InspectAsync(task, baseline, budget.Token);
             }
-            catch (Exception) when (!ct.IsCancellationRequested)
+            catch (Exception)
             {
                 // Inspection is best effort. Never put a transport error in the caller's note.
             }
@@ -2614,14 +2615,17 @@ public sealed partial class AgentTaskReplyService
     }
 
     private static string? MirrorWarning(AgentTask task, string? tip, string? relation, bool? dirty,
-        string? inspection, string[]? commits)
+        string? inspection, string[]? commits, bool pushed = false)
     {
         var issues = new List<string>();
         if (dirty == true) issues.Add("dirty files");
         if (inspection == "not_on_branch") issues.Add("detached HEAD or on another branch");
         if (inspection == "sequencer_active") issues.Add("stopped rebase or another Git operation in progress");
         if (relation is "behind" or "diverged") issues.Add(relation);
-        if (tip is null || inspection is "inspection_unavailable" or RemoteSettlementSyncReasons.MirrorUnavailable)
+        // Equal and successfully pushed tips are already accounted for by the exact ref.
+        if (commits is null && !pushed && relation is not (null or "equal"))
+            issues.Add("commits could not be checked");
+        else if (tip is null || inspection is "inspection_unavailable" or RemoteSettlementSyncReasons.MirrorUnavailable)
             issues.Add("could not be inspected for unpublished commits");
 
         var location = $"Runner mirror {task.RemoteWorktreePath} on '{task.RunnerId}'";
@@ -2980,9 +2984,10 @@ public sealed partial class AgentTaskReplyService
         AgentTaskLandNotification? completion = null,
         ReviewSettlementRepair? reviewRepair = null,
         RetainedQuestionBlock? questionBlock = null,
-        ResolvedOwner? resolvedOwner = null)
+        ResolvedOwner? resolvedOwner = null,
+        bool inspectStoppedMirror = false)
     {
-        // Reuse the durable outbox (also used by dispatch warnings). Its immutable body and
+        // Reuse the durable outbox (also used by dispatch warnings). The original report and
         // source event commit with settlement and any spawned child, before queue insertion.
         // CARD-0544 D-9: one producer per settlement event. A profile-v1 obligation already added
         // to this tracker (TaskCompletionNotification.Applies) supersedes this legacy mint.
@@ -2996,22 +3001,26 @@ public sealed partial class AgentTaskReplyService
                     || git.StartsWith("commit refused:", StringComparison.Ordinal)
                     || git.Contains("commit task", StringComparison.Ordinal))))
             && task.ReplyTo == AgentTaskReplyTo.Session && task.ParentSessionId is not null;
-        Guid? completionNotificationId = null;
+        var notification = completion;
         if (durableCompletion)
         {
             var note = await BuildParentNoteAsync(task, report, ct, workspaceNote, warning, drift, git,
                 questionBlock: questionBlock);
             var source = db.AddedTerminalEvent(task.Id);
-            completionNotificationId = Guid.NewGuid();
-            db.AddNotification(new AgentTaskLandNotification
+            notification = new AgentTaskLandNotification
             {
-                Id = completionNotificationId.Value, TaskId = task.Id, SourceEventId = source.Id,
+                Id = Guid.NewGuid(), TaskId = task.Id, SourceEventId = source.Id,
                 Kind = LandNotificationKind.TaskCompletion, ReplyTo = task.ReplyTo,
                 ParentSessionId = task.ParentSessionId, Body = note.Body,
                 ContentDigest = DelegationNoteDigest.Compute(report), CreatedAt = now, NextAttemptAt = now,
                 State = LandNotificationState.Queued,
-            });
+            };
+            db.AddNotification(notification);
         }
+        // Reserve the first rendering for the inspection. If this process dies the scanner
+        // can still deliver the committed report after one budget plus a save margin.
+        if (inspectStoppedMirror && notification is not null)
+            notification.NextAttemptAt = UtcNow() + StoppedMirrorBudget * 2;
         Exception? conflict = null;
         using (var observation = new RuntimePhase(_logger, _timeProvider, task.AgentSessionId ?? Guid.Empty,
             "settlement.save", task.Id))
@@ -3064,6 +3073,7 @@ public sealed partial class AgentTaskReplyService
                 DelegationReportFormatter.Short(task.Id), task.Status);
         }
 
+        if (inspectStoppedMirror) ct = CancellationToken.None;
         try
         {
             // CARD-0664 D-2/D-3: the settlement is committed; give back the task's Launch rows.
@@ -3079,6 +3089,24 @@ public sealed partial class AgentTaskReplyService
             if (afterPersist is not null)
                 await afterPersist(ct);
 
+            if (inspectStoppedMirror && conflict is null)
+            {
+                var extra = await InspectStoppedMirrorAsync(task, services.GetService<ISessionRunnerDirectory>(), _timeProvider);
+                if (extra is not null)
+                {
+                    db.AddEvent(NewEvent(task.Id, AgentTaskEventType.Warning, extra, UtcNow()));
+                    warning = warning is null ? extra : $"{warning}\n\n{extra}";
+                    if (notification is not null)
+                    {
+                        // Keep the snapshot, digest and source event fixed. Only enrich the
+                        // outgoing rendering, after the header every rendering must retain.
+                        var header = TaskCompletionNotification.TryReadSnapshot(notification.CompletionSnapshotJson)?.NoteHeader;
+                        notification.Body = notification.Body.Insert(header?.Length ?? notification.Body.Length, "\n\n" + extra);
+                    }
+                }
+                if (notification is not null) notification.NextAttemptAt = UtcNow();
+                if (extra is not null || notification is not null) await db.SaveAsync(ct);
+            }
             if (completion is not null)
                 await DeliverCompletionObligationAsync(completion, ct);
             else if (durableCompletion)
@@ -3086,7 +3114,7 @@ public sealed partial class AgentTaskReplyService
                 await using var deliveryScope = _scopeFactory.CreateAsyncScope();
                 var store = deliveryScope.ServiceProvider.GetRequiredService<IAgentTaskReplyStore>();
                 var notificationId = await store.LatestCompletionNotificationIdAsync(
-                    task.Id, DelegationNoteDigest.Compute(report), completionNotificationId, ct);
+                    task.Id, DelegationNoteDigest.Compute(report), notification?.Id, ct);
                 await deliveryScope.ServiceProvider.GetRequiredService<AgentTaskLandNotificationService>()
                     .ReconcileAsync(notificationId, ct);
             }
@@ -3683,6 +3711,12 @@ public sealed partial class AgentTaskReplyService
             var queued = await db.ReadNotificationQueueMessageIdAsync(completion.Id, ct);
             if (queued is not Guid queueId || _timeProvider.GetUtcNow().UtcDateTime >= deadline)
                 return;
+            // A distillation from the original snapshot would discard the post-commit warning.
+            if (completion.Body != snapshot.RawBody)
+            {
+                await db.ClearQueueHoldAsync(queueId, ct);
+                return;
+            }
             var request = new DistillRequest(snapshot.TaskId, queueId,
                 new DateTimeOffset(requested, TimeSpan.Zero), new DateTimeOffset(deadline, TimeSpan.Zero), snapshot.DistillMode);
             var distillQueue = scope.ServiceProvider.GetService<OutputDistillationQueue>();
