@@ -661,18 +661,24 @@ public sealed partial class ReleaseImpactEnvelopeTests
         public override int Read(Span<byte> buffer) => throw new InvalidOperationException("a declared oversize body was read");
     }
 
+    private enum BindingCases { Graph, Trust, ProjectPaths }
+
     [Test]
     [P2MatrixTimeout(5_000)]
-    public void GraphAndTrustBindingsRefuse(CancellationToken cancellationToken) => CheckGraphAndTrustBindings(cancellationToken, trustScenarios: false);
+    public void GraphAndTrustBindingsRefuse(CancellationToken cancellationToken) =>
+        CheckGraphAndTrustBindings(cancellationToken, BindingCases.Graph);
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     [P2MatrixTimeout(6_000)]
-    public void TrustedProjectBindingsRefuse(CancellationToken cancellationToken) => CheckGraphAndTrustBindings(cancellationToken, trustScenarios: true);
+    public void TrustedProjectBindingsRefuse(bool alternateProjects, CancellationToken cancellationToken) =>
+        CheckGraphAndTrustBindings(cancellationToken, alternateProjects ? BindingCases.ProjectPaths : BindingCases.Trust);
 
-    private static void CheckGraphAndTrustBindings(CancellationToken cancellationToken, bool trustScenarios)
+    private static void CheckGraphAndTrustBindings(CancellationToken cancellationToken, BindingCases cases)
     {
-        using var timing = new P2MatrixTiming(trustScenarios ? nameof(TrustedProjectBindingsRefuse) : nameof(GraphAndTrustBindingsRefuse),
-            cancellationToken);
+        using var timing = new P2MatrixTiming(cases == BindingCases.Graph ? nameof(GraphAndTrustBindingsRefuse)
+            : $"{nameof(TrustedProjectBindingsRefuse)}({cases})", cancellationToken);
         using var toolRepo = new RcInputFixtureRepository("p2-tool-");
         var tool = CreateP2Installation(toolRepo);
         var rows = new NightlyCaseRows();
@@ -692,10 +698,17 @@ public sealed partial class ReleaseImpactEnvelopeTests
         static bool Has(P2.Decision decision, string[] owed, string[] carry) =>
             decision.VerifiedHandle is not null && decision.Owed.Select(row => row.Chunk).SequenceEqual(owed) &&
             decision.CarryCandidates.Select(row => row.Chunk).SequenceEqual(carry) && decision.CreditedCount == 0;
-        if (trustScenarios) CheckTrust();
+        if (cases == BindingCases.Trust) CheckTrust();
+        else if (cases == BindingCases.ProjectPaths) CheckProjectPaths();
         else CheckGraph();
-        CheckAdmissionRoster("graph-and-trust", rows, roster, timing,
-            id => id.StartsWith("T.trust.", StringComparison.Ordinal) == trustScenarios);
+        CheckAdmissionRoster("graph-and-trust", rows, roster, timing, id => Group(id) == cases);
+
+        static BindingCases Group(string id)
+        {
+            if (!id.StartsWith("T.trust.", StringComparison.Ordinal)) return BindingCases.Graph;
+            return id.Split('.')[2] is "candidateOnly" or "directHit" or "bypass"
+                ? BindingCases.ProjectPaths : BindingCases.Trust;
+        }
 
         void CheckGraph()
         {
@@ -762,7 +775,11 @@ public sealed partial class ReleaseImpactEnvelopeTests
                 ("contractDrift", timing.Prepare(trust.Request, trust.Chunks, trust.Authority(ownExecuted: true, contractDrift: true))),
             })
                 TrustRefusal(trust, proof, id);
+        }
 
+        // Each path needs a distinct committed graph, independent of the four proofs above.
+        void CheckProjectPaths()
+        {
             timing.Phase("candidate-only trust");
             using (var candidateOnly = P2World.Create(tool, trust: true, candidateOnlyTrust: true))
                 TrustRefusal(candidateOnly, timing.Prepare(candidateOnly.Request, candidateOnly.Chunks, candidateOnly.Authority(ownExecuted: true)), "candidateOnly");

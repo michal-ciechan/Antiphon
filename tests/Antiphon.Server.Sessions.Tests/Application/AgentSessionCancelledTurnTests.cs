@@ -623,6 +623,7 @@ public sealed class AgentSessionCancelledTurnTests
         var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
         await using var db = new AppDbContext(options);
         var scratch = Directory.CreateTempSubdirectory("c1322-session-");
+        var asyncOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
             var card = CreateCard(scratch.FullName);
@@ -645,13 +646,10 @@ public sealed class AgentSessionCancelledTurnTests
             });
             var runtime = new AgentSessionRuntime(
                 events, settings, scopes, clock, NullLogger<AgentSessionRuntime>.Instance);
-            var adapter = new FakeAgentProtocolAdapter
-            {
-                RegisterOnStart = runtime,
-                PromptOutput = "Partial diagnostic response",
-                TurnCompleted = completed,
-                TurnStopReason = stopReason
-            };
+            var adapter = EchoWorld.CreateAdapter(runtime);
+            adapter.PromptOutputGate = asyncOutput.Task;
+            adapter.TurnCompleted = completed;
+            adapter.TurnStopReason = stopReason;
             var hooks = new RecordingHooks();
             var service = new AgentSessionService(
                 new AgentSessionStore(db),
@@ -790,6 +788,7 @@ public sealed class AgentSessionCancelledTurnTests
         }
         finally
         {
+            asyncOutput.TrySetResult();
             Directory.Delete(scratch.FullName, recursive: true);
         }
     }
