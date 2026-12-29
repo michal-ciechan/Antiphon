@@ -131,3 +131,4 @@ The repair reruns red selections with their full classes in CP-4, CP-6, CP-15, C
 | CP-103 | repair | tests/Antiphon.Tests.Scripts | affected-103 | `/*/*/(ImpactedClassesSelectorTests*)/*` | R-2 | pass | 1 | 5 |
 | CP-104 | repair | tests/Antiphon.Tests.Tui | affected-104 | `/*/*/(PtyConditionalReadClientTests*)/*` | R-2 | pass | 1 | 5 |
 | CP-105 | repair | tests/Antiphon.Tests | pickup-pool | `/*/*/(GitHubReviewPickupAdmissionTests*)\|(AgentTaskPoolTests*)/*` | D-2, V-4 | pass | 2 | 8 |
+| CP-106 | pair | tests/Antiphon.Server.PhoneHome.Tests | paired-cancels | `/*/*/PhoneHomeReconciliationTests/C2883_Repair_two_cancel_deadlines_*` | V-2 | before fix | 2 | 3 |
