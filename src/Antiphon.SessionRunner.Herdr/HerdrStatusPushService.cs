@@ -135,9 +135,9 @@ internal sealed class HerdrStatusPushService : BackgroundService
             ["antiphon-state"] = reason is null ? verdict : $"{verdict}:{reason}",
             ["antiphon-as-of"] = asOf?.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ"),
         };
-        await _client.PaneReportMetadataAsync(new HerdrPaneReportMetadataParams(
+        await _client.ChangeAsync(ct, token => _client.PaneReportMetadataAsync(new HerdrPaneReportMetadataParams(
             state.PaneId, HerdrSources.Antiphon, tokens, TtlMs: Math.Max(1, _settings.StatusPush.TtlSeconds) * 1000L,
-            Seq: checked((ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), StateLabels: labels), ct);
+            Seq: checked((ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), StateLabels: labels), token));
         state.Verdict = verdict;
         state.Reason = reason;
         state.LastPushUtc = now;
@@ -147,15 +147,15 @@ internal sealed class HerdrStatusPushService : BackgroundService
     {
         try
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-            timeout.CancelAfter(Math.Max(1, _settings.StatusPush.ExitClearTimeoutMs));
-            await _client.PaneReportMetadataAsync(new HerdrPaneReportMetadataParams(state.PaneId, HerdrSources.Antiphon,
+            var clear = new HerdrPaneReportMetadataParams(state.PaneId, HerdrSources.Antiphon,
                 new Dictionary<string, string?> { ["antiphon-state"] = null, ["antiphon-as-of"] = null },
-                ClearStateLabels: true, Seq: checked((ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())), timeout.Token);
+                ClearStateLabels: true, Seq: checked((ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+            await _client.ChangeAsync(stoppingToken, token => _client.PaneReportMetadataAsync(clear, token),
+                TimeSpan.FromMilliseconds(Math.Max(1, _settings.StatusPush.ExitClearTimeoutMs)));
         }
-        catch (Exception ex) when (ex is HerdrApiException or HerdrBackendUnavailableException or OperationCanceledException)
+        catch (Exception ex) when (ex is HerdrApiException or HerdrBackendUnavailableException or HerdrResultUnknownException or OperationCanceledException)
         {
-            _logger.LogDebug(ex, "Could not clear Herdr display metadata for exited session pane {PaneId}", state.PaneId);
+            _logger.LogDebug(ex, "Herdr display metadata clear unconfirmed for exited session pane {PaneId}", state.PaneId);
         }
     }
 

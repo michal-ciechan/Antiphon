@@ -13,7 +13,7 @@ The earlier V-1 and V-3 and their manual work remain on the reviewed base.
 
 ## Cost and controls
 
-Reuse the isolated database clone and in-process HTTP fixture. The delayed reply costs seven seconds after the request signal. Other deadlines use fake time. The new tests start no external processes except one Unix cross-user listener when privileged. No PC rows. Use --analyzers for Final. CP-4 includes CP-2 and CP-14 includes CP-13.
+Reuse the isolated database clone and in-process HTTP fixture. The delayed reply costs seven seconds after the request signal. Other deadlines use fake time. The new tests start no external processes except one Unix cross-user listener when privileged. Guarded live disposal is compile-only. No PC rows. Use --analyzers for Final. CP-4 includes CP-2 and CP-14 includes CP-13.
 
 ### Checkpoints
 
@@ -26,5 +26,5 @@ Reuse the isolated database clone and in-process HTTP fixture. The delayed reply
 | CP-7 | Final | CP-14 | guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)/*` | R-2 | Nine guards | 9 | 4 |
 | CP-8 | Final | CP-14 | roster | `/*/*/WindowsUnitPlatformAdmissionInvariantTests/C1210_Roster_closure_matches_source_gates` | R-1, R-2 | Native skip roster closure | 1 | 2 |
 | CP-9 | Final | tests/Antiphon.Tests.Invariants | skips | `/*/*/(PlatformSkipGuardTests*)\|(TestFixtureCleanupGuardTests*)/*` | R-1, R-2 | Skip counts and fixture cleanup | 2 | 3 |
-| CP-15 | Final | CP-4 | callers | `/*/*/(HerdrStatusPushTests*)\|(HerdrLaunchShapeTests*)\|(HerdrNamedTabPlacementTests*)\|(HerdrAttachTests*)\|(HerdrPaneChildKillTests*)\|(HerdrPaneDisposalServiceTests*)/*` | R-1 | Changing callers | 6 | 4 |
+| CP-15 | Final | CP-4 | callers | `/*/*/(HerdrStatusPushTests*)\|(HerdrLaunchShapeTests*)\|(HerdrNamedTabPlacementTests*)\|(HerdrAttachTests*)\|(HerdrPaneChildKillTests*)\|(HerdrPaneDisposalServiceTests*)\|(HerdrContractTests*)/*` | R-1 | Changing callers and cleanup (real target gated) | 7 | 4 |
 | CP-16 | Final | tests/Antiphon.SessionRunner.Tests | dispatcher | `/*/*/C0824WorkspaceSlotCustodyTests/*` | R-2 | Dispatcher mutation lock impact | 1 | 4 |

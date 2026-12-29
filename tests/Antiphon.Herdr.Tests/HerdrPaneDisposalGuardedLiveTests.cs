@@ -49,8 +49,8 @@ public sealed class HerdrPaneDisposalGuardedLiveTests
             var command = background
                 ? "$p = Start-Process -FilePath $env:ComSpec -ArgumentList '/c ping -t 127.0.0.1 > nul' -PassThru -WindowStyle Hidden; $p.Id | Set-Content -LiteralPath '" + heartbeat + "'"
                 : "Set-Content -LiteralPath '" + heartbeat + "' -Value ready; ping.exe -t 127.0.0.1";
-            await h.Client.PaneSendTextAsync(h.Pane, command, default);
-            await h.Client.SendRequestAsync("pane.send_keys", new { pane_id = h.Pane, keys = new[] { "Enter" } }, default);
+            await h.Client.ChangeAsync(default, token => h.Client.PaneSendTextAsync(h.Pane, command, token));
+            await h.Client.ChangeAsync(default, token => h.Client.SendRequestAsync("pane.send_keys", new { pane_id = h.Pane, keys = new[] { "Enter" } }, token));
             for (var i = 0; i < 100 && !File.Exists(heartbeat); i++) await Task.Delay(50);
             File.Exists(heartbeat).ShouldBeTrue("owned foreign process must start before the final check");
             // Wait for the independent OS census, not a sidecar or screen redraw.
@@ -77,7 +77,7 @@ public sealed class HerdrPaneDisposalGuardedLiveTests
         var finalInspection = h.Backend.Inspections + 2;
         h.Backend.BeforeInspect = async n =>
         {
-            if (n == finalInspection) await h.Client.SendRequestAsync("pane.move", new { pane_id = h.Pane, destination = new { type = "new_tab", label = "moved by owned test" } }, default);
+            if (n == finalInspection) await h.Client.ChangeAsync(default, token => h.Client.SendRequestAsync("pane.move", new { pane_id = h.Pane, destination = new { type = "new_tab", label = "moved by owned test" } }, token));
         };
         var r = await h.Service.ExecuteAsync(h.Request(p), default);
         r.Outcome.ShouldBe("Refused"); h.Backend.Closes.ShouldBe(0);
@@ -145,10 +145,10 @@ public sealed class HerdrPaneDisposalGuardedLiveTests
             }
             info.ShouldNotBeNull(); info.InstanceId.ShouldStartWith(_server.Id + ":");
             Console.WriteLine($"C461 isolated Herdr {_session}: version={info.Version} protocol={info.Protocol} instance={info.InstanceId} root={Root}");
-            var created = await Client.WorkspaceCreateAsync(Root, "C461 isolated", default);
+            var created = await Client.ChangeAsync(default, token => Client.WorkspaceCreateAsync(Root, "C461 isolated", token));
             Pane = created.RootPane.PaneId;
-            var tab = await Client.TabCreateAsync(created.WorkspaceId, Root, null, "sentinel", default); Sentinel = tab.InitialPaneId;
-            await Client.SendRequestAsync("pane.report_metadata", new { pane_id = Pane, source = "antiphon", tokens = new Dictionary<string, string> { ["antiphon-session"] = Session.ToString("D") } }, default);
+            var tab = await Client.ChangeAsync(default, token => Client.TabCreateAsync(created.WorkspaceId, Root, null, "sentinel", token)); Sentinel = tab.InitialPaneId;
+            await Client.ChangeAsync(default, token => Client.SendRequestAsync("pane.report_metadata", new { pane_id = Pane, source = "antiphon", tokens = new Dictionary<string, string> { ["antiphon-session"] = Session.ToString("D") } }, token));
             var settings = new SessionRunnerSettings { SessionLogPath = Path.Combine(Root, "runner") };
             Runtime = new(Options.Create(settings), NullLogger<SessionRunnerRuntime>.Instance, Client);
             Backend = new(new HerdrDisposalBackend(Client, Runtime, new(settings.SessionLogPath), new HerdrDisposalProcessInspector()));
@@ -165,8 +165,8 @@ public sealed class HerdrPaneDisposalGuardedLiveTests
             // A renamed Windows command interpreter is an inert dummy, with no provider home,
             // network client or authentication. Exact recorded OS identity is the proof arm.
             var dummy = Path.Combine(Root, "codex.exe"); File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), dummy);
-            await Client.PaneSendTextAsync(Pane, "& '" + dummy + "' /d /q /k", default);
-            await Client.PaneSendKeysAsync(Pane, ["Enter"], default);
+            await Client.ChangeAsync(default, token => Client.PaneSendTextAsync(Pane, "& '" + dummy + "' /d /q /k", token));
+            await Client.ChangeAsync(default, token => Client.PaneSendKeysAsync(Pane, ["Enter"], token));
             for (var i = 0; i < 200; i++)
             {
                 var pane = await Client.PaneGetAsync(Pane, default);

@@ -992,6 +992,8 @@ public sealed class PhoneHomeRunnerClient : IPhoneHomeRunnerClient, IVerificatio
         var detail = frame.ErrorDetail ?? "Phone-home command failed.";
         if (code == PhoneHomeProblemTypes.SpillWriteFailedBeforeInput)
             throw new RunnerSpillWriteException();
+        if (code == HerdrProblemTypes.ResultUnknown)
+            throw new IOException(detail);
         throw frame.StatusCode switch
         {
             404 => new RunnerProblemException(404, detail, code),

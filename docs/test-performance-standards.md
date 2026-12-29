@@ -214,9 +214,23 @@ use one local endpoint or synthetic home per case. The new Herdr request and Gro
 configuration cases start no children. A request signal gates the fake clock, and
 the assertions check cancellation, availability, event delivery and peer identity.
 The owned peer case reuses one pwsh process for two calls, about 0.6 seconds of
-Windows startup. Each connection checks the socket and its parent once. Grok
+Windows startup. The original endpoint guard checked the socket and its parent once. Grok
 fixtures create an empty repository in process with libgit2. Only the separate
 offline comparison needs a shell and two CLI inspections.
+
+The [CARD-0872 repair](superpowers/plans/2026-12-29-card-0872-reply-repair.md)
+checks the connected peer once. The queue case uses one clone of the shared
+PostgreSQL template, an in-process HTTP host, one seeded pane, one message and
+two flushes. It waits seven real seconds from receipt of the body to exercise the
+production deadline. The Linux red case took 20.63 seconds including setup.
+Phone-home uses one loopback peer (1.91 seconds). The other deadlines use the
+request signal and fake time. No new case starts a child on Windows or unprivileged
+Linux. A privileged Unix test starts one Perl listener as nobody. The transport
+class keeps its existing process limiter for native children. Independent endpoints
+and session IDs need no new lock. The checks inspect a bounded request list and
+the stored attempt without repeated setup, filesystem scans or retries. The final
+client and caller rows share one analyzer build, as do the queue and its policy
+and roster checks. The other projects cover skip policy and dispatcher impact.
 
 Standing recovery keeps its isolated database state and existing process limiter.
 Each trial needs a fresh PtyHost and FakeClaude to exercise process exit, matching

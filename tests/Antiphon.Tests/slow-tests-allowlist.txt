@@ -128,6 +128,8 @@ Antiphon.Tests.Application.AgentTaskWorktreeLockOutcomeTests
 Antiphon.Tests.Application.HerdrPlacementSettingsTests
 # CARD-0462: named before-queue refusal with real host/database startup; measured 26.81s cold case.
 Antiphon.Tests.Application.HerdrPlacementPreflightTests
+# CARD-0872: isolated queue and HTTP fixture with a real seven-second Herdr reply, 20.6s cold on Linux.
+Antiphon.Tests.Application.HerdrQueueReplyTests
 # CARD-0544: V-4 real settlement/queue/scanner delivery matrix (restart and cut rows, ~4 min).
 Antiphon.Tests.Application.VerificationRoundDeliveryTests
 # CARD-1205 T37..T46 compose real settlement, PostgreSQL, scratch Git and recipient ingestion/cuts.
