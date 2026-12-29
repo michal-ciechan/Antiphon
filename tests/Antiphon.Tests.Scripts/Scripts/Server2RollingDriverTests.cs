@@ -463,13 +463,15 @@ public sealed class Server2RollingDriverTests
 
     // ---- T-20: the cold marker survives the parent's image cleanup (CARD-0927/CARD-0973) ----
 
+    private static readonly TimeSpan MarkerProcessTimeout = TimeSpan.FromSeconds(30);
+
     private static string? MarkerShell()
     {
         // Probe the shell that actually executes the marker reader, once per run (the driver's Test-C973Jq).
         try
         {
             var start = OperatingSystem.IsWindows() ? new ProcessStartInfo("wsl", ["-e", "bash", "-c", "command -v jq"]) : new ProcessStartInfo("bash", ["-c", "command -v jq"]);
-            return CaptureMarkerProcess(start, TimeSpan.FromSeconds(30))?.ExitCode == 0
+            return CaptureMarkerProcess(start, MarkerProcessTimeout)?.ExitCode == 0
                 ? (OperatingSystem.IsWindows() ? "wsl" : "bash") : null;
         }
         catch (Exception) { return null; }
@@ -479,12 +481,22 @@ public sealed class Server2RollingDriverTests
     {
         start.RedirectStandardOutput = true;
         start.RedirectStandardError = true;
+        using var deadline = new CancellationTokenSource(timeout);
         using var process = Process.Start(start)!;
-        var output = process.StandardOutput.ReadToEnd();
-        var error = process.StandardError.ReadToEnd();
-        if (process.WaitForExit((int)timeout.TotalMilliseconds)) return (process.ExitCode, output, error);
-        process.Kill(entireProcessTree: true);
-        return null;
+        var output = process.StandardOutput.ReadToEndAsync(deadline.Token);
+        var error = process.StandardError.ReadToEndAsync(deadline.Token);
+        try
+        {
+            Task.WhenAll(output, error, process.WaitForExitAsync(deadline.Token)).GetAwaiter().GetResult();
+            return (process.ExitCode, output.Result, error.Result);
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        {
+            try { process.Kill(entireProcessTree: true); }
+            catch (InvalidOperationException) when (process.HasExited) { }
+            process.WaitForExit();
+            return null;
+        }
     }
 
     [Test]
@@ -500,34 +512,24 @@ public sealed class Server2RollingDriverTests
     private static string Linux(string shell, string path)
     {
         if (shell != "wsl") return path;
-        var start = new ProcessStartInfo("wsl", ["-e", "wslpath", "-u", path]) { RedirectStandardOutput = true };
-        using var p = Process.Start(start)!;
-        var text = p.StandardOutput.ReadToEnd().Trim();
-        p.WaitForExit();
-        if (p.ExitCode != 0) throw new InvalidOperationException("C973 WSL fixture path conversion failed");
-        return text;
+        var result = CaptureMarkerProcess(new ProcessStartInfo("wsl", ["-e", "wslpath", "-u", path]), MarkerProcessTimeout);
+        if (result is not { ExitCode: 0 } converted)
+            throw new InvalidOperationException("C973 WSL fixture path conversion failed or timed out");
+        return converted.Output.Trim();
     }
 
     // The real cold reader and the Docker boundary fake: deploy-parent retires the seed image after its ready check.
-    private static Func<string, JsonObject, int> Reader(string shell) => (hostCase, state) =>
+    private static Func<string, JsonObject, int> Reader(string shell, string markerReader, string remote, string marker) => (hostCase, state) =>
     {
         var reader = hostCase == "deploy-parent" ? "case_deploy_parent" : "case_verify_runner_caches";
-        var paths = new[]
-        {
-            Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "fixtures", "c973-marker-reader.sh"),
-            Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "c590-remote.sh"),
-            S(state["markerPath"]),
-        }.Select(p => Linux(shell, p)).ToArray();
         var args = new List<string>();
         if (shell == "wsl") args.AddRange(["-e", "bash"]);
-        args.AddRange([paths[0], paths[1], reader, paths[2], B(state["seedImageAvailable"]) ? "1" : "0", "1", S(state["markerVariant"])]);
-        var start = new ProcessStartInfo(shell, args) { RedirectStandardOutput = true, RedirectStandardError = true };
-        using var p = Process.Start(start)!;
-        p.StandardOutput.ReadToEnd();
+        args.AddRange([markerReader, remote, reader, marker, B(state["seedImageAvailable"]) ? "1" : "0", "1", S(state["markerVariant"])]);
+        var result = CaptureMarkerProcess(new ProcessStartInfo(shell, args), MarkerProcessTimeout)
+            ?? throw new InvalidOperationException("C973 marker reader timed out");
         // The fixture loads the production functions by name; one it does not load would only be a line here.
-        p.StandardError.ReadToEnd().ShouldNotContain("command not found");
-        p.WaitForExit();
-        return p.ExitCode;
+        result.Error.ShouldNotContain("command not found");
+        return result.ExitCode;
     };
 
     [Test]
@@ -543,16 +545,17 @@ public sealed class Server2RollingDriverTests
             Console.WriteLine("C973_SKIPPED jq-missing: T-20 marker-reader groups need jq (CARD-0927)");
             return;
         }
+        var markerReader = Linux(shell, Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "fixtures", "c973-marker-reader.sh"));
+        var remote = Linux(shell, Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "c590-remote.sh"));
         Driven Marker(string scenario, JsonObject set)
         {
             return RunC727(scenario, "redeploy-old", set, prepare: world =>
             {
                 var marker = Path.Combine(world.Root, "seed-accepted");
                 File.Copy(Path.Combine(DelegateScriptRunner.RepoRoot, "scripts", "fixtures", "c973-cold-seed-accepted.txt"), marker);
-                world.State["markerPath"] = marker;
                 if (!set.ContainsKey("markerVariant")) world.State["markerVariant"] = "valid";
                 if (!set.ContainsKey("seedImageAvailable")) world.State["seedImageAvailable"] = true;
-                world.MarkerReader = Reader(shell);
+                world.MarkerReader = Reader(shell, markerReader, remote, Linux(shell, marker));
             });
         }
         var t = Marker("cold-marker-pruned", Set(("oldDraining", true)));
