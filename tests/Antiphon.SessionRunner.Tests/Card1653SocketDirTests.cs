@@ -35,8 +35,8 @@ public class Card1653SocketDirTests
         var root = NewRoot();
         var source = PtyHostFakeHost.WriteFakeHostSource(root);
         Directory.CreateDirectory(Path.Combine(root, "fake-host.pid"));
-        // The pre-fix launcher can start a child despite the failed write. Give that child no work.
-        File.WriteAllText(Path.Combine(source, "fakePtyHost.exe"), "#!/bin/sh\nexit 0\n");
+        // The pre-fix launcher leaves this child running. Keep its independent lifetime short.
+        File.WriteAllText(Path.Combine(source, "fakePtyHost.exe"), "#!/bin/sh\nexec sleep 1\n");
         using var launcher = Process.Start(new ProcessStartInfo(Path.Combine(source, PtyHostLauncher.HostExeName))
         {
             RedirectStandardOutput = true,
@@ -46,6 +46,7 @@ public class Card1653SocketDirTests
 
         launcher.ExitCode.ShouldNotBe(0);
         (await launcher.StandardOutput.ReadToEndAsync(cancellationToken)).ShouldBeEmpty();
+        (await launcher.StandardError.ReadToEndAsync(cancellationToken)).ShouldContain("fake-host.pid");
     }
 
     [Test]
@@ -251,7 +252,7 @@ public class Card1653SocketDirTests
         var settings = FakeHostSettings(root);
         settings.PtyHostSocketDir = link;
         var sessionId = Guid.NewGuid();
-        var runtime = new SessionRunnerRuntime(Options.Create(settings), new PtyHostStrangerWorld.RecordingLogger());
+        await using var runtime = new SessionRunnerRuntime(Options.Create(settings), new PtyHostStrangerWorld.RecordingLogger());
         var pidFile = Path.Combine(root, "fake-host.pid");
         try
         {
@@ -270,8 +271,7 @@ public class Card1653SocketDirTests
         }
         finally
         {
-            KillPidFile(pidFile);
-            await runtime.DisposeAsync();
+            await PtyHostFakeHost.StopPublishedAsync(pidFile);
         }
     }
 
@@ -363,7 +363,7 @@ public class Card1653SocketDirTests
         await using var peer = await PtyHostFakeHost.FakePeer.StartAsync(
             Path.Combine(settings.ResolvedPtyHostSocketDir, sessionId.ToString("N")),
             new HelloAckMessage(PtyHostProtocol.Version, "c1653-fake", sessionId, PtyHostStatus.WaitingForLaunch, [], Guid.NewGuid()));
-        var runtime = new SessionRunnerRuntime(Options.Create(settings), logger);
+        await using var runtime = new SessionRunnerRuntime(Options.Create(settings), logger);
         var pidFile = Path.Combine(root, "fake-host.pid");
         try
         {
@@ -383,7 +383,7 @@ public class Card1653SocketDirTests
                 .ShouldBe([$"{MismatchToken}: launch refused for session {sessionId}"]);
 
             File.Exists(pidFile).ShouldBeTrue("the fake host source ran");
-            var hostPid = int.Parse((await LiveFixtureText.ReadWithRetryAsync(pidFile)).Trim());
+            var hostPid = (await PtyHostFakeHost.ReadIdentityAsync(pidFile)).Pid;
             var probe = new SystemProcessLivenessProbe();
             var deadline = DateTime.UtcNow.AddSeconds(5);
             while (probe.IsAlive(hostPid, DateTime.UtcNow) && DateTime.UtcNow < deadline)
@@ -392,8 +392,7 @@ public class Card1653SocketDirTests
         }
         finally
         {
-            KillPidFile(pidFile);
-            await runtime.DisposeAsync();
+            await PtyHostFakeHost.StopPublishedAsync(pidFile);
         }
     }
 
@@ -505,7 +504,7 @@ public class Card1653SocketDirTests
         settings.PtyHostSocketDir = UnusableSetting("nul");
         var sessionId = Guid.NewGuid();
         var logger = new PtyHostStrangerWorld.RecordingLogger();
-        var runtime = new SessionRunnerRuntime(Options.Create(settings), logger);
+        await using var runtime = new SessionRunnerRuntime(Options.Create(settings), logger);
         var pidFile = Path.Combine(root, "fake-host.pid");
         try
         {
@@ -523,8 +522,7 @@ public class Card1653SocketDirTests
         }
         finally
         {
-            KillPidFile(pidFile);
-            await runtime.DisposeAsync();
+            await PtyHostFakeHost.StopPublishedAsync(pidFile);
         }
     }
 
@@ -671,13 +669,6 @@ public class Card1653SocketDirTests
     {
         while (error.InnerException is { } inner) error = inner;
         return error;
-    }
-
-    private static void KillPidFile(string pidFile)
-    {
-        if (File.Exists(pidFile)
-            && int.TryParse(LiveFixtureText.ReadWithRetryAsync(pidFile).GetAwaiter().GetResult().Trim(), out var pid))
-            KillBestEffort(pid);
     }
 
     private static void KillBestEffort(int? pid)
