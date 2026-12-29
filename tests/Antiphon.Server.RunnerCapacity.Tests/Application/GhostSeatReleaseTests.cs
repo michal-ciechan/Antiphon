@@ -37,6 +37,49 @@ public sealed class GhostSeatReleaseTests
     private static readonly DateTimeOffset Now = new(2026, 11, 5, 12, 0, 0, TimeSpan.Zero);
 
     [Test]
+    [Arguments("idle")]
+    [Arguments("working")]
+    [Arguments("replacement")]
+    [Arguments("draft")]
+    [Arguments("wrong reply")]
+    public async Task C2857_Deadline_without_a_report_releases_only_its_proven_idle_remote_seat(string scenario, CancellationToken ct)
+    {
+        await using var world = await World.StartAsync();
+        var task = await world.SeedFailedAsync(0, null, null, kind: AgentKind.Codex);
+        await world.ListFreshDispatchAsync();
+        await using var db = world.Open();
+        var session = await db.AgentSessions.SingleAsync(ct);
+        var generation = session.StartedAt;
+        await db.AgentTasks.ExecuteUpdateAsync(u => u.SetProperty(t => t.FailureReason, "overdue-task deadline"), ct);
+        await db.TranscriptEntries.Where(t => t.Sequence == 2)
+            .ExecuteUpdateAsync(u => u.SetProperty(t => t.CreatedAt, Now.UtcDateTime.AddSeconds(-1)), ct);
+        var remote = world.Directory.Remote = new DesktopRunner
+        {
+            Store = session.RunnerStoreId!.Value,
+            Live = world.Directory.Listed.Single() with
+            {
+                TaskConversations = [new(task.Id, task.Attempt, generation, "native")],
+            },
+            Captured = true,
+        };
+        await world.RetireAsync();
+        remote.Stops.ShouldBe(0);
+        world.Advance(TimeSpan.FromMinutes(3));
+        if (scenario == "working") remote.Busy = true;
+        if (scenario == "replacement") remote.Live = remote.Live with { AcceptedStartedAt = generation.AddMinutes(1) };
+        if (scenario == "draft") await world.Runtime.SendInteractiveInputAsync(session.Id, "draft", ct);
+        if (scenario == "wrong reply") remote.WrongGeneration = true;
+        await world.RetireAsync();
+
+        world.Client.SlotReleases.ShouldBeEmpty();
+        world.Stopper.Killed.ShouldBeEmpty();
+        (await world.TaskStatusAsync()).ShouldBe(AgentTaskStatus.Failed);
+        remote.Stops.ShouldBe(scenario is "idle" or "working" or "wrong reply" ? 1 : 0);
+        (await world.SessionStatusAsync()).ShouldBe(scenario == "idle" ? SessionStatus.Stopped : SessionStatus.Running);
+        (await world.AgentStatusAsync()).ShouldBe(scenario == "idle" ? AgentStatus.Stopped : AgentStatus.Idle);
+    }
+
+    [Test]
     [MatrixDataSource]
     public async Task C2773_Navigation_alone_allows_used_seat_release(
         [Matrix(AgentTaskStatus.Failed, AgentTaskStatus.Succeeded)] AgentTaskStatus status,
@@ -970,12 +1013,14 @@ public sealed class GhostSeatReleaseTests
         public Guid Store { get; set; } = Guid.NewGuid();
         public SessionRunnerSessionDto Live { get; set; } = null!;
         public bool Busy, Stale;
+        public bool Captured, WrongGeneration;
         public int Stops, Reads;
         private bool _observed;
 
         public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct) =>
             Task.FromResult<RunnerCapabilitiesDto?>(new("pty", "pty", "", false,
-                Features: [RunnerCapabilityFeatures.TerminalSeatReleaseV1], RunnerStoreId: Store));
+                Features: Captured ? [RunnerCapabilityFeatures.TerminalSeatReleaseV1, RunnerCapabilityFeatures.TerminalSeatDeliveryEvidenceV1]
+                    : [RunnerCapabilityFeatures.TerminalSeatReleaseV1], RunnerStoreId: Store));
         public Task<SessionRunnerSessionDto> GetAsync(Guid sessionId, CancellationToken ct)
         {
             Reads++;
@@ -984,20 +1029,22 @@ public sealed class GhostSeatReleaseTests
         public Task<TerminalSeatObservation> ObserveTerminalSeatAsync(Guid id, TerminalSeatObservationRequest request, CancellationToken ct)
         {
             var matches = id == Live.SessionId && Live.ExitCode is null && request.ExpectedRunnerStoreId == Store
-                && request.ExpectedAcceptedStartedAt == Live.AcceptedStartedAt && request.PromptBindingIdentity == "native";
+                && request.ExpectedAcceptedStartedAt == Live.AcceptedStartedAt
+                && (Captured ? request.UseCapturedDeliveryEvidence : request.PromptBindingIdentity == "native");
             var ready = matches && _observed;
             _observed = matches;
             return Task.FromResult(new TerminalSeatObservation(ready ? TerminalSeatQualificationStatus.Qualified
                 : matches ? TerminalSeatQualificationStatus.Waiting : TerminalSeatQualificationStatus.Unknown,
                 new(TerminalTranscriptReadStatus.Success, TerminalTranscriptVerdict.Idle, "native", "file", 40, 2, 2, 1),
-                ready ? "proof" : null));
+                ready ? "proof" : null, ready && Captured ? TimeSpan.FromMinutes(2) : default));
         }
         public Task<TerminalSeatReleaseResult> ReleaseTerminalSeatAsync(Guid id, TerminalSeatReleaseRequest request, CancellationToken ct)
         {
             Stops++;
             return Task.FromResult(new TerminalSeatReleaseResult(id, Stale ? Guid.NewGuid() : request.ActionId,
                 Busy ? TerminalSeatReleaseOutcome.Working : request.Token == "proof" && _observed
-                    ? TerminalSeatReleaseOutcome.Released : TerminalSeatReleaseOutcome.StaleObservation, Live.AcceptedStartedAt));
+                    ? TerminalSeatReleaseOutcome.Released : TerminalSeatReleaseOutcome.StaleObservation,
+                WrongGeneration ? Live.AcceptedStartedAt?.AddMinutes(1) : Live.AcceptedStartedAt));
         }
         public Task<IReadOnlyList<SessionRunnerSessionDto>> ListAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<SessionRunnerSessionDto>>([Live]);
         public Task<SessionRunnerSessionDto> StartAsync(Guid id, AgentLaunchSpec spec, CancellationToken ct) => throw new NotSupportedException();
@@ -1566,11 +1613,12 @@ public sealed class GhostSeatReleaseTests
         public bool Offline { get; set; }
         public int OfflineResolves { get; private set; }
         public DesktopRunner? Desktop { get; set; }
+        public DesktopRunner? Remote { get; set; }
         public ISessionRunnerClient Local => (ISessionRunnerClient?)Desktop ?? client;
         public ISessionRunnerClient Resolve(string? runnerId)
         {
             if (!Offline)
-                return runnerId is null ? Local : client;
+                return runnerId is null ? Local : (ISessionRunnerClient?)Remote ?? client;
             OfflineResolves++;
             throw new ServiceUnavailableException("Runner is offline.", PhoneHomeProblemTypes.Unavailable);
         }

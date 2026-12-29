@@ -1137,6 +1137,94 @@ public class AgentSessionServiceIntegrationTests
         intent.Message.ShouldContain("runner unreachable (c691)");
     }
 
+    [Test]
+    [Arguments("unconfirmed")]
+    [Arguments("legacy")]
+    [Arguments("replaced")]
+    [Arguments("conditional")]
+    public async Task C2857_Failed_stop_survives_reconciliation_until_its_generation_exits(string scenario)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = schema.CreateDbContext();
+        var cwd = Directory.GetCurrentDirectory();
+        var (_, session) = await AddStoppedClaudeSessionAsync(db, cwd, cwd);
+        session.Status = SessionStatus.Failed;
+        session.FailureReason = "launch verification failed";
+        session.TerminationSource = SessionTerminationSource.ProcessExit;
+        await db.SaveChangesAsync();
+        var id = session.Id;
+        var generation = SessionGeneration.Normalize(session.StartedAt);
+        var runner = new SessionReconciliationFixture.FakeRunnerClient
+        {
+            Sessions = [new(id, 123, generation, "Running", null, AgentExitReason.Unknown, 0,
+                AcceptedStartedAt: generation)],
+            KillGenerationResult = new(id, false, KillGenerationOutcomes.ExitUnconfirmed, generation),
+        };
+        await using var provider = BuildProvider(schema.ConnectionString);
+        var (service, _) = BuildServiceWithFakes(db, new MockEventBus(), provider, new FakeAgentProtocolAdapter(),
+            cwd, CreateSessionSettings(cwd), runner: runner);
+        if (scenario == "legacy") runner.Features = null;
+        if (scenario == "conditional")
+            (await service.KillGenerationAsync(id, generation, SessionTerminationSource.SystemRequest, default)).ShouldBeFalse();
+        else
+            await service.KillAsync(id, SessionTerminationSource.OperatorRequest, default);
+
+        await using var scan = schema.CreateDbContext();
+        var intent = (await scan.AgentIncidents.AsNoTracking().Where(i => i.SessionId == id &&
+            i.Kind == AgentIncidentKind.RunnerSlotReleaseIntent).ToListAsync()).ShouldHaveSingleItem();
+        intent.Severity.ShouldBe(AlertSeverity.Warning);
+        intent.FailureReason.ShouldBe($"pending:kill-generation:local:{generation.Ticks}");
+        await SessionReconciliationFixture.BuildService(scan, runner, new MockEventBus()).ScanAsync(default);
+        var stored = await scan.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == id);
+        stored.Status.ShouldBe(SessionStatus.Failed);
+        stored.FailureReason.ShouldBe("launch verification failed");
+        stored.TerminationSource.ShouldBe(SessionTerminationSource.ProcessExit);
+        stored.EndedAt.ShouldBe(SessionGeneration.Normalize(session.EndedAt!.Value));
+
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow.AddMinutes(3));
+        async Task RetryAsync()
+        {
+            await using var tick = schema.CreateDbContext();
+            await RunnerSlotService.ReconcilePendingReleasesAsync(new LocalRunnerDirectory(runner),
+                new RunnerSlotStore(tick), new EfUnitOfWork(tick), default, clock, localCustodyOnly: scenario == "legacy");
+        }
+        if (scenario == "legacy")
+        {
+            await RetryAsync();
+            runner.KillGenerationCalls.ShouldBeEmpty();
+            runner.Features = [RunnerCapabilityFeatures.SessionGenerationV1];
+            clock.Advance(TimeSpan.FromMinutes(3));
+        }
+        if (scenario == "replaced")
+        {
+            var next = generation.AddMinutes(1);
+            await db.AgentSessions.Where(s => s.Id == id).ExecuteUpdateAsync(u => u
+                .SetProperty(s => s.StartedAt, next).SetProperty(s => s.Status, SessionStatus.Running)
+                .SetProperty(s => s.FailureReason, (string?)null).SetProperty(s => s.EndedAt, (DateTime?)null));
+            runner.Sessions = [runner.Sessions.Single() with { AcceptedStartedAt = next }];
+            runner.KillGenerationResult = null;
+        }
+        else
+        {
+            runner.KillGenerationResult = new(id, false, KillGenerationOutcomes.AlreadyExited, generation.AddSeconds(1));
+            await RetryAsync();
+            (await scan.AgentIncidents.AsNoTracking().SingleAsync(i => i.Id == intent.Id))
+                .FailureReason.ShouldBe(intent.FailureReason);
+            clock.Advance(TimeSpan.FromMinutes(3));
+            runner.KillGenerationResult = new(id, false, KillGenerationOutcomes.AlreadyExited, generation);
+        }
+        var before = runner.KillGenerationCalls.Count;
+        await RetryAsync();
+        clock.Advance(TimeSpan.FromMinutes(3));
+        await RetryAsync();
+        runner.KillGenerationCalls.Count.ShouldBe(before + 1);
+        runner.KillGenerationCalls.ShouldAllBe(call => call.Expected == generation && call.SessionId == id);
+        runner.Killed.ShouldBeEmpty();
+        var final = await scan.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == id);
+        final.Status.ShouldBe(scenario == "replaced" ? SessionStatus.Running : SessionStatus.Failed);
+        final.FailureReason.ShouldBe(scenario == "replaced" ? null : "launch verification failed");
+    }
+
     // ---- CARD-2438: a kill of a finished session must not reopen it as Stopping ---------------
 
     [Test]
