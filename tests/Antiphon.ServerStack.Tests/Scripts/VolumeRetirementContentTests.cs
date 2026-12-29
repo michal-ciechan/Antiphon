@@ -827,6 +827,41 @@ public sealed class VolumeRetirementContentTests(VolumeRetirementContentSeed rep
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Selector_fixture_with_indirect_git_directory_requires_publication_proof(bool symlink)
+    {
+        NativeLinuxGate.Require(NativeLinuxReason);
+        using var fixture = new C1008HostFixture(main: false);
+        var (_, outer) = await repositories.CopyInto(fixture);
+        const string relative = ".antiphon/selector-evidence/x/fixtures/y";
+        var nested = Path.Combine(outer, relative);
+        var quoted = VolumeRetirementFixture.Quote(nested);
+        var setup = await VolumeRetirementFixture.Bash($$"""
+            set -euo pipefail
+            git init -q -b main {{quoted}}
+            git -C {{quoted}} -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit --allow-empty -qm fixture
+            """);
+        setup.Exit.ShouldBe(0, setup.Output);
+        var dotGit = Path.Combine(nested, ".git");
+        const string admin = ".fixture-admin";
+        Directory.Move(dotGit, Path.Combine(nested, admin));
+        if (symlink)
+            Directory.CreateSymbolicLink(dotGit, admin);
+        else
+            await File.WriteAllTextAsync(dotGit, $"gitdir: {admin}\n");
+
+        var preview = await VolumeRetirementFixture.Preview(fixture);
+        var output = preview.Output + await VolumeRetirementFixture.AuditText(fixture);
+        preview.Exit.ShouldBe(2, output);
+        output.ShouldContain("RecycleGitAuditUnknown");
+        output.ShouldContain("repo=repos/outer/" + relative);
+        output.ShouldNotContain("disposable-fixture classifier=selector-evidence-v1");
+        output.ShouldNotContain(VolumeRetirementFixture.ReadyMarker);
+        fixture.Removed.ShouldBeEmpty();
+    }
+
+    [Test]
     public async Task Selector_fixture_cannot_use_disposable_seed_parent_as_publication_proof()
     {
         NativeLinuxGate.Require(NativeLinuxReason);
