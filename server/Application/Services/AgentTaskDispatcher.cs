@@ -4421,9 +4421,9 @@ public sealed partial class AgentTaskDispatcher
         // The delegate's failure notice adds its own metadata and instructions. Lead with
         // recovery and keep the reason short, retaining the exact Overdue summary.
         var reason = wait is { IsWait: true }
-            ? $"Preserve the worktree and pending queue, then inspect session {sessionId} and its runner seat before choosing recovery. "
-                + "The session was not killed; its runner seat may still be occupied. An idle remote worker may be released with its checkout kept. "
-                + $"New Refine calls on this task are refused. {verdict.Summary}"
+            ? $"Keep the worktree and pending queue. Inspect session {sessionId} and its seat before recovery. "
+                + "Task Failed. The deadline did not stop the session or free its seat. "
+                + $"Idle remote seat release keeps the checkout. Refine is refused. {verdict.Summary}"
             : $"Inspect session {sessionId} and any kept checkout before retrying. "
                 + "The task is Failed, not escalated and not retried. The session was NOT killed. "
                 + $"After two proven idle minutes, the pool may release a remote worker and keep its checkout. {verdict.Summary}";
