@@ -809,7 +809,8 @@ uses its `ANTIPHON_API` base and `ANTIPHON_TASK_TOKEN` header at execution time;
 embeds the token in the prompt or URL. Confirm runner API reachability during activation.
 
 For a wedged head, inspect `GET /api/sessions/{id}/queue`: `deliveryAttempts` reaches the cap and
-`parked: true` means automatic delivery skips that row (CARD-0501).
+`parked: true` means automatic delivery skips that row (CARD-0501). Parking may fill the count up, so it is not how
+often the message was typed. `parkedText` says why it is parked and whether "Send now" works at this moment (CARD-2837).
 To clear a reviewed row, use `DELETE /api/sessions/{id}/queue/{messageId}`; the row id comes from
 that queue response. Terminal-task briefs with an empty composer are canceled by the next flush.
 

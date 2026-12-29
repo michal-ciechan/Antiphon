@@ -10,7 +10,6 @@ import {
   type SessionQueueDto,
 } from '../../api/sessions'
 import { getApiErrorMessage } from '../../api/client'
-import { useSuggestion } from '../../shared/suggestions'
 import { SmartComposer } from './SmartComposer'
 import { AbandonMessageDialog } from './AbandonMessageDialog'
 
@@ -29,7 +28,6 @@ export function SessionMessageQueue({ sessionId }: SessionMessageQueueProps) {
   const [queue, setQueue] = useState<SessionQueueDto>({ sessionId, messages: [], working: false })
   const [busy, setBusy] = useState(false)
   const [abandonId, setAbandonId] = useState<string | null>(null)
-  const saysWhy = useSuggestion('parked-message')
   const queueRef = useRef(queue)
   queueRef.current = queue
 
@@ -43,7 +41,10 @@ export function SessionMessageQueue({ sessionId }: SessionMessageQueueProps) {
       .build()
 
     const onQueueChanged = (payload: SessionQueueDto) => {
-      if (payload.sessionId === sessionId && !disposed) setQueue(payload)
+      if (payload.sessionId !== sessionId || disposed) return
+      setQueue(payload)
+      // The server does not look at the terminal for a push. Only a read says why a message is parked now.
+      if (payload.messages.some((m) => m.parked)) void load()
     }
     // The queue empties (and Working flips) on finish too — refetch to reflect it.
     const onFinished = (payload: { sessionId: string }) => {
@@ -149,8 +150,8 @@ export function SessionMessageQueue({ sessionId }: SessionMessageQueueProps) {
                         <Text size="xs" c="dimmed">attempts {m.deliveryAttempts} · last attempt {m.lastDeliveryStartedAt ? new Date(m.lastDeliveryStartedAt).toLocaleString() : 'unknown'}</Text>
                       </>
                     )}
-                    {/* CARD-0055 shipped parking with no way to see it: a message that has spent its
-                        delivery attempts stays Pending and sits here looking exactly like one that
+                    {/* CARD-0055 shipped parking with no way to see it: a parked message stays Pending
+                        and sits here looking exactly like one that
                         is about to go out, while every automatic path has already excluded it. The
                         chip is the whole difference between "queued" and "nothing will ever type
                         this again — send it yourself or drop it". */}
@@ -163,8 +164,9 @@ export function SessionMessageQueue({ sessionId }: SessionMessageQueueProps) {
                       <Tooltip
                         multiline
                         w={280}
-                        label={(saysWhy && m.parkedText)
-                          || `Typed ${m.deliveryAttempts} time(s) and never confirmed in the transcript. No automatic path will retry it — use send now, or remove it.`}
+                        // An older server sends no text. Then nobody here knows the reason or what works.
+                        label={m.parkedText
+                          || 'Nothing shows that the agent got it. It will not be sent again by itself. Look at the session first.'}
                       >
                         <Badge size="xs" variant="light" color="red">
                           Parked

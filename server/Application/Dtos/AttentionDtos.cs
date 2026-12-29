@@ -17,8 +17,8 @@ public enum AttentionKind
     BlockedQuestion = 0,
 
     /// <summary>
-    /// A queued message hit <c>MaxDeliveryAttempts</c> and PARKED: still Pending, still visible, and
-    /// no automatic path will ever type it again (CARD-0055).
+    /// A queued message is PARKED: still Pending, still visible, and no automatic path will ever type it again (CARD-0055).
+    /// The headline is its <c>parkedText</c>: why, and what works now (CARD-2837).
     /// </summary>
     ParkedMessage = 1,
 

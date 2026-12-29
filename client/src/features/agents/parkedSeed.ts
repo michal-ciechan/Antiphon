@@ -3,8 +3,8 @@ import type { QueuedMessageDto } from '../../api/sessions'
 import { AGENTS, ago, session } from './agentsSeed'
 
 /**
- * Three messages that the server parked. `parkedText` is what the server would send with the suggestion `parked-message`.
- * All three carry three attempts, as in the app: several ways to park a message fill the count up.
+ * Three messages that the server parked, with the `parkedText` that it sends for them (`ParkedMessageText`). All three carry
+ * three attempts, as in the app: several ways to park a message fill the count up, so the text names no number.
  */
 interface ParkedCase {
   message: QueuedMessageDto
@@ -20,17 +20,16 @@ const parked = (n: number, agent: string, origin: string, refused: boolean, body
 })
 
 export const NOT_CONFIRMED = parked(1, 'payments-lead', 'Ui', false, 'Use the staging ledger, not the local one.',
-  'Typed 3 times, but nothing shows that the agent got it. It will not be sent again by itself. Send it now, or delete it.')
+  'Typed, but nothing shows that the agent got it. It will not be sent again by itself. Send it now, or delete it.')
 export const NO_INPUT_BOX = parked(2, 'release-notes', 'Delegation', true, 'The tests are green. Open the pull request.',
   'Held back: no input box in the terminal. Send it when the box is back, or delete it if it already arrived.')
 export const GROK_BUSY = parked(3, 'grok-review', 'Ui', true, 'Check the refund path as well.',
   'Typed, but nothing shows that Grok got it. Grok is busy: wait, then send it, or delete it if it arrived.')
 
-/** The row the server writes for it today, or with the suggestion: the same sentence, and "Send now" only while it works. */
-export const parkedRow = ({ message, agent, refused }: ParkedCase, suggested: boolean): AttentionItemDto => ({
+/** The attention row the server writes for it: the same sentence, and "Send now" only while it works. */
+export const parkedRow = ({ message, agent, refused }: ParkedCase): AttentionItemDto => ({
   kind: 'ParkedMessage', severity: 'Error', title: `Parked message to ${agent}`,
-  headline: suggested && message.parkedText ? message.parkedText
-    : `${message.origin} message parked after ${message.deliveryAttempts} delivery attempt(s) \u2014 nothing will retry it.`,
+  headline: message.parkedText!,
   evidence: message.body, sinceUtc: message.createdAt, taskId: null, sessionId: session(1).id, agentId: AGENTS[0].id, messageId: message.id,
-  subtreeCostUsd: null, actions: [suggested && refused ? 'OpenAgent' : 'SendNow', 'CancelMessage'],
+  subtreeCostUsd: null, actions: [refused ? 'OpenAgent' : 'SendNow', 'CancelMessage'],
 })

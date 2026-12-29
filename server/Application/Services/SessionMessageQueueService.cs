@@ -1403,14 +1403,20 @@ public sealed partial class SessionMessageQueueService
     }
 
     /// <summary>Pending and unconfirmed Sent messages, plus whether the agent is currently working.</summary>
-    public Task<SessionQueueDto> GetQueueAsync(Guid sessionId, CancellationToken ct) =>
-        GetQueueAsync(sessionId, 0, PendingNotePageDefault, ct);
+    /// <remarks>Built for every change of the queue, also under its lock, so it does not look at the terminal for a parked row.</remarks>
+    public async Task<SessionQueueDto> GetQueueAsync(Guid sessionId, CancellationToken ct)
+    {
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        return await BuildQueueDtoAsync(
+            scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>(), sessionId, MaxAttempts, ct);
+    }
 
+    /// <summary>The queue for a reader: a parked row says what works now (<see cref="DescribeParkedAsync"/>).</summary>
     public async Task<SessionQueueDto> GetQueueAsync(Guid sessionId, long since, int limit, CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
-        return await BuildQueueDtoAsync(store, sessionId, MaxAttempts, since, limit, null, ct);
+        return await BuildQueueDtoAsync(store, sessionId, MaxAttempts, since, limit, null, ct, look: true);
     }
 
     /// <summary>Remove a pending message before it is delivered.</summary>
@@ -6618,7 +6624,7 @@ public sealed partial class SessionMessageQueueService
 
     private async Task<SessionQueueDto> BuildQueueDtoAsync(
         ISessionMessageQueueStore store, Guid sessionId, int maxAttempts, long since, int limit,
-        string? knownWithhold, CancellationToken ct)
+        string? knownWithhold, CancellationToken ct, bool look = false)
     {
         since = Math.Max(0, since);
         limit = Math.Clamp(limit <= 0 ? PendingNotePageDefault : limit, 1, PendingNotePageMax);
@@ -6635,6 +6641,7 @@ public sealed partial class SessionMessageQueueService
             messages.Add(message);
             bytes += size;
         }
+        messages = await WithParkedTextAsync(store, messages, look, ct);
         var working = await ReadWorkingAsync(store, sessionId, ct);
         var reason = knownWithhold ?? (await ReadDialogWithholdAsync(store, sessionId, includeOverflow: true, ct))?.Text;
         var modalBlocked = reason is not null;

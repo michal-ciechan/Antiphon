@@ -118,7 +118,7 @@ public sealed class NeedsMeService(
 
         // 3 and 4. NeedsDecision cards and blocked questions, from Attention, filtered by owner.
         IReadOnlyList<AttentionItemDto> feed = reviewOnly ? [] : includeFleet
-            ? (await attention.GetAsync(ct, includeProgressProbe: false)).Items
+            ? (await attention.GetAsync(ct, includeProgressProbe: false, lookAtParked: true)).Items
             : await attention.GetPersonalItemsAsync(ct);
         var personal = feed.Where(i => PersonalKinds.Contains(i.Kind)).ToList();
         var taskOwners = (await store.TaskOwnersAsync(personal.Where(i => i.Kind == AttentionKind.BlockedQuestion)

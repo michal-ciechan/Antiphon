@@ -1,8 +1,8 @@
 import { HttpResponse, http } from 'msw'
+import { act } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { renderWithProviders, screen, waitFor } from '../../test/utils'
 import { server } from '../../test/mocks/server'
-import { SuggestionContext } from '../../shared/suggestions'
 import { NO_INPUT_BOX } from './parkedSeed'
 import { SessionMessageQueue } from './SessionMessageQueue'
 import userEvent from '@testing-library/user-event'
@@ -10,7 +10,8 @@ import userEvent from '@testing-library/user-event'
 vi.mock('@mantine/notifications', () => ({ notifications: { show: vi.fn() } }))
 
 // The live half is SignalR; this file is about what the HTTP shape RENDERS, so the hub is stubbed
-// to a connection that never connects and never pushes.
+// to a connection that never connects. A test can push through the handler that `hub.on` got.
+const hub = vi.hoisted(() => ({ on: vi.fn() }))
 vi.mock('@microsoft/signalr', () => ({
   HubConnectionState: { Connected: 'Connected', Disconnected: 'Disconnected' },
   LogLevel: { Warning: 3 },
@@ -27,7 +28,7 @@ vi.mock('@microsoft/signalr', () => ({
     build() {
       return {
         state: 'Disconnected',
-        on: vi.fn(),
+        on: hub.on,
         off: vi.fn(),
         onreconnected: vi.fn(),
         start: () => Promise.reject(new Error('no hub in tests')),
@@ -125,7 +126,7 @@ describe('SessionMessageQueue', () => {
     await waitFor(() => expect(screen.queryByText('Sent, delivery unconfirmed')).not.toBeInTheDocument())
   })
   it('marks a parked message, because Pending alone does not say it is going nowhere', async () => {
-    // CARD-0055 shipped parking and nothing rendered it: a message that spent its delivery attempts
+    // CARD-0055 shipped parking and nothing rendered it: a parked message
     // stays Pending, sits in this list looking exactly like one about to go out, and every automatic
     // path has already excluded it. Without the chip the only honest reading of this queue is wrong.
     serve([message({ parked: true, deliveryAttempts: 3, origin: 'Channel' })])
@@ -137,17 +138,30 @@ describe('SessionMessageQueue', () => {
   })
 
   it.each([
-    [false, /^Typed 3 time\(s\) and never confirmed/],
-    [true, /^Held back: no input box in the terminal/],
-  ])('says why a message is parked only with the suggestion on (%s)', async (on, text) => {
-    serve([NO_INPUT_BOX.message])
-    renderWithProviders(
-      <SuggestionContext.Provider value={new Set(on ? ['parked-message'] : [])}><SessionMessageQueue sessionId="s1" /></SuggestionContext.Provider>,
-    )
+    ['the sentence of the server', NO_INPUT_BOX.message.parkedText, NO_INPUT_BOX.message.parkedText!],
+    ['no number and no advice when an older server sends no sentence', undefined,
+      'Nothing shows that the agent got it. It will not be sent again by itself. Look at the session first.'],
+  ])('says why a message is parked: %s', async (_, parkedText, text) => {
+    serve([{ ...NO_INPUT_BOX.message, parkedText }])
+    renderWithProviders(<SessionMessageQueue sessionId="s1" />)
 
     await userEvent.hover(await screen.findByText('Parked'))
 
-    expect(await screen.findByRole('tooltip')).toHaveTextContent(text)
+    expect((await screen.findByRole('tooltip')).textContent).toBe(text)
+  })
+
+  it('reads the queue again after a push with a parked message, because a push has no reason in it', async () => {
+    serve([])
+    renderWithProviders(<SessionMessageQueue sessionId="s1" />)
+    await waitFor(() => expect(hub.on).toHaveBeenCalledWith('SessionQueueChanged', expect.any(Function)))
+    const push = hub.on.mock.calls.filter(([name]) => name === 'SessionQueueChanged').at(-1)![1]
+    serve([NO_INPUT_BOX.message])
+
+    act(() => push({ sessionId: 's1', messages: [{ ...NO_INPUT_BOX.message, parkedText: 'without a look' }], working: false }))
+    await waitFor(async () => {
+      await userEvent.hover(screen.getByText('Parked'))
+      expect(screen.getByRole('tooltip')).toHaveTextContent(/^Held back: no input box/)
+    })
   })
 
   it('shows the scheduled badge from the note header', async () => {

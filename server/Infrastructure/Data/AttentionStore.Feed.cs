@@ -343,7 +343,7 @@ public sealed partial class AttentionStore
                     && m.RulesReceiptJson != null
                     && EF.Functions.JsonContains(m.RulesReceiptJson,
                         "{\"Generation\":\"" + session.GrokRulesGeneration.Value.ToString() + "\"}"))
-            select new { Message = m, Generation = session.GrokRulesGeneration };
+            select new { Message = m, Generation = session.GrokRulesGeneration, session.Status };
         // Only the page projects message bodies. The census needs a single count row per session.
         var counts = await eligible.GroupBy(row => row.Message.AgentSessionId)
             .Select(g => new AttentionParkedSessionCount(g.Key, g.Count(),
@@ -356,7 +356,7 @@ public sealed partial class AttentionStore
                 row.Message.Id, row.Message.AgentSessionId, row.Message.Body, row.Message.Origin, row.Message.CreatedAt,
                 row.Message.DeliveryAttempts, row.Message.LastDeliveryStartedAt, row.Generation,
                 row.Message.Status == QueuedMessageStatus.Canceled,
-                row.Message.Status == QueuedMessageStatus.Sent))
+                row.Message.Status == QueuedMessageStatus.Sent, row.Message.DeliveryVerdict, row.Status))
             .ToListAsync(ct);
         return new AttentionParkedPage(counts, parked);
     }

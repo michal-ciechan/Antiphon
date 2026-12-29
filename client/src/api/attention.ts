@@ -45,7 +45,7 @@ export type AttentionKind =
   | 'HerdrSupervisionHeld'
   /** The delegate asked a question. Only a human answer moves this. */
   | 'BlockedQuestion'
-  /** A queued message spent its delivery attempts and parked — nothing will retry it (CARD-0055). */
+  /** A queued message is parked: nothing will retry it (CARD-0055). The headline says why and what works now (CARD-2837). */
   | 'ParkedMessage'
   /** An open task whose session row is missing, Stopped, Failed, or already ended. */
   | 'DeadSession'

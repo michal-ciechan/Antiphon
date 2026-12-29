@@ -181,6 +181,9 @@ public sealed partial class AttentionService
     // CARD-2792: why the sweep leaves a task with a dead session row open.
     private readonly DeadSessionFirstSeenState? _deadSessions;
 
+    // CARD-2837: optional. Absent, a parked row says only what the row itself shows.
+    private readonly SessionMessageQueueService? _queue;
+
     public AttentionService(
         IAttentionStore store,
         ISessionRunnerClient runnerClient,
@@ -209,8 +212,10 @@ public sealed partial class AttentionService
         RepositoryGitMaintenanceState? gitMaintenance = null,
         MasterCiSweep? masterCi = null,
         DeadSessionFirstSeenState? deadSessions = null,
-        IOptions<LandingSettings>? landing = null)
+        IOptions<LandingSettings>? landing = null,
+        SessionMessageQueueService? queue = null)
     {
+        _queue = queue;
         _deadSessions = deadSessions;
         _masterCi = masterCi;
         _gitMaintenance = gitMaintenance;
@@ -241,7 +246,8 @@ public sealed partial class AttentionService
 
     public async Task<AttentionDto> GetAsync(
         CancellationToken ct, bool includeProgressProbe = true, AlertSeverity? minSeverity = null,
-        int parkedSkip = 0, int parkedLimit = SessionMessageQueueService.PendingNotePageDefault)
+        int parkedSkip = 0, int parkedLimit = SessionMessageQueueService.PendingNotePageDefault,
+        bool lookAtParked = false)
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         var since = now - RecencyWindow;
@@ -274,7 +280,7 @@ public sealed partial class AttentionService
             open, now, costs, checkDigests, attachedIncidents, includeProgressProbe, ct);
         items.AddRange(openItems);
         items.AddRange(await BuildTaskInputUnreadableItemsAsync(open.Concat(blocked).ToList(), ct));
-        var parkedPage = await BuildParkedMessageItemsAsync(parkedSkip, parkedLimit, ct);
+        var parkedPage = await BuildParkedMessageItemsAsync(parkedSkip, parkedLimit, lookAtParked, ct);
         items.AddRange(parkedPage.Items);
         items.AddRange(await BuildCallerNoteUndeliveredItemsAsync(now, ct));
         items.AddRange(await BuildUnreadReportItemsAsync(_store, now, ct));
@@ -1722,15 +1728,15 @@ public sealed partial class AttentionService
     }
 
     private async Task<(List<AttentionItemDto> Items, int Total, int Critical, bool Truncated, int NextSkip)> BuildParkedMessageItemsAsync(
-        int skip, int limit, CancellationToken ct)
+        int skip, int limit, bool look, CancellationToken ct)
     {
         var items = new List<AttentionItemDto>();
         skip = Math.Max(0, skip);
         limit = Math.Clamp(limit <= 0 ? SessionMessageQueueService.PendingNotePageDefault : limit,
             1, SessionMessageQueueService.PendingNotePageMax);
 
-        // Parking is NOT a status (CARD-0055): a message is parked when it is still Pending and has
-        // spent its attempts. The cap is READ from supervision settings — this feature adds nothing
+        // Parking is NOT a status (CARD-0055): a message is parked when it is still Pending and its
+        // count stands at the cap. The cap is READ from supervision settings — this feature adds nothing
         // to that file — so the view and the queue can never disagree about what parked means.
         var maxAttempts = Math.Max(1, _supervision.DeliveryVerification.MaxDeliveryAttempts);
         // A canceled rules read closes its key permanently. The store keeps an actionable notice
@@ -1747,6 +1753,12 @@ public sealed partial class AttentionService
         var total = page.Counts.Sum(row => row.Total);
         var critical = page.Counts.Where(row => IsChannelBound(owners.GetValueOrDefault(row.SessionId)))
             .Sum(row => row.NonAbandoned);
+        var undelivered = page.Rows.Where(m => !m.AbandonedRules && !m.Unconfirmed)
+            .Select(m => new ParkedRow(m.Id, m.AgentSessionId, m.Verdict, m.Session)).ToList();
+        var views = _queue is null
+            ? undelivered.ToDictionary(row => row.Id, ParkedMessageText.Write)
+            : await _queue.DescribeParkedAsync(undelivered, look, ct);
+
         foreach (var message in page.Rows)
         {
             var owner = owners.GetValueOrDefault(message.AgentSessionId);
@@ -1767,6 +1779,7 @@ public sealed partial class AttentionService
                     message.LastDeliveryStartedAt ?? message.CreatedAt, null, [AttentionAction.OpenAgent]));
                 continue;
             }
+            var view = views.GetValueOrDefault(message.Id);
             items.Add(new AttentionItemDto(
                 AttentionKind.ParkedMessage,
                 bound ? AlertSeverity.Critical : AlertSeverity.Error,
@@ -1775,17 +1788,16 @@ public sealed partial class AttentionService
                 agentId,
                 message.Id,
                 $"{(message.Unconfirmed ? "Unconfirmed delivery" : "Parked message")} to {agentName ?? $"session {message.AgentSessionId.ToString("N")[..8]}"}",
-                message.Unconfirmed
+                view is null
                     ? $"Sent, delivery unconfirmed after {message.DeliveryAttempts} attempt(s). Standing-session switching is blocked. "
                       + "An operator may abandon this message; it may already have been delivered and cannot be recalled."
-                    : $"{message.Origin} message parked after {message.DeliveryAttempts} delivery "
-                + $"attempt(s) — nothing will retry it."
-                + (bound ? " This agent is channel-bound: someone is waiting on a reply." : string.Empty),
+                    : view.Text + (bound ? " This agent is channel-bound: someone is waiting on a reply." : string.Empty),
                 Excerpt(message.Body),
                 message.LastDeliveryStartedAt ?? message.CreatedAt,
                 null,
-                message.Unconfirmed ? [AttentionAction.OpenAgent, AttentionAction.AbandonMessage]
-                    : [AttentionAction.SendNow, AttentionAction.CancelMessage]));
+                // A session of a task has no agent to open. There the refusal itself says why.
+                view is null ? [AttentionAction.OpenAgent, AttentionAction.AbandonMessage]
+                    : [view.CanSend || agentId is null ? AttentionAction.SendNow : AttentionAction.OpenAgent, AttentionAction.CancelMessage]));
         }
 
         var next = skip + page.Rows.Count;

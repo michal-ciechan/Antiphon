@@ -491,8 +491,13 @@ public sealed partial class SessionMessageQueueStore
                 false,
                 (string?)null,
                 m.Status == QueuedMessageStatus.Sent,
-                m.LastDeliveryStartedAt))
+                m.LastDeliveryStartedAt,
+                (string?)null))
             .ToListAsync(ct);
+
+    public Task<List<ParkedRow>> ListParkedRowsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        db.SessionQueuedMessages.AsNoTracking().Where(m => ids.Contains(m.Id))
+            .Select(m => new ParkedRow(m.Id, m.AgentSessionId, m.DeliveryVerdict, m.AgentSession.Status)).ToListAsync(ct);
 
     public Task<FinishedSessionLabel?> FindFinishedLabelAsync(Guid sessionId, CancellationToken ct) =>
         db.AgentSessions.AsNoTracking().Where(s => s.Id == sessionId)

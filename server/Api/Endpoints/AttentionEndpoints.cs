@@ -36,7 +36,7 @@ public static class AttentionEndpoints
 
             return Results.Ok(await service.GetAsync(ct, minSeverity: floor,
                 parkedSkip: parkedSkip ?? 0,
-                parkedLimit: parkedLimit ?? SessionMessageQueueService.PendingNotePageDefault));
+                parkedLimit: parkedLimit ?? SessionMessageQueueService.PendingNotePageDefault, lookAtParked: true));
         });
 
         attention.MapGet("/summary", async (

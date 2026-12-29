@@ -362,7 +362,20 @@ public partial class AttentionServiceTests
         item.Severity.ShouldBe(AlertSeverity.Error);
         item.AgentId.ShouldBe(agent);
         item.Evidence.ShouldContain("the reply nobody received");
-        item.Actions.ShouldBe([AttentionAction.SendNow, AttentionAction.CancelMessage]);
+        // Nobody looked at the terminal, so the row advises nothing that may be refused (CARD-2837).
+        item.Headline.ShouldBe("Nothing shows that the agent got it. It will not be sent again by itself. Look at the session first.");
+        item.Actions.ShouldBe([AttentionAction.OpenAgent, AttentionAction.CancelMessage]);
+    }
+
+    [Test]
+    public async Task a_parked_message_without_an_agent_keeps_send_now()
+    {
+        // "Open agent" has nothing to open there, and a refused "Send now" says why.
+        await using var scenario = new Scenario();
+        var message = await scenario.AddQueuedMessageAsync(await scenario.AddSessionAsync(), "a brief", attempts: 3);
+
+        (await ItemsForAsync(scenario)).Single(i => i.MessageId == message).Actions
+            .ShouldBe([AttentionAction.SendNow, AttentionAction.CancelMessage]);
     }
 
     [Test]

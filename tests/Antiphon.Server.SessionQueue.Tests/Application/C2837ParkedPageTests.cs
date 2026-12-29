@@ -261,9 +261,9 @@ public class C2837ParkedPageTests
                 + "if the message is there, delete it in the queue, otherwise send it once the terminal shows its input box.");
     }
 
-    private const string Dialog = "\n\n\u203a " + Body + "\n\n  Run git push?\n  1. Yes\n  2. No\n\n  Press enter to confirm";
+    internal const string Dialog = "\n\n\u203a " + Body + "\n\n  Run git push?\n  1. Yes\n  2. No\n\n  Press enter to confirm";
 
-    private static void Show(BridgeQueueHarness h, string screen)
+    internal static void Show(BridgeQueueHarness h, string screen)
     {
         h.Adapter.RenderedScreenIncludesComposer = true;
         h.Adapter.RenderedScreenOverride = screen;
@@ -276,7 +276,7 @@ public class C2837ParkedPageTests
         h.Adapter.Inputs.ShouldBe(before);
     }
 
-    private static async Task<Guid> SeedAsync(BridgeQueueHarness h, int attempts, DeliveryVerdict? verdict, TimeSpan typedAgo,
+    internal static async Task<Guid> SeedAsync(BridgeQueueHarness h, int attempts, DeliveryVerdict? verdict, TimeSpan typedAgo,
         string body = Body, QueuedMessageStatus status = QueuedMessageStatus.Pending, DateTime? generation = null) =>
         await h.SeedPendingMessageAsync(body, deliveryAttempts: attempts, baselineSequence: 2, status: status,
             lastDeliveryStartedAt: h.Now - typedAgo, deliveryVerdict: verdict,
@@ -289,7 +289,7 @@ public class C2837ParkedPageTests
         return (page.Title, page.Detail!);
     }
 
-    private static async Task<BridgeQueueHarness> CreateAsync(AgentKind kind, bool alwaysOn = true)
+    internal static async Task<BridgeQueueHarness> CreateAsync(AgentKind kind, bool alwaysOn = true)
     {
         var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
         {

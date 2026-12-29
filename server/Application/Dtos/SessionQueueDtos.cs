@@ -29,15 +29,16 @@ public sealed record ExpectationHoldReleaseResult(Guid SessionId, IReadOnlyList<
 /// <para><see cref="DeliveryAttempts"/>, <see cref="Origin"/> and <see cref="Parked"/> are additive
 /// (CARD-0035 slice 4) and carry no behaviour: they exist because CARD-0055 shipped PARKING with no
 /// way to see it. Parking is not a status — a message is parked when it is still
-/// <c>Pending</c> and has spent <c>DeliveryVerification.MaxDeliveryAttempts</c> — so a queue UI
+/// <c>Pending</c> and its count stands at <c>DeliveryVerification.MaxDeliveryAttempts</c> — so a queue UI
 /// reading <see cref="Status"/> alone shows a parked message as an ordinary pending one and gives no
 /// hint that nothing will ever type it again. The server decides <see cref="Parked"/> against the
 /// same setting the attention projection reads, so the two surfaces cannot disagree about what
 /// parked means.</para>
 /// </summary>
-/// <param name="DeliveryAttempts">How many times this has been typed into a terminal (CARD-0055).</param>
+/// <param name="DeliveryAttempts">The attempts charged to it (CARD-0055). Not how often it was typed: parking may fill the count up.</param>
 /// <param name="Origin">Who enqueued it — Ui, Channel, Check, Delegation, Supervision, Scheduled, Mention (<c>QueuedMessageOrigin</c>).</param>
 /// <param name="Parked">Pending AND out of attempts: no automatic path will ever type it again.</param>
+/// <param name="ParkedText">CARD-2837: why it is parked and what a person can do now. Null unless <see cref="Parked"/>.</param>
 public sealed record QueuedMessageDto(
     Guid Id,
     long Sequence,
@@ -51,7 +52,8 @@ public sealed record QueuedMessageDto(
     bool ModalBlocked = false,
     string? WithholdReason = null,
     bool DeliveryUnconfirmed = false,
-    DateTime? LastDeliveryStartedAt = null);
+    DateTime? LastDeliveryStartedAt = null,
+    string? ParkedText = null);
 
 /// <summary>
 /// How a Mode:Now delivery was confirmed. Values of <see cref="DeliveryReceiptDto.ConfirmedBy"/>.

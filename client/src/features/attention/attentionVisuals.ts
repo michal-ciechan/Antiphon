@@ -189,7 +189,7 @@ export const ATTENTION_VISUALS: Record<AttentionKind, AttentionVisual> = {
     label: 'Parked message',
     color: 'danger',
     icon: TbMailExclamation,
-    hint: 'A queued message spent its delivery attempts. Nothing automatic will type it again.',
+    hint: 'A queued message was not confirmed. Nothing automatic will type it again.',
   },
   DeadSession: {
     label: 'Dead session',

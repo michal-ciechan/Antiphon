@@ -73,7 +73,7 @@ export interface QueuedMessageDto {
   deliveryUnconfirmed?: boolean
   lastDeliveryStartedAt?: string | null
   createdAt: string
-  /** How many times this has been typed into the terminal (CARD-0055). */
+  /** The attempts charged to it (CARD-0055). Not how often it was typed: parking may fill the count up. */
   deliveryAttempts: number
   /** Who enqueued it: `Ui`, `Channel`, `Check`, `Delegation`… */
   origin: string
@@ -85,8 +85,8 @@ export interface QueuedMessageDto {
    */
   parked: boolean
   /**
-   * Why it is parked and what a person can do now, as one or two sentences for the reader. The server does not send it yet:
-   * only the suggestion `parked-message` shows it.
+   * Why it is parked and what a person can do now, as one or two sentences for the reader (CARD-2837). Null unless `parked`,
+   * and absent from an older server.
    */
   parkedText?: string | null
   /** Present on scheduled rows — the queue badge text (CARD-0057). */

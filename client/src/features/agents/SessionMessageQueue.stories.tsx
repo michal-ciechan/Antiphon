@@ -37,7 +37,7 @@ export const BlockedByAMenu: Story = {
     ),
 }
 
-/** One parked message with the text of its badge open. Suggestions / Delivery shows each before and after. */
+/** One parked message with the text of its badge open. */
 const parkedStory = (parked: typeof NOT_CONFIRMED, working = false): Story => ({
   beforeEach: () => storyApi(sessionRoutes(queueOf({ messages: [parked.message], working }))),
   play: async ({ canvasElement }) => {
@@ -46,7 +46,7 @@ const parkedStory = (parked: typeof NOT_CONFIRMED, working = false): Story => ({
   },
 })
 
-/** Typed three times, and the agent never showed it. */
+/** Typed, and nothing shows that the agent got it. */
 export const ParkedNotConfirmed: Story = parkedStory(NOT_CONFIRMED)
 
 /** The terminal shows no input box, so "Send now" is refused. */

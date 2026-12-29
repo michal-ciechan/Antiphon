@@ -248,5 +248,10 @@ public partial interface ISessionMessageQueueStore
     Task<List<QueuedMessageDto>> ListQueueCandidatesAsync(
         Guid sessionId, long since, int take, int maxAttempts, CancellationToken ct);
 
+    Task<List<ParkedRow>> ListParkedRowsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct);
+
     Task<FinishedSessionLabel?> FindFinishedLabelAsync(Guid sessionId, CancellationToken ct);
 }
+
+/// <summary>What the database knows of a parked row, for its text.</summary>
+public sealed record ParkedRow(Guid Id, Guid SessionId, DeliveryVerdict? Verdict, SessionStatus Session);

@@ -948,8 +948,10 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         public Task<SessionRunnerBufferDto> GetBufferAsync(Guid sessionId, CancellationToken ct)
             => throw new NotSupportedException();
 
+        /// <summary>Set it for a session that has no fake terminal, to answer like a runner that is slow or away.</summary>
+        public Func<Guid, CancellationToken, Task<SessionRunnerSnapshotDto>>? SnapshotPull { get; set; }
         public Task<SessionRunnerSnapshotDto> GetSnapshotAsync(Guid sessionId, CancellationToken ct)
-            => throw new NotSupportedException();
+            => SnapshotPull is { } pull ? pull(sessionId, ct) : throw new NotSupportedException();
 
         /// <summary>
         /// Catch-up pulls. A grace or unobservable-deadline loop calls this; a transcript
