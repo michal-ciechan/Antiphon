@@ -40,6 +40,23 @@ Audit at the Final Code follow-up. Each row identifies the refusal reached by an
 
 The two required single-line mutations were run separately against V-10 and restored with `git diff --exit-code`: removing `checkpoint-source.ps1:159` failed at `dirty-source-clean-receipt-ineligible`; removing `validate-checkpoint-receipt.ps1:72` failed at `selected-receipt-ineligible`. PC-27A and PC-27B each failed both hidden-index methods at their named tool or script assertion. These are focused Code proofs; the complete 37-variant SourceLanding Mutation inventory remains pending.
 
+## CARD-0895 follow-up
+
+The table above records the original audit. The PowerShell validators were replaced by
+launchers for the checkpoint tool. CARD-0895 identified guards that survived a single
+removal in the historical witnesses. The active `ReportValidator` has the following
+independent fixtures in `CheckpointSourceExecutionTests`.
+
+| Active guard | Witness | Expected refusal |
+|---|---|---|
+| All requested rows are present | `receipt_selection_refuses_when_only_one_requested_row_is_present` | `selected_rows_missing` |
+| Source fingerprint has the required shape | `receipt_source_refuses_matching_but_malformed_fingerprints` | `report_source_ineligible` |
+| A command row uses `notApplicable` for build provenance | `receipt_command_row_refuses_a_verified_build_binding` | `row_source_disagreement` |
+| Receipt source coordinates agree with the structured report | `receipt_refuses_each_conflicting_source_coordinate` changes one of `commit`, `source`, `dirty`, `sourceState`, `buildSource` or `sourceMode` per case | `receipt_source_disagreement` |
+
+The server's separate publication conjunct is equivalent for the historical mutation:
+already-published operations take the cleanup route before approval revalidation.
+
 ## Programmatic plan-name coverage
 
 The check extracts V-matrix class/method names, backtick-quoted PC witness labels after each `V-n:` clause, and checkpoint filter class or method operands, then searches the selected test roots for each literal. Duplicated names are kept by plan row. It found 86 names and zero absent names. Locations below identify the matching declaration or literal.

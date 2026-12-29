@@ -847,6 +847,58 @@ public sealed class CheckpointSourceExecutionTests : CheckpointTestBase
     }
 
     [Test]
+    public void receipt_selection_refuses_when_only_one_requested_row_is_present()
+    {
+        var report = ValidReport();
+        ReportValidator.Validate(report, Sha, ["CP-1"]).ShouldBeNull();
+        ReportValidator.Validate(report, Sha, ["CP-1", "CP-2"]).ShouldBe("selected_rows_missing");
+    }
+
+    [Test]
+    public void receipt_source_refuses_matching_but_malformed_fingerprints()
+    {
+        var report = ValidReport();
+        report.Source.Start = report.Source.Start with { Fingerprint = "malformed" };
+        report.Source.End = report.Source.End! with { Fingerprint = "malformed" };
+
+        ReportValidator.Validate(report, Sha).ShouldBe("report_source_ineligible");
+    }
+
+    [Test]
+    public void receipt_command_row_refuses_a_verified_build_binding()
+    {
+        var report = ValidReport();
+        var row = report.Rows.Single();
+        row.Source = Evidence(Observe(Sha, 0), "clean", "verified");
+        row.Line = row.Line!.Replace("buildSource=notApplicable", "buildSource=verified", StringComparison.Ordinal);
+
+        ReportValidator.Validate(report, Sha).ShouldBe("row_source_disagreement");
+    }
+
+    [Test]
+    [Arguments("commit", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")]
+    [Arguments("source", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")]
+    [Arguments("dirty", "1")]
+    [Arguments("sourceState", "dirty")]
+    [Arguments("buildSource", "verified")]
+    [Arguments("sourceMode", "strict")]
+    public void receipt_refuses_each_conflicting_source_coordinate(string coordinate, string value)
+    {
+        var report = ValidReport();
+        report.Source.SourceMode = "head";
+        var row = report.Rows.Single();
+        row.Line += " sourceMode=head";
+        ReportValidator.Validate(report, Sha).ShouldBeNull();
+
+        var fields = row.Line.Split(' ');
+        var index = Array.FindIndex(fields, field => field.StartsWith(coordinate + "=", StringComparison.Ordinal));
+        fields[index] = coordinate + "=" + value;
+        row.Line = string.Join(' ', fields);
+
+        ReportValidator.Validate(report, Sha).ShouldBe("receipt_source_disagreement", coordinate);
+    }
+
+    [Test]
     public async Task command_only_selection_beside_built_row_receipt_passes_both_validators()
     {
         var source = Observe(Sha, 0);
