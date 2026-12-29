@@ -14,6 +14,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -372,12 +373,16 @@ public sealed class TaskCompletionRestartTests
                 .SetProperty(t => t.Status, AgentTaskStatus.Working).SetProperty(t => t.CompletedAt, (DateTime?)null));
 
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow.AddHours(1));
-        if (!alreadyQueued) await ScanAsync(connection, clock: clock);
-        await ScanAsync(connection, request.Caller, scan: false);
+        using var logs = new CapturingLoggerProvider();
+        if (!alreadyQueued) await ScanAsync(connection, clock: clock, logs: logs);
+        await ScanAsync(connection, request.Caller, scan: false, logs: logs);
         await ScanAsync(connection, clock: clock);
         var closed = await db.AgentTaskLandNotifications.SingleAsync(n => n.TaskId == request.Id);
         closed.State.ShouldBe(LandNotificationState.NotRequired);
         closed.ConfirmedAt.ShouldBeNull();
+        logs.Entries.Count(entry => entry.Level == LogLevel.Warning
+            && Equals(entry["TaskId"], request.Id) && Equals(entry["NotificationId"], closed.Id)
+            && Equals(entry["SourceEventId"], closed.SourceEventId)).ShouldBe(1);
         (await db.TranscriptEntries.AnyAsync(e => e.Kind == TranscriptKinds.UserPrompt
             && e.Text!.Contains(request.Report))).ShouldBeFalse();
         var rows = await db.SessionQueuedMessages.Where(m => m.SourceTaskId == request.Id).ToListAsync();
@@ -663,9 +668,11 @@ public sealed class TaskCompletionRestartTests
             && e.Kind == TranscriptKinds.UserPrompt && e.Text!.Contains(request.Report))).ShouldBe(1);
     }
 
-    internal static async Task ScanAsync(string connection, Guid? flush = null, TimeProvider? clock = null, bool scan = true)
+    internal static async Task ScanAsync(string connection, Guid? flush = null, TimeProvider? clock = null, bool scan = true,
+        CapturingLoggerProvider? logs = null)
     {
         using var host = TaskCompletionCrashWorker.BuildHost(connection, clock: clock);
+        if (logs is not null) host.Services.GetRequiredService<ILoggerFactory>().AddProvider(logs);
         await host.StartAsync();
         if (flush is Guid caller)
         {
