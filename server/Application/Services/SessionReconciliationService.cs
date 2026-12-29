@@ -1207,9 +1207,8 @@ public sealed class SessionReconciliationService
             new AlertRaise(
                 AlertSeverity.Warning,
                 Source: "reconciler",
-                Title: "Stop retry skipped for a superseded generation",
-                Detail: $"Session {sessionId} was selected for a stop retry, but the listed or echoed generation "
-                    + "does not match the generation the failed stop observed. No kill was sent.",
+                Title: "Antiphon could not safely retry the stop",
+                Detail: $"Session {sessionId}. {SessionStopGuidance.Mismatch}",
                 DedupKey: $"reconciler:kill-superseded:{sessionId:D}",
                 SessionId: sessionId),
             ct);
@@ -1227,9 +1226,8 @@ public sealed class SessionReconciliationService
             new AlertRaise(
                 AlertSeverity.Warning,
                 Source: "reconciler",
-                Title: "Stop retry refused without sessionGenerationV1",
-                Detail: $"Session {sessionId} was selected for a stop retry, but the runner did not advertise "
-                    + $"{RunnerCapabilityFeatures.SessionGenerationV1}. No kill was sent.",
+                Title: "Antiphon could not safely retry the stop",
+                Detail: $"Session {sessionId}. {SessionStopGuidance.LegacyRunner}",
                 DedupKey: $"reconciler:kill-legacy:{sessionId:D}",
                 SessionId: sessionId),
             ct);

@@ -1149,6 +1149,7 @@ public class AgentSessionServiceIntegrationTests
     [Test]
     [Arguments("unconfirmed")]
     [Arguments("legacy")]
+    [Arguments("unbound")]
     [Arguments("replaced")]
     [Arguments("conditional")]
     public async Task C2857_Failed_stop_survives_reconciliation_until_its_generation_exits(string scenario)
@@ -1174,18 +1175,28 @@ public class AgentSessionServiceIntegrationTests
         var (service, _) = BuildServiceWithFakes(db, new MockEventBus(), provider, new FakeAgentProtocolAdapter(),
             cwd, CreateSessionSettings(cwd), runner: runner, directory: new LocalRunnerDirectory(runner), logger: log);
         if (scenario == "legacy") runner.Features = null;
+        if (scenario == "unbound") runner.KillGenerationResult = new(id, false, KillGenerationOutcomes.Mismatch);
         if (scenario == "conditional")
             (await service.KillGenerationAsync(id, generation, SessionTerminationSource.SystemRequest, default)).ShouldBeFalse();
         else
             await service.KillAsync(id, SessionTerminationSource.OperatorRequest, default);
 
         runner.KillGenerationCalls.Count.ShouldBe(scenario == "legacy" ? 0 : 1);
-        if (scenario == "legacy")
+        if (scenario is "legacy" or "unbound")
         {
             var warning = log.Entries.Single(e => e.Level == Microsoft.Extensions.Logging.LogLevel.Warning
                 && e.Message.Contains(id.ToString()));
-            warning.Message.ShouldContain("sessionGenerationV1");
-            warning.Message.ShouldContain("scripts/antiphon restart-session-runner");
+            warning.Message.ShouldContain("Failed");
+            if (scenario == "legacy")
+            {
+                warning.Message.ShouldContain("sessionGenerationV1");
+                warning.Message.ShouldContain("scripts/antiphon restart-session-runner");
+            }
+            else
+            {
+                warning.Message.ShouldContain("no matching start time");
+                warning.Message.ShouldNotContain("restart-session-runner");
+            }
         }
         await using var scan = schema.CreateDbContext();
         var intent = (await scan.AgentIncidents.AsNoTracking().Where(i => i.SessionId == id &&

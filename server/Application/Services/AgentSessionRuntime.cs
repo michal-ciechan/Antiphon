@@ -2609,6 +2609,8 @@ public sealed partial class AgentSessionRuntime
         var result = await RequestGenerationKillAsync(id, generation,
             TimeSpan.FromMilliseconds(Math.Max(100, _settings.KillGraceMs)), session, detachLegacy, ct);
         if (result?.SessionId != id) return false;
+        if (result.Outcome == KillGenerationOutcomes.Mismatch && _generationCompat.TryReportKillSuperseded(id))
+            await ReportStopRefusalAsync(id, "superseded", SessionStopGuidance.Mismatch, ct);
         if (result.Outcome == KillGenerationOutcomes.LegacyAttachmentDetached)
             return detachLegacy && !result.Killed && result.AcceptedStartedAt is null;
         return SessionGeneration.Equal(result.AcceptedStartedAt, generation)
@@ -2623,16 +2625,18 @@ public sealed partial class AgentSessionRuntime
             return true;
 
         if (_generationCompat.TryReportKillLegacy(id))
-        {
-            _logger.LogWarning("Stop refused for session {SessionId}: runner lacks sessionGenerationV1", id);
-            await using var scope = _scopeFactory.CreateAsyncScope();
-            if (scope.ServiceProvider.GetService<IAlertService>() is { } alerts)
-                await alerts.RaiseAsync(new AlertRaise(AlertSeverity.Warning, "runtime",
-                    "Stop refused without sessionGenerationV1",
-                    $"Session {id} was left alone because the runner did not advertise {RunnerCapabilityFeatures.SessionGenerationV1}.",
-                    DedupKey: $"reconciler:kill-legacy:{id:D}", SessionId: id), ct);
-        }
+            await ReportStopRefusalAsync(id, "legacy", SessionStopGuidance.LegacyRunner, ct);
         return false;
+    }
+
+    private async Task ReportStopRefusalAsync(Guid id, string reason, string guidance, CancellationToken ct)
+    {
+        _logger.LogWarning("Stop refused for session {SessionId}. {Guidance}", id, guidance);
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        if (scope.ServiceProvider.GetService<IAlertService>() is { } alerts)
+            await alerts.RaiseAsync(new AlertRaise(AlertSeverity.Warning, "runtime",
+                "Antiphon could not safely stop the session", $"Session {id}. {guidance}",
+                DedupKey: $"reconciler:kill-{reason}:{id:D}", SessionId: id), ct);
     }
 
     internal Task<RunnerKillGenerationResult?> RequestGenerationKillAsync(

@@ -2276,14 +2276,15 @@ public sealed class AgentSessionService : IDelegateSessionStopper
             // A fence acknowledges absence, not that a process was killed.
             return false;
         }
+        string? refusal = null;
         var result = await RunnerSlotService.KillGenerationAsync(_directory, store.RunnerSlots, store.UnitOfWork,
-            killIntent, runner, id, generation, _timeProvider, ct);
+            killIntent, runner, id, generation, _timeProvider, ct, desktopRefusal: detail => refusal = detail);
         var killed = result?.Killed == true;
         if (finished)
         {
             if (result is null)
-                _logger.LogWarning("Stop of finished session {SessionId} generation {Generation} unconfirmed, see intent {IntentId}",
-                    id, generation, killIntent);
+                _logger.LogWarning("Stop of {Status} session {SessionId} generation {Generation} unconfirmed, see intent {IntentId}. {Guidance}",
+                    session.Status, id, generation, killIntent, refusal);
             else if (binding is null)
             {
                 await using var transaction = await store.BeginAsync(ct);

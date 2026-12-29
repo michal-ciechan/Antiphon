@@ -344,7 +344,8 @@ public static partial class RunnerSlotService
     /// </summary>
     internal static async Task<RunnerKillGenerationResult?> KillGenerationAsync(
         ISessionRunnerDirectory directory, IRunnerSlotStore store, IUnitOfWork work, Guid intentId, string runnerId,
-        Guid sessionId, DateTime generation, TimeProvider clock, CancellationToken ct, bool closeStopping = false)
+        Guid sessionId, DateTime generation, TimeProvider clock, CancellationToken ct, bool closeStopping = false,
+        Action<string>? desktopRefusal = null)
     {
         var desktop = runnerId == PhoneHomeProtocol.LocalRunnerId;
         var runner = directory.Resolve(runnerId);
@@ -371,11 +372,15 @@ public static partial class RunnerSlotService
                         RunnerCapabilityFeatures.SessionGenerationV1, StringComparer.OrdinalIgnoreCase) == true)
                 {
                     result = await runner.KillGenerationAsync(sessionId, generation, ct);
+                    if (result.SessionId == sessionId && result.Outcome == KillGenerationOutcomes.Mismatch)
+                        desktopRefusal?.Invoke(SessionStopGuidance.Mismatch);
                     if (!ConfirmsDesktopStop(result, sessionId, generation)
                         && !(result.Outcome == KillGenerationOutcomes.Mismatch && result.AcceptedStartedAt is { } held
                             && !SessionGeneration.Equal(held, generation)))
                         result = null;
                 }
+                else
+                    desktopRefusal?.Invoke(SessionStopGuidance.LegacyRunner);
             }
             else if (launch is not null && (runner is not IPhoneHomeRunnerClient { KillStopsLaunch: true }
                 || launch.RunnerStoreId == directory.GetLiveStoreId(runnerId)))
