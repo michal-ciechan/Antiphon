@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
@@ -561,6 +562,9 @@ public sealed class C0747QueueRowExpiryTests
         ClaudeDialogFixture.CreateBridgeAsync(new()
         {
             AlwaysOn = false, ConnectionString = connectionString, ConfigureDeliveryVerification = verification,
+            // The caller starts now, days after its notes. The fold of old notes at a start (CARD-2878) would take them
+            // from the flush, and expiry is what these tests witness.
+            Delegation = new DelegationSettings { FoldWithheldNotesAfterHours = 0 },
             TimeProvider = clock,
             QueueClockOptIn = clockOptIn,
             ConfigureServices = services =>
