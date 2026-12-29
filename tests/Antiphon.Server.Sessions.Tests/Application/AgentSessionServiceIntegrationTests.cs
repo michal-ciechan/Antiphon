@@ -258,7 +258,7 @@ public class AgentSessionServiceIntegrationTests
             await db.SaveChangesAsync();
 
             var eventBus = new MockEventBus();
-            var adapter = new FakeAgentProtocolAdapter { PromptOutput = "LEGACY_WORKTREE_OK" };
+            var adapter = new FakeAgentProtocolAdapter { SynchronousPromptOutput = true, PromptOutput = "LEGACY_WORKTREE_OK" };
             await using var provider = BuildProvider();
             var (service, _) = BuildServiceWithFakes(
                 db,
@@ -319,7 +319,7 @@ public class AgentSessionServiceIntegrationTests
             await db.SaveChangesAsync();
 
             var eventBus = new MockEventBus();
-            var adapter = new FakeAgentProtocolAdapter { PromptOutput = "CLAUDE_READY" };
+            var adapter = new FakeAgentProtocolAdapter { SynchronousPromptOutput = true, PromptOutput = "CLAUDE_READY" };
             await using var provider = BuildProvider();
             var (service, _) = BuildServiceWithFakes(
                 db,
@@ -382,7 +382,7 @@ public class AgentSessionServiceIntegrationTests
             await db.SaveChangesAsync();
 
             var eventBus = new MockEventBus();
-            var adapter = new FakeAgentProtocolAdapter { PromptOutput = "GROK_READY" };
+            var adapter = new FakeAgentProtocolAdapter { SynchronousPromptOutput = true, PromptOutput = "GROK_READY" };
             await using var provider = BuildProvider();
             var (service, _) = BuildServiceWithFakes(
                 db,
@@ -664,6 +664,7 @@ public class AgentSessionServiceIntegrationTests
             var eventBus = new MockEventBus();
             var adapter = new FakeAgentProtocolAdapter
             {
+                SynchronousPromptOutput = true,
                 PromptOutput = "ALLOCATING",
                 ExitReason = AgentExitReason.MemoryKilled,
                 ExitCode = 137
@@ -768,7 +769,7 @@ public class AgentSessionServiceIntegrationTests
             await db.SaveChangesAsync();
 
             var eventBus = new MockEventBus();
-            var adapter = new FakeAgentProtocolAdapter { PromptOutput = "PIN_OK" };
+            var adapter = new FakeAgentProtocolAdapter { SynchronousPromptOutput = true, PromptOutput = "PIN_OK" };
             await using var provider = BuildProvider();
             var (service, _) = BuildServiceWithFakes(
                 db,
@@ -1045,6 +1046,7 @@ public class AgentSessionServiceIntegrationTests
             await using var firstProvider = BuildProvider();
             var firstAdapter = new FakeAgentProtocolAdapter
             {
+                SynchronousPromptOutput = true,
                 PromptOutput = "FIRST_DELTA",
                 TurnCompleted = false
             };
@@ -1086,7 +1088,7 @@ public class AgentSessionServiceIntegrationTests
             firstAttempt.Phase.ShouldBe(RunPhase.TimedOut);
 
             await using var secondProvider = BuildProvider();
-            var secondAdapter = new FakeAgentProtocolAdapter { PromptOutput = "SECOND_DELTA" };
+            var secondAdapter = new FakeAgentProtocolAdapter { SynchronousPromptOutput = true, PromptOutput = "SECOND_DELTA" };
             var (secondService, _) = BuildServiceWithFakes(
                 db,
                 eventBus,
