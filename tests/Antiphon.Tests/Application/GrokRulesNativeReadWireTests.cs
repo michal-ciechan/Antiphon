@@ -30,7 +30,7 @@ public sealed class GrokRulesNativeReadWireTests
         var root = Path.Combine(Path.GetFullPath("TestOutput/Logs/GrokRulesNativeReadWireTests"), Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         var home = Path.Combine(root, "home"); Directory.CreateDirectory(home);
-        var cwd = Path.Combine(Path.GetTempPath(), "card0395-native-wire", Guid.NewGuid().ToString("N")); Directory.CreateDirectory(cwd);
+        var cwd = DisposableGrok.CreateWorkspace(home);
         await File.WriteAllTextAsync(Path.Combine(home, "config.toml"), "[cli]\nuse_leader = false\n[compat.claude]\nhooks = false\nmcps = false\nrules = false\nskills = false\n[compat.codex]\nhooks = false\nskills = false\n", ct);
         var nonce = "WIRE-" + Guid.NewGuid().ToString("N");
         var body = string.Join("\r\n", Enumerable.Range(1, 1105).Select(n => $"RULE-LINE-{n:D4} neutral calibration material."));
@@ -62,8 +62,8 @@ public sealed class GrokRulesNativeReadWireTests
         foreach (var key in psi.Environment.Keys.Where(k => k.StartsWith("GROK_", StringComparison.OrdinalIgnoreCase)
             || k.StartsWith("XAI_", StringComparison.OrdinalIgnoreCase) || k.StartsWith("X_LLM_", StringComparison.OrdinalIgnoreCase)
             || k.StartsWith("ANTIPHON_", StringComparison.OrdinalIgnoreCase)).ToList()) psi.Environment.Remove(key);
-        foreach (var pair in RealCliStubEnv.ForGrok(stub.BaseUrl, synthetic).Env) psi.Environment[pair.Key] = pair.Value;
-        psi.Environment["GROK_HOME"] = home;
+        foreach (var pair in DisposableGrok.EnvironmentFor(home, RealCliStubEnv.ForGrok(stub.BaseUrl, synthetic).Env))
+            psi.Environment[pair.Key] = pair.Value;
         psi.Environment["GROK_AUTH_PATH"] = Path.Combine(home, "synthetic-auth-unused.json");
         psi.Environment["GROK_AUTH_PROVIDER_COMMAND"] = "echo card0395-synthetic-auth";
         psi.Environment["GROK_AUTH_TOKEN_TTL"] = "3600";

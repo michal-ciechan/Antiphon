@@ -21,3 +21,18 @@ One small home and workspace per launch. Use the existing process limiter and is
 | CP-1 | Reproduce | tests/Antiphon.Tests | recovery | `/*/*/HerdrAlwaysOnChannelParityTests/Standing_claude_ptyhost_native_wire_missing_target_never_creates` | V-1 | Review flake probe | 1 | 12 |
 | CP-2 | Red | tests/Antiphon.Herdr.Tests | transport-red | `/*/*/HerdrTransportTests/(C872_*)\|(C801_ConnectedPeerIdentity*)` | V-2 | Silent response, unsafe paths and kernel generation | 6 | 3 |
 | CP-3 | Red | tests/Antiphon.Tests | grok-red | `/*/*/GrokStartupSizeTests/C857_*` | V-3 | Capture discovery roots | 2 | 4 |
+| CP-4 | Final | tests/Antiphon.Herdr.Tests | transport | `/*/*/(HerdrTransportTests*)\|(HerdrClientTests*)\|(HerdrClientSurfaceTests*)\|(C2456HerdrProfileTests*)\|(HerdrEventPumpTests*)\|(FakeHerdrServerListenerTests*)/*` | V-2, R-1 | Six client and peer classes including CP-2 | 6 | 4 |
+| CP-5 | Final | tests/Antiphon.Tests | capture | `/*/*/GrokStartupSizeTests/*` | V-3 | Both CP-3 arms and size fixtures | 2 | 5 |
+| CP-6 | Final | CP-5 | recovery | `/*/*/HerdrAlwaysOnChannelParityTests/*` | V-1, R-1 | Standing recovery and adjacent smoke | 1 | 5 |
+| CP-7 | Final | CP-5 | guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)/*` | R-2 | Nine guards | 9 | 4 |
+| CP-8 | Final | CP-5 | roster | `/*/*/WindowsUnitPlatformAdmissionInvariantTests/C1210_Roster_closure_matches_source_gates` | R-1, R-2 | Native skip roster closure | 1 | 2 |
+| CP-9 | Final | tests/Antiphon.Tests.Invariants | skips | `/*/*/(PlatformSkipGuardTests*)\|(TestFixtureCleanupGuardTests*)/*` | R-1, R-2 | Skip counts and fixture cleanup | 2 | 3 |
+| CP-10 | Final | tests/Antiphon.SessionRunner.Tests | owner | `/*/*/C1677TempSweepNativeTests/Production_owner_seam_reads_each_entrys_own_uid` | R-1 | No-follow owner lookup on Linux | 1 | 3 |
+| CP-11 | Final | tests/Antiphon.Agents.Pty.Tests | canary | `/*/*/DisposableGrokTests/*` | V-3 | Stub and native path remain intact | 1 | 3 |
+
+Run the Final group with `--analyzers`. CP-4 and CP-5 include every red case.
+The live and headed canary methods are compile-only. Do not run them for this task.
+The offline manual check uses only synthetic configuration with an empty child environment,
+the installed CLI's configuration inspector and no model request. Confirm the project marker
+is visible in the parent and missing under the disposable Git root, the home marker remains,
+and imported MCPs are disabled. The historical Windows pair has no known attribution.

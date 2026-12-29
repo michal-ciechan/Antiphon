@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Antiphon.Agents.Pty;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 
@@ -45,6 +46,11 @@ public class GrokStartupSizeTests
             }
 
             Directory.Exists(launch.Cwd).ShouldBeTrue();
+            using var workspace = new LibGit2Sharp.Repository(launch.Cwd);
+            Path.TrimEndingDirectorySeparator(workspace.Info.WorkingDirectory).ShouldBe(launch.Cwd);
+            launch.Env["HOME"].ShouldBe(launch.Env["GROK_HOME"]);
+            launch.Env["USERPROFILE"].ShouldBe(launch.Env["GROK_HOME"]);
+            launch.Env["GROK_CONFIG_PATH"].ShouldBe(Path.Combine(launch.Env["GROK_HOME"], "config.toml"));
             File.Exists(config).ShouldBeFalse("Grok merges the cwd's .grok/config.toml into GROK_HOME");
             launch.Cwd.ShouldStartWith(launch.Env["GROK_HOME"] + Path.DirectorySeparatorChar);
             launch.Env["GROK_CLAUDE_MCPS_ENABLED"].ShouldBe("false");
@@ -52,7 +58,7 @@ public class GrokStartupSizeTests
             launch.Env["GROK_CODEX_MCPS_ENABLED"].ShouldBe("false");
             File.ReadAllText(marker).ShouldContain("project_marker");
         }
-        finally { root.Delete(recursive: true); }
+        finally { ReadOnlyDirectory.Delete(root.FullName); }
     }
 
     [Test]

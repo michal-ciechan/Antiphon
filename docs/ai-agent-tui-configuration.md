@@ -68,6 +68,15 @@ as recorded in the accepted CARD-1011 evidence below. CARD-1023 owns the
 compatibility matrix. Other versions or terminal geometries require separate
 qualification.
 
+**Disposable Grok runs (CARD-0857).** Grok 1.0.41 merges project MCP entries from
+`.grok/config.toml` up to the Git root even with a separate `GROK_HOME`.
+Use `DisposableGrok.CreateWorkspace` to give a capture its own empty Git root under
+the disposable home. Tests of repository operations use their own isolated Git fixture.
+`DisposableGrok.EnvironmentFor` redirects the home and configuration overlay and disables
+compatibility MCP imports for that child. Neither helper applies to ordinary agents.
+Check with offline `grok inspect --json` using synthetic homes and marker MCPs. A disabled
+compatibility entry may still be listed. Check the project root and enabled entries.
+
 **Startup screen qualification (CARD-0778 / CARD-1004).** The empty composer
 marker is ASCII `>` on Windows ConPTY and `❯` (U+276F) in Linux runner containers.
 The classifier accepts exactly those two markers, with no following text or ghost

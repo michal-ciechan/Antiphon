@@ -58,7 +58,7 @@ public sealed class GrokRulesHerdrAcceptanceTests
             env["GROK_AUTH_PROVIDER_COMMAND"] = "echo card0395-synthetic-auth";
             env["GROK_AUTH_TOKEN_TTL"] = "3600";
         }
-        env["GROK_HOME"] = home;
+        env = DisposableGrok.EnvironmentFor(home, env);
         env["GROK_AUTH_PATH"] = wire ? Path.Combine(home, "synthetic-unused.json")
             : Environment.GetEnvironmentVariable("ANTIPHON_GROK_TEST_AUTH_PATH") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".grok/auth.json");
         if (!wire) File.Exists(env["GROK_AUTH_PATH"]).ShouldBeTrue("Existing native authentication is required");

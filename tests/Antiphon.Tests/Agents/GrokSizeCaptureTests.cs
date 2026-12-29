@@ -1,3 +1,4 @@
+using Antiphon.FakeLlmApi;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -19,8 +20,9 @@ public class GrokSizeCaptureTests
     internal static (string Cwd, Dictionary<string, string> Env) LaunchFor(string root, bool disposable)
     {
         var env = new Dictionary<string, string> { ["ANTIPHON_PTY_AUDIT"] = "0" };
-        if (disposable) env["GROK_HOME"] = Path.Combine(root, "home");
-        return (root, env);
+        if (!disposable) return (root, env);
+        var home = Path.Combine(root, "home");
+        return (DisposableGrok.CreateWorkspace(home), DisposableGrok.EnvironmentFor(home, env));
     }
 
     [Test]
@@ -38,12 +40,12 @@ public class GrokSizeCaptureTests
             {
                 var root = Path.Combine(Path.GetTempPath(), "c861-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(root);
-                var launch = LaunchFor(root, mode == "empty-home");
                 var session = Guid.NewGuid();
                 var runner = new PtyAgentRunner();
                 Process? child = null;
                 try
                 {
+                    var launch = LaunchFor(root, mode == "empty-home");
                     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
                     await runner.StartAsync("grok", ["--always-approve", "--no-alt-screen", "--session-id", session.ToString("D")],
                         cwd: launch.Cwd, env: launch.Env, cols: cols, rows: rows, ct: deadline.Token);
@@ -86,7 +88,7 @@ public class GrokSizeCaptureTests
                         child.Dispose();
                     }
                     await runner.DisposeAsync();
-                    Directory.Delete(root, true);
+                    ReadOnlyDirectory.Delete(root);
                 }
                 await File.WriteAllTextAsync(Path.Combine(output, "captures.json"), JsonSerializer.Serialize(captured));
                 Console.WriteLine($"C861 CAPTURE {cols}x{rows} mode={mode} childJoined=true modelInputs=0");

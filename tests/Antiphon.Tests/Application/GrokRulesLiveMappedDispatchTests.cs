@@ -1,3 +1,4 @@
+using Antiphon.FakeLlmApi;
 using System.Diagnostics;
 using System.Net;
 using System.Text;
@@ -49,7 +50,8 @@ public sealed class GrokRulesLiveMappedDispatchTests
             if (key.StartsWith("GROK_", StringComparison.OrdinalIgnoreCase) || key.StartsWith("XAI_", StringComparison.OrdinalIgnoreCase)
                 || key.StartsWith("X_LLM_", StringComparison.OrdinalIgnoreCase)) env[key] = "";
         }
-        env["GROK_HOME"] = home; env["GROK_AUTH_PATH"] = authPath;
+        env = DisposableGrok.EnvironmentFor(home, env);
+        env["GROK_AUTH_PATH"] = authPath;
         env["GROK_DISABLE_AUTO_UPDATER"] = "1"; env["GROK_TELEMETRY_ENABLED"] = "0"; env["GROK_FEEDBACK_ENABLED"] = "0";
         await using var runner = new DirectSessionRunnerClient(Path.Combine(root, "runner rules"), ptyBackend: "modern");
         await using var factory = new LiveFactory(runner, repo, env, RealCliStubGate.ResolveGrokOrThrow());

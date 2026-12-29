@@ -58,7 +58,7 @@ public sealed class GrokRulesDispatchAcceptanceTests
                  || name.StartsWith("XAI_", StringComparison.OrdinalIgnoreCase)
                  || name.StartsWith("X_LLM_", StringComparison.OrdinalIgnoreCase)) && !env.ContainsKey(name)) env[name] = "";
         }
-        env["GROK_HOME"] = home;
+        env = DisposableGrok.EnvironmentFor(home, env);
         env["GROK_AUTH_PATH"] = Path.Combine(home, "synthetic-auth-unused.json");
         env["GROK_AUTH_PROVIDER_COMMAND"] = "echo card0395-synthetic-auth";
         env["GROK_AUTH_TOKEN_TTL"] = "3600";

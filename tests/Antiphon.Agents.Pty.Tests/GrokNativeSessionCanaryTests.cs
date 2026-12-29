@@ -71,8 +71,8 @@ public class GrokNativeSessionCanaryTests
         GkSession.SkipIfNotEligible();
         var log = GkSession.MeasurementLog(nameof(Create_writes_the_session_directory_at_launch));
         var id = Guid.NewGuid();
-        var cwd = GkSession.TempCwd();
         var grokHome = Directory.CreateTempSubdirectory("antiphon-card0383-home").FullName;
+        var cwd = DisposableGrok.CreateWorkspace(grokHome);
         await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Grok = true });
         var env = OverlayEnv(stub.BaseUrl, grokHome);
         var sw = Stopwatch.StartNew();
@@ -110,7 +110,6 @@ public class GrokNativeSessionCanaryTests
         {
             log($"elapsedMs={sw.ElapsedMilliseconds}");
             GkSession.BestEffortDelete(grokHome);
-            GkSession.BestEffortDelete(cwd);
         }
     }
 
@@ -122,8 +121,8 @@ public class GrokNativeSessionCanaryTests
         GkSession.SkipIfNotEligible();
         var log = GkSession.MeasurementLog(nameof(Resume_of_that_directory_starts));
         var id = Guid.NewGuid();
-        var cwd = GkSession.TempCwd();
         var grokHome = Directory.CreateTempSubdirectory("antiphon-card0383-home").FullName;
+        var cwd = DisposableGrok.CreateWorkspace(grokHome);
         await using var stub = await FakeLlmApiServer.StartAsync(new FakeLlmApiOptions { Grok = true });
         var env = OverlayEnv(stub.BaseUrl, grokHome);
         try
@@ -164,18 +163,12 @@ public class GrokNativeSessionCanaryTests
         finally
         {
             GkSession.BestEffortDelete(grokHome);
-            GkSession.BestEffortDelete(cwd);
         }
     }
 
     private static Dictionary<string, string> OverlayEnv(string stubBaseUrl, string grokHome)
     {
         var overlay = RealCliStubEnv.ForGrok(stubBaseUrl, "canary");
-        var env = new Dictionary<string, string>(overlay.Env, StringComparer.OrdinalIgnoreCase)
-        {
-            ["GROK_HOME"] = grokHome,
-            ["GROK_DISABLE_AUTOUPDATER"] = "1",
-        };
-        return env;
+        return DisposableGrok.EnvironmentFor(grokHome, overlay.Env);
     }
 }

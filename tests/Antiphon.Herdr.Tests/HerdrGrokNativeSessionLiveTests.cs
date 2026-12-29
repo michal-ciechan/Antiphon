@@ -238,11 +238,7 @@ public class HerdrGrokNativeSessionLiveTests
     private static Dictionary<string, string> OverlayEnv(string stubBaseUrl, string grokHome)
     {
         var overlay = RealCliStubEnv.ForGrok(stubBaseUrl, "canary");
-        return new Dictionary<string, string>(overlay.Env, StringComparer.OrdinalIgnoreCase)
-        {
-            ["GROK_HOME"] = grokHome,
-            ["GROK_DISABLE_AUTOUPDATER"] = "1",
-        };
+        return DisposableGrok.EnvironmentFor(grokHome, overlay.Env);
     }
 
     private static string PwshExe()
@@ -260,11 +256,9 @@ public class HerdrGrokNativeSessionLiveTests
     {
         var root = Path.Combine(Path.GetTempPath(), $"antiphon-card0383-live-{Guid.NewGuid():N}");
         var logs = Path.Combine(root, "logs");
-        var cwd = Path.Combine(root, "cwd");
         var grokHome = Path.Combine(root, "grok-home");
         Directory.CreateDirectory(logs);
-        Directory.CreateDirectory(cwd);
-        Directory.CreateDirectory(grokHome);
+        var cwd = DisposableGrok.CreateWorkspace(grokHome);
         return new Roots(root, logs, cwd, grokHome);
     }
 

@@ -1,3 +1,4 @@
+using Antiphon.FakeLlmApi;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -582,15 +583,14 @@ public class GrokCanaryTests
         // Arm B — fresh GROK_HOME: no auth.json, nothing. Record what a never-authenticated
         // deployment sits on. This must NOT reach a normal composer silently.
         var freshHome = Directory.CreateTempSubdirectory("antiphon-grok-home").FullName;
-        var cwdB = GkSession.TempCwd();
         try
         {
             await using var runner = new PtyAgentRunner("modern");
             await runner.StartAsync(
                 GkSession.GrokExePath,
                 GkSession.LaunchArgs(Guid.NewGuid().ToString("D")),
-                cwd: cwdB,
-                env: new Dictionary<string, string> { ["GROK_HOME"] = freshHome },
+                cwd: DisposableGrok.CreateWorkspace(freshHome),
+                env: DisposableGrok.EnvironmentFor(freshHome),
                 cols: 120, rows: 30);
             // Give it ample time to render whatever it renders (or exit).
             await runner.WaitForQuietAsync(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(45));
@@ -626,7 +626,6 @@ public class GrokCanaryTests
         finally
         {
             GkSession.BestEffortDelete(freshHome);
-            GkSession.BestEffortDelete(cwdB);
         }
     }
 
