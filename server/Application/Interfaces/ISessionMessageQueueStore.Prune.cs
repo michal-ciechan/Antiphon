@@ -39,7 +39,7 @@ public partial interface ISessionMessageQueueStore
     /// Locks the session's row and returns its <c>StartedAt</c>, without tracking the session. A flush that detached a tracked
     /// session would lose its queue rows with it, and type them again.
     /// </summary>
-    Task<DateTime?> LockSessionGenerationAsync(Guid sessionId, CancellationToken ct);
+    Task<SessionStart?> LockSessionGenerationAsync(Guid sessionId, CancellationToken ct);
 
     Task<AuditRecord?> FindAuditAsync(Guid id, CancellationToken ct);
 
@@ -53,5 +53,8 @@ public partial interface ISessionMessageQueueStore
     Task<List<Guid>> ListUnreadTasksAsync(IReadOnlyList<Guid> taskIds, DateTime now, CancellationToken ct);
 
     /// <summary>When the supervisor last found that the session gets no messages, before <paramref name="before"/>.</summary>
-    Task<DateTime?> LastDeafAlertAsync(Guid sessionId, DateTime before, CancellationToken ct);
+    Task<DateTime?> LastDeafAlertAsync(Guid sessionId, Guid? agentId, DateTime before, CancellationToken ct);
 }
+
+/// <summary>The generation a session runs in, when its conversation began, and whose it is.</summary>
+public sealed record SessionStart(DateTime StartedAt, DateTime CreatedAt, Guid? StandingAgentId);

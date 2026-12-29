@@ -68,9 +68,9 @@ public sealed partial class SessionMessageQueueStore
             .SetProperty(m => m.Status, QueuedMessageStatus.Canceled)
             .SetProperty(m => m.CanceledAt, now), ct);
 
-    public async Task<DateTime?> LockSessionGenerationAsync(Guid sessionId, CancellationToken ct) =>
-        (await db.Database.SqlQuery<DateTime?>(
-            $"""SELECT "StartedAt" AS "Value" FROM "AgentSessions" WHERE "Id" = {sessionId} FOR UPDATE""").ToListAsync(ct)).SingleOrDefault();
+    public async Task<SessionStart?> LockSessionGenerationAsync(Guid sessionId, CancellationToken ct) =>
+        (await db.Database.SqlQuery<SessionStart>(
+            $"""SELECT "StartedAt", "CreatedAt", "StandingAgentId" FROM "AgentSessions" WHERE "Id" = {sessionId} FOR UPDATE""").ToListAsync(ct)).SingleOrDefault();
 
     public Task<AuditRecord?> FindAuditAsync(Guid id, CancellationToken ct) =>
         db.AuditRecords.AsNoTracking().SingleOrDefaultAsync(a => a.Id == id, ct);
@@ -90,8 +90,8 @@ public sealed partial class SessionMessageQueueStore
         UnreadTasks(now).Where(t => taskIds.Contains(t.Id))
             .OrderByDescending(t => t.CompletedAt).ThenBy(t => t.Id).Select(t => t.Id).ToListAsync(ct);
 
-    public Task<DateTime?> LastDeafAlertAsync(Guid sessionId, DateTime before, CancellationToken ct) =>
-        db.Alerts.Where(a => a.SessionId == sessionId && a.CreatedAt < before && a.DedupKey.StartsWith(DeafSession.AlertKeyPrefix))
+    public Task<DateTime?> LastDeafAlertAsync(Guid sessionId, Guid? agentId, DateTime before, CancellationToken ct) =>
+        db.Alerts.Where(a => (a.SessionId == sessionId || agentId != null && a.AgentId == agentId) && a.CreatedAt < before && a.DedupKey.StartsWith(DeafSession.AlertKeyPrefix))
             .MaxAsync(a => (DateTime?)a.CreatedAt, ct);
 
     public async Task<List<CanceledNoteDto>> ListCanceledNotesAsync(

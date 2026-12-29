@@ -276,4 +276,46 @@ public class StandingSessionQueueSwitchTests
                 && e.Sequence > delivered.LastDeliveryBaselineSequence && e.Text == expectedBodies[message.Id])).ShouldBeTrue();
         }
     }
+
+    /// <summary>CARD-2878. A start into another conversation clears the withhold marks, and the alert names the session before.</summary>
+    [Test, Timeout(120_000)]
+    [Arguments("fresh", false)]
+    [Arguments("older conversation", true)]
+    public async Task C2878_A_start_after_a_long_deaf_time_types_one_line(string way, bool alert, CancellationToken ct)
+    {
+        var adapter = new FakeAgentProtocolAdapter().WithClaudeDialogObservation();
+        var f = new StandingRecoveryFixture(adapter);
+        await f.SeedAsync();
+        adapter.RegisterOnStart = f.Harness.Provider.GetRequiredService<AgentSessionRuntime>();
+        var now = DateTime.UtcNow;
+        await using (var db = f.Db())
+        {
+            var b = await db.AgentSessions.SingleAsync(s => s.Id == f.B.Id, ct);
+            b.CreatedAt = b.StartedAt = now.AddDays(-15);
+            db.SessionQueuedMessages.AddRange(Enumerable.Range(1, 60).Select(n => new SessionQueuedMessage
+            {
+                Id = Guid.NewGuid(), AgentSessionId = f.B.Id, Body = $"old note number {n} end", Sequence = n, CreatedAt = now.AddDays(-3),
+                Origin = QueuedMessageOrigin.System, Status = QueuedMessageStatus.Pending, WithholdCount = 1,
+                FirstWithheldAt = now.AddDays(-2), LastWithheldAt = now.AddDays(-2), LastWithholdReason = DialogDeliveryAdmission.AdoptedSession,
+            }));
+            var a = await db.AgentSessions.SingleAsync(s => s.Id == f.A.Id, ct);
+            a.CreatedAt = a.StartedAt = now.AddDays(-20);
+            if (alert) db.Alerts.Add(new Alert
+            {
+                Id = Guid.NewGuid(), Severity = AlertSeverity.Error, Source = "supervisor", Title = "deaf", SessionId = f.B.Id, AgentId = f.Agent.Id,
+                DedupKey = "supervisor:session-deaf:" + Guid.NewGuid(), CreatedAt = now.AddDays(-2),
+            });
+            await db.SaveChangesAsync(ct);
+        }
+        var started = await f.StartAsync(way == "fresh" ? new StartAgentRequest(Fresh: true) : new StartAgentRequest(ResumeSessionId: f.A.Id));
+        var id = Guid.Parse(started.PersistentSessionId!);
+        // The first flush belongs to the launch. Its receipt never comes in this fixture, so only what it chose to type is read.
+        for (var n = 0; n < 100 && adapter.SubmittedBodies.Count == 0; n++) await Task.Delay(100, ct);
+
+        adapter.SubmittedBodies.ShouldHaveSingleItem().ShouldStartWith("[older notes] 60 note(s)");
+        await using (var verify = f.Db())
+            (await verify.SessionQueuedMessages.CountAsync(m => m.AgentSessionId == id && m.Status == QueuedMessageStatus.Canceled, ct)).ShouldBe(60);
+        try { await f.DisposeAsync(); }
+        catch (OperationCanceledException) { /* the launch still waits for the receipt */ }
+    }
 }

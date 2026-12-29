@@ -30,15 +30,18 @@ public sealed partial class SessionMessageQueueService
         ISessionMessageQueueStore store, Guid sessionId, List<SessionQueuedMessage> pending, DateTime generation, CancellationToken ct)
     {
         var hours = _delegationSettings.FoldWithheldNotesAfterHours;
-        var before = generation.AddHours(-Math.Max(0, hours));
+        if (hours <= 0 || generation.Ticks <= TimeSpan.FromHours(hours).Ticks) return pending;
+        var before = generation.AddHours(-hours);
         // The usual flush has no such note and asks the database nothing.
-        if (hours <= 0 || !pending.Any(IsOldNote)) return pending;
+        if (!pending.Any(IsOldNote)) return pending;
 
-        var written = false;
+        var added = new List<object>();
         try { return await store.WithinStatementTimeoutAsync(FoldAsync, ct); }
-        catch (QueueStatementTimeoutException) when (!written)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            _logger.LogWarning("The withheld notes of session {SessionId} wait for the next flush: the database did not answer in time", sessionId);
+            // Nothing is typed from a fold that may or may not be written: the next flush reads what became of it.
+            foreach (var entity in added) store.Detach(entity);
+            _logger.LogWarning("The withheld notes of session {SessionId} wait for the next flush ({Failure})", sessionId, ex.GetType().Name);
             return pending.Where(m => !IsOldNote(m)).ToList();
         }
 
@@ -49,30 +52,32 @@ public sealed partial class SessionMessageQueueService
         {
             await using var tx = await store.BeginAsync(ct);
             await store.SetLocalStatementTimeoutAsync(PruneStatementTimeoutText, ct);
-            if (await store.LockSessionGenerationAsync(sessionId, ct) is not { } started || SessionGeneration.Normalize(started) != generation)
+            if (await store.LockSessionGenerationAsync(sessionId, ct) is not { } start || SessionGeneration.Normalize(start.StartedAt) != generation)
                 return []; // It is gone, or started again meanwhile. The flush of that start folds.
             var now = MicrosecondNow();
             var waiting = await store.ListPruneRowsAsync(sessionId, ct);
             var recordId = FoldRecordId(sessionId, generation);
             var old = await store.FindAuditAsync(recordId, ct) is null
                 ? waiting.Where(r => WhyKept(r, now, before, long.MaxValue, []) is null).ToList() : [];
-            if (old.Count == 0 || !await WereWithheldAsync(store, sessionId, old, generation, ct))
+            if (old.Count == 0 || !await WereWithheldAsync(store, sessionId, start, old, generation, ct))
                 return StillWaiting(store, pending, waiting.Select(r => r.Id));
 
             var ids = old.Select(r => r.Id).ToList();
             var canceled = await store.CancelUntypedAsync(sessionId, ids, now, ct);
+            // Another server took one meanwhile: undone, and counted again by the next flush.
+            if (canceled != ids.Count) return pending.Where(m => !IsOldNote(m)).ToList();
             var tasks = old.Where(r => r.Origin == QueuedMessageOrigin.Delegation && r.SourceTaskId != null)
                 .Select(r => r.SourceTaskId!.Value).Distinct().ToList();
             var unread = tasks.Count == 0 ? [] : await store.ListUnreadTasksAsync(tasks, now, ct);
             var line = new SessionQueuedMessage
             {
                 Id = Guid.NewGuid(), AgentSessionId = sessionId, Origin = QueuedMessageOrigin.System, Status = QueuedMessageStatus.Pending,
-                Sequence = await store.NextQueueSequenceAsync(sessionId, ct), CreatedAt = now, Body = FoldLine(old, unread, generation, hours),
+                Sequence = await store.NextQueueSequenceAsync(sessionId, ct), CreatedAt = now, Body = FoldLine(sessionId, old, unread, generation, hours),
             };
-            written = true;
-            store.Add(line);
-            store.Add(PruneRecord(recordId, sessionId, now, canceled, "Antiphon",
+            added.Add(line);
+            added.Add(PruneRecord(recordId, sessionId, now, canceled, "Antiphon",
                 $"older than {hours} hours when the session was started again at {generation:O}"));
+            foreach (var entity in added) store.Add(entity);
             await store.SaveAsync(ct);
             await tx.CommitAsync(ct);
             _logger.LogInformation("Folded {Count} withheld notes of session {SessionId} into one line", canceled, sessionId);
@@ -85,9 +90,10 @@ public sealed partial class SessionMessageQueueService
     /// Either must be older than this generation: a runner that adopts the same process again starts none.
     /// </summary>
     private static async Task<bool> WereWithheldAsync(
-        ISessionMessageQueueStore store, Guid sessionId, List<PruneRow> old, DateTime generation, CancellationToken ct) =>
-        old.Any(r => r.FirstWithheldAt < generation)
-        || await store.LastDeafAlertAsync(sessionId, generation, ct) is { } deaf && old.Any(r => r.CreatedAt <= deaf);
+        ISessionMessageQueueStore store, Guid sessionId, SessionStart start, List<PruneRow> old, DateTime generation, CancellationToken ct) =>
+        // A note older than the conversation came with a move, which clears the marks.
+        old.Any(r => r.FirstWithheldAt < generation || r.CreatedAt < start.CreatedAt)
+        || await store.LastDeafAlertAsync(sessionId, start.StandingAgentId, generation, ct) is { } deaf && old.Any(r => r.CreatedAt <= deaf);
 
     /// <summary>The set-based cancellation went past the tracked rows, so those that no longer wait are forgotten.</summary>
     private static List<SessionQueuedMessage> StillWaiting(
@@ -102,7 +108,8 @@ public sealed partial class SessionMessageQueueService
         new(SHA256.HashData(Encoding.UTF8.GetBytes(
             string.Create(CultureInfo.InvariantCulture, $"queue-fold|{sessionId:N}|{generation.Ticks}")))[..16]);
 
-    private static string FoldLine(List<PruneRow> old, List<Guid> unread, DateTime generation, int hours)
+    // The commands name the session: the line may be typed after a move to another conversation, and the notes stay here.
+    private static string FoldLine(Guid sessionId, List<PruneRow> old, List<Guid> unread, DateTime generation, int hours)
     {
         var kinds = new (QueuedMessageOrigin Origin, string Name)[]
             { (QueuedMessageOrigin.Check, "check(s)"), (QueuedMessageOrigin.Delegation, "task note(s)"), (QueuedMessageOrigin.System, "system note(s)") };
@@ -117,9 +124,10 @@ public sealed partial class SessionMessageQueueService
                 .AppendJoin(", ", unread.Take(FoldLineTasks).Select(DelegationReportFormatter.Short));
             if (unread.Count > FoldLineTasks)
                 line.Append(CultureInfo.InvariantCulture,
-                    $" and {unread.Count - FoldLineTasks} more; all of them: scripts/antiphon delegate inbox --canceled --unread");
+                    $" and {unread.Count - FoldLineTasks} more; all of them: scripts/antiphon delegate inbox --canceled --unread --session {sessionId:D}");
             line.Append(". One result: scripts/antiphon delegate status <id>. ");
         }
-        return line.Append("Every note that was not typed: scripts/antiphon delegate inbox --canceled.").ToString();
+        return line.Append(CultureInfo.InvariantCulture,
+            $"Every note that was not typed: scripts/antiphon delegate inbox --canceled --session {sessionId:D}.").ToString();
     }
 }

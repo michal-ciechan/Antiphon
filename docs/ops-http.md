@@ -1385,11 +1385,17 @@ started are canceled, and one note takes their place:
   `queue-prune` of that start is written in the same transaction, so a server restart or a
   second flush makes no second line.
 - Nothing is folded when nothing was withheld before the start. The evidence is a note with
-  `FirstWithheldAt`, or the supervisor's alert that the session stopped receiving messages.
-  A runner that adopts the same process again is no new start.
-- The line is typed like any other note and is itself never folded.
-- When the database does not answer in time, the old notes wait for the next flush and
-  everything else is typed.
+  `FirstWithheldAt`, a note older than the conversation it waits in (a start into another
+  conversation moves the notes and clears their marks), or the supervisor's alert that this
+  session, or its agent in an earlier one, stopped receiving messages. An agent that was only
+  stopped for days and starts fresh gets the line too. A runner that adopts the same process
+  again is no new start.
+- The line is typed like any other note and is itself never folded. Its commands name the
+  session that holds the canceled notes, because the line can move to another conversation.
+- When the fold fails, the old notes wait for the next flush and everything else is typed. If it
+  keeps failing they stay `Pending`, and the attention list shows them as `PendingNotesAged`.
+- `unread` follows the task's caller session: after a move, a result read in the new conversation
+  can still be listed as unread.
 
 ### Provider input waits (CARD-1518)
 
