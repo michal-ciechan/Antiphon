@@ -60,7 +60,7 @@ public sealed class OutputCleanupContractTests : CheckpointTestBase
             if (Directory.Exists(link))
                 Directory.Delete(link);
             if (Directory.Exists(outside))
-                Directory.Delete(outside, recursive: true);
+                ReadOnlyDirectory.Delete(outside);
         }
     }
 

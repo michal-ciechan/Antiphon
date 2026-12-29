@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Win32.SafeHandles;
 
 namespace Antiphon.Tests.TestHelpers;
 
@@ -64,7 +65,7 @@ internal static class WindowsFileLockOwners
                 catch (Exception ex) { throw new DiagnosticCleanupException("Owned diagnostic child cleanup failed; retained " + scratch, ex); }
                 finally { child.Dispose(); }
             }
-            Directory.Delete(scratch, true);
+            ReadOnlyDirectory.Delete(scratch);
         }
     }
 
@@ -72,7 +73,50 @@ internal static class WindowsFileLockOwners
 
     public static string RunWorker(string pathsJson) => QueryFiles(JsonSerializer.Deserialize<string[]>(pathsJson)!);
 
-    internal static string QueryFiles(string[] paths)
+    internal static string QueryTree(string root)
+    {
+        // A partial recursive delete leaves the locked files and their ancestors. Restart
+        // Manager accepts only files. A process can also pin an otherwise empty directory.
+        if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0) return "holder unknown: linked root";
+        var options = new EnumerationOptions { RecurseSubdirectories = true,
+            AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
+        var files = Directory.EnumerateFiles(root, "*", options).Take(128).ToArray();
+        if (files.Length != 0)
+            return $"remaining file: {files[0]}; {QueryFiles(files)}";
+
+        foreach (var path in Directory.EnumerateDirectories(root, "*", options).Prepend(root).Take(128))
+        {
+            using var handle = CreateFileW(path, 0x80 /* FILE_READ_ATTRIBUTES */, FileShare.ReadWrite | FileShare.Delete,
+                IntPtr.Zero, FileMode.Open, 0x02200000 /* BACKUP_SEMANTICS | OPEN_REPARSE_POINT */, IntPtr.Zero);
+            if (handle.IsInvalid) continue;
+            // FileProcessIdsUsingFileInformation: ULONG count then pointer-aligned process IDs.
+            var ids = new nuint[513];
+            if (NtQueryInformationFile(handle, out _, ids, (uint)(ids.Length * IntPtr.Size), 47) != 0) continue;
+            foreach (var pid in ids.Skip(1).Take((int)(uint)ids[0]).Select(id => (int)id))
+            {
+                if (pid == Environment.ProcessId) continue; // Our diagnostic handle.
+                try
+                {
+                    using var process = Process.GetProcessById(pid);
+                    return $"directory {path} holder pid={pid} image={process.ProcessName}";
+                }
+                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+                { return $"directory {path} holder pid={pid} image=unknown ({ex.Message})"; }
+            }
+        }
+        return "holder unknown: no remaining file or visible directory owner";
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IoStatusBlock { internal IntPtr Status, Information; }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern SafeFileHandle CreateFileW(string path, uint access, FileShare share,
+        IntPtr security, FileMode mode, uint flags, IntPtr template);
+    [DllImport("ntdll.dll")]
+    private static extern int NtQueryInformationFile(SafeFileHandle handle, out IoStatusBlock status,
+        [Out] nuint[] buffer, uint length, int informationClass);
+
+    private static string QueryFiles(string[] paths)
     {
         var key = new StringBuilder(33);
         var status = RmStartSession(out var session, 0, key);

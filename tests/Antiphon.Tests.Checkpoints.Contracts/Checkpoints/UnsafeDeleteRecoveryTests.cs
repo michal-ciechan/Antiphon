@@ -38,8 +38,7 @@ public sealed class UnsafeDeleteRecoveryTests
         }
         finally
         {
-            try { if (Directory.Exists(owned)) Directory.Delete(owned, true); } catch (IOException) { }
-            if (Directory.Exists(root)) Directory.Delete(root, true);
+            if (Directory.Exists(root)) ReadOnlyDirectory.Delete(root);
         }
     }
 
@@ -87,7 +86,7 @@ public sealed class UnsafeDeleteRecoveryTests
         }
         finally
         {
-            Directory.Delete(directory, true);
+            ReadOnlyDirectory.Delete(directory);
         }
     }
 

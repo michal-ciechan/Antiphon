@@ -1,3 +1,4 @@
+using Antiphon.Tests.TestHelpers;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO.Pipes;
@@ -70,7 +71,7 @@ internal sealed class LinuxScriptHarnessProcess : IOwnedScriptProcess
         catch
         {
             _listener.Dispose();
-            Directory.Delete(request.ControlDirectory, true);
+            ReadOnlyDirectory.Delete(request.ControlDirectory);
             throw;
         }
     }

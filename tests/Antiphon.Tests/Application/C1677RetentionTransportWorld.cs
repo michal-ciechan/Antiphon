@@ -207,13 +207,7 @@ internal sealed class C1677RetentionTransportWorld : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await Server.DisposeAsync();
-        try
-        {
-            ReadOnlyDirectory.Delete(Root);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-        }
+        if (Directory.Exists(Root)) ReadOnlyDirectory.Delete(Root);
     }
 
     /// <summary>A runtime surface whose only real members are the retention phases and inventory.</summary>

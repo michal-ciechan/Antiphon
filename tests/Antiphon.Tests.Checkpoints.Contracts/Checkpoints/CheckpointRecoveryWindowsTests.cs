@@ -311,12 +311,8 @@ public sealed class CheckpointRecoveryWindowsTests : CheckpointTestBase
         foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-Command",
             "(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('yyyyMMddHHmm')" })
             cim.ArgumentList.Add(arg);
-        using var reader = Process.Start(cim)!;
-        RegisterCheckpointChild(reader);
-        var outputTask = reader.StandardOutput.ReadToEndAsync();
-        var errorTask = reader.StandardError.ReadToEndAsync();
-        await reader.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(60));
-        var (exit, output, error) = (reader.ExitCode, await outputTask, await errorTask);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var (exit, output, error) = await CheckpointFixtureProcess.RunAsync(cim, deadline.Token);
         exit.ShouldBe(0, error);
         current.Boot.ShouldBe(output.Trim());
         var boot = DateTime.ParseExact(current.Boot, "yyyyMMddHHmm", System.Globalization.CultureInfo.InvariantCulture,

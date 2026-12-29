@@ -1,3 +1,4 @@
+using Antiphon.Tests.TestHelpers;
 using System.Text.Json.Nodes;
 using Antiphon.Checkpoints;
 using Shouldly;
@@ -97,7 +98,7 @@ public sealed class CheckpointBuildBindingPathTests
         public void Dispose()
         {
             CheckpointNativeDiagnostics.Capture(nameof(CheckpointBuildBindingPathTests), [Root]);
-            Directory.Delete(Root, recursive: true);
+            ReadOnlyDirectory.Delete(Root);
         }
     }
 }

@@ -15,7 +15,11 @@ internal static class OwnedTempRoot
 
     static OwnedTempRoot()
     {
-        AppDomain.CurrentDomain.ProcessExit += static (_, _) => ReleaseAll();
+        AppDomain.CurrentDomain.ProcessExit += static (_, _) =>
+        {
+            try { ReleaseAll(); }
+            catch (AggregateException ex) { Console.Error.WriteLine(ex); }
+        };
     }
 
     internal static string CreateOwned()
@@ -33,40 +37,34 @@ internal static class OwnedTempRoot
 
     internal static void Release(string path)
     {
-        All.TryRemove(path, out _);
         TryDelete(path);
+        All.TryRemove(path, out _);
     }
 
     /// <summary>Deletes every directory still tracked. The assembly hook calls this after every test.</summary>
     internal static void ReleaseAll()
     {
+        List<Exception>? failures = null;
         foreach (var path in All.Keys)
         {
-            All.TryRemove(path, out _);
-            TryDelete(path);
+            try { Release(path); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { (failures ??= []).Add(ex); }
         }
+        if (failures is not null) throw new AggregateException(failures);
     }
 
     internal static void TryDelete(string path)
     {
-        try
-        {
-            if (string.IsNullOrEmpty(path))
-                return;
-            var full = Path.GetFullPath(path);
-            var temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()))
-                + Path.DirectorySeparatorChar;
-            if (!full.StartsWith(temp, StringComparison.Ordinal))
-                return;
-            if (Directory.Exists(full))
-                Directory.Delete(full, recursive: true);
-        }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
-        {
-        }
+        if (string.IsNullOrEmpty(path))
+            return;
+        var full = Path.GetFullPath(path);
+        var temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()))
+            + Path.DirectorySeparatorChar;
+        if (!full.StartsWith(temp, StringComparison.Ordinal))
+            return;
+        if (Directory.Exists(full))
+            ReadOnlyDirectory.Delete(full);
     }
 }
 

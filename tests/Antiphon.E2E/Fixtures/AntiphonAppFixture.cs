@@ -319,10 +319,8 @@ public class AntiphonAppFixture
 
         await _container.DisposeAsync();
 
-        if (_workspacePath is not null && Directory.Exists(_workspacePath))
-        {
-            await DeleteDirectoryBestEffortAsync(_workspacePath);
-        }
+        if (SessionLeakVerdict is null && _workspacePath is not null && Directory.Exists(_workspacePath))
+            ReadOnlyDirectory.Delete(_workspacePath);
 
         // Last, so everything above has already been released. A leaked pty-host is a red test in
         // the run that caused it — which is the whole point of P2-2 item 1.
@@ -368,28 +366,6 @@ public class AntiphonAppFixture
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         listener.Stop();
         return port;
-    }
-
-    private static async Task DeleteDirectoryBestEffortAsync(string path)
-    {
-        for (var attempt = 0; attempt < 5; attempt++)
-        {
-            try
-            {
-                if (!Directory.Exists(path))
-                    return;
-
-                foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
-                    File.SetAttributes(file, FileAttributes.Normal);
-
-                Directory.Delete(path, recursive: true);
-                return;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                await Task.Delay(TimeSpan.FromMilliseconds(100 * (attempt + 1)));
-            }
-        }
     }
 
     /// <summary>
@@ -468,7 +444,7 @@ public class AntiphonAppFixture
             // above, and is bounded inside IsolatedSessionRunner so teardown cannot hang forever.
             await runner.StopAsync();
             if ((!censusStarted || censusCompleted) && SessionLeakVerdict is null)
-                await runner.DeleteRunDirectoryBestEffortAsync();
+                runner.DeleteRunDirectory();
         }
     }
 

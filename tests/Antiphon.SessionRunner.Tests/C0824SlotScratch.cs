@@ -309,17 +309,7 @@ internal sealed class C0824SlotScratch : IDisposable
 
     public void Dispose()
     {
-        try
-        {
-            foreach (var directory in Directory.EnumerateDirectories(_owned, "*", SearchOption.AllDirectories))
-                File.SetAttributes(directory, FileAttributes.Directory);
-            foreach (var file in Directory.EnumerateFiles(_owned, "*", SearchOption.AllDirectories))
-                File.SetAttributes(file, FileAttributes.Normal);
-            Directory.Delete(_owned, recursive: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-        }
+        if (Directory.Exists(_owned)) ReadOnlyDirectory.Delete(_owned);
     }
 
     public static string Git(string workingDirectory, params string[] args)

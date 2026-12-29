@@ -1,3 +1,4 @@
+using Antiphon.Tests.TestHelpers;
 using System.Text.Json.Nodes;
 using Antiphon.LiveLane;
 using Antiphon.Nightly;
@@ -80,9 +81,7 @@ internal sealed class C1545Scratch : IDisposable
 
     public void Dispose()
     {
-        try { Directory.Delete(Root, true); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
+        if (Directory.Exists(Root)) ReadOnlyDirectory.Delete(Root);
     }
 }
 

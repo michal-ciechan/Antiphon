@@ -1,3 +1,4 @@
+using Antiphon.Tests.TestHelpers;
 using Antiphon.Checkpoints;
 using Shouldly;
 using TUnit.Core;
@@ -13,7 +14,7 @@ public sealed class WorktreeOutputLockTests : IDisposable
     private readonly List<string> _log = [];
     private string Git => Directory.CreateDirectory(Path.Combine(_root, ".git")).FullName;
 
-    public void Dispose() => Directory.Delete(_root, recursive: true);
+    public void Dispose() => ReadOnlyDirectory.Delete(_root);
 
     [Test]
     public async Task A_build_waits_for_a_running_row_and_says_so()

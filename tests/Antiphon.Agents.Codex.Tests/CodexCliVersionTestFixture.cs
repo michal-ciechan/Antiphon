@@ -1,3 +1,4 @@
+using Antiphon.Tests.TestHelpers;
 using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;
@@ -184,10 +185,16 @@ internal sealed class CodexCliVersionTestFixture : IDisposable
             try
             {
                 using var process = Process.GetProcessById(data.GetProperty("pid").GetInt32());
-                if (MatchesReceipt(process, data) && !process.HasExited) { process.Kill(true); process.WaitForExit(5000); }
+                if (MatchesReceipt(process, data) && !process.HasExited) Stop(process);
             }
             catch (ArgumentException) { }
         }
+    }
+
+    private static void Stop(Process process)
+    {
+        process.Kill(entireProcessTree: true);
+        if (!process.WaitForExit(5000)) throw new IOException($"Codex fixture child pid={process.Id} did not exit");
     }
 
     public void Dispose()
@@ -195,11 +202,11 @@ internal sealed class CodexCliVersionTestFixture : IDisposable
         RescueLeaves();
         foreach (var process in Children)
         {
-            if (!process.HasExited) { process.Kill(true); process.WaitForExit(5000); }
+            if (!process.HasExited) Stop(process);
             process.Dispose();
         }
         if (Probe is IDisposable disposable) disposable.Dispose();
-        Directory.Delete(Root, recursive: true);
+        ReadOnlyDirectory.Delete(Root);
     }
 
     private static JsonSerializerOptions Web => new(JsonSerializerDefaults.Web);

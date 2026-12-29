@@ -1,3 +1,4 @@
+using Antiphon.Tests.TestHelpers;
 using System.Runtime.InteropServices;
 using Antiphon.HostCleanup.Checkpoints;
 using Antiphon.TestSupport;
@@ -79,6 +80,6 @@ public sealed class CheckpointOpenFlagTests
             return path;
         }
 
-        public void Dispose() => Directory.Delete(Path, recursive: true);
+        public void Dispose() => ReadOnlyDirectory.Delete(Path);
     }
 }
