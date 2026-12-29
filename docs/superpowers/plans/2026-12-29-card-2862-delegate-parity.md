@@ -19,7 +19,7 @@ The process driver prepares environment before its native owner selects Windows 
 SourceLanding Mutation owns the [landed candidates](../mutations/2026-12-29-card-2862-2864-candidates.md) and the [follow-up candidates](../mutations/2026-12-29-card-2862-delegate-parity-candidates.md).
 
 - PC-4. Leave the task and session IDs in the test-host environment. Run `/*/*/ProcessDriverTests/C0825_checkpoint_children_strip_inherited_runner_configuration` and require the binding assertion to fail.
-- PC-5. Let the diagnostic failure escape. Run `/*/*/BuildSlotScriptTests/C2862_failed_diagnostic_preserves_the_child_exit` and require both failure variants to go red on the exit contract.
+- PC-5. Let the diagnostic failure escape. Run `/*/*/BuildSlotScriptTests/C2862_failed_diagnostic_preserves_the_child_exit` and require the full, disposed and closed-descriptor variants to go red on the exit contract.
 - PC-6. Log just the exception type. Run `/*/*/GrokA2AEndpointTests/An_exception_stores_failed_and_allows_the_next_turn` and require the message assertion to fail.
 - PC-7. Skip the prompt redaction for the diagnostic. Run the same A2A method and require the routing case to fail its prompt-absence assertion.
 

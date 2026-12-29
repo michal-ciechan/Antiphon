@@ -248,9 +248,10 @@ public sealed class BuildSlotScriptTests
     }
 
     [Test, NotInParallel]
-    [Arguments(false)]
-    [Arguments(true)]
-    public void C2862_failed_diagnostic_preserves_the_child_exit(bool closed)
+    [Arguments("full")]
+    [Arguments("disposed")]
+    [Arguments("closed")]
+    public void C2862_failed_diagnostic_preserves_the_child_exit(string failure)
     {
         const string key = "ANTIPHON_CHECKPOINT_HOLD_GIB";
         var saved = Environment.GetEnvironmentVariable(key);
@@ -258,7 +259,7 @@ public sealed class BuildSlotScriptTests
         {
             Environment.SetEnvironmentVariable(key, "23");
             using var world = new SlotWorld();
-            using var stderr = new UnwritableStderr(closed);
+            using var stderr = new UnwritableStderr(failure);
             using var output = new StringWriter();
             world.RealChildren = BuildSlotHost.Production(world.Fixture.Out, stderr, null, CancellationToken.None, output).Children;
             world.Variables["PATH"] = Environment.GetEnvironmentVariable("PATH");
@@ -270,7 +271,7 @@ public sealed class BuildSlotScriptTests
                 Environment = new Dictionary<string, string> { ["CLI_ECHO_EXIT"] = "23", ["CLI_ECHO_ENV"] = key },
             };
 
-            BuildSlot.Run(options, world.Host()).ShouldBe(23);
+            Should.NotThrow(() => BuildSlot.Run(options, world.Host())).ShouldBe(23);
             stderr.Attempts.ShouldBe(1);
             using var echo = JsonDocument.Parse(output.ToString());
             echo.RootElement.GetProperty("environment").GetProperty(key).ValueKind.ShouldBe(JsonValueKind.Null);
@@ -282,15 +283,19 @@ public sealed class BuildSlotScriptTests
         }
     }
 
-    private sealed class UnwritableStderr(bool closed) : StringWriter
+    private sealed class UnwritableStderr(string failure) : StringWriter
     {
         public int Attempts { get; private set; }
 
         public override void WriteLine(string? value)
         {
             Attempts++;
-            if (closed) throw new ObjectDisposedException(nameof(UnwritableStderr));
-            throw new IOException("No space left on device");
+            throw failure switch
+            {
+                "disposed" => new ObjectDisposedException(nameof(UnwritableStderr)),
+                "closed" => new UnauthorizedAccessException("Standard error is closed"),
+                _ => new IOException("No space left on device"),
+            };
         }
     }
 
