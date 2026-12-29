@@ -533,7 +533,16 @@ namespace Antiphon.Nightly
             foreach (var argument in child.Arguments ?? Array.Empty<string>()) start.ArgumentList.Add(argument ?? "");
             var removed = Antiphon.Build.BuildChildEnvironment.RemoveProductionSettings(start.Environment);
             if (removed.Count > 0 && diagnostics != null)
-                diagnostics.WriteLine("BUILD SLOT removed inherited settings " + JsonSerializer.Serialize(removed.OrderBy(name => name, StringComparer.Ordinal)));
+            {
+                try
+                {
+                    diagnostics.WriteLine("BUILD SLOT removed inherited settings " + JsonSerializer.Serialize(removed.OrderBy(name => name, StringComparer.Ordinal)));
+                }
+                catch (Exception error) when (error is IOException or ObjectDisposedException)
+                {
+                    // A failed write to stderr must not prevent the child from starting.
+                }
+            }
             foreach (var pair in child.Environment ?? new Dictionary<string, string>())
             {
                 if (pair.Value == null) start.Environment.Remove(pair.Key);

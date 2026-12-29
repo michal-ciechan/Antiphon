@@ -60085,6 +60085,12 @@
       ]
     },
     {
+      "path": "src/Antiphon.SessionRunner.Codex/A2A/RunnerA2ATaskEnds.cs",
+      "classes": [
+        "GrokA2AEndpointTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.SessionRunner.Codex/Antiphon.SessionRunner.Codex.csproj",
       "classes": [
         "CodexRunnerBoundaryGuardTests",
