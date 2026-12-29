@@ -27,7 +27,7 @@ public class HerdrClientTests
         var info = await client.ConnectAndValidateAsync(CancellationToken.None);
 
         using var owner = System.Diagnostics.Process.GetCurrentProcess();
-        info.ShouldBe(new HerdrServerInfo("0.8.2", 20, $"{owner.Id}:{owner.StartTime.ToUniversalTime().Ticks}"));
+        info.ShouldBe(new HerdrServerInfo("0.8.2", 20, HerdrTestProcess.ExpectedIdentity(owner)));
         await server;
     }
 

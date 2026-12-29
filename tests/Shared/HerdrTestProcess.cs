@@ -11,6 +11,8 @@ internal sealed class HerdrTestProcess : IAsyncDisposable
     private const string Script = """
 param([string]$Endpoint)
 $ErrorActionPreference = 'Stop'
+# Resolve the JSON module during peer startup, before the first timed request.
+$null = '{"id":"ready"}' | ConvertFrom-Json
 if ($IsWindows) {
     [Console]::Out.WriteLine('READY')
     while ($true) {
@@ -61,17 +63,16 @@ if ($IsWindows) {
     private readonly Task<string>? _stderr;
     public Process Process { get; }
     public string? EndpointPath { get; }
-    public string Identity
+    public string Identity => ExpectedIdentity(Process);
+
+    public static string ExpectedIdentity(Process process)
     {
-        get
-        {
-            if (!OperatingSystem.IsLinux()) return $"{Process.Id}:{Process.StartTime.ToUniversalTime().Ticks}";
-            var stat = File.ReadAllText($"/proc/{Process.Id}/stat");
-            // Field 22 after pid and the parenthesized comm, which can itself contain spaces.
-            var start = stat[(stat.LastIndexOf(')') + 2)..].Split(' ')[19];
-            var boot = File.ReadAllText("/proc/sys/kernel/random/boot_id").Trim();
-            return $"{Process.Id}:{boot}/{start}";
-        }
+        if (!OperatingSystem.IsLinux()) return $"{process.Id}:{process.StartTime.ToUniversalTime().Ticks}";
+        var stat = File.ReadAllText($"/proc/{process.Id}/stat");
+        // Field 22 after pid and the parenthesized comm, which can itself contain spaces.
+        var start = stat[(stat.LastIndexOf(')') + 2)..].Split(' ')[19];
+        var boot = File.ReadAllText("/proc/sys/kernel/random/boot_id").Trim();
+        return $"{process.Id}:{boot}/{start}";
     }
 
     private HerdrTestProcess(Process process, string? scriptPath, string? endpointPath = null,

@@ -29,6 +29,7 @@ One small home and workspace per launch. Use the existing process limiter and is
 | CP-9 | Final | tests/Antiphon.Tests.Invariants | skips | `/*/*/(PlatformSkipGuardTests*)\|(TestFixtureCleanupGuardTests*)/*` | R-1, R-2 | Skip counts and fixture cleanup | 2 | 3 |
 | CP-10 | Final | tests/Antiphon.SessionRunner.Tests | owner | `/*/*/C1677TempSweepNativeTests/Production_owner_seam_reads_each_entrys_own_uid` | R-1 | No-follow owner lookup on Linux | 1 | 3 |
 | CP-11 | Final | tests/Antiphon.Agents.Pty.Tests | canary | `/*/*/DisposableGrokTests/*` | V-3 | Stub and native path remain intact | 1 | 3 |
+| CP-12 | Impact | tests/Antiphon.Tests.Scripts | live-inventory | `/*/*/LiveLaneInventoryInvariantTests/(EveryLiveGateHasDisposition*)\|(ExplicitGatesAreNeverFullRequired*)` | R-2 | Live gate inventory selection from added or removed fixture calls | 2 | 4 |
 
 Run the Final group with `--analyzers`. CP-4 and CP-5 include every red case.
 The live and headed canary methods are compile-only. Do not run them for this task.
