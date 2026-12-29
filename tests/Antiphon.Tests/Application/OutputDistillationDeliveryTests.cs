@@ -149,6 +149,36 @@ public class OutputDistillationDeliveryTests
     }
 
     [Test]
+    [Arguments("no-durable-root")]
+    [Arguments("path-too-long")]
+    [Arguments("io-budget-expired")]
+    public async Task Target_canonical_unavailable_delivers_the_authors_file_once(string reason)
+    {
+        await using var f = await DeliveryFixture.CreateAsync(modern: false, enabled: false);
+        using var nonGit = new ReportTempWorkspace();
+        var cwd = nonGit.Path;
+        if (reason == "path-too-long")
+            f.Settings.ReportStorageRoot = Path.Combine(f.Workspace.Main, ".antiphon",
+                string.Join(Path.DirectorySeparatorChar, Enumerable.Repeat(new string('x', 80), 12)));
+        if (reason == "io-budget-expired")
+        {
+            cwd = f.Workspace.Main;
+            var store = (AgentReportStore)f.Provider.GetRequiredService<IAgentReportStore>();
+            store.IoBudget = AgentReportStore.DefaultIoBudget;
+            store.BeforeIoAsync = (phase, ct) => phase == "write" ? Task.Delay(Timeout.Infinite, ct) : Task.CompletedTask;
+        }
+
+        var seed = await f.SettleAsync(ReportOfLength(5500), cwd: cwd, authorFile: true);
+        f.ReportStorageLog(seed.Task.Id).ShouldContain("unavailable: " + reason);
+        var file = Path.Combine(cwd, ".antiphon", $"task-{DelegationReportFormatter.Short(seed.Task.Id)}.md");
+        seed.Task.ResultFilePath.ShouldBe(file);
+        var delivered = await f.DeliverAsync(seed);
+        delivered.Body.ShouldBe(seed.RawBody);
+        delivered.Body.ShouldContain(file);
+        (await File.ReadAllTextAsync(file)).ShouldBe("delegate authored different detail");
+    }
+
+    [Test]
     public async Task Canonical_selection_preserves_but_never_advertises_different_legacy_author_file()
     {
         await using var f = await DeliveryFixture.CreateAsync(modern: false);
