@@ -187,7 +187,13 @@ namespace Antiphon.Nightly
             {
                 Label = label,
                 Command = command,
-                Environment = new Dictionary<string, string> { [RcPrerequisiteBuild.Variable] = buildMode },
+                Environment = new Dictionary<string, string>
+                {
+                    [RcPrerequisiteBuild.Variable] = buildMode,
+                    // This controller publishes the nightly report and release test-run record.
+                    ["ANTIPHON_API"] = host.Variables("ANTIPHON_API"),
+                    ["ANTIPHON_OPERATOR_TOKEN_FILE"] = host.Variables("ANTIPHON_OPERATOR_TOKEN_FILE"),
+                },
             }, null);
             host.Out.WriteLine(Prefix + host.UtcNow.ToString("o", CultureInfo.InvariantCulture) + " exit " + code.ToString(CultureInfo.InvariantCulture));
             return code;
