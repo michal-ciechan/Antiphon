@@ -28,6 +28,27 @@ public sealed class SessionReconciliationExitEvidenceTests
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     [Test]
+    public async Task C2883_Secondary_probe_deadline_leaves_the_next_failed_session_for_another_scan()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = Db(schema);
+        var rows = new[] { Session(Guid.NewGuid(), SessionStatus.Failed), Session(Guid.NewGuid(), SessionStatus.Failed) };
+        db.AddRange(rows);
+        await db.SaveChangesAsync();
+        var calls = 0;
+        var runner = new SessionReconciliationFixture.FakeRunnerClient
+        {
+            Sessions = rows.Select(s => Exited(s.Id, null, null, null, Generation) with { Status = "Running" }).ToList(),
+            OnProbe = (_, _) => ++calls == 1 ? throw new OperationCanceledException() : Task.CompletedTask,
+        };
+        var service = SessionReconciliationFixture.BuildService(db, runner, new MockEventBus());
+
+        (await service.ScanAsync(default)).ShouldBe(0);
+        calls.ShouldBe(1);
+        (await db.AgentSessions.AsNoTracking().CountAsync(s => s.Status == SessionStatus.Failed)).ShouldBe(2);
+    }
+
+    [Test]
     public async Task C2883_A_local_only_inventory_deadline_is_not_an_empty_inventory()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
