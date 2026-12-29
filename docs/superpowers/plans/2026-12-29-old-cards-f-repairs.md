@@ -5,7 +5,7 @@ Baseline `d065151830e76bff03f3b4fcdb759e2fafb8578a`. The original observations a
 - V-1 proves PostgreSQL accepts the rewritten connection and honors JIT suppression when a short switch takes `--` as its argument. It also covers the fail-safe for an unrecognized switch.
 - V-2 proves the deploy wrapper refuses invalid saved temp settings before any drain mutation or cache seed.
 - V-3 proves the server counts Critical parked rows beyond the loaded page and the client uses that count in both existing badges.
-- R-1 runs the named integration classes, the matched impact rows and the brief's guard batch. The Unit lane runs in nightly and rc. No full-assembly run is planned, and no affected invariant needs an unbounded class selection.
+- R-1 runs the named integration classes, the impact rows matched by file globs and the brief's guard batch. The shell test file also matches the native Linux gate roster and fixture cleanup. The Unit lane runs in nightly and rc. Every affected invariant has a bounded class or method selection.
 
 The PostgreSQL regression uses a shared PostgreSQL 16 test container, two switch spellings, and standalone unknown-switch and genuine-terminator controls. The option arities follow the [PostgreSQL 16 switch parser](https://github.com/postgres/postgres/blob/REL_16_STABLE/src/backend/tcop/postgres.c#L3645-L3653). The rollout fixture uses the existing in-process wrapper world to observe every POST and host call. A daemon-free bash witness runs the saved setting readers with a missing file and one invalid assignment for each of the four readers. The attention regression uses a private schema and a page size of one, and reads both pages through the service. A channel-bound abandoned rules row controls the Error subtotal. The client fixture drives the existing badge computations with the server's census and mixed loaded rows.
 
@@ -35,3 +35,5 @@ The method-scoped [Mutation candidates](../mutations/2026-12-29-old-cards-f-cand
 | CP-18 | Final | tests/Antiphon.Server.PhoneHome.Tests | phonehome | `/*/*/PhoneHomeOutageMentionTests/*` | R-1 | Input delivery uncertainty | 1 | 3 | |
 | CP-19 | Final | tests/Antiphon.Server.SessionQueue.Tests | sessionqueue | `/*/*/SessionMessageQueuePhoneHomeDropTests/*` | R-1 | Input delivery uncertainty | 1 | 3 | |
 | CP-20 | Final | tests/Antiphon.Server.StandingSessions.Tests | standing | `/*/*/StandingSessionSwitchConcurrencyTests/*` | R-1 | Input delivery uncertainty | 1 | 4 | |
+| CP-21 | Final | tests/Antiphon.Tests | windows-roster | `/*/*/WindowsUnitPlatformAdmissionInvariantTests/C1210_Roster_closure_matches_source_gates` | R-1 | Source gate roster | 1 | 3 | |
+| CP-22 | Final | tests/Antiphon.Tests.Invariants | cleanup | `/*/*/TestFixtureCleanupGuardTests/*` | R-1 | Fixture cleanup invariant | 1 | 4 | |
