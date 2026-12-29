@@ -237,6 +237,31 @@ wait admission and no repeated scan, lock, or baseline sample. Each checkpoint g
 each selected project once and uses exact method rows or named class rows. The case counts and
 timings come from the run's TRX and checkpoint report.
 
+The [cold evidence and quota cases](superpowers/plans/2026-12-29-evidence-and-capacity-lock-order.md)
+exercise Git's actual partial-clone and shared-alternate behavior. Each isolated two-blob
+case uses 14 Git calls for the complete fixture, 11 to make and inspect the cold input,
+one more for the evidence-only warm variant, three to discover and fetch missing objects,
+and 17 to set up and read the borrowed fixture. That is 45 or 46 direct Git starts.
+On Windows, allow roughly 81–83 seconds for 135–138 launcher processes at the initial
+estimate, plus transport children such as upload-pack, pack-objects and index-pack.
+The malformed-size history adds eight Git calls. The deletion diagnostic adds a three-call
+inventory and one fixture tree read. The in-process policy and filesystem cleanup add no
+launcher. The existing Git limiter admits two to four cases. Each owns its refs and
+index. The real historical tree needs one shared inventory per host and at most one
+batch fetch, with no checkout, per-blob loop or repeated scan for each missing object.
+The cold input inspection proves absence independently of the fixture under test.
+
+Each of five lock cases seeds one task and one transcript in a clone of the shared
+Postgres template. There are no per-case CLI starts. One case omits the capacity wait
+to isolate the standalone fence. The serial capacity group protects the shared provider
+key. The existing bounded 20 ms poll observes PostgreSQL blockers before the competing
+acquisition. No fake clock can drive a database deadlock. Assertions check lock ownership,
+SQL failures and persisted outcomes. The red body wall time was 19.4 seconds including
+four real aborts. Final uses one analyzer build per project and shares the main test build
+between the named guard and claim rows. The two cold cases took 0.69 and 1.03 seconds
+on Linux. The five passing lock cases took 0.57–14.26 seconds each. These samples from
+run `20261229-025616-0acc` are provisional. Its 12 TRX files contain 495 named results.
+
 The [five old-card repairs](superpowers/plans/2026-12-29-five-old-card-repairs.md)
 use named classes and exact red methods. The rollout and repeat guards read bounded,
 named files in process. The repeat check decodes the Code bundle once and matches the
@@ -283,29 +308,6 @@ and one unused build record, then just the unused record. Counting the selected 
 adds one linear pass over the existing receipt entries. Red-first builds use exact
 methods. The final analyzer-enabled checkpoint group shares each project's native
 build across its named method or class rows and does not include the full Unit lane.
-
-The [cold evidence and quota cases](superpowers/plans/2026-12-29-evidence-and-capacity-lock-order.md)
-exercise Git's actual partial-clone and shared-alternate behavior. Each isolated two-blob
-case uses 14 Git calls for the complete fixture, 11 to make and inspect the cold input,
-one more for the evidence-only warm variant, three to discover and fetch missing objects,
-and 17 to set up and read the borrowed fixture. That is 45 or 46 direct Git starts.
-On Windows, allow roughly 81–83 seconds for 135–138 launcher processes at the initial
-estimate, plus transport children such as upload-pack, pack-objects and index-pack.
-The malformed-size history adds eight Git calls. The deletion diagnostic adds a three-call
-inventory and one fixture tree read. The in-process policy and filesystem cleanup add no
-launcher. The existing Git limiter admits two to four cases. Each owns its refs and
-index. The real historical tree needs one shared inventory per host and at most one
-batch fetch, with no checkout, per-blob loop or repeated scan for each missing object.
-The cold input inspection proves absence independently of the fixture under test.
-
-Each of five lock cases seeds one task and one transcript in a clone of the shared
-Postgres template. There are no per-case CLI starts. One case omits the capacity wait
-to isolate the standalone fence. The serial capacity group protects the shared provider
-key. The existing bounded 20 ms poll observes PostgreSQL blockers before the competing
-acquisition. No fake clock can drive a database deadlock. Assertions check lock ownership,
-SQL failures and persisted outcomes. The red body wall time was 19.4 seconds including
-four real aborts. Final uses one analyzer build per project and shares the main test build
-between the named guard and claim rows. Verify class and argument membership from TRX.
 
 ### Review
 
