@@ -1329,6 +1329,9 @@ public sealed class DerivedImpactIndexTests
         {
             Root = Path.Combine(Path.GetTempPath(), "derived-index-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Root);
+            const string project = "<Project><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup></Project>";
+            Add("tests/Antiphon.Tests/Antiphon.Tests.csproj", project);
+            Add("tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj", project);
         }
 
         public string Root { get; }

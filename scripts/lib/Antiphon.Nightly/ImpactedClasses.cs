@@ -214,6 +214,56 @@ namespace Antiphon.Nightly
         private static readonly Regex LineBreak = new Regex("\r?\n", RegexOptions.CultureInvariant);
         private static readonly Regex AuditScript = new Regex(@"^scripts/audit-land-verification.*\.ps1$", RegexOptions.CultureInvariant);
 
+        private const string RunnerCompose = "docker-compose.server2-runner.yml";
+        private const string TempRunnerCompose = "docker-compose.server2-runner.temp.yml";
+        private const string RemoteScriptClass = "RemoteScriptContractTests";
+        // These cases read the YAML directly or reach C1008HostFixture and its shared seed.
+        private static readonly string[] RunnerComposeRemoteMethods =
+        {
+            "C1008_Recycle_audits_promisor_checkout",
+            "C1008_Recycle_audits_work_as_1654",
+            "C1008_Recycle_dry_run_never_mutates",
+            "C1008_Recycle_exact_default_volumes",
+            "C1008_Recycle_preserves_tmp_copyup",
+            "C1008_Recycle_reaps_dirty_scratch",
+            "C1008_Recycle_receipt_records_disk_and_partial_failure",
+            "C1008_Recycle_refuses_references_and_unknown_census",
+            "C1008_Recycle_refuses_uninspectable_git",
+            "C1008_Recycle_refuses_unpublished_and_dirty_work",
+            "C1008_Recycle_resume_requires_matching_receipt",
+            "C1008_Recycle_resume_requires_matching_receipt_drift",
+            "C1008_Recycle_resume_requires_matching_receipt_recreated",
+            "C1008_Retire_temp_rechecks_absence_and_retirement",
+            "C1008_Retire_temp_reclaims_below_cache_disk_gate",
+            "C1087_Host_census_filters_and_names_cause",
+            "C1105_Compose_cmp_refuses_before_removal",
+            "C1105_Dry_run_previews_a_generation_change_without_moving_the_checkout",
+            "C1105_Generation_identity_refuses_mismatch",
+            "C1105_Main_state_init_without_session_runner_refuses",
+            "C1105_Redeploy_accepts_previous_generation_and_requires_new_bind",
+            "C1105_Relative_dry_run_refuses_before_removal",
+            "C1105_Resume_digest_pins_previous_sha12",
+            "C1105_Resume_foreign_leftover_is_not_an_image_mismatch",
+            "C1105_Resume_identity_refusals",
+            "C1105_Resume_post_removal_census_tracks_open_work",
+            "C1105_Resume_post_removal_census_tracks_open_work_binding",
+            "C1105_Resume_post_removal_census_tracks_open_work_landing",
+            "C1105_Resume_state_init_image_follows_the_journal",
+            "C1105_V218_dry_run_reaches_the_generation_line",
+            "C1105_Verify_tmp_accepts_an_absent_pty_host",
+            "C1195_Retention_probe_is_app_uid_and_does_not_copy_image_content",
+            "C1338_Retire_temp_dry_run_lists_exactly_the_temp_volumes",
+            "C1374_Host_census_recovers_transient_reads",
+            "C849_Deploy_prepares_and_verifies_before_acceptance",
+        };
+
+        private sealed record CompileItem(string Path, Regex Glob, bool Include)
+        {
+            public bool Matches(string file) => Glob?.IsMatch(file) ?? file == Path;
+        }
+
+        private sealed record TestProject(string Directory, bool DefaultItems, List<CompileItem> Items);
+
         private readonly ImpactedClassesOptions _options;
         private readonly NightlyHost _host;
         private readonly bool _json;
@@ -227,8 +277,10 @@ namespace Antiphon.Nightly
         private string _repo;
         private ImpactedClassesCensus _census;
         private HashSet<string> _censusNames;
-        private List<string> _projectDirs;
-        private readonly Dictionary<string, List<string>> _links = new(StringComparer.Ordinal);
+        private readonly List<TestProject> _projects = new();
+        private readonly HashSet<string> _linkedFiles = new(StringComparer.Ordinal);
+        private readonly List<Regex> _linkedGlobs = new();
+        private List<string> _legacyReleaseDirectories;
         private ImpactedDerivedIndex _index;
         private List<string> _tracked;
         private string _addedText;
@@ -311,9 +363,11 @@ namespace Antiphon.Nightly
                 catch (ImpactedTableRefusal refusal) { throw RefuseTable(refusal.Where, refusal.Problem); }
             }
 
-            _projectDirs = ProjectDirectories();
+            var catalogProjects = ProjectDirectories();
             var projects = _options.ReleaseUncapped ? Index().TestProjects : null;
-            ReadProjectOwners(projects ?? TestProjectPaths(), fromReleaseIndex: projects != null);
+            // Pinned release indices predating the project inventory keep their replay semantics.
+            if (_options.ReleaseUncapped && projects == null) _legacyReleaseDirectories = catalogProjects;
+            ReadProjectOwners(projects ?? TestProjectPaths(), catalogProjects);
             SetTiming("tableMs", tableClock.Elapsed.TotalMilliseconds);
             var censusClock = Stopwatch.StartNew();
             // One walk: class declarations and downgrade-pattern files. A file is a derive hit when any pattern matches,
@@ -323,8 +377,9 @@ namespace Antiphon.Nightly
                 derive.Add(new Regex(string.Join("|", parsed.DerivePatterns.Select(pattern => "(?:" + pattern + ")")), RegexOptions.CultureInvariant | RegexOptions.Compiled));
             SetTiming("censusCompileMs", 0);
             var walkClock = Stopwatch.StartNew();
-            _census = ImpactedClassesCensus.Scan(_repo, ImpactedClassesCensus.Declaration, derive,
-                _options.MergeSubset || _options.RepositoryInvariants, _options.PinnedInputs, releaseLinks: projects == null ? null : _links.Keys);
+            _census = ImpactedClassesCensus.Scan(_repo, derive, _options.MergeSubset || _options.RepositoryInvariants,
+                _options.PinnedInputs, file => _linkedFiles.Contains(file) || _linkedGlobs.Any(glob => glob.IsMatch(file)),
+                legacyRelease: _legacyReleaseDirectories != null);
             SetTiming("censusWalkMs", walkClock.Elapsed.TotalMilliseconds);
             SetTiming("censusReadMs", _census.ReadMilliseconds);
             SetTiming("censusDeclarationsMs", _census.DeclarationMilliseconds);
@@ -1062,42 +1117,66 @@ namespace Antiphon.Nightly
 
         // The remainder catalog describes release selections. Standalone test projects and shared
         // sources also have owners in ordinary selection, even when they appear in no remainder.
-        private void ReadProjectOwners(IEnumerable<string> projects, bool fromReleaseIndex)
+        private void ReadProjectOwners(IEnumerable<string> projects, List<string> catalogProjects)
         {
             foreach (var file in projects)
             {
                 var project = RcImpactSelection.ProjectDirectory(file);
                 var xml = _options.PinnedInputs == null ? XDocument.Load(Path.Combine(_repo, file)) : XDocument.Parse(_options.PinnedInputs[file]);
-                if (!fromReleaseIndex && !_projectDirs.Contains(project)
+                if (!catalogProjects.Contains(project)
                     && !xml.Descendants("IsTestProject").Any(value => ImpactedProjects.PsEq(value.Value.Trim(), "true"))) continue;
-                if (!_projectDirs.Contains(project)) _projectDirs.Add(project);
+                var defaultItems = !xml.Descendants("EnableDefaultCompileItems")
+                    .Any(value => ImpactedProjects.PsEq(value.Value.Trim(), "false"));
+                var items = new List<CompileItem>();
                 foreach (var item in xml.Descendants("Compile"))
                 {
-                    var include = ((string)item.Attribute("Include") ?? "").Replace('\\', '/');
-                    if (!include.StartsWith("../", StringComparison.Ordinal) || !include.EndsWith(".cs", StringComparison.Ordinal)) continue;
-                    var path = Path.GetRelativePath(_repo, Path.Combine(_repo, project, include)).Replace('\\', '/');
-                    if (!_links.TryGetValue(path, out var owners)) _links[path] = owners = new();
-                    owners.Add(project);
+                    var include = (string)item.Attribute("Include");
+                    var remove = (string)item.Attribute("Remove");
+                    foreach (var operand in (include ?? remove ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    {
+                        var path = Path.GetRelativePath(_repo, Path.Combine(_repo, project, operand.Replace('\\', '/'))).Replace('\\', '/');
+                        var glob = path.Contains('*') ? ImpactedGlob.Regex(path) : null;
+                        items.Add(new CompileItem(path, glob, include != null));
+                        if (include == null || path.StartsWith(project + "/", StringComparison.Ordinal)) continue;
+                        if (glob == null) _linkedFiles.Add(path);
+                        else _linkedGlobs.Add(glob);
+                    }
                 }
+                _projects.Add(new TestProject(project, defaultItems, items));
             }
         }
 
-        // CARD-1843. A class name declared in several projects (ProcessSpawnLimitTests) runs in each of them.
+        // A linked helper-only partial supplies code, but cannot make the class discoverable in that project.
         private List<string> ClassProjects(string className)
         {
             IEnumerable<string> Owners(string file)
             {
-                if (_links.TryGetValue(file, out var linked) && (!_options.ReleaseUncapped || _census.TestSources.Contains(file)))
+                if (_legacyReleaseDirectories != null)
                 {
-                    foreach (var owner in linked) yield return owner;
-                    if (file.StartsWith("tests/Shared/", StringComparison.Ordinal)) yield break;
+                    yield return _legacyReleaseDirectories.Concat(_projects.Select(project => project.Directory))
+                        .Where(directory => file.StartsWith(directory + "/", StringComparison.Ordinal))
+                        .OrderByDescending(directory => directory.Length).FirstOrDefault() ?? ImpactedProjects.Default;
+                    yield break;
                 }
-                yield return ImpactedProjects.Of(_projectDirs, file);
+                var linkedTests = _census.TestSources.Contains((file, className));
+                foreach (var project in _projects)
+                {
+                    var local = file.StartsWith(project.Directory + "/", StringComparison.Ordinal);
+                    if (!local && !linkedTests) continue;
+                    var compiled = project.DefaultItems && local;
+                    foreach (var item in project.Items)
+                        if (item.Matches(file)) compiled = item.Include;
+                    if (compiled) yield return project.Directory;
+                }
             }
             var projects = _census.FilesByClass.TryGetValue(className, out var files)
                 ? Sorted(files.SelectMany(Owners))
                 : new List<string>();
-            if (projects.Count == 0) projects.Add(ImpactedProjects.Default);
+            if (projects.Count == 0)
+            {
+                if (_legacyReleaseDirectories != null) projects.Add(ImpactedProjects.Default);
+                else throw RefuseTable("project ownership", "no compiling test project for '" + className + "'");
+            }
             return projects;
         }
 
@@ -1322,6 +1401,9 @@ namespace Antiphon.Nightly
                     else AddDerivedClass(index, className, result.Whole, result.Windows);
                 }
             }
+            if (!_options.ReleaseUncapped && !_options.MergeSubset && paths.Count > 0
+                && paths.All(path => path is RunnerCompose or TempRunnerCompose))
+                SelectRunnerComposeReaders(index, result);
             foreach (var className in result.Windows) result.Whole.Remove(className);
             var derived = Sorted(result.Whole.Concat(result.Windows));
             foreach (var method in result.Methods)
@@ -1337,6 +1419,26 @@ namespace Antiphon.Nightly
             var compare = CultureInfo.CurrentCulture.CompareInfo;
             result.Owed = result.Owed.OrderBy(row => row.Path, Comparer<string>.Create((x, y) => compare.Compare(x, y, CompareOptions.IgnoreCase))).ToList();
             return result;
+        }
+
+        private static void SelectRunnerComposeReaders(ImpactedDerivedIndex index, ImpactedDerived result)
+        {
+            // The index also sees literals in prose, static helper references and fixture fragments
+            // that never render Compose. Retain every other derived edge, including new readers.
+            result.Whole.ExceptWith(new[]
+            {
+                "C1008HostFixtureSetupInsertionTests", "C1008PlatformContractTests",
+                "DockerStackDocumentationTests", "RollingVolumeRecycleCensusChurnTests",
+            });
+            foreach (var reader in new[]
+            {
+                "RetiredTempContainerDockerTests", "RollingVolumeRecycleDockerTests", "RunnerLinuxCompilerPolicyTests",
+                "VolumeRetirementDockerTests", "VolumeRetirementPublicationTests", "VolumeRetirementWrapperTests",
+            })
+                AddDerivedClass(index, reader, result.Whole, result.Windows);
+            if (result.Whole.Remove(RemoteScriptClass))
+                result.Methods.AddRange(RunnerComposeRemoteMethods.Select(method => RemoteScriptClass + "/" + method));
+            result.Owed.RemoveAll(row => row.Classes?.All(name => result.Whole.Contains(name) || result.Windows.Contains(name)) == true);
         }
 
         // ---- output, git and helpers -----------------------------------------------------------------------------------

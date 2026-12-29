@@ -596,6 +596,29 @@ TRX give membership, argument counts and timings. Windows costs remain provision
 
 ## Existing work and measurement provenance
 
+### CARD-1945 and CARD-1983 selector and handoff witnesses
+
+The selector assertions call the selector in process. The direct-path, queue path and
+Compose cases share the checked-in test input texts once per test process. The no-owner
+case writes a project file, one declaration and a table to its own scratch root and deletes
+them on exit. These cases start zero child processes. The Merge queue variant uses pinned
+inputs and does not need Git. Historical range cases in the selector class still use Git.
+The source census reads each C# file once and uses up to six workers for syntax analysis.
+The repository census guard keeps its 10-second bound.
+
+The handoff witness shares the suite's PostgreSQL instance and uses one isolated schema
+and the in-process HTTP fixture. It inserts the bound child directly to reach the recovery
+check, with no wait for a runner or session. The existing fixture initializes a private
+repository and cleans it on disposal. The test adds no child launch, timeout or polling.
+The native C540 witness uses the existing Windows land-delivery fixture and its real pty
+backend. Its launch and cleanup costs require a Windows receipt.
+
+One native build per selected project serves all its rows. The Linux red selector row
+ran five assertions in 21.95 seconds, with a 188.65-second build and 142 seconds waiting
+for the slot. The Final filters bound syntax/ownership, selector compatibility, handoff,
+index and policy checks by class or method. The per-path audit reuses pinned inputs and
+the selector's initialized census. Neither verification requires a full test assembly.
+
 The Antiphon board was checked on 2026-10-23; reuse these cards rather than filing duplicates:
 CARD-0856 (270-minute Windows full run; integration DB/git dominate, contended historical sample),
 CARD-1314 (duration buckets), CARD-1313 (change-aware ordinary selection and timing), CARD-1404

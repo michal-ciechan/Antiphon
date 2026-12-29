@@ -583,7 +583,9 @@ When master moves past a live run's pin, stop the run after its chunk and plan t
 
 #### Mirrored test projects (CARD-1843)
 
-Each `filters` entry names the project that declares its classes. A class under the directory of a `remainderProjects` entry in `tests/test-selection-policy.json` runs against that project. Today that is `tests/Antiphon.Resilience.Tests` and `tests/Antiphon.Server.Git.Tests`, and it covers every later CARD-1729 split. Any other class runs against `tests/Antiphon.Tests`. A class name declared in more than one project, such as `ProcessSpawnLimitTests`, gets a row in each of them. A catalog that does not parse exits 1; it never falls back silently. A split that moves classes into a new test project adds that csproj to its set's `remainderProjects` in the same slice, so the impacted rows point at it.
+Each `filters` entry names the test project that compiles the selected declaration. The selector reads C# syntax and the test projects' default, included and removed compile items. A split project can declare `IsTestProject` or be listed under `remainderProjects` in `tests/test-selection-policy.json`. A class with tests compiled in several projects, such as `ProcessSpawnLimitTests`, gets a row in each. Linked helper partials and declarations inside test strings contribute no project. A selected class without a compiling test project exits 1 and names the class. A catalog that does not parse also exits 1. Pinned release indices from before the project inventory retain their historical replay behavior.
+
+An ordinary change confined to the server2 runner base Compose file and its temp overlay selects the tests that read those files, including fixtures that render them. The remote-script tests use method filters. A mixed diff uses the regular derived selection. Keep the reader list current when a test begins or stops reading either file. The release-uncapped mode uses its full index.
 
 A split plan carries a `### Checkpoints` table with the columns of the sample checkpoint table in this guide and, at least, these rows. Each project gets its own isolated build:
 

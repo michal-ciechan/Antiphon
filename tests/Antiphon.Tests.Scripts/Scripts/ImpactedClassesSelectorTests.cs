@@ -631,7 +631,7 @@ public sealed partial class ImpactedClassesSelectorTests
         using (var added = await SelectAsync(root, MarkerCommit + "^.." + MarkerCommit))
             AssertCensusPair(added.RootElement, "tests/Antiphon.Tests.Scripts");
 
-        // The scratch repository has no selection catalog, so its classes run in the default project.
+        // The scratch repository declares the main test project directly.
         const string scratchProject = "tests/Antiphon.Tests";
         // A removed marker selects the pair too. No commit on master removes one, so a scratch repository does,
         // read through the real table's row.
@@ -784,6 +784,7 @@ public sealed partial class ImpactedClassesSelectorTests
     {
         var scripts = Path.Combine(dir, "tests", "Antiphon.Tests", "Scripts");
         Directory.CreateDirectory(scripts);
+        WriteScratch(dir, "tests/Antiphon.Tests/Antiphon.Tests.csproj", TestProjectFile);
         File.WriteAllText(Path.Combine(scripts, "ReleaseGatePlatformTests.cs"), "public sealed class ReleaseGatePlatformTests\n{\n}\n");
         var marked = Path.Combine(scripts, "MarkerTests.cs");
         File.WriteAllText(
@@ -1383,6 +1384,7 @@ public sealed partial class ImpactedClassesSelectorTests
     private static void CreateLiteralDiffRepository(
         string dir, string relative, string before, string after, params (string Relative, string Text)[] stubs)
     {
+        WriteScratch(dir, "tests/Antiphon.Tests/Antiphon.Tests.csproj", TestProjectFile);
         foreach (var stub in stubs)
         {
             var stubFile = Path.Combine(dir, stub.Relative.Replace('/', Path.DirectorySeparatorChar));
@@ -1609,7 +1611,7 @@ public sealed partial class ImpactedClassesSelectorTests
         using var json = JsonDocument.Parse(result.Stdout);
         var windows = FilterRows(json.RootElement, "windowsFilters");
         AssertProjectOf(windows, "DispatchBaseWarningDeliveryE2ETests", "tests/Antiphon.E2E");
-        windows.ShouldContain(row => row.Filter.Contains("/C540_PreTypingCrashRecoversWarnings", StringComparison.Ordinal));
+        windows.ShouldContain(row => row.Filter.Contains("C540_PreTypingCrashRecoversWarnings", StringComparison.Ordinal));
         var portable = FilterRows(json.RootElement, "filters");
         portable.ShouldNotContain(row => row.Filter.Contains("DispatchBaseWarningDeliveryE2ETests", StringComparison.Ordinal));
     }
@@ -1620,7 +1622,7 @@ public sealed partial class ImpactedClassesSelectorTests
         var scratch = Path.Combine(Path.GetTempPath(), "impacted-unowned-" + Guid.NewGuid().ToString("N"));
         try
         {
-            WriteScratch(scratch, "tests/Antiphon.Tests/Antiphon.Tests.csproj", "<Project><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup></Project>");
+            WriteScratch(scratch, "tests/Antiphon.Tests/Antiphon.Tests.csproj", TestProjectFile);
             WriteScratch(scratch, "tests/Shared/UnownedTests.cs", "public sealed class UnownedTests { [Test] public void Case() { } }");
             WriteScratch(scratch, "tests/impacted-classes.json", """{"schema":1,"kinds":[{"id":"unowned","globs":["src/example.cs"],"classes":["UnownedTests"]}]}""");
             var result = await RunAsync(Root(), "--repo", scratch, "--path", "src/example.cs", "--json");
@@ -1634,16 +1636,35 @@ public sealed partial class ImpactedClassesSelectorTests
     }
 
     [Test]
-    public async Task C1983_runner_compose_selects_readers_and_binds_remote_methods()
+    [Arguments("docker-compose.server2-runner.yml")]
+    [Arguments("docker-compose.server2-runner.temp.yml")]
+    public async Task C1983_runner_compose_selects_readers_and_binds_remote_methods(string compose)
     {
-        var rows = await ProjectRowsAsync(Root(), false, "docker-compose.server2-runner.yml");
+        var rows = await ProjectRowsAsync(Root(), false, compose);
         AssertProjectOf(rows, "DockerStackContractTests", "tests/Antiphon.Tests");
         AssertProjectOf(rows, "VolumeRetirementWrapperTests", "tests/Antiphon.ServerStack.Tests");
+        AssertProjectOf(rows, "VolumeRetirementPublicationTests", "tests/Antiphon.ServerStack.Tests");
+        AssertProjectOf(rows, "RunnerLinuxCompilerPolicyTests", "tests/Antiphon.ServerStack.Tests");
         var remote = rows.Single(row => row.Filter.Contains("/RemoteScriptContractTests/", StringComparison.Ordinal));
         remote.Filter.ShouldContain("C1195_Retention_probe_is_app_uid_and_does_not_copy_image_content");
         remote.Filter.ShouldContain("C1008_Recycle_preserves_tmp_copyup");
         rows.ShouldNotContain(row => row.Filter.Contains("(RemoteScriptContractTests*)", StringComparison.Ordinal));
         rows.ShouldNotContain(row => row.Filter.Contains("C1008HostFixtureSetupInsertionTests", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public async Task C1983_mixed_changes_keep_the_broad_compose_edges()
+    {
+        var rows = await ProjectRowsAsync(Root(), false, "docker-compose.server2-runner.yml,scripts/lib/Antiphon.Nightly/Server2RollingDeploy.cs");
+        rows.ShouldContain(row => row.Project == "tests/Antiphon.ServerStack.Tests" &&
+            row.Filter.Contains("(RemoteScriptContractTests*)", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public async Task Linked_helper_partials_do_not_add_a_canary_to_other_projects()
+    {
+        var rows = await ProjectRowsAsync(Root(), false, "tests/Antiphon.LiveClaude.Tests/ClaudeRemoteControlAtStartupCanaryTests.Launch.cs");
+        AssertProjectOf(rows, "ClaudeRemoteControlAtStartupCanaryTests", "tests/Antiphon.LiveClaude.Tests");
     }
 
     [Test]
@@ -1753,8 +1774,7 @@ public sealed partial class ImpactedClassesSelectorTests
             .Select(method => method.Identifier.ValueText).ShouldBe(expectedMethods, ignoreOrder: true);
     }
 
-    // Both the catalog and a test project can supply ownership. With neither declaration the
-    // class uses the legacy default. A catalog that does not parse is refused.
+    // Standalone test projects keep their ownership outside the catalog. A catalog that does not parse is refused.
     [Test]
     public async Task C1843_project_map_reads_the_catalog_remainder_projects()
     {
@@ -1765,7 +1785,8 @@ public sealed partial class ImpactedClassesSelectorTests
         try
         {
             WriteScratch(scratch, "tests/Antiphon.Tests/Scripts/AlphaTests.cs", "public sealed class AlphaTests\n{\n}\n");
-            WriteScratch(scratch, "tests/Antiphon.Mirror.Tests/Antiphon.Mirror.Tests.csproj", "<Project />\n");
+            WriteScratch(scratch, "tests/Antiphon.Tests/Antiphon.Tests.csproj", TestProjectFile);
+            WriteScratch(scratch, "tests/Antiphon.Mirror.Tests/Antiphon.Mirror.Tests.csproj", TestProjectFile);
             WriteScratch(scratch, "tests/Antiphon.Mirror.Tests/MirrorTests.cs", "public sealed class MirrorTests\n{\n}\n");
             WriteScratch(scratch, "tests/Antiphon.Tests/Scripts/SharedTests.cs", "public sealed class SharedTests\n{\n}\n");
             WriteScratch(scratch, "tests/Antiphon.Mirror.Tests/SharedTests.cs", "public sealed class SharedTests\n{\n}\n");
@@ -1782,9 +1803,9 @@ public sealed partial class ImpactedClassesSelectorTests
 
             await File.WriteAllTextAsync(catalogPath, "{\"sets\":[" + mainSet + "]}");
             var unlisted = await ScratchRowsAsync(root, scratch, tablePath);
-            AssertProjectOf(unlisted, "MirrorTests", "tests/Antiphon.Tests");
+            AssertProjectOf(unlisted, "MirrorTests", "tests/Antiphon.Mirror.Tests");
             AssertProjectOf(unlisted, "AlphaTests", "tests/Antiphon.Tests");
-            AssertProjectOf(unlisted, "SharedTests", "tests/Antiphon.Tests");
+            AssertProjectsOf(unlisted, "SharedTests", "tests/Antiphon.Mirror.Tests", "tests/Antiphon.Tests");
 
             await File.WriteAllTextAsync(catalogPath, "{\"sets\":[" + mainSet + ",");
             var refused = await RunAsync(root, "--repo", scratch, "--table", tablePath, "--path", "src/Mirror/x.cs", "--json");
@@ -1806,7 +1827,7 @@ public sealed partial class ImpactedClassesSelectorTests
         const string file = "tests/Antiphon.Tests/Scripts/StrayGuardTests.cs";
         static string Source(string ns) => "namespace " + ns + ";\n[Category(\"RepositoryInvariant\")]\npublic sealed class StrayGuardTests\n{\n    [Test]\n    public void Guards() { }\n}\n";
         Antiphon.Nightly.ImpactedClassesCensus Scan() =>
-            Antiphon.Nightly.ImpactedClassesCensus.Scan(scratch, new Regex(@"class\s+(\w+)"), [], includeInvariants: true);
+            Antiphon.Nightly.ImpactedClassesCensus.Scan(scratch, [], includeInvariants: true);
         try
         {
             WriteScratch(scratch, file, Source("Antiphon.Tests.Scripts"));
@@ -1830,6 +1851,8 @@ public sealed partial class ImpactedClassesSelectorTests
             .Select(item => item.GetString() ?? "")
             .ToHashSet(StringComparer.Ordinal);
     }
+
+    private const string TestProjectFile = "<Project><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup></Project>";
 
     private static void WriteScratch(string scratch, string relative, string text)
     {

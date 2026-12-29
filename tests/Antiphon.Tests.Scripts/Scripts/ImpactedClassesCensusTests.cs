@@ -17,6 +17,7 @@ namespace Antiphon.Tests.Scripts;
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed class ImpactedClassesCensusTests
 {
+    private const string TestProject = "<Project><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup></Project>";
     private const string Table = "{\"schema\":1,\"kinds\":[{\"id\":\"anchor\",\"globs\":[\"server/anchor.cs\"],\"classes\":[\"AnchorTests\"]}]}";
 
     [Test]
@@ -54,6 +55,7 @@ public sealed class ImpactedClassesCensusTests
         fixture.Put("tests/Antiphon.Tests/Changed.cs", "public sealed class SharedTests {}");
         var before = fixture.Select("tests/Antiphon.Tests/Changed.cs");
         before.GetProperty("filters").GetArrayLength().ShouldBe(1);
+        fixture.Put("tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj", TestProject);
         fixture.Put("tests/Antiphon.SessionRunner.Tests/Same.cs", "public sealed class SharedTests {}");
         var selected = fixture.Select("tests/Antiphon.Tests/Changed.cs");
         Strings(selected, "classes").ShouldBe(["SharedTests"]);
@@ -102,98 +104,59 @@ public sealed class ImpactedClassesCensusTests
     {
         using var fixture = new Fixture();
         fixture.Put("tests/Antiphon.Tests/Changed.cs", "public sealed class InitialTests {}");
-        var declaration = new Regex(@"class\s+([A-Za-z_][A-Za-z0-9_]*)");
         var derive = new[] { new Regex("DowngradeToken") };
-        var before = ImpactedClassesCensus.Scan(fixture.Root, declaration, derive);
+        var before = ImpactedClassesCensus.Scan(fixture.Root, derive);
         fixture.Put("tests/Antiphon.Tests/Changed.cs", "public sealed class ReentrantTests {} // DowngradeToken");
-        var after = ImpactedClassesCensus.Scan(fixture.Root, declaration, derive);
+        var after = ImpactedClassesCensus.Scan(fixture.Root, derive);
         after.ClassesByFile["tests/Antiphon.Tests/Changed.cs"][0].ShouldBe("ReentrantTests");
         after.DerivedFiles.ShouldContain("tests/Antiphon.Tests/Changed.cs");
         before.DerivedFiles.ShouldNotContain("tests/Antiphon.Tests/Changed.cs", "the earlier census must stay as it was");
         before.ClassesByFile["tests/Antiphon.Tests/Changed.cs"].ShouldBe(["InitialTests"]);
     }
 
-    // The census matches only lines holding "class"; that must be the full-text regex's verdict, CRLF, comments, raw
-    // strings and two declarations on one line included.
     [Test]
-    public void Declaration_forms_match_the_canonical_regex()
+    public void Declarations_exclude_examples_and_include_real_syntax_forms()
     {
         using var fixture = new Fixture();
-        var forms = string.Join("\n",
-            "public sealed class PublicTests {}",
-            "internal partial class PartialTests {}",
-            "partial class PartialTests {}",
-            "file class FileTests {}",
-            "private class PrivateTests {}",
-            "protected abstract class ProtectedTests {}",
-            "sealed static abstract partial class LexicalTests {}",
-            "[SomeAttribute] public class SameLineAttributeTests {}",
-            "private protected class TwoAccessModifiersTests {}",
-            "record RecordTests {}",
-            "class FirstOnLineTests {} class SecondOnLineTests {}",
-            "// class CommentTests {}",
-            "const string raw = \"\"\"",
-            "public class RawTextTests {}",
-            "\"\"\";",
-            "class\tTabTests {}",
-            "public class BoundaryTestsé {}",
-            "").Replace("\n", "\r\n", StringComparison.Ordinal);
-        fixture.Put("tests/Antiphon.Tests/Forms.cs", forms);
-        var scan = ImpactedClassesCensus.Scan(fixture.Root, ImpactedClassesCensus.Declaration, []);
-        var expected = ImpactedClassesCensus.Declaration.Matches(forms).Select(match => match.Groups[1].Value).Distinct(StringComparer.Ordinal).ToArray();
-        expected.ShouldContain("RawTextTests");
-        expected.ShouldNotContain("SameLineAttributeTests");
-        scan.ClassesByFile["tests/Antiphon.Tests/Forms.cs"].ShouldBe(expected);
+        const string path = "tests/Antiphon.Tests/Forms.cs";
+        fixture.Put(path, """"
+            [SomeAttribute] public class AttributedTests {}
+            internal partial class PartialTests {}
+            internal partial class PartialTests {}
+            public class FirstOnLineTests {} public class SecondOnLineTests {}
+            public record RecordTests {}
+            /*
+            public class CommentTests {}
+            */
+            public class Examples
+            {
+                private const string Text = """
+                    public class RawTextTests {}
+                    """;
+            }
+            """");
+        var census = ImpactedClassesCensus.Scan(fixture.Root, []);
+        census.ClassesByFile[path].ShouldBe(
+            ["AttributedTests", "PartialTests", "FirstOnLineTests", "SecondOnLineTests", "RecordTests"]);
+        census.FilesByClass.Keys.ShouldNotContain("RawTextTests");
+        census.FilesByClass.Keys.ShouldNotContain("CommentTests");
     }
 
-    // The real tree: the candidate-line scan finds exactly what the full-text regex finds in every file, and the census
-    // stays inside its budget.
     [Test]
-    public void Full_census_matches_the_canonical_regex_within_budget()
+    public void Full_census_maps_declarations_in_both_directions_within_budget()
     {
-        var repo = RepoRoot();
         var clock = Stopwatch.StartNew();
-        var full = ImpactedClassesCensus.Scan(repo, ImpactedClassesCensus.Declaration, []);
+        var census = ImpactedClassesCensus.Scan(RepoRoot(), []);
         clock.Stop();
         clock.ElapsedMilliseconds.ShouldBeLessThan(10000, "census of the real tree");
-        var expectedFiles = new Dictionary<string, SortedSet<string>>(StringComparer.OrdinalIgnoreCase);
-        var fileCount = 0;
-        var stack = new Stack<string>();
-        stack.Push(Path.Combine(repo, "tests"));
-        while (stack.Count > 0)
-        {
-            var dir = stack.Pop();
-            foreach (var child in Directory.EnumerateDirectories(dir))
-            {
-                var leaf = Path.GetFileName(child);
-                if (leaf.Equals("bin", StringComparison.OrdinalIgnoreCase) || leaf.Equals("obj", StringComparison.OrdinalIgnoreCase)) continue;
-                stack.Push(child);
-            }
-            foreach (var file in Directory.EnumerateFiles(dir, "*.cs"))
-            {
-                var relative = Path.GetRelativePath(repo, file).Replace('\\', '/');
-                var names = new List<string>();
-                foreach (Match match in ImpactedClassesCensus.Declaration.Matches(File.ReadAllText(file)))
-                {
-                    var name = match.Groups[1].Value;
-                    if (!names.Contains(name)) names.Add(name);
-                    if (!expectedFiles.TryGetValue(name, out var set)) expectedFiles[name] = set = new SortedSet<string>(StringComparer.Ordinal);
-                    set.Add(relative);
-                }
-                if (names.Count == 0)
-                {
-                    full.ClassesByFile.ContainsKey(relative).ShouldBeFalse("no phantom declaration: " + relative);
-                    continue;
-                }
-                fileCount++;
-                full.ClassesByFile[relative].ShouldBe(names, "file declarations: " + relative);
-            }
-        }
-        full.ClassesByFile.Count.ShouldBe(fileCount, "no extra census files");
-        full.FilesByClass.Count.ShouldBe(expectedFiles.Count, "class count");
-        foreach (var (name, files) in expectedFiles)
-            full.FilesByClass[name].ShouldBe(files.ToList(), "class ownership: " + name);
-        fileCount.ShouldBeGreaterThan(100);
+        census.ClassesByFile.Count.ShouldBeGreaterThan(100);
+        const string delivery = "DispatchBaseWarningDeliveryE2ETests";
+        const string deliveryFile = "tests/Antiphon.E2E/DispatchBaseWarningDeliveryE2ETests.cs";
+        census.ClassesByFile[deliveryFile].ShouldContain(delivery);
+        census.FilesByClass[delivery].ShouldBe([deliveryFile]);
+        foreach (var (name, files) in census.FilesByClass)
+            foreach (var file in files)
+                census.ClassesByFile[file].ShouldContain(name);
     }
 
     private static List<string> Strings(JsonElement root, string property) =>
@@ -214,6 +177,7 @@ public sealed class ImpactedClassesCensusTests
         {
             Root = Directory.CreateTempSubdirectory("impacted-census-").FullName;
             Put("tests/impacted-classes.json", Table);
+            Put("tests/Antiphon.Tests/Antiphon.Tests.csproj", TestProject);
             Put("tests/Antiphon.Tests/Anchor.cs", "public sealed class AnchorTests {}");
         }
 

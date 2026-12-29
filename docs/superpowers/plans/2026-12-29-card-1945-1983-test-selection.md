@@ -7,7 +7,7 @@ Base `10f6257286f4c810ae7947f29344b1472583d3b2`. Code task `480ff248`. Restart n
 | V-1 | The E2E source selects only its compiling project. A named class with no compiling project is refused by name. Check the six redundant project rows against the before/after inventory. |
 | V-2 | A queue-service edit adds the exact C540 pre-typing witness to the Windows lane in both ordinary and Merge selection. |
 | V-3 | Both runner compose selections preserve their actual file readers, schedule the wrapper, and scope the remote-script class. Unresolved and mixed edits retain broad selection. |
-| V-4 | A child POST with the wrong requested role returns `handoff_scope_changed` and leaves the action unbound. |
+| V-4 | Locked task admission refuses recovery of an already-bound child with the wrong role using `handoff_child_mismatch`. The existing HTTP recovery case still enforces the same invariant. |
 | R-1 | Run the named policy, platform, layering and mechanical contract guards. |
 | R-2 | Compare normalized per-file selections from the full base to the final source for all index paths. Account for every removal and the affected hand-table rows. Run evidence-diff and merge-tree. |
 
@@ -21,3 +21,14 @@ The invariant is that each affected reader still has a filter on its real test p
 | CP-2 | fix | tests/Antiphon.Tests.Scripts | selector | `/*/*/(ImpactedClassesSelectorTests*)\|(ImpactedClassesCensusTests*)\|(LiveLaneRunnerTests*)\|(NightlyCoreGoldenTests*)/*` | V-1, V-2, V-3, R-2 | all listed, 0 failed | 4 | 6 | true |
 | CP-3 | fix | tests/Antiphon.Tests | handoff | `/*/*/PipelineHandoffPilotTests/*` | V-4 | PipelineHandoffPilotTests, 0 failed | 1 | 7 | true |
 | CP-4 | fix | CP-3 | policy | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)/*` | R-1 | all listed, 0 failed | 9 | 5 | true |
+| CP-5 | fix | CP-2 | generated-index | `/*/*/DerivedImpactIndexTests/*` | V-1, V-3, R-2 | DerivedImpactIndexTests, 0 failed | 1 | 7 | true |
+| CP-6 | fix | tests/Antiphon.Tests.Invariants | invariants | `/*/*/(TestFixtureCleanupGuardTests*)\|(DerivedImpactIndexInvariantTests*)/*` | R-1, R-2 | both classes, 0 failed | 2 | 5 | true |
+| CP-7 | fix | tests/Antiphon.Tests.Release | legacy-restart | `/*/*/C2607ImpactReleaseTests/C2607_RestartAttemptMatchesExecutor` | R-2 | C2607_RestartAttemptMatchesExecutor, 0 failed | 1 | 6 | true |
+| CP-8 | windows | tests/Antiphon.E2E | native-delivery | `/*/*/DispatchBaseWarningDeliveryE2ETests/C540_PreTypingCrashRecoversWarnings` | V-2 | C540_PreTypingCrashRecoversWarnings, 0 failed | 1 | 7 | true |
+
+CP-8 uses the real Windows pty path in `LandDeliveryFixture.InitializeAsync`. The Linux
+worktree can verify the emitted Windows filter. Native execution requires a Windows runner.
+The paired Compose fixture reads both YAML files through `C1008ComposeSeed` and the Node
+model renderer. The selection test exercises filters in process and does not launch the
+script or a container. Remote-script, retention and Docker tests already have their own
+test bodies and enter the Compose filter when their inputs are changed.

@@ -245,14 +245,6 @@ namespace Antiphon.Nightly
     /// </summary>
     public sealed class ImpactedClassesCensus
     {
-        /// <summary>
-        /// The declaration the selector counts: a line-start class declaration with optional access and sealed, static,
-        /// abstract or partial words. Lexical: a match inside a comment or raw string counts too.
-        /// </summary>
-        public static readonly Regex Declaration = new Regex(
-            @"(?m)^[ \t]*(?:(?:public|internal|file|private|protected)[ \t]+)?(?:(?:sealed|static|abstract|partial)[ \t]+)*class[ \t]+([A-Za-z_][A-Za-z0-9_]*)\b",
-            RegexOptions.Compiled);
-
         /// <summary>Class name to the files declaring it (ordinal order). Names are compared ignoring case, as the script's hashtable did.</summary>
         public Dictionary<string, List<string>> FilesByClass { get; } = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
 
@@ -263,7 +255,7 @@ namespace Antiphon.Nightly
         public HashSet<string> DerivedFiles { get; } = new HashSet<string>(StringComparer.Ordinal);
 
         internal List<ImpactedInvariantDeclaration> InvariantDeclarations { get; } = new List<ImpactedInvariantDeclaration>();
-        internal HashSet<string> TestSources { get; } = new(StringComparer.Ordinal);
+        internal HashSet<(string File, string Class)> TestSources { get; } = new();
         internal HashSet<string> FixtureNames { get; } = new(StringComparer.Ordinal);
         internal Dictionary<string, string[]> Contracts { get; } = new(StringComparer.Ordinal);
 
@@ -277,11 +269,12 @@ namespace Antiphon.Nightly
         public double DeriveMilliseconds { get; private set; }
 
         /// <summary>
-        /// Walks repo/tests (bin and obj directories skipped, any casing), reads each *.cs, records the declaration
-        /// regex's group 1 for every candidate line (a line holding "class"), and marks the file derived when any
-        /// derive regex matches its text outside whole-line // comments.
+        /// Matches whole-line comments, which are excluded from the downgrade-pattern scan.
         /// </summary>
         private static readonly Regex CommentLine = new Regex(@"^[ \t]*//.*$", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+        private static readonly Regex LegacyDeclaration = new(
+            @"(?m)^[ \t]*(?:(?:public|internal|file|private|protected)[ \t]+)?(?:(?:sealed|static|abstract|partial)[ \t]+)*class[ \t]+([A-Za-z_][A-Za-z0-9_]*)\b",
+            RegexOptions.Compiled);
 
         /// <summary>
         /// The text with every line whose first non-blank characters are // blanked. A derive pattern names a call or a
@@ -289,8 +282,8 @@ namespace Antiphon.Nightly
         /// </summary>
         public static string WithoutCommentLines(string text) => CommentLine.Replace(text, "");
 
-        public static ImpactedClassesCensus Scan(string repo, Regex declaration, IReadOnlyList<Regex> derive, bool includeInvariants = false,
-            IReadOnlyDictionary<string, string> pinned = null, ICollection<string> releaseLinks = null)
+        public static ImpactedClassesCensus Scan(string repo, IReadOnlyList<Regex> derive, bool includeInvariants = false,
+            IReadOnlyDictionary<string, string> pinned = null, Func<string, bool> linked = null, bool legacyRelease = false)
         {
             var result = new ImpactedClassesCensus();
             var root = Path.Combine(repo, "tests");
@@ -319,12 +312,12 @@ namespace Antiphon.Nightly
                     var text = pinned?[file] ?? File.ReadAllText(file);
                     readTicks += Stopwatch.GetTimestamp() - phase;
                     phase = Stopwatch.GetTimestamp();
-                    if (releaseLinks != null)
+                    if (legacyRelease)
                     {
-                        if (text.Contains("Tests", StringComparison.Ordinal)) sources.Add((relative, text));
+                        foreach (Match match in LegacyDeclaration.Matches(text)) result.Add(relative, match.Groups[1].Value);
                     }
-                    else
-                        foreach (var match in DeclarationLines(text, declaration)) result.Add(relative, match.Groups[1].Value);
+                    else if (text.Contains("Tests", StringComparison.Ordinal) || text.Contains(@"\u") || text.Contains(@"\U"))
+                        sources.Add((relative, text));
                     if (includeInvariants && text.Contains(NightlyTestsPlan.RepositoryInvariantCategory, StringComparison.Ordinal))
                         result.ReadInvariantDeclarations(relative, text);
                     declarationTicks += Stopwatch.GetTimestamp() - phase;
@@ -339,12 +332,9 @@ namespace Antiphon.Nightly
                     deriveTicks += Stopwatch.GetTimestamp() - phase;
                 }
             }
-            if (releaseLinks != null)
-            {
-                var start = Stopwatch.GetTimestamp();
-                result.ReadReleaseDeclarations(sources, releaseLinks);
-                declarationTicks += Stopwatch.GetTimestamp() - start;
-            }
+            var start = Stopwatch.GetTimestamp();
+            result.ReadDeclarations(sources, linked);
+            declarationTicks += Stopwatch.GetTimestamp() - start;
             foreach (var files in result.FilesByClass.Values)
             {
                 var sorted = new SortedSet<string>(files, StringComparer.Ordinal);
@@ -367,19 +357,19 @@ namespace Antiphon.Nightly
 
         // Parse independently, then reduce in source order. A contract's file selects the inheritors,
         // but only the files declaring those inheritors determine which projects compile them.
-        private void ReadReleaseDeclarations(List<(string File, string Text)> sources, ICollection<string> links)
+        private void ReadDeclarations(List<(string File, string Text)> sources, Func<string, bool> linked)
         {
             var bases = new List<(string File, string Name)>();
             var children = new List<(string Parent, string Name)>();
             var declared = new HashSet<string>(StringComparer.Ordinal);
             var parsed = sources.AsParallel().AsOrdered().WithDegreeOfParallelism(Math.Min(Environment.ProcessorCount, 6))
-                .Select(s => ParseReleaseFile(s, links.Contains(s.File)));
+                .Select(s => ParseFile(s, linked?.Invoke(s.File) == true));
             foreach (var file in parsed)
             {
                 declared.UnionWith(file.Declared);
                 FixtureNames.UnionWith(file.Examples);
                 foreach (var name in file.Classes) Add(file.Path, name);
-                if (file.Tests) TestSources.Add(file.Path);
+                foreach (var name in file.TestClasses) TestSources.Add((file.Path, name));
                 foreach (var name in file.Bases) bases.Add((file.Path, name));
                 children.AddRange(file.Children);
             }
@@ -393,20 +383,19 @@ namespace Antiphon.Nightly
             }
         }
 
-        private sealed class ReleaseFile(string path)
+        private sealed class DeclarationFile(string path)
         {
             internal readonly string Path = path;
-            internal readonly List<string> Declared = new(), Examples = new(), Classes = new(), Bases = new();
+            internal readonly List<string> Declared = new(), Examples = new(), Classes = new(), Bases = new(), TestClasses = new();
             internal readonly List<(string Parent, string Name)> Children = new();
-            internal bool Tests;
         }
 
-        private static readonly CSharpParseOptions ReleaseOptions = new(LanguageVersion.Preview, Microsoft.CodeAnalysis.DocumentationMode.None);
+        private static readonly CSharpParseOptions ParseOptions = new(LanguageVersion.Preview, Microsoft.CodeAnalysis.DocumentationMode.None);
         private static readonly Regex Candidate = new(@"\b(?:class|record)\b\s*(\w*Tests\b|[/@#\\])", RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
-        private static ReleaseFile ParseReleaseFile((string File, string Text) source, bool linked)
+        private static DeclarationFile ParseFile((string File, string Text) source, bool linked)
         {
-            var file = new ReleaseFile(source.File);
+            var file = new DeclarationFile(source.File);
             var candidates = Candidate.Matches(source.Text);
             // For a single ordinary unlinked class, no method can affect ownership. Require a
             // complete, top-level Roslyn header. Parse the full file for links, contracts,
@@ -419,7 +408,7 @@ namespace Antiphon.Nightly
                 var brace = source.Text.IndexOf('{', candidate.Index + candidate.Length);
                 if (brace >= 0)
                 {
-                    var header = CSharpSyntaxTree.ParseText(source.Text[..(brace + 1)] + "}", ReleaseOptions).GetRoot();
+                    var header = CSharpSyntaxTree.ParseText(source.Text[..(brace + 1)] + "}", ParseOptions).GetRoot();
                     if (!header.ContainsDiagnostics && header.FindToken(candidate.Index).Parent is ClassDeclarationSyntax type &&
                         type.Keyword.SpanStart == candidate.Index &&
                         type.Parent is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax &&
@@ -432,7 +421,7 @@ namespace Antiphon.Nightly
                     }
                 }
             }
-            var root = CSharpSyntaxTree.ParseText(source.Text, ReleaseOptions).GetRoot();
+            var root = CSharpSyntaxTree.ParseText(source.Text, ParseOptions).GetRoot();
             foreach (var type in root.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax or TypeDeclarationSyntax).OfType<TypeDeclarationSyntax>())
             {
                 var name = type.Identifier.ValueText;
@@ -450,7 +439,7 @@ namespace Antiphon.Nightly
                 if (inherits && type.BaseList?.Types.FirstOrDefault()?.Type is NameSyntax parent)
                     file.Children.Add((RcImpactSelection.SimpleName(parent.ToString()), name));
                 var tests = inherits || methods.Any(m => m.AttributeLists.Count > 0);
-                if (tests) file.Tests = true;
+                if (tests) file.TestClasses.Add(name);
                 if (tests || type.Parent is not TypeDeclarationSyntax) file.Classes.Add(name);
             }
             // Only a declaration inside literal text or a comment excuses an absent index name.
@@ -469,22 +458,6 @@ namespace Antiphon.Nightly
 
         private static string AttributeName(AttributeSyntax attribute) => attribute.Name.GetLastToken().ValueText.Replace("Attribute", "");
 
-        // The declaration regex is line-bound and needs the literal "class": only the lines holding it are matched. The
-        // verdict is the regex's own, lexical false positives included.
-        private static IEnumerable<Match> DeclarationLines(string text, Regex declaration)
-        {
-            var offset = 0;
-            while (offset < text.Length)
-            {
-                var word = text.IndexOf("class", offset, StringComparison.Ordinal);
-                if (word < 0) yield break;
-                var start = text.LastIndexOf('\n', word) + 1;
-                var end = text.IndexOf('\n', word);
-                if (end < 0) end = text.Length;
-                foreach (Match match in declaration.Matches(text.Substring(start, end - start))) yield return match;
-                offset = end < text.Length ? end + 1 : end;
-            }
-        }
         private void ReadInvariantDeclarations(string relative, string text)
         {
             var root = CSharpSyntaxTree.ParseText(text, new CSharpParseOptions(LanguageVersion.Preview)).GetRoot();
@@ -664,19 +637,6 @@ namespace Antiphon.Nightly
                 if (!string.Equals(dir, Default, StringComparison.InvariantCultureIgnoreCase) && !dirs.Contains(dir)) dirs.Add(dir);
             }
             return dirs;
-        }
-
-        /// <summary>The longest project directory the path is under, else tests/Antiphon.Tests.</summary>
-        public static string Of(IReadOnlyList<string> dirs, string relative)
-        {
-            // During the Checkpoints carve-out, source stays under the main test project.
-            const string checkpoints = "tests/Antiphon.Tests.Checkpoints";
-            if (dirs.Contains(checkpoints) && relative.StartsWith(Default + "/Checkpoints/", StringComparison.Ordinal))
-                return checkpoints;
-            var best = "";
-            foreach (var dir in dirs)
-                if (relative.StartsWith(dir + "/", StringComparison.Ordinal) && dir.Length > best.Length) best = dir;
-            return best.Length > 0 ? best : Default;
         }
 
         /// <summary>A project's row slug: tests, e2e, messaging, sessionrunner, else the path after tests/ in lower case.</summary>
