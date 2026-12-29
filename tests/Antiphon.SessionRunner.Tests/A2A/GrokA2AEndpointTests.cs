@@ -22,6 +22,36 @@ namespace Antiphon.SessionRunner.Tests.Agent2Agent;
 public class GrokA2AEndpointTests
 {
     [Test]
+    [Arguments("grok")]
+    [Arguments("codex")]
+    [Arguments("claude")]
+    [Arguments("router")]
+    public async Task An_exception_stores_failed_and_allows_the_next_turn(string source)
+    {
+        var routingFault = source == "router";
+        await using var host = await Host.StartAsync(new() { ["SessionRunner:A2A:MaxConcurrentTurns"] = "1" },
+            routingFault ? new ThrowingContextLookup() : null);
+        var agent = routingFault ? "codex" : source;
+        var metadata = Agent(agent);
+        if (!routingFault)
+            metadata[HeadlessA2AAgent.CwdKey] = JsonSerializer.SerializeToElement("bad\0path");
+
+        var reply = await host.Client.SendMessageAsync(Send("first", metadata: metadata));
+        var failed = reply.Task.ShouldNotBeNull();
+        var saved = (await host.Store.GetTaskAsync(failed.Id)).ShouldNotBeNull();
+        saved.Status.State.ShouldBe(TaskState.Failed);
+        saved.Status.Message.ShouldNotBeNull().Parts.ShouldHaveSingleItem().Text.ShouldBe("The A2A turn failed unexpectedly.");
+
+        host.Codex.Script(CodexTurn("ready"));
+        host.Launcher.Script(GrokLines.Turn("ready"));
+        host.Claude.Script(ClaudeLines.Turn("ready"));
+        var next = await host.Client.SendMessageAsync(Send("next", saved.ContextId, Agent(agent)));
+        var completed = next.Task.ShouldNotBeNull();
+        completed.Status.State.ShouldBe(TaskState.Completed);
+        ArtifactText(completed).ShouldBe("ready");
+    }
+
+    [Test]
     public async Task First_turn_creates_a_grok_session_and_the_next_turn_in_the_context_resumes_it()
     {
         await using var host = await Host.StartAsync();
@@ -266,18 +296,33 @@ public class GrokA2AEndpointTests
 
     private static string? ArtifactText(AgentTask task) => task.Artifacts.ShouldHaveSingleItem().Parts.Single().Text;
 
+    private sealed class ThrowingContextLookup : IRunnerA2AAgent
+    {
+        private int _tries;
+        public string Name => "test";
+        public bool HasContext(string contextId) => Interlocked.Increment(ref _tries) == 1
+            ? throw new InvalidOperationException("Synthetic routing failure.")
+            : false;
+        public Task ExecuteAsync(RequestContext context, AgentEventQueue queue, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public Task CancelAsync(RequestContext context, AgentEventQueue queue, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public Task<bool> StopTurnAsync(string taskId, CancellationToken cancellationToken) => Task.FromResult(false);
+    }
+
     private sealed class Host : IAsyncDisposable
     {
         private readonly WebApplication _app;
         private readonly DirectoryInfo _root;
 
-        private Host(WebApplication app, DirectoryInfo root, FakeTurnLauncher launcher, FakeTurnLauncher codex,
+        private Host(WebApplication app, DirectoryInfo root, FakeTurnLauncher launcher, FakeTurnLauncher codex, FakeTurnLauncher claude,
             FakeSignIn signIn, Uri baseAddress)
         {
             _app = app;
             _root = root;
             Launcher = launcher;
             Codex = codex;
+            Claude = claude;
             SignIn = signIn;
             BaseAddress = baseAddress;
             Http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
@@ -287,13 +332,15 @@ public class GrokA2AEndpointTests
         /// <summary>The fake grok.</summary>
         public FakeTurnLauncher Launcher { get; }
         public FakeTurnLauncher Codex { get; }
+        public FakeTurnLauncher Claude { get; }
+        public ITaskStore Store => _app.Services.GetRequiredService<ITaskStore>();
         public FakeSignIn SignIn { get; }
         public Uri BaseAddress { get; }
         public HttpClient Http { get; }
         public A2AClient Client { get; }
         public string Root => _root.FullName;
 
-        public static async Task<Host> StartAsync(Dictionary<string, string?>? extra = null)
+        public static async Task<Host> StartAsync(Dictionary<string, string?>? extra = null, IRunnerA2AAgent? extraAgent = null)
         {
             var root = Directory.CreateTempSubdirectory("antiphon-a2a-grok-test-");
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [], EnvironmentName = "Test" });
@@ -310,19 +357,20 @@ public class GrokA2AEndpointTests
             builder.Services.AddRunnerA2A(builder.Configuration).AddGrokA2A(builder.Configuration).AddClaudeA2A(builder.Configuration);
             var launcher = new FakeTurnLauncher();
             var codex = new FakeTurnLauncher();
+            var claude = new FakeTurnLauncher();
             var signIn = new FakeSignIn();
             builder.Services.AddSingleton<IGrokTurnLauncher>(launcher);
             builder.Services.AddSingleton<ICodexTurnLauncher>(codex);
-            // The Claude agent is registered as in production; its own tests are ClaudeA2AEndpointTests.
-            builder.Services.AddSingleton<IClaudeTurnLauncher>(new FakeTurnLauncher());
+            builder.Services.AddSingleton<IClaudeTurnLauncher>(claude);
             builder.Services.AddSingleton<IGrokSignInCheck>(signIn);
+            if (extraAgent is not null) builder.Services.AddSingleton(extraAgent);
             var app = builder.Build();
             app.MapRunnerA2A();
             await app.StartAsync();
             var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
             new Uri(address).Port.ShouldNotBe(17204);
             new Uri(address).Port.ShouldNotBe(17291);
-            return new Host(app, root, launcher, codex, signIn, new Uri(address.TrimEnd('/') + "/"));
+            return new Host(app, root, launcher, codex, claude, signIn, new Uri(address.TrimEnd('/') + "/"));
         }
 
         public async ValueTask DisposeAsync()

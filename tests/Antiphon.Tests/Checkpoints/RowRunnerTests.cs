@@ -23,10 +23,17 @@ public sealed class RowRunnerTests : CheckpointTestBase
             Command = command,
             ResultsDirectory = directory,
             WorkingDirectory = directory,
+            Environment = new Dictionary<string, string>
+            {
+                [StorageCase.Worktree] = directory,
+                [StorageCase.Hold] = "0",
+            },
         }, TextWriter.Null, CancellationToken.None);
 
         result.ExitCode.ShouldBe(ExitCodes.FailedTests);
         var start = processes.Children.Single().StartInfo;
+        start.Environment[StorageCase.Worktree].ShouldBe(directory);
+        start.Environment[StorageCase.Hold].ShouldBe("0");
         if (windows)
         {
             start.FileName.ShouldBe("cmd.exe");
