@@ -281,6 +281,8 @@ public sealed partial class ReleaseImpactEnvelopeTests
             try
             {
                 Directory.CreateDirectory(Path.Combine(root, "tests", "Antiphon.Tests"));
+                await File.WriteAllTextAsync(Path.Combine(root, "tests", "Antiphon.Tests", "Antiphon.Tests.csproj"),
+                    ReleaseSelectionFixtures.MinimalTestProject());
                 await File.WriteAllTextAsync(Path.Combine(root, "tests", "Antiphon.Tests", "EnvelopeProbeTests.cs"), "public sealed class EnvelopeProbeTests { }\n");
                 await File.WriteAllTextAsync(Path.Combine(root, "tests", "impacted-classes.json"),
                     "{\"schema\":1,\"cache\":\"none\",\"kinds\":[{\"id\":\"probe\",\"globs\":[\"input.txt\"],\"classes\":[\"EnvelopeProbeTests\"]}]}\n");
