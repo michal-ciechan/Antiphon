@@ -282,6 +282,7 @@ public sealed partial class LinuxOwnedGitProcessTests
     }
 
     [Test]
+    [NotInParallel] // The deliberately unreadable child would invalidate other concurrent procfs censuses.
     [Timeout(15_000)]
     [NativeLinuxOnly("Linux procfs must keep a live child visible after its environment becomes unreadable.")]
     public async Task Previously_proved_unreadable_child_prevents_native_join(CancellationToken ct)

@@ -418,10 +418,12 @@ public sealed partial class LinuxOwnedGitProcessTests
         var start = new ProcessStartInfo("/bin/bash") { UseShellExecute = false, RedirectStandardInput = true };
         start.ArgumentList.Add("-c");
         var parts = helper.Split(' ');
-        // A real SSH client in a private session. ProxyCommand never opens a
-        // network connection and holds the client at the banner exchange.
+        // Hold a real session leader at the SSH banner exchange on private loopback.
+        using var listener = helper == "ssh"
+            ? new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0) : null;
+        listener?.Start();
         start.ArgumentList.Add(helper == "ssh"
-            ? "exec setsid ssh -F /dev/null -o 'ProxyCommand=exec /bin/sleep 30' fixture.invalid"
+            ? "exec setsid ssh -F /dev/null -p " + ((System.Net.IPEndPoint)listener!.LocalEndpoint).Port + " 127.0.0.1"
             : parts.Length == 1 ? "exec -a " + helper + " /bin/sleep 30"
             : "exec -a git /bin/bash -c 'read -t 30 line' " + parts[1]);
         safety.Apply(start);
@@ -432,6 +434,7 @@ public sealed partial class LinuxOwnedGitProcessTests
             marker.Attach(child, _ => { });
             using var ready = CancellationTokenSource.CreateLinkedTokenSource(ct);
             ready.CancelAfter(TimeSpan.FromSeconds(5));
+            using var connection = listener is null ? null : await listener.AcceptTcpClientAsync(ready.Token);
             while (!File.ReadAllText("/proc/" + child.Id + "/cmdline").StartsWith(parts[0] + "\0", StringComparison.Ordinal))
                 await Task.Delay(10, ready.Token);
             var privateStart = new ProcessStartInfo("/bin/sleep", "30") { UseShellExecute = false };

@@ -660,8 +660,10 @@ public sealed class DerivedImpactIndexTests
         var lease = await SelectAsync(root, "--path", LandingGitPath, "--json");
         lease.Exit.ShouldBe(0, lease.Text);
         var landingGit = CommittedCappedRow(index.RootElement, LandingGitPath);
-        // LandNonCodeSkipTests subclasses LandingGit and leads the capped remainder.
-        landingGit.First[0].ShouldBe("LandNonCodeSkipTests");
+        // CARD-1852 moved LinuxOwnedGitProcessTests into the direct selection.
+        // The dispatch registration and LandingGit subclass now lead the capped remainder.
+        landingGit.First[0].ShouldBe("DispatchBaseNotificationTests");
+        landingGit.First[1].ShouldBe("LandNonCodeSkipTests");
         using (var json = JsonDocument.Parse(lease.Stdout))
         {
             // RepositoryMutationLeaseTests is undeclared, so it stays on Linux. The boundary
