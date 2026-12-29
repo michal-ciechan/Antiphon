@@ -483,11 +483,18 @@ public sealed class TaskCompletionRestartTests
         pending.DeliveryAttempts.ShouldBe(0);
         if (resolvedByHelper)
         {
-            var helper = await SeedAsync(connection, workspace.Path, AgentTaskStatus.Succeeded, false, parent: request.Caller);
-            await db.AgentTasks.Where(t => t.Id == helper.Id).ExecuteUpdateAsync(u => u
-                .SetProperty(t => t.Role, AgentTaskRole.Merge).SetProperty(t => t.ParentTaskId, request.Id)
-                .SetProperty(t => t.RootTaskId, request.Id));
-            await TaskCompletionCrashWorker.SettleAsync(helper, connection);
+            var (helper, session) = await SeedDispatchedTaskAsync(workspace.Path, request.Caller, t =>
+            {
+                t.Role = AgentTaskRole.Merge;
+                t.ParentTaskId = t.RootTaskId = request.Id;
+            }, connection);
+            await EntryAsync(session, TranscriptKinds.UserPrompt, DelegationReportFormatter.TaskMarker(helper.Id), connection);
+            await EntryAsync(session, TranscriptKinds.AssistantText,
+                "Merged the file.\n" + DelegationReportFormatter.ReportToken(helper.Id, "done"), connection);
+            await EntryAsync(session, TranscriptKinds.TurnEnd, null, connection);
+            await TaskCompletionCrashWorker.SettleAsync(request with { Id = helper.Id, Session = session }, connection);
+            (await db.AgentTaskLandNotifications.SingleAsync(n => n.TaskId == helper.Id)).Body
+                .ShouldContain($"Task {DelegationReportFormatter.Short(request.Id)} succeeded. Conflict resolved by merge task");
         }
         else
         {
@@ -508,9 +515,9 @@ public sealed class TaskCompletionRestartTests
             resolvedByHelper ? AgentTaskStatus.Succeeded : AgentTaskStatus.Blocked);
         await ScanAsync(connection);
         await EntryAsync(request.Caller, TranscriptKinds.TurnEnd, null, connection);
-        // One flush per conversation, including the helper and the outcome.
-        for (var turn = 0; turn < (resolvedByHelper ? 3 : 2); turn++)
-            await ScanAsync(connection, request.Caller);
+        // Two conversations for the separate land notice. The helper can batch with the owner.
+        await ScanAsync(connection, request.Caller);
+        await ScanAsync(connection, request.Caller);
         await ScanAsync(connection);
         var note = await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == pending.SourceLandNotificationId);
         note.State.ShouldBe(LandNotificationState.Confirmed);

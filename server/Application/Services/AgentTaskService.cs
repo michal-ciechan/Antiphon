@@ -3280,7 +3280,7 @@ public sealed class AgentTaskService
                 ?? throw new NotFoundException(nameof(AgentTask), id);
             if (observed.AgentSessionId is null)
             {
-                var queued = await CancelCurrentAsync(observed, reason, ct, stopSession: false);
+                var queued = await CancelCurrentAsync(observed, reason, left: null, ct);
                 await claim.CommitAsync(ct);
                 return await AfterCancelCommitAsync(queued, ct);
             }
@@ -3288,6 +3288,7 @@ public sealed class AgentTaskService
         }
 
         var attempt = observed.Attempt;
+        var status = observed.Status;
         var recipient = observed.AgentSessionId.Value;
         using var hold = _replies is not null ? await _replies.HoldForCancelAsync(recipient, ct) : null;
         var gate = _messageQueue?.GetLock(recipient);
@@ -3295,17 +3296,32 @@ public sealed class AgentTaskService
         AgentTask canceled;
         try
         {
-            // The initial claim ended before we waited for the process-local gates.
-            await using var edit = await _store.BeginAsync(ct);
-            observed = await _store.LockForCancellationAsync(id, interactive, ct)
+            // The gates can outwait a settlement. Never stop its replacement or
+            // keep a database transaction open across the runner call.
+            var before = await _store.FindTaskUntrackedAsync(id, ct)
                 ?? throw new NotFoundException(nameof(AgentTask), id);
-            if (observed.Attempt != attempt || observed.AgentSessionId != recipient)
-                throw new ConflictException("The task attempt changed before cancellation.");
-            canceled = await CancelCurrentAsync(observed, reason, ct, stopSession: true);
+            RequireCurrent(before);
+            var left = await StopDelegateAsync(before, ct);
+
+            // Once the stop returns, a disconnected client cannot withdraw the end.
+            // A failed transaction still propagates to the caller for a repeat Cancel.
+            ct = CancellationToken.None;
+            await using var edit = await _store.BeginAsync(ct);
+            var current = await _store.LockForCancellationAsync(id, interactive, ct)
+                ?? throw new NotFoundException(nameof(AgentTask), id);
+            RequireCurrent(current);
+            canceled = await CancelCurrentAsync(current, reason, left, ct);
             await edit.CommitAsync(ct);
         }
         finally { gate?.Release(); }
         return await AfterCancelCommitAsync(canceled, ct);
+
+        void RequireCurrent(AgentTask task)
+        {
+            if (IsSettled(task.Status)) throw new AlreadyFinishedException(id);
+            if (task.Attempt != attempt || task.AgentSessionId != recipient || task.Status != status)
+                throw new ConflictException("The task attempt or status changed before cancellation. Retry cancellation.");
+        }
     }
 
     internal async Task RetireSupersededReviewTaskAsync(Guid id, CancellationToken ct)
@@ -3325,19 +3341,21 @@ public sealed class AgentTaskService
         AgentTask canceled;
         try
         {
+            var task = await _store.FindOpenSupersededReviewerAsync(
+                id, true, observed.AgentSessionId, observed.Attempt, ct);
+            if (task is null || task.Status != observed.Status || !await ReleaseSupersededReviewSessionAsync(task, ct))
+                return;
+
             // A reviewer claimed in the meantime needs generation-conditional release on the next pass.
             await using var edit = await _store.UnitOfWork.BeginAsync(ct);
             if (observed.Status == AgentTaskStatus.Queued && !await _store.TryLockQueuedRevisionAsync(id, observed.ConcurrencyToken, ct))
                 return;
-            var task = await _store.FindOpenSupersededReviewerAsync(
-                id, true, observed.AgentSessionId, observed.Attempt, ct);
-            if (task is null) return;
             var current = await _store.LockForCancellationAsync(id, interactive: false, ct);
             if (current is null || current.Status != task.Status || current.Attempt != task.Attempt
-                || current.AgentSessionId != task.AgentSessionId || !await ReleaseSupersededReviewSessionAsync(current, ct))
+                || current.AgentSessionId != task.AgentSessionId || current.ReviewerNodeId != task.ReviewerNodeId)
                 return;
             canceled = await CancelCurrentAsync(current,
-                "A newer review iteration superseded this reviewer.", ct, stopSession: false);
+                "A newer review iteration superseded this reviewer.", left: null, ct);
             await edit.CommitAsync(ct);
         }
         finally
@@ -3366,14 +3384,11 @@ public sealed class AgentTaskService
         return await _sessions.KillGenerationAsync(sessionId, session.StartedAt, SessionTerminationSource.SystemRequest, ct);
     }
 
-    internal async Task<AgentTask> CancelCurrentAsync(AgentTask task, string? reason, CancellationToken ct, bool stopSession)
+    internal async Task<AgentTask> CancelCurrentAsync(AgentTask task, string? reason, string? left, CancellationToken ct)
     {
         if (IsSettled(task.Status))
             throw new AlreadyFinishedException(task.Id);
 
-        // Stop the delegate BEFORE relabelling the row. A cancel that only changes a status leaves
-        // a Claude running against the run's cost ceiling while the board says the work stopped.
-        var left = stopSession ? await StopDelegateAsync(task, ct) : null;
         if (_capacityRecovery is not null)
             await _capacityRecovery.SupersedeTaskWaitsOnAsync(_store.CapacityRecovery, task.Id, "task-canceled", ct);
         await RemoveEphemeralAgentAsync(task, task.AgentId, ct);

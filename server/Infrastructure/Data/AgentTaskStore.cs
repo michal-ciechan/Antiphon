@@ -148,24 +148,34 @@ public sealed class AgentTaskStore(AppDbContext db) : IAgentTaskStore
 
     public async Task<AgentTask?> LockForCancellationAsync(Guid id, bool interactive, CancellationToken ct)
     {
+        // Preserve the connection's budget for the later session, provider and agent writes.
+        var previous = interactive
+            ? await db.Database.SqlQueryRaw<string>("SELECT current_setting('lock_timeout') AS \"Value\"").SingleAsync(ct)
+            : null;
+        var entry = db.AgentTasks.Local.FindEntry(id);
+        AgentTask? locked = null;
         try
         {
             if (interactive)
                 await db.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '500ms'", ct);
-            if (db.AgentTasks.Local.FindEntry(id) is not { } entry)
-                return await db.AgentTasks.FromSqlInterpolated(
+            if (entry is null)
+                locked = await db.AgentTasks.FromSqlInterpolated(
                     $"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {id} FOR UPDATE").SingleOrDefaultAsync(ct);
-            await db.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {id} FOR UPDATE", ct);
-            // A scoped caller can already be tracking the pre-dispatch revision.
-            await entry.ReloadAsync(ct);
-            return entry.State == EntityState.Detached ? null : entry.Entity;
+            else
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {id} FOR UPDATE", ct);
         }
-        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.LockNotAvailable)
+        catch (Exception ex) when (ex.GetBaseException() is PostgresException { SqlState: PostgresErrorCodes.LockNotAvailable })
         {
             throw new ConflictException(
                 "The task is being prepared. It was not canceled. Retry cancellation.", ex, "task_being_prepared");
         }
+        if (previous is not null)
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT set_config('lock_timeout', {previous}, true)", ct);
+        if (entry is null) return locked;
+        // A scoped caller can already be tracking the pre-dispatch revision.
+        await entry.ReloadAsync(ct);
+        return entry.State == EntityState.Detached ? null : entry.Entity;
     }
 
     public Task<bool> TryLockQueuedRevisionAsync(Guid id, Guid revision, CancellationToken ct) =>

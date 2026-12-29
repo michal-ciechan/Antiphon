@@ -2610,12 +2610,17 @@ existing role-policy refusal, failure-reminder and watchdog integration checks.
 ### Task ends and caller replacement (CARD-2865)
 
 Session reports, cancellation and dispatcher failure commit the end, its event
-and its notification together. The task revision is checked under its row lock
-before saving. A stopped caller can hold unattempted Pending work. Fresh moves
-that row and a missed insert follows the standing owner to its current session.
+and its notification together. Cancel and reviewer retirement stop the runner
+under the settle and queue gates before taking the task lock for the end save.
+They check attempt, session and status under that lock. The interactive 500 ms
+limit applies to acquiring it. A failed save returns an error even if the
+session stopped. Repeat Cancel on the open task to record the end and its note.
+A stopped caller can hold unattempted Pending work. Fresh moves that row.
+The scan carries a late insert to the standing owner's current session too.
 The original snapshot stays fixed. Before first enqueue and first submission,
-check the event against the current status, attempt when recorded and settlement
-time. Reopened tasks retire stale input. Once attempted, the existing receipt
+check the event against the current attempt and settlement time. A land conflict
+or its resolution keeps the Completed report. The land notice or the helper's
+header conveys the update. Reopened tasks retire stale input. Once attempted, the existing receipt
 rules apply. An unclaimed Blocked report ages out on the same receipt deadline
 as a terminal report, without ending the task or recording a receipt.
 
