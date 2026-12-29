@@ -172,6 +172,16 @@
       ]
     },
     {
+      "id": "runner-compose-remote-scripts",
+      "globs": [
+        "docker-compose.server2-runner.yml",
+        "docker-compose.server2-runner.temp.yml"
+      ],
+      "classes": [
+        "RemoteScriptContractTests"
+      ]
+    },
+    {
       "id": "statement-budgets",
       "globs": [
         "server/**/WorkspaceReservationJournal.cs",

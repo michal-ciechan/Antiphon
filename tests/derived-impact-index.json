@@ -1779,10 +1779,10 @@
       "reason": "cap",
       "owed": 1,
       "first": [
-        "VolumeRetirementWrapperTests"
+        "RemoteScriptContractTests"
       ],
       "owedClasses": [
-        "VolumeRetirementWrapperTests"
+        "RemoteScriptContractTests"
       ]
     },
     {
@@ -30778,7 +30778,6 @@
         "DockerStackDocumentationTests",
         "HostJqPrerequisiteScriptTests",
         "HostStatsProbeParseTests",
-        "RemoteScriptContractTests",
         "RetiredTempContainerHostInvariantTests",
         "RetiredTempContainerHostTests",
         "RetiredTempContainerScriptTests",
@@ -30791,7 +30790,8 @@
         "VerifyDindRunnerScriptTests",
         "VolumeRetirementApplyGateTests",
         "VolumeRetirementContentTests",
-        "VolumeRetirementReceiptTests"
+        "VolumeRetirementReceiptTests",
+        "VolumeRetirementWrapperTests"
       ]
     },
     {

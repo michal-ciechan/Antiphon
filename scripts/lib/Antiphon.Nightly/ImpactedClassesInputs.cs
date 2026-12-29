@@ -322,8 +322,7 @@ namespace Antiphon.Nightly
                     else if (text.Contains("Tests", StringComparison.Ordinal) || text.Contains(@"\u") || text.Contains(@"\U"))
                     {
                         sources.Add((relative, text));
-                        if (keepSources || text.Contains("RemoteScriptContractTests", StringComparison.Ordinal))
-                            result.Sources[relative] = text;
+                        if (keepSources) result.Sources[relative] = text;
                     }
                     if (includeInvariants && text.Contains(NightlyTestsPlan.RepositoryInvariantCategory, StringComparison.Ordinal))
                         result.ReadInvariantDeclarations(relative, text);
@@ -473,53 +472,6 @@ namespace Antiphon.Nightly
 
         // Only an ordinary Compose-only selection pays for the call trace. Follow calls
         // backwards from actual reads and fixture construction, including nested seed helpers.
-        internal List<string> ComposeReaders(string className, List<string> paths)
-        {
-            var callers = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-            var tests = new HashSet<string>(StringComparer.Ordinal);
-            var readers = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var file in FilesByClass[className])
-            {
-                if (!Sources.TryGetValue(file, out var text)) return new();
-                var root = CSharpSyntaxTree.ParseText(text, ParseOptions).GetRoot();
-                if (root.ContainsDiagnostics) return new();
-                foreach (var type in root.DescendantNodes().OfType<ClassDeclarationSyntax>().Where(t => t.Identifier.ValueText == className))
-                foreach (var method in type.DescendantNodes().OfType<MethodDeclarationSyntax>())
-                {
-                    var name = method.Identifier.ValueText;
-                    if (method.Parent == type && method.AttributeLists.SelectMany(l => l.Attributes).Any(a => AttributeName(a) == "Test"))
-                        tests.Add(name);
-                    foreach (var node in method.DescendantNodes())
-                    {
-                        if (node is ObjectCreationExpressionSyntax creation && creation.Type.GetLastToken().ValueText == "C1008HostFixture"
-                            || node is ImplicitObjectCreationExpressionSyntax && (method.ReturnType.GetLastToken().ValueText == "C1008HostFixture"
-                                || node.FirstAncestorOrSelf<VariableDeclarationSyntax>()?.Type.GetLastToken().ValueText == "C1008HostFixture"))
-                            readers.Add(name);
-                        if (node is not InvocationExpressionSyntax call) continue;
-                        var callee = call.Expression.GetLastToken().ValueText;
-                        if (!callers.TryGetValue(callee, out var list)) callers[callee] = list = new();
-                        list.Add(name);
-                        if (call.Expression is MemberAccessExpressionSyntax access && access.Expression.GetLastToken().ValueText == "C1374CensusProbes"
-                            && !call.ArgumentList.Arguments.Any(a => a.Expression.Kind() == SyntaxKind.FalseLiteralExpression))
-                            readers.Add(name);
-                        if (!callee.StartsWith("Read", StringComparison.Ordinal) && !callee.StartsWith("Open", StringComparison.Ordinal)) continue;
-                        var path = call.ArgumentList.Arguments.FirstOrDefault()?.Expression;
-                        if (path is IdentifierNameSyntax local)
-                            path = method.DescendantNodes().OfType<VariableDeclaratorSyntax>()
-                                .FirstOrDefault(v => v.Identifier.ValueText == local.Identifier.ValueText)?.Initializer?.Value;
-                        if (path?.DescendantNodesAndSelf().OfType<LiteralExpressionSyntax>().Any(l => paths.Contains(l.Token.ValueText)) == true)
-                            readers.Add(name);
-                    }
-                }
-            }
-            var pending = new Queue<string>(readers);
-            while (pending.TryDequeue(out var reader))
-                if (callers.TryGetValue(reader, out var list))
-                    foreach (var caller in list)
-                        if (readers.Add(caller)) pending.Enqueue(caller);
-            return tests.Where(readers.Contains).ToList();
-        }
-
         private static string AttributeName(AttributeSyntax attribute) => attribute.Name.GetLastToken().ValueText.Replace("Attribute", "");
 
         private void ReadInvariantDeclarations(string relative, string text)

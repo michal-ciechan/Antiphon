@@ -170,7 +170,7 @@ public sealed class MergeHighRadiusSubsetTests
     private const string QuietRange =
         "dcb973d896f1d12776a796b71466977b22737b79^..dcb973d896f1d12776a796b71466977b22737b79";
 
-    // CARD-1801: a batch diff that touches the remote deploy scripts selects the remote-scripts method row.
+    // This batch touches the remote deploy scripts and the runner Compose file.
     private const string RemoteScriptsRange =
         "a54a6d4f755fa139b41fd7dc8aef456d3d2c0975^..a54a6d4f755fa139b41fd7dc8aef456d3d2c0975";
 
@@ -304,11 +304,11 @@ public sealed class MergeHighRadiusSubsetTests
     {
         var root = Root();
         using var remote = await SelectMergeAsync(root, RemoteScriptsRange);
-        AssertImpactedMethods(remote.RootElement);
+        AssertImpactedRows(remote.RootElement);
         var dropped = remote.RootElement.GetRawText()
-            .Replace("CP-merge-subset-RemoteScriptContractTests", "CP-merge-subset-dropped", StringComparison.Ordinal);
+            .Replace("CP-merge-subset-antiphon.serverstack.tests", "CP-merge-subset-dropped", StringComparison.Ordinal);
         using (var broken = JsonDocument.Parse(dropped))
-            Should.Throw<ShouldAssertException>(() => AssertImpactedMethods(broken.RootElement));
+            Should.Throw<ShouldAssertException>(() => AssertImpactedRows(broken.RootElement));
 
         var droppedLane = System.Text.Json.Nodes.JsonNode.Parse(remote.RootElement.GetRawText())!.AsObject();
         var filters = droppedLane["filters"]!.AsArray();
@@ -316,7 +316,7 @@ public sealed class MergeHighRadiusSubsetTests
             && row["treenodeFilter"]!.GetValue<string>() == Antiphon.Nightly.NightlyTestsPlan.RepositoryInvariantFilter);
         filters.Remove(guard).ShouldBeTrue();
         using (var brokenLane = JsonDocument.Parse(droppedLane.ToJsonString()))
-            Should.Throw<ShouldAssertException>(() => AssertImpactedMethods(brokenLane.RootElement));
+            Should.Throw<ShouldAssertException>(() => AssertImpactedRows(brokenLane.RootElement));
 
         var ran = await RunAsync(root, "--merge-subset", "--path", "server/Infrastructure/Git/ServerGitIdentity.cs", "--json");
         ran.Exit.ShouldBe(0, ran.Text);
@@ -661,19 +661,18 @@ public sealed class MergeHighRadiusSubsetTests
         }
     }
 
-    private static void AssertImpactedMethods(JsonElement root)
+    private static void AssertImpactedRows(JsonElement root)
     {
         Names(root, "kinds").ShouldBe(
-            ["remote-scripts", "test-fixture-cleanup", "test-lane-category", "timing-labels"],
+            ["remote-scripts", "runner-compose-remote-scripts", "test-fixture-cleanup", "test-lane-category", "timing-labels"],
             ignoreOrder: false);
         Filter(root, "CP-merge-subset-tests").ShouldBe(RemoteTestsFilter);
         root.GetProperty("filters").EnumerateArray().ShouldContain(row =>
             row.GetProperty("project").GetString() == "tests/Antiphon.Tests"
             && row.GetProperty("treenodeFilter").GetString() == Antiphon.Nightly.NightlyTestsPlan.RepositoryInvariantFilter);
-        var methods = Filter(root, "CP-merge-subset-RemoteScriptContractTests");
-        methods.ShouldStartWith("/*/*/RemoteScriptContractTests/(", Case.Sensitive);
-        methods.ShouldContain("(C849_Deploy_ordering_contract_is_pinned*)", Case.Sensitive);
-        Project(root, "CP-merge-subset-RemoteScriptContractTests").ShouldBe("tests/Antiphon.ServerStack.Tests");
+        const string serverStack = "CP-merge-subset-antiphon.serverstack.tests";
+        Filter(root, serverStack).ShouldContain("(RemoteScriptContractTests*)", Case.Sensitive);
+        Project(root, serverStack).ShouldBe("tests/Antiphon.ServerStack.Tests");
     }
 
     private static void AssertWindowsLane(JsonElement root)

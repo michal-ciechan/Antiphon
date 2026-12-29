@@ -45,8 +45,8 @@ namespace Antiphon.Nightly
             var costs = ReadCosts(string.IsNullOrEmpty(costPath)
                 ? Path.Combine(repo, "scripts", "lib", "nightly-class-costs.json") : costPath);
             var policy = selector.Policy;
-            // Only an explicit OS exclusion affects this lane. The rc profile's wildcard
-            // exclusions cannot cancel a case the merge selector specifically requested.
+            // Apply platform exclusions here. Apply Explicit from source even when
+            // the selector requested the whole class.
             var linuxOnly = Marks(policy, "windows");
             var windowsOnly = Marks(policy, "linux");
             var lanes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -85,6 +85,7 @@ namespace Antiphon.Nightly
         {
             var attributes = Attributes(type.AttributeLists);
             if (Named(attributes, "NotInParallel")) info.Lanes = 1;
+            if (Named(attributes, "Explicit")) info.Explicit = true;
             if (Named(attributes, "NativeLinuxOnly")) info.LinuxOnly = true;
             if (Named(attributes, "WindowsOnly")) info.WindowsOnly = true;
             var limiter = attributes.FirstOrDefault(item => AttrName(item) == "ParallelLimiter");
@@ -95,6 +96,7 @@ namespace Antiphon.Nightly
                 if (!Named(marks, "Test")) continue;
                 var arguments = marks.Count(item => AttrName(item) == "Arguments");
                 var entry = new MergeSubsetPlan.MethodInfo { Name = method.Identifier.ValueText, Cases = Math.Max(1, arguments) };
+                if (Named(marks, "Explicit")) entry.Explicit = true;
                 if (Named(marks, "NotInParallel")) entry.Lanes = 1;
                 if (Named(marks, "NativeLinuxOnly")) entry.LinuxOnly = true;
                 if (Named(marks, "WindowsOnly")) entry.WindowsOnly = true;
