@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace Antiphon.Tests.TestHelpers;
 
 /// <summary>
@@ -10,12 +12,51 @@ internal static class ReadOnlyDirectory
     public static void Delete(string path) =>
         Delete(path, static (candidate, recursive) => Directory.Delete(candidate, recursive));
 
-    internal static void Delete(string path, Action<string, bool> delete)
+    internal static void Delete(string path, Action<string, bool> delete, bool attributesCleared = false)
     {
         using var phase = TestTiming.BeginPhase(TestPhaseKind.Filesystem, "delete-tree");
-        if (Directory.Exists(path))
+        if (!attributesCleared && Directory.Exists(path))
             ClearReadOnly(path);
-        delete(path, true);
+
+        // The fixture owns the tree and has joined its writers. A failed recursive delete can
+        // already have removed siblings. Retry just the remaining delete, never the test body.
+        var started = Stopwatch.GetTimestamp();
+        while (true)
+        {
+            try
+            {
+                delete(path, true);
+                return;
+            }
+            catch (IOException error) when ((uint)error.HResult is 0x80070020 or 0x80070021)
+            {
+                var remaining = TimeSpan.FromSeconds(3) - Stopwatch.GetElapsedTime(started);
+                if (remaining <= TimeSpan.Zero)
+                    throw new IOException($"Fixture delete failed for {path} (0x{error.HResult:X8}): {error.Message}. {Holders(path)}", error);
+                Thread.Sleep(remaining < TimeSpan.FromMilliseconds(100) ? remaining : TimeSpan.FromMilliseconds(100));
+            }
+        }
+    }
+
+    private static string Holders(string root)
+    {
+        if (!OperatingSystem.IsWindows()) return "holder unknown: Restart Manager requires Windows";
+        try
+        {
+            // Restart Manager takes files, not directories. Query the survivors in one session
+            // without parsing a localized exception message or following directory links.
+            var files = Directory.EnumerateFiles(root, "*", new EnumerationOptions
+            {
+                RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false,
+            }).Take(128).ToArray();
+            if (files.Length == 0) return "holder unknown: no remaining file for Restart Manager";
+            return Task.Run(() => WindowsFileLockOwners.QueryFiles(files))
+                .WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+        }
+        catch (Exception ex)
+        {
+            return "holder query failed: " + ex.Message;
+        }
     }
 
     internal static void ClearReadOnly(string path)

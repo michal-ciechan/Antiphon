@@ -176,11 +176,7 @@ public sealed class CheckpointSlotExecutorTests : CheckpointTestBase
         }
         finally
         {
-            if (child is not null)
-            {
-                if (!child.HasExited) child.Kill(entireProcessTree: true);
-                child.Dispose();
-            }
+            if (child is not null) await StopHolderAsync(child);
         }
     }
 
@@ -348,11 +344,7 @@ public sealed class CheckpointSlotExecutorTests : CheckpointTestBase
         }
         finally
         {
-            if (child is not null)
-            {
-                if (!child.HasExited) child.Kill(entireProcessTree: true);
-                child.Dispose();
-            }
+            if (child is not null) await StopHolderAsync(child);
         }
     }
 
@@ -474,11 +466,7 @@ public sealed class CheckpointSlotExecutorTests : CheckpointTestBase
         }
         finally
         {
-            if (child is not null)
-            {
-                if (!child.HasExited) child.Kill(entireProcessTree: true);
-                child.Dispose();
-            }
+            if (child is not null) await StopHolderAsync(child);
         }
     }
 
@@ -575,6 +563,16 @@ public sealed class CheckpointSlotExecutorTests : CheckpointTestBase
         Output = output,
         SourceCapture = _ => FixtureSource(),
     };
+
+    private static async Task StopHolderAsync(Process child)
+    {
+        using (child)
+        {
+            if (child.HasExited) return;
+            child.Kill(entireProcessTree: true);
+            await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        }
+    }
 
     private sealed class Owner : HttpMessageHandler
     {

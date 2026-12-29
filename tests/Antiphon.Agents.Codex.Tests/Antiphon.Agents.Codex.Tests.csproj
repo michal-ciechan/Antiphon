@@ -61,6 +61,7 @@
     <Compile Include="..\Shared\RunnerChildDirectories.cs" Link="TestSupport\RunnerChildDirectories.cs" />
     <!-- CARD-2500: the Codex contract cwd is a git repository, so its cleanup clears read-only entries first. -->
     <Compile Include="..\Shared\ReadOnlyDirectory.cs" Link="TestSupport\ReadOnlyDirectory.cs" />
+    <Compile Include="../Antiphon.Tests/TestHelpers/WindowsFileLockOwners.cs" Link="TestHelpers/WindowsFileLockOwners.cs" />
     <!-- Slice 13b: registers the Codex integration in the Core static default registries for hand-built services. -->
     <Compile Include="..\Shared\CodexAgentKindTestRegistration.cs" Link="TestSupport\CodexAgentKindTestRegistration.cs" />
     <Compile Include="..\Shared\TestTiming.cs" Link="TestSupport\TestTiming.cs" />

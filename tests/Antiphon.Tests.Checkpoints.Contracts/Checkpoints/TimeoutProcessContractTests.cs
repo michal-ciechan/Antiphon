@@ -161,7 +161,9 @@ public sealed partial class TimeoutProcessContractTests : CheckpointTestBase
             {
                 try
                 {
-                    Process.GetProcessById(pid).Kill(entireProcessTree: true);
+                    using var member = Process.GetProcessById(pid);
+                    member.Kill(entireProcessTree: true);
+                    await member.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
                 }
                 catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
                 {
@@ -188,15 +190,9 @@ public sealed partial class TimeoutProcessContractTests : CheckpointTestBase
         start.ArgumentList.Add("-NonInteractive");
         start.ArgumentList.Add("-Command");
         start.ArgumentList.Add(script);
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("powershell did not start");
-        var text = process.StandardOutput.ReadToEnd();
-        if (!process.WaitForExit(20_000))
-        {
-            try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
-            return [];
-        }
-
-        return text.Split(['\r', '\n', ' '], StringSplitOptions.RemoveEmptyEntries)
+        var result = CheckpointFixtureProcess.Run(start, 20_000);
+        result.Exit.ShouldBe(0, result.Stderr);
+        return result.Stdout.Split(['\r', '\n', ' '], StringSplitOptions.RemoveEmptyEntries)
             .Select(line => int.TryParse(line.Trim(), out var pid) ? pid : 0)
             .Where(pid => pid > 0 && pid != Environment.ProcessId)
             .Distinct()
@@ -254,19 +250,9 @@ public sealed partial class TimeoutProcessContractTests : CheckpointTestBase
         start.ArgumentList.Add("-NonInteractive");
         start.ArgumentList.Add("-Command");
         start.ArgumentList.Add("Add-Type -TypeDefinition (Get-Content -Raw -LiteralPath '.\\echo-args.cs') -OutputAssembly '.\\echo-args.exe' -OutputType ConsoleApplication");
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("powershell did not start");
-        var stdoutTask = process.StandardOutput.ReadToEndAsync();
-        var stderrTask = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(60_000))
-        {
-            try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
-            throw new TimeoutException("echo helper compile timed out");
-        }
-
-        var stderr = stderrTask.GetAwaiter().GetResult();
-        stdoutTask.GetAwaiter().GetResult();
-        process.ExitCode.ShouldBe(0, stderr);
-        File.Exists(exe).ShouldBeTrue(stderr);
+        var result = CheckpointFixtureProcess.Run(start, 60_000);
+        result.Exit.ShouldBe(0, result.Stderr);
+        File.Exists(exe).ShouldBeTrue(result.Stderr);
         return exe;
     }
 }

@@ -354,23 +354,11 @@ public sealed class CheckpointSourceStateTests
 
         public static string Run(string fileName, string cwd, params string[] args)
         {
-            using var process = new Process();
-            process.StartInfo = new ProcessStartInfo(fileName)
-            {
-                WorkingDirectory = cwd,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-            };
-            foreach (var arg in args) process.StartInfo.ArgumentList.Add(arg);
-            process.Start();
-            var stdout = process.StandardOutput.ReadToEndAsync();
-            var stderr = process.StandardError.ReadToEndAsync();
-            if (!process.WaitForExit(30_000)) { process.Kill(true); throw new TimeoutException(fileName); }
-            var output = stdout.GetAwaiter().GetResult();
-            var error = stderr.GetAwaiter().GetResult();
-            if (process.ExitCode != 0) throw new InvalidOperationException(fileName + " exit " + process.ExitCode + ": " + error);
-            return output;
+            var start = new ProcessStartInfo(fileName) { WorkingDirectory = cwd };
+            foreach (var arg in args) start.ArgumentList.Add(arg);
+            var result = CheckpointFixtureProcess.Run(start, 30_000);
+            if (result.Exit != 0) throw new InvalidOperationException(fileName + " exit " + result.Exit + ": " + result.Stderr);
+            return result.Stdout;
         }
 
         public void Dispose() => GitFixtureCleanup.Delete(Root);

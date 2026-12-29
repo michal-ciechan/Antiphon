@@ -52,7 +52,8 @@ public sealed class LifecycleHostTests : CheckpointTestBase
     {
         Publish(TempDir());
         var psi = OperatingSystem.IsWindows()
-            ? new ProcessStartInfo("cmd", "/c ping -n 30 127.0.0.1 >nul")
+            ? new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "ping.exe"), ["-n", "30", "127.0.0.1"])
+                { WorkingDirectory = Path.GetTempPath(), CreateNoWindow = true, RedirectStandardOutput = true }
             : new ProcessStartInfo("sleep", "30");
         psi.UseShellExecute = false;
         using var child = Process.Start(psi)!;
