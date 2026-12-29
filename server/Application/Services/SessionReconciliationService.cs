@@ -218,7 +218,7 @@ public sealed class SessionReconciliationService
     {
         var pending = await _store.ListPendingCancellationsAsync(runnerId, ct);
         var finished = 0;
-        foreach (var session in Rotate(pending, pass.Position.AfterCancel, s => s.Id))
+        foreach (var session in pass.Rotate(pending, pass.Position.AfterCancel, s => s.Id))
         {
             ct.ThrowIfCancellationRequested();
             if (_ownership?.OwnsGeneration(session.Id, session.StartedAt) == true) continue;
@@ -288,7 +288,7 @@ public sealed class SessionReconciliationService
         }
 
         var startingGrace = TimeSpan.FromMilliseconds(Math.Max(0, _settings.StartingGraceMs));
-        foreach (var session in Rotate(liveSessions, pass.Position.AfterGet, s => s.Id))
+        foreach (var session in pass.Rotate(liveSessions, pass.Position.AfterGet, s => s.Id))
         {
             ct.ThrowIfCancellationRequested();
             if (!LiveStatuses.Contains(session.Status) || DirectResumeCancellation.IsPending(session))
@@ -663,7 +663,7 @@ public sealed class SessionReconciliationService
 
         var corrections = 0;
         var orphans = new List<Guid>();
-        foreach (var runnerSession in Rotate(running, pass.Position.AfterGet, s => s.SessionId))
+        foreach (var runnerSession in pass.Rotate(running, pass.Position.AfterGet, s => s.SessionId))
         {
             if (!rows.TryGetValue(runnerSession.SessionId, out var row))
             {
@@ -1244,18 +1244,32 @@ public sealed class SessionReconciliationService
         public bool Unavailable { get; set; }
         public bool? GenerationAdvertised { get; set; }
 
+        // Only the probe order rotates. Confirmed changes still take locks in session ID order.
+        // If a full turn exhausts the budget, resume after the first miss to change the lead.
+        private Guid? _firstMiss;
+        private int _remaining;
+
+        public IEnumerable<T> Rotate<T>(List<T> sessions, Guid? after, Func<T, Guid> id)
+        {
+            _firstMiss = null;
+            _remaining = sessions.Count;
+            foreach (var item in sessions.OrderBy(s => after is Guid last && id(s).CompareTo(last) <= 0).ThenBy(id))
+            {
+                _remaining--;
+                yield return item;
+            }
+        }
+
         public void Missed(Guid sessionId, bool cancel = false)
         {
             Unavailable = ++_deadlines >= 2;
+            _firstMiss ??= sessionId;
+            var after = _remaining == 0 ? _firstMiss.Value : sessionId;
             Position = cancel
-                ? Position with { AfterCancel = sessionId, RefreshFirst = Unavailable && !RefreshFirst }
-                : Position with { AfterGet = sessionId };
+                ? Position with { AfterCancel = after, RefreshFirst = Unavailable && !RefreshFirst }
+                : Position with { AfterGet = after };
         }
     }
-
-    // Only the probe order rotates. Confirmed changes still take locks in session ID order.
-    private static IEnumerable<T> Rotate<T>(List<T> sessions, Guid? after, Func<T, Guid> id) =>
-        sessions.OrderBy(s => after is Guid last && id(s).CompareTo(last) <= 0).ThenBy(id);
 
     private Task<Agent?> FindOwningAgentAsync(Guid sessionId, CancellationToken ct) =>
         _store.FindClaimantAsync(sessionId, ct);
