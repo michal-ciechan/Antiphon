@@ -11,6 +11,7 @@ namespace Antiphon.Tests.Infrastructure;
 /// </summary>
 [Category("Integration")]
 [Category("Slow")]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public class GitServiceTests
 {
     private static readonly Guid TestWorkflowId = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
