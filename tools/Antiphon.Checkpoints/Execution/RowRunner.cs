@@ -189,7 +189,7 @@ public sealed class RowRunner
             commandEnvironment["ANTIPHON_BUILD_SLOT_MAXCPUCOUNT"] = request.MaxCpuCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
             var ran = await RowTimeout.RunWithDeadlineAsync(
                 _driver,
-                Child(request, shell, shellArgs, "console.log", commandEnvironment),
+                Child(request, shell, shellArgs, "console.log", commandEnvironment) with { PreserveCheckpointBinding = true },
                 request.Deadline,
                 _time,
                 cancellationToken).ConfigureAwait(false);

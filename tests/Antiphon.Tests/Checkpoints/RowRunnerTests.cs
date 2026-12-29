@@ -32,8 +32,10 @@ public sealed class RowRunnerTests : CheckpointTestBase
 
         result.ExitCode.ShouldBe(ExitCodes.FailedTests);
         var start = processes.Children.Single().StartInfo;
-        start.Environment[StorageCase.Worktree].ShouldBe(directory);
-        start.Environment[StorageCase.Hold].ShouldBe("0");
+        start.Environment.TryGetValue(StorageCase.Worktree, out var worktree).ShouldBeTrue("the command receives the worktree binding");
+        worktree.ShouldBe(directory);
+        start.Environment.TryGetValue(StorageCase.Hold, out var hold).ShouldBeTrue("the command receives the disk hold");
+        hold.ShouldBe("0");
         if (windows)
         {
             start.FileName.ShouldBe("cmd.exe");

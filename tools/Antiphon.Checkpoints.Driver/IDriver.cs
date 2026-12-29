@@ -27,6 +27,9 @@ public sealed record DriverRequest(
 
     // Inherited environment names starting with one of these (ignoring case) are removed before Environment is applied.
     public IReadOnlyList<string> ClearedEnvironmentPrefixes { get; init; } = [];
+
+    // Command rows can intentionally run the checkpoint tool under the caller's task storage policy.
+    internal bool PreserveCheckpointBinding { get; init; }
 }
 
 public sealed record DriverResult(int ExitCode, string Stdout, string Stderr, bool Killed = false, bool TimedOut = false)

@@ -6,8 +6,8 @@ namespace Antiphon.Checkpoints;
 // Launch policy for new work only. The detached executor continues the already admitted run.
 internal static class TaskStorageAdmission
 {
-    internal const string Worktree = "ANTIPHON_CHECKPOINT_WORKTREE";
-    internal const string Hold = "ANTIPHON_CHECKPOINT_HOLD_GIB";
+    internal const string Worktree = Antiphon.Build.BuildChildEnvironment.CheckpointWorktree;
+    internal const string Hold = Antiphon.Build.BuildChildEnvironment.CheckpointHold;
 
     internal static string? Refusal(CheckpointApp.Runtime runtime, string repo, IEnumerable<string> projects,
         string resultsRoot, string? taskId, string? rowName = null, string? baseline = null)

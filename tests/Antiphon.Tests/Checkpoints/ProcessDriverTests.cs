@@ -16,6 +16,7 @@ public sealed class ProcessDriverTests : CheckpointTestBase
             "sessionrunner__Herdr__Enabled", "PhoneHome__ServerOrigin", "PhoneHome__SecretPath",
             "ConnectionStrings__DefaultConnection", "CUSTOMCONNSTR_Messaging", "Messaging__BootstrapServers",
             "ANTIPHON_API", "ANTIPHON_TASK_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
+            StorageCase.Worktree, StorageCase.Hold, "ANTIPHON_CHECKPOINT_NONCE",
         ];
         var saved = keys.ToDictionary(key => key, Environment.GetEnvironmentVariable);
         try
@@ -30,14 +31,19 @@ public sealed class ProcessDriverTests : CheckpointTestBase
             await driver.RunAsync(new DriverRequest("dotnet", ["build", "sample"], root), CancellationToken.None);
             await driver.RunAsync(new DriverRequest("dotnet",
                 ["run", "--no-build", "--", "--treenode-filter", "/*/*/SampleTests/*"], root,
-                Environment: new Dictionary<string, string> { ["ASPNETCORE_URLS"] = "http://127.0.0.1:0" }),
+                Environment: new Dictionary<string, string>
+                {
+                    ["ASPNETCORE_URLS"] = "http://127.0.0.1:0",
+                    ["ANTIPHON_CHECKPOINT_NONCE"] = "row-supplied-nonce",
+                }),
                 CancellationToken.None);
 
             var build = factory.Builds.Single().StartInfo.Environment;
             var run = factory.Runs.Single().StartInfo.Environment;
             keys.Where(build.ContainsKey).ShouldBeEmpty("the build sees no inherited production keys");
-            keys.Skip(1).Where(run.ContainsKey).ShouldBeEmpty("the test host sees no inherited production keys");
+            keys.Except(["ASPNETCORE_URLS", "ANTIPHON_CHECKPOINT_NONCE"]).Where(run.ContainsKey).ShouldBeEmpty("the test host sees no inherited production keys");
             run["ASPNETCORE_URLS"].ShouldBe("http://127.0.0.1:0");
+            run["ANTIPHON_CHECKPOINT_NONCE"].ShouldBe("row-supplied-nonce");
             build["PATH"].ShouldBe(path);
             run["PATH"].ShouldBe(path);
             foreach (var key in keys)

@@ -225,6 +225,19 @@ the three methods. Final shares each
 project's analyzer-enabled build across its named tests and excludes the full Unit
 lane. The measured counts and timings come from fresh TRX and checkpoint receipts.
 
+The [CARD-2862 and CARD-2864 regressions](superpowers/plans/2026-12-29-card-2862-2864-follow-ups.md)
+reuse the slot broker and its one echo child, about 0.6 seconds of Windows start cost.
+The scripted checkpoint driver and shell branches inspect prepared start records without
+starting children. The environment fixtures restore their synthetic keys after isolated
+execution. Each A2A case uses one isolated loopback host, the in-memory SDK store and
+scripted agent turns. There are no added sleeps, polling loops, repository queries or
+per-case builds. Assertions observe child settings, diagnostics and the stored terminal
+state. Final shares one analyzer-enabled build per project. The assembly census can
+compile its referenced test projects, with a 15-minute estimate, and selects only the
+limiter census. The named checkpoint contract classes can start shells and fixture builds.
+The delegate and unbound smoke cases reuse the Final outputs and select one case in each
+checkpoint project per environment.
+
 The [CARD-0770, CARD-0769 and CARD-0764 checkpoint repairs](superpowers/plans/2026-12-28-checkpoint-three-repairs.md)
 reuse the checkpoint fixtures. Each new portable case starts zero children and creates only the
 directory, console log or scripted TRX needed for its assertion. The wait cases use a zero wait
