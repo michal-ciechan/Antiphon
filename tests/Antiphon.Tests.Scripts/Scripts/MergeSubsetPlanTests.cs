@@ -112,6 +112,28 @@ public sealed class MergeSubsetPlanTests
     }
 
     [Test]
+    public void C2881_explicit_live_lane_method_is_absent_from_filters_and_minimums()
+    {
+        const string explicitMethod = "StartupArgvMatchesProductionApplyOff";
+        const string project = "tests/Antiphon.Tests";
+        var request = ClassRow("CP-live-isolation", project, "LiveLaneIsolationTests");
+        foreach (var platform in new[] { "linux", "windows" })
+        {
+            var plan = MergeSubsetPlan.Plan([request], Solution.Value.Classes, platform);
+            plan.Rows.Sum(row => row.Min).ShouldBe(10, platform);
+#pragma warning disable TPEXP // Interpret the generated filter with the real MTP matcher.
+            foreach (var row in plan.Rows)
+            {
+                var filter = (TreeNodeFilter)Activator.CreateInstance(typeof(TreeNodeFilter),
+                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, [row.Filter], null)!;
+                filter.MatchesFilter($"/Antiphon.Tests/Antiphon.Tests.Scripts/LiveLaneIsolationTests/{explicitMethod}",
+                    new PropertyBag()).ShouldBeFalse(row.Filter);
+            }
+#pragma warning restore TPEXP
+        }
+    }
+
+    [Test]
     public void C2881_prefix_expanding_into_another_part_refuses_the_duplicate()
     {
         var row = ClassRow("CP-split", "tests/Antiphon.Tests", "SlowTests");
