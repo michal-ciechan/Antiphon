@@ -222,6 +222,30 @@ public class AntiphonWebAppFactory : WebApplicationFactory<ServerProgram>
         return Task.CompletedTask;
     }
 
+    // The base class adds every client to a plain list and disposes that list with the host. Tests that share a host
+    // create clients in parallel, so each creation takes this lock.
+    private readonly Lock _clientCreation = new();
+
+    public new HttpClient CreateClient()
+    {
+        lock (_clientCreation) return base.CreateClient();
+    }
+
+    public new HttpClient CreateClient(WebApplicationFactoryClientOptions options)
+    {
+        lock (_clientCreation) return base.CreateClient(options);
+    }
+
+    public new HttpClient CreateDefaultClient(params DelegatingHandler[] handlers)
+    {
+        lock (_clientCreation) return base.CreateDefaultClient(handlers);
+    }
+
+    public new HttpClient CreateDefaultClient(Uri baseAddress, params DelegatingHandler[] handlers)
+    {
+        lock (_clientCreation) return base.CreateDefaultClient(baseAddress, handlers);
+    }
+
     protected override IHost CreateHost(IHostBuilder builder) =>
         MeasureStartup(() => ProductionRunnerGuard.WithHostDataPaths(
             ProductionRunnerGuard.For(_workspacePath), () => base.CreateHost(builder)));
