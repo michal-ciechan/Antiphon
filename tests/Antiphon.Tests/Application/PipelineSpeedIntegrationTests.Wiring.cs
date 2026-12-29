@@ -36,8 +36,8 @@ public sealed partial class PipelineSpeedIntegrationTests
     [Test]
     public async Task C1281_B2Authorization()
     {
-        await new PipelineHandoffPilotTests().C1281_WriterAuthorization();
-        await using var host = await PipelineHandoffPilotTests.PilotHost.CreateAsync();
+        await PipelineHandoffScenarios.WriterAuthorizationAsync();
+        await using var host = await PilotHost.CreateAsync();
         using var other = host.App.GetTestClient();
         other.DefaultRequestHeaders.Add("X-Antiphon-Task-Token", await host.CredentialAsync("other-recipient"));
         using var response = await other.PostAsJsonAsync(host.Url, host.Request("consumed", "not my completion"));

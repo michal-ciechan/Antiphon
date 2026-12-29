@@ -292,24 +292,24 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
 
     public async Task<RunnerInventory> GetInventoryAsync(string? runnerId, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(runnerId) || runnerId == LocalRunnerId)
+        ct.ThrowIfCancellationRequested();
+        ISessionRunnerClient client = _local;
+        if (!string.IsNullOrWhiteSpace(runnerId) && runnerId != LocalRunnerId)
         {
-            try
-            {
-                return new RunnerInventory.Available(await _local.ListAsync(ct));
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                return new RunnerInventory.Unavailable(ex.Message);
-            }
+            var live = SnapshotLive(runnerId);
+            if (live is null || !live.DispatchEligible || live.IsLeaseExpired(TimeSpan.FromSeconds(_settings.LeaseSeconds)))
+                return new RunnerInventory.Unavailable(RunnerInventoryReasons.PhoneHomeUnavailable);
+            client = new PhoneHomeRunnerClient(live, _spills);
         }
-
-        var live = SnapshotLive(runnerId);
-        if (live is null || !live.DispatchEligible || live.IsLeaseExpired(TimeSpan.FromSeconds(_settings.LeaseSeconds)))
-            return new RunnerInventory.Unavailable(RunnerInventoryReasons.PhoneHomeUnavailable);
         try
         {
-            return new RunnerInventory.Available(await new PhoneHomeRunnerClient(live, _spills).ListAsync(ct));
+            return new RunnerInventory.Available(await client.ListAsync(ct));
+        }
+        catch (Exception ex) when (RunnerDeadline.Expired(ex, ct))
+        {
+            _logger.LogWarning("Runner {RunnerId} unavailable at inventory deadline",
+                string.IsNullOrWhiteSpace(runnerId) ? LocalRunnerId : runnerId);
+            return new RunnerInventory.Unavailable("timeout");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

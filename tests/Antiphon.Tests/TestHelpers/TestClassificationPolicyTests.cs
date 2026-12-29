@@ -114,7 +114,7 @@ public sealed class TestClassificationPolicyTests
     }
 
     internal const string C1383Smoke = "Antiphon.Tests.SmokeTests";
-    internal const string C1383Other = "Antiphon.Tests.Application.WorktreeDefaultAdmissionTests";
+    internal const string C1383Other = "Antiphon.Tests.Application.CheckCompactionCrashTests";
 
     internal static IReadOnlyList<TestClassificationMetadata.RegistryEntry> C1383Entries()
     {
@@ -161,7 +161,7 @@ public sealed class TestClassificationPolicyTests
     [Test]
     public void Missing_slow_class_is_named()
     {
-        const string dropped = "Antiphon.Tests.Application.WorktreeDefaultAdmissionTests";
+        const string dropped = "Antiphon.Tests.Application.CheckCompactionCrashTests";
         var assembly = typeof(TestClassificationPolicyTests).Assembly;
         var real = TestClassificationMetadata.FindRegistryPath(assembly);
         var kept = File.ReadAllLines(real)

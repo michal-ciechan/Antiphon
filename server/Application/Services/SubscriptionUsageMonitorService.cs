@@ -100,7 +100,7 @@ public sealed partial class SubscriptionUsageMonitorService
             newestSample = await store.NewestSampleAtAsync(sessionIds, ct);
         }
 
-        var live = _runtime.ListLiveSessions();
+        var live = (await _runtime.ListSweepCandidatesAsync(includeUnknownRemote: false, ct)).Candidates.ToHashSet();
         var now = UtcNow();
         var cooldown = TimeSpan.FromMinutes(Math.Max(1, _settings.MinPollIntervalMinutes));
         var candidates = new List<(Guid Id, AgentKind Kind)>();
@@ -108,7 +108,7 @@ public sealed partial class SubscriptionUsageMonitorService
         {
             if (!live.Contains(sessionId))
             {
-                _logger.LogDebug("Subscription usage sweep skipped session {SessionId}: not live", sessionId);
+                _logger.LogDebug("Subscription usage sweep skipped session {SessionId}: liveness unconfirmed", sessionId);
                 continue;
             }
 
@@ -146,7 +146,7 @@ public sealed partial class SubscriptionUsageMonitorService
             {
                 throw;
             }
-            catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
+            catch (Exception ex) when (RunnerDeadline.Expired(ex, ct))
             {
                 _logger.LogWarning(
                     "Subscription usage poll timed out for session {SessionId}", sessionId);

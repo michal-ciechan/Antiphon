@@ -13,6 +13,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using TUnit.Core;
+using static Antiphon.Tests.Application.DispatchBaseSeed;
 
 namespace Antiphon.Tests.Application;
 

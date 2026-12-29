@@ -11,7 +11,6 @@
   <ItemGroup>
     <Compile Include="../scripts/lib/TestHostExit.cs" Link="TestHostExit.cs" />
     <Compile Include="../scripts/lib/BuildDriverEnvironment.cs" Link="Infrastructure/BuildDriverEnvironment.cs" />
-    <Compile Include="../scripts/lib/LeaseTempDirectory.cs" Link="Infrastructure/LeaseTempDirectory.cs" />
     <InternalsVisibleTo Include="Antiphon.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.ReviewWeb.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Routing.Tests" />
@@ -70,6 +69,8 @@
     <InternalsVisibleTo Include="Antiphon.Server.RunnerSettlement.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.Sessions.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.ReviewEvidence.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.DispatchBase.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.DispatchPipeline.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
     <InternalsVisibleTo Include="Antiphon.Agents.Codex.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Support" />

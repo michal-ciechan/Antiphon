@@ -13,7 +13,7 @@ internal static class LandProtocolCrashWorker
     internal const string Marker = "ANTIPHON_C448_LAND_WORKER";
 
     internal static readonly string[] AllowedCuts =
-        ["C03", "C05", "C09", "C12", "C14", "C16", "C17", "resume"];
+        ["C03", "C05", "C09", "C12", "C14", "C16", "C17", "C2023", "resume"];
 
     internal sealed record Request(string Root, Guid TaskId, string Cut, string Ready);
 
@@ -28,6 +28,15 @@ internal static class LandProtocolCrashWorker
         CrashWorkerProcess.WriteStdoutSentinel();
         var root = Path.GetFullPath(request.Root);
         var ready = Path.GetFullPath(request.Ready);
+        if (request.Cut == "C2023")
+        {
+            var harness = new LandingSafetyHarness(root, request.TaskId);
+            harness.ConfigureProtocol = protocol => protocol.IndexRegenerator =
+                IndexDriverFixture.Generator(harness.Fixture.Repository, "run", TimeProvider.System);
+            harness.AttachWorker(Environment.GetEnvironmentVariable("ANTIPHON_C448_TEST_CONNECTION")!);
+            await harness.RunAsync();
+            throw new InvalidOperationException("Regeneration did not block");
+        }
         if (request.Cut != "resume")
         {
             var witness = StartWitness();

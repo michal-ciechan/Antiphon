@@ -933,8 +933,15 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         public void SetTranscript(SessionRunnerTranscriptDto transcript) =>
             _transcripts[transcript.SessionId] = transcript;
 
-        public Task<IReadOnlyList<SessionRunnerSessionDto>> ListAsync(CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<SessionRunnerSessionDto>>([]);
+        public Exception? ListError { get; set; }
+        public int ListCalls { get; private set; }
+
+        public Task<IReadOnlyList<SessionRunnerSessionDto>> ListAsync(CancellationToken ct)
+        {
+            ListCalls++;
+            if (ListError is not null) throw ListError;
+            return Task.FromResult<IReadOnlyList<SessionRunnerSessionDto>>([]);
+        }
 
         public Task<SessionRunnerSessionDto> StartAsync(Guid sessionId, AgentLaunchSpec spec, CancellationToken ct)
             => throw new NotSupportedException();
@@ -943,7 +950,7 @@ internal sealed class BridgeQueueHarness : IAsyncDisposable
         public RunnerCapabilitiesDto? Capabilities { get; set; }
         public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct) => Task.FromResult(Capabilities);
         public Task<SessionRunnerSessionDto> GetAsync(Guid sessionId, CancellationToken ct)
-            => Task.FromResult(SessionResponse ?? throw new NotSupportedException());
+            => Task.FromResult(SessionResponse ?? throw new KeyNotFoundException($"Unknown session {sessionId}"));
 
         public Task<SessionRunnerBufferDto> GetBufferAsync(Guid sessionId, CancellationToken ct)
             => throw new NotSupportedException();

@@ -67,25 +67,30 @@ public sealed partial class ReleaseGatePlatformTests
         var pack = nodes.Where(n => packMethods.Contains((string)n["Method"]!, StringComparer.Ordinal)).Select(n => (string)n["Uid"]!).ToArray();
         var windowsOnly = nodes.Where(n => (string)n["Method"]! is "C1213_RemoteSourceLandingKeepsLegacyIdentity" or "a_git_timeout_fails_one_task_not_the_tick")
             .Select(n => (string)n["Uid"]!).ToArray();
+        // The base guard tests compile in Antiphon.Server.DispatchBase.Tests since smaller builds group 4a; the plan below reads both suites as one.
+        string[] suites = ["antiphon", "server-dispatch-base"];
         var exclusionRows = shipped.Object.Profiles["rc"].Exclusions.Where(r => r.Owner == "CARD-1415").ToArray();
         rows.Check(exclusionRows.Length == 2 && exclusionRows.All(r => r.Platform == "windows")
-            && !exclusionRows.Any(r => string.IsNullOrWhiteSpace(r.Reason) || r.Suite != "antiphon" || r.Methods.Length == 0),
+            && exclusionRows.Select(r => r.Suite).Order(StringComparer.Ordinal).SequenceEqual(suites)
+            && !exclusionRows.Any(r => string.IsNullOrWhiteSpace(r.Reason) || r.Methods.Length == 0),
             "C1323 c1415-two-method-scoped-rows", string.Join(";", exclusionRows.Select(r => r.Suite + "/" + r.Class + "/" + r.Platform)));
         var missing = new List<string>();
-        var application = Path.Combine(Repo, "tests", "Antiphon.Tests", "Application");
         foreach (var row in exclusionRows)
+        {
+            var application = Path.Combine(Repo, Path.GetDirectoryName(shipped.Object.Suites[row.Suite].Project)!, "Application");
             foreach (var m in row.Methods)
             {
                 var hit = Directory.EnumerateFiles(application, row.Class + "*.cs", SearchOption.TopDirectoryOnly)
                     .Any(f => File.ReadLines(f).Any(line => line.Contains("Task " + m + "(", StringComparison.OrdinalIgnoreCase)));
                 if (!hit) missing.Add(row.Class + "." + m);
             }
+        }
         rows.Check(missing.Count == 0, "C1323 c1415-excluded-methods-exist", string.Join(",", missing));
         var packLaunched = new List<string>();
         var nodeArray = nodes.Cast<object>().ToArray();
         foreach (var platform in new[] { "windows", "linux" })
         {
-            var exclusions = Exclusions(shipped, "rc", "antiphon", platform);
+            var exclusions = suites.SelectMany(suite => Exclusions(shipped, "rc", suite, platform)).ToArray();
             var expected = platform == "windows" ? windowsOnly : Array.Empty<string>();
             var census = NightlyCensus.Census(nodeArray, exclusions, true);
             var excludedRows = PsValue.AsArray(PsValue.Prop(census, "Excluded"));

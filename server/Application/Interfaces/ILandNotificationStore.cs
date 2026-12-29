@@ -13,7 +13,8 @@ public interface ILandNotificationStore
     Task<SessionStatus> SessionStatusByIdAsync(Guid id, CancellationToken ct);
     Task<DateTime> SessionStartedAtByIdAsync(Guid id, CancellationToken ct);
     Task<DateTime?> SessionStartedAtOrDefaultByIdAsync(Guid id, CancellationToken ct);
-    Task<string> SessionCwdByIdAsync(Guid id, CancellationToken ct);
+    /// <summary>The session with only its id and its two folders. Untracked.</summary>
+    Task<AgentSession?> SessionFolderByIdAsync(Guid id, CancellationToken ct);
     Task<Guid> RootTaskIdByIdAsync(Guid id, CancellationToken ct);
     Task<SessionQueuedMessage?> MessageBySourceNotificationAsync(Guid id, CancellationToken ct);
     Task<SessionQueuedMessage> MessageByIdAsync(Guid id, CancellationToken ct);

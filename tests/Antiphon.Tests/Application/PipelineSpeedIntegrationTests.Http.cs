@@ -31,7 +31,7 @@ public sealed partial class PipelineSpeedIntegrationTests
     {
         foreach (var variant in new[] { "dependency", "overlap", "decision", "stage", "host", "quota", "stage-cap", "placement", "workflow", "eligibility", "override", "settlement" })
         {
-            await using var host = await PipelineHandoffPilotTests.PilotHost.CreateAsync(services =>
+            await using var host = await PilotHost.CreateAsync(services =>
             {
                 services.TryAddScoped<IDelegationOpenGateStore, DelegationOpenGateStore>();
                 services.TryAddScoped<IAdvisoryLocks, EfAdvisoryLocks>();
@@ -103,7 +103,7 @@ public sealed partial class PipelineSpeedIntegrationTests
     [Test]
     public async Task C1281_B2HttpChildRecovery()
     {
-        await using var host = await PipelineHandoffPilotTests.PilotHost.CreateAsync(delegation: settings => settings.MaxConcurrentTasks = 512);
+        await using var host = await PilotHost.CreateAsync(delegation: settings => settings.MaxConcurrentTasks = 512);
         using var consumed = await host.Client.PostAsJsonAsync(host.Url, host.Request("eligible", "caller authorizes next stage"));
         consumed.StatusCode.ShouldBe(HttpStatusCode.OK);
         var action = (await consumed.Content.ReadFromJsonAsync<PipelineHandoffActionDto>())!.Action;
@@ -156,8 +156,8 @@ public sealed partial class PipelineSpeedIntegrationTests
     [Test]
     public async Task C1281_B2ObservationReadback()
     {
-        await new PipelineHandoffPilotTests().C1281_DelayAccounting();
-        await new PipelineHandoffPilotTests().C1281_WriterReceipt();
+        await PipelineHandoffScenarios.DelayAccountingAsync();
+        await PipelineHandoffScenarios.WriterReceiptAsync();
     }
 
     [Test]

@@ -105,7 +105,8 @@ internal sealed class FixtureProcessOwner(
 
 internal sealed class FixtureHolderConnection : IAsyncDisposable
 {
-    public string PipeName { get; } = "antiphon-fixture-" + Guid.NewGuid().ToString("N");
+    // Short: on macOS the pipe is a socket below the long temp folder of the user, and its path may have 104 characters.
+    public string PipeName { get; } = "antiphon-" + Guid.NewGuid().ToString("N")[..20];
     public string Nonce { get; } = Guid.NewGuid().ToString("N");
 
     private readonly NamedPipeServerStream _pipe;

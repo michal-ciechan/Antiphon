@@ -45,7 +45,11 @@ public partial interface ISessionMessageQueueStore
 
     Task<bool> ModalEpisodeOpenAsync(Guid sessionId, DateTime generation, CancellationToken ct);
 
-    Task ChargeDurableWithholdAsync(Guid sessionId, string recordedReason, DateTime now, CancellationToken ct);
+    /// <summary>The withhold of a message whose text cannot be put where its pointer says (CARD-2880).</summary>
+    const string InboxFileUnwritable = "Session inbox file cannot be written";
+
+    /// <param name="only">The rows it concerns, or null for every waiting row of the session.</param>
+    Task ChargeDurableWithholdAsync(Guid sessionId, string recordedReason, DateTime now, CancellationToken ct, IReadOnlyCollection<Guid>? only = null);
 
     Task<List<PendingNoteDto>> ListPendingNotePageAsync(
         Guid sessionId, long since, int limit, string? reason, CancellationToken ct);

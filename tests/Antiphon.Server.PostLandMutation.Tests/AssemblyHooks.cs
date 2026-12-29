@@ -15,9 +15,9 @@ internal static partial class AssemblyHooks
     public static Task InitializeAsync(AssemblyHookContext context)
     {
         // Check each limiter in the assembly that owns it.
-        RequireLimiter<ProcessSpawnLimit>(typeof(MutationDispatchTests), typeof(PostLandMutationCleanupTests), typeof(PostLandMutationCustodyTests),
-            typeof(PostLandMutationDeliveryWorkerTests), typeof(PostLandMutationWorktreeTests),
-            typeof(VerificationCleanupPostgresTests));
+        RequireLimiter<ProcessSpawnLimit>(typeof(DispatcherLeaseSpanTests), typeof(MutationDispatchTests), typeof(PostLandMutationCleanupTests),
+            typeof(PostLandMutationCustodyTests), typeof(PostLandMutationDeliveryWorkerTests), typeof(PostLandMutationWorktreeTests),
+            typeof(SourceLandingCapabilityDeferTests), typeof(VerificationCleanupPostgresTests));
         RequireLimiter<GitProcessSpawnLimit>(typeof(PostLandMutationDeliveryTests));
         return WebTestAssemblyBootstrap.InitializeAsync(context, RunWorkerAsync, WebTestAssemblyBootstrap.WarmBridgeModel);
     }

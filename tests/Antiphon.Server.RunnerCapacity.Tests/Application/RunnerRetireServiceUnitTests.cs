@@ -27,6 +27,28 @@ public sealed class RunnerRetireServiceUnitTests
     private static readonly DateTimeOffset T0 = new(2026, 12, 6, 9, 0, 0, TimeSpan.Zero);
 
     [Test]
+    public async Task C2883_A_silent_idle_retire_is_not_stamped_and_the_next_runner_is_checked()
+    {
+        var store = new Store();
+        foreach (var id in new[] { "east", "west" })
+            store.States.Add(new SessionRunnerState
+            {
+                RunnerId = id, Draining = true, RetireWhenIdle = true, DrainedAt = T0,
+                IdleObservedAt = id == "east" ? T0 : null,
+            });
+        var directory = new RetirePhoneHomeDirectory
+        {
+            RetireException = new PhoneHomeTransportException(PhoneHomeProblemTypes.RequestTimeout, "silent"),
+        };
+        var clock = new FakeTimeProvider(T0.AddDays(1));
+        var service = new RunnerRetireService(store, new Work(), directory, new PhoneHomeRunnerSettings(), clock, NullLogger.Instance);
+
+        (await service.RunAsync(default)).ShouldBe(0);
+        store.States[0].RetiredAt.ShouldBeNull();
+        store.States[1].IdleObservedAt.ShouldBe(clock.GetUtcNow());
+    }
+
+    [Test]
     public async Task Force_refuses_a_runner_that_is_not_draining_and_leaves_a_retired_one_alone()
     {
         var store = new Store();

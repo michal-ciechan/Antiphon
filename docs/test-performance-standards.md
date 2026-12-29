@@ -209,6 +209,37 @@ duration already includes its children. In one Windows trace, 547 git calls took
 12. Does the executed filter select just the intended classes and cases, including parameter
     rows and any matches introduced by wildcards?
 
+CARD-2883 adds zero child starts per case in setup, execution or cleanup on
+either OS. The existing shared database fixture isolates seeded rows by schema.
+Other cases use in-process stores, HTTP handlers and a scripted WebSocket.
+Up to three owners expose whether the first blocks the rest. The silent HTTP
+List measures the real three-second limit. Other deadlines use exceptions or
+a cancellation signal without sleeps. Assertions check state, visits and
+cancellation. No CLI replay, new limiter or global lock is needed. Delivery
+retains its existing serialization. Owner state lasts one scan, so later
+sessions skip a failed probe and the next scan gets fresh evidence.
+The initial red filters build three projects. The additional probe cases
+require one changed test project build. Green class filters share a single
+analyzer build per project, with TRX inspection for wildcard and parameter
+coverage. The two dispatcher stop cases use those same fixtures and one
+build per changed revision. The recovery selection limits a 381-case class
+to C2756 stop decisions and the existing statement budgets.
+
+CARD-2883 repair 6f715c85 also starts zero child processes per added case on
+both platforms. It reuses isolated schema fixtures and the existing exclusive
+orchestrator fixture with its fake adapter. The latter waits for the queue's
+idle signal. The launch fixture seeds the dispatch time directly. Get and
+cancel represent deadlines by exceptions. Four sessions and two passes
+expose starvation beyond the two-call limit. The pool test shares the
+three-attempt fixture with the unconfirmed-stop case. Checks cover the
+stored outcome, caller note, attention, attempts, claims and delivery.
+The tick shares its local list and the reconciler shares the deadline
+count per owner. Neither stores an answer across ticks. No shell replay,
+sleep, new global lock or process limiter is needed. The repair uses one
+build per project per checkpoint group, with exact class or method selections
+and TRX inspection. The wider caller inventory is split by project and the
+large dispatcher class by method family to bound the cost of a failed row.
+
 CARD-2874 and CARD-2876 add zero process starts in setup, execution or cleanup
 for their changed witnesses on Linux and Windows. The guard fixtures write one
 small build-file tree per case and call the guard in process. The snapshot
@@ -350,6 +381,49 @@ reuse the adapter's snapshot, wait for launch queue idle and advance the supervi
 clock. No new sleeps, repeated tree scans or global locks are needed. Fresh TRX
 confirmed the selected methods and named classes. CP-6 through CP-8 reuse CP-5's
 analyzer build. After repairs only the affected projects were rebuilt.
+
+#### CARD-2023 landing index regeneration
+
+The [custody cases](superpowers/plans/2026-12-29-card-2023-index-custody.md) replace SDK work
+with the compiled test assembly at the process boundary. Each of the three commands starts
+one waiting dotnet root and one payload. Completion uses six starts. Cancellation and
+timeout each use four plus one PowerShell leaf. Restart adds one crash worker and one
+leaf to the six starts. PID reuse uses one unrelated PowerShell process. These add about
+3.6, 3, 4.8 and 0.6 seconds of Windows launch time respectively. The pre-fix Linux tests,
+without waiting roots, took 1.39, 2.06, 1.17, 25.92 and 0.23 seconds in that order.
+Only restart pays for landing through rebase with a private copy of the repository
+template and one schema from the shared database fixture. Budget up to 100 Git commands
+there including registration, local transport and observation, about 180 seconds on
+slow Windows. The other cases write two tiny inputs directly into separate scratch
+repositories. Their journal lookup caches the common directory after one Git call.
+Teardown uses process handles and fixture disposal without a shell.
+
+ProcessSpawnLimit admits one native tree per assembly. Readiness comes from a file
+event. A fake clock expires the build budget and cancellation uses the caller token.
+The tests check the live processes, journal identity, lease directory and outcome.
+The existing artifact cases cover the argv decisions. One journal spans the three
+commands and the slot wait. Recovery walks the process table only for a recorded live
+root. There is no repeated Git scan per child or per file. Final builds each named
+project once with analyzers and reuses the main build for its Git and policy rows.
+The original custody filter selected four methods, including both stop arguments.
+
+The Review repair keeps the six starts in the completed index case. Its payload
+adds four environment reads per invocation to the observation it already writes.
+The verifier witness adds one dotnet payload and one Git common-directory lookup
+using a private copy of the same scratch-repository template. Budget about 2.4
+seconds for the four Windows process starts including the Git launcher children.
+The pre-fix Linux checkpoint executed six cases in 61.5 seconds on the busy host,
+with four passes and the two SDK settings assertions red. Slot wait and build time
+are separate from that measurement.
+
+The Linux lease fixture still starts one peer, one host and one child. It reads
+only the reported child's command line until exec within the existing test token.
+It adds no child starts, setup replays or host scans. Disposal still has to stop
+the owned tree and leave the peer running. The SDK settings are applied once to
+each launch in the shared verifier launcher. The pinned analyzer build supplies
+all rows for each project. The assembly census builds its declared references once
+and runs only the impacted census class. The full Invariants project has no server
+or database setup and includes the index byte comparison and fixture cleanup.
 
 #### Old-card repair witnesses
 

@@ -25,6 +25,34 @@ public sealed class RunnerSlotServiceUnitTests
     private static readonly DateTime T0 = new(2026, 12, 6, 8, 0, 0, DateTimeKind.Utc);
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2883_Silent_slot_owner_keeps_both_intents_and_another_owner_is_checked(bool remote)
+    {
+        var store = new Store();
+        store.Intent("pending:east");
+        store.Intent("pending:orphan:east");
+        var last = store.Intent("pending:west");
+        var silent = new SeatOccupancySamplerPostgresTests.ListingClient
+        {
+            ListError = remote
+                ? new PhoneHomeTransportException(PhoneHomeProblemTypes.RequestTimeout, "silent")
+                : new TaskCanceledException(),
+        };
+        var healthy = new SeatOccupancySamplerPostgresTests.ListingClient
+        {
+            Sessions = [new SessionRunnerSessionDto(last.SessionId!.Value, 1, T0, "Running", null, AgentExitReason.Unknown, 1)],
+        };
+        var directory = new ThrowingDirectory { Find = id => id == "east" ? silent : healthy };
+
+        (await RunnerSlotService.ReconcilePendingReleasesAsync(directory, store, store.UnitOfWork, default)).ShouldBeEmpty();
+
+        silent.Lists.ShouldBe(1);
+        healthy.Lists.ShouldBe(1);
+        store.Incidents.Select(i => i.FailureReason).ShouldBe(["pending:east", "pending:orphan:east", "pending:west"]);
+    }
+
+    [Test]
     public async Task Intent_outcomes_read_released_failed_closed_and_pending_from_the_marker()
     {
         var store = new Store();
@@ -216,12 +244,12 @@ public sealed class RunnerSlotServiceUnitTests
             throw new NotSupportedException();
     }
 
-    /// <summary>No runner is reachable; the cases here must not need one.</summary>
     private sealed class ThrowingDirectory : ISessionRunnerDirectory
     {
         public IReadOnlyList<string> KnownRunnerIds => [];
         public ISessionRunnerClient Local => throw new NotSupportedException();
-        public ISessionRunnerClient Resolve(string? runnerId) => throw new NotSupportedException();
+        public Func<string?, ISessionRunnerClient>? Find { get; init; }
+        public ISessionRunnerClient Resolve(string? runnerId) => Find?.Invoke(runnerId) ?? throw new NotSupportedException();
         public Task<RunnerDescriptor?> DescribeAsync(string? runnerId, CancellationToken ct) => throw new NotSupportedException();
         public int? DeclaredCapacity(string runnerId) => throw new NotSupportedException();
         public Task<SessionRunnerOwner?> GetOwnerAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();

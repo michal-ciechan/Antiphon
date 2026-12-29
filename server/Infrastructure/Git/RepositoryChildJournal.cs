@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Antiphon.Build;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.SessionRunner;
 
@@ -9,6 +10,7 @@ namespace Antiphon.Server.Infrastructure.Git;
 /// <summary>Standing admission fence that survives the server's lease handle closing on death.</summary>
 internal sealed class RepositoryChildJournal : IDisposable
 {
+    internal const string IndexPurpose = "land-index-regen";
     // A worker-scoped crash barrier used by repository recovery tests. It observes the fully
     // flushed temporary before the only replacement; normal server processes leave it null.
     internal static Func<string, Task>? BeforeReplaceForTests { get; set; }
@@ -58,8 +60,10 @@ internal sealed class RepositoryChildJournal : IDisposable
             () => new LandingGit().CommonDirectoryAsync(repository, ct));
         var directory = Path.Combine(common, "antiphon", "children");
         Directory.CreateDirectory(directory);
+        var temp = tag?.Purpose == IndexPurpose ? LeaseTempDirectory.Ambient.Value : null;
         var journal = new RepositoryChildJournal(Path.Combine(directory, Guid.NewGuid().ToString("N") + ".json"),
-            new ChildRecord(1, common, null, null, Purpose: tag?.Purpose, TaskId: tag?.TaskId, WindowId: tag?.WindowId),
+            new ChildRecord(1, common, null, null, Purpose: tag?.Purpose, TaskId: tag?.TaskId, WindowId: tag?.WindowId,
+                TempPath: temp, TempOwner: temp is null ? null : File.ReadAllText(Path.Combine(temp, ".lease"))),
             deleteRecord, replaceRecord);
         try
         {
@@ -310,6 +314,20 @@ internal sealed class RepositoryChildJournal : IDisposable
                         && LandingGit.PathsEqual(record.CommonDirectory, common))
                     {
                         accepted = record;
+                        // Only regeneration always holds landing.lock for the entire child lifetime.
+                        // Its next exclusive holder can join an abandoned invocation. Observers,
+                        // verification windows and other kinds of child never get this authority.
+                        if (release is not null && record is { Purpose: IndexPurpose, TaskId: not null, WindowId: null })
+                        {
+                            LandArtifactPaths.RequireNoLinks(path);
+                            if (record.JoinIndexChild(path))
+                            {
+                                release(path);
+                                continue;
+                            }
+                            first ??= new FencingRecord(record.Purpose, record.TaskId);
+                            continue;
+                        }
                         alive = await record.ObserveAsync(path, git, ct);
                         // The lock survives root exit until both streams drain. Only a live root
                         // permits either admission exception. Recovery below still uses the lock.
@@ -371,8 +389,53 @@ internal sealed class RepositoryChildJournal : IDisposable
     internal sealed record ChildRecord(int SchemaVersion, string CommonDirectory, [property: JsonRequired] int? ProcessId, [property: JsonRequired] long? StartTicks,
         bool Completed = false, string? Purpose = null, Guid? TaskId = null, Guid? WindowId = null,
         string? CleanupFailure = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? KernelIdentity = null)
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? KernelIdentity = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TempPath = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TempOwner = null)
     {
+        internal bool JoinIndexChild(string path)
+        {
+            if (Completed || ProcessId.HasValue != StartTicks.HasValue ||
+                ProcessId is <= 1 || ProcessId == Environment.ProcessId || StartTicks is <= 0) return false;
+            try
+            {
+                if (ProcessId is int pid && StartTicks is long ticks && !StopRecordedTree(pid, ticks)) return false;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                return false;
+            }
+            // On Linux the lock is inherited. A surviving holder keeps the fence and the temp.
+            if (RepositoryChildLock.Read(path) != ChildLockState.Free) return false;
+            if (TempPath is not null && TempOwner is not null && LeaseTempDirectory.TryStat(TempPath, out var id))
+                LeaseTempDirectory.BestEffortRemove(TempPath, TempOwner, id);
+            return true;
+        }
+
+        private bool StopRecordedTree(int pid, long ticks)
+        {
+            Process root;
+            try { root = Process.GetProcessById(pid); }
+            catch (ArgumentException) { return true; }
+            using (root)
+            {
+                // UTC start ticks drift across Linux observers. The journal also carries the
+                // kernel start token and boot id. On Windows pin the handle before reading it.
+                if (OperatingSystem.IsLinux())
+                {
+                    var state = LinuxProcessIdentity.ObserveJournal(pid, KernelIdentity);
+                    if (state != LinuxChildState.Alive) return state is LinuxChildState.Dead or LinuxChildState.Reused;
+                }
+                else
+                {
+                    _ = root.SafeHandle;
+                    if (!TryStartTicks(root, out var actual) || actual != ticks) return true;
+                }
+                var report = OwnedProcessTree.Kill(root);
+                return report is { StillAlive: 0, FollowStillAlive: 0 } && root.HasExited;
+            }
+        }
+
         internal Task<bool?> ObserveAsync(string path, ILandingGit git, CancellationToken ct, bool inspect = false)
         {
             var state = RepositoryChildLock.Read(path);

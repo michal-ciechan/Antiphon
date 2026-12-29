@@ -1224,7 +1224,14 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
         DerivedImpactRegenResult regen;
         try
         {
-            regen = await IndexRegenerator.RegenerateAsync(land, ct);
+            using var observer = new LandingVerifier.IndexObserver(land, op.TaskId, async (pid, ticks, token) =>
+            {
+                op.ChildOperation = pid.HasValue ? "index-regen" : null;
+                op.ChildProcessId = pid;
+                op.ChildProcessStartTicks = ticks;
+                await SaveAsync(op, token);
+            });
+            regen = await IndexRegenerator.RegenerateAsync(land, observer, ct);
         }
         catch (OperationCanceledException)
         {

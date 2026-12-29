@@ -26,7 +26,7 @@ internal static class LandNotificationReconcileQueries
     private static readonly ConcurrentDictionary<IModel, Func<AppDbContext, Guid, CancellationToken, Task<SessionStatus>>> SessionStatusByIdQuery = new();
     private static readonly ConcurrentDictionary<IModel, Func<AppDbContext, Guid, CancellationToken, Task<DateTime>>> SessionStartedAtByIdQuery = new();
     private static readonly ConcurrentDictionary<IModel, Func<AppDbContext, Guid, CancellationToken, Task<DateTime?>>> SessionStartedAtOrDefaultByIdQuery = new();
-    private static readonly ConcurrentDictionary<IModel, Func<AppDbContext, Guid, CancellationToken, Task<string>>> SessionCwdByIdQuery = new();
+    private static readonly ConcurrentDictionary<IModel, Func<AppDbContext, Guid, CancellationToken, Task<AgentSession?>>> SessionFolderByIdQuery = new();
     private static readonly ConcurrentDictionary<IModel, Func<AppDbContext, Guid, CancellationToken, Task<Guid>>> RootTaskIdByIdQuery = new();
     private static readonly ConcurrentDictionary<IModel, Func<AppDbContext, Guid, CancellationToken, Task<SessionQueuedMessage?>>> MessageBySourceNotificationQuery = new();
     private static readonly ConcurrentDictionary<IModel, Func<AppDbContext, Guid, CancellationToken, Task<SessionQueuedMessage>>> MessageByIdQuery = new();
@@ -63,10 +63,11 @@ internal static class LandNotificationReconcileQueries
                     .Select(s => (DateTime?)s.StartedAt)
                     .SingleOrDefault()))(db, id, ct);
 
-    internal static Task<string> SessionCwdById(AppDbContext db, Guid id, CancellationToken ct) =>
-        SessionCwdByIdQuery.GetOrAdd(db.Model, static _ =>
+    internal static Task<AgentSession?> SessionFolderById(AppDbContext db, Guid id, CancellationToken ct) =>
+        SessionFolderByIdQuery.GetOrAdd(db.Model, static _ =>
             EF.CompileAsyncQuery((AppDbContext db, Guid id, CancellationToken ct) =>
-                db.AgentSessions.AsNoTracking().TagWith(CompiledTag).Where(s => s.Id == id).Select(s => s.Cwd).Single()))(db, id, ct);
+                db.AgentSessions.AsNoTracking().TagWith(CompiledTag).Where(s => s.Id == id)
+                    .Select(s => new AgentSession { Id = s.Id, Cwd = s.Cwd, RunnerCwd = s.RunnerCwd }).SingleOrDefault()))(db, id, ct);
 
     internal static Task<Guid> RootTaskIdById(AppDbContext db, Guid id, CancellationToken ct) =>
         RootTaskIdByIdQuery.GetOrAdd(db.Model, static _ =>
