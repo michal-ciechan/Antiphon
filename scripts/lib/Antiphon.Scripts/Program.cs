@@ -143,6 +143,7 @@ namespace Antiphon.Scripts
             // The release candidate answers every input itself: exit 0 journalled or WhatIf, 1 a clone, fetch, push, SHA or
             // journal-write failure, 2 usage, 3 refused (its JSON line last on stdout).
             [ReleaseCandidateCommand.Name] = ReleaseCandidateCommand.Run,
+            [Antiphon.Nightly.ReleaseImageProof.Name] = ReleaseImageProofCommand.Run,
             // The release cut answers every input itself: exit 0 published, or green with --skip-publish or --what-if, 3
             // refused, otherwise the candidate's, the run's or the publisher's (its JSON record last on stdout); 1 a candidate
             // journal or state root that cannot be written; 2 usage.
@@ -463,7 +464,7 @@ namespace Antiphon.Scripts
                 + " | " + QualificationStartSupervisorCommand.Usage + " | " + QualificationSuperviseCommand.Usage + " | " + QualificationStopCommand.Usage
                 + " | " + StatusSnapshotCommand.Usage + " | " + SelectRcProjectBatchesCommand.Usage + " | " + RcSelectionReplayCommand.Usage
                 + " | " + DeployNightlyWatchdogCommand.Usage + " | " + ReleaseStatusCommand.Usage + " | " + RegisterReleaseGatesCommand.Usage
-                + " | " + ReleaseCandidateCommand.Usage + " | " + ReleaseCutCommand.Usage
+                + " | " + ReleaseCandidateCommand.Usage + " | " + Antiphon.Nightly.ReleaseImageProof.Usage + " | " + ReleaseCutCommand.Usage
                 + " | " + PublishReleaseCommand.Usage + " | " + PromoteReleaseCommand.Usage
                 + " | " + LandGraphAuditCommand.Usage + " | " + LandGraphAuditCommand.PrecheckUsage + " | " + LandGraphLandRefreshCommand.Usage
                 + " | " + OperatorCommands.Usage + " | " + CleanupCommands.Usage + " | " + SessionReaperCommands.Usage

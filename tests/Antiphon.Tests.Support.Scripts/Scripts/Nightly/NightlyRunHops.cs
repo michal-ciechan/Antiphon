@@ -177,6 +177,7 @@ public sealed class NightlyRcChain : IDisposable
 
     /// <summary>The first commit (candidate A).</summary>
     public string Sha { get; }
+    private readonly HashSet<string> _commits = [];
 
     /// <summary>The rc candidate id of a pinned sha on this chain's ref.</summary>
     public string CandidateId(string? sha = null) => ReleaseGateCredit.Candidate(Ref, sha ?? Sha).CandidateId;
@@ -229,7 +230,9 @@ public sealed class NightlyRcChain : IDisposable
     {
         Git(Seed, "add", "--all");
         Git(Seed, "-c", "user.name=S20 fixture", "-c", "user.email=s20@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=.git/no-hooks", "commit", "-qm", message);
-        return Git(Seed, "rev-parse", "HEAD").Trim();
+        var sha = Git(Seed, "rev-parse", "HEAD").Trim();
+        _commits.Add(sha);
+        return sha;
     }
 
     /// <summary>The bare origin and the clone (long paths enabled), from the seed's current state.</summary>
@@ -277,6 +280,10 @@ public sealed class NightlyRcChain : IDisposable
     /// <summary>The run bindings: the staged CLI, the product root (null: this checkout), the report stand-in, the recorder.</summary>
     public NightlyRunBindings Bindings(string? productRoot) => new()
     {
+        AdmitImages = (_, _, pin, _) =>
+        {
+            if (!_commits.Contains(pin)) throw new NightlyRefusal("unknown-fixture-pin");
+        },
         CliPath = NightlyRunWorld.StagedCli,
         ProductRoot = productRoot ?? NightlyPlanCases.Repo,
         Report = options =>
