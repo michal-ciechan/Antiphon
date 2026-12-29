@@ -1,2 +1,4 @@
 # CARD-2463: PostLandMutationWorld with real Git and isolated PostgreSQL; SourceLanding dispatcher ticks over limiter-refused custody reads.
 Antiphon.Tests.Application.SourceLandingCapabilityDeferTests
+# CARD-1430: real Git, isolated PostgreSQL and dispatch/SourceLanding repository lease boundaries.
+Antiphon.Tests.Application.DispatcherLeaseSpanTests
