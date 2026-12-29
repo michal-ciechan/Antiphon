@@ -1734,7 +1734,8 @@ public class AgentSessionServiceIntegrationTests
     [Test]
     public async Task Stop_without_a_matching_process_explains_how_to_recover()
     {
-        await using var db = CreateContext();
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = schema.CreateDbContext();
         var cwd = Directory.GetCurrentDirectory();
         var (_, session) = await AddStoppedClaudeSessionAsync(db, cwd, cwd);
         session.Status = SessionStatus.Running;
@@ -1745,7 +1746,7 @@ public class AgentSessionServiceIntegrationTests
             StopOverride = (id, _) => Task.FromResult(new RunnerKillGenerationResult(id, false, KillGenerationOutcomes.Mismatch))
         };
         var alerts = new StopAlerts();
-        await using var provider = BuildProvider(alerts: alerts);
+        await using var provider = BuildProvider(schema.ConnectionString, alerts);
         var (service, _) = BuildServiceWithFakes(db, new MockEventBus(), provider, new FakeAgentProtocolAdapter(),
             cwd, CreateSessionSettings(cwd), runner: runner);
 
