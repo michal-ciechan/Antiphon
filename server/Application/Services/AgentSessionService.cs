@@ -287,7 +287,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                     session.FailureReason = "Timed out waiting for first agent output.";
                     session.EndedAt = UtcNow();
                     SessionTermination.Record(session, SessionTerminationSource.SystemRequest);
-                    await StopTimedOutLaunchAsync(session, adapter, ct);
+                    await StopTimedOutLaunchAsync(session, adapter);
                 }
             }
             else
@@ -327,7 +327,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                     session.FailureReason = "Timed out waiting for the agent turn to complete.";
                     session.EndedAt = UtcNow();
                     SessionTermination.Record(session, SessionTerminationSource.SystemRequest);
-                    await StopTimedOutLaunchAsync(session, adapter, ct);
+                    await StopTimedOutLaunchAsync(session, adapter);
                 }
             }
 
@@ -376,13 +376,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
                 await RecordRunnerBuildStaleAsync(session.Id, ex.Message, CancellationToken.None);
 
             LaunchCleanupKill? cleanup = null;
-            if (adapter is not null)
-            {
-                if (session is null || string.IsNullOrWhiteSpace(session.RunnerId))
-                    await KillAndDisposeAsync(adapter);
-                else
-                    cleanup = await PrepareLaunchCleanupAsync(session, adapter, SessionGeneration.Normalize(session.StartedAt));
-            }
+            if (adapter is not null && session is not null)
+                cleanup = await PrepareLaunchCleanupAsync(session, adapter, SessionGeneration.Normalize(session.StartedAt));
 
             attempt.ErrorDetails = ColumnText.Clip(ex.Message, 4000);
             if (!RunAttemptStateMachine.IsTerminal(attempt.Phase))
@@ -1018,14 +1013,11 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         }
     }
 
-    private async Task StopTimedOutLaunchAsync(AgentSession session, IAgentProtocolAdapter adapter, CancellationToken ct)
+    private async Task StopTimedOutLaunchAsync(AgentSession session, IAgentProtocolAdapter adapter)
     {
-        if (string.IsNullOrWhiteSpace(session.RunnerId))
-            await adapter.KillAsync(TimeSpan.FromMilliseconds(Math.Max(100, _settings.KillGraceMs)), ct);
-        else
-            await CommitLaunchFailureAsync(session, LaunchCleanupKill.Unconfirmed(SessionGeneration.Normalize(session.StartedAt)),
-                null, CancellationToken.None);
-        await adapter.DisposeAsync();
+        var cleanup = await PrepareLaunchCleanupAsync(session, adapter, SessionGeneration.Normalize(session.StartedAt));
+        if (cleanup is { KilledThisGeneration: false })
+            await CommitLaunchFailureAsync(session, cleanup, null, CancellationToken.None);
     }
 
     private async Task<LaunchCleanupKill?> PrepareLaunchCleanupAsync(
@@ -1046,16 +1038,17 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         ITransactionScope? transaction, CancellationToken ct)
     {
         Guid? intent = null;
-        if (cleanup is { } pending && !string.IsNullOrWhiteSpace(session.RunnerId))
+        if (cleanup is { KilledThisGeneration: false } pending)
             intent = await RunnerSlotService.RecordDeferredKillAsync(_store.RunnerSlots, _store.UnitOfWork,
-                session.RunnerId, session.Id, pending.Generation, "failed launch clean-up", ct);
+                session.RunnerId ?? PhoneHomeProtocol.LocalRunnerId, session.Id, pending.Generation, "failed launch clean-up", ct);
         else
             await _store.SaveAsync(ct);
 
         // An outer transaction owns publication. Only the scheduled job may
         // attempt its kill, once the intent is visible outside that transaction.
         if (transaction is not null) await transaction.CommitAsync(ct);
-        if (intent is not Guid id || _directory is null || _store.HasAmbientOrContextTransaction) return;
+        // The desktop adapter already attempted this generation. Leave its retry to the job.
+        if (intent is not Guid id || session.RunnerId is null || _directory is null || _store.HasAmbientOrContextTransaction) return;
         try
         {
             await RunnerSlotService.KillGenerationAsync(_directory, _store.RunnerSlots, _store.UnitOfWork,
@@ -1107,8 +1100,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
     /// Killing an already-killed session is harmless — the runner answers false for a session it no
     /// longer knows.
     /// </summary>
-    private async Task<LaunchCleanupKill?> KillAndDisposeAsync(
-        IAgentProtocolAdapter adapter, DateTime? acceptedGeneration = null)
+    private async Task<LaunchCleanupKill> KillAndDisposeAsync(
+        IAgentProtocolAdapter adapter, DateTime acceptedGeneration)
     {
         var issuedAt = UtcNow();
         bool? killedGeneration = null;
@@ -1116,10 +1109,7 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         try
         {
             var grace = TimeSpan.FromMilliseconds(Math.Max(100, _settings.KillGraceMs));
-            if (acceptedGeneration is { } generation)
-                generationKill = await adapter.KillGenerationAsync(generation, grace, CancellationToken.None);
-            else
-                await adapter.KillAsync(grace, CancellationToken.None);
+            generationKill = await adapter.KillGenerationAsync(acceptedGeneration, grace, CancellationToken.None);
         }
         catch (Exception ex)
         {
@@ -1137,17 +1127,15 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         }
 
         var completion = adapter.Completion;
-        if (acceptedGeneration is not null && completion.IsCompletedSuccessfully)
+        if (completion.IsCompletedSuccessfully)
         {
             observedExitCode = completion.Result.ExitCode;
             observedExitSignal = completion.Result.ExitSignal;
         }
 
         await adapter.DisposeAsync();
-        return acceptedGeneration is { } killedGenerationId
-            ? new LaunchCleanupKill(
-                killedGeneration == true, killedGenerationId, issuedAt, observedReason, observedExitCode, observedExitSignal)
-            : null;
+        return new LaunchCleanupKill(
+            killedGeneration == true, acceptedGeneration, issuedAt, observedReason, observedExitCode, observedExitSignal);
     }
 
     /// <summary>
@@ -2162,6 +2150,8 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         var session = await isolated.FindSessionAsync(sessionId, ct);
         if (session is null || !SessionGeneration.Equal(session.StartedAt, expectedGeneration))
             return false;
+        if (session.Status == SessionStatus.Failed && session.RunnerId is null)
+            return await StopFailedDesktopAsync(isolated, session, ct);
         if (!string.IsNullOrWhiteSpace(session.RunnerId))
         {
             var stopped = await StopRemoteAsync(isolated, session, source, publish: false, ct);
@@ -2289,7 +2279,13 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         var result = await RunnerSlotService.KillGenerationAsync(_directory, store.RunnerSlots, store.UnitOfWork,
             killIntent, runner, id, generation, _timeProvider, ct);
         var killed = result?.Killed == true;
-        if (finished) return killed;
+        if (finished)
+        {
+            if (result is null)
+                _logger.LogWarning("Stop of finished session {SessionId} generation {Generation} unconfirmed, see intent {IntentId}",
+                    id, generation, killIntent);
+            return killed;
+        }
 
         var exited = result is null || result.Outcome == KillGenerationOutcomes.Missing
             ? null : await ReadAfterKillAsync(id, killed: true, ct);
@@ -2519,6 +2515,44 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         await PublishKillCompletionAsync(store, session, exited, ct);
     }
 
+    // A Failed row by itself is never permission to kill. Save the explicit request
+    // before the RPC and leave the failure, end time and original source untouched.
+    private async Task<bool> StopFailedDesktopAsync(IAgentSessionStore store, AgentSession session, CancellationToken ct)
+    {
+        var generation = SessionGeneration.Normalize(session.StartedAt);
+        Guid intent;
+        await using (var transaction = await store.BeginAsync(ct))
+        {
+            if (!await LockStopGenerationAsync(store, session, generation, ct)
+                || session.Status != SessionStatus.Failed || session.RunnerId is not null) return false;
+            intent = await RunnerSlotService.RecordDeferredKillAsync(store.RunnerSlots, store.UnitOfWork,
+                PhoneHomeProtocol.LocalRunnerId, session.Id, generation, "stop requested on a Failed session", ct);
+            await transaction.CommitAsync(ct);
+        }
+
+        try
+        {
+            var result = await _runtime.RequestFailedSessionStopAsync(session, ct);
+            if (!RunnerSlotService.ConfirmsDesktopStop(result, session.Id, generation))
+            {
+                _logger.LogWarning("Stop of Failed session {SessionId} generation {Generation} unconfirmed, see intent {IntentId}",
+                    session.Id, generation, intent);
+                return false;
+            }
+            await using var transaction = await store.BeginAsync(ct);
+            if (await LockStopGenerationAsync(store, session, generation, ct))
+                await _runtime.DisposeSessionAsync(session.Id);
+            await store.RunnerSlots.MarkPendingAsync(intent, RunnerSlotService.DesktopStopReceipt(generation), ct);
+            await transaction.CommitAsync(ct);
+            return result!.Killed;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Stop of Failed session {SessionId} remains pending on intent {IntentId}", session.Id, intent);
+            return false;
+        }
+    }
+
     private async Task KillOnAsync(
         IAgentSessionStore store, Guid sessionId, SessionTerminationSource source, CancellationToken ct)
     {
@@ -2535,6 +2569,12 @@ public sealed class AgentSessionService : IDelegateSessionStopper
         if (_directory is not null && !string.IsNullOrWhiteSpace(session.RunnerId))
         {
             await StopRemoteAsync(store, session, source, publish: true, ct);
+            return;
+        }
+
+        if (session.Status == SessionStatus.Failed && session.RunnerId is null)
+        {
+            await StopFailedDesktopAsync(store, session, ct);
             return;
         }
 

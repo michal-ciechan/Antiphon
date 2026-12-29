@@ -747,7 +747,8 @@ public sealed class SessionReconciliationService
         await using var transaction = await _unitOfWork.BeginAsync(ct);
         await LockAndReloadAsync(row, ct);
         if (row.Status != SessionStatus.Failed
-            || !SessionGeneration.Equal(row.StartedAt, probedGeneration))
+            || !SessionGeneration.Equal(row.StartedAt, probedGeneration)
+            || await RunnerSlotService.DesktopStopRequestedAsync(_store.RunnerSlots, row, ct))
         {
             return 0;
         }

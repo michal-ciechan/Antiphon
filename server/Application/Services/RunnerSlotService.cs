@@ -180,6 +180,7 @@ public static partial class RunnerSlotService
             row.SessionId ?? Guid.Empty,
             row.FailureReason == ReconciledMarker
                 || row.FailureReason?.StartsWith(ReconciledMarker + ":" + CustodyReleaseMarker, StringComparison.Ordinal) == true
+                || row.FailureReason?.StartsWith(ReconciledMarker + ":" + DesktopStopPrefix, StringComparison.Ordinal) == true
                 ? "released"
                 : row.FailureReason?.StartsWith(FailedPrefix, StringComparison.Ordinal) == true ? "failed"
                 : row.FailureReason?.StartsWith(ClosedPrefix, StringComparison.Ordinal) == true ? "closed"
@@ -240,8 +241,7 @@ public static partial class RunnerSlotService
     }
 
     /// <summary>
-    /// Record remote termination authority in the same transaction as the non-resumable
-    /// state. The first attempt and every retry use the same locked generation intent.
+    /// Record termination authority for just this runner, session and generation.
     /// </summary>
     public static async Task<Guid> RecordDeferredKillAsync(
         IRunnerSlotStore store, IUnitOfWork work, string runnerId, Guid sessionId, DateTime acceptedGeneration, string reason,
@@ -260,6 +260,21 @@ public static partial class RunnerSlotService
 
     private static string KillMarker(string runnerId, DateTime generation) =>
         PendingKillGenerationPrefix + runnerId + ":" + generation.Ticks;
+
+    // Retain the identity on confirmation too. A reconciliation probe may have
+    // observed a healthy process just before the operator stopped that generation.
+    private const string DesktopStopPrefix = "kill-generation:" + PhoneHomeProtocol.LocalRunnerId + ":";
+    internal static string DesktopStopReceipt(DateTime generation) =>
+        ReconciledMarker + ":" + DesktopStopPrefix + generation.Ticks;
+
+    internal static async Task<bool> DesktopStopRequestedAsync(IRunnerSlotStore store, AgentSession session, CancellationToken ct) =>
+        session.RunnerId is null && await store.FindObligationAsync(session.Id, null,
+            DesktopStopPrefix + SessionGeneration.Normalize(session.StartedAt).Ticks, ct) is not null;
+
+    internal static bool ConfirmsDesktopStop(RunnerKillGenerationResult? result, Guid id, DateTime generation) =>
+        result?.SessionId == id && (result is { Outcome: KillGenerationOutcomes.Missing, Killed: false, AcceptedStartedAt: null }
+            || SessionGeneration.Equal(result.AcceptedStartedAt, generation) && result is
+                { Outcome: KillGenerationOutcomes.Killed, Killed: true } or { Outcome: KillGenerationOutcomes.AlreadyExited, Killed: false });
 
     internal static async Task<bool> HasDeferredKillAsync(IRunnerSlotStore store, AgentSession session, CancellationToken ct) =>
         await HasDeferredKillAsync(store, session.RunnerId, session.Id, session.StartedAt, ct);
@@ -317,6 +332,7 @@ public static partial class RunnerSlotService
         ISessionRunnerDirectory directory, IRunnerSlotStore store, IUnitOfWork work, Guid intentId, string runnerId,
         Guid sessionId, DateTime generation, TimeProvider clock, CancellationToken ct, bool closeStopping = false)
     {
+        var desktop = runnerId == PhoneHomeProtocol.LocalRunnerId;
         var runner = directory.Resolve(runnerId);
         await using var transaction = await work.BeginAsync(ct, joinExisting: false);
         // The scan may have read this intent before an operator closed it. Lock and reread
@@ -332,10 +348,22 @@ public static partial class RunnerSlotService
         {
             // Keep using the original store's launch fence after deferral, even on capable runners.
             // It can confirm this generation is gone while the runner still lists an earlier one.
-            var launch = closeStopping
+            var launch = !desktop && closeStopping
                 && await store.FindSessionAsync(sessionId, ct) is { FailureReason: DirectResumeCancellation.DeferredReason } row
                 && row.StartedAt == generation ? row : null;
-            if (launch is not null && (runner is not IPhoneHomeRunnerClient { KillStopsLaunch: true }
+            if (desktop)
+            {
+                if ((await runner.ReadLaunchCapabilitiesAsync(ct))?.Features?.Contains(
+                        RunnerCapabilityFeatures.SessionGenerationV1, StringComparer.OrdinalIgnoreCase) == true)
+                {
+                    result = await runner.KillGenerationAsync(sessionId, generation, ct);
+                    if (!ConfirmsDesktopStop(result, sessionId, generation)
+                        && !(result.Outcome == KillGenerationOutcomes.Mismatch && result.AcceptedStartedAt is { } held
+                            && !SessionGeneration.Equal(held, generation)))
+                        result = null;
+                }
+            }
+            else if (launch is not null && (runner is not IPhoneHomeRunnerClient { KillStopsLaunch: true }
                 || launch.RunnerStoreId == directory.GetLiveStoreId(runnerId)))
             {
                 if (launch.RunnerStoreId is Guid id && await runner.CancelLaunchGenerationAsync(sessionId, generation, id, ct))
@@ -349,7 +377,7 @@ public static partial class RunnerSlotService
                     result = null;
             }
             // Phone-home verifies even legacy acknowledgements before updating inventory.
-            if (result?.Outcome == KillGenerationOutcomes.Killed && runner is not IPhoneHomeRunnerClient
+            if (!desktop && result?.Outcome == KillGenerationOutcomes.Killed && runner is not IPhoneHomeRunnerClient
                 && (await runner.ListAsync(ct)).Any(s => s.SessionId == sessionId && s.Status != "Exited"))
                 result = null;
         }
@@ -378,10 +406,13 @@ public static partial class RunnerSlotService
             return null;
         }
 
-        await store.MarkPendingAsync(intentId, ReconciledMarker, ct);
-        await store.RecordEndProofAsync(sessionId, generation, SessionEndProof.Runner, RunnerUnknownReasons, ct);
-        if (closeStopping)
-            await store.CloseStoppingAsync(sessionId, generation, clock.GetUtcNow().UtcDateTime, SessionEndProof.Runner, ct);
+        await store.MarkPendingAsync(intentId, desktop ? DesktopStopReceipt(generation) : ReconciledMarker, ct);
+        if (!desktop)
+        {
+            await store.RecordEndProofAsync(sessionId, generation, SessionEndProof.Runner, RunnerUnknownReasons, ct);
+            if (closeStopping)
+                await store.CloseStoppingAsync(sessionId, generation, clock.GetUtcNow().UtcDateTime, SessionEndProof.Runner, ct);
+        }
         var message = $"Runner '{runnerId}' session {sessionId:D} generation {generation:O} deferred kill: "
             + $"{(result.LaunchFenced ? "launch fenced" : result.Outcome)} ({reason})";
         if (message.Length > AgentIncident.MessageMaxLength)
