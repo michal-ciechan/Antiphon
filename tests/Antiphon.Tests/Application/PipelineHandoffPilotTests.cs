@@ -339,26 +339,31 @@ public sealed class PipelineHandoffPilotTests
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     [Test]
-    public async Task C1840_TaskAdmissionRejectsAChildWithTheWrongRole()
+    public async Task C1840_TaskAdmissionRejectsABoundChildWithTheWrongRole()
     {
         await using var host = await PilotHost.CreateAsync();
-        using var saved = await host.Client.PostAsJsonAsync(host.Url, host.Request("eligible", "bind child"));
-        saved.StatusCode.ShouldBe(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
-        var action = (await saved.Content.ReadFromJsonAsync<PipelineHandoffActionDto>())!.Action;
-        action.NextStage.ShouldBe(AgentTaskRole.Code);
-        var task = new CreateAgentTaskRequest("child", Title: "wrong role", Role: AgentTaskRole.Review,
-            Workspace: WorkspaceMode.Worktree, WorkingDirectory: host.World.RepositoryPath, Card: host.World.Card.Id.ToString());
-
-        using var refused = await host.Client.PostAsJsonAsync($"{host.Url}/{action.Id:D}/child",
-            new PipelineHandoffChildRequest(task, AcceptSpend: true));
-        await AssertProblemAsync(refused, HttpStatusCode.Conflict, "handoff_scope_changed");
-        (await host.ReadAsync()).Action.ChildTaskId.ShouldBeNull();
+        var (id, task) = await BindWrongRoleChildAsync(host);
+        await using var scope = host.App.Services.CreateAsyncScope();
+        var tasks = scope.ServiceProvider.GetRequiredService<AgentTaskService>();
+        var caller = new AgentTaskService.Caller(null, host.World.CallerSessionId, host.World.RepositoryPath,
+            ProjectId: host.World.Project.Id, IsOperator: true);
+        var refused = await Should.ThrowAsync<ConflictException>(
+            () => tasks.CreateAsync(task, caller, id, CancellationToken.None, acceptSpend: true));
+        refused.Code.ShouldBe("handoff_child_mismatch");
     }
 
     [Test]
     public async Task C1840_ChildPostRejectsMismatchedBinding()
     {
         await using var host = await PilotHost.CreateAsync();
+        var (id, task) = await BindWrongRoleChildAsync(host);
+        using var refused = await host.Client.PostAsJsonAsync($"{host.Url}/{id:D}/child",
+            new PipelineHandoffChildRequest(task, AcceptSpend: true));
+        await AssertProblemAsync(refused, HttpStatusCode.Conflict, "handoff_child_mismatch");
+    }
+
+    private static async Task<(Guid Id, CreateAgentTaskRequest Task)> BindWrongRoleChildAsync(PilotHost host)
+    {
         using var saved = await host.Client.PostAsJsonAsync(host.Url, host.Request("eligible", "bind child"));
         saved.StatusCode.ShouldBe(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
         var id = (await saved.Content.ReadFromJsonAsync<PipelineHandoffActionDto>())!.Action.Id;
@@ -377,9 +382,7 @@ public sealed class PipelineHandoffPilotTests
         action.RequestDigest = AgentTaskService.HandoffRequestDigest(task);
         await db.SaveChangesAsync();
 
-        using var refused = await host.Client.PostAsJsonAsync($"{host.Url}/{id:D}/child",
-            new PipelineHandoffChildRequest(task, AcceptSpend: true));
-        await AssertProblemAsync(refused, HttpStatusCode.Conflict, "handoff_child_mismatch");
+        return (id, task);
     }
 
     private static async Task AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status, string code)

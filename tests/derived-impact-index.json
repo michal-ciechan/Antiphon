@@ -1775,13 +1775,15 @@
     },
     {
       "path": "docker-compose.server2-runner.yml",
-      "classes": 26,
+      "classes": 27,
       "reason": "cap",
-      "owed": 1,
+      "owed": 2,
       "first": [
+        "VolumeRetirementReceiptTests",
         "VolumeRetirementWrapperTests"
       ],
       "owedClasses": [
+        "VolumeRetirementReceiptTests",
         "VolumeRetirementWrapperTests"
       ]
     },
@@ -7017,9 +7019,9 @@
         "DefaultRunnerRerouteTests",
         "HeldStandingAgentChainTests",
         "ModelAvailabilityManualTests",
+        "PipelineHandoffPilotTests",
         "AgentTaskAgentKindTests",
-        "AgentTaskAutoTitleTests",
-        "ChannelOutboundIsolatedTests"
+        "AgentTaskAutoTitleTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -30749,6 +30751,7 @@
         "DindRunnerContractTests",
         "DockerStackContractTests",
         "HostJqPrerequisiteScriptTests",
+        "ImpactedClassesSelectorTests",
         "RemoteScriptContractTests",
         "RetiredTempContainerHostInvariantTests",
         "RetiredTempContainerHostTests",
@@ -30778,6 +30781,7 @@
         "DockerStackDocumentationTests",
         "HostJqPrerequisiteScriptTests",
         "HostStatsProbeParseTests",
+        "ImpactedClassesSelectorTests",
         "RemoteScriptContractTests",
         "RetiredTempContainerHostInvariantTests",
         "RetiredTempContainerHostTests",
@@ -30790,8 +30794,7 @@
         "Server2StagingServerContractTests",
         "VerifyDindRunnerScriptTests",
         "VolumeRetirementApplyGateTests",
-        "VolumeRetirementContentTests",
-        "VolumeRetirementReceiptTests"
+        "VolumeRetirementContentTests"
       ]
     },
     {
@@ -63454,6 +63457,8 @@
       "path": "tests/Antiphon.E2E/DispatchBaseWarningDeliveryE2ETests.cs",
       "classes": [
         "DispatchBaseWarningRosterTests",
+        "ImpactedClassesCensusTests",
+        "ImpactedClassesSelectorTests",
         "LandDeliveryWaitRoutingTests",
         "PlanCheckpointClassSelectionGuardTests"
       ]
@@ -63928,6 +63933,7 @@
       "path": "tests/Antiphon.LiveClaude.Tests/ClaudeRemoteControlAtStartupCanaryTests.Launch.cs",
       "classes": [
         "ClaudeRemoteControlMenuCanaryTests",
+        "ImpactedClassesSelectorTests",
         "LiveClaudeEvidenceWiringInvariantTests",
         "LiveClaudeEvidenceWiringTests",
         "LiveClaudeExecutableWiringTests",
@@ -65780,6 +65786,8 @@
     {
       "path": "tests/Antiphon.SessionRunner.Tests/Antiphon.SessionRunner.Tests.csproj",
       "classes": [
+        "DerivedImpactIndexTests",
+        "ImpactedClassesCensusTests",
         "IncrementalSelectionSoundnessInvariantTests",
         "LandGraphEvaluationTests",
         "LandGraphLandRefreshTests",
@@ -69605,6 +69613,8 @@
         "AntiphonTestsProjectReferenceGuardTests",
         "BuildLabelTests",
         "CheckpointToolProjectContractTests",
+        "DerivedImpactIndexTests",
+        "ImpactedClassesCensusTests",
         "ImpactedClassesSelectorTests",
         "IncrementalSelectionSoundnessInvariantTests",
         "LandGraphAuditProjectInstanceTests",

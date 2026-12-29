@@ -853,7 +853,8 @@
         "server/Application/Services/SessionMessageQueueService.cs"
       ],
       "methods": [
-        "AgentTaskLandDeliveryE2ETests/C488_ReviewDeliveryCrashMatrix_Batch4"
+        "AgentTaskLandDeliveryE2ETests/C488_ReviewDeliveryCrashMatrix_Batch4",
+        "DispatchBaseWarningDeliveryE2ETests/C540_PreTypingCrashRecoversWarnings"
       ],
       "windows": "only"
     },
