@@ -1203,12 +1203,12 @@
     },
     {
       "path": "Directory.Build.props",
-      "classes": 41,
+      "classes": 42,
       "reason": "allowlist"
     },
     {
       "path": "Directory.Build.targets",
-      "classes": 25,
+      "classes": 26,
       "reason": "allowlist"
     },
     {
@@ -14342,9 +14342,9 @@
     },
     {
       "path": "server/Domain/Entities/ChatChannel.cs",
-      "classes": 72,
+      "classes": 73,
       "reason": "cap",
-      "owed": 47,
+      "owed": 48,
       "first": [
         "TrackerSyncNotifierTests",
         "WorkspaceDiskAlertIntakeTests",
@@ -14395,6 +14395,7 @@
         "Phase9StageOutcomeAndNudgeStoreTests",
         "Phase9StandingSeatAndOperatorDeliveryStoreTests",
         "Phase9TranscriptBindingIncidentStoreTests",
+        "PostgresSnapshotWatchdogTests",
         "ProjectReadinessTests",
         "QueuedInputWatchdogTests",
         "SessionReconciliationServiceTests",
@@ -36271,6 +36272,7 @@
         "HostStatsPollServiceTests",
         "OutputDistillationCleanupTests",
         "PhoneHomeReconciliationTests",
+        "PostgresSnapshotWatchdogTests",
         "SessionReconciliationPolicyTests",
         "SessionReconciliationServiceTests",
         "TranscriptBindingIncidentServiceUnitTests",
@@ -50531,6 +50533,7 @@
         "Phase9AlertAndSeatOccupancyStoreTests",
         "Phase9AlertRoutingAndRefOnlyStoreTests",
         "Phase9ContextCompactionStoreTests",
+        "PostgresSnapshotWatchdogTests",
         "SessionHealthTests",
         "SessionReconciliationServiceTests",
         "StandingContinuityAttentionTests",
@@ -57873,6 +57876,12 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Supervision/PostgresSnapshotWatchdog.cs",
+      "classes": [
+        "PostgresSnapshotWatchdogTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Supervision/SessionHealthActions.cs",
       "classes": [
         "ClaudeDialogDeliveryTests"
@@ -60226,6 +60235,7 @@
         "InboxConversationMigrationTests",
         "MessagingPostgresPolicyTests",
         "PostgresIdleTransactionTests",
+        "PostgresSnapshotWatchdogTests",
         "PostgresStartupSafetyTests",
         "ReviewImageRevisionReaderTests",
         "ReviewOnlyStartupCompositionTests"
