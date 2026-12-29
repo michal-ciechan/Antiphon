@@ -99,7 +99,7 @@ public sealed partial class SessionRunnerRuntime
         private int _hostPid;
         private DateTime? _hostStartTimeUtc;
         private PtyHostManifest? _adoptedHost;
-        private PtyHostProcessIdentity? _legacyHostIdentity;
+        private AdoptedHostStop.LegacyProof? _legacyHost;
         private string? _pwshCache;
         private PtyHostManifest? _retainedManifest;
         internal bool AdoptionHelloAccepted { get; private set; }
@@ -993,7 +993,7 @@ public sealed partial class SessionRunnerRuntime
             _client = await ConnectProvenAsync("adoption", manifest.HostStartTimeUtc, probe, TimeSpan.FromSeconds(5),
                 hello => HelloNamesManifestHost(hello, manifest), ct);
             AdoptionHelloAccepted = true;
-            _legacyHostIdentity = AdoptedHostStop.LegacyIdentity(manifest, _client);
+            var legacyIdentity = AdoptedHostStop.LegacyIdentity(manifest, _client);
             // Use the runner's local clock conversion for reconnect liveness only. A forced stop
             // must use the original host evidence even if this PID now names a different process.
             _hostStartTimeUtc = TryReadHostStartTimeUtc(_hostPid);
@@ -1019,6 +1019,9 @@ public sealed partial class SessionRunnerRuntime
             _client.OnDisconnected += HandleDisconnected;
 
             var status = await _client.GetStatusAsync(ct);
+            if (legacyIdentity is not null)
+                _legacyHost = new(legacyIdentity, status.ChildPid,
+                    status.ChildPid is int pid && pid == manifest.ChildPid ? LinuxProcessIdentity.TryRead(pid) : null);
             _childPid = status.ChildPid ?? _childPid;
             RebuildInterpretationFromAnsiLog(status.LastSeq);
 
@@ -2453,7 +2456,7 @@ public sealed partial class SessionRunnerRuntime
             {
                 // Pending and adopted-dead records have no connected host to escalate against.
                 if (_adoptedHost is not { } manifest || VerificationBinding is not null) return;
-                if (!AdoptedHostStop.TryStop(manifest, _legacyHostIdentity, StopIntents))
+                if (!AdoptedHostStop.TryStop(manifest, _legacyHost, StopIntents))
                     _logger.LogWarning("pty_host_stop_unproven: retaining session {SessionId} and its manifest", _sessionId);
                 return;
             }

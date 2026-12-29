@@ -286,8 +286,10 @@ Hosts from 746d22b4e9 have no HostIdentity. The runner can capture it in memory
 during adoption only when the socket's kernel peer matches the host PID and the
 greeting matches both session and recorded instance. On Linux 4.15, a private
 pipe's F_SETOWN binds the legacy host before the generation check. Only a
-verified stop enables the pipe notification and writes to it. No legacy stop
-socket or on-disk upgrade is needed. A failed stop leaves the running row and
+verified stop enables the pipe notification and writes to it. An agent can ignore
+terminal hangup. Its separate stop requires a matching child from the connected
+host's status, matching kernel generation and that host as its current parent.
+No legacy stop socket or on-disk upgrade is needed. A failed stop leaves the row and
 its manifest in place. A host exit alone does not prove a child exit.
 
 ## Ceiling supervision (CARD-1610 S2)
