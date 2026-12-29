@@ -110,9 +110,14 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
         {
             var status = Status(id);
             var display = string.IsNullOrWhiteSpace(entry.DisplayName) ? id : entry.DisplayName;
-            rows.Add(new RunnerEligibilitySnapshot(
-                id, display, entry.Enabled, status.DispatchEligible,
-                status.DisconnectReason, status.LastDisconnectAtUtc, status.Reconnects));
+            lock (_gate)
+            {
+                var slot = _slots[id];
+                rows.Add(new RunnerEligibilitySnapshot(
+                    id, display, entry.Enabled, status.DispatchEligible,
+                    slot.FailedRecoveries > 0 ? slot.LastDisconnect?.Reason : status.DisconnectReason,
+                    status.LastDisconnectAtUtc, status.Reconnects) { FailedRecoveries = slot.FailedRecoveries });
+            }
         }
 
         return rows;
@@ -522,7 +527,8 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
         var flipped = false;
         lock (_gate)
         {
-            if (!_slots.TryGetValue(connection.RunnerId, out var slot) || !ReferenceEquals(slot.Live, connection))
+            if (!_slots.TryGetValue(connection.RunnerId, out var slot) || !ReferenceEquals(slot.Live, connection)
+                || !connection.SocketOpen || connection.Closed.IsCancellationRequested)
                 return;
             if (!connection.DispatchEligible)
             {
@@ -530,6 +536,7 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
                 flipped = true;
             }
             slot.LastRecovered = connection;
+            slot.FailedRecoveries = 0;
         }
 
         if (flipped)
@@ -643,6 +650,10 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
     private void RecordDisconnect(RunnerSlot slot, PhoneHomeLiveConnection connection, string reason)
     {
         connection.TryRecordDisconnect(reason);
+        // The current connection retires once, even if its endpoint closes after
+        // supersession. A lease lapse on a recovered epoch isn't a failed reconnect.
+        if (!ReferenceEquals(slot.LastRecovered, connection))
+            slot.FailedRecoveries++;
         slot.LastDisconnect = new LastDisconnectRecord(
             connection.LastDisconnectReason ?? reason,
             connection.LastDisconnectAtUtc ?? _clock.GetUtcNow(),
@@ -1295,6 +1306,7 @@ public sealed class PhoneHomeRunnerDirectory : IPhoneHomeRunnerDirectory, IPhone
         public DateTimeOffset LeaseUntil;
         public long Epoch;
         public long Reconnects;
+        public int FailedRecoveries;
         public LastDisconnectRecord? LastDisconnect;
         public string? RegisteredPlatform;
         public DateTimeOffset? PlatformObservedAt;

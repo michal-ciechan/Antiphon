@@ -66,7 +66,7 @@ internal sealed class PhoneHomeEventScheduler(
                         if (!queue.Active && !queue.Ready)
                         {
                             queue.Ready = true;
-                            _ready.Writer.TryWrite(parsed.SessionId);
+                            live.ScheduleWhenRecovered(parsed.SessionId, _ready.Writer);
                         }
                     }
                 }

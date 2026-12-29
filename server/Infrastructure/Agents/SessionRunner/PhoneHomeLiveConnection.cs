@@ -29,6 +29,8 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
     private long _releasedPayloadBytes;
     private readonly object _accountGate = new();
     private readonly LinkedList<PhoneHomeQueuedEvent> _pending = new();
+    private HashSet<Guid>? _recoveringOutputs;
+    private readonly Dictionary<Guid, ChannelWriter<Guid>?> _held = new();
     public PhoneHomeOverflowSnapshot? OverflowAt { get; private set; }
     public PhoneHomeEventDiagnostics Diagnostics { get; }
     private string? _disconnectReason;
@@ -160,6 +162,7 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
     public bool SocketOpen => _socket.State == WebSocketState.Open;
     internal WebSocketState SocketState => _socket.State;
     bool IPhoneHomeRecoveryConnection.EventsCompleted => Events.Completion.IsCompleted;
+    CancellationToken IPhoneHomeRecoveryConnection.Closed => Closed;
     double IPhoneHomeRecoveryConnection.OldestPendingEventMs => AccountingSnapshot().OldestPendingMs;
     ISessionRunnerClient IPhoneHomeRecoveryConnection.RecoveryClient => new PhoneHomeRunnerClient(this);
 
@@ -190,6 +193,44 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
             (item, error) => failed(item.Frame.EventName, error)).RunAsync(ct);
 
     public ChannelReader<PhoneHomeQueuedEvent> Events => _events.Reader;
+
+    // Hold the ready key, never a worker. Registration and release share the gate so
+    // a live frame racing the last commit either schedules itself or gets one wake.
+    void IPhoneHomeRecoveryConnection.BeginCatchUp()
+    {
+        lock (_accountGate) _recoveringOutputs ??= [];
+    }
+
+    void IPhoneHomeRecoveryConnection.HoldSession(Guid id)
+    {
+        lock (_accountGate) _held[id] = null;
+    }
+
+    internal void ScheduleWhenRecovered(Guid id, ChannelWriter<Guid> ready)
+    {
+        lock (_accountGate)
+        {
+            if (_held.ContainsKey(id)) _held[id] = ready;
+            else ready.TryWrite(id);
+        }
+    }
+
+    void IPhoneHomeRecoveryConnection.ReleaseSession(Guid id)
+    {
+        lock (_accountGate)
+            if (_held.Remove(id, out var ready)) ready?.TryWrite(id);
+    }
+
+    void IPhoneHomeRecoveryConnection.EndCatchUp()
+    {
+        lock (_accountGate)
+        {
+            // A whole-attempt budget can leave sessions unverified (CARD-1964).
+            foreach (var (id, ready) in _held) ready?.TryWrite(id);
+            _held.Clear();
+            _recoveringOutputs = null;
+        }
+    }
     public int InFlight => Volatile.Read(ref _inFlight);
     public int PendingEvents => Volatile.Read(ref _pendingEvents);
     public int PendingEventBytes => Volatile.Read(ref _pendingEventBytes);
@@ -716,6 +757,25 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
                 {
                     var countFull = _pendingEvents >= _limits.MaxPendingEvents;
                     var bytesFull = (long)_pendingEventBytes + size > _limits.MaxPendingEventBytes;
+                    // Screen paints are replaceable from Snapshot. During replay reserve at
+                    // most one per session and leave room for durable frames. A discarded
+                    // paint is consumed at ingress, including both negotiated credits.
+                    Guid? paint = null;
+                    if (_recoveringOutputs is { } outputs && frame.EventName == SessionRunnerEventNames.SessionOutput
+                        && frame.Payload is { ValueKind: JsonValueKind.Object } payload
+                        && payload.TryGetProperty("sessionId", out var value) && value.ValueKind == JsonValueKind.String
+                        && value.TryGetGuid(out var id))
+                    {
+                        if (_pendingEvents >= _limits.MaxPendingEvents / 2 || bytesFull
+                            || _pendingEventBytes >= _limits.MaxPendingEventBytes / 2 || !outputs.Add(id))
+                        {
+                            RecordReceived(frame, size);
+                            RecordReleased(frame, size);
+                            OnEventReleased(true);
+                            continue;
+                        }
+                        paint = id;
+                    }
                     if (countFull || bytesFull)
                     {
                         OverflowAt = new(SnapshotUnderLock(), size, countFull && bytesFull ? "count+bytes" : countFull ? "count" : "bytes");
@@ -723,11 +783,9 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
                     }
                     _pendingEvents++;
                     _pendingEventBytes += size;
-                    _receivedEvents = checked(_receivedEvents + 1);
-                    _receivedPayloadBytes = checked(_receivedPayloadBytes + size);
-                    item = new(frame, size, Clock.GetTimestamp(), ReleaseEvent);
+                    RecordReceived(frame, size);
+                    item = new(frame, size, Clock.GetTimestamp(), ReleaseEvent) { RecoveryOutput = paint };
                     item.Node = _pending.AddLast(item);
-                    Diagnostics.Admitted(frame.EventName, size);
                 }
                 if (logger is not null) WarnHighWater(logger);
                 if (!_events.Writer.TryWrite(item)) item.Abandon();
@@ -817,6 +875,20 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
         _releasedEvents, _releasedPayloadBytes,
         _pending.First is { } oldest ? Clock.GetElapsedTime(oldest.Value.EnqueuedAt).TotalMilliseconds : 0);
 
+    private void RecordReceived(PhoneHomeFrame frame, int size)
+    {
+        _receivedEvents = checked(_receivedEvents + 1);
+        _receivedPayloadBytes = checked(_receivedPayloadBytes + size);
+        Diagnostics.Admitted(frame.EventName, size);
+    }
+
+    private void RecordReleased(PhoneHomeFrame frame, int size)
+    {
+        _releasedEvents = checked(_releasedEvents + 1);
+        _releasedPayloadBytes = checked(_releasedPayloadBytes + size);
+        Diagnostics.Released(frame.EventName, size);
+    }
+
     private void ReleaseEvent(PhoneHomeQueuedEvent item, bool observed)
     {
         lock (_accountGate)
@@ -824,12 +896,9 @@ public sealed class PhoneHomeLiveConnection : IAsyncDisposable, IPhoneHomeRecove
             _pending.Remove(item.Node!);
             _pendingEvents--;
             _pendingEventBytes -= item.PayloadBytes;
-            if (observed)
-            {
-                _releasedEvents = checked(_releasedEvents + 1);
-                _releasedPayloadBytes = checked(_releasedPayloadBytes + item.PayloadBytes);
-            }
-            Diagnostics.Released(item.Frame.EventName, item.PayloadBytes);
+            if (item.RecoveryOutput is { } id) _recoveringOutputs?.Remove(id);
+            if (observed) RecordReleased(item.Frame, item.PayloadBytes);
+            else Diagnostics.Released(item.Frame.EventName, item.PayloadBytes);
         }
         OnEventReleased(observed);
         var second = Clock.GetUtcNow().ToUnixTimeSeconds();

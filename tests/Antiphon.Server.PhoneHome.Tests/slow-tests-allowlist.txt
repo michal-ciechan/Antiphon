@@ -1,3 +1,5 @@
+# CARD-2891: isolated replay over a real loopback socket and PostgreSQL, 306 sessions and 8,415 output events (38s on the initial Linux run).
+Antiphon.Tests.Application.PhoneHomeCatchUpTests
 # CARD-0696: real HTTP/phone-home outage matrices and delivery confirmation across both backends (3 measured rows >=5s).
 Antiphon.Tests.Application.PhoneHomeImmediateSendTests
 # CARD-0953: isolated PostgreSQL schema plus two real runner registration/retirement cycles.

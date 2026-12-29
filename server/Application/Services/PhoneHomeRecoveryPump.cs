@@ -12,8 +12,8 @@ using Microsoft.Extensions.Options;
 namespace Antiphon.Server.Infrastructure.Agents.SessionRunner;
 
 /// <summary>
-/// After a phone-home socket connects, catch up transcripts for that owner, then mark the
-/// connection dispatch-eligible and ingest live events with owner/epoch provenance.
+/// Replay each session before releasing its live FIFO. Active sessions establish eligibility
+/// while historical replay continues under the same connection and time budget.
 /// </summary>
 public sealed class PhoneHomeRecoveryPump : BackgroundService
 {
@@ -88,6 +88,7 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
             foreach (var cycle in _cycles.Values)
             {
                 await JoinPumpAsync(cycle.Pump);
+                await JoinPumpAsync(cycle.History);
                 await JoinPumpAsync(cycle.Refresh);
                 await JoinPumpAsync(cycle.Teardown);
             }
@@ -130,6 +131,8 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
     {
         var cycle = _cycles.GetOrAdd(runnerId, static _ => new Cycle());
         var live = _directory.SnapshotRecoveryConnection(runnerId);
+        // A replacement can already be receiving while the old observers join.
+        if (live is not null && !ReferenceEquals(cycle.Recovered, live)) live.BeginCatchUp();
         if (cycle.Teardown is { } teardown)
         {
             if (!teardown.IsCompleted) return false;
@@ -140,7 +143,7 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
         if (cycle.Recovered is { } previous && (!ReferenceEquals(previous, live) || !previous.SocketOpen))
         {
             try { cycle.PumpStop?.Cancel(); } catch (ObjectDisposedException) { }
-            cycle.Teardown = JoinPumpAsync(cycle.Pump);
+            cycle.Teardown = Task.WhenAll(JoinPumpAsync(cycle.Pump), JoinPumpAsync(cycle.History));
             cycle.NextCatchUp = null;
             if (!cycle.Teardown.IsCompleted)
                 _logger.LogWarning("Phone-home observer teardown is still running for {RunnerId} epoch {Epoch}; replacement waits", runnerId, previous.Epoch);
@@ -208,13 +211,13 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
         // Dispatch-eligible only after the owner inventory was actually read. A List that failed or
         // timed out used to be swallowed here and the runner marked recovered anyway (CARD-0629).
         // CARD-1964 D-2: a lease re-recovery needs only that List; the observers never stopped.
-        bool caughtUp;
+        ReplayPlan? plan;
         var restart = BeginAttempt(live, state);
-        using (var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct, restart.Token))
+        using (var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct, restart.Token, live.Closed))
         {
             try
             {
-                caughtUp = await CatchUpAsync(live, state, ct, attempt.Token, listOnly: recoveringLease);
+                plan = await CatchUpAsync(live, state, cycle, recoveringLease, ct, attempt.Token);
             }
             finally
             {
@@ -222,7 +225,7 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
             }
         }
 
-        if (!caughtUp)
+        if (plan is null || live.Closed.IsCancellationRequested)
         {
             cycle.NextCatchUp = (live, live.Clock.GetUtcNow() + TimeSpan.FromSeconds(_settings.CatchUpRetrySeconds));
             return false;
@@ -243,9 +246,11 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
         cycle.NextRefresh = live.Clock.GetUtcNow() + TimeSpan.FromSeconds(_settings.InventoryRefreshSeconds);
         if (!recoveringLease)
         {
+            if (plan.History.Count == 0) live.EndCatchUp();
             _directory.MarkRecovered(live);
-            cycle.Recovered = live;
-            StartPump(live, cycle, ct);
+            if (!live.DispatchEligible) return false;
+            if (plan.History.Count > 0)
+                cycle.History = RecoverHistoryAsync(live, cycle, plan, ct);
         }
         EnqueueSlotReconcile(live);
         return true;
@@ -406,6 +411,7 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
             {
                 // the ending this seam asked for
             }
+            await JoinPumpAsync(cycle.History);
         }
     }
 
@@ -416,10 +422,10 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
     /// CARD-1964 D-1/D-3: the List, then (unless <paramref name="listOnly"/>) each owned session's
     /// transcript. <paramref name="attempt"/> is the stopping token plus the watchdog's cancel;
     /// every step await below returns at its budget even when the awaited code ignores its token.
-    /// True only after the List completed within this attempt.
+    /// A non-null plan means the List completed within this attempt.
     /// </summary>
-    private async Task<bool> CatchUpAsync(IPhoneHomeRecoveryConnection live, ConnectionState state,
-        CancellationToken stopping, CancellationToken attempt, bool listOnly)
+    private async Task<ReplayPlan?> CatchUpAsync(IPhoneHomeRecoveryConnection live, ConnectionState state,
+        Cycle cycle, bool listOnly, CancellationToken stopping, CancellationToken attempt)
     {
         var hold = _catchUpHolds.TryGetValue(live.RunnerId, out var specific) ? specific : CatchUpHold;
         if (hold is not null)
@@ -432,12 +438,12 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
             }
             catch (OperationCanceledException) when (!stopping.IsCancellationRequested)
             {
-                return false;
+                return null;
             }
         }
 
         using var budget = new Budget(attempt, _settings.CatchUpTimeoutSeconds, live.Clock);
-        var client = live.RecoveryClient;
+        var started = live.Clock.GetTimestamp();
         IReadOnlyList<SessionRunnerSessionDto> sessions;
         SetStep(state, Steps.List);
         using (var step = new Budget(budget.Token, _settings.CatchUpListTimeoutSeconds, live.Clock))
@@ -452,26 +458,85 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
                     ex, "Phone-home catch-up List for runner {RunnerId} failed ({Code}); the runner stays "
                     + "dispatch-ineligible and catch-up retries in {RetrySeconds}s",
                     live.RunnerId, ListFailureCode(ex, attempt, budget, step), _settings.CatchUpRetrySeconds);
-                return false;
+                return null;
             }
         }
 
+        if (listOnly) return new([], started);
+
         _transcriptFailures[live.RunnerId] = 0;
         _unverifiedSessions[live.RunnerId] = 0;
-        if (listOnly || sessions.Count == 0)
-            return true;
+        var active = new List<SessionRunnerSessionDto>();
+        var changed = new List<SessionRunnerSessionDto>();
+        var pending = new List<SessionRunnerSessionDto>();
+        var unproved = new List<SessionRunnerSessionDto>();
+        var listed = sessions.Select(s => s.SessionId).ToHashSet();
+        foreach (var absent in cycle.Progress.Keys.Where(id => !listed.Contains(id)).ToArray())
+            cycle.Progress.Remove(absent);
 
-        // One unreadable session is a Warning, not a fence: List is the owner inventory, and
-        // without it owner matching is blind, but a single dead transcript must not keep the whole
-        // runner ineligible forever. CARD-1964 D-3: neither does a session that runs out of its budget.
-        var failures = 0;
-        var unverified = 0;
+        foreach (var session in sessions)
+        {
+            var id = session.SessionId;
+            if (session.Status != "Exited")
+                active.Add(session);
+            else if (!cycle.Progress.TryGetValue(id, out var prior))
+                pending.Add(session);
+            else if (prior.Store != live.RunnerStoreId || prior.Status != session.Status
+                || prior.OutputSequence != session.LastSequence || prior.Generation != session.AcceptedStartedAt)
+                changed.Add(session);
+            else if (!prior.Complete)
+                unproved.Add(session);
+            else
+                continue;
+
+            // Invalidate a prior proof as soon as List contradicts it. Keep the
+            // position of incomplete reads until their next attempt actually starts.
+            if (cycle.Progress.GetValueOrDefault(id)?.Complete == true) cycle.Progress.Remove(id);
+            live.HoldSession(id);
+        }
+
+        cycle.Recovered = live;
+        StartPump(live, cycle, stopping);
+        await ReplayAsync(live, state, cycle, active, budget, stopping);
+        changed.AddRange(pending);
+        changed.AddRange(unproved);
+        return new(changed, started);
+    }
+
+    // History runs beside the observers. It shares their epoch and only the unused
+    // portion of the original List + replay deadline. It never changes eligibility.
+    private async Task RecoverHistoryAsync(IPhoneHomeRecoveryConnection live, Cycle cycle, ReplayPlan plan,
+        CancellationToken stopping)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(stopping, live.Closed);
+        using var budget = new Budget(stop.Token, _settings.CatchUpTimeoutSeconds, live.Clock,
+            live.Clock.GetElapsedTime(plan.Started));
+        try
+        {
+            await ReplayAsync(live, null, cycle, plan.History, budget, stop.Token);
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Phone-home history replay failed for runner {RunnerId} epoch {Epoch}", live.RunnerId, live.Epoch);
+        }
+        finally { live.EndCatchUp(); }
+    }
+
+    private async Task ReplayAsync(IPhoneHomeRecoveryConnection live, ConnectionState? state, Cycle cycle,
+        IReadOnlyList<SessionRunnerSessionDto> sessions, Budget budget, CancellationToken stopping)
+    {
+        if (sessions.Count == 0) return;
+        var client = live.RecoveryClient;
+        var failures = _transcriptFailures[live.RunnerId];
+        var unverified = _unverifiedSessions[live.RunnerId];
         var completed = 0;
         await using var scope = _scopes.CreateAsyncScope();
         var runtime = scope.ServiceProvider.GetRequiredService<AgentSessionRuntime>();
         for (var index = 0; index < sessions.Count; index++)
         {
             stopping.ThrowIfCancellationRequested();
+            if (live.Closed.IsCancellationRequested) break;
             if (budget.Token.IsCancellationRequested)
             {
                 LogBudgetExhausted(live, budget, completed, sessions.Count, unverified + sessions.Count - index);
@@ -484,31 +549,40 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
             var stepName = Steps.Owner;
             try
             {
-                SetStep(state, stepName);
+                if (state is not null) SetStep(state, stepName);
                 if (!await BoundedAsync(OwnerMatchesAsync(live, session.SessionId, step.Token), step.Token))
                 {
                     completed++;
                     continue;
                 }
 
-                try
-                {
-                    stepName = Steps.Fetch;
-                    SetStep(state, stepName);
-                    var transcript = await BoundedAsync(client.GetTranscriptAsync(session.SessionId, step.Token), step.Token);
-                    stepName = Steps.Persist;
-                    SetStep(state, stepName);
-                    await BoundedAsync(runtime.PersistTranscriptAsync(session.SessionId, transcript.Entries, step.Token), step.Token);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    failures++;
-                    _logger.LogWarning(
-                        ex, "Phone-home catch-up transcript for session {SessionId} on runner {RunnerId} failed ({Code})",
-                        session.SessionId, live.RunnerId, ProblemCode(ex));
-                }
-
+                stepName = Steps.Fetch;
+                if (state is not null) SetStep(state, stepName);
+                var transcript = await BoundedAsync(client.GetTranscriptAsync(session.SessionId, step.Token), step.Token);
+                stepName = Steps.Persist;
+                if (state is not null) SetStep(state, stepName);
+                var result = await BoundedAsync(runtime.PersistTranscriptAsync(session.SessionId, transcript.Entries, step.Token), step.Token);
+                // List.LastSequence is screen output. Only a terminal snapshot
+                // accepted by persistence proves an unchanged exit.
+                var complete = session.Status == "Exited" && transcript.TerminalComplete
+                    && transcript.SessionId == session.SessionId
+                    && SessionGeneration.Equal(session.AcceptedStartedAt, transcript.AcceptedStartedAt)
+                    && SessionGeneration.Equal(session.AcceptedStartedAt, result.AcceptedGeneration)
+                    && !result.NeedsReload && !result.HasUnverifiedRows
+                    && !runtime.TryGetTranscriptPersistFailure(session.SessionId, out _)
+                    && transcript.Entries.Count > 0 && transcript.LastSequence == transcript.Entries[^1].Sequence
+                    && transcript.Entries.All(entry => entry.SessionId == session.SessionId);
+                cycle.Progress[session.SessionId] = new(live.RunnerStoreId, session.AcceptedStartedAt,
+                    session.Status, session.LastSequence, complete);
                 completed++;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                failures++;
+                completed++;
+                _logger.LogWarning(
+                    ex, "Phone-home catch-up transcript for session {SessionId} on runner {RunnerId} failed ({Code})",
+                    session.SessionId, live.RunnerId, ProblemCode(ex));
             }
             catch (OperationCanceledException) when (step.Expired && !budget.Token.IsCancellationRequested)
             {
@@ -531,11 +605,11 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
                 LogBudgetExhausted(live, budget, completed, sessions.Count, unverified);
                 break;
             }
+            finally { live.ReleaseSession(session.SessionId); }
         }
 
         _transcriptFailures[live.RunnerId] = failures;
         _unverifiedSessions[live.RunnerId] = unverified;
-        return true;
     }
 
     private void LogBudgetExhausted(IPhoneHomeRecoveryConnection live, Budget budget, int completed, int listed, int unverified) =>
@@ -944,8 +1018,13 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
     private ConnectionState StateFor(IPhoneHomeRecoveryConnection live) =>
         _states.GetValue(live, static connection => new ConnectionState(connection.Clock.GetUtcNow()));
 
+    private sealed record ReplayPlan(List<SessionRunnerSessionDto> History, long Started);
+    private sealed record ReplayStamp(Guid Store, DateTime? Generation, string Status, long OutputSequence, bool Complete);
+
     private sealed class Cycle
     {
+        public Dictionary<Guid, ReplayStamp> Progress { get; } = [];
+        public Task? History;
         public IPhoneHomeRecoveryConnection? Recovered;
         public (IPhoneHomeRecoveryConnection Live, DateTimeOffset At)? NextCatchUp;
         public DateTimeOffset NextRefresh;
@@ -1006,12 +1085,14 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
         private readonly CancellationTokenSource? _timer;
         private readonly CancellationTokenSource _linked;
 
-        public Budget(CancellationToken parent, int seconds, TimeProvider clock)
+        public Budget(CancellationToken parent, int seconds, TimeProvider clock, TimeSpan elapsed = default)
         {
             Seconds = seconds;
             if (seconds > 0)
             {
-                _timer = new CancellationTokenSource(TimeSpan.FromSeconds(seconds), clock);
+                var remaining = TimeSpan.FromSeconds(seconds) - elapsed;
+                _timer = new CancellationTokenSource(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero, clock);
+                if (remaining <= TimeSpan.Zero) _timer.Cancel();
                 _linked = CancellationTokenSource.CreateLinkedTokenSource(parent, _timer.Token);
             }
             else

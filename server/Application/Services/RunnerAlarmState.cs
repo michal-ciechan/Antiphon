@@ -11,7 +11,10 @@ public sealed record RunnerOutageEpisode(
     int PinnedOpenTasks,
     int LiveSessions,
     IReadOnlyList<Guid> NotifiedSessionIds,
-    IReadOnlyList<NotedAlarmRow> NotedRows);
+    IReadOnlyList<NotedAlarmRow> NotedRows)
+{
+    public int FailedRecoveries { get; init; }
+}
 
 public sealed record NotedAlarmRow(Guid SessionId, Guid RowId);
 
