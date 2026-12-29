@@ -29,9 +29,10 @@ public sealed class RunnerA2ATaskEnds(ITaskStore store, ChannelEventNotifier not
     internal async Task FailAsync(RequestContext context, AgentEventQueue eventQueue, Exception exception,
         CancellationToken cancellationToken)
     {
-        log.LogWarning("A2A task {TaskId}: unexpected turn exception {ExceptionType}", context.TaskId, exception.GetType().Name);
+        var exceptionType = exception.GetType().Name;
+        log.LogWarning("A2A task {TaskId}: unexpected turn exception {ExceptionType}", context.TaskId, exceptionType);
         var end = await WriteAsync(eventQueue,
-            Status(context, TaskState.Failed, HeadlessA2AAgent.AgentText("The A2A turn failed unexpectedly.")));
+            Status(context, TaskState.Failed, HeadlessA2AAgent.AgentText($"An unexpected {exceptionType} interrupted the A2A turn.")));
         await SaveAsync(context, end, cancellationToken);
     }
 

@@ -40,7 +40,9 @@ public class GrokA2AEndpointTests
         var failed = reply.Task.ShouldNotBeNull();
         var saved = (await host.Store.GetTaskAsync(failed.Id)).ShouldNotBeNull();
         saved.Status.State.ShouldBe(TaskState.Failed);
-        saved.Status.Message.ShouldNotBeNull().Parts.ShouldHaveSingleItem().Text.ShouldBe("The A2A turn failed unexpectedly.");
+        var exceptionType = routingFault ? nameof(InvalidOperationException) : nameof(ArgumentException);
+        saved.Status.Message.ShouldNotBeNull().Parts.ShouldHaveSingleItem().Text
+            .ShouldBe($"An unexpected {exceptionType} interrupted the A2A turn.");
 
         host.Codex.Script(CodexTurn("ready"));
         host.Launcher.Script(GrokLines.Turn("ready"));

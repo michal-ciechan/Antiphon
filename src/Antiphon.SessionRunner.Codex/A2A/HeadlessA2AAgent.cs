@@ -5,7 +5,7 @@ using A2A;
 
 namespace Antiphon.SessionRunner.Agent2Agent;
 
-/// <summary>One agent the A2A endpoint routes tasks to (<see cref="RunnerA2AAgent"/>).</summary>
+/// <summary>One agent that runs a task submitted by <see cref="RunnerA2AAgent"/>.</summary>
 public interface IRunnerA2AAgent : IAgentHandler
 {
     /// <summary>The <c>antiphon.agent</c> value that selects it: <c>grok</c>, <c>codex</c> or <c>claude</c>.</summary>
@@ -167,7 +167,6 @@ public abstract class HeadlessA2AAgent : IRunnerA2AAgent
     public async Task ExecuteAsync(RequestContext context, AgentEventQueue eventQueue, CancellationToken cancellationToken)
     {
         var updater = new TaskUpdater(eventQueue, context.TaskId, context.ContextId);
-        await updater.SubmitAsync(cancellationToken: cancellationToken);
         var end = await TakeTurnAsync(context, eventQueue, updater, cancellationToken);
         await _ends.SaveAsync(context, end, cancellationToken);
     }

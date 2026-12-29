@@ -28,6 +28,8 @@ public sealed class RunnerA2AAgent : IAgentHandler
 
     public async Task ExecuteAsync(RequestContext context, AgentEventQueue eventQueue, CancellationToken cancellationToken)
     {
+        // The SDK needs the initial task before it can apply a status update, even if routing throws.
+        await new TaskUpdater(eventQueue, context.TaskId, context.ContextId).SubmitAsync(cancellationToken: cancellationToken);
         try
         {
             await RouteAsync(context, eventQueue, cancellationToken);
@@ -90,8 +92,6 @@ public sealed class RunnerA2AAgent : IAgentHandler
     private async Task RejectAsync(RequestContext context, AgentEventQueue eventQueue, string reason,
         CancellationToken cancellationToken)
     {
-        var updater = new TaskUpdater(eventQueue, context.TaskId, context.ContextId);
-        await updater.SubmitAsync(cancellationToken: cancellationToken);
         var end = await _ends.WriteAsync(eventQueue, _ends.Status(context, TaskState.Rejected, HeadlessA2AAgent.AgentText(reason)));
         await _ends.SaveAsync(context, end, cancellationToken);
     }
