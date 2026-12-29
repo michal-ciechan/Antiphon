@@ -32,7 +32,7 @@ public class Card1653SocketDirTests
     [Test]
     public async Task Fake_host_refuses_launch_when_pid_publication_fails(CancellationToken cancellationToken)
     {
-        var root = TestSessionLogRoot.Create("c2295-publish");
+        var root = NewRoot();
         var source = PtyHostFakeHost.WriteFakeHostSource(root);
         Directory.CreateDirectory(Path.Combine(root, "fake-host.pid"));
         // The pre-fix launcher can start a child despite the failed write. Give that child no work.
