@@ -299,6 +299,9 @@ public sealed class VerifyCodexImageCommandTests
         var world = new CodexImageWorld { TagExists = true };
         var run = world.Run(skipBuild: true);
         run.Exit.ShouldBe(0, run.Output);
+        run.Lines[0].ShouldContain(" imageRevisionLabel=" + CodexImageWorld.Sha + " buildContext=unverified ");
+        run.Lines[0].ShouldNotContain(" source=");
+        world.Evidence("result.txt").ShouldBe(string.Join("\n", run.Lines) + "\n");
         world.DockerCalls.ShouldNotContain(call => call[0] == "build");
         world.DockerCalls.Take(5).Select(Verb).ShouldBe([
             "version", "image inspect {{.Id}} c913-test:none", "image inspect " + CodexImageQualification.RevisionFormat + " c913-test:none",
