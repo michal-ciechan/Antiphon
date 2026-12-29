@@ -556,8 +556,16 @@ public sealed partial class AgentTaskDispatcherStore
     public Task<int> CountSessionTranscriptsAsync(Guid sessionId, CancellationToken ct) =>
         db.TranscriptEntries.CountAsync(t => t.AgentSessionId == sessionId, ct);
 
-    public async Task<LostCompletionNoteRow?> FindLostDeadSessionNoteAsync(Guid taskId, CancellationToken ct)
+    public async Task<LostCompletionNoteRow?> FindLostDeadSessionNoteAsync(Guid taskId, DateTime? completedAt, CancellationToken ct)
     {
+        // Prefer the event's durable key even when the producer died before the first insert
+        // or before linking a committed queue row. Only historical failures need reconstruction.
+        var debt = await db.AgentTaskLandNotifications.AsNoTracking()
+            .Where(n => n.TaskId == taskId && n.Kind == LandNotificationKind.DeliveryFailure
+                && n.CreatedAt == completedAt)
+            .Select(n => new LostCompletionNoteRow(n.CreatedAt, n.ContentDigest, n.Id))
+            .FirstOrDefaultAsync(ct);
+        if (debt is not null) return debt;
         var row = await db.SessionQueuedMessages.AsNoTracking()
             .Where(m => m.SourceTaskId == taskId
                 && m.Origin == QueuedMessageOrigin.Delegation
@@ -745,6 +753,8 @@ public sealed partial class AgentTaskDispatcherStore
             .Where(n => n.Kind == LandNotificationKind.DeliveryFailure
                 && n.State != LandNotificationState.Confirmed
                 && n.State != LandNotificationState.NotRequired
+                && n.State != LandNotificationState.LegacyUnverified
+                && n.State != LandNotificationState.Canceled
                 && n.NextAttemptAt <= now)
             .OrderBy(n => n.NextAttemptAt).ThenBy(n => n.Id)
             .Select(n => n.Id).Take(128).ToListAsync(ct);

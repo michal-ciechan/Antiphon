@@ -2017,6 +2017,9 @@ public sealed partial class SessionMessageQueueService
                 throw new ConflictException(RemoteSpillUndeliverableException.MissingBodyReason);
             if (await CancelExpiredBriefsAsync(store, [message], ct))
                 return await BuildQueueDtoAsync(store, sessionId, MaxAttempts, ct);
+            await using var claim = FirstCompletionAttempt(message) ? await store.BeginOrJoinAsync(ct) : null;
+            if (claim is not null && await RetireObsoleteEndsAsync(store, [message], claim, ct))
+                return await BuildQueueDtoAsync(store, sessionId, MaxAttempts, ct);
             var startedAt = UtcNow();
             BootPromptDeliveryHistory.RecordAttempt(store.BootHistory, message, startedAt);
             message.Status = QueuedMessageStatus.Sent;
@@ -2027,6 +2030,7 @@ public sealed partial class SessionMessageQueueService
             message.LastDeliveryBaselineSequence = baseline.Observable ? baseline.MaxSequence : null;
             ClearAttemptVerdict(message);
             await store.SaveAsync(ct);
+            if (claim is not null) await claim.CommitAsync(ct);
             if (await CancelJustClaimedExpiredBriefsAsync(store, [message], ct))
                 return await BuildQueueDtoAsync(store, sessionId, MaxAttempts, ct);
             var capturedGeneration = await CaptureSessionGenerationAsync(sessionId, ct);
@@ -3339,6 +3343,11 @@ public sealed partial class SessionMessageQueueService
         var now = UtcNow();
         var baseline = await CaptureTranscriptBaselineAsync(store, sessionId, ct);
         if (await CancelExpiredBriefsAsync(store, run, ct)) return FlushResult.Nothing;
+        var freeze = committedWire is null && completionRows.Count > 0;
+        var firstCompletion = run.Any(FirstCompletionAttempt);
+        await using var claim = freeze || firstCompletion ? await store.BeginOrJoinAsync(ct) : null;
+        if (firstCompletion && await RetireObsoleteEndsAsync(store, run, claim!, ct))
+            return FlushResult.LateConfirmed;
         foreach (var m in run)
         {
             if (m.RulesRefreshKey is not null && m.RulesDeadlineAt is null)
@@ -3358,18 +3367,12 @@ public sealed partial class SessionMessageQueueService
             if (spilled)
                 m.Body = body;
         }
-        if (committedWire is null && completionRows.Count > 0)
-        {
-            // One transaction: the attempt/floor claim and the frozen rendering commit together,
-            // before the first byte is typed, or neither does. A joined scope's commit is a no-op.
-            await using var renderTx = await store.BeginOrJoinAsync(ct);
-            await store.SaveAsync(ct);
+        // The task lock, first attempt and frozen rendering commit before any bytes are typed.
+        await store.SaveAsync(ct);
+        if (freeze)
             await FreezeCompletionRenderingAsync(store, sessionId, run, completionRows, logicalBodies, composed, body,
                 spilled, now, ct);
-            await renderTx.CommitAsync(ct);
-        }
-        else
-            await store.SaveAsync(ct);
+        if (claim is not null) await claim.CommitAsync(ct);
 
         DeliveryOutcome outcome;
         DateTime? capturedGeneration = null;
@@ -3787,6 +3790,32 @@ public sealed partial class SessionMessageQueueService
         }
 
         return new LateConfirmCounts(confirmed, truncated, confirmedMessageIds, confirmedChannelMessageIds);
+    }
+
+    private static bool FirstCompletionAttempt(SessionQueuedMessage row) =>
+        row.DeliveryAttempts == 0 && row.SourceLandNotificationId != null && row.SourceTaskId != null
+        && row.ConversationKey?.StartsWith(TaskCompletionNotification.KeyPrefix, StringComparison.Ordinal) == true;
+
+    // A task can reopen while its caller is busy. Retire only never-attempted rows.
+    // A batch containing one must be recomposed without that member on the next flush.
+    private async Task<bool> RetireObsoleteEndsAsync(ISessionMessageQueueStore store,
+        IReadOnlyList<SessionQueuedMessage> run, ITransactionScope claim, CancellationToken ct)
+    {
+        var first = run.Where(FirstCompletionAttempt).ToDictionary(m => m.SourceLandNotificationId!.Value);
+        var obsolete = await store.LockObsoleteEndsAsync(first.Values.Select(m => m.SourceTaskId!.Value).ToArray(),
+            first.Keys.ToArray(), ct);
+        if (obsolete.Count == 0) return false;
+        var now = UtcNow();
+        foreach (var note in obsolete)
+        {
+            var row = first[note.Id];
+            row.Status = QueuedMessageStatus.Canceled;
+            row.CanceledAt = now;
+            AgentTaskLandNotificationService.CloseObsoleteEnd(note, now);
+        }
+        await store.SaveAsync(ct);
+        await claim.CommitAsync(ct);
+        return true;
     }
 
     /// <summary>CARD-0544 D-9. The Completion obligations (untracked) whose keyed rows are in this run.</summary>

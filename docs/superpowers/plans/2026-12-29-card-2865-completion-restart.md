@@ -44,6 +44,8 @@ The initial CP-3 produced a 74 MiB TUnit report over the 25 MiB evidence limit. 
 | CP-16 | Final | tests/Antiphon.Agents.Pty.Tests | roster-16 | `/*/*/ProcessSpawnLimitTests/*` | R-2 | Spawn roster | 1 | 3 |
 | CP-17 | RepairRed | tests/Antiphon.Tests | repair-red | `/*/*/TaskCompletionRestartTests/(Ordinary*)\|(Stopped*)\|(Fresh*)\|(Post*)\|(Two*)\|(Obsolete*)` | V-2 through V-7 | Baseline costs and review regressions | 13 | 4 |
 | CP-18 | RepairRed | CP-17 | retry-red | `/*/*/PreDispatchFailureDeliveryTests/Pre_dispatch_snapshot_survives_task_retry` | V-7 | Obsolete first failure | 1 | 2 |
+| CP-19 | Final | CP-2 | failures | `/*/*/DelegationDispatchRecoveryBoundaryTests/(C1161_Failed*)\|(C1182*)\|(C1186*)\|(C1149_C1150_Statement_budgets*)` | V-5, R-2 | Dead-session receipt file and dispatch statement budgets | 20 | 5 |
+| CP-20 | Final | CP-2 | dispatch | `/*/*/(PreDispatchFailureDeliveryTests*)\|(AgentTaskDeadSessionReconciliationTests*)\|(AgentTaskSettlementRaceTests*)` | V-5 through V-7 | Retry, recovery and contention | 3 | 5 |
 
 ## Positive controls
 

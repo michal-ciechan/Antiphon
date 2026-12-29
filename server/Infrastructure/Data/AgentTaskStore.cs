@@ -152,20 +152,20 @@ public sealed class AgentTaskStore(AppDbContext db) : IAgentTaskStore
         {
             if (interactive)
                 await db.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '500ms'", ct);
+            if (db.AgentTasks.Local.FindEntry(id) is not { } entry)
+                return await db.AgentTasks.FromSqlInterpolated(
+                    $"SELECT * FROM \"AgentTasks\" WHERE \"Id\" = {id} FOR UPDATE").SingleOrDefaultAsync(ct);
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {id} FOR UPDATE", ct);
+            // A scoped caller can already be tracking the pre-dispatch revision.
+            await entry.ReloadAsync(ct);
+            return entry.State == EntityState.Detached ? null : entry.Entity;
         }
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.LockNotAvailable)
         {
             throw new ConflictException(
                 "The task is being prepared. It was not canceled. Retry cancellation.", ex, "task_being_prepared");
         }
-
-        // A scoped caller can already be tracking the pre-dispatch revision.
-        if (db.AgentTasks.Local.FindEntry(id) is not { } entry)
-            return await FindTaskTrackedAsync(id, ct);
-        await entry.ReloadAsync(ct);
-        return entry.State == EntityState.Detached ? null : entry.Entity;
     }
 
     public Task<bool> TryLockQueuedRevisionAsync(Guid id, Guid revision, CancellationToken ct) =>
