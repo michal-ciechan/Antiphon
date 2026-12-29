@@ -154,6 +154,12 @@ public static class SessionEndpoints
                 () => queue.RequireSendNowAsync(id, messageId, cancellationToken)));
         });
 
+        sessions.MapQueuePrune();
+        sessions.MapGet("/{id:guid}/messages/canceled", async (
+            Guid id, long? since, int? limit, SessionMessageQueueService queue, CancellationToken cancellationToken) =>
+            Results.Ok(await queue.ListCanceledNotesAsync(
+                id, since ?? 0, limit ?? SessionMessageQueueService.PendingNotePageDefault, cancellationToken)));
+
         sessions.MapExpectationHoldRelease();
         sessions.MapQueuedMessageAbandon();
 
@@ -232,6 +238,32 @@ public static class SessionEndpoints
                 "Abandoning unconfirmed input requires the operator token (X-Antiphon-Operator-Token).");
             return Results.Ok(await queue.AbandonAsync(id, messageId, request.Reason,
                 $"{user.UserName} (operator token)", cancellationToken));
+        });
+
+    /// <summary>
+    /// CARD-2878: the preview and the cancellation of a session's stale notes. For the session itself, by its own task
+    /// token, or for the operator; nobody else empties a queue in one call.
+    /// </summary>
+    public static RouteHandlerBuilder MapQueuePrune(this IEndpointRouteBuilder sessions) =>
+        sessions.MapPost("/{id:guid}/messages/prune", async (
+            HttpContext http, Guid id, PruneQueueRequest? request, IOptions<PhoneHomeRunnerSettings> settings, ICurrentUser user,
+            AgentTaskService tasks, SessionMessageQueueService queue, CancellationToken cancellationToken) =>
+        {
+            string by;
+            if (http.Request.Headers[AgentTaskEndpoints.TokenHeader].FirstOrDefault() is { Length: > 0 } token
+                && string.IsNullOrEmpty(http.Request.Headers[OperatorTokenFile.Header]))
+            {
+                if ((await tasks.AuthenticateAsync(token, cancellationToken)).SessionId != id)
+                    throw new ForbiddenException("A task token prunes only its own session's notes. Another session needs the operator token (X-Antiphon-Operator-Token).");
+                by = $"session {id:D}";
+            }
+            else
+            {
+                OperatorCredential.Require(http, settings.Value,
+                    "Pruning a session's notes requires that session's own task token or the operator token (X-Antiphon-Operator-Token).");
+                by = $"{user.UserName} (operator token)";
+            }
+            return Results.Ok(await queue.PruneAsync(id, request ?? new PruneQueueRequest(), by, cancellationToken));
         });
 
     private static void ValidateTerminalSize(int cols, int rows)

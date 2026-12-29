@@ -175,13 +175,13 @@ Recognise it: attention shows an Error `PendingNotesAged` item for the session, 
 
 Recover one seat, keeping its conversation:
 
-1. **Prune the backlog first.** After the relaunch the flush types every waiting Pending note, in sequence order, on the new idle screen. Page `GET /api/sessions/{s}/messages?since=` to the end and `DELETE /api/sessions/{s}/messages/{m}` each stale row. There is no bulk route. Keep only what is still actionable. A Sent row with a null verdict needs the operator-only abandon.
+1. **Prune the backlog first.** After the relaunch the flush types every waiting Pending note, in sequence order, on the new idle screen. Run `scripts/antiphon delegate prune-inbox --session {s}` for the counts, then the same command with the printed `--confirm` value and a `--reason`. It cancels only stale notes of Antiphon that were never typed. The agent itself can run it without `--session`; for another session it needs the operator token. [What stays and why](ops-http.md#cancel-a-sessions-stale-notes-in-one-call-card-2878). `DELETE /api/sessions/{s}/messages/{m}` remains for single rows. A Sent row with a null verdict needs the operator-only abandon.
 2. If a Blocked specialist task owns the seat, cancel it first with `POST /api/agent-tasks/{id}/cancel`.
 3. `POST /api/agents/{id}/stop`. On an AlwaysOn agent this suspends supervision until a manual start. Any turn in flight dies and an attached Remote Control client disconnects.
 4. `POST /api/agents/{id}/start` with body `{}`. It reuses the same session id, launches `claude --resume` in a new process the runner owns, and advances the generation. The manual start clears the suspension.
 5. Verify: `GET /api/agents/{id}` shows `liveSession.id` unchanged and `status` `Running`. `GET /api/sessions/{s}/messages` shows `modalBlockedReason` null. The next Antiphon note appears as a transcript `UserPrompt`, which is the delivery receipt. The new generation clears the alert episode; a later runner restart raises a new one.
 
-None of these routes reads the operator token, so an orchestrator may run them. Who chooses the time:
+Apart from step 1 for another session, none of these routes reads the operator token, so an orchestrator may run them. Who chooses the time:
 
 - Delegate seats and seats with no operator conversation: an orchestrator.
 - Orchestrators, channel-bound and operator-driven seats: the operator, because stop ends their live Remote Control conversation.

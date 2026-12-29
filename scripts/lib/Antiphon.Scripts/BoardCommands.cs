@@ -126,6 +126,7 @@ namespace Antiphon.Scripts
             {
                 Api = Api ?? "",
                 TaskToken = TaskToken ?? "",
+                SessionId = Environment.GetEnvironmentVariable("ANTIPHON_SESSION_ID") ?? "",
                 Capability = Environment.GetEnvironmentVariable("ANTIPHON_CAPABILITY") ?? "",
                 CapabilityStore = CapabilityStore(),
                 OperatorTokenFile = OperatorCommands.OperatorTokenFile(),

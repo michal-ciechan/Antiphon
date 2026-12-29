@@ -1314,6 +1314,45 @@ same parent-read receipt as `delegate status`. `delegate create` prints when
 notes to the caller's session are withheld (`callerNotesWithheld` on the
 create response) and names `delegate inbox`, `watch` and `status`.
 
+#### Cancel a session's stale notes in one call (CARD-2878)
+
+A session that got nothing for days types every waiting note after its restart.
+`scripts/antiphon delegate prune-inbox` counts its own stale notes by kind and age, without
+text. `--older-than-hours` sets the age (default 24). Repeat the same command with the
+printed `--confirm` value and a `--reason` to cancel exactly the counted notes. For another
+session add `--session <guid>`; that needs the operator token. The route is
+`POST /api/sessions/{id}/messages/prune` with `{"olderThanHours":24,"include":[],"confirm":"...","reason":"..."}`.
+The single `DELETE` keeps its own rules and asks for no token.
+
+A note that arrives after the preview stays. When a counted note was typed, leased or
+canceled meanwhile, or the age or kinds differ, nothing is canceled and the answer is 409
+`queue_prune_changed` with a fresh `preview`. Repeating a confirmation that was carried out
+answers its `canceledAt` again. All rows go in one statement.
+
+`kept` counts what stays, by the first reason that holds:
+
+| Reason | Meaning |
+|---|---|
+| `attempted` | typed, or perhaps typed; never touched |
+| `claimed` | a brief or an answer to this session, a supervision notice, a provider-input or capacity wait, or another row that a part of Antiphon owns; use the single `DELETE` |
+| `held` | leased by `delegate inbox`, or waiting for a shorter report |
+| `newer` | younger than the age, or later than the preview |
+| `Ui`, `Channel`, `Mention`, `Scheduled` | people's messages and scheduled prompts; name the kind in `include` to cancel them |
+| `OpenTask` | a note about a task that has not ended, such as a question; name it in `include` |
+
+What a cancellation does to what hangs on a note is the same as for the single `DELETE`:
+
+- **Finished task:** its report stays with the task (`delegate status`). A failed task stops
+  reminding, because a canceled note counts as seen.
+- **Land and completion notification:** the next scan sets it to `Canceled`
+  (`queue_canceled_unconfirmed`). It is not sent again.
+- **Check note:** it cannot close a compaction episode; a later check does.
+- **Schedule** (only when named): the next fire queues a new prompt.
+
+`GET /api/sessions/{id}/messages/canceled?since={sequence}&limit={n}` returns the canceled
+messages with their text, paged like `pending-notes`, until data retention removes them.
+`record` says who pruned them and why.
+
 ### Provider input waits (CARD-1518)
 
 `ProviderInputWait` attention is a current, generation-bound diagnosis with drawer,

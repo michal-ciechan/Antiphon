@@ -516,6 +516,13 @@ POST   /api/sessions/{id}/messages           enqueue (Now / WhenIdle). Now: 409 
                                              runner was away or the screen held input (the detail says why).
                                              413 input_too_long: the same, and a second try does not help.
 DELETE /api/sessions/{id}/messages/{messageId}
+POST   /api/sessions/{id}/messages/prune     cancel a session's stale notes in one call (CARD-2878); without `confirm` it only
+                                             counts: { olderThanHours?: 24, include?: [Ui|Channel|Mention|Scheduled|OpenTask],
+                                             confirm?, reason? }. The session's own X-Antiphon-Task-Token or
+                                             X-Antiphon-Operator-Token. 409 queue_prune_changed carries a fresh `preview`;
+                                             409 session_queue_busy: try again. See ops-http.md
+GET    /api/sessions/{id}/messages/canceled?since={sequence}&limit={n}  canceled messages with text; `record` says who
+                                             pruned or abandoned one and why (null for a single DELETE)
 POST   /api/sessions/{id}/messages/{messageId}/abandon  { "reason": "..." }; X-Antiphon-Operator-Token required
 POST   /api/sessions/{id}/messages/{messageId}/send-now
                                              Promote this pending row. 200 includes lastDelivery

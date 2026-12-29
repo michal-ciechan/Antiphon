@@ -21,6 +21,11 @@
 //            [--timeout-minutes N] [--heartbeat-minutes N] [--json]
 //   inbox    [--limit N]   this session's own held notes (CARD-2719), oldest first, nothing typed: printed, then marked received.
 //            create says when notes to your session are withheld (an adopted session); collect its report here, or with watch/status.
+//   prune-inbox [--older-than-hours N] [--include Ui,Channel,Mention,Scheduled,OpenTask] [--session guid]
+//            [--confirm value --reason text]
+//            counts this session's stale notes that were never typed (CARD-2878), by kind and age, without text. Run it again
+//            with the --confirm value it prints and a --reason to cancel exactly those notes. Default: older than 24 hours.
+//            --session names another session and reads the operator token file.
 //   land     <task> [--expected-source-sha sha] [--review-evidence-id guid] [--verify filter]
 //            [--from-task id | --recover-reviewed-source] [--ignore-known-broken-target]
 //   reply    <task> <answer> | --message-file p
@@ -93,6 +98,9 @@ namespace Antiphon.Nightly
         /// <summary>ANTIPHON_TASK_TOKEN; blank: none.</summary>
         public string TaskToken { get; init; } = "";
 
+        /// <summary>ANTIPHON_SESSION_ID: the session that runs the command; blank: none.</summary>
+        public string SessionId { get; init; } = "";
+
         /// <summary>ANTIPHON_CAPABILITY: the capability name used when --capability is not given; blank: none.</summary>
         public string Capability { get; init; } = "";
 
@@ -116,7 +124,7 @@ namespace Antiphon.Nightly
     public sealed class DelegateCliOptions
     {
         /// <summary>The CLI's usage line.</summary>
-        public const string Usage = "delegate <create|status|watch|inbox|land|reply|continue|refine|finding|flag|reroute|list-areas|worktree-health|cleanup-verification>"
+        public const string Usage = "delegate <create|status|watch|inbox|prune-inbox|land|reply|continue|refine|finding|flag|reroute|list-areas|worktree-health|cleanup-verification>"
             + " [<task>] [<message>] [flags: scripts/lib/Antiphon.Nightly/DelegateCli.cs lists them per verb]";
 
         public const string WatchUsage = "delegate watch [<id> ...] [--ids-file <path>] [--state-file <path>]"
@@ -125,7 +133,7 @@ namespace Antiphon.Nightly
         /// <summary>The verbs, in their listed spelling.</summary>
         public static readonly IReadOnlyList<string> Verbs = new[]
         {
-            "create", "status", "watch", "inbox", "land", "reply", "continue", "refine", "finding", "flag", "reroute", "list-areas", "worktree-health",
+            "create", "status", "watch", "inbox", "prune-inbox", "land", "reply", "continue", "refine", "finding", "flag", "reroute", "list-areas", "worktree-health",
             "cleanup-verification",
         };
 
@@ -171,6 +179,7 @@ namespace Antiphon.Nightly
             "--message-file", "--ceiling-action", "--episode-id", "--extend-minutes", "--verify", "--expected-source-sha", "--review-evidence-id",
             "--from-task", "--reviewed-source-sha", "--reviewed-source-clean", "--found", "--verdict", "--note", "--areas-dir",
             "--ids-file", "--state-file", "--until", "--timeout-minutes", "--heartbeat-minutes", "--limit",
+            "--session", "--older-than-hours", "--include", "--confirm", "--reason",
         };
 
         private static readonly string[] Switches =
@@ -197,6 +206,7 @@ namespace Antiphon.Nightly
             ["status"] = Array.Empty<string>(),
             ["watch"] = new[] { "--ids-file", "--state-file", "--until", "--timeout-minutes", "--heartbeat-minutes", "--json" },
             ["inbox"] = new[] { "--limit" },
+            ["prune-inbox"] = new[] { "--session", "--older-than-hours", "--include", "--confirm", "--reason" },
             ["land"] = new[] { "--verify", "--expected-source-sha", "--review-evidence-id", "--from-task", "--recover-reviewed-source", "--ignore-known-broken-target" },
             ["reply"] = new[] { "--message", "--message-file", "--ceiling-action", "--episode-id", "--extend-minutes", "--operator-extend", "--ceiling-reason" },
             ["continue"] = Array.Empty<string>(),
@@ -333,6 +343,11 @@ namespace Antiphon.Nightly
                 var limit = flags.Int("--limit", 0);
                 if (limit < 1 || limit > 50) throw new NightlyUsageException("--limit must be from 1 to 50 notes, not " + limit.ToString(CultureInfo.InvariantCulture));
             }
+            if (flags.Has("--session") && !Guid.TryParse(flags.Value("--session"), out _))
+                throw new NightlyUsageException("--session must be a GUID, not '" + flags.Value("--session") + "'");
+            if (flags.Has("--older-than-hours")) flags.Int("--older-than-hours", 0);
+            if (flags.Has("--confirm") != flags.Has("--reason"))
+                throw new NightlyUsageException("--confirm and --reason go together: run prune-inbox without them for the preview first.");
             if (flags.Has("--reviewed-source-clean") && !bool.TryParse(flags.Value("--reviewed-source-clean"), out _))
                 throw new NightlyUsageException("--reviewed-source-clean must be true or false, not '" + flags.Value("--reviewed-source-clean") + "'");
             foreach (var entry in flags.List("--env-override"))
@@ -482,6 +497,8 @@ namespace Antiphon.Nightly
                         return Status();
                     case "inbox":
                         return Inbox();
+                    case "prune-inbox":
+                        return PruneInbox();
                     case "watch":
                         return new DelegateWatch(_o, _host, _files, _watchHttp, _headers).Run(watchStarted);
                     case "land":
@@ -996,6 +1013,63 @@ namespace Antiphon.Nightly
                 if (remaining > 0) Out.WriteLine(Number(remaining) + " more pending: run scripts/antiphon delegate inbox again.");
                 return 0;
             }
+
+            // CARD-2878: first the counts, then with the preview's own confirm value the cancellation of exactly those notes.
+            private int PruneInbox()
+            {
+                var session = _o.Has("--session") ? _o.Text("--session") : _o.Environment.SessionId;
+                if (string.IsNullOrWhiteSpace(session))
+                    throw new DelegateRefusal("No session: ANTIPHON_SESSION_ID is not set. Pass --session <guid> (it needs the operator token).", 2);
+                IReadOnlyDictionary<string, string> extra = null;
+                if (_o.Has("--session"))
+                {
+                    var token = OperatorApi.ReadToken(_files, _o.Environment.OperatorTokenFile, out var refusal);
+                    if (token == null) throw new DelegateRefusal("operator_token_unavailable: " + refusal, 2);
+                    extra = new Dictionary<string, string>(StringComparer.Ordinal) { [OperatorApi.OperatorTokenHeader] = token };
+                }
+                var body = new JsonObject();
+                if (_o.Has("--older-than-hours")) body["olderThanHours"] = int.Parse(_o.Text("--older-than-hours"), CultureInfo.InvariantCulture);
+                if (_o.Has("--include"))
+                    body["include"] = new JsonArray(_o.Text("--include").Split(',').Select(k => k.Trim()).Where(k => k.Length > 0)
+                        .Select(k => (JsonNode)JsonValue.Create(k)).ToArray());
+                if (_o.Has("--confirm"))
+                {
+                    body["confirm"] = _o.Text("--confirm");
+                    body["reason"] = _o.Text("--reason");
+                }
+
+                JsonNode answer;
+                try
+                {
+                    answer = Request("POST", "/api/sessions/" + session + "/messages/prune", body, extra);
+                }
+                catch (DelegateRefusal refusal) when (_o.Has("--confirm"))
+                {
+                    throw new DelegateRefusal(refusal.Message + " - run prune-inbox without --confirm and --reason to see what is waiting now.");
+                }
+                var count = Int(BoardCli.Get(answer, "count"));
+                if (_o.Has("--confirm"))
+                {
+                    Out.WriteLine(count == 0
+                        ? "These notes were already canceled at " + T(answer, "canceledAt") + "."
+                        : "Canceled " + Number(count) + " note(s) of session " + session + ".");
+                    Out.WriteLine("They stay readable: GET /api/sessions/" + session + "/messages/canceled");
+                    return 0;
+                }
+                Out.WriteLine(Number(count) + " stale note(s) never typed into session " + session + ", older than " + T(answer, "olderThanHours") + " h"
+                    + (count == 0 ? "." : ", from " + T(answer, "oldest") + " to " + T(answer, "newest") + ":"));
+                foreach (var kind in BoardCli.Items(BoardCli.Get(answer, "kinds")))
+                    Out.WriteLine("  " + T(kind, "kind") + ": " + T(kind, "count") + " (" + Counts(BoardCli.Get(kind, "ages")) + ")");
+                var kept = Counts(BoardCli.Get(answer, "kept"));
+                if (kept.Length > 0) Out.WriteLine("  stay: " + kept);
+                if (count > 0)
+                    Out.WriteLine("Nothing was canceled. To cancel exactly these, repeat the command with: --confirm " + T(answer, "confirm")
+                        + " --reason \"why\"");
+                return 0;
+            }
+
+            private static string Counts(JsonNode counts) =>
+                counts is JsonObject pairs ? string.Join(", ", pairs.Select(p => p.Key + " " + BoardCli.Text(p.Value))) : "";
 
             private int Refine()
             {

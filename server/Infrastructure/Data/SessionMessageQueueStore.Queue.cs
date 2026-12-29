@@ -156,10 +156,7 @@ public sealed partial class SessionMessageQueueStore
 
     public Task<int> CancelAgedEligibleAsync(
         DateTime cutoff, Guid sessionId, IReadOnlyList<Guid> ids, DateTime now, CancellationToken ct) =>
-        AgedEligible(cutoff, sessionId, ids.ToList(), untypedOnly: true)
-            .ExecuteUpdateAsync(s => s
-                .SetProperty(m => m.Status, QueuedMessageStatus.Canceled)
-                .SetProperty(m => m.CanceledAt, now), ct);
+        CancelAsync(AgedEligible(cutoff, sessionId, ids.ToList(), untypedOnly: true), now, ct);
 
     public Task<List<Guid>> ListNowCanceledAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
         db.SessionQueuedMessages.AsNoTracking()
