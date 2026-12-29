@@ -163,13 +163,7 @@ public sealed partial class AgentTaskDispatcher
             current.FailureCode = failureCode;
             if (grokRules is not null)
                 await StageGrokRulesSessionFailureAsync(current, grokRules, ct);
-            // A committed claim already has DispatchedAt set, so StageFailureAsync stores the
-            // caller note only when this id is present. The pre-dispatch arm keeps the null id.
-            Guid? deliveryFailureNotificationId = current.DispatchedAt is not null
-                && current.ReplyTo == AgentTaskReplyTo.Session && current.ParentSessionId is not null
-                ? Guid.NewGuid()
-                : null;
-            notification = await StageFailureAsync(current, reason, now, deliveryFailureNotificationId, null, null, ct);
+            notification = await StageFailureAsync(current, reason, now, null, null, null, ct);
             await _tasks.RemoveEphemeralAgentAsync(current, current.AgentId, ct);
             await _store.SaveAsync(ct);
             if (reservation is not null && _capacityRecovery is not null)
@@ -179,7 +173,7 @@ public sealed partial class AgentTaskDispatcher
         }
         await ReleaseFailedTaskAsync(current);
         await NotifyFailedTaskAsync(current, reason, grokRules is null ? "dispatch" : "grok-rules",
-            notification, null, null, ct);
+            notification, ct);
     }
 
     private async Task DetectQueuedAdmissionStallAsync(IReadOnlyList<AgentTask> queued, int localRemaining, CancellationToken ct)

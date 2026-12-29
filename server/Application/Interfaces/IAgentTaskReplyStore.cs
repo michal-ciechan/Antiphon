@@ -105,6 +105,9 @@ public interface IAgentTaskReplyStore
     /// <summary><c>SELECT 1 FROM "AgentTasks" WHERE "Id" = … FOR UPDATE</c> on the caller's transaction.</summary>
     Task LockTaskForUpdateAsync(Guid taskId, CancellationToken ct);
 
+    /// <summary>Lock and compare the tracked task's original revision, status and attempt before saving its end.</summary>
+    Task<bool> TryLockSettlementAsync(AgentTask task, CancellationToken ct);
+
     Task<bool> TryLockQueuedRevisionAsync(Guid taskId, Guid revision, CancellationToken ct);
 
     Task<int> ClearQueueHoldAsync(Guid messageId, CancellationToken ct);

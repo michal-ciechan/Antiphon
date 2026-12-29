@@ -101,6 +101,9 @@ public partial class DelegationDispatchRecoveryBoundaryTests
                     .Where(m => m.SourceTaskId == seeded.TaskId).ToListAsync()).ShouldHaveSingleItem(mode);
                 note.AgentSessionId.ShouldBe(parent.SessionId, mode);
                 note.ExecutionTaskId.ShouldBeNull(mode);
+                var debt = await db.AgentTaskLandNotifications.SingleAsync(n => n.TaskId == seeded.TaskId);
+                debt.Kind.ShouldBe(LandNotificationKind.DeliveryFailure);
+                note.SourceLandNotificationId.ShouldBe(debt.Id);
                 note.Origin.ShouldBe(QueuedMessageOrigin.Delegation, mode);
                 note.Body.ShouldContain("process vanished", customMessage: mode);
             }
@@ -327,7 +330,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
                 terminal.CompletionNoteQueuedAt.ShouldBeNull(mode);
                 terminal.DispatchedAt.ShouldNotBeNull(mode);
                 (await mid.AgentTaskLandNotifications.CountAsync(n => n.TaskId == seeded.TaskId
-                    && n.Kind == LandNotificationKind.DeliveryFailure)).ShouldBe(0, "ordinary post-dispatch failure keeps its existing path");
+                    && n.Kind == LandNotificationKind.DeliveryFailure)).ShouldBe(1, "a post-dispatch failure must already own the recovery obligation");
                 terminal.FailureReason.ShouldNotBeNull(mode);
                 reason = terminal.FailureReason!;
                 reason.Contains("process vanished", StringComparison.Ordinal).ShouldBeTrue(mode);
@@ -468,8 +471,9 @@ public partial class DelegationDispatchRecoveryBoundaryTests
                 await parent.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
                 var immediateTyped = await TypedReceiptBodyAsync(schema.ConnectionString, direct, "immediate");
                 await AssertOneReceiptAsync(schema.ConnectionString, immediateTyped, parent.SessionId, immediateFloor, "immediate");
-                (await db.AgentTaskLandNotifications.CountAsync(n => n.TaskId == immediate.TaskId
-                    && n.Kind == LandNotificationKind.DeliveryFailure)).ShouldBe(0);
+                var obligation = await db.AgentTaskLandNotifications.SingleAsync(n => n.TaskId == immediate.TaskId);
+                obligation.Kind.ShouldBe(LandNotificationKind.DeliveryFailure);
+                direct.SourceLandNotificationId.ShouldBe(obligation.Id);
             }
             Quiet(runner, stopper, mode);
         }

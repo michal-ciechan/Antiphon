@@ -119,7 +119,8 @@ public sealed class TaskCompletionRestartTests
         await using var db = CreateContext(connection);
         var request = await SeedAsync(connection, caller.TempRoot, AgentTaskStatus.Blocked, false, parent: caller.SessionId);
         await db.AgentSessions.Where(s => s.Id == caller.SessionId)
-            .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Stopped));
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SessionStatus.Stopped)
+                .SetProperty(s => s.StandingAgentId, caller.AgentId));
         await TaskCompletionCrashWorker.SettleAsync(request, connection, missedInsert ? new RejectQueueInsert() : null);
         SystemPromptLaunchWorld.Factory(caller).ConfigureNext.Enqueue(adapter =>
             adapter.OnSubmitted = async body =>

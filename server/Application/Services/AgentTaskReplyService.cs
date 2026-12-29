@@ -1692,21 +1692,10 @@ public sealed partial class AgentTaskReplyService
             task.CompletionProgressEvidenceJson = TaskProgressJson.RecordReportSettlement(task.CompletionProgressEvidenceJson,
                 new(task.Attempt, settlementEvent.Id, currentHandoff.Kind, currentHandoff.Handoff, evidence));
         }
-        // Stage before incident recording, which can flush this tracker.
+        // Incident recording can flush the tracker. Defer it until after the locked save.
         var inspectStoppedMirror = remote.Result is null && verdict is ("failed" or "blocked") && HasStoppedMirror(task);
         var completion = await AddCompletionObligationAsync(db, task, settlementEvent, settledBody, ct,
             workspaceNote, callerWarning, drift, gitHeader, questionBlock, inspectStoppedMirror);
-
-        if (task.FailureCode == AgentTaskFailureCode.CompletedWithoutProgress
-            && task.AgentSessionId is Guid noProgressFrom)
-        {
-            await RecordIncidentOnceAsync(
-                services, db, task, noProgressFrom,
-                AgentIncidentKind.DelegateCompletedWithoutProgress,
-                $"Delegate task {DelegationReportFormatter.Short(task.Id)} reported completion without worktree progress",
-                failureReason ?? "The delegate reported completion but Antiphon observed no post-dispatch worktree progress.",
-                ct, AlertSeverity.Error);
-        }
 
         // CARD-0691 D-2: a reported failed verdict releases exactly like Succeeded. The judgement is
         // about the agent, not the verdict (see ReleaseDelegateAsync); skipping it left the delegate
@@ -1763,6 +1752,17 @@ public sealed partial class AgentTaskReplyService
                 refinements?.Dispose();
                 // CARD-1474: before the parent hears the report and before the turn-end flush.
                 await RetireObsoleteClosingNudgeAsync(services, db, task, token);
+
+                if (task.FailureCode == AgentTaskFailureCode.CompletedWithoutProgress
+                    && task.AgentSessionId is Guid noProgressFrom)
+                {
+                    await RecordIncidentOnceAsync(
+                        services, db, task, noProgressFrom,
+                        AgentIncidentKind.DelegateCompletedWithoutProgress,
+                        $"Delegate task {DelegationReportFormatter.Short(task.Id)} reported completion without worktree progress",
+                        failureReason ?? "The delegate reported completion but Antiphon observed no post-dispatch worktree progress.",
+                        token, AlertSeverity.Error);
+                }
 
                 if (turn.FinalMessageMissing && task.AgentSessionId is Guid missingFrom)
                 {
@@ -1966,18 +1966,6 @@ public sealed partial class AgentTaskReplyService
         using var refinements = await SettleRefinementsAsync(scope.ServiceProvider, db, task, null, now, ct);
         var completion = await AddCompletionObligationAsync(db, task, settlementEvent, note, ct, workspaceNote, warning);
 
-        // Incident before release: AgentIncidents cascade-delete with the agent row, and a
-        // worktree pool delegate's ordinary success removes that row.
-        if (task.AgentSessionId is Guid sessionId)
-        {
-            await RecordIncidentOnceAsync(
-                scope.ServiceProvider, db, task, sessionId,
-                AgentIncidentKind.DelegateBindRefusalRecovered,
-                incidentSummary,
-                incidentDetail,
-                ct);
-        }
-
         // Ordinary success release, minus the kill: the session may still be a live worker whose
         // only crime was an unbound transcript (CARD-0056). killSession: false also skips the
         // agent-row delete so the incident just recorded is not cascaded away.
@@ -1986,9 +1974,20 @@ public sealed partial class AgentTaskReplyService
             scope.ServiceProvider, db, task, now, completion, ct,
             release: task.Status == AgentTaskStatus.Succeeded,
             killSession: false,
-            afterPersist: _ =>
+            afterPersist: async token =>
             {
                 refinements?.Dispose();
+                // Incident before release: AgentIncidents cascade-delete with the agent row, and a
+                // worktree pool delegate's ordinary success removes that row.
+                if (task.AgentSessionId is Guid sessionId)
+                {
+                    await RecordIncidentOnceAsync(
+                        scope.ServiceProvider, db, task, sessionId,
+                        AgentIncidentKind.DelegateBindRefusalRecovered,
+                        incidentSummary,
+                        incidentDetail,
+                        token);
+                }
                 _logger.LogWarning(
                     "Task {ShortId} {Phrase} ({Evidence}); settled {Status}. Session not killed.",
                     DelegationReportFormatter.Short(task.Id),
@@ -1996,7 +1995,6 @@ public sealed partial class AgentTaskReplyService
                         ? "recovered from an unbound session (zero ingested transcript rows)"
                         : $"settled from workspace evidence with a bound transcript ({ingested} ingested transcript row(s); no report was read)",
                     where, task.Status);
-                return Task.CompletedTask;
             });
     }
 
@@ -2197,7 +2195,7 @@ public sealed partial class AgentTaskReplyService
             using (await SettleRefinementsAsync(services, db, task, stub.ExpiredBoundary, now, ct))
             {
                 quotaNote = await AddCompletionObligationAsync(db, task, blocked, quotaReason, ct);
-                await db.SaveAsync(ct);
+                if (!await SaveBlockAsync(db, task, ct)) return;
             }
             if (quotaNote is not null) await DeliverCompletionObligationAsync(quotaNote, ct);
             await PublishAsync(task, ct);
@@ -2998,37 +2996,26 @@ public sealed partial class AgentTaskReplyService
             "settlement.save", task.Id))
         {
             var boundary = services.GetService<LandDeliveryBoundary>();
-            if (task.Role == AgentTaskRole.Review || resolvedOwner?.RequestId is not null)
+            await using var transaction = await db.BeginAsync(ct);
+            // A review repair already locks and checks its full predecessor identity.
+            var current = reviewRepair is null
+                ? await db.TryLockSettlementAsync(task, ct)
+                : await ReviewRepairStillCurrentAsync(db, task.Id, reviewRepair, ct);
+            if (!current)
             {
-                // Keep the Review verdict, evidence and completion obligation in one transaction.
-                // CARD-2720: a land child's owner supersession commits in the same transaction as its settlement.
-                // The second boundary observes saved but still uncommitted rows on this connection.
-                // A concurrency conflict leaves the transaction uncommitted so dispose rolls it back.
-                await using var transaction = await db.BeginAsync(ct);
-                if (reviewRepair is not null && !await ReviewRepairStillCurrentAsync(db, task.Id, reviewRepair, ct))
-                {
-                    // Another settlement/override owns the current history. Do not flush this
-                    // stale tracker or mint a second completion obligation.
-                    _logger.LogInformation("Review {TaskId}: prepared continuation became stale", task.Id);
-                    return;
-                }
-                if (boundary is not null)
-                    await boundary.ReachedAsync("settlement-before-save", task.Id, task.Id, ct);
-                if (resolvedOwner is not null)
-                    conflict = await SupersedeOwnerRequestAsync(db, resolvedOwner, ct);
-                conflict ??= await db.SaveCatchingConcurrencyAsync(ct);
-                if (conflict is null)
-                {
-                    if (boundary is not null)
-                        await boundary.ReachedAsync("settlement-before-commit", task.Id, task.Id, ct);
-                    await transaction.CommitAsync(ct);
-                }
+                _logger.LogInformation("Task {TaskId}: another writer superseded this settlement", task.Id);
+                return;
             }
-            else
+            if (boundary is not null)
+                await boundary.ReachedAsync("settlement-before-save", task.Id, task.Id, ct);
+            if (resolvedOwner is not null)
+                conflict = await SupersedeOwnerRequestAsync(db, resolvedOwner, ct);
+            conflict ??= await db.SaveCatchingConcurrencyAsync(ct);
+            if (conflict is null)
             {
                 if (boundary is not null)
-                    await boundary.ReachedAsync("settlement-before-save", task.Id, task.Id, ct);
-                conflict = await db.SaveCatchingConcurrencyAsync(ct);
+                    await boundary.ReachedAsync("settlement-before-commit", task.Id, task.Id, ct);
+                await transaction.CommitAsync(ct);
             }
             if (conflict is null)
                 observation.Completed();
@@ -5057,7 +5044,7 @@ public sealed partial class AgentTaskReplyService
         using (await SettleRefinementsAsync(services, db, task, turn.Boundary, now, ct))
         {
             completion = await AddCompletionObligationAsync(db, task, settlementEvent, body, ct, git: gitHeader);
-            await db.SaveAsync(ct);
+            if (!await SaveBlockAsync(db, task, ct)) return;
         }
 
         if (task.ReportNudgeMessageId is Guid nudgeId)
@@ -5081,6 +5068,15 @@ public sealed partial class AgentTaskReplyService
 
         if (completion is not null) await DeliverCompletionObligationAsync(completion, ct);
         await PublishAsync(task, ct);
+    }
+
+    private static async Task<bool> SaveBlockAsync(IAgentTaskReplyStore db, AgentTask task, CancellationToken ct)
+    {
+        await using var transaction = await db.BeginAsync(ct);
+        if (!await db.TryLockSettlementAsync(task, ct)) return false;
+        await db.SaveAsync(ct);
+        await transaction.CommitAsync(ct);
+        return true;
     }
 
     private static string DescribeReported(

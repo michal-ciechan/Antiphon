@@ -3731,12 +3731,11 @@ public sealed partial class AgentTaskDispatcher
             // The FailNeverStartedAsync tail, minus its KillAsync. Nothing here may be destructive:
             // the whole justification for acting is that the session is already gone, so if that
             // evidence is ever wrong a kill would be the CARD-0056 disaster rather than tidiness.
-            await FailAndNotifyAsync(
+            if (await FailAndNotifyAsync(
                 task, classifiedReason, CommitRecoveryObligations.DeadSessionReconcilerSweep, ct,
-                classified.FailureCode, orphaned: pending);
-
+                classified.FailureCode, orphaned: pending))
+                failed++;
             _deadSessions.Forget(task.Id);
-            failed++;
         }
 
         return failed;
@@ -3750,7 +3749,18 @@ public sealed partial class AgentTaskDispatcher
     /// </summary>
     private async Task RecoverLostDeadSessionFailureNoteAsync(AgentTask task, CancellationToken ct)
     {
-        var existing = await _store.FindLostDeadSessionNoteAsync(task.Id, ct);
+        var existing = await _store.FindLostDeadSessionNoteAsync(task.Id, task.CompletedAt, ct);
+        if (existing?.NotificationId is Guid notificationId)
+        {
+            // A crash can leave just the outbox row. Its unique key also covers a concurrent scan.
+            if (_scopeFactory is not null)
+            {
+                await using var scope = _scopeFactory.CreateAsyncScope();
+                await scope.ServiceProvider.GetRequiredService<AgentTaskLandNotificationService>()
+                    .ReconcileAsync(notificationId, ct);
+            }
+            return;
+        }
         if (existing is not null)
         {
             await _store.Queue.ApplyCompletionStampAsync(task.Id, existing.ContentDigest, existing.CreatedAt, ct);
@@ -4283,8 +4293,7 @@ public sealed partial class AgentTaskDispatcher
         var reason = $"Unsafe cleanup approval in session {sessionId}: watchdog selected No for "
             + "a dangerous rm operation on a possibly-empty variable path. The task is Failed. "
             + "The live session was not killed; inspect it before deciding whether to retry.";
-        await FailAndNotifyAsync(task, reason, "unsafe-rm-refusal", ct);
-        return true;
+        return await FailAndNotifyAsync(task, reason, "unsafe-rm-refusal", ct);
     }
 
     /// <summary>
@@ -4464,8 +4473,7 @@ public sealed partial class AgentTaskDispatcher
                 + $" transcript file {bindRefusal.UnreportedJsonlPath} carries the brief and no report";
         }
 
-        await FailAndNotifyAsync(task, reason, "overdue-task deadline", ct, orphaned: pending);
-        return true;
+        return await FailAndNotifyAsync(task, reason, "overdue-task deadline", ct, orphaned: pending);
     }
 
     /// <summary>
@@ -5052,7 +5060,7 @@ public sealed partial class AgentTaskDispatcher
 
     }
 
-    private async Task FailAndNotifyAsync(
+    private async Task<bool> FailAndNotifyAsync(
         AgentTask task, string reason, string sweep, CancellationToken ct,
         AgentTaskFailureCode? failureCode = null,
         IReadOnlyList<CommitRecoveryObligations.Pending>? orphaned = null,
@@ -5074,6 +5082,13 @@ public sealed partial class AgentTaskDispatcher
             git = guidance.Git;
             warning = guidance.Warning;
         }
+        // A preflight claim already holds the task lock. Sweeps have only a snapshot.
+        await using var edit = _store.InTransaction ? null : await _store.BeginAsync(ct);
+        if (edit is not null && !await _store.Replies.TryLockSettlementAsync(task, ct))
+        {
+            await _store.ReloadAsync(task, ct);
+            return false;
+        }
         if (ordered is { Count: > 0 })
         {
             // Tracked before FailAsync so its SaveChangesAsync commits them with the Failed status.
@@ -5082,6 +5097,11 @@ public sealed partial class AgentTaskDispatcher
                 _store.Tasks.AddTaskEvent(CommitRecoveryObligations.Abandon(p, sweep, reason, abandonedAt));
         }
         var notification = await FailAsync(task, reason, ct, failureCode, warning: warning, git: git);
+        if (edit is not null)
+        {
+            await edit.CommitAsync(ct);
+            await ReleaseFailedTaskAsync(task);
+        }
         // CARD-2448 D-6: a dead Merge helper writes the same owner land warning the reply and cancel paths
         // write; the request stays NeedsResolution. FailAsync has already saved Failed, so this lands in the
         // save below, not atomically with it, and a later sweep does not fail the helper again.
@@ -5097,30 +5117,31 @@ public sealed partial class AgentTaskDispatcher
             await ReleaseTaskConsumersAsync(task);
         }
 
-        await NotifyFailedTaskAsync(task, reason, sweep, notification, warning, git, ct);
+        await NotifyFailedTaskAsync(task, reason, sweep, notification, ct);
+        return true;
+    }
+
+    // Keep multiline recovery guidance in the header when the report fit inline.
+    internal static string FailureHeader(string body, string reason)
+    {
+        var suffix = "\n\n" + reason.ReplaceLineEndings("\n");
+        return body.EndsWith(suffix, StringComparison.Ordinal) ? body[..^suffix.Length] : body.Split('\n')[0];
     }
 
     private async Task NotifyFailedTaskAsync(
         AgentTask task, string reason, string sweep, AgentTaskLandNotification? notification,
-        string? warning, string? git, CancellationToken ct)
+        CancellationToken ct)
     {
-        if (task.ReplyTo == AgentTaskReplyTo.Session && task.ParentSessionId is Guid parentSession)
+        if (notification?.ParentSessionId is Guid parentSession)
         {
-            // A pre-dispatch failure already owns its immutable payload. Immediate delivery
-            // and recovery must use that same event identity, including after a lost insert.
-            var note = notification is null
-                ? DelegationReportFormatter.BuildCompletionNote(task, _settings, reason, warning: warning, git: git,
-                    land: await LandCompletionFacts.LoadAsync(_store.Tasks.LandCompletion, task, ct))
-                : null;
-            var body = notification?.Body ?? note!.Body;
             try
             {
                 await _queue.EnqueueAsync(
-                    parentSession, body, MessageSendMode.WhenIdle, ct,
+                    parentSession, notification.Body, MessageSendMode.WhenIdle, ct,
                     QueuedMessageOrigin.Delegation, $"task:{task.RootTaskId:N}",
-                    task.Id, notification?.ContentDigest ?? DelegationNoteDigest.Compute(reason),
-                    note?.Header ?? body.Split('\n')[0], sourceLandNotificationId: notification?.Id,
-                    afterLandQueueInsert: notification is null ? null : (_, token) =>
+                    task.Id, notification.ContentDigest,
+                    FailureHeader(notification.Body, reason), sourceLandNotificationId: notification.Id,
+                    afterLandQueueInsert: (_, token) =>
                         _store.Queue.ApplyCompletionStampAsync(task.Id, notification.ContentDigest, UtcNow(), token));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -7380,10 +7401,9 @@ public sealed partial class AgentTaskDispatcher
     internal async Task FailWedgedAtLimitAsync(Guid taskId, Guid sessionId, CancellationToken ct)
     {
         var task = await _store.Tasks.FindTaskTrackedAsync(taskId, ct);
-        if (task is null)
+        if (task?.AgentSessionId != sessionId || task.Status != AgentTaskStatus.Dispatched
+            || !await FailAndNotifyAsync(task, BootWedgeFailedReason, "boot-wedge", ct))
             return;
-
-        await FailAndNotifyAsync(task, BootWedgeFailedReason, "boot-wedge", ct);
         try
         {
             await _sessions.KillAsync(sessionId, ct);
@@ -8729,7 +8749,7 @@ public sealed partial class AgentTaskDispatcher
 
     private async Task<AgentTaskLandNotification?> FailAsync(
         AgentTask task, string reason, CancellationToken ct, AgentTaskFailureCode? failureCode = null,
-        Guid? deliveryFailureNotificationId = null, string? warning = null, string? git = null)
+        string? warning = null, string? git = null)
     {
         var now = UtcNow();
         task.Status = AgentTaskStatus.Failed;
@@ -8737,7 +8757,7 @@ public sealed partial class AgentTaskDispatcher
         task.FailureCode = failureCode;
         task.CompletedAt = now;
         task.ConcurrencyToken = Guid.NewGuid();
-        var notification = await StageFailureAsync(task, reason, now, deliveryFailureNotificationId, warning, git, ct);
+        var notification = await StageFailureAsync(task, reason, now, null, warning, git, ct);
         await _store.SaveAsync(ct);
         // CARD-0664 D-2: outside a claim transaction the Failed status is committed now; inside
         // one, the claim path calls ReleaseTaskConsumersAsync after its own commit.
@@ -8761,8 +8781,7 @@ public sealed partial class AgentTaskDispatcher
         _store.Tasks.AddTaskEvent(failedEvent);
         await TaskSupervisionNoticeWriter.RecordFailureAsync(_store.Replies.SupervisionNotices, task, failedEvent, now, ct);
         AgentTaskLandNotification? notification = null;
-        if ((deliveryFailureNotificationId is not null || task.DispatchedAt is null)
-            && task.ReplyTo == AgentTaskReplyTo.Session && task.ParentSessionId is not null)
+        if (task.ReplyTo == AgentTaskReplyTo.Session && task.ParentSessionId is not null)
         {
             var note = DelegationReportFormatter.BuildCompletionNote(task, _settings, reason, warning: warning, git: git,
                 land: await LandCompletionFacts.LoadAsync(_store.Tasks.LandCompletion, task, ct));
@@ -8777,8 +8796,7 @@ public sealed partial class AgentTaskDispatcher
             _store.Add(notification);
             // The outbox owns delivery independently of optional checks and their budget.
             // Do not leave a legacy reminder armed to submit this same failure again.
-            if (task.DispatchedAt is null)
-                task.NextCheckAt = null;
+            task.NextCheckAt = null;
         }
         return notification;
     }

@@ -99,9 +99,9 @@ public sealed partial class AgentTaskDispatcher
                     return MissingBriefResult.Relaunched;
                 }
 
-                await FailAndNotifyAsync(task, "Dispatch brief not delivered within five minutes after one relaunch. "
-                    + "No input attempt or user prompt was recorded.", "missing dispatch brief", ct);
-                return MissingBriefResult.Failed;
+                return await FailAndNotifyAsync(task, "Dispatch brief not delivered within five minutes after one relaunch. "
+                    + "No input attempt or user prompt was recorded.", "missing dispatch brief", ct)
+                    ? MissingBriefResult.Failed : MissingBriefResult.Declined;
             }
             finally
             {

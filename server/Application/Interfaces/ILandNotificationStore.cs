@@ -15,6 +15,8 @@ public interface ILandNotificationStore
     Task<DateTime?> SessionStartedAtOrDefaultByIdAsync(Guid id, CancellationToken ct);
     /// <summary>The session with only its id and its two folders. Untracked.</summary>
     Task<AgentSession?> SessionFolderByIdAsync(Guid id, CancellationToken ct);
+    Task<CurrentTaskEnd?> CurrentEndAsync(Guid notificationId, CancellationToken ct);
+    Task<Guid?> StandingSuccessorAsync(Guid sessionId, CancellationToken ct);
     Task<Guid> RootTaskIdByIdAsync(Guid id, CancellationToken ct);
     Task<SessionQueuedMessage?> MessageBySourceNotificationAsync(Guid id, CancellationToken ct);
     Task<SessionQueuedMessage> MessageByIdAsync(Guid id, CancellationToken ct);
@@ -22,6 +24,13 @@ public interface ILandNotificationStore
     Task StampCompletionAsync(Guid taskId, string digest, DateTime at, CancellationToken ct);
     Task<AgentTaskStatus?> TaskStatusAsync(Guid taskId, CancellationToken ct);
     Task<bool?> RequestPendingAsync(Guid requestId, CancellationToken ct);
+}
+
+public sealed record CurrentTaskEnd
+{
+    public required Guid NotificationId { get; init; }
+    public required Guid RootTaskId { get; init; }
+    public string? FailureReason { get; init; }
 }
 
 public sealed record LandSessionScan(SessionStatus Status, DateTime StartedAt);
