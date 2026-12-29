@@ -20,7 +20,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="../../scripts/lib/LeaseTempDirectory.cs" Link="Infrastructure/LeaseTempDirectory.cs" />
     <Compile Include="..\..\server\Infrastructure\Git\*.cs" Exclude="..\..\server\Infrastructure\Git\LocalGitCodeHost.cs;..\..\server\Infrastructure\Git\ReviewIntakeGit.cs" />
     <Compile Include="..\..\server\Application\Services\GitRepositoryProbeCache.cs" />
     <Compile Include="..\..\server\Application\Services\GitWorkspaceService.cs" />
