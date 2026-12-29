@@ -11,6 +11,14 @@ Base `10f6257286f4c810ae7947f29344b1472583d3b2`. Code task `480ff248`. Restart n
 | R-1 | Run the named policy, platform, layering and mechanical contract guards. |
 | R-2 | Compare normalized per-file selections from the full base to the final source for all index paths. Account for every removal and the affected hand-table rows. Run evidence-diff and merge-tree. |
 
+Round 2 repair starts at `37ea4e92cfe1f03bbbc1daca6f104dc54a3457db` (Code `c0692117`).
+V-5 covers automatic Compose reader selection after additions and renames.
+V-6 requires the priced rows to preserve each selector row by project and platform,
+including partial declarations, shared names and method prefixes. Refuse a difference by name.
+Compare the cut range `da3bc3e5b5608e7db75595c1bd32349756c6d33e..812a013327b42071fa8e8bb919451f30638be162`
+against the discovery inventory of task `a80b0f1b`. CP-9 is the repair red row.
+CP-2 and CP-10 include those cases on green. CP-1 is historical.
+
 The invariant is that each affected reader still has a filter on its real test project and platform. No full assembly or unbounded class run is required. The selector runs in process. The handoff class uses isolated PostgreSQL and its existing in-process endpoint fixture. C540 uses the Windows-only land delivery fixture and takes its own slot. The changed script library shares the scripts project build with its selector tests and affected script rows.
 
 ### Checkpoints
@@ -25,6 +33,8 @@ The invariant is that each affected reader still has a filter on its real test p
 | CP-6 | fix | tests/Antiphon.Tests.Invariants | invariants | `/*/*/(TestFixtureCleanupGuardTests*)\|(DerivedImpactIndexInvariantTests*)/*` | R-1, R-2 | both classes, 0 failed | 2 | 5 | true |
 | CP-7 | fix | tests/Antiphon.Tests.Release | legacy-restart | `/*/*/C2607ImpactReleaseTests/C2607_RestartAttemptMatchesExecutor` | R-2 | C2607_RestartAttemptMatchesExecutor, 0 failed | 1 | 6 | true |
 | CP-8 | windows | tests/Antiphon.E2E | native-delivery | `/*/*/DispatchBaseWarningDeliveryE2ETests/C540_PreTypingCrashRecoversWarnings` | V-2 | C540_PreTypingCrashRecoversWarnings, 0 failed | 1 | 7 | true |
+| CP-9 | repair-red | tests/Antiphon.Tests.Scripts | repair | `/*/*/(ImpactedClassesSelectorTests*)\|(MergeSubsetPlanTests*)/(C1983_compose_follows*)\|(C2881*)` | V-5, V-6 | 3 executed, 3 fail | 3 | 4 | true |
+| CP-10 | fix | CP-2 | plan | `/*/*/(MergeSubsetPlanTests*)\|(MergeHighRadiusSubsetTests*)/*` | V-6 | both classes, 0 failed | 2 | 6 | true |
 
 CP-8 uses the real Windows pty path in `LandDeliveryFixture.InitializeAsync`. The Linux
 worktree can verify the emitted Windows filter. Native execution requires a Windows runner.

@@ -1631,6 +1631,49 @@ public sealed partial class ImpactedClassesSelectorTests
     private const string RunnerComposeTemp = "docker-compose." + "server2-runner.temp.yml";
 
     [Test]
+    public void C1983_compose_follows_new_and_renamed_readers_through_helpers()
+    {
+        var scratch = Directory.CreateTempSubdirectory("compose-readers-").FullName;
+        try
+        {
+            WriteScratch(scratch, "tests/Antiphon.Tests/Antiphon.Tests.csproj", TestProjectFile);
+            WriteScratch(scratch, "tests/impacted-classes.json", """{"schema":1,"kinds":[]}""");
+            WriteScratch(scratch, "tests/derived-impact-index.json", $$"""
+                {"schema":1,"cappedPaths":[],"edges":[{"path":"{{RunnerComposeBase}}","classes":["RemoteScriptContractTests"]}]}
+                """);
+            WriteScratch(scratch, "tests/Antiphon.Tests/Readers.cs", $$"""
+                class RetiredTempContainerDockerTests {}
+                class RollingVolumeRecycleDockerTests {}
+                class RunnerLinuxCompilerPolicyTests {}
+                class VolumeRetirementDockerTests {}
+                class VolumeRetirementPublicationTests {}
+                partial class RemoteScriptContractTests
+                {
+                    [Test] void NewReader() => File.ReadAllText(Path.Combine(root, "{{RunnerComposeBase}}"));
+                    [Test] void Renamed() => Prepare();
+                    [Test] void Census() => C1374CensusProbes.Check(host: true);
+                    [Test] void Docs() => text.ShouldContain("{{RunnerComposeBase}}");
+                    [Test] void Overlay() => File.ReadAllText("{{RunnerComposeTemp}}");
+                    [Test] void StaticOnly() => C1008HostFixture.RequireNativeLinux();
+                }
+                """);
+            WriteScratch(scratch, "tests/Antiphon.Tests/Helpers.cs", """
+                partial class RemoteScriptContractTests
+                {
+                    void Prepare() => Create();
+                    C1008HostFixture Create() => new();
+                }
+                """);
+            var result = ImpactedClassesRun.Select(scratch, "--path", RunnerComposeBase, "--json");
+            result.Exit.ShouldBe(0, result.Text);
+            using var json = JsonDocument.Parse(result.Stdout);
+            FilterRows(json.RootElement, "filters").Single(row => row.Filter.Contains("/RemoteScriptContractTests/"))
+                .Filter.ShouldBe("/*/*/RemoteScriptContractTests/(Census*)|(NewReader*)|(Renamed*)");
+        }
+        finally { DeleteTree(scratch); }
+    }
+
+    [Test]
     [Arguments(RunnerComposeBase)]
     [Arguments(RunnerComposeTemp)]
     public async Task C1983_runner_compose_selects_readers_and_binds_remote_methods(string compose)
