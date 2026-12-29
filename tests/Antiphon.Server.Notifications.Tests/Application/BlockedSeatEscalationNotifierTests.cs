@@ -72,6 +72,35 @@ public class BlockedSeatEscalationNotifierTests
         (await h.TaskAsync(id)).Status.ShouldBe(AgentTaskStatus.Blocked);
     }
 
+    /// <summary>A task deleted while its page went out cannot take the receipt. That is its own failure: the next
+    /// task's receipt must be saved, or it is paged again on every sweep.</summary>
+    [Test]
+    public async Task A_task_deleted_during_its_page_does_not_cost_the_next_task_its_receipt()
+    {
+        var producer = new FirstSendProducer();
+        await using var h = await Harness.CreateAsync(producer);
+        await h.SeedChannelAsync();
+        var one = await h.SeedAsync();
+        var firstHosts = h.Seats.Current.Hosts;
+        Guid[] tasks = [one, await h.SeedAsync()];
+        h.Seats.Publish(new SeatOccupancySnapshot(h.Clock.GetUtcNow().UtcDateTime, [.. firstHosts, .. h.Seats.Current.Hosts]));
+        Guid Paged(ChannelReply reply) => tasks.Single(id => reply.Text!.Contains($"task {id.ToString("N")[..8]}"));
+        producer.OnFirstSend = async reply =>
+        {
+            var gone = Paged(reply);
+            await using var other = h.NewDb();
+            await other.AgentTaskEvents.Where(e => e.AgentTaskId == gone).ExecuteDeleteAsync();
+            (await other.AgentTasks.Where(t => t.Id == gone).ExecuteDeleteAsync()).ShouldBe(1);
+        };
+
+        await h.Notifier.SweepAsync(CancellationToken.None);
+        var next = tasks.Single(id => id != Paged(producer.Sent[0]));
+        (await h.EventsAsync(next)).Count(IsSeatStamp).ShouldBe(1);
+        await h.Notifier.SweepAsync(CancellationToken.None);
+
+        producer.Sent.Count(reply => Paged(reply) == next).ShouldBe(1);
+    }
+
     [Test]
     public async Task C1803_UnderTheBoundDoesNotPage()
     {
@@ -434,7 +463,7 @@ public class BlockedSeatEscalationNotifierTests
                 Clock, NullLogger<BlockedSeatEscalationNotifier>.Instance);
         }
 
-        private AppDbContext NewDb() =>
+        public AppDbContext NewDb() =>
             new(TestDbFixture.CreateDbContextOptions(_schema.ConnectionString));
     }
 
