@@ -245,7 +245,7 @@ Windows process-start cost, with a fake broker and the existing process limiter.
 Only the synthetic environment keys need setup and restoration under isolation.
 The A2A assertions reuse the loopback host, in-memory store and fake launchers.
 They check warnings and the saved outcome without another turn, sleep, loopback request
-or rebuild. The exact red filters cover the IDs, three cleanup regressions, two
+or rebuild. The exact red filters cover the IDs, three cleanup regressions, three
 stderr variants and four A2A arguments. The two whole checkpoint projects are
 required for binding parity. Their existing real Git, native process and compiler
 fixtures dominate the cost. Final uses one analyzer-enabled build per project and
