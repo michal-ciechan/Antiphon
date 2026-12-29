@@ -225,10 +225,15 @@ public class FakeGrokContractTests
         var cwd = Path.Combine(Path.GetTempPath(), $"fakegrok-cwd-{Guid.NewGuid():N}");
         Directory.CreateDirectory(cwd);
         var sessionId = Guid.NewGuid().ToString("D");
+        var shapePath = Path.Combine(cwd, "input-shape.txt");
         try
         {
             await using var runner = await LaunchReadyFakeAsync(
-                env: new Dictionary<string, string> { ["GROK_HOME"] = home },
+                env: new Dictionary<string, string>
+                {
+                    ["GROK_HOME"] = home,
+                    ["ANTIPHON_FAKE_INPUT_SHAPE_REPORT"] = shapePath,
+                },
                 args: ["--cwd", cwd, "--session-id", sessionId]);
 
             var body = "HEAD first line of a big paste\n"
@@ -238,39 +243,30 @@ public class FakeGrokContractTests
             await Task.Delay(25);
             await runner.WriteAsync("\r");
 
-            var intact = await runner.WaitForOutputAsync(
-                s =>
-                {
-                    var flat = FlattenLfSubmitEcho(s);
-                    return System.Text.RegularExpressions.Regex.IsMatch(
-                        flat, @"SUBMITTED:(?:(?!FAKE response).)*HEAD first line(?:(?!FAKE response).)*TAIL last line");
-                },
-                TimeSpan.FromSeconds(5));
-            intact.ShouldBeTrue("LF endings must stay in the composer and submit as one turn");
-            // Measured 1.0.5: LFs are DROPPED — lines join with NO separator ("…big pasteline 1 …").
-            // The SUBMITTED echo escapes surviving newlines as \n, so their absence pins the drop.
-            runner.SnapshotText().ShouldContain("big pasteline 1");
-            runner.SnapshotText().ShouldNotContain("SUBMITTED:HEAD first line of a big paste\\n");
-
+            // Judged by the session record, not by the screen: the echoed body wraps at column 120 inside
+            // "TAIL last line", and what the console writes at a wrap differs between Windows versions.
             var updatesPath = Path.Combine(
                 home, "sessions", Uri.EscapeDataString(Path.GetFullPath(cwd)), sessionId, "updates.jsonl");
-            var updates = await WaitForUpdatesAsync(updatesPath, "\"stop_reason\":\"end_turn\"");
-            var submittedBodies = new List<string>();
-            var completedTurns = 0;
-            foreach (var line in updates.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            // Measured 1.0.5: LFs are DROPPED, so the lines join with NO separator ("...big pasteline 1 ...").
+            var expected = body.Replace("\n", "");
+            var turns = await ReadLfTurnsAsync(updatesPath);
+            for (var wait = Stopwatch.StartNew(); turns.StopReasons.Count == 0 && wait.Elapsed < TimeSpan.FromSeconds(10);)
             {
-                using var doc = JsonDocument.Parse(line);
-                var update = doc.RootElement.GetProperty("params").GetProperty("update");
-                var kind = update.GetProperty("sessionUpdate").GetString();
-                if (kind == "user_message_chunk")
-                    submittedBodies.Add(update.GetProperty("content").GetProperty("text").GetString()!);
-                if (kind == "turn_completed")
-                    completedTurns++;
+                await Task.Delay(50);
+                turns = await ReadLfTurnsAsync(updatesPath);
             }
-            submittedBodies.Count.ShouldBe(1, "LF body must produce exactly one native user message chunk");
-            submittedBodies.Single().ShouldBe(
-                body.Replace("\n", ""), "native LF submit must contain the entire body with only LFs dropped");
-            completedTurns.ShouldBe(1, "LF body must complete exactly one native turn");
+
+            if (!turns.Bodies.SequenceEqual([expected]))
+            {
+                await Task.Delay(TimeSpan.FromSeconds(3)); // a body submitted in parts: let the last part arrive
+                turns = await ReadLfTurnsAsync(updatesPath);
+            }
+
+            var facts = LfFacts(runner, turns, await ReadOrErrorAsync(shapePath));
+            turns.Bodies.Count.ShouldBe(1, "LF body must produce exactly one native user message chunk. " + facts);
+            turns.Bodies.Single().ShouldBe(
+                expected, "native LF submit must contain the entire body with only LFs dropped. " + facts);
+            turns.StopReasons.ShouldBe(["end_turn"], "LF body must complete exactly one native turn. " + facts);
 
             await runner.KillAsync(TimeSpan.FromSeconds(2));
         }
@@ -281,20 +277,48 @@ public class FakeGrokContractTests
         }
     }
 
-    // Inbox conhost inserts CR/LF and backspaces when the submitted echo wraps at 120 columns.
-    // Normalize that echo only; the native-log assertion compares the actual submitted body.
-    internal static string FlattenLfSubmitEcho(string output) =>
-        output.Replace("\r", "").Replace("\n", "").Replace("\u0008", "");
+    private sealed record LfTurns(List<string> Bodies, List<string> StopReasons);
 
-    [Test]
-    [Category("Unit")]
-    public void Lf_submit_echo_flattens_console_wrap_backspaces_and_line_endings()
+    private static async Task<LfTurns> ReadLfTurnsAsync(string updatesPath)
     {
-        var echoed = "SUBMITTED:HEAD first\r\n line\r\nTAIL last\u0008 line\u0009\r\nFAKE response";
+        var turns = new LfTurns([], []);
+        if (!File.Exists(updatesPath))
+            return turns;
+        foreach (var line in await LiveFixtureText.ReadCompleteLinesWithRetryAsync(updatesPath))
+        {
+            using var doc = JsonDocument.Parse(line);
+            var update = doc.RootElement.GetProperty("params").GetProperty("update");
+            var kind = update.GetProperty("sessionUpdate").GetString();
+            if (kind == "user_message_chunk")
+                turns.Bodies.Add(update.GetProperty("content").GetProperty("text").GetString()!);
+            if (kind == "turn_completed")
+                turns.StopReasons.Add(update.GetProperty("stop_reason").GetString()!);
+        }
+        return turns;
+    }
 
-        FlattenLfSubmitEcho(echoed).ShouldBe(
-            "SUBMITTED:HEAD first lineTAIL last line\u0009FAKE response",
-            "LF submit echo must remain intact across console wrap artifacts");
+    /// <summary>
+    /// What tells the causes of a red apart without a second Windows run. CR in the input: the console turned LF into
+    /// CR. A burst of nothing but LF: the fake took it for Enter. Neither, and no record: the input did not arrive.
+    /// </summary>
+    private static string LfFacts(PtyAgentRunner runner, LfTurns turns, string inputShape)
+    {
+        var raw = runner.SnapshotText();
+        var from = Math.Max(0, raw.IndexOf("SUBMITTED:", StringComparison.Ordinal) - 100);
+        var escaped = JsonSerializer.Serialize(
+            raw[from..],
+            new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+        return $"os={Environment.OSVersion.Version}; user records={turns.Bodies.Count} "
+            + $"(lengths {string.Join(",", turns.Bodies.Select(b => b.Length))}); "
+            + $"finished turns={string.Join(",", turns.StopReasons)}; "
+            + $"input bursts=[{inputShape.TrimEnd().Replace("\n", " | ")}]; "
+            + $"raw output from {from} of {raw.Length}: {escaped[..Math.Min(escaped.Length, 2000)]}";
+    }
+
+    private static async Task<string> ReadOrErrorAsync(string path)
+    {
+        try { return await LiveFixtureText.ReadWithRetryAsync(path); }
+        catch (Exception ex) { return ex.GetType().Name; }
     }
 
     [Test]
