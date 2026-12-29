@@ -37,6 +37,17 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
     /// </summary>
     public const string HeldSupersededCode = "held_superseded_by_terminal_outcome";
 
+    private static bool IsTaskEnd(AgentTaskLandNotification note) =>
+        !note.IsLegacy && (note.Kind == LandNotificationKind.DeliveryFailure || TaskCompletionNotification.HasSnapshot(note));
+
+    internal static void CloseObsoleteEnd(AgentTaskLandNotification note, DateTime now)
+    {
+        note.State = LandNotificationState.NotRequired;
+        note.LastErrorCode = "task_end_superseded";
+        note.LastErrorAt = now;
+        note.ConcurrencyToken = Guid.NewGuid();
+    }
+
     private int MaxAttempts() => Math.Max(1,
         (supervision?.Value ?? new SupervisionSettings()).DeliveryVerification.MaxDeliveryAttempts);
 
@@ -108,6 +119,13 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
                 await uow.SaveAsync(ct);
                 return;
             }
+            // A Fresh start normally moves the Pending row. If the server stopped before
+            // enqueue, follow the same standing owner when recovering the saved note.
+            var end = IsTaskEnd(note);
+            if (end && note.QueueMessageId is null && destination.Status is SessionStatus.Stopped or SessionStatus.Failed
+                && await store.StandingSuccessorAsync(session, ct) is Guid successor)
+                session = successor;
+
             // C488: the create and relink sites below wake once. A row already linked at the
             // start of this pass is the lost-wakeup case and must not be counted twice.
             var linkedBeforeThisPass = note.QueueMessageId is not null;
@@ -143,8 +161,16 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
                     await SettleHeldSupersededAsync(note, now, ct);
                     return;
                 }
-                var destinationStatus = await store.SessionStatusByIdAsync(session, ct);
-                if (destinationStatus is SessionStatus.Stopped or SessionStatus.Failed)
+                var current = end ? await store.CurrentEndAsync(note.Id, ct) : null;
+                if (end && current is null)
+                {
+                    CloseObsoleteEnd(note, now);
+                    await uow.SaveAsync(ct);
+                    return;
+                }
+                // An unattempted completion belongs in the movable queue even while stopped.
+                var destinationStatus = end ? destination.Status : await store.SessionStatusByIdAsync(session, ct);
+                if (!end && destinationStatus is SessionStatus.Stopped or SessionStatus.Failed)
                 {
                     note.State = LandNotificationState.DestinationUnavailable;
                     note.LastErrorCode = "destination_" + destinationStatus.ToString().ToLowerInvariant();
@@ -186,11 +212,12 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
                 var conversationKey = legacyCheck
                     ? $"check:{note.TaskId:N}"
                     : IsCompletionNoteKind(note.Kind)
-                    ? $"task:{await store.RootTaskIdByIdAsync(note.TaskId, ct):N}"
+                    ? $"task:{current?.RootTaskId ?? await store.RootTaskIdByIdAsync(note.TaskId, ct):N}"
                     : note.Kind == LandNotificationKind.ProviderInputWait ? $"provider-wait:{note.Id:N}" : $"land:{note.Id:N}";
                 await messages.EnqueueAsync(session, note.Body, MessageSendMode.WhenIdle, ct,
                     legacyCheck ? QueuedMessageOrigin.Check : QueuedMessageOrigin.Delegation, conversationKey, note.TaskId, note.ContentDigest,
-                    completion?.NoteHeader ?? note.Body.Split('\n')[0], onCreated: message => note.QueueMessageId = message,
+                    completion?.NoteHeader ?? (current?.FailureReason is string reason
+                        ? AgentTaskDispatcher.FailureHeader(note.Body, reason) : note.Body.Split('\n')[0]), onCreated: message => note.QueueMessageId = message,
                     deliverIfIdle: false, sourceLandNotificationId: note.Id,
                     afterLandQueueInsert: boundary is null ? null : (queueId, token) => boundary.ReachedAsync("queue-inserted", note.TaskId, queueId, token),
                     holdUntil: completion is { DistillRequested: true, DistillMode: OutputDistillerMode.Apply } ? completion.DistillDeadlineAt : null,
@@ -231,6 +258,8 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
             }
             // CARD-0747: a completion row carried to a successor session was delivered there.
             var carried = ReceiptScanTarget.FollowsCarriedCompletion(note, row)
+                || end && row.Status == QueuedMessageStatus.Pending && row.DeliveryAttempts == 0
+                    && row.AgentSessionId != session && row.SourceLandNotificationId == note.Id && row.ContentDigest == note.ContentDigest
                 ? await store.SessionScanByIdAsync(row.AgentSessionId, ct)
                 : null;
             var deliveredTo = carried is null ? session : row.AgentSessionId;
@@ -249,6 +278,18 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
                 note.State = LandNotificationState.Canceled;
                 note.LastErrorCode = "queue_canceled_unconfirmed";
                 await uow.SaveAsync(ct);
+                return;
+            }
+            if (end && linkedBeforeThisPass && row.Status == QueuedMessageStatus.Pending
+                && row.DeliveryAttempts == 0 && await store.CurrentEndAsync(note.Id, ct) is null)
+            {
+                if (await messages.CancelPendingIfUntypedAsync(row.AgentSessionId, row.Id, ct,
+                        busySessions is null ? null : ScanQueueLockWait))
+                {
+                    CloseObsoleteEnd(note, now);
+                    await uow.SaveAsync(ct);
+                }
+                else uow.Discard();
                 return;
             }
             if (note.Kind == LandNotificationKind.Held && row.Status == QueuedMessageStatus.Pending
@@ -578,7 +619,7 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
 
     /// <summary>
     /// A land note is terminal once its request is no longer pending; a note without a request
-    /// (completion, delivery failure, dispatch base) once its task is Succeeded, Failed or Canceled.
+    /// (completion, delivery failure, dispatch base) once its task is Succeeded, Failed or Canceled. A reported Blocked end ages out too.
     /// A missing request or task, a provider wait and a legacy Check note never are.
     /// </summary>
     private async Task<bool> IsTerminalAsync(AgentTaskLandNotification note, CancellationToken ct)
@@ -586,7 +627,8 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
         if (note.Kind is LandNotificationKind.ProviderInputWait or LandNotificationKind.LegacyCheckNote) return false;
         if (note.RequestId is not null) return await RequestTerminalAsync(note, ct);
         var status = await store.TaskStatusAsync(note.TaskId, ct);
-        return status is AgentTaskStatus.Succeeded or AgentTaskStatus.Failed or AgentTaskStatus.Canceled;
+        return status is AgentTaskStatus.Succeeded or AgentTaskStatus.Failed or AgentTaskStatus.Canceled
+            || status == AgentTaskStatus.Blocked && TaskCompletionNotification.HasSnapshot(note);
     }
 
     private async Task<bool> RequestTerminalAsync(AgentTaskLandNotification note, CancellationToken ct) =>

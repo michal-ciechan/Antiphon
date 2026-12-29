@@ -48,6 +48,32 @@ public sealed class LandNotificationStore(AppDbContext db) : ILandNotificationSt
     public Task<string> SessionCwdByIdAsync(Guid id, CancellationToken ct) =>
         LandNotificationReconcileQueries.SessionCwdById(db, id, ct);
 
+    // Check the source event, not the mutable result text. A retry can fail again and
+    // a reply can block again. The quota block deliberately has no completion time.
+    internal static IQueryable<CurrentTaskEnd> CurrentEnds(AppDbContext db, IQueryable<AgentTask> tasks) =>
+        from n in db.AgentTaskLandNotifications
+        join t in tasks on n.TaskId equals t.Id
+        join e in db.AgentTaskEvents on n.SourceEventId equals e.Id
+        where e.AgentTaskId == t.Id
+            && (t.CompletedAt == e.At || t.CompletedAt == null && t.Status == AgentTaskStatus.Blocked
+                && t.FailureCode == AgentTaskFailureCode.SubscriptionQuotaExceeded)
+            && (t.Status == AgentTaskStatus.Blocked && e.Type == AgentTaskEventType.Blocked
+                || t.Status == AgentTaskStatus.Failed && e.Type == AgentTaskEventType.Failed
+                || t.Status == AgentTaskStatus.Succeeded && e.Type == AgentTaskEventType.Completed
+                || t.Status == AgentTaskStatus.Canceled && e.Type == AgentTaskEventType.Canceled)
+        select new CurrentTaskEnd { NotificationId = n.Id, RootTaskId = t.RootTaskId, FailureReason = t.FailureReason };
+
+    public Task<CurrentTaskEnd?> CurrentEndAsync(Guid notificationId, CancellationToken ct) =>
+        CurrentEnds(db, db.AgentTasks).SingleOrDefaultAsync(e => e.NotificationId == notificationId, ct);
+
+    public Task<Guid?> StandingSuccessorAsync(Guid sessionId, CancellationToken ct) =>
+        (from previous in db.AgentSessions
+         join agent in db.Agents on previous.StandingAgentId equals agent.Id
+         join current in db.AgentSessions on agent.Id equals current.StandingAgentId
+         where previous.Id == sessionId && current.Id != sessionId
+             && agent.PersistentSessionId == current.Id.ToString()
+         select (Guid?)current.Id).SingleOrDefaultAsync(ct);
+
     public Task<Guid> RootTaskIdByIdAsync(Guid id, CancellationToken ct) =>
         LandNotificationReconcileQueries.RootTaskIdById(db, id, ct);
 

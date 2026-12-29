@@ -43,7 +43,7 @@ internal static class ReceiptScanTarget
     /// </summary>
     public static bool FollowsCarriedCompletion(AgentTaskLandNotification note, SessionQueuedMessage row)
     {
-        if (note.Kind != LandNotificationKind.TaskCompletion || note.IsLegacy) return false;
+        if (!AgentTaskLandNotificationService.IsCompletionNoteKind(note.Kind) || note.IsLegacy) return false;
         if (note.ParentSessionId is not Guid parent || parent == Guid.Empty) return false;
         if (row.AgentSessionId == Guid.Empty || row.AgentSessionId == parent) return false;
         if (row.SourceLandNotificationId != note.Id) return false;

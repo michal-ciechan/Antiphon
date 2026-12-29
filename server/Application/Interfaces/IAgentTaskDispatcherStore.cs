@@ -77,7 +77,7 @@ public sealed record DeadSessionSnapshotRow(
     int? ExitSignal, string? ExitStopIntentJson, string? RunnerId, DateTime StartedAt);
 
 /// <summary>An existing caller-note stamp. Untracked.</summary>
-public sealed record LostCompletionNoteRow(DateTime CreatedAt, string? ContentDigest);
+public sealed record LostCompletionNoteRow(DateTime CreatedAt, string? ContentDigest, Guid? NotificationId = null);
 
 /// <summary>Session start and runner store for an absence certificate. Untracked.</summary>
 public sealed record SessionStartRow(DateTime StartedAt, Guid? RunnerStoreId);
@@ -422,7 +422,7 @@ public interface IAgentTaskDispatcherStore
     /// <summary>Tracked <c>Count</c>, matching the overdue log.</summary>
     Task<int> CountSessionTranscriptsAsync(Guid sessionId, CancellationToken ct);
 
-    Task<LostCompletionNoteRow?> FindLostDeadSessionNoteAsync(Guid taskId, CancellationToken ct);
+    Task<LostCompletionNoteRow?> FindLostDeadSessionNoteAsync(Guid taskId, DateTime? completedAt, CancellationToken ct);
 
     Task<SessionStartRow?> ReadSessionStartAsync(Guid sessionId, CancellationToken ct);
 

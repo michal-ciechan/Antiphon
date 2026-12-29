@@ -186,6 +186,8 @@ public partial interface ISessionMessageQueueStore
 
     Task<TaskParentRow?> FindTaskParentAsync(Guid taskId, CancellationToken ct);
 
+    Task<List<AgentTaskLandNotification>> LockObsoleteEndsAsync(Guid[] taskIds, Guid[] notificationIds, CancellationToken ct);
+
     Task<List<AgentTaskLandNotification>> ListCompletionNotificationsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct);
 
     /// <summary>Sets CompletionDeliveryJson only where it is still null.</summary>
