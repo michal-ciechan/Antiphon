@@ -28,6 +28,10 @@ public sealed class PtyHostAdoptionStopTests
         AssertSpared(world, world.SessionId, world.ManifestPath);
         var held = await world.Runtime.KillAsync(world.SessionId, TimeSpan.Zero, ct);
         held.Status.ShouldBe("Starting");
+        var generationStop = await world.Runtime.KillGenerationAsync(world.SessionId,
+            held.AcceptedStartedAt.ShouldNotBeNull(), TimeSpan.Zero, ct);
+        generationStop.Outcome.ShouldBe(KillGenerationOutcomes.ExitUnconfirmed);
+        generationStop.Message.ShouldContain(world.StandIn.Id.ToString());
         var refusal = await Should.ThrowAsync<InvalidOperationException>(() =>
             world.Runtime.ReleaseSlotAsync(world.SessionId, "missing socket", TimeSpan.Zero, ct));
         refusal.Message.ShouldContain(world.StandIn.Id.ToString());
@@ -283,7 +287,8 @@ public sealed class PtyHostAdoptionStopTests
         await using var world = await PtyHostStrangerWorld.StartWithHostAsync(status: PtyHostStrangerWorld.StatusReplyMode.Resync);
         (await world.AdoptAsync(ct: ct)).ShouldBe(0);
         world.Requests.Count(r => r == nameof(AttachMessage)).ShouldBe(4);
-        AssertSpared(world, world.SessionId, world.ManifestPath);
+        AssertSpared(world, world.SessionId, world.ManifestPath, "pty_host_attach_resync");
+        world.Runtime.Get(world.SessionId).PendingMessage.ShouldContain("output");
         await AssertRelaunchRefused(world, ct);
         (await world.Runtime.SweepVanishedSessionsAsync(new SystemProcessLivenessProbe(), ct)).ShouldBeEmpty();
         world.Runtime.Get(world.SessionId).Status.ShouldBe("Running");
@@ -398,7 +403,9 @@ public sealed class PtyHostAdoptionStopTests
         var id = Guid.NewGuid();
         var path = PtyHostManifest.PathFor(settings.PtyHostManifestDir, id);
         var first = new SessionRunnerRuntime(Options.Create(settings), logger);
-        var launched = await first.StartAsync(Nonreader(id, root), ct);
+        RunnerSessionDto launched;
+        using (TestTiming.BeginPhase(TestPhaseKind.ProcessWait, "c1653-owned-real-host-launch"))
+            launched = await first.StartAsync(Nonreader(id, root), ct);
         var owned = TestSessionTeardown.CaptureHost(launched);
         using var child = Process.GetProcessById(launched.Pid.ShouldNotBeNull());
         var agent = (child.Id, child.StartTime.ToUniversalTime());
@@ -464,11 +471,12 @@ public sealed class PtyHostAdoptionStopTests
         refusal.Message.ShouldContain("already running");
     }
 
-    private static void AssertSpared(PtyHostStrangerWorld world, Guid id, string path)
+    private static void AssertSpared(PtyHostStrangerWorld world, Guid id, string path, string reason = "pty_host_stop_unproven")
     {
         world.StandIn.HasExited.ShouldBeFalse();
         world.Runtime.Get(id).Status.ShouldBe("Starting");
-        world.Runtime.Get(id).Pending.ShouldBe("pty_host_stop_unproven");
+        world.Runtime.Get(id).Pending.ShouldBe(reason);
+        world.Runtime.Get(id).PendingMessage.ShouldContain(world.StandIn.Id.ToString());
         world.ExitedEvents(id).ShouldBe(0);
         world.Runtime.Get(id).ExitStopIntent.ShouldBeNull();
         world.Logger.Text.ShouldContain("pty_host_stop_unproven");

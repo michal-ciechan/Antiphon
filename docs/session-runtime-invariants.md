@@ -249,7 +249,7 @@ checks below in every mode.
     <id>`) never kills `manifest.HostPid` or deletes its manifest: the session is a held pending
     row `pty_host_peer_unproven` (Starting, no SessionExited). The vanish sweep releases it as
     `Exited/ProcessVanished` once the host pid is dead at its start, exactly as S1's
-    `pty_host_identity_unproven`. A proven host's explicit protocol failure can still take the verified stop path.
+    `pty_host_identity_unproven`. A protocol failure also holds the row. Only a stop or release can authorize a forced stop.
   - Observe connects anyway and logs `pty_host_peer_mismatch (observe): session <id>` once per
     connect. Windows Observe does not set `CurrentUserOnly` (it would refuse, not log).
   - Under Owned, adopting a host still on `/tmp/antiphon-pty-<id>` logs
@@ -269,8 +269,13 @@ for connect, greeting, status and attach together. Startup then releases the API
 if a host never replied. An unproven or silent host retains its manifest, its session
 id and a visible Starting row with Pending set to `pty_host_stop_unproven` or the
 specific peer or identity reason. The liveness sweep retries unbound holds under
-the session launch gate. Death releases the hold, removes the manifest and publishes
-one exit. A runner shutdown only detaches. Workspace conflicts and verification
+the session launch gate. Repeated resync replies hold the session as
+`pty_host_attach_resync` even after a verified greeting. Adoption never stops a host.
+Absence or a different recorded kernel identity releases the hold, removes the
+manifest and publishes one exit. An unreadable record holds its file id as
+`pty_host_manifest_unreadable` until a sweep can read it or an explicit release clears
+it. The row's PendingMessage and the server incident describe recovery. A runner
+shutdown only detaches. Workspace conflicts and verification
 custody keep their separate admission and release rules.
 
 Before a forced stop the runner matches the host executable, generation and exact
@@ -282,15 +287,17 @@ PID. The host checks the session id, stops its terminal and gives itself 500 ms
 to exit even if a terminal write blocks dispatch. A bad request leaves the
 listener available.
 
-Hosts from 746d22b4e9 have no HostIdentity. The runner can capture it in memory
-during adoption only when the socket's kernel peer matches the host PID and the
-greeting matches both session and recorded instance. On Linux 4.15, a private
-pipe's F_SETOWN binds the legacy host before the generation check. Only a
-verified stop enables the pipe notification and writes to it. An agent can ignore
-terminal hangup. Its separate stop requires a matching child from the connected
-host's status, matching kernel generation and that host as its current parent.
-No legacy stop socket or on-disk upgrade is needed. A failed stop leaves the row and
-its manifest in place. A host exit alone does not prove a child exit.
+Hosts from 746d22b4e9 have no HostIdentity. For a connected session the runner
+captures the generation after matching the socket's kernel peer, session and
+instance. For an explicit stop or release of a held session it can read the
+kernel peer PID directly from the listening socket even when the host cannot
+greet it. The same executable, generation and session argument checks still
+apply. No legacy manifest is upgraded. On Linux 4.15 a private pipe's F_SETOWN
+binds the target before verification. Only a verified stop enables notification.
+An agent can ignore terminal hangup, and the watchdog can beat teardown. A
+separate child stop requires proof of a direct child of the verified live host,
+with the captured generation for legacy sessions. A failed stop retains the
+row and manifest. A host exit alone does not prove a child exit.
 
 ## Ceiling supervision (CARD-1610 S2)
 
