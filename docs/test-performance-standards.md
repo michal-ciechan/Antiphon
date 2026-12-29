@@ -457,6 +457,26 @@ is needed. CP-27's five arguments took 17.7 s against 30 s estimated on Linux
 Windows timing remains unknown. CP-16 and CP-28 share the analyzer builds of
 CP-7 and CP-12 respectively.
 
+The [CARD-2868 reconciliation tests](superpowers/plans/2026-12-29-card-2868-session-reconciliation.md)
+start no per-case children on either OS. The eight cases run concurrently in isolated
+clones of the assembly's PostgreSQL template. Each seeds one session directly, or two
+to expose inverted lock order. An in-process runner signals the refresh. The two
+contention cases poll PostgreSQL every 10 ms under a 30-second cancellation deadline.
+Only a confirmed blocked writer incurs the 12-second runner delay. There is no product
+clock to advance or process limiter to add. The tests check the database wait, lock
+mode and order, persisted state and events. The existing sweep class remains serial
+because it also exercises a shared database.
+
+The sweep indexes runner replies once and sorts only possible corrections. The reload
+under each lock covers a concurrent write. Five discovery budgets each dropped two
+statements. On Linux the writer took 12,168 ms in the red run `20261229-093133-b999`
+and 222 ms in `20261229-094101-ee30`. These are single samples. The green main build
+took 600 seconds after 21 seconds of admission and served CP-3 through CP-5. The
+reconciliation row took 81 seconds including 28 seconds of test wall time. The 82
+seconds reported for the exit evidence class sum concurrent cases. The five green
+rows selected 106 reconciliation cases, all 14 budget arguments, 86 policy and
+contract checks, one fixture guard and five phone-home cases. Windows time is unknown.
+
 The [five old-card repairs](superpowers/plans/2026-12-29-five-old-card-repairs.md)
 use named classes and exact red methods. The rollout and repeat guards read bounded,
 named files in process. The repeat check decodes the Code bundle once and matches the
