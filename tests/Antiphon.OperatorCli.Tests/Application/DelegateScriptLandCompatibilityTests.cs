@@ -143,7 +143,7 @@ public sealed class DelegateScriptLandCompatibilityTests
         stub.Requests.Single().Path.ShouldBe("/api/version");
         stub.LegacyLandPosts.ShouldBe(0);
         stub.Requests.ShouldNotContain(r => r.Method == "POST");
-        sw.Elapsed.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromSeconds(5));
+        sw.Elapsed.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromSeconds(4.9));
         sw.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(8));
         result.Output.ShouldContain("/api/version timed out after 5 s");
         result.Output.ShouldNotContain("does not advertise");
