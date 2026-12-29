@@ -366,6 +366,14 @@ public sealed class PostgresJitPolicyTests
         await AssertBoundary(raw, "-c application_name=label\\", "trailing-backslash", "label", jitOff: true);
         await AssertBoundary(raw, "--", "end-marker", null, jitOff: true);
         await AssertBoundary(raw, "-- -c x", "end-marker-then-switch", null, jitOff: true, mustOpen: false);
+        var afterMarker = WithOptions(raw, "-c jit=on -- -d x");
+        var original = await TryOpenAsync(afterMarker);
+        var applied = await TryOpenAsync(ApplicationPostgresConnection.SuppressJit(afterMarker));
+        applied.Ok.ShouldBe(original.Ok);
+        if (original.Ok)
+            applied.Jit.ShouldBe("off");
+        else
+            applied.State.ShouldBe(original.State);
         await AssertBoundary(raw, "-c application_name=label\\ ", "escaped-trailing-space", "label ", jitOff: true);
         await AssertBoundary(raw, "-c application_name=label\\\\", "escaped-trailing-backslash", "label\\", jitOff: true);
         await AssertBoundary(raw, "", "empty", null, jitOff: true);
