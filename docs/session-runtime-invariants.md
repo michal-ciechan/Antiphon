@@ -291,7 +291,8 @@ Hosts from 746d22b4e9 have no HostIdentity. For a connected session the runner
 captures the generation after matching the socket's kernel peer, session and
 instance. For an explicit stop or release of a held session it can read the
 kernel peer PID directly from the listening socket even when the host cannot
-greet it. The same executable, generation and session argument checks still
+greet it. A conflicting greeting rules out that shortcut until adoption succeeds.
+The same executable, generation and session argument checks still
 apply. No legacy manifest is upgraded. On Linux 4.15 a private pipe's F_SETOWN
 binds the target before verification. Only a verified stop enables notification.
 An agent can ignore terminal hangup, and the watchdog can beat teardown. A

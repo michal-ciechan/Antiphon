@@ -1132,10 +1132,14 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     /// <param name="exitReasonOverride">When set, replaces the host's KilledByRequest exit reason
     /// so the server can distinguish WHY the runner killed the session (e.g. the CPU spin
     /// watchdog's <c>CpuSpinKilled</c>). A natural exit that wins the race keeps its own reason.</param>
-    public async Task<RunnerSessionDto> KillAsync(
-        Guid sessionId, TimeSpan timeout, CancellationToken ct, string? exitReasonOverride = null)
+    public Task<RunnerSessionDto> KillAsync(
+        Guid sessionId, TimeSpan timeout, CancellationToken ct, string? exitReasonOverride = null) =>
+        KillAsync(GetSession(sessionId), timeout, ct, exitReasonOverride);
+
+    private async Task<RunnerSessionDto> KillAsync(
+        RunnerSession session, TimeSpan timeout, CancellationToken ct, string? exitReasonOverride = null)
     {
-        var session = GetSession(sessionId);
+        var sessionId = session.SessionId;
         if (session.PendingAdoption is null)
         {
             await session.KillAsync(timeout, ct, exitReasonOverride);
@@ -1916,7 +1920,8 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
                 continue;
             try
             {
-                killed.Add(await KillAsync(sessionId, timeout, ct));
+                session.StopIntents = StopIntents;
+                killed.Add(await KillAsync(session, timeout, ct));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -2207,7 +2212,8 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         if (request != HostRequest.Adopt)
         {
             ArgumentNullException.ThrowIfNull(held);
-            if (AdoptedHostStop.TryStop(manifest, AdoptedHostStop.HeldPeer(manifest), StopIntents))
+            if (!held.LegacyInstanceRefused
+                && AdoptedHostStop.TryStop(manifest, AdoptedHostStop.HeldPeer(manifest), StopIntents))
                 held.FinishHold(exitReasonOverride ?? PtyExitReason.KilledByRequest.ToString());
             else
                 _logger.LogWarning("pty_host_stop_unproven: {Reason}", held.ToDto().PendingMessage);
@@ -2215,17 +2221,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         }
 
         if (manifest.HostStartTimeUtc == default) WorkspaceUseGate?.MarkCensusUnknown();
-        var (session, reason) = await TryAdoptLiveHostAsync(manifest, probe, ct);
-        if (session is not null) return (session, true);
-
-        if (held is null)
-        {
-            held = RunnerSession.CreatePendingConflict(manifest, _settings, _events, _logger, reason!);
-            if (manifest.VerificationBinding is { } binding)
-                held.SetCustody(_custody.Value, binding);
-        }
-        else held.Hold(manifest, reason!);
-        return (held, false);
+        return await TryAdoptLiveHostAsync(manifest, held, probe, ct);
     }
 
     private async Task StopUnderGateAsync(RunnerSession session, TimeSpan timeout, CancellationToken ct,
@@ -2241,8 +2237,8 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
             release ? HostRequest.Release : HostRequest.Stop, _processLiveness, ct, session, exitReasonOverride);
     }
 
-    private async Task<(RunnerSession? Session, string? Pending)> TryAdoptLiveHostAsync(
-        PtyHostManifest manifest, IProcessLivenessProbe probe, CancellationToken ct)
+    private async Task<(RunnerSession Session, bool Adopted)> TryAdoptLiveHostAsync(
+        PtyHostManifest manifest, RunnerSession? held, IProcessLivenessProbe probe, CancellationToken ct)
     {
         var session = new RunnerSession(manifest.SessionId, _settings, _events, _logger, _transcriptClaims)
             { StopIntents = StopIntents, Reconnect = ReconnectPolicy(manifest.SessionId) };
@@ -2258,19 +2254,30 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
             await session.AdoptAsync(manifest, probe, deadline.Token);
             _logger.LogInformation("Adopted pty-host for session {SessionId} (host pid {HostPid})",
                 manifest.SessionId, manifest.HostPid);
-            return (session, null);
+            return (session, true);
         }
         catch (Exception ex)
         {
             await session.DisposeAsync();
             ct.ThrowIfCancellationRequested();
-            if (ex is PtyHostIdentityRefusedException)
-                return (null, PtyHostIdentityRefusedException.UnprovenPendingReason);
-            if (ex is PtyHostPeerRefusedException)
-                return (null, PtyHostPeerPolicy.UnprovenPendingReason);
+            var reason = ex switch
+            {
+                PtyHostIdentityRefusedException => PtyHostIdentityRefusedException.UnprovenPendingReason,
+                PtyHostPeerRefusedException => PtyHostPeerPolicy.UnprovenPendingReason,
+                RunnerSession.AttachResyncException => PtyHostHold.Resync,
+                _ => AdoptedHostStop.Unproven,
+            };
+            if (ex is not (PtyHostIdentityRefusedException or PtyHostPeerRefusedException))
+                _logger.LogWarning(ex, "pty_host_stop_unproven: holding session {SessionId} for adoption", manifest.SessionId);
 
-            _logger.LogWarning(ex, "pty_host_stop_unproven: holding session {SessionId} for adoption", manifest.SessionId);
-            return (null, ex is RunnerSession.AttachResyncException ? PtyHostHold.Resync : AdoptedHostStop.Unproven);
+            if (held is null)
+            {
+                held = RunnerSession.CreatePendingConflict(manifest, _settings, _events, _logger, reason);
+                if (manifest.VerificationBinding is { } custody)
+                    held.SetCustody(_custody.Value, custody);
+            }
+            else held.Hold(manifest, reason);
+            return (held, false);
         }
     }
 

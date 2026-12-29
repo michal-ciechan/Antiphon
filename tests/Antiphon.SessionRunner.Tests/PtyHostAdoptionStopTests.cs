@@ -173,6 +173,7 @@ public sealed class PtyHostAdoptionStopTests
         stale.SaveAtomic(world.ManifestPath);
         (await world.AdoptAsync(ct: ct)).ShouldBe(0);
         world.Runtime.Get(world.SessionId).Pending.ShouldBe("pty_host_identity_unproven");
+        (await world.Runtime.SweepVanishedSessionsAsync(new SystemProcessLivenessProbe(), ct)).ShouldBeEmpty();
 
         var stopped = await world.Runtime.KillAsync(world.SessionId, TimeSpan.Zero, ct);
         world.StandIn.HasExited.ShouldBeFalse();

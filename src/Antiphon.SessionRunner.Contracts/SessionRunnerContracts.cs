@@ -351,7 +351,7 @@ public static class PtyHostHold
         };
         return reason is null ? null :
             $"Host PID {hostPid?.ToString() ?? "unknown"} is held because {reason}. " +
-            "The runner retries each sweep. If stop or release cannot verify ownership, restore the host socket or wait for host exit.";
+            "The runner retries each sweep. If stop or release lacks proof of ownership, restore the matching host socket or wait for host exit.";
     }
 }
 
