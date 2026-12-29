@@ -1170,8 +1170,9 @@ public class AgentSessionServiceIntegrationTests
             KillGenerationResult = new(id, false, KillGenerationOutcomes.ExitUnconfirmed, generation),
         };
         await using var provider = BuildProvider(schema.ConnectionString);
+        var log = new ListLogger<AgentSessionService>();
         var (service, _) = BuildServiceWithFakes(db, new MockEventBus(), provider, new FakeAgentProtocolAdapter(),
-            cwd, CreateSessionSettings(cwd), runner: runner, directory: new LocalRunnerDirectory(runner));
+            cwd, CreateSessionSettings(cwd), runner: runner, directory: new LocalRunnerDirectory(runner), logger: log);
         if (scenario == "legacy") runner.Features = null;
         if (scenario == "conditional")
             (await service.KillGenerationAsync(id, generation, SessionTerminationSource.SystemRequest, default)).ShouldBeFalse();
@@ -1179,6 +1180,13 @@ public class AgentSessionServiceIntegrationTests
             await service.KillAsync(id, SessionTerminationSource.OperatorRequest, default);
 
         runner.KillGenerationCalls.Count.ShouldBe(scenario == "legacy" ? 0 : 1);
+        if (scenario == "legacy")
+        {
+            var warning = log.Entries.Single(e => e.Level == Microsoft.Extensions.Logging.LogLevel.Warning
+                && e.Message.Contains(id.ToString()));
+            warning.Message.ShouldContain("sessionGenerationV1");
+            warning.Message.ShouldContain("scripts/antiphon restart-session-runner");
+        }
         await using var scan = schema.CreateDbContext();
         var intent = (await scan.AgentIncidents.AsNoTracking().Where(i => i.SessionId == id &&
             i.Kind == AgentIncidentKind.RunnerSlotReleaseIntent).ToListAsync()).ShouldHaveSingleItem();
@@ -1348,6 +1356,14 @@ public class AgentSessionServiceIntegrationTests
         var refusal = await Should.ThrowAsync<ConflictException>(() => service.DeleteAsync(h.AgentId, CancellationToken.None));
 
         refusal.Code.ShouldBe("agent_delete_session_live");
+        refusal.Message.ShouldContain(h.SessionId.ToString());
+        refusal.Message.ShouldContain("sessionGenerationV1");
+        refusal.Message.ShouldContain("scripts/antiphon restart-session-runner");
+        refusal.Message.ShouldNotContain("--hard");
+        refusal.Message.ShouldNotContain("--kill-sessions");
+        refusal.Message.ShouldContain("no matching start time");
+        refusal.Message.ShouldContain("verify");
+        refusal.Message.ShouldNotContain("Stop the session, then delete the agent");
         await using var verify = CreateContext();
         (await verify.Agents.AnyAsync(a => a.Id == h.AgentId)).ShouldBeTrue();
         (await verify.AgentSessions.SingleAsync(s => s.Id == h.SessionId)).Status.ShouldBe(SessionStatus.Stopping);
@@ -1712,6 +1728,37 @@ public class AgentSessionServiceIntegrationTests
         warning.SessionId.ShouldBe(session.Id);
         warning.Severity.ShouldBe(AlertSeverity.Warning);
         warning.Detail.ShouldContain("sessionGenerationV1");
+        warning.Detail.ShouldContain("scripts/antiphon restart-session-runner");
+    }
+
+    [Test]
+    public async Task Stop_without_a_matching_process_explains_how_to_recover()
+    {
+        await using var db = CreateContext();
+        var cwd = Directory.GetCurrentDirectory();
+        var (_, session) = await AddStoppedClaudeSessionAsync(db, cwd, cwd);
+        session.Status = SessionStatus.Running;
+        session.EndedAt = null;
+        await db.SaveChangesAsync();
+        var runner = new FakeSessionRunnerClient
+        {
+            StopOverride = (id, _) => Task.FromResult(new RunnerKillGenerationResult(id, false, KillGenerationOutcomes.Mismatch))
+        };
+        var alerts = new StopAlerts();
+        await using var provider = BuildProvider(alerts: alerts);
+        var (service, _) = BuildServiceWithFakes(db, new MockEventBus(), provider, new FakeAgentProtocolAdapter(),
+            cwd, CreateSessionSettings(cwd), runner: runner);
+
+        await service.KillAsync(session.Id, SessionTerminationSource.OperatorRequest, default);
+
+        runner.KillCalls.ShouldBe(0);
+        runner.KillGenerationCalls.ShouldBe([(session.Id, SessionGeneration.Normalize(session.StartedAt))]);
+        var warning = alerts.Items.ShouldHaveSingleItem();
+        warning.SessionId.ShouldBe(session.Id);
+        warning.Detail.ShouldContain("no matching start time");
+        warning.Detail.ShouldContain("verify");
+        warning.Detail.ShouldNotContain("restart-session-runner");
+        (await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == session.Id)).Status.ShouldBe(SessionStatus.Stopping);
     }
 
     [Test]
@@ -1853,7 +1900,8 @@ public class AgentSessionServiceIntegrationTests
         AgentSessionSettings settings,
         IWorktreeManager? worktreeManager = null,
         ISessionRunnerClient? runner = null,
-        ISessionRunnerDirectory? directory = null)
+        ISessionRunnerDirectory? directory = null,
+        Microsoft.Extensions.Logging.ILogger<AgentSessionService>? logger = null)
     {
         var sessionSettings = Options.Create(settings);
         var scopes = provider.GetRequiredService<IServiceScopeFactory>();
@@ -1874,7 +1922,7 @@ public class AgentSessionServiceIntegrationTests
             sessionSettings,
             BootPromptSettings,
             TimeProvider.System,
-            NullLogger<AgentSessionService>.Instance, directory: directory);
+            logger ?? NullLogger<AgentSessionService>.Instance, directory: directory);
 
         return (service, runtime);
     }
