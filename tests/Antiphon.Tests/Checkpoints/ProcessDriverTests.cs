@@ -7,6 +7,49 @@ namespace Antiphon.Tests.Checkpoints;
 [Category("Unit")]
 public sealed class ProcessDriverTests : CheckpointTestBase
 {
+    [Test, NotInParallel]
+    public async Task C0825_checkpoint_children_strip_inherited_runner_configuration()
+    {
+        string[] keys =
+        [
+            "ASPNETCORE_URLS", "DOTNET_URLS", "ASPNETCORE_HTTP_PORTS", "DOTNET_HTTPS_PORTS",
+            "sessionrunner__Herdr__Enabled", "PhoneHome__ServerOrigin", "PhoneHome__SecretPath",
+            "ConnectionStrings__DefaultConnection", "CUSTOMCONNSTR_Messaging", "Messaging__BootstrapServers",
+            "ANTIPHON_API", "ANTIPHON_TASK_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
+        ];
+        var saved = keys.ToDictionary(key => key, Environment.GetEnvironmentVariable);
+        try
+        {
+            foreach (var key in keys)
+                Environment.SetEnvironmentVariable(key, "inherited-test-sentinel");
+            var factory = new ScriptedBuildProcessFactory { Build = _ => 0, Run = _ => 0 };
+            var driver = factory.Driver();
+            var root = TempDir();
+            var path = Environment.GetEnvironmentVariable("PATH");
+            path.ShouldNotBeNullOrEmpty();
+            await driver.RunAsync(new DriverRequest("dotnet", ["build", "sample"], root), CancellationToken.None);
+            await driver.RunAsync(new DriverRequest("dotnet",
+                ["run", "--no-build", "--", "--treenode-filter", "/*/*/SampleTests/*"], root,
+                Environment: new Dictionary<string, string> { ["ASPNETCORE_URLS"] = "http://127.0.0.1:0" }),
+                CancellationToken.None);
+
+            var build = factory.Builds.Single().StartInfo.Environment;
+            var run = factory.Runs.Single().StartInfo.Environment;
+            keys.Where(build.ContainsKey).ShouldBeEmpty("the build sees no inherited production keys");
+            keys.Skip(1).Where(run.ContainsKey).ShouldBeEmpty("the test host sees no inherited production keys");
+            run["ASPNETCORE_URLS"].ShouldBe("http://127.0.0.1:0");
+            build["PATH"].ShouldBe(path);
+            run["PATH"].ShouldBe(path);
+            foreach (var key in keys)
+                Environment.GetEnvironmentVariable(key).ShouldBe("inherited-test-sentinel");
+        }
+        finally
+        {
+            foreach (var (key, value) in saved)
+                Environment.SetEnvironmentVariable(key, value);
+        }
+    }
+
     [Test]
     public async Task C2269_task_storage_admission()
     {

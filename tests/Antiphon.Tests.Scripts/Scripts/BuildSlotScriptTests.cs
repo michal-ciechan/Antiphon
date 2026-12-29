@@ -188,6 +188,54 @@ public sealed class BuildSlotScriptTests
 
     private static string Exe(string name) => OperatingSystem.IsWindows() ? name + ".exe" : name;
 
+    [Test, NotInParallel]
+    public void C0825_wrapped_child_strips_inherited_runner_configuration()
+    {
+        string[] removed =
+        [
+            "ASPNETCORE_URLS", "DOTNET_URLS", "ASPNETCORE_HTTPS_PORTS", "SessionRunner__BuildSlots__MaxCpuCount",
+            "phonehome__Enabled", "ConnectionStrings__DefaultConnection", "Messaging__BootstrapServers",
+            "ANTIPHON_API", "ANTIPHON_TASK_TOKEN", "ANTIPHON_PHONE_HOME_SECRET_SOURCE",
+        ];
+        const string explicitKey = "ASPNETCORE_HTTP_PORTS";
+        var saved = removed.Append(explicitKey).ToDictionary(key => key, Environment.GetEnvironmentVariable);
+        try
+        {
+            foreach (var key in saved.Keys)
+                Environment.SetEnvironmentVariable(key, "inherited-test-sentinel");
+
+            using var world = new SlotWorld();
+            using var output = new StringWriter();
+            world.RealChildren = new BuildSlotProcesses(null, output, CancellationToken.None);
+            world.Variables["PATH"] = Environment.GetEnvironmentVariable("PATH");
+            const string cpu = "ANTIPHON_BUILD_SLOT_MAXCPUCOUNT";
+            var options = new BuildSlotOptions
+            {
+                Label = "c0825-environment",
+                Command = ["dotnet", "exec", Harness, "cli-echo"],
+                WorkingDirectory = world.Fixture.Root,
+                Environment = new Dictionary<string, string>
+                {
+                    ["CLI_ECHO_ENV"] = string.Join(',', removed.Append(explicitKey).Append(cpu)),
+                    [explicitKey] = "0",
+                },
+            };
+            BuildSlot.Run(options, world.Host()).ShouldBe(0);
+            using var echo = JsonDocument.Parse(output.ToString().Split('\n').Single(line => line.TrimStart().StartsWith('{')));
+            var environment = echo.RootElement.GetProperty("environment");
+            removed.Where(key => environment.GetProperty(key).ValueKind != JsonValueKind.Null)
+                .ShouldBeEmpty("the launched command sees no inherited production keys");
+            environment.GetProperty(explicitKey).GetString().ShouldBe("0");
+            environment.GetProperty(cpu).GetString().ShouldBe("3");
+            world.Order().ShouldBe("POST,DELETE");
+        }
+        finally
+        {
+            foreach (var (key, value) in saved)
+                Environment.SetEnvironmentVariable(key, value);
+        }
+    }
+
     [Test]
     public void C589_WrapperRunsUnderLease()
     {
