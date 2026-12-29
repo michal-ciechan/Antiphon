@@ -34,6 +34,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
     private readonly IStandingContinuityStore _continuity;
     private readonly ICapacityRecoveryStore _capacityStore;
     private readonly ISetBasedWriter _sets;
+    private readonly IRowLocks _rowLocks;
     private readonly AgentService _agentService;
     private readonly CardService _cardService;
     private readonly AgentSessionService _agentSessionService;
@@ -135,6 +136,7 @@ public sealed class AgentControlService : ICompactionContinuationResume
         _continuity = continuity;
         _capacityStore = capacityStore;
         _sets = sets;
+        _rowLocks = rowLocks;
         _agentService = agentService;
         _cardService = cardService;
         _agentSessionService = agentSessionService;
@@ -667,6 +669,12 @@ public sealed class AgentControlService : ICompactionContinuationResume
         {
             foreach (var queueLock in queueLocks) { await queueLock.WaitAsync(ct); acquired++; }
             await using var reservation = await _work.BeginAsync(ct, joinExisting: false);
+            // A fresh Check conversation can move assignments. Reserve them before the
+            // sessions so a deferred settlement can finish while we wait for its task.
+            var movingCheck = previous is null && sourceId.HasValue && isStandingSpecialist;
+            var reserved = movingCheck ? await _store.ListInFlightTaskIdsAsync(agent.Id, sourceId!.Value, ct) : [];
+            foreach (var taskId in reserved)
+                await _rowLocks.LockAsync<AgentTask>(taskId, ct);
             // Sessions before the agent. Launch-failure cleanup of one of these conversations
             // already holds that order; the agent lock first deadlocks it (40P01, CARD-1190).
             foreach (var id in involved)
@@ -908,10 +916,11 @@ public sealed class AgentControlService : ICompactionContinuationResume
                 // AgentSessionId of the session that just ended the turn. Leaving Dispatched/Working
                 // rows on the previous id is how CARD-0079's check interpreter answered on the new
                 // session and never settled (the occupancy lock then blocked every later check).
-                var remapped = !StandingSpecialistSeatPolicy.IsCheck(agent, _delegationSettings) ? 0 : await _sets.UpdateAsync<AgentTask>(
-                    t => t.AgentId == agent.Id
-                        && t.AgentSessionId == previousSessionId
-                        && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working),
+                var active = movingCheck ? await _store.ListInFlightTaskIdsAsync(agent.Id, previousSessionId, ct) : [];
+                if (active.Except(reserved).Any())
+                    throw new ConflictException("Check assignments changed during start. Retry.", "standing_resume_work_in_flight");
+                var remapped = active.Count == 0 ? 0 : await _sets.UpdateAsync<AgentTask>(
+                    t => active.Contains(t.Id),
                     [ColumnValue<AgentTask>.Of(t => t.AgentSessionId, (Guid?)session.Id)], ct);
                 if (remapped > 0)
                     _logger.LogInformation(

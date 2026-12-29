@@ -501,6 +501,23 @@ rechecks the attempt, original status/token and generation under row locks over
 each save. Catch-up uses this same failure-propagating entry point and its stored
 frontier. A replacement attempt cannot inherit a previously admitted report.
 
+**Database lock order (CARD-1600).** Every transaction that takes more than one
+of these locks takes task rows first, then session rows, then capacity provider
+locks. Within a kind take ascending IDs (provider kind for advisory keys).
+Skip absent kinds. Count foreign-key checks and writes in a shared save, including
+changes staged by the caller. Explicitly lock before the first write or provider
+acquisition when batch order would invert the sequence. Check ownership after
+waiting. A fresh Check start moves only still-active assignments it reserved.
+
+A census reset sends retire before opening its write transaction. It commits
+the admitted task and session failures, incident and retirement stamp together,
+then updates the directory. If the runner acknowledged retire and that transaction
+fails, repeat apply with the same operation ID on the same server before the
+original 15-minute expiry. This retries only the database work for that drain,
+even after disconnection. It cannot send retire again or fail replacement
+attempts or generations. Success consumes the ID. Restart or expiry loses the
+in-memory acknowledgement and requires a fresh operator assessment.
+
 Direct channel replies retain their original route, accepted text frontier and
 pending publication range on the source queue rows. Trailing text recovers from
 those rows after restart. A completed producer failure releases only its own

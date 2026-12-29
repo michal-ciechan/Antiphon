@@ -1,7 +1,7 @@
 # CARD-1600 settlement lock repair after Review 24d0db54
 
 Repair base `b623d83db5bf40e8ac7a52e638b0251f3d9494f4`. The [original plan](2026-12-29-evidence-and-capacity-lock-order.md)
-owns the earlier red and Final groups. Run its Final rows and this repair's Final rows together
+owns the earlier red and Final groups. The combined Final table there includes CP-16 through CP-26. Run it in project groups
 with analyzers enabled. Do not change the CARD-1214 implementation or rerun its historical red.
 
 V-5 covers Check start, census reset and restricted pickup against the actual deferred reply-store save.
@@ -26,4 +26,3 @@ under CARD-1404. The repair and existing Final rows using the same project share
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Environment |
 |---|---|---|---|---|---|---|---|---|---|
 | CP-15 | repair-red | tests/Antiphon.Tests | overlap | `/*/*/SettlementLockOrderTests/*` | V-5, V-6, V-7 | Eight deadlocks, sort and retry failures | 10 | 9 | |
-| CP-16 | final | tests/Antiphon.Tests | repair | `/*/*/(SettlementLockOrderTests*)\|(RunnerRetireServiceUnitTests*)\|(GitHubReviewPickupAdmissionTests*)/*` | V-5, V-6, V-7, R-5 | All pass | 12 | 5 | |

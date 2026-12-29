@@ -20,6 +20,12 @@ The release assembly uses the Git-only limiter and the existing bounded Git help
 
 The five PostgreSQL arguments took 19.4 seconds of test wall time on the red build, including four intentional deadlocks. Test host startup and teardown took 19 and 12.5 seconds. Reuse the serial capacity fixture and the shared database template. Keep separate assembly builds, one at a time. The phase estimates are provisional and include initial compilation. The 30-minute investigation threshold applies to measured selections and runs.
 
+The [CARD-1600 repair](2026-12-29-card-1600-settlement-repair.md) defines V-5 through V-7, R-5 and red CP-15.
+The additional Final rows cover the four writers, the reset and pickup fixtures, and the input delivery
+and Codex boot globs. Run CP-7,8,16–18 together, CP-4–6,19–24,25 together and CP-3,9–14,26 together.
+Each project has one analyzer-enabled build. Estimates include the earlier cold costs above.
+The remaining derived reader index belongs to qualification.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Environment |
@@ -38,6 +44,17 @@ The five PostgreSQL arguments took 19.4 seconds of test wall time on the red bui
 | CP-12 | final | tests/Antiphon.Server.Persistence.Tests | models | `/*/*/(AppDbContextModelTests*)\|(Phase9CapacityRecoveryStoreTests*)\|(ReviewLearnMergedAtMigrationTests*)\|(ReviewOutboxSchemaTests*)\|(ReviewTriggerCoverageStoreTests*)\|(ReviewTriggerStoreTests*)\|(SessionTranscriptSummaryMigrationInvariantTests*)/*` | R-4 | All pass | 7 | 2 | |
 | CP-13 | final | tests/Antiphon.Messaging.Tests | inbox | `/*/*/InboxConversationMigrationTests/*` | R-4 | All pass | 1 | 1 | |
 | CP-14 | final | tests/Antiphon.Server.AgentTui.Tests | agent-migration | `/*/*/AgentTuiSecretMigrationPolicyTests/*` | R-4 | All pass | 1 | 1 | |
+| CP-16 | final | CP-7 | repair | `/*/*/(SettlementLockOrderTests*)\|(RunnerRetireServiceUnitTests*)\|(RunnerRetireJobUnitTests*)\|(RunnerRetireJobTests*)\|(GitHubReviewPickupAdmissionTests*)/*` | V-5, V-6, V-7, R-5 | All pass | 12 | 5 | |
+| CP-17 | final | CP-7 | delivery | `/*/*/(AgentTaskMidTurnRefineTests*)\|(CodexCliObservationGapTests*)\|(GrokRulesCompactionRecoveryTests*)\|(GrokRulesReadyOrderingTests*)\|(LandRefusalDeliveryWitnessTests*)/*` | R-5 | All pass | 5 | 4 | |
+| CP-18 | final | CP-7 | canary | `/*/*/CodexBootPointerCanaryTests/*` | R-5 | All pass | 1 | 3 | |
+| CP-19 | final | tests/Antiphon.Server.StandingSessions.Tests | start | `/*/*/(AgentControlServiceIntegrationTests*)\|(StandingSessionSwitchConcurrencyTests*)/*` | R-5 | All pass | 2 | 4 | |
+| CP-20 | final | tests/Antiphon.Server.Attention.Tests | attention | `/*/*/AttentionServiceTests/*` | R-5 | All pass | 1 | 2 | |
+| CP-21 | final | tests/Antiphon.Server.PhoneHome.Tests | retire | `/*/*/(PhoneHomeOutageMentionTests*)\|(PhoneHomeRunnerRetirementCycleTests*)/*` | R-5 | All pass | 2 | 3 | |
+| CP-22 | final | tests/Antiphon.Server.SessionQueue.Tests | queue | `/*/*/SessionMessageQueuePhoneHomeDropTests/*` | R-5 | All pass | 1 | 2 | |
+| CP-23 | final | tests/Antiphon.Server.Hosting.Tests | abandon | `/*/*/SessionQueueAbandonTests/*` | R-5 | All pass | 1 | 3 | |
+| CP-24 | final | CP-4 | adopt-policy | `/*/*/ApiErrorRecoveryPolicyTests/*` | R-5 | All pass | 1 | 2 | |
+| CP-25 | final | CP-5 | adopt | `/*/*/ApiErrorRecoveryServiceTests/*` | R-5 | All pass | 1 | 3 | |
+| CP-26 | final | CP-12 | stores | `/*/*/(Phase9AgentControlStoreTests*)\|(Phase9RunnerRetireStoreTests*)\|(ApiErrorRecoveryStoreTests*)/*` | R-5 | All pass | 3 | 2 | |
 
 ## Mutation handoff
 

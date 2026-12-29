@@ -48,7 +48,7 @@ public sealed class RunnerRetireStore(AppDbContext db) : IRunnerRetireStore
         var tasks = await db.AgentTasks.AsNoTracking()
             .Where(t => t.AgentSessionId != null && sessionIds.Contains(t.AgentSessionId.Value)
                 && OpenStatuses.Contains(t.Status))
-            .Select(t => new { t.Id, SessionId = t.AgentSessionId!.Value, t.Status, t.LandRequestedAt, t.LandStartedAt })
+            .Select(t => new { t.Id, SessionId = t.AgentSessionId!.Value, t.Status, t.Attempt, t.LandRequestedAt, t.LandStartedAt })
             .ToListAsync(ct);
         var persistent = sessionIds.Select(id => id.ToString("D")).ToList();
         var standing = sessions.Where(s => s.StandingAgentId != null).Select(s => s.StandingAgentId!.Value).Distinct().ToList();
@@ -57,25 +57,31 @@ public sealed class RunnerRetireStore(AppDbContext db) : IRunnerRetireStore
                 || standing.Contains(a.Id)))
             .Select(a => new { a.Id, a.PersistentSessionId })
             .ToListAsync(ct);
+        var bySession = tasks.ToLookup(t => t.SessionId);
         return sessions.Select(s => new RunnerResetSessionRow(
                 s.Id,
                 s.Status,
                 s.StartedAt == default ? s.CreatedAt : s.StartedAt,
-                tasks.Where(t => t.SessionId == s.Id)
+                bySession[s.Id]
                     .Select(t => new RunnerResetTaskRow(t.Id, t.Status, t.LandRequestedAt != null || t.LandStartedAt != null))
                     .ToList(),
-                owners.Any(a => a.PersistentSessionId == s.Id.ToString("D") || a.Id == s.StandingAgentId)))
+                owners.Any(a => a.PersistentSessionId == s.Id.ToString("D") || a.Id == s.StandingAgentId))
+                { Attempts = bySession[s.Id].ToDictionary(t => t.Id, t => t.Attempt) })
             .ToList();
     }
 
-    public Task<List<AgentTask>> ListOpenBoundTasksAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct)
+    public async Task<(List<AgentTask> Tasks, List<AgentSession> Sessions)> LockResetRowsAsync(
+        SessionRunnerState state, Guid[] taskIds, Guid[] sessionIds, CancellationToken ct)
     {
-        var ids = sessionIds.ToList();
-        return db.AgentTasks
-            .Where(t => t.AgentSessionId != null && ids.Contains(t.AgentSessionId.Value)
-                && (t.Status == AgentTaskStatus.Dispatched || t.Status == AgentTaskStatus.Working
-                    || t.Status == AgentTaskStatus.Blocked))
+        var tasks = await db.AgentTasks.FromSqlInterpolated(
+                $"""SELECT * FROM "AgentTasks" WHERE "Id" = ANY({taskIds}) ORDER BY "Id" FOR UPDATE""")
             .ToListAsync(ct);
+        var sessions = await db.AgentSessions.FromSqlInterpolated(
+                $"""SELECT * FROM "AgentSessions" WHERE "Id" = ANY({sessionIds}) ORDER BY "Id" FOR UPDATE""")
+            .ToListAsync(ct);
+        await new EfRowLocks(db).LockAsync<SessionRunnerState>(state.RunnerId, ct);
+        await db.Entry(state).ReloadAsync(ct);
+        return (tasks, sessions);
     }
 
     private static readonly AgentTaskStatus[] OpenStatuses =
