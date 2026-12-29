@@ -21,6 +21,15 @@
       ]
     },
     {
+      "id": "c443-unix-single-write",
+      "globs": [
+        "server/Application/Settings/DelegationSettings.cs"
+      ],
+      "classes": [
+        "AgentTaskWorktreeLockOutcomeTests"
+      ]
+    },
+    {
       "id": "dispatcher-ref-only-composition",
       "globs": [
         "server/Application/Services/AgentTaskDispatcher*.cs",
