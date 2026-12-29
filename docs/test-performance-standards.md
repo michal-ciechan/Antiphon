@@ -621,21 +621,24 @@ the selector's initialized census. Neither verification requires a full test ass
 
 ### CARD-1983 and CARD-2881 repair
 
-The new cases launch zero children on either OS, so Windows adds no process
-startup cost. The Compose fixture writes only a project, a table, an index and
-two partials to its own temporary directory. It needs both partials to test a
-call across files. The refusal cases use in-memory rows. No fixture needs Git
-history, a clock, polling or a sleep. The solution test uses one path per hand
-row and shares one lazy, read-only census with the shipped pricing tests.
-Its Linux and Windows cases use the real platform argument and match the
-emitted filters with Microsoft Testing Platform. The cases can run independently
-after initialization with no extra limiter. The selector retains the source
-texts for pricing and indexes ownership by project and class. Only changes
-confined to runner Compose files need the reader trace. The plan checks
-rewritten parts within each original row, keeping method groups intact.
-CP-9 ran the three red cases in 18.17 seconds. CP-2, CP-5 and CP-10 share
-the Scripts build on green. CP-2 covers the selector and its nightly callers,
-CP-10 covers planning and Merge, and CP-5 covers the generated index.
+CP-9 ran the three Round 2 red cases in 18.17 seconds. The last repair's CP-11
+ran two red cases in 30.78 seconds, with 100.13 seconds building and 192 seconds
+waiting for the build slot.
+
+The cross-class reader fixture writes a project, a table, an index and two source
+files into one owned directory. The direct reader and its sibling calling a helper
+make the omission observable. The live-lane and prefix cases use in-process rows.
+The shipped-policy cases share one lazy source census. The new cases start zero
+children on Linux or Windows, so child startup adds zero to the Windows estimate.
+They need no Git history, service setup, clock, polls or sleeps. Cases own their
+state and need no extra limiter. Existing range cases retain the class's process lane.
+
+Both pricing paths match the emitted filters with Microsoft Testing Platform.
+The selector retains source texts only for pricing. Removing the Compose trace
+eliminates extra syntax walks and cross-method scans. Pricing checks that each
+rewritten row covers its methods once. CP-2, CP-5 and CP-10 share one Scripts build.
+CP-12 shares the Antiphon.Tests build with the handoff and policy checkpoints,
+executing the ten ordinary live-lane cases from the repaired cut filter.
 
 The Antiphon board was checked on 2026-10-23; reuse these cards rather than filing duplicates:
 CARD-0856 (270-minute Windows full run; integration DB/git dominate, contended historical sample),

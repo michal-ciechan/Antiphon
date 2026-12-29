@@ -294,7 +294,7 @@ public sealed partial class ImpactedClassesSelectorTests
         // CARD-1801: dcb973d8 also edits the policy file and c6eee1a0 the C1514 host-load fixture.
         // CARD-1807: c6eee1a0 adds a ParallelLimiter< class and ceda26b3 edits tests/Antiphon.Tests/Checkpoints.
         // CARD-1819: an Antiphon.Tests source edit selects the lane guard, and the policy file selects the nightly lane.
-        // g139: the remote-script range also edits the c346 Compose fixture, selecting the label witness.
+        // This remote-script range also changes the runner Compose file, selecting the whole contract class.
         // CARD-2422: 43d819da edits server/Infrastructure/Data, selecting the layering guard.
         await AssertKinds(
             root, "dcb973d896f1d12776a796b71466977b22737b79",
@@ -308,13 +308,9 @@ public sealed partial class ImpactedClassesSelectorTests
         await AssertKinds(
             root,
             "a54a6d4f755fa139b41fd7dc8aef456d3d2c0975",
-            ["remote-scripts", "test-fixture-cleanup", "test-lane-category", "timing-labels"],
+            ["remote-scripts", "runner-compose-remote-scripts", "test-fixture-cleanup", "test-lane-category", "timing-labels"],
             "TestTimingOperationLabelTests",
-            "C849_Deploy_temp_names_saved_import_when_seed_is_missing",
-            "C0995_Deploy_temp_checks_host_absence_before_checkout",
-            "C1105_Deploy_parent_orders_checkout_and_boot_files_before_recycle",
-            "C849_Deploy_ordering_contract_is_pinned",
-            "C849_Deploy_temp_observes_inaccessible_docker_mountpoints_with_sudo");
+            "(RemoteScriptContractTests*)");
         await AssertKinds(
             root,
             "43d819da7189349c548b07ebd2677e6be086d95b",
@@ -1678,74 +1674,41 @@ public sealed partial class ImpactedClassesSelectorTests
     }
 
     [Test]
-    public void C1983_compose_follows_new_and_renamed_readers_through_helpers()
-    {
-        var scratch = Directory.CreateTempSubdirectory("compose-readers-").FullName;
-        try
-        {
-            WriteScratch(scratch, "tests/Antiphon.Tests/Antiphon.Tests.csproj", TestProjectFile);
-            WriteScratch(scratch, "tests/impacted-classes.json", """{"schema":1,"kinds":[]}""");
-            WriteScratch(scratch, "tests/derived-impact-index.json", $$"""
-                {"schema":1,"cappedPaths":[],"edges":[{"path":"{{RunnerComposeBase}}","classes":["RemoteScriptContractTests"]}]}
-                """);
-            WriteScratch(scratch, "tests/Antiphon.Tests/Readers.cs", $$"""
-                class RetiredTempContainerDockerTests {}
-                class RollingVolumeRecycleDockerTests {}
-                class RunnerLinuxCompilerPolicyTests {}
-                class VolumeRetirementDockerTests {}
-                class VolumeRetirementPublicationTests {}
-                partial class RemoteScriptContractTests
-                {
-                    [Test] void NewReader() => File.ReadAllText(Path.Combine(root, "{{RunnerComposeBase}}"));
-                    [Test] void LocalRead() { var path = Path.Combine(root, "{{RunnerComposeBase}}"); File.ReadLines(path); }
-                    [Test] void Renamed() => Prepare();
-                    [Test] void Census() => C1374CensusProbes.Check(host: true);
-                    [Test] void Docs() => text.ShouldContain("{{RunnerComposeBase}}");
-                    [Test] void Overlay() => File.ReadAllText("{{RunnerComposeTemp}}");
-                    [Test] void StaticOnly() => C1008HostFixture.RequireNativeLinux();
-                }
-                """);
-            WriteScratch(scratch, "tests/Antiphon.Tests/Helpers.cs", """
-                partial class RemoteScriptContractTests
-                {
-                    void Prepare() => Create();
-                    C1008HostFixture Create() => new();
-                }
-                """);
-            var result = ImpactedClassesRun.Select(scratch, "--path", RunnerComposeBase, "--json");
-            result.Exit.ShouldBe(0, result.Text);
-            using var json = JsonDocument.Parse(result.Stdout);
-            FilterRows(json.RootElement, "filters").Single(row => row.Filter.Contains("/RemoteScriptContractTests/"))
-                .Filter.ShouldBe("/*/*/RemoteScriptContractTests/(Census*)|(LocalRead*)|(NewReader*)|(Renamed*)");
-        }
-        finally { DeleteTree(scratch); }
-    }
-
-    [Test]
     [Arguments(RunnerComposeBase)]
     [Arguments(RunnerComposeTemp)]
-    public async Task C1983_runner_compose_selects_readers_and_binds_remote_methods(string compose)
+    public async Task C1983_runner_compose_keeps_the_whole_remote_class_and_owes_no_readers(string compose)
     {
-        var rows = await ProjectRowsAsync(Root(), false, compose);
+        var result = await RunAsync(Root(), "--path", compose, "--json");
+        result.Exit.ShouldBe(0, result.Text);
+        using var json = JsonDocument.Parse(result.Stdout);
+        var rows = FilterRows(json.RootElement, "filters");
         AssertProjectOf(rows, "DockerStackContractTests", "tests/Antiphon.Tests");
         AssertProjectOf(rows, "VolumeRetirementWrapperTests", "tests/Antiphon.ServerStack.Tests");
         AssertProjectOf(rows, "VolumeRetirementReceiptTests", "tests/Antiphon.ServerStack.Tests");
         AssertProjectOf(rows, "VolumeRetirementPublicationTests", "tests/Antiphon.ServerStack.Tests");
         AssertProjectOf(rows, "RunnerLinuxCompilerPolicyTests", "tests/Antiphon.ServerStack.Tests");
-        var remote = rows.Single(row => row.Filter.Contains("/RemoteScriptContractTests/", StringComparison.Ordinal));
-        remote.Filter.Contains("C1195_Retention_probe_is_app_uid_and_does_not_copy_image_content", StringComparison.Ordinal)
-            .ShouldBe(compose == RunnerComposeBase);
-        remote.Filter.ShouldContain("C1008_Recycle_preserves_tmp_copyup");
-        rows.ShouldNotContain(row => row.Filter.Contains("(RemoteScriptContractTests*)", StringComparison.Ordinal));
-        rows.ShouldNotContain(row => row.Filter.Contains("C1008HostFixtureSetupInsertionTests", StringComparison.Ordinal));
+        AssertProjectOf(rows, "RemoteScriptContractTests", "tests/Antiphon.ServerStack.Tests");
+        rows.ShouldContain(row => row.Filter.Contains("(RemoteScriptContractTests*)", StringComparison.Ordinal));
+        foreach (var nonReader in new[]
+                 {
+                     "C1008HostFixtureSetupInsertionTests", "C1008PlatformContractTests",
+                     "DockerStackDocumentationTests", "RollingVolumeRecycleCensusChurnTests",
+                 })
+            rows.ShouldNotContain(row => row.Filter.Contains(nonReader, StringComparison.Ordinal));
+        json.RootElement.GetProperty("owed").GetArrayLength().ShouldBe(0);
+
+        var merge = await ProjectRowsAsync(Root(), true, compose);
+        AssertProjectOf(merge, "RemoteScriptContractTests", "tests/Antiphon.ServerStack.Tests");
+        merge.ShouldContain(row => row.Filter.Contains("(RemoteScriptContractTests*)", StringComparison.Ordinal));
     }
 
     [Test]
     public async Task C1983_mixed_changes_keep_the_broad_compose_edges()
     {
-        var rows = await ProjectRowsAsync(Root(), false, RunnerComposeBase + ",scripts/lib/Antiphon.Nightly/Server2RollingDeploy.cs");
+        var rows = await ProjectRowsAsync(Root(), false, RunnerComposeBase + ",scripts/c590-remote.sh");
         rows.ShouldContain(row => row.Project == "tests/Antiphon.ServerStack.Tests" &&
             row.Filter.Contains("(RemoteScriptContractTests*)", StringComparison.Ordinal));
+        rows.ShouldContain(row => row.Filter.Contains("(DockerStackDocumentationTests*)", StringComparison.Ordinal));
     }
 
     [Test]

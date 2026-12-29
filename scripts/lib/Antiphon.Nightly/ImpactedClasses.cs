@@ -1404,9 +1404,9 @@ namespace Antiphon.Nightly
             }
             if (!_options.ReleaseUncapped && !_options.MergeSubset && paths.Count > 0
                 && paths.All(path => path is RunnerCompose or TempRunnerCompose)
-                && result.Whole.Contains(RemoteScriptClass)
+                && _censusNames.Contains(RemoteScriptClass)
                 && AdditionalRunnerComposeReaders.All(_censusNames.Contains))
-                SelectRunnerComposeReaders(index, result, paths);
+                SelectRunnerComposeReaders(index, result);
             foreach (var className in result.Windows) result.Whole.Remove(className);
             var derived = Sorted(result.Whole.Concat(result.Windows));
             foreach (var method in result.Methods)
@@ -1424,7 +1424,7 @@ namespace Antiphon.Nightly
             return result;
         }
 
-        private void SelectRunnerComposeReaders(ImpactedDerivedIndex index, ImpactedDerived result, List<string> paths)
+        private void SelectRunnerComposeReaders(ImpactedDerivedIndex index, ImpactedDerived result)
         {
             // Schedule the complete index selection for these two inputs. A new edge cannot
             // displace another reader into an unexecuted remainder.
@@ -1444,12 +1444,6 @@ namespace Antiphon.Nightly
             });
             foreach (var reader in AdditionalRunnerComposeReaders)
                 AddDerivedClass(index, reader, result.Whole, result.Windows);
-            var methods = _census.ComposeReaders(RemoteScriptClass, paths);
-            if (methods.Count != 0)
-            {
-                result.Whole.Remove(RemoteScriptClass);
-                result.Methods.AddRange(methods.Select(method => RemoteScriptClass + "/" + method));
-            }
             result.Owed.RemoveAll(row => row.Classes?.All(name => result.Whole.Contains(name) || result.Windows.Contains(name)) == true);
         }
 

@@ -29,6 +29,7 @@ namespace Antiphon.Nightly
         {
             public string Name;
             public int Cases = 1;
+            public bool Explicit;
             public bool LinuxOnly;
             public bool WindowsOnly;
             public int Lanes;
@@ -38,6 +39,7 @@ namespace Antiphon.Nightly
         {
             public string Name;
             public int Lanes = 1;
+            public bool Explicit;
             public bool LinuxOnly;
             public bool WindowsOnly;
             public int Nodes;
@@ -204,8 +206,8 @@ namespace Antiphon.Nightly
 
         private static List<MethodInfo> Select(RequestRow row, Slice slice, ClassInfo info)
         {
-            bool Match(string name, MethodInfo method) => slice.Prefix
-                ? method.Name.StartsWith(name, StringComparison.Ordinal) : method.Name == name;
+            bool Match(string name, MethodInfo method) => name.EndsWith('*')
+                ? method.Name.StartsWith(name[..^1], StringComparison.Ordinal) : method.Name == name;
             foreach (var name in slice.Methods)
                 if (!info.Methods.Any(method => Match(name, method)))
                     throw Difference(row, $"missing {slice.Name}/{name}");
@@ -214,8 +216,8 @@ namespace Antiphon.Nightly
         }
 
         // Re-expand the actual emitted filters without applying OS policy again.
-        // Each method carries all its argument cases. A prefix can also hit a sibling
-        // in another part or one explicitly excluded from this lane.
+        // Each method carries all its argument cases. Check that the rewritten
+        // filters cover each of the selected methods once.
         private static void VerifyParts(RequestRow row, List<Portion> portions, IEnumerable<PlannedRow> parts,
             IReadOnlyDictionary<(string Project, string Name), ClassInfo> classes)
         {
@@ -348,12 +350,12 @@ namespace Antiphon.Nightly
 
         private static bool Dropped(ClassInfo info, MethodInfo method, bool windows)
         {
-            if (info != null && ((windows && info.LinuxOnly) || (!windows && info.WindowsOnly))) return true;
-            return method != null && ((windows && method.LinuxOnly) || (!windows && method.WindowsOnly));
+            return info.Explicit || method.Explicit
+                || (windows ? info.LinuxOnly || method.LinuxOnly : info.WindowsOnly || method.WindowsOnly);
         }
 
         private static string MethodFilter(string name, IEnumerable<string> methods) =>
-            "/*/*/" + name + "/" + string.Join("|", methods.Select(method => "(" + method + "*)"));
+            "/*/*/" + name + "/" + string.Join("|", methods.Select(method => "(" + method + ")"));
 
         private sealed class Portion
         {
@@ -370,7 +372,6 @@ namespace Antiphon.Nightly
         private sealed class Slice
         {
             public string Name;
-            public bool Prefix;
             public List<string> Methods = new List<string>();
             public List<string> Excluded = new List<string>();
         }
@@ -385,7 +386,7 @@ namespace Antiphon.Nightly
             @"^/\*/\*/((?:\([A-Za-z_][A-Za-z0-9_]*\*\)(?:\|\([A-Za-z_][A-Za-z0-9_]*\*\))*))/\*$",
             RegexOptions.CultureInvariant | RegexOptions.Compiled);
         private static readonly Regex MethodGroup = new Regex(
-            @"^/\*/\*/([A-Za-z_][A-Za-z0-9_]*)/((?:\([A-Za-z_][A-Za-z0-9_]*\*\)(?:\|\([A-Za-z_][A-Za-z0-9_]*\*\))*))$",
+            @"^/\*/\*/([A-Za-z_][A-Za-z0-9_]*)/((?:\([A-Za-z_][A-Za-z0-9_]*\*?\)(?:\|\([A-Za-z_][A-Za-z0-9_]*\*?\))*))$",
             RegexOptions.CultureInvariant | RegexOptions.Compiled);
         private static readonly Regex OneMethod = new Regex(
             @"^/\*/\*/([A-Za-z_][A-Za-z0-9_]*)/([A-Za-z_][A-Za-z0-9_]*)$",
@@ -393,7 +394,7 @@ namespace Antiphon.Nightly
         private static readonly Regex Negated = new Regex(
             @"^/\*/\*/([A-Za-z_][A-Za-z0-9_]*)/(\(!\([A-Za-z_][A-Za-z0-9_]*\)\)(?:&\(!\([A-Za-z_][A-Za-z0-9_]*\)\))*)$",
             RegexOptions.CultureInvariant | RegexOptions.Compiled);
-        private static readonly Regex Operand = new Regex(@"\(([A-Za-z_][A-Za-z0-9_]*)\*\)", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+        private static readonly Regex Operand = new Regex(@"\(([A-Za-z_][A-Za-z0-9_]*\*?)\)", RegexOptions.CultureInvariant | RegexOptions.Compiled);
         private static readonly Regex NegatedName = new Regex(@"\(!\(([A-Za-z_][A-Za-z0-9_]*)\)\)", RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         private static Parsed Parse(string filter)
@@ -405,7 +406,7 @@ namespace Antiphon.Nightly
             {
                 parsed.Concrete = true;
                 foreach (Match match in Operand.Matches(classes.Groups[1].Value))
-                    parsed.Slices.Add(new Slice { Name = match.Groups[1].Value });
+                    parsed.Slices.Add(new Slice { Name = match.Groups[1].Value.TrimEnd('*') });
                 return parsed;
             }
             var methods = MethodGroup.Match(filter);
@@ -415,7 +416,6 @@ namespace Antiphon.Nightly
                 parsed.Slices.Add(new Slice
                 {
                     Name = methods.Groups[1].Value,
-                    Prefix = true,
                     Methods = Operand.Matches(methods.Groups[2].Value).Select(match => match.Groups[1].Value).ToList(),
                 });
                 return parsed;

@@ -48,7 +48,7 @@ public sealed class MergeSubsetPlanTests
                 || r.Filter.Contains("(ProcessSpawnLimitTests*)") && r.Min >= 90);
             main.ShouldContain(r => r.Filter.Contains("Forced_retire_requires_the_operator_token")
                 || r.Filter.Contains("(PhoneHomeRollingRunnerTests*)"));
-            main.ShouldContain(r => r.Filter.Contains("StartupArgvMatchesProductionApplyOff")
+            main.ShouldContain(r => r.Filter.Contains("DedicatedConfigOwnsTrustAndEvidence")
                 || r.Filter.Contains("(LiveLaneIsolationTests*)"));
         }
     }
@@ -73,7 +73,8 @@ public sealed class MergeSubsetPlanTests
 
             var cases = inventory[request.Project].SelectMany(type => type.Methods.Select(method =>
                 (Path: $"/Assembly/Namespace/{type.Name}/{method.Name}", method.Cases,
-                    Excluded: windows ? type.LinuxOnly || method.LinuxOnly : type.WindowsOnly || method.WindowsOnly))).ToArray();
+                    Excluded: type.Explicit || method.Explicit
+                        || (windows ? type.LinuxOnly || method.LinuxOnly : type.WindowsOnly || method.WindowsOnly)))).ToArray();
 #pragma warning disable TPEXP // Same MTP matcher used by MergeHighRadiusSubsetTests.
             static TreeNodeFilter Filter(string text) => (TreeNodeFilter)Activator.CreateInstance(typeof(TreeNodeFilter),
                 BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, [text], null)!;
@@ -134,13 +135,13 @@ public sealed class MergeSubsetPlanTests
     }
 
     [Test]
-    public void C2881_prefix_expanding_into_another_part_refuses_the_duplicate()
+    public void C2881_split_methods_with_a_shared_prefix_select_each_method_once()
     {
         var row = ClassRow("CP-split", "tests/Antiphon.Tests", "SlowTests");
         var classes = Classes(("SlowTests", Priced(3600, 2, 1, [Method("Same", 1), Method("SameAgain", 1)])));
-        var error = Should.Throw<NightlyRefusal>(() => MergeSubsetPlan.Plan([row], classes, "linux"));
-        error.Message.ShouldContain(row.Id);
-        error.Message.ShouldContain("SameAgain");
+        var plan = MergeSubsetPlan.Plan([row], classes, "linux");
+        plan.Rows.Select(part => part.Filter).ShouldBe(["/*/*/SlowTests/(Same)", "/*/*/SlowTests/(SameAgain)"]);
+        plan.Rows.Select(part => part.Min).ShouldBe([1, 1]);
     }
 
     [Test]
@@ -183,9 +184,9 @@ public sealed class MergeSubsetPlanTests
         });
         plan.Rows.Select(row => row.Filter).ShouldBe(new[]
         {
-            "/*/*/AgentTaskLandDeliveryE2ETests/(First*)",
-            "/*/*/AgentTaskLandDeliveryE2ETests/(Second*)",
-            "/*/*/AgentTaskLandDeliveryE2ETests/(Third*)",
+            "/*/*/AgentTaskLandDeliveryE2ETests/(First)",
+            "/*/*/AgentTaskLandDeliveryE2ETests/(Second)",
+            "/*/*/AgentTaskLandDeliveryE2ETests/(Third)",
         });
         plan.Rows.Select(row => row.Min).ShouldBe(new[] { 20, 20, 13 });
         plan.Rows.Select(row => row.EstimatedMinutes).ShouldBe(new[]
@@ -280,7 +281,7 @@ public sealed class MergeSubsetPlanTests
 
         plan.Rows.Count.ShouldBe(2);
         plan.Rows.Select(row => row.Id).ShouldBe(new[] { "CP-merge-subset-pair-1", "CP-merge-subset-pair-2" });
-        plan.Rows.Select(row => row.Filter).ShouldBe(new[] { "/*/*/LeftTests/(L*)", "/*/*/RightTests/(R*)" });
+        plan.Rows.Select(row => row.Filter).ShouldBe(new[] { "/*/*/LeftTests/(L)", "/*/*/RightTests/(R)" });
         plan.Rows.Select(row => row.Min).ShouldBe(new[] { 1, 1 });
         plan.Rows[0].EstimatedMinutes.ShouldBe(Minutes(2000, 1, 1));
         plan.Rows[1].EstimatedMinutes.ShouldBe(Minutes(100, 1, 1));
@@ -388,13 +389,13 @@ public sealed class MergeSubsetPlanTests
         {
             Name = "MixedTests",
             Lanes = 32,
-            Methods = new List<MergeSubsetPlan.MethodInfo> { Method("Port", 1), Method("Linuxy", 1, linuxOnly: true) },
+            Methods = new List<MergeSubsetPlan.MethodInfo> { Method("Port", 1), Method("PortLinux", 1, linuxOnly: true) },
         };
         var plan = MergeSubsetPlan.Plan(new[] { ClassRow("CP-merge-subset-tests", "tests/Antiphon.Tests", "MixedTests") },
             Classes(("MixedTests", info)), "windows");
 
         plan.Rows.Count.ShouldBe(1);
-        plan.Rows[0].Filter.ShouldBe("/*/*/MixedTests/(Port*)");
+        plan.Rows[0].Filter.ShouldBe("/*/*/MixedTests/(Port)");
         plan.Rows[0].Min.ShouldBe(1);
         plan.Rows[0].Covers.ShouldContain("No class cost: MixedTests");
     }
