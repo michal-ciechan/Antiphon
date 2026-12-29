@@ -15,13 +15,16 @@ internal static class TempSweepNative
     private static int _useDescriptorMountId;
 
     /// <summary>The owner uid of the path itself (never its link target); null when it cannot be read or off Linux.</summary>
-    internal static int? LstatUid(string path)
+    internal static int? LstatUid(string path) =>
+        LstatOwnerAndMode(path) is { Uid: <= int.MaxValue } entry ? (int)entry.Uid : null;
+
+    internal static (uint Uid, ushort Mode)? LstatOwnerAndMode(string path)
     {
         if (!OperatingSystem.IsLinux())
             return null;
         if (Statx(AtFdCwd, path, AtSymlinkNoFollow, TypeModeUid, out var stat) != 0 || (stat.Mask & TypeModeUid) != TypeModeUid)
             return null;
-        return stat.Uid > int.MaxValue ? null : (int)stat.Uid;
+        return (stat.Uid, stat.Mode);
     }
 
     /// <summary>The file type bits (<c>S_IFMT</c>) of the path itself; -1 when unreadable or off Linux.</summary>

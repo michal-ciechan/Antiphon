@@ -7,8 +7,14 @@ namespace Antiphon.SessionRunner;
 internal sealed class HerdrConnection(Stream stream, string? instanceId) : IAsyncDisposable
 {
     public Stream Stream { get; } = stream;
+    public StreamReader Reader { get; } = new(stream, new System.Text.UTF8Encoding(false),
+        detectEncodingFromByteOrderMarks: false, leaveOpen: true);
     public string? InstanceId { get; } = instanceId;
-    public ValueTask DisposeAsync() => Stream.DisposeAsync();
+    public ValueTask DisposeAsync()
+    {
+        Reader.Dispose();
+        return Stream.DisposeAsync();
+    }
 }
 
 internal static class HerdrTransport
@@ -16,52 +22,43 @@ internal static class HerdrTransport
     // Test seam for an OS connect that remains pending; successful connections still use the native call.
     internal static AsyncLocal<Func<CancellationToken, Task>?> PendingConnectOverride { get; } = new();
     internal static async Task<HerdrConnection> ConnectAsync(
-        string endpoint, int timeoutMs, CancellationToken cancellationToken)
+        string endpoint, CancellationToken cancellationToken)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromMilliseconds(Math.Max(1, timeoutMs)));
+        cancellationToken.ThrowIfCancellationRequested();
         if (OperatingSystem.IsWindows())
         {
             var pipe = new NamedPipeClientStream(".", endpoint, PipeDirection.InOut, PipeOptions.Asynchronous);
             try
             {
-                await pipe.ConnectAsync(timeout.Token);
+                await pipe.ConnectAsync(cancellationToken);
                 return new HerdrConnection(pipe, HerdrPeerIdentity.FromPipe(pipe.SafePipeHandle));
             }
-            catch (Exception ex)
+            catch
             {
                 await pipe.DisposeAsync();
-                throw MapConnectFailure(endpoint, timeoutMs, cancellationToken, ex);
+                throw;
             }
         }
 
         var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         try
         {
+            var uid = HerdrPeerIdentity.EffectiveUid();
             if (PendingConnectOverride.Value is { } pending)
-                await pending(timeout.Token);
+                await pending(cancellationToken);
             else
-                await socket.ConnectAsync(new UnixDomainSocketEndPoint(endpoint), timeout.Token);
-            var identity = HerdrPeerIdentity.FromSocket(socket);
+            {
+                HerdrPeerIdentity.RequirePrivateEndpoint(endpoint, uid);
+                await socket.ConnectAsync(new UnixDomainSocketEndPoint(endpoint), cancellationToken);
+            }
+            var identity = HerdrPeerIdentity.FromSocket(socket, uid);
             return new HerdrConnection(new NetworkStream(socket, ownsSocket: true), identity);
         }
-        catch (Exception ex)
+        catch
         {
             socket.Dispose();
-            throw MapConnectFailure(endpoint, timeoutMs, cancellationToken, ex);
+            throw;
         }
-    }
-
-    private static Exception MapConnectFailure(string endpoint, int timeoutMs, CancellationToken caller, Exception ex)
-    {
-        if (ex is OperationCanceledException && caller.IsCancellationRequested)
-            return ex;
-        if (ex is OperationCanceledException)
-            return new HerdrBackendUnavailableException(
-                $"Herdr is unavailable: endpoint '{endpoint}' did not accept a connection within {timeoutMs} ms.", ex);
-        if (ex is IOException or SocketException or ArgumentException)
-            return new HerdrBackendUnavailableException($"Herdr is unavailable: could not connect to endpoint '{endpoint}'.", ex);
-        return ex;
     }
 }
 

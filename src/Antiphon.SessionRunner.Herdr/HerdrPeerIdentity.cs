@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.IO.Pipes;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
@@ -20,22 +19,46 @@ internal static class HerdrPeerIdentity
         return Format((int)pid);
     }
 
-    internal static string? FromSocket(Socket socket)
+    internal static void RequirePrivateEndpoint(string path, uint uid)
     {
-        if (ForceUnavailable.Value) return null;
-        int? pid;
-        try
+        if (Path.GetDirectoryName(path) is not { } directory
+            || !Owned(directory, 0x4000) || !Owned(path, 0xC000))
+            throw new HerdrBackendUnavailableException(
+                $"Herdr is unavailable: endpoint '{path}' needs an owned directory and socket without group or other write access.");
+
+        bool Owned(string name, int kind)
         {
-            pid = NativePidOverride.Value is { } read ? read(socket) : ReadNativePid(socket);
+            const int sharedWrite = (int)(UnixFileMode.GroupWrite | UnixFileMode.OtherWrite);
+            return OwnerAndMode(name) is { } entry && entry.Uid == uid
+                && (entry.Mode & (0xF000 | sharedWrite)) == kind;
         }
-        catch (Exception ex) when (ex is SocketException or ArgumentException or ObjectDisposedException)
-        {
-            return null;
-        }
-        return pid is > 0 ? Format(pid.Value) : null;
     }
 
-    private static int? ReadNativePid(Socket socket)
+    private static (uint Uid, ushort Mode)? OwnerAndMode(string path)
+    {
+        if (!OperatingSystem.IsMacOS()) return TempSweepNative.LstatOwnerAndMode(path);
+        // Darwin's 64-bit inode ABI uses a suffixed symbol on Intel.
+        var result = RuntimeInformation.ProcessArchitecture == Architecture.X64
+            ? MacLstatX64(path, out var stat) : MacLstat(path, out stat);
+        return result == 0 ? (stat.Uid, stat.Mode) : null;
+    }
+
+    internal static string? FromSocket(Socket socket, uint uid)
+    {
+        var pid = ReadNativePid(socket, uid) ?? throw new HerdrBackendUnavailableException(
+            "Herdr is unavailable: the Unix peer user or process could not be verified.");
+        // The disposal/profile tests can simulate missing instance metadata after peer admission.
+        if (ForceUnavailable.Value) return null;
+        if (NativePidOverride.Value is { } read) return read(socket) is int testPid ? Format(testPid) : null;
+        var identity = OperatingSystem.IsLinux()
+            ? LinuxProcessIdentity.TryRead(pid) is { StartTicks: > 0 } process
+                ? $"{pid}:{process.ToJournalIdentity()}" : null
+            : Format(pid);
+        return identity ?? throw new HerdrBackendUnavailableException(
+            "Herdr is unavailable: the Unix peer start time could not be verified.");
+    }
+
+    private static int? ReadNativePid(Socket socket, uint uid)
     {
         var handle = socket.SafeHandle;
         var added = false;
@@ -48,14 +71,15 @@ internal static class HerdrPeerIdentity
                 var credentials = new LinuxUCred();
                 uint length = (uint)Marshal.SizeOf<LinuxUCred>();
                 return GetLinuxPeerCred(fd, 1, 17, ref credentials, ref length) == 0
-                    && length == Marshal.SizeOf<LinuxUCred>() && credentials.Pid > 0
+                    && length == Marshal.SizeOf<LinuxUCred>() && credentials.Uid == uid && credentials.Pid > 0
                     ? credentials.Pid : null;
             }
             if (OperatingSystem.IsMacOS())
             {
                 var pid = 0;
                 uint length = sizeof(int);
-                return GetMacPeerPid(fd, 0, 2, ref pid, ref length) == 0
+                return GetPeerEid(fd, out var peerUid, out _) == 0 && peerUid == uid
+                    && GetMacPeerPid(fd, 0, 2, ref pid, ref length) == 0
                     && length == sizeof(int) && pid > 0 ? pid : null;
             }
             return null;
@@ -80,7 +104,26 @@ internal static class HerdrPeerIdentity
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct LinuxUCred { public int Pid; public int Uid; public int Gid; }
+    private struct LinuxUCred { public int Pid; public uint Uid; public uint Gid; }
+
+    [StructLayout(LayoutKind.Explicit, Size = 144)]
+    private struct MacStat
+    {
+        [FieldOffset(4)] public ushort Mode;
+        [FieldOffset(16)] public uint Uid;
+    }
+
+    [DllImport("libc", EntryPoint = "lstat")]
+    private static extern int MacLstat(string path, out MacStat stat);
+
+    [DllImport("libc", EntryPoint = "lstat$INODE64")]
+    private static extern int MacLstatX64(string path, out MacStat stat);
+
+    [DllImport("libc", EntryPoint = "geteuid")]
+    internal static extern uint EffectiveUid();
+
+    [DllImport("libc", EntryPoint = "getpeereid")]
+    private static extern int GetPeerEid(int socket, out uint uid, out uint gid);
 
     [DllImport("libc", EntryPoint = "getsockopt", SetLastError = true)]
     private static extern int GetLinuxPeerCred(int socket, int level, int option, ref LinuxUCred value, ref uint length);
