@@ -67401,6 +67401,7 @@
         "C1729LayeringGuardTests",
         "CodexRootExecContractInvariantTests",
         "DerivedImpactIndexInvariantTests",
+        "DerivedImpactIndexTests",
         "LiveLaneGateScanInvariantTests",
         "LiveLaneInventoryInvariantTests",
         "WindowsUnitPlatformAdmissionInvariantTests"
