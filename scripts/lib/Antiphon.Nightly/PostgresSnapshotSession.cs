@@ -315,7 +315,7 @@ namespace Antiphon.Nightly
         /// <summary>Get-SnapshotDefaultStaging: &lt;LocalApplicationData&gt;/antiphon/postgres-snapshot-staging (the temp path when unknown).</summary>
         public string DefaultStaging()
         {
-            var local = _seams.LocalApplicationData?.Invoke();
+            var local = _seams.FolderPath?.Invoke(Environment.SpecialFolder.LocalApplicationData);
             if (string.IsNullOrWhiteSpace(local)) local = Path.GetTempPath();
             return Path.Combine(Path.Combine(local, "antiphon"), "postgres-snapshot-staging");
         }

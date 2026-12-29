@@ -368,8 +368,8 @@ namespace Antiphon.Nightly
         /// <summary>The ACL, owner and mode checks (production PostgresSnapshotOs).</summary>
         public IPostgresSnapshotPlatform Platform { get; init; } = new PostgresSnapshotOs();
 
-        /// <summary>[Environment]::GetFolderPath('LocalApplicationData'), the default staging's base.</summary>
-        public Func<string> LocalApplicationData { get; init; } = () => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        /// <summary>Resolves the current user's special folders.</summary>
+        public Func<Environment.SpecialFolder, string> FolderPath { get; init; } = folder => Environment.GetFolderPath(folder);
     }
 
     /// <summary>Get-SnapshotPruneSet's answer: whether to prune, the names to drop and the reason.</summary>

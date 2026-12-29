@@ -185,8 +185,7 @@ public sealed class PostgresSnapshotJobTests
         plain.Record.ShouldBe("""{"job":"db-backup","icon":"OK","status":"ok","detail":"0.7 GB +cloud src=server2"}""");
         var child = plain.Launcher.Launches.Single(launch => Path.GetFileName(launch.FileName) == "powershell.exe");
         child.FileName.ShouldBe(Path.Combine(@"C:\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"));
-        child.Arguments.ShouldBe(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", plain.Script, "-Plain", "-Execute", "-OneDriveCopy", "-StagingPath",
-            @"C:\Users\lndco\antiphon-snapshot-staging", "-Target", "server2"]);
+        child.Arguments.ShouldBe(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", plain.Script, "-Plain", "-Execute", "-OneDriveCopy", "-Target", "server2"]);
         child.CaptureOutput.ShouldBeTrue();
         var send = plain.Launcher.Launches.Single(launch => launch.FileName == @"C:\fake\dotnet.exe");
         send.Arguments.Take(6).ShouldBe(["run", Path.Combine(plain.Root, "ClaudeBot", "scripts", "tg-send.cs"), "--", "--to", "8738110514", "--text-file"]);
@@ -209,6 +208,7 @@ public sealed class PostgresSnapshotJobTests
         }
         foreach (var (code, output, detail) in new[]
                  {
+                     (3, "SNAPSHOT fail exit=3 reason=staging-parent\n", "exit 3 staging-parent src=server2"),
                      (9, "SNAPSHOT fail exit=9 reason=drill-refused guard=database\n", "exit 9 drill-refused src=server2"),
                      (4, "SNAPSHOT fail exit=9 reason=source-mismatch\n", "exit 4 src=server2"),
                      (1, "antiphon-cli: build failed\nSNAPSHOT fail later\nSNAPSHOT fail exit=1 reason=x\n", "exit 1 src=server2"),
@@ -220,6 +220,7 @@ public sealed class PostgresSnapshotJobTests
             var (exit, lines) = runner.Run();
             exit.ShouldBe(code);
             lines[^2..].ShouldBe(["DB backup: FAIL " + detail, "telegram=0"]);
+            runner.Sent.ShouldBe(["DB backup: FAIL " + detail]);
         }
         PostgresSnapshotJob.FailDetail(9, "SNAPSHOT fail exit=9 reason=source-mismatch extra", "desktop").ShouldBe("exit 9 src=desktop", "the detail shape is key=value");
     }
