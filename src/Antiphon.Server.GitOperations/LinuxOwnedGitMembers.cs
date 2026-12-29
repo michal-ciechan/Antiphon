@@ -9,6 +9,7 @@ namespace Antiphon.Server.Infrastructure.Git;
 internal sealed record LinuxProcIdentity(int Pid, int ParentPid, long StartTicks, char State)
 {
     internal bool Alive => State is not ('Z' or 'X' or 'x');
+    internal bool IsAgent { get; init; }
 }
 
 /// <summary>Only external /proc and signal I/O. Null identity means ENOENT, never unreadable.</summary>
@@ -60,12 +61,14 @@ internal sealed class LinuxOwnedGitMembers(ILinuxProcOperations io, bool markerO
         CancellationToken cancellationToken)
     {
         var scan = await ScanAsync(root, deadline, cancellationToken).ConfigureAwait(false);
-        return new(scan.Unknown ? OwnedGitMembershipState.Unknown
-            : scan.Survivors == 0 ? OwnedGitMembershipState.Empty : OwnedGitMembershipState.Live,
-            scan.Survivors);
+        return scan.Verdict;
     }
 
     public async ValueTask<int> SignalAsync(OwnedGitRoot? root, OwnedGitDeadline deadline,
+        CancellationToken cancellationToken) =>
+        (await SweepAsync(root, deadline, cancellationToken).ConfigureAwait(false)).Attempts;
+
+    internal async ValueTask<(int Attempts, OwnedGitMembers Observed)> SweepAsync(OwnedGitRoot? root, OwnedGitDeadline deadline,
         CancellationToken cancellationToken)
     {
         var attempted = 0;
@@ -84,7 +87,7 @@ internal sealed class LinuxOwnedGitMembers(ILinuxProcOperations io, bool markerO
             }
         }
         phase?.SetTag("git.signals_attempted", attempted);
-        return attempted;
+        return (attempted, scan.Verdict);
 
         async ValueTask SignalMemberAsync(Member member, Dictionary<int, LinuxProcIdentity> rows)
         {
@@ -101,7 +104,11 @@ internal sealed class LinuxOwnedGitMembers(ILinuxProcOperations io, bool markerO
     }
 
     private sealed record Member(LinuxProcIdentity Identity, bool Marked);
-    private sealed record Scan(List<Member> Members, Dictionary<int, LinuxProcIdentity> Rows, int Survivors, bool Unknown);
+    private sealed record Scan(List<Member> Members, Dictionary<int, LinuxProcIdentity> Rows, int Survivors, bool Unknown)
+    {
+        internal OwnedGitMembers Verdict => new(Unknown ? OwnedGitMembershipState.Unknown
+            : Survivors == 0 ? OwnedGitMembershipState.Empty : OwnedGitMembershipState.Live, Survivors);
+    }
 
     private async ValueTask<Scan> ScanAsync(OwnedGitRoot? root, OwnedGitDeadline deadline, CancellationToken token,
         Func<Member, Dictionary<int, LinuxProcIdentity>, ValueTask>? signal = null)
@@ -131,12 +138,11 @@ internal sealed class LinuxOwnedGitMembers(ILinuxProcOperations io, bool markerO
                     if (identity.Pid != pid || identity.StartTicks < 0) { unknown = true; continue; }
                     if (root?.LinuxStartTicks is long lower && identity.StartTicks < lower) continue;
                     if (!markerOnly) rows[pid] = identity;
+                    // The kernel supplies comm in the stat we already read. ssh-agent
+                    // denies both exe and environ even to its owner.
+                    if (markerOnly && identity.IsAgent) continue;
                     byte[] environment;
-                    try
-                    {
-                        if (markerOnly && io.IsSharedHelper(pid)) continue;
-                        environment = await io.ReadEnvironmentAsync(pid, token).ConfigureAwait(false);
-                    }
+                    try { environment = await io.ReadEnvironmentAsync(pid, token).ConfigureAwait(false); }
                     catch (UnauthorizedAccessException) when (root is { Pid: > 1, LinuxStartTicks: >= 0 })
                     {
                         // Keep the identity in rows so a foreign-UID descendant with a root chain
@@ -149,6 +155,7 @@ internal sealed class LinuxOwnedGitMembers(ILinuxProcOperations io, bool markerO
                     if (environment.Length > MaxEnvironmentBytes
                         || (environment.Length > 0 && environment[^1] != 0)) { unknown = true; continue; }
                     if (!Carries(environment, _needle)) continue;
+                    if (markerOnly && io.IsSharedHelper(pid)) continue;
                     if (!SameInstance(io.ReadIdentity(pid), identity)) { unknown = true; continue; }
                     if (members.Count == MaxMembers) { memberLimitExceeded = true; break; }
                     var member = new Member(identity, true);
@@ -338,7 +345,10 @@ internal sealed class LinuxProcOperations(Func<string, byte[]>? readEnvironment 
                 || !int.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out var parent)
                 || !long.TryParse(fields[19], NumberStyles.None, CultureInfo.InvariantCulture, out var ticks))
                 throw new InvalidDataException("owned_git_stat_invalid");
-            return new(pid, parent, ticks, fields[0][0]);
+            return new(pid, parent, ticks, fields[0][0])
+            {
+                IsAgent = text.AsSpan(0, close).EndsWith("(ssh-agent", StringComparison.Ordinal)
+            };
         }
         catch (FileNotFoundException) { return null; }
         catch (DirectoryNotFoundException) { return null; }
