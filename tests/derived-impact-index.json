@@ -75516,6 +75516,7 @@
         "RcInputOwnersMapTests",
         "RcProjectSelectionTests",
         "RebaseOntoTests",
+        "ReleaseImageProofTests",
         "ReleaseImpactEnvelopeTests",
         "ReleasePublishTests",
         "SiblingToolReportBoundaryTests",
