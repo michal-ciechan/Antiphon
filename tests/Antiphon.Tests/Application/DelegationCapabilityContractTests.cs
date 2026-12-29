@@ -50,6 +50,7 @@ public class DelegationCapabilityContractTests
         var root = DelegateScriptRunner.RepoRoot;
         var ops = File.ReadAllText(Path.Combine(root, "docs", "ops-http.md"));
         ops.ShouldContain("Run `scripts/antiphon delegate create --capability");
+        ops.ShouldContain("--kind Grok");
 
         var kinds = File.ReadAllText(Path.Combine(root, "docs", "agent-kinds.md"));
         kinds.ShouldContain("An orchestrator is `ClaudeCode` only");
@@ -59,5 +60,6 @@ public class DelegationCapabilityContractTests
         var boardApi = File.ReadAllText(Path.Combine(root, "server", "Bundles", "board-api.md"));
         boardApi.ShouldContain("--capability");
         boardApi.ShouldContain("--kind Codex");
+        boardApi.ShouldContain("--kind Grok");
     }
 }

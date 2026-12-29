@@ -365,8 +365,7 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
                     RecordBuildSlot(op, completedVerification, request?.Id);
                     if (completedVerification?.Passed != true)
                         await RememberFailureAsync(op, completedVerification, ct);
-                    Require(completedVerification?.Passed == true, "verification_failed",
-                        LandVerificationFailure.EventDetail(completedVerification?.FailureOutput));
+                    RequireVerification(completedVerification);
                     op.VerificationPassed = true;
                 }
                 else
@@ -404,8 +403,7 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
                     RecordBuildSlot(op, verification, request?.Id);
                     if (!verification.Passed)
                         await RememberFailureAsync(op, verification, ct);
-                    Require(verification.Passed, "verification_failed",
-                        LandVerificationFailure.EventDetail(verification.FailureOutput));
+                    RequireVerification(verification);
                     op.VerificationPassed = true;
                 }
                 }
@@ -1533,6 +1531,10 @@ public sealed class AgentTaskLandingProtocol(IAgentTaskLandingProtocolStore stor
     {
         if (!condition) throw new LandingRefusal(reason, detail);
     }
+
+    private static void RequireVerification(LandingVerification? verification) =>
+        Require(verification?.Passed == true, verification?.FailureStep == "build-target" ? "build_target_unresolved" : "verification_failed",
+            LandVerificationFailure.EventDetail(verification?.FailureOutput));
 
     private async Task RememberFailureAsync(AgentTaskLanding op, LandingVerification? verification, CancellationToken ct)
     {

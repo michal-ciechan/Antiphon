@@ -64,7 +64,7 @@ is in [antiphon-api.md](antiphon-api.md#4-the-session-runners-own-api-internal).
 
 ### ChatGPT / Codex as an external orchestrator (CARD-0398)
 
-Run `scripts/antiphon delegate create --capability <name> …` from the approved checkout (add `--kind Codex` while Claude is held). Do not read capability files, do not dump env looking for tokens, do not edit `Delegation:AllowedRoots`. Reports land on the bound card; poll `scripts/antiphon delegate status <id>` or the card thread.
+Run `scripts/antiphon delegate create --capability <name> …` from the approved checkout. The named Delegation Capability authenticates a caller without a session token. Do not read capability files, dump the environment for tokens or edit `Delegation:AllowedRoots`. Reports land on the bound card. Poll `scripts/antiphon delegate status <id>` or the card thread.
 
 The operator issues the capability on Windows with `scripts\antiphon.cmd capability issue --name <n> --roots <checkout>`, the successor to `capability.ps1`. Issue, rotate and revoke read the owner-only operator credential file for the server at `ANTIPHON_API`. Set `ANTIPHON_OPERATOR_TOKEN_FILE` to an absolute local path to override its location. The credential must be a private regular file with one link and at most 4 KiB. The default is `%LOCALAPPDATA%\Antiphon\operator-token` on Windows and `$XDG_DATA_HOME/antiphon/operator-token` on Unix, with `~/.local/share` as the fallback data directory. List and grant lookups send no credential. Use the current copy from the server under the [operator credential custody procedure](agent-credentials.md#operator-token-card-0653-card-0658).
 
@@ -72,11 +72,11 @@ Issue takes absolute roots on the server and displays the submitted paths after 
 
 For an active grant, revoke confirms success with a credential-free GET by grant ID after the POST. The GET must show the same grant as revoked. If confirmation fails, run `capability list` to check the grant's state before retrying. An already revoked grant can retain its historical revocation timestamp. If response validation or the local DPAPI write fails after an issue or rotation, inspect the grant with `capability list`, then explicitly rotate or revoke it to recover. Update the CLI and install the current operator credential file before activating the server change.
 
-`--orchestrator --kind Codex` stays 422. Codex remote control stays `409 remote_control_refused`. A Claude usage hold still `409 model_disabled` unless the caller passed `--kind Codex`; quota-exhausted is `409 subscription_quota_low`. The complementary fallback is a named Codex AlwaysOn plus `POST /api/sessions/{id}/messages` — still do not widen `AllowedRoots`.
+`--orchestrator --kind Codex` stays 422. Codex remote control stays `409 remote_control_refused`. Exhausted quota returns `409 subscription_quota_low`.
 
 ### Claude held
 
-While Claude aliases are on a usage hold, a capability caller that wants to keep dispatching must pass `--kind Codex` (Worker or stage role, not Orchestrator). Default kind is still ClaudeCode and still 409s. The complementary path is the named Codex AlwaysOn session token (kind-blind `MayDelegate`). Neither path edits `Delegation:AllowedRoots`.
+During a Claude-wide hold, pass `--kind Codex` or `--kind Grok` explicitly for Worker or stage work. Omitting the kind selects `ClaudeCode` and returns `409 model_disabled`. Orchestrators require ClaudeCode. A named Codex AlwaysOn session can also delegate through its session token (`MayDelegate`) via `POST /api/sessions/{id}/messages`. Neither path changes `Delegation:AllowedRoots`.
 
 ## The jobs you have
 

@@ -6859,20 +6859,21 @@
     },
     {
       "path": "server/Application/Services/AgentTaskLandService.cs",
-      "classes": 43,
+      "classes": 44,
       "reason": "cap",
-      "owed": 18,
+      "owed": 19,
       "first": [
+        "AgentTaskLandPublicationTests",
         "AgentTaskLandRefusedRetryTests",
         "AgentTaskWorktreeLockOutcomeTests",
         "C0824RefOnlyProducerLifecycleTests",
         "CheckpointSourceApprovalTests",
         "DispatchHeldAttentionTests",
         "LandRestartReplayTests",
-        "RepositoryLeaseWaitersWiringTests",
-        "RepositoryMutationLeaseTests"
+        "RepositoryLeaseWaitersWiringTests"
       ],
       "owedClasses": [
+        "AgentTaskLandPublicationTests",
         "AgentTaskLandRefusedRetryTests",
         "AgentTaskWorktreeLockOutcomeTests",
         "C0824RefOnlyProducerLifecycleTests",
@@ -29850,10 +29851,11 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/OwnedTempRoot.cs",
-      "classes": 31,
+      "classes": 32,
       "reason": "cap",
-      "owed": 6,
+      "owed": 7,
       "first": [
+        "DelegationDispatchRecoveryBoundaryTests",
         "RemoteScriptContractTests",
         "C1677TempFamilyRegistryTests",
         "C1677TempSweepNativeTests",
@@ -29867,6 +29869,7 @@
         "C1677TempSweepTests",
         "C2126CloneFamilySweepTests",
         "C2126EvidenceRetentionTests",
+        "DelegationDispatchRecoveryBoundaryTests",
         "RemoteScriptContractTests"
       ]
     },
@@ -37254,6 +37257,7 @@
     {
       "path": "server/Application/Interfaces/IReviewStore.cs",
       "classes": [
+        "ReviewBotRoundLimitGateHoldTests",
         "ReviewCheckLinksTests",
         "ReviewCheckStoreTests",
         "ReviewCostReportStoreTests",
@@ -42305,13 +42309,13 @@
         "AgentTaskLandDispatchYieldTests",
         "AgentTaskLandFailureDiagnosticTests",
         "AgentTaskLandPersistenceFailureTests",
-        "AgentTaskLandPublicationTests",
         "AgentTaskLandRequestTests",
         "AgentTaskLandStageOutcomeTests",
         "AgentTaskLandSweepTests",
         "AgentTaskLandVerificationEvidenceTests",
         "AgentTaskLandingStateTests",
         "DelegationWorktreeTests",
+        "LandBuildTargetTests",
         "LandGeneratedArtifactTests",
         "LandMergeWriterTests",
         "LandRequestWriteDiagnosticTests",
@@ -67805,6 +67809,7 @@
     {
       "path": "tests/Antiphon.Tests.Checkpoints.Contracts/Checkpoints/CheckpointSourceStateTests.cs",
       "classes": [
+        "LinuxOnlyExpectedSkipClosureTests",
         "RepositoryAnalyzerTableGuardTests",
         "TestFixtureCleanupAnalyzerTests"
       ]
@@ -74133,6 +74138,7 @@
         "AgentReportStoreLoadTests",
         "C0824BranchDeletionRecycleAuditTests",
         "C0824BranchRefsDeliveryTests",
+        "CheckpointSourceStateTests",
         "CodexRootExecContractTests",
         "DelegateWatchScriptTests",
         "GitMinimumVersionGuardTests",
@@ -74144,6 +74150,7 @@
         "RepositoryChildLockTests",
         "RetiredTempContainerDockerTests",
         "RollingVolumeRecycleDockerTests",
+        "SafeDeleteTrackedPathDifferentialTests",
         "VolumeRetirementContentTests",
         "VolumeRetirementDockerTests",
         "VolumeRetirementMetadataReadTests",
@@ -74198,8 +74205,8 @@
         "C2622OutputWriterTests",
         "CheckoutWarmupTests",
         "CheckpointEvidenceContentTests",
-        "DelegationDispatchRecoveryBoundaryTests",
         "DelegationWorktreeTests",
+        "LandBuildTargetTests",
         "LandVerificationBuildSlotTests",
         "LinuxOwnedGitProcessTests",
         "LiveLaneDiscoveryTests",

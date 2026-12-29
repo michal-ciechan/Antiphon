@@ -46,7 +46,8 @@ internal sealed class InMemoryReviewStore : IReviewStore
     public Task<IReadOnlyList<ReviewPendingRoundRow>> PendingRoundsAsync(CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<ReviewPendingRoundRow>>(Runs
             .Where(r => r.PendingRoundDueAt is not null && r.PendingRoundHead is not null && !ReviewRunActivityRule.IsTerminal(r.Status))
-            .OrderBy(r => r.PendingRoundDueAt).Select(r => new ReviewPendingRoundRow(r.Id, r.PendingRoundHead!, r.PendingRoundDueAt!.Value)).ToList());
+            .OrderBy(r => r.PendingRoundDueAt)
+            .Select(r => new ReviewPendingRoundRow(r.Id, r.PendingRoundHead!, r.PendingRoundDueAt!.Value, r.PendingRoundPushes)).ToList());
 
     public Task<IReadOnlyList<Guid>> AwaitingChecksRunIdsAsync(CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<Guid>>(Runs.Where(r => r.Status == ReviewRunStatus.AwaitingChecks).OrderBy(r => r.Id).Select(r => r.Id).ToList());

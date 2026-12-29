@@ -78,17 +78,20 @@ public sealed class OpenAiChatCompletionModel(HttpClient http, IOptions<ReviewCo
         using (response)
         {
             CompletionHttp.ReadResponseId(root);
+            var usage = CompletionHttp.OpenAiUsage(root["usage"] as JsonObject);
+            var cost = CompletionHttp.ProxyCost(response) ?? CompletionHttp.PriceTable(usage, provider);
+            CompletionProviderException InvalidAnswer(string reason) =>
+                new(DecisionFailureKind.SchemaFailure, reason) { CostUsd = Math.Max(0m, cost) };
+
             var choice = root["choices"] is JsonArray { Count: > 0 } choices ? choices[0] as JsonObject : null;
             if (choice is null)
-                throw new CompletionProviderException(DecisionFailureKind.SchemaFailure, "The response has no choices.");
+                throw InvalidAnswer("The response has no choices.");
             var text = Content(choice["message"]?["content"]);
             if (string.Equals(choice["finish_reason"]?.GetValue<string>(), "length", StringComparison.Ordinal))
-                throw new CompletionProviderException(DecisionFailureKind.SchemaFailure, "The answer was cut off at the output limit.");
+                throw InvalidAnswer("The answer was cut off at the output limit.");
             if (string.IsNullOrWhiteSpace(text))
-                throw new CompletionProviderException(DecisionFailureKind.SchemaFailure, "The answer is empty.");
+                throw InvalidAnswer("The answer is empty.");
 
-            var usage = CompletionHttp.OpenAiUsage(root["usage"]);
-            var cost = CompletionHttp.ProxyCost(response) ?? CompletionHttp.PriceTable(usage, provider);
             var resolved = root["model"] is JsonValue m && m.TryGetValue<string>(out var name) ? name : model;
             return new CompletionResult(text, usage, cost, "actual", new DecisionServedBy(options.ProviderId, "Http", resolved))
             {
@@ -339,15 +342,19 @@ internal static class CompletionHttp
         {
             if (JsonNode.Parse(body) is JsonObject root)
                 return (root, response);
+            throw InvalidResponse("The response is not a JSON object.");
         }
         catch (JsonException ex)
         {
-            response.Dispose();
-            throw new CompletionProviderException(DecisionFailureKind.SchemaFailure, $"The response is not JSON: {ex.Message}");
+            throw InvalidResponse($"The response is not JSON: {ex.Message}");
         }
 
-        response.Dispose();
-        throw new CompletionProviderException(DecisionFailureKind.SchemaFailure, "The response is not a JSON object.");
+        CompletionProviderException InvalidResponse(string reason)
+        {
+            var cost = ProxyCost(response);
+            response.Dispose();
+            return new(DecisionFailureKind.SchemaFailure, reason) { CostUsd = Math.Max(0m, cost ?? 0m) };
+        }
     }
 
     /// <summary>

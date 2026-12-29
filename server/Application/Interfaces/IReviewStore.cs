@@ -16,10 +16,22 @@ public sealed record ReviewRunScope(IReadOnlyCollection<string>? RepositoryKeys)
     public bool IsInstance => RepositoryKeys is null;
 }
 
-/// <summary>What a run read loads with the run.</summary>
-/// <summary>GitHub #308: a run's pending round: the head it will review and when it is due.</summary>
-public sealed record ReviewPendingRoundRow(Guid RunId, string Head, DateTime DueAt);
+/// <summary>Pushes distinguishes A, B, A even when the maximum wait caps all three deadlines at the same instant.</summary>
+public sealed record ReviewPendingRoundRow(Guid RunId, string Head, DateTime DueAt, int Pushes)
+{
+    // PostgreSQL stores the deadline at microsecond precision. A newly scheduled timer still has the original ticks.
+    public bool Matches(ReviewRun run) =>
+        run.PendingRoundDueAt is { } due && Matches(run.PendingRoundHead, due, run.PendingRoundPushes);
 
+    public bool Matches(ReviewPendingRoundRow? other) =>
+        other is not null && Matches(other.Head, other.DueAt, other.Pushes);
+
+    private bool Matches(string? head, DateTime due, int pushes) =>
+        pushes == Pushes && string.Equals(head, Head, StringComparison.OrdinalIgnoreCase)
+        && due.Ticks / TimeSpan.TicksPerMicrosecond == DueAt.Ticks / TimeSpan.TicksPerMicrosecond;
+}
+
+/// <summary>What a run read loads with the run.</summary>
 public enum ReviewRunGraph
 {
     /// <summary>The run row only.</summary>

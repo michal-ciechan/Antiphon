@@ -101,6 +101,54 @@ public partial class ReviewPollingApiTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Claimed_callback_cannot_spend_or_clear_a_later_admission_of_the_same_head(bool atMaximum)
+    {
+        var number = atMaximum ? 23170 : 2317;
+        int? maximum = atMaximum ? 3600 : null;
+        await PendingRoundAsync(number, $"c{number}", debounce: 3600, max: maximum, async world =>
+        {
+            await world.PushAsync(FixedHeadSha, $"c{number}-a");
+            world.Poller.Dispose();
+            world.Clock.Advance(TimeSpan.FromHours(1));
+            var state = new ReviewPollingState();
+            using var restarted = new ReviewPoller(world.Scopes, state, world.Polling, world.Clock,
+                NullLogger<ReviewPoller>.Instance, policy: world.Snapshot);
+            var gate = state.GateForIdentity(DefaultIdentity.Key);
+            var now = world.Clock.GetUtcNow().UtcDateTime;
+            using (await gate.EnterPrAsync(number, default))
+            {
+                // An overdue timer claims A synchronously, then waits for the PR while B and A are admitted.
+                await restarted.RearmPendingRoundsAsync(default);
+                gate.Peek().Readers.ShouldBe(2);
+                await using var scope = world.Scopes.CreateAsyncScope();
+                var service = ActivatorUtilities.CreateInstance<ReviewService>(scope.ServiceProvider, new ReviewViewer("ops", null, []));
+                var id = Guid.Parse(world.Id);
+                var claimed = (await service.PendingRoundsAsync(default)).Single(r => r.RunId == id);
+                await service.HoldRoundAsync(id, PendingSecondHead, now, "dana", 3600, maximum, default);
+                await service.HoldRoundAsync(id, FixedHeadSha, now, "dana", 3600, maximum, default);
+                // Cleanup for the old admission must also leave the replacement alone.
+                await service.ReleaseRoundAsync(claimed, default);
+            }
+
+            // The writer joins the claimed callback, including its finally block.
+            using (await gate.EnterAllAsync(default))
+            {
+                var pending = await PendingAsync(world);
+                pending.GetProperty("updatesSinceReview").GetInt32().ShouldBe(3);
+                Near(pending.GetProperty("dueAt").GetDateTime(), atMaximum ? now : now.AddHours(1));
+                (await world.IterationsAsync()).ShouldBe(1);
+            }
+            await restarted.RearmPendingRoundsAsync(default);
+            world.Clock.Advance(TimeSpan.FromHours(1));
+            var run = await WaitForAsync(world.Client, world.Id, "AwaitingFixes", iterations: 2);
+            Iteration(run, 2).GetProperty("headSha").GetString().ShouldBe(FixedHeadSha);
+            run.TryGetProperty("pendingRound", out _).ShouldBeFalse();
+        });
+    }
+
+    [Test]
     public async Task C308_a_restarted_poller_keeps_the_original_due_time_and_starts_exactly_one_round()
     {
         const int number = 3083;
