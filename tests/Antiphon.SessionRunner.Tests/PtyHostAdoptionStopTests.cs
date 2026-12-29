@@ -159,6 +159,30 @@ public sealed class PtyHostAdoptionStopTests
     }
 
     [Test]
+    public async Task A_legacy_peer_that_named_a_different_instance_cannot_be_stopped_by_pid(CancellationToken ct)
+    {
+        await using var world = await PtyHostStrangerWorld.StartWithHostAsync();
+        var original = PtyHostManifest.TryLoad(world.ManifestPath).ShouldNotBeNull();
+        var stale = original with
+        {
+            PipeName = PtyHostProtocol.PipeNameFor(world.SessionId),
+            HostIdentity = null,
+            HostInstanceId = Guid.NewGuid(),
+        };
+        stale.HostInstanceId.ShouldNotBe(original.HostInstanceId);
+        stale.SaveAtomic(world.ManifestPath);
+        (await world.AdoptAsync(ct: ct)).ShouldBe(0);
+        world.Runtime.Get(world.SessionId).Pending.ShouldBe("pty_host_identity_unproven");
+
+        var stopped = await world.Runtime.KillAsync(world.SessionId, TimeSpan.Zero, ct);
+        world.StandIn.HasExited.ShouldBeFalse();
+        stopped.Status.ShouldBe("Starting");
+        stopped.PendingMessage.ShouldContain("greeting");
+        world.ExitedEvents(world.SessionId).ShouldBe(0);
+        PtyHostManifest.TryLoad(world.ManifestPath).ShouldBe(stale);
+    }
+
+    [Test]
     public async Task Unproven_live_host_blocks_relaunch_until_observed_dead(CancellationToken ct)
     {
         await using var world = await PtyHostStrangerWorld.StartWithHostAsync();
