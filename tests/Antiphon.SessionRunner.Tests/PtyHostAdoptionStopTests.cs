@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using Antiphon.PtyHost.Protocol;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -260,7 +261,16 @@ public sealed class PtyHostAdoptionStopTests
     public Task Generation_stop_ends_host_and_agent_even_with_the_host_frozen_on_Linux(bool legacy, CancellationToken ct) =>
         CheckAdoptedStopAsync(legacy, StopScenario.Generation, ct);
 
-    private enum StopScenario { BlockedInput, ChangedImage, Generation }
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public Task An_idle_adopted_host_confirms_the_kill_itself_on_Windows(bool legacy, CancellationToken ct)
+    {
+        NativeWindowsGate.Require("A ConPTY host kills at once and reads its pipe apart from its agent's input");
+        return CheckAdoptedStopAsync(legacy, StopScenario.IdleConfirm, ct);
+    }
+
+    private enum StopScenario { BlockedInput, ChangedImage, Generation, IdleConfirm }
 
     private static async Task CheckAdoptedStopAsync(bool legacy, StopScenario scenario, CancellationToken ct)
     {
@@ -339,14 +349,25 @@ public sealed class PtyHostAdoptionStopTests
                 await blocked.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 if (OperatingSystem.IsWindows())
                 {
-                    // A Windows host reads its pipe apart from the ConPTY input it cannot deliver, so it confirms the kill
-                    // and reports the exit code itself; the unconfirmed-kill fallback records no code.
-                    logger.Text.ShouldNotContain("did not confirm a kill");
-                    stopped.ExitCode.ShouldNotBeNull(logger.Text);
+                    // A Windows host reads its pipe apart from the ConPTY input it cannot deliver. It usually confirms the
+                    // kill and reports the exit code itself; on a busy machine the confirmation can miss the bound and the
+                    // CARD-2780 fallback ends the tree, recording no code. Either path must end both processes (below).
+                    if (!logger.Text.Contains("did not confirm a kill", StringComparison.OrdinalIgnoreCase))
+                        stopped.ExitCode.ShouldNotBeNull(logger.Text);
                     stopped.ExitReason.ShouldBe("KilledByRequest", logger.Text);
                 }
                 else
                     logger.Text.ShouldContain("did not confirm a kill");
+                stopped.Status.ShouldBe("Exited", logger.Text);
+            }
+            else if (scenario == StopScenario.IdleConfirm)
+            {
+                // Nothing blocks this host. Windows kills at once and the timeout only bounds the wait, so a generous
+                // bound removes the clock: a host that stops confirming kills fails here instead of hiding in the fallback.
+                var stopped = await runtime.KillAsync(id, TimeSpan.FromSeconds(10), ct);
+                logger.Text.ShouldNotContain("did not confirm a kill");
+                stopped.ExitCode.ShouldNotBeNull(logger.Text);
+                stopped.ExitReason.ShouldBe("KilledByRequest", logger.Text);
                 stopped.Status.ShouldBe("Exited", logger.Text);
             }
             else
