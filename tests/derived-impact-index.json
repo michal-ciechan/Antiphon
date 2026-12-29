@@ -65648,7 +65648,8 @@
       "path": "tests/Antiphon.SessionRunner.Tests/A2A/ClaudeA2ATestFakes.cs",
       "classes": [
         "ClaudeA2AEndpointTests",
-        "ClaudeA2AUnitTests"
+        "ClaudeA2AUnitTests",
+        "GrokA2AEndpointTests"
       ]
     },
     {
@@ -71121,6 +71122,7 @@
       "path": "tests/Antiphon.Tests/Checkpoints/CheckpointAppTests.cs",
       "classes": [
         "ProcessDriverTests",
+        "RowRunnerTests",
         "RowVerbTests"
       ]
     },
