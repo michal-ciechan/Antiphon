@@ -19,6 +19,7 @@ public static class RunnerA2ARegistration
         services.AddSingleton(Options.Create(settings));
         services.AddSingleton(settings);
         services.AddSingleton<RunnerA2ATurnSlots>();
+        services.AddSingleton<RunnerA2ATaskEnds>();
         if (settings.Serves(RunnerA2ASettings.CodexAgent))
         {
             services.AddSingleton<ICodexTurnLauncher, ProcessCodexTurnLauncher>();

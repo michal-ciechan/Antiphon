@@ -96,20 +96,17 @@ public abstract class HeadlessA2AAgent : IRunnerA2AAgent
     public const string AgentKey = "antiphon.agent";
 
     private static readonly TimeSpan StopWait = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan SavedPoll = TimeSpan.FromMilliseconds(10);
     private readonly ConcurrentDictionary<string, HeadlessA2AContext> _contexts = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, RunningTurn> _running = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _capacity;
-    private readonly ITaskStore _store;
-    private readonly ChannelEventNotifier _notifier;
+    private readonly RunnerA2ATaskEnds _ends;
 
-    protected HeadlessA2AAgent(RunnerA2ASettings settings, RunnerA2ATurnSlots slots, ITaskStore store,
-        ChannelEventNotifier notifier, TimeProvider clock, ILogger log)
+    protected HeadlessA2AAgent(RunnerA2ASettings settings, RunnerA2ATurnSlots slots, RunnerA2ATaskEnds ends,
+        TimeProvider clock, ILogger log)
     {
         Settings = settings;
         _capacity = slots.Slots;
-        _store = store;
-        _notifier = notifier;
+        _ends = ends;
         Clock = clock;
         Log = log;
     }
@@ -171,38 +168,28 @@ public abstract class HeadlessA2AAgent : IRunnerA2AAgent
     {
         var updater = new TaskUpdater(eventQueue, context.TaskId, context.ContextId);
         await updater.SubmitAsync(cancellationToken: cancellationToken);
+        var end = await TakeTurnAsync(context, eventQueue, updater, cancellationToken);
+        await _ends.SaveAsync(context, end, cancellationToken);
+    }
 
+    /// <summary>Runs or refuses the message's turn. Returns its last events, which the SDK has yet to save.</summary>
+    private async Task<IReadOnlyList<StreamResponse>> TakeTurnAsync(RequestContext context, AgentEventQueue eventQueue,
+        TaskUpdater updater, CancellationToken cancellationToken)
+    {
         var prompt = string.Join("\n\n", context.Message.Parts.Where(part => part.Text is not null).Select(part => part.Text));
-        if (string.IsNullOrWhiteSpace(prompt))
-        {
-            await updater.RejectAsync(AgentText("The message has no text part."), cancellationToken: cancellationToken);
-            return;
-        }
+        if (string.IsNullOrWhiteSpace(prompt)) return await RejectAsync("The message has no text part.");
 
         var state = _contexts.GetOrAdd(context.ContextId, _ => new HeadlessA2AContext());
         state.LastUsed = Clock.GetUtcNow();
-        if (!state.Gate.Wait(0))
-        {
-            await updater.RejectAsync(AgentText("A turn is already running in this context. Wait for it or cancel it."),
-                cancellationToken: cancellationToken);
-            return;
-        }
+        if (!state.Gate.Wait(0)) return await RejectAsync("A turn is already running in this context. Wait for it or cancel it.");
         try
         {
             if (!_capacity.Wait(0))
-            {
-                await updater.RejectAsync(AgentText($"All {Settings.MaxConcurrentTurns} turn slots are busy. Try again later."),
-                    cancellationToken: cancellationToken);
-                return;
-            }
+                return await RejectAsync($"All {Settings.MaxConcurrentTurns} turn slots are busy. Try again later.");
             try
             {
-                if (state.Cwd is null && Bind(state, context.Message.Metadata) is { } refusal)
-                {
-                    await updater.RejectAsync(AgentText(refusal), cancellationToken: cancellationToken);
-                    return;
-                }
-                await RunTurnAsync(context, eventQueue, updater, state, prompt, cancellationToken);
+                if (state.Cwd is null && Bind(state, context.Message.Metadata) is { } refusal) return await RejectAsync(refusal);
+                return await RunTurnAsync(context, eventQueue, updater, state, prompt, cancellationToken);
             }
             finally { _capacity.Release(); }
         }
@@ -212,6 +199,9 @@ public abstract class HeadlessA2AAgent : IRunnerA2AAgent
             state.Gate.Release();
             Evict();
         }
+
+        Task<IReadOnlyList<StreamResponse>> RejectAsync(string reason) =>
+            _ends.WriteAsync(eventQueue, _ends.Status(context, TaskState.Rejected, AgentText(reason)));
     }
 
     public async Task CancelAsync(RequestContext context, AgentEventQueue eventQueue, CancellationToken cancellationToken)
@@ -220,8 +210,8 @@ public abstract class HeadlessA2AAgent : IRunnerA2AAgent
         await new TaskUpdater(eventQueue, context.TaskId, context.ContextId).CancelAsync(cancellationToken: cancellationToken);
     }
 
-    private async Task RunTurnAsync(RequestContext context, AgentEventQueue eventQueue, TaskUpdater updater,
-        HeadlessA2AContext state, string prompt, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<StreamResponse>> RunTurnAsync(RequestContext context, AgentEventQueue eventQueue,
+        TaskUpdater updater, HeadlessA2AContext state, string prompt, CancellationToken cancellationToken)
     {
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var running = new RunningTurn(cancellation);
@@ -242,8 +232,7 @@ public abstract class HeadlessA2AAgent : IRunnerA2AAgent
             {
                 // A CancelTask (StopTurnAsync), or the SDK cancelling the run: client gone, host stopping, or its own
                 // cancel of a detached run. The SDK records no terminal state for a cancelled run, so record it here.
-                await EndAsync(context, eventQueue, [Status(context, TaskState.Canceled)], cancellationToken);
-                return;
+                return await _ends.WriteAsync(eventQueue, _ends.Status(context, TaskState.Canceled));
             }
             if (result.SessionId is not null) state.SessionId = result.SessionId;
 
@@ -259,16 +248,16 @@ public abstract class HeadlessA2AAgent : IRunnerA2AAgent
             if (result.Succeeded)
             {
                 end.Add(Response(context, result.FinalMessage ?? "", metadata));
-                end.Add(Status(context, TaskState.Completed, metadata: metadata));
+                end.Add(_ends.Status(context, TaskState.Completed, metadata: metadata));
             }
             else
             {
                 Log.LogWarning("A2A task {TaskId}: {Agent} turn failed: {Error} {Stderr}", context.TaskId, DisplayName,
                     result.Error, result.Stderr);
-                if (result.FinalMessage is { } last) end.Add(Status(context, TaskState.Working, AgentText(last)));
-                end.Add(Status(context, TaskState.Failed, AgentText(result.Error!, metadata), metadata));
+                if (result.FinalMessage is { } last) end.Add(_ends.Status(context, TaskState.Working, AgentText(last)));
+                end.Add(_ends.Status(context, TaskState.Failed, AgentText(result.Error!, metadata), metadata));
             }
-            await EndAsync(context, eventQueue, end, cancellationToken);
+            return await _ends.WriteAsync(eventQueue, end);
         }
         finally
         {
@@ -276,53 +265,6 @@ public abstract class HeadlessA2AAgent : IRunnerA2AAgent
             running.Finished.TrySetResult();
         }
     }
-
-    /// <summary>
-    /// Records the turn's last events, the final state among them. The SDK saves what it reads from the event queue, but
-    /// it drops the queued events of a blocking send whose client has gone, so an event that the queue took is not yet
-    /// saved (CARD-2863). This waits until the final state is saved, and saves it itself once the run is cancelled.
-    /// Streaming and return-immediately runs do not end with their client; the SDK reads their queue to the end.
-    /// </summary>
-    private async Task EndAsync(RequestContext context, AgentEventQueue eventQueue, IReadOnlyList<StreamResponse> events,
-        CancellationToken run)
-    {
-        var detached = context.StreamingResponse || context.Configuration?.ReturnImmediately == true;
-        try
-        {
-            if (detached || !run.IsCancellationRequested)
-            {
-                foreach (var item in events) await eventQueue.WriteAsync(item, CancellationToken.None);
-                eventQueue.Complete();
-                if (detached) return;
-                while (await _store.GetTaskAsync(context.TaskId, run) is not { } saved || !saved.Status.State.IsTerminal())
-                    await Task.Delay(SavedPoll, Clock, run);
-                return;
-            }
-        }
-        catch (ChannelClosedException) { } // The SDK gave up the run.
-        catch (OperationCanceledException) { }
-
-        // The SDK saves under the same lock and leaves a final state alone, so neither side can undo the other's.
-        using var taskLock = await _notifier.AcquireTaskLockAsync(context.TaskId, CancellationToken.None);
-        if (await _store.GetTaskAsync(context.TaskId, CancellationToken.None) is not { } task || task.Status.State.IsTerminal()) return;
-        await _store.SaveTaskAsync(context.TaskId, events.Aggregate(task, (current, item) => TaskProjection.Apply(current, item)!),
-            CancellationToken.None);
-        foreach (var item in events) _notifier.Notify(context.TaskId, item);
-        Log.LogInformation("A2A task {TaskId}: recorded {State} after its client had gone", context.TaskId,
-            events[^1].StatusUpdate!.Status.State);
-    }
-
-    private StreamResponse Status(RequestContext context, TaskState state, Message? message = null,
-        Dictionary<string, JsonElement>? metadata = null) => new()
-    {
-        StatusUpdate = new TaskStatusUpdateEvent
-        {
-            TaskId = context.TaskId,
-            ContextId = context.ContextId,
-            Status = new A2A.TaskStatus { State = state, Timestamp = Clock.GetUtcNow(), Message = message },
-            Metadata = metadata,
-        },
-    };
 
     private static StreamResponse Response(RequestContext context, string text, Dictionary<string, JsonElement> metadata) => new()
     {

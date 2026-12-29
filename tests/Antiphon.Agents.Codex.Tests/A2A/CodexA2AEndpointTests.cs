@@ -210,7 +210,7 @@ public class CodexA2AEndpointTests
         task.Status.State.ShouldBe(TaskState.Completed);
     }
 
-    /// <summary>The SDK detaches these runs from their request, so the turn goes on and its queue is read to the end.</summary>
+    /// <summary>Once such a run has its task, the SDK detaches it from its request: the turn goes on and is read to the end.</summary>
     [Test]
     [Arguments(true)]
     [Arguments(false)]
@@ -227,6 +227,104 @@ public class CodexA2AEndpointTests
     }
 
     /// <summary>
+    /// The SDK still saves the first event of a run while the run already ends. If the client leaves then, the SDK drops
+    /// everything after that event, for a return-immediately send too.
+    /// </summary>
+    [Test]
+    [Arguments("immediate", TaskState.Completed)]
+    [Arguments("blocking", TaskState.Completed)]
+    [Arguments("no text", TaskState.Rejected)]
+    [Arguments("unknown agent", TaskState.Rejected)]
+    public async Task A_run_that_ends_before_its_task_was_saved_gets_its_final_state(string kind, TaskState final)
+    {
+        await using var host = await Host.StartAsync();
+        var saving = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.Store.Saving = task =>
+        {
+            if (task.Status.State != TaskState.Submitted) return Task.CompletedTask;
+            saving.TrySetResult(task.Id);
+            return release.Task;
+        };
+        host.Launcher.Script(Turn("done"));
+        using var gone = new CancellationTokenSource();
+        var request = Send(kind == "no text" ? " " : "job",
+            metadata: kind == "unknown agent" ? new() { [HeadlessA2AAgent.AgentKey] = Json("nobody") } : null);
+        var send = kind == "immediate" ? host.SendImmediate(request, gone.Token) : host.SendBlocking(request, gone.Token);
+        var id = await saving.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        // Time for the run to write its end into the queue; the SDK is still at the first event.
+        await Task.Delay(300);
+        if (final == TaskState.Completed) host.Launcher.Starts.Count.ShouldBe(1);
+        await gone.CancelAsync();
+        release.SetResult();
+
+        await Should.ThrowAsync<OperationCanceledException>(send.WaitAsync(TimeSpan.FromSeconds(10)));
+        var task = (await host.Store.GetTaskAsync(id))!;
+        task.Status.State.ShouldBe(final);
+        if (final == TaskState.Completed) ArtifactText(task).ShouldBe("done");
+    }
+
+    [Test]
+    public async Task The_next_message_is_taken_as_soon_as_the_turn_is_over_even_if_its_end_is_not_yet_saved()
+    {
+        await using var host = await Host.StartAsync();
+        var turn = new FakeTurn([Started()], Block: true);
+        host.Launcher.Script(turn, Turn("next"));
+        var context = Guid.NewGuid().ToString("N");
+        var send = host.SendBlocking(Send("long job", context), CancellationToken.None);
+        var id = await WorkingAsync(host, turn, context);
+
+        using (await host.Notifier.AcquireTaskLockAsync(id))
+        {
+            await EndAsync(host, turn, TaskState.Completed);
+            AgentTask? next = null;
+            for (var attempt = 0; attempt < 20 && next?.Status.State is null or TaskState.Rejected; attempt++)
+            {
+                next = (await host.Handler.SendMessageAsync(Send("next", context), null)).Task;
+                if (next!.Status.State == TaskState.Rejected) await Task.Delay(20);
+            }
+            next!.Status.State.ShouldBe(TaskState.Completed);
+            (await host.Store.GetTaskAsync(id))!.Status.State.ShouldBe(TaskState.Working);
+        }
+        await send.WaitAsync(TimeSpan.FromSeconds(10));
+        (await host.Store.GetTaskAsync(id))!.Status.State.ShouldBe(TaskState.Completed);
+    }
+
+    /// <summary>The client leaves between the turn's last two events: the SDK has saved and announced only the first.</summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Another_client_sees_each_of_the_last_events_once_when_the_sdk_saved_only_some(bool completed)
+    {
+        await using var host = await Host.StartAsync();
+        var turn = new FakeTurn([Started()], Block: true);
+        host.Launcher.Script(turn);
+        var context = Guid.NewGuid().ToString("N");
+        using var gone = new CancellationTokenSource();
+        var send = host.SendBlocking(Send("long job", context), gone.Token);
+        var id = await WorkingAsync(host, turn, context);
+        var (follower, seen) = await FollowAsync(host, id);
+
+        host.Store.Saved = task =>
+        {
+            if (task.Artifacts?.Count > 0 || task.Status.Message?.Parts[0].Text == "last words") gone.Cancel();
+        };
+        turn.Finish(Item("""{"id":"a","type":"agent_message","text":"last words"}"""),
+            completed ? Completed() : """{"type":"turn.failed","error":{"message":"usage limit reached"}}""");
+        try { await send.WaitAsync(TimeSpan.FromSeconds(10)); }
+        catch (OperationCanceledException) { }
+        await follower.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var texts = seen.Select(update => (update.ArtifactUpdate?.Artifact.Parts ?? update.StatusUpdate?.Status.Message?.Parts)?[0].Text);
+        texts.Count(text => text == "last words").ShouldBe(1);
+        seen.Count(update => update.StatusUpdate?.Status.State.IsTerminal() == true).ShouldBe(1);
+        var task = (await host.Store.GetTaskAsync(id))!;
+        task.Status.State.ShouldBe(completed ? TaskState.Completed : TaskState.Failed);
+        if (completed) ArtifactText(task).ShouldBe("last words");
+        else task.History!.Count(message => message.Parts[0].Text == "last words").ShouldBe(1);
+    }
+
+    /// <summary>
     /// Ends the turn while the SDK cannot save (the test holds the task's lock), lets the client leave, and then frees the
     /// lock. Returns the stored task and the states another client saw that follows the task.
     /// </summary>
@@ -239,14 +337,13 @@ public class CodexA2AEndpointTests
         var send = sender(Send("long job", context), gone.Token);
         var id = await WorkingAsync(host, turn, context);
 
-        var seen = new List<TaskState>();
-        var following = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var follower = savedMeanwhile is null ? FollowAsync() : Task.CompletedTask;
-        if (savedMeanwhile is null) await following.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var (follower, seen) = savedMeanwhile is null ? await FollowAsync(host, id) : (Task.CompletedTask, []);
 
         using (await host.Notifier.AcquireTaskLockAsync(id))
         {
             await end();
+            await Task.Delay(100);
+            (await host.Store.GetTaskAsync(id))!.Status.State.ShouldBe(TaskState.Working, "the SDK must save under the task's lock");
             await gone.CancelAsync();
             // Without the repair the run ends here; with it the turn waits for the lock.
             await Task.WhenAny(send, Task.Delay(300));
@@ -270,13 +367,23 @@ public class CodexA2AEndpointTests
             if (!task!.Status.State.IsTerminal()) await Task.Delay(50);
         }
         if (task!.Status.State.IsTerminal()) await follower.WaitAsync(TimeSpan.FromSeconds(10));
-        return (task, seen);
+        return (task, seen.Select(update => (update.StatusUpdate?.Status ?? update.Task?.Status)?.State).OfType<TaskState>().ToList());
+    }
 
-        async Task FollowAsync()
+    /// <summary>Follows the task as another client does, until its final state. Returns once the subscription stands.</summary>
+    private static async Task<(Task Follower, List<StreamResponse> Seen)> FollowAsync(Host host, string id)
+    {
+        var seen = new List<StreamResponse>();
+        var following = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var follower = ReadAsync();
+        await following.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        return (follower, seen);
+
+        async Task ReadAsync()
         {
             await foreach (var update in host.Handler.SubscribeToTaskAsync(new SubscribeToTaskRequest { Id = id }, null))
             {
-                if ((update.StatusUpdate?.Status ?? update.Task?.Status) is { } status) seen.Add(status.State);
+                seen.Add(update);
                 following.TrySetResult();
             }
         }
@@ -477,6 +584,28 @@ public class CodexA2AEndpointTests
         }
     }
 
+    /// <summary>The SDK's store, with a stop before and a look after each save.</summary>
+    private sealed class HookedStore : ITaskStore
+    {
+        private readonly InMemoryTaskStore _store = new();
+        public Func<AgentTask, Task>? Saving { get; set; }
+        public Action<AgentTask>? Saved { get; set; }
+
+        public async Task SaveTaskAsync(string taskId, AgentTask task, CancellationToken cancellationToken = default)
+        {
+            if (Saving is { } saving) await saving(task);
+            await _store.SaveTaskAsync(taskId, task, cancellationToken);
+            Saved?.Invoke(task);
+        }
+
+        public Task<AgentTask?> GetTaskAsync(string taskId, CancellationToken cancellationToken = default) =>
+            _store.GetTaskAsync(taskId, cancellationToken);
+        public Task DeleteTaskAsync(string taskId, CancellationToken cancellationToken = default) =>
+            _store.DeleteTaskAsync(taskId, cancellationToken);
+        public Task<ListTasksResponse> ListTasksAsync(ListTasksRequest request, CancellationToken cancellationToken = default) =>
+            _store.ListTasksAsync(request, cancellationToken);
+    }
+
     private sealed class Host : IAsyncDisposable
     {
         private readonly WebApplication _app;
@@ -500,7 +629,7 @@ public class CodexA2AEndpointTests
 
         public CodexA2AAgent Agent => _app.Services.GetRequiredService<CodexA2AAgent>();
         public IA2ARequestHandler Handler => _app.Services.GetRequiredService<IA2ARequestHandler>();
-        public ITaskStore Store => _app.Services.GetRequiredService<ITaskStore>();
+        public HookedStore Store => (HookedStore)_app.Services.GetRequiredService<ITaskStore>();
         public ChannelEventNotifier Notifier => _app.Services.GetRequiredService<ChannelEventNotifier>();
         public SemaphoreSlim Slots => _app.Services.GetRequiredService<RunnerA2ATurnSlots>().Slots;
         public string? LastTaskId { get; set; }
@@ -536,6 +665,7 @@ public class CodexA2AEndpointTests
             };
             foreach (var (key, value) in extra ?? []) settings[key] = value;
             builder.Configuration.AddInMemoryCollection(settings);
+            builder.Services.AddSingleton<ITaskStore>(new HookedStore());
             builder.Services.AddRunnerA2A(builder.Configuration);
             var launcher = new FakeLauncher();
             builder.Services.AddSingleton<ICodexTurnLauncher>(launcher);

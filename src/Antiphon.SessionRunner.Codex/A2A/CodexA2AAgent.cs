@@ -16,8 +16,8 @@ public sealed class CodexA2AAgent : HeadlessA2AAgent
     private readonly CodexTurnRunner _runner;
 
     public CodexA2AAgent(IOptions<RunnerA2ASettings> options, ICodexTurnLauncher launcher, RunnerA2ATurnSlots slots,
-        ITaskStore store, ChannelEventNotifier notifier, TimeProvider clock, ILogger<CodexA2AAgent> log)
-        : base(options.Value, slots, store, notifier, clock, log)
+        RunnerA2ATaskEnds ends, TimeProvider clock, ILogger<CodexA2AAgent> log)
+        : base(options.Value, slots, ends, clock, log)
     {
         _runner = new CodexTurnRunner(Settings, launcher, clock);
     }

@@ -13,9 +13,11 @@ public sealed class RunnerA2AAgent : IAgentHandler
 {
     private readonly IRunnerA2AAgent[] _agents;
     private readonly RunnerA2ASettings _settings;
+    private readonly RunnerA2ATaskEnds _ends;
 
-    public RunnerA2AAgent(IEnumerable<IRunnerA2AAgent> agents, RunnerA2ASettings settings)
+    public RunnerA2AAgent(IEnumerable<IRunnerA2AAgent> agents, RunnerA2ASettings settings, RunnerA2ATaskEnds ends)
     {
+        _ends = ends;
         _settings = settings;
         // In the Agents setting's order, which the card's skills follow too.
         var order = settings.AgentNames.ToList();
@@ -72,11 +74,12 @@ public sealed class RunnerA2AAgent : IAgentHandler
         return false;
     }
 
-    private static async Task RejectAsync(RequestContext context, AgentEventQueue eventQueue, string reason,
+    private async Task RejectAsync(RequestContext context, AgentEventQueue eventQueue, string reason,
         CancellationToken cancellationToken)
     {
         var updater = new TaskUpdater(eventQueue, context.TaskId, context.ContextId);
         await updater.SubmitAsync(cancellationToken: cancellationToken);
-        await updater.RejectAsync(HeadlessA2AAgent.AgentText(reason), cancellationToken: cancellationToken);
+        var end = await _ends.WriteAsync(eventQueue, _ends.Status(context, TaskState.Rejected, HeadlessA2AAgent.AgentText(reason)));
+        await _ends.SaveAsync(context, end, cancellationToken);
     }
 }
