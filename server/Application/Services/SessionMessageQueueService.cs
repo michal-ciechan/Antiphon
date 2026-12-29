@@ -1504,6 +1504,40 @@ public sealed partial class SessionMessageQueueService
             sessionId, messageId,
             m => m.Status == QueuedMessageStatus.Pending && m.DeliveryAttempts == 0, ct, lockWait) == true;
 
+    // A late insert missed the standing switch. Use the same ordered queue gates
+    // as AgentControlService and move only the still-unattempted, keyed row.
+    internal async Task<bool> CarryPendingCompletionAsync(SessionQueuedMessage row, Guid successor, CancellationToken ct)
+    {
+        var sessions = new[] { row.AgentSessionId, successor }.Order().ToArray();
+        var acquired = 0;
+        try
+        {
+            foreach (var session in sessions)
+            {
+                if (!await GetLock(session).WaitAsync(AgentTaskLandNotificationService.ScanQueueLockWait, ct))
+                    throw new SessionQueueBusyException(session);
+                acquired++;
+            }
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
+            var sequence = await store.NextQueueSequenceAsync(successor, ct);
+            return await store.SetBased.UpdateAsync<SessionQueuedMessage>(
+                m => m.Id == row.Id && m.AgentSessionId == row.AgentSessionId
+                    && m.SourceLandNotificationId == row.SourceLandNotificationId && m.ContentDigest == row.ContentDigest
+                    && m.Status == QueuedMessageStatus.Pending && m.DeliveryAttempts == 0,
+                [ColumnValue<SessionQueuedMessage>.Of(m => m.AgentSessionId, successor),
+                 ColumnValue<SessionQueuedMessage>.Of(m => m.Sequence, sequence),
+                 ColumnValue<SessionQueuedMessage>.Of(m => m.WithholdCount, 0),
+                 ColumnValue<SessionQueuedMessage>.Of(m => m.FirstWithheldAt, (DateTime?)null),
+                 ColumnValue<SessionQueuedMessage>.Of(m => m.LastWithheldAt, (DateTime?)null),
+                 ColumnValue<SessionQueuedMessage>.Of(m => m.LastWithholdReason, (string?)null)], ct) == 1;
+        }
+        finally
+        {
+            while (acquired > 0) GetLock(sessions[--acquired]).Release();
+        }
+    }
+
     /// <summary>
     /// Test seam for the CARD-0747 eligibility race. Invoked after this session's queue lock is held
     /// and before the expiry write, so a witness can retry the source task or publish a land note in

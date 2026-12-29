@@ -5725,7 +5725,7 @@ public sealed partial class AgentTaskDispatcher
         // Discard the private checkout coordinates before persisting cancellation. Only the
         // attempt that created this checkout has authority to remove it after the commit.
         if (rollbackCreation is not null) await _store.ReloadAsync(claimed, ct);
-        await _tasks.CancelCurrentAsync(claimed, CardTaskSettlement.ComposeReason(closure), ct, stopSession: false);
+        await _tasks.CancelCurrentAsync(claimed, CardTaskSettlement.ComposeReason(closure), left: null, ct);
         await CommitClaimWithoutLaunchAsync(claimed, ct);
         if (rollbackCreation is not null) await rollbackCreation();
         await _tasks.AfterCancelCommitAsync(claimed, ct);
