@@ -2418,6 +2418,91 @@ Without a price: ChannelMachineTurnTextTests, ChannelOutboundDeliveryPumpPolicyT
 | Antiphon.Tests.Review.ReviewGateAskIdentityDeliveryTests | Antiphon.Tests | Antiphon.Server.OutboundDelivery.Tests |
 
 
+### Group 4d — Create, list, price and retry delegated tasks
+
+42 classes with 411 methods and 552 cases leave Antiphon.Tests. Nothing of this is built or run yet.
+
+| New project | Classes | Methods | Cases | Seconds | What it takes |
+|---|---:|---:|---:|---:|---|
+| Antiphon.Server.TaskCreate.Tests | 39 | 405 | 546 | 521 | new, suite server-task-create: the task service from the request to the row, the caller, the card and the project of a task, the lists, capabilities, pricing, the default complexity, named and pinned agents, the retry of a living session |
+| Antiphon.Server.StackContracts.Tests | 2 | 4 | 4 | no price | the roles and kinds of the delegate command against the enums of the server |
+| Antiphon.Server.InstructionBundles.Tests | 1 | 2 | 2 | no price | DelegationCapabilityContractTests, which reads the shipped board API bundle |
+
+**The longest lane of TaskCreate** is the chain of cases that run one at a time: the key AgentQueue with 172 cases, then 105 cases of four classes that run alone. By price it has 32 seconds, but the large classes in it have none. On the laptop the logged runs of the key add up to between one and four minutes, depending on the load. For the four classes that run alone no run is on record. They start eleven hosts; at ten seconds a start and two seconds a case, which is an assumption, they take five to six minutes. So the lane should stay near 10 minutes and below 15. The other cases run four at a time and have 470 recorded seconds.
+
+**A real Program host** is started by five classes of TaskCreate and one of StackContracts:
+
+| Class | Cases | Host | Lane |
+|---|---:|---|---|
+| AgentTaskRetryLivingSessionTests | 76 | one for the class, with a runner directory of its own | alone |
+| AgentTaskScopedListEndpointTests | 13 | one shared by the readers, one more for each case that writes | alone |
+| AgentTaskListEndpointTests | 11 | one for the class | alone |
+| AgentTaskAssignmentEndpointTests | 6 | one for the class | beside others |
+| DiagnosisEndpointTests | 5 | the shared one of the session | alone |
+| AgentTaskRoleBindingTests (StackContracts) | 3 | the shared one of the session | alone |
+
+**Against the cut.** The cut had 43 classes for the new project.
+
+- AgentTaskRoleBindingTests and DelegateKindAllowlistTests compare the choices of the delegate command with the server and need Antiphon.Nightly. StackContracts has both sides since group 5c.
+- DelegationCapabilityContractTests has a case that the CARD-2082 roster defers. InstructionBundles is in the assembly census already and has the reference it needs, so nothing new is built there.
+- AgentTaskGetPollMetricsTests stays, 11 cases. The roster defers three of its methods, and no project of the census is about the task API.
+
+**No class came along from an earlier batch.** The text search over the other 286 classes finds one that names something of this area: AgentTaskPoolTests reads the route of the current assignment, and it belongs to the dispatcher. SettlementLockOrderTests and HerdrQueueReplyTests, new on master since the cut, belong to the settlement and to the session queue.
+
+**Two helper commits.** The route of the current assignment is AgentTaskRoutes in Antiphon.Tests.Support. DelegationCostTests and DelegationKindPricingTests have files of their own; the four other classes of DelegationUnitTests.cs stay.
+
+**What the project references.** Antiphon.FakeLlmApi, a small library without references of its own, because two Codex launch classes send its incident text. No session runner, no tool library, no helper program.
+
+**No lane change.** Every limiter, key, marker and category is as before. AgentTaskScopeOverlapCreateTests is the only class with a limiter, the one for git.
+
+Without a price: AgentTaskAgentKindTests, AgentTaskAssignmentEndpointTests, AgentTaskCardBinderUnitTests, AgentTaskEventDetailCutTests, AgentTaskListEndpointTests, AgentTaskRetryLivingSessionTests, AgentTaskRoleBindingTests, AgentTaskScopedListEndpointTests, AgentTaskScopedListTests, AgentTaskServiceIntegrationTests, AgentTaskSubtreeRollupTests, ColumnTextTests, DelegateKindAllowlistTests, DelegationCapabilityContractTests, DelegationCapabilityServiceUnitTests, DelegationCostBackfillTests, DelegationCostTests, DelegationKindPricingTests, DiagnosisEndpointTests, MatrixDefaultAppliesTests, NamedCodexAgentLaunchTests, TaskProviderWaitReaderUnitTests, TaskSessionOwnershipTests.
+
+| Class | Old project | New project |
+|---|---|---|
+| Antiphon.Tests.Application.AgentTaskAgentKindTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskAssignmentEndpointTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskAutoTitleTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskCallerResolutionTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskCancelReasonTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskCardBinderUnitTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskCardBindingTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskDetailBlockedContextTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskEffectiveModelChipTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskEventDetailCutTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskListEndpointTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskListStatusFilterTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskProjectScopeTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskRetryLivingSessionTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskReuseEnqueueTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskRoleBindingTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+| Antiphon.Tests.Application.AgentTaskScopeOverlapCreateTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskScopedListEndpointTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskScopedListTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskServiceIntegrationTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.AgentTaskSubtreeRollupTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.ColumnTextTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.DelegateKindAllowlistTests | Antiphon.Tests | Antiphon.Server.StackContracts.Tests |
+| Antiphon.Tests.Application.DelegationCapabilityContractTests | Antiphon.Tests | Antiphon.Server.InstructionBundles.Tests |
+| Antiphon.Tests.Application.DelegationCapabilityServiceUnitTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.DelegationCapabilityTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.DelegationCostBackfillTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.DelegationCostTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.DelegationKindPricingTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.DelegationRetryEventKindTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.DiagnosisEndpointTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.MatrixDefaultAppliesTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.MatrixDefaultComplexityCreateTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.MatrixDefaultComplexityRoutingTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.NamedCodexAgentLaunchTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.PinnedAgentKindTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.PinnedCodexProfileDispatchLaunchTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.PinnedProfileLaunchSpecTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.RequiredSingleCandidateRefusalTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.TaskLaunchTokenBoundaryTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.TaskProviderWaitReaderUnitTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+| Antiphon.Tests.Application.TaskSessionOwnershipTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
+
+
 ### Groups 4 and 5 — the cut and the order
 
 Read on 90d314836b and on master 31f53d8078 of 2026-12-28. The commits are those of seven days on master that touched a test file of the area; the first number leaves out the split itself, generated files and commits that touch more than 30 test files.
@@ -2450,7 +2535,7 @@ Five linked mirror classes have no file here and are not in the table.
 | 3 | 4c | Pipeline status and handoff, holds, admission, sweeps. Prepared on refactor/split-group4c-dispatch-pipeline | 25 | 298 | 1,364 | 15 | 9 |
 | 4 | 5c | Operator commands and the docker stack against the server, as far as the CARD-2082 roster lets them go. Prepared on refactor/split-group5c-scripts | 16 | 192 | 94 | 12 | 14 |
 | 5 | 4b | Channels, distillation and the outbound transport. Prepared on refactor/split-group4b-channels | 28 | 482 | 2,868 | 15 | 19 |
-| 6 | 4d | Task create, list, capability, pricing | 44 | 578 | 537 | 24 | 20 |
+| 6 | 4d | Task create, list, capability, pricing. Prepared on refactor/split-group4d-task-create | 42 | 552 | 521 | 23 | 20 |
 | 7 | 5b | Hosting, retention, disk and the small areas, into 18 existing projects; can go in calm pieces | 100 | 1,109 | 520 | 84 | 61 |
 | 8 | 4f | Replies and settlement | 32 | 747 | 1,622 | 18 | 40 |
 | 9 | 4e | The dispatcher core and the recovery boundary | 23 | 847 | 3,605 | 17 | 48 |
@@ -2470,7 +2555,8 @@ The replies and the dispatcher were changed 40 and 48 times in the last week. Th
 | 4c | Antiphon.Server.DispatchPipeline.Tests (new) | 20 | 226 | 1,284 | 441 | 12 (1) |
 | 4c | Antiphon.Server.Routing.Tests | 4 | 67 | 52 | 52 | 3 (0) |
 | 4c | Antiphon.Server.PostLandMutation.Tests | 1 | 5 | 28 | 28 | 0 (0) |
-| 4d | Antiphon.Server.TaskCreate.Tests (new) | 43 | 570 | 521 | 48 | 24 (0) |
+| 4d | Antiphon.Server.TaskCreate.Tests (new) | 39 | 546 | 521 | 50, on the laptop below 900 | 20 (0) |
+| 4d | Two existing projects | 3 | 6 | - | - | 3 (0) |
 | 4e | Antiphon.Server.DispatchRecovery.Tests (new) | 1 | 567 | 3,505 | 0 | 0 (0) |
 | 4e | Antiphon.Server.Dispatcher.Tests (new) | 22 | 280 | 100 | 17 | 17 (0) |
 | 4f | Antiphon.Server.TaskReply.Tests (new) | 32 | 747 | 1,622 | 1,402 | 18 (1) |
@@ -2493,9 +2579,9 @@ The replies and the dispatcher were changed 40 and 48 times in the last week. Th
 
 So Antiphon.Tests can shrink to about 63 classes with 678 cases, and to 25 with 422 if the rules move too.
 
-### After group 4b — Map of what Antiphon.Tests still holds
+### After group 4d — Map of what Antiphon.Tests still holds
 
-328 classes with about 3,026 methods and 4,588 cases. The total is a new count. The rows are the count after group 1 without the classes that left since, so they do not add up to it exactly. The column "Names no server type" of the rows that lost classes in group 3 was not counted again and is empty there. MatrixChildReceiptTests, which left with group 2, is still in the row of its old area. It takes the larger of two counts, the source text and the last discovery, because a data source can run code. Seconds are the sum of the last recorded class costs, and only a third of the classes have one. Heat counts the commits since 2026-12-12, without the split commits and without commits that touch more than 30 files: quiet is below 8, warm below 20, hot from 20. It matters less now, because the landings are short and the other sessions pause for them.
+286 classes with about 2,618 methods and 4,029 cases. The total is a new count. The rows are the count after group 1 without the classes that left since, so they do not add up to it exactly. The column "Names no server type" of the rows that lost classes in group 3 was not counted again and is empty there. MatrixChildReceiptTests, which left with group 2, is still in the row of its old area. It takes the larger of two counts, the source text and the last discovery, because a data source can run code. Seconds are the sum of the last recorded class costs, and only a third of the classes have one. Heat counts the commits since 2026-12-12, without the split commits and without commits that touch more than 30 files: quiet is below 8, warm below 20, hot from 20. It matters less now, because the landings are short and the other sessions pause for them.
 
 | Group | Area | Classes | Methods | Cases | Names no server type | Seconds | Heat |
 |---|---|---:|---:|---:|---:|---:|---|
@@ -2508,10 +2594,10 @@ So Antiphon.Tests can shrink to about 63 classes with 678 cases, and to 25 with 
 | | Runner and phone home | 1 | 1 | 1 |  | 4 | hot |
 | | Session queue | 3 | 47 | 49 |  | 120 | hot |
 | | Standing sessions and specialists | 1 | 4 | 28 |  | - | warm |
-| 4 | **Dispatch and replies** | 102 | 1369 | 2308 | | 5979 | |
-| | Dispatcher | 28 | 407 | 977 | | 4052 | hot |
+| 4 | **Dispatch and replies** | 60 | 961 | 1749 | | 5458 | |
+| | Dispatcher | 27 | 400 | 970 | | 4043 | hot |
 | | Task reply and settlement | 29 | 504 | 708 | 0 | 1214 | hot |
-| | Task create and list | 42 | 410 | 563 | 0 | 512 | hot |
+| | Task create and list | 1 | 11 | 11 | 0 | - | hot |
 | | Channels and distillation | 1 | 21 | 33 | | - | quiet |
 | | Parking and task ceilings | 2 | 27 | 27 | 0 | 201 | quiet |
 | 5 | **The rest** | 185 | 1435 | 1988 |  | 914 |  |
