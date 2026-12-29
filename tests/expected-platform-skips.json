@@ -13,6 +13,11 @@
     },
     {
       "platform": "linux",
+      "test": "Antiphon.Tests.Checkpoints.CheckpointRecoveryWindowsTests.teardown_names_a_working_directory_holder",
+      "reasonPrefix": "native Windows custody proof requires Windows"
+    },
+    {
+      "platform": "linux",
       "test": "Antiphon.Tests.Agents.OwnedPtyFixtureCleanupWindowsTests.Refusal_names_holder_and_never_stops_it",
       "reasonPrefix": "CARD-1515 needs Windows file sharing denial and native holder diagnostics."
     },

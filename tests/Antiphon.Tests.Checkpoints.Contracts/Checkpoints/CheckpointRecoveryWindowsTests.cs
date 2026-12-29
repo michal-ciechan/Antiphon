@@ -14,12 +14,15 @@ namespace Antiphon.Tests.Checkpoints;
 public sealed class CheckpointRecoveryWindowsTests : CheckpointTestBase
 {
     [Test]
-    public Task teardown_waits_for_a_brief_dll_holder() => HeldDllAsync(releaseOnRetry: true);
+    public Task teardown_waits_for_a_brief_dll_holder() => HeldPathAsync(releaseOnRetry: true);
 
     [Test]
-    public Task teardown_names_a_persistent_dll_holder() => HeldDllAsync(releaseOnRetry: false);
+    public Task teardown_names_a_persistent_dll_holder() => HeldPathAsync(releaseOnRetry: false);
 
-    private async Task HeldDllAsync(bool releaseOnRetry)
+    [Test]
+    public Task teardown_names_a_working_directory_holder() => HeldPathAsync(releaseOnRetry: false, holdDirectory: true);
+
+    private async Task HeldPathAsync(bool releaseOnRetry, bool holdDirectory = false)
     {
         RequireWindows();
         // The holder models an outside reader. It must outlive the inner scope's child joins.
@@ -31,12 +34,13 @@ public sealed class CheckpointRecoveryWindowsTests : CheckpointTestBase
             if (++attempts == 2 && releaseOnRetry) child.StandardInput.WriteLine("release");
         });
         var root = scope.TempDir();
-        var dll = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "staged")).FullName, "held.dll");
+        var staging = holdDirectory ? TempDir() : Directory.CreateDirectory(Path.Combine(root, "staged")).FullName;
+        var dll = Path.Combine(staging, "held.dll");
         var host = TestHelperOutput.PathOf("Antiphon.ScriptHarnessHost");
         File.Copy(host, dll);
         child.StartInfo = new ProcessStartInfo("dotnet")
         {
-            WorkingDirectory = Path.GetTempPath(), UseShellExecute = false, CreateNoWindow = true,
+            WorkingDirectory = holdDirectory ? root : Path.GetTempPath(), UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true,
             ArgumentList = { host, "checkpoint-hold-dll", dll },
         };
@@ -55,7 +59,7 @@ public sealed class CheckpointRecoveryWindowsTests : CheckpointTestBase
             else
             {
                 var error = await Should.ThrowAsync<IOException>(async () => await scope.DisposeAsync());
-                error.Message.ShouldContain("held.dll");
+                error.Message.ShouldContain(holdDirectory ? root : "held.dll");
                 error.Message.ShouldContain($"pid={child.Id}");
                 error.Message.ShouldContain(child.ProcessName, Case.Insensitive);
                 File.Exists(dll).ShouldBeTrue();
