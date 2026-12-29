@@ -189,7 +189,7 @@ public sealed partial class LinuxOwnedGitProcessTests
             await Should.ThrowAsync<OperationCanceledException>(() => push);
             var alive = OwnedProcessContainmentFixture.IsAlive(pid);
             var records = Directory.GetFiles(Path.Combine(repo.Path, ".git/antiphon/children"));
-            Console.WriteLine($"buffered push cancel={elapsed.Elapsed} sshAlive={alive} records={records.Length}");
+            Console.WriteLine("buffered push cancel={0} sshAlive={1} records={2}", elapsed.Elapsed, alive, records.Length);
             File.WriteAllText(release, "");
             while (OwnedProcessContainmentFixture.IsAlive(pid)) await Task.Delay(10, ct);
             File.Exists(target).ShouldBeFalse("the buffered request must not move the ref after cancellation");
@@ -264,7 +264,7 @@ public sealed partial class LinuxOwnedGitProcessTests
             var pid = await ReadyPidAsync(pidFile, mode == "env-i" ? "sleep" : "ssh-agent", ct);
             child = LinuxProcOperations.ReadIdentityFile(pid).ShouldNotBeNull();
             child.Alive.ShouldBeTrue();
-            if (mode == "env-i") File.ReadAllBytes($"/proc/{pid}/environ").ShouldBeEmpty();
+            if (mode == "env-i") File.ReadAllBytes("/proc/" + pid + "/environ").ShouldBeEmpty();
             else
             {
                 while (!File.Exists(socket)) await Task.Delay(10, ct);
@@ -275,7 +275,7 @@ public sealed partial class LinuxOwnedGitProcessTests
             await Should.ThrowAsync<OperationCanceledException>(() => call);
             var alive = OwnedProcessContainmentFixture.IsAlive(pid);
             var records = Directory.GetFiles(Path.Combine(repo.Path, ".git/antiphon/children"));
-            Console.WriteLine($"{mode} cancel={elapsed.Elapsed} alive={alive} records={records.Length}");
+            Console.WriteLine("{0} cancel={1} alive={2} records={3}", mode, elapsed.Elapsed, alive, records.Length);
             alive.ShouldBe(mode != "env-i");
             records.ShouldBeEmpty();
         }
@@ -296,7 +296,7 @@ public sealed partial class LinuxOwnedGitProcessTests
     private static async Task<int> ReadyPidAsync(string file, string image, CancellationToken ct)
     {
         var text = await LiveFixtureText.WaitForTextAsync(file, value => int.TryParse(value, out var pid)
-            && File.Exists($"/proc/{pid}/comm") && File.ReadAllText($"/proc/{pid}/comm").Trim() == image,
+            && File.Exists("/proc/" + pid + "/comm") && File.ReadAllText("/proc/" + pid + "/comm").Trim() == image,
             TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(10), cancellationToken: ct);
         return int.Parse(text, CultureInfo.InvariantCulture);
     }
@@ -377,7 +377,7 @@ public sealed partial class LinuxOwnedGitProcessTests
             await Should.ThrowAsync<OperationCanceledException>(() => Task.WhenAll(calls));
             calls.Count(c => c.IsCanceled).ShouldBe(150);
             var live = roots.Count(OwnedProcessContainmentFixture.IsAlive);
-            Console.WriteLine($"150 cancels cpus={Environment.ProcessorCount} elapsed={elapsed.Elapsed} live={live}");
+            Console.WriteLine("150 cancels cpus={0} elapsed={1} live={2}", Environment.ProcessorCount, elapsed.Elapsed, live);
             live.ShouldBe(0, "all Git roots must have ended before cancellation returns");
         }
         finally
