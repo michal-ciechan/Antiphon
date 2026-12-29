@@ -206,11 +206,11 @@ namespace Antiphon.Nightly
                         // Package assets (e.g. ConPTY) arrive at restore, not through the checkout.
                         if (item.Name == "Content" && include.StartsWith("$(Pkg", StringComparison.Ordinal)) continue;
                         var fromFile = include.StartsWith(ThisFileDirectory, StringComparison.OrdinalIgnoreCase);
-                        var literal = fromFile ? include.Substring(ThisFileDirectory.Length).TrimStart('/', '\') : include;
+                        var literal = fromFile ? include.Substring(ThisFileDirectory.Length).TrimStart('/', '\\') : include;
                         if (Dynamic.IsMatch(literal)) throw new InvalidOperationException("Dynamic " + kind + " needs guard support: " + include);
                         var parent = import || fromFile ? fileDirectory : directory;
-                        var pathInRepo = files.Path.Combine(repository, parent, literal.Replace('\', '/'));
-                        var relative = Normalize(files.Path.GetRelativePath(repository, pathInRepo).Replace('\', '/'));
+                        var pathInRepo = files.Path.Combine(repository, parent, literal.Replace('\\', '/'));
+                        var relative = Normalize(files.Path.GetRelativePath(repository, pathInRepo).Replace('\\', '/'));
                         if (import)
                         {
                             var condition = OptionalImport.Match(item.GetAttribute("Condition"));
@@ -227,11 +227,11 @@ namespace Antiphon.Nightly
                             continue;
                         }
                         // Also protect explicitly embedded files after a move into their consuming project.
-                        var external = directory.Length > 0 && !relative.StartsWith(directory.Replace('\', '/') + "/", StringComparison.Ordinal);
+                        var external = directory.Length > 0 && !relative.StartsWith(directory.Replace('\\', '/') + "/", StringComparison.Ordinal);
                         if (!external && item.Name != "EmbeddedResource") continue;
                         var paths = Wildcard.IsMatch(literal)
                             ? ExpandWildcard(files, files.Path.Combine(repository, parent), literal, files.Path.DirectorySeparatorChar, kind)
-                                .Select(path => files.Path.GetRelativePath(repository, path).Replace('\', '/'))
+                                .Select(path => files.Path.GetRelativePath(repository, path).Replace('\\', '/'))
                             : new[] { relative };
                         foreach (var path in paths)
                         {
