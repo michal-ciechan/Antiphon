@@ -16,8 +16,8 @@ namespace Antiphon.Server.Application.Services;
 /// digest of its ids. Later rows are not in it, and any other change refuses the confirmation with a fresh preview.
 ///
 /// <para>The rows end as the single cancel ends them: Canceled, never deleted, so whatever hangs on them reads the same
-/// state. Only never-typed notes are taken. A person's messages, scheduled prompts, notes about unfinished tasks and
-/// about landings that were refused or wait stay unless named; briefs, answers to this session, supervision notices,
+/// state. Only never-typed notes are taken. A person's messages, scheduled prompts, notes about unfinished tasks,
+/// about landings that were refused or wait, and supervision notices stay unless named; briefs, answers to this session,
 /// capacity waits and other rows that a part of Antiphon still owns always stay, and the single cancel remains for those.</para>
 /// </summary>
 public sealed partial class SessionMessageQueueService
@@ -25,6 +25,7 @@ public sealed partial class SessionMessageQueueService
     public const int PruneOlderThanHoursDefault = 24;
     private const string OpenTaskKind = "OpenTask";
     private const string LandKind = "Land";
+    private const string NoticeKind = "SupervisionNotice";
     private const string PruneStatementTimeoutMs = "15000";
 
     /// <summary>How long a confirmation waits for the session's queue. A test shortens it.</summary>
@@ -33,7 +34,7 @@ public sealed partial class SessionMessageQueueService
     /// <summary>The kinds that stay unless a request names them.</summary>
     private static readonly string[] PruneNamedKinds =
         [nameof(QueuedMessageOrigin.Ui), nameof(QueuedMessageOrigin.Channel), nameof(QueuedMessageOrigin.Mention),
-         nameof(QueuedMessageOrigin.Scheduled), OpenTaskKind, LandKind];
+         nameof(QueuedMessageOrigin.Scheduled), OpenTaskKind, LandKind, NoticeKind];
 
     private sealed record PruneScope(Guid SessionId, int Hours, IReadOnlyList<string> Include);
 
@@ -148,7 +149,8 @@ public sealed partial class SessionMessageQueueService
 
     /// <summary>The name under which a row stays unless asked for, or null for an ordinary note of Antiphon.</summary>
     private static string? NamedKind(PruneRow row) =>
-        row.Land ? LandKind
+        row.Notice ? NoticeKind
+        : row.Land ? LandKind
         : row.OpenTask ? OpenTaskKind
         : PruneNamedKinds.Contains(row.Origin.ToString()) ? row.Origin.ToString() : null;
 

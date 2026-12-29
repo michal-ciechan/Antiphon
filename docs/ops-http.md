@@ -1334,12 +1334,13 @@ answers its `canceledAt` again. All rows go in one statement.
 | Reason | Meaning |
 |---|---|
 | `attempted` | typed, or perhaps typed; never touched |
-| `claimed` | a brief or an answer to this session, a supervision notice, a provider-input or capacity wait, or another row that a part of Antiphon owns; use the single `DELETE` |
+| `claimed` | a brief or an answer to this session, a provider-input or capacity wait, or another row that a part of Antiphon owns; use the single `DELETE` |
 | `held` | leased by `delegate inbox`, or waiting for a shorter report |
 | `newer` | younger than the age, or later than the preview |
 | `Ui`, `Channel`, `Mention`, `Scheduled` | people's messages and scheduled prompts; name the kind in `include` to cancel them |
 | `OpenTask` | a note about a task that has not ended, such as a question; name it in `include` |
 | `Land` | a landing that was refused, is held, waits too long or has a conflict; name it in `include` |
+| `SupervisionNotice` | a notice about a failed task, a late report or a ceiling; name it in `include` |
 
 What a cancellation does to what hangs on a note is the same as for the single `DELETE`:
 
@@ -1347,6 +1348,8 @@ What a cancellation does to what hangs on a note is the same as for the single `
   reminding, because a canceled note counts as seen.
 - **Land and completion notification:** the next scan sets it to `Canceled`
   (`queue_canceled_unconfirmed`). It is not sent again.
+- **Supervision notice** (only when named): the notice ends with `queue_message_canceled` and is
+  not sent again. A late report stays in the attention list (CARD-2871).
 - **Check note:** it cannot close a compaction episode; a later check does.
 - **Schedule** (only when named): the next fire queues a new prompt.
 

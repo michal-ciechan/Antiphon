@@ -18,7 +18,8 @@ public sealed partial class SessionMessageQueueStore
                 m.Id, m.Sequence, m.Origin, m.CreatedAt, m.HoldUntil,
                 Attempted = m.DeliveryAttempts != 0 || m.LastDeliveryStartedAt != null || m.SentAt != null
                     || m.DeliveryVerdict != null || m.SubmissionStartedAt != null,
-                Claimed = m.Origin == QueuedMessageOrigin.Supervision
+                Notice = m.SourceTaskSupervisionNoticeId != null,
+                Claimed = m.Origin == QueuedMessageOrigin.Supervision && m.SourceTaskSupervisionNoticeId == null
                     || m.MaintenanceKind != RemoteControlMaintenanceKind.None
                     || m.RuntimeActionKey != null || m.RulesRefreshKey != null || m.PinRefreshKey != null
                     || m.ResumesPromptSequence != null || m.DeferredFromRunAttemptId != null
@@ -39,7 +40,7 @@ public sealed partial class SessionMessageQueueStore
                             e.Id == n.SourceEventId && e.Type == AgentTaskEventType.LandRefused))),
             })
             .ToListAsync(ct))
-        .Select(m => new PruneRow(m.Id, m.Sequence, m.Origin, m.CreatedAt, m.HoldUntil, m.Attempted, m.Claimed, m.OpenTask, m.Land))
+        .Select(m => new PruneRow(m.Id, m.Sequence, m.Origin, m.CreatedAt, m.HoldUntil, m.Attempted, m.Claimed, m.OpenTask, m.Land, m.Notice))
         .ToList();
 
     public Task<int> CancelUntypedAsync(Guid sessionId, IReadOnlyList<Guid> ids, DateTime now, CancellationToken ct) =>

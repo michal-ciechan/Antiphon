@@ -66,6 +66,7 @@ public class C2878PruneTests
                 await LandRowAsync(h, ended, LandNotificationKind.Aged, AgentTaskEventType.LandAged),
                 await LandRowAsync(h, ended, LandNotificationKind.Conflict, AgentTaskEventType.Warning),
             ],
+            ["SupervisionNotice"] = [await RowAsync(h, QueuedMessageOrigin.Supervision, m => m.SourceTaskSupervisionNoticeId = Guid.NewGuid())],
             ["Ui"] = [await RowAsync(h, QueuedMessageOrigin.Ui, _ => { })],
             ["Channel"] = [await RowAsync(h, QueuedMessageOrigin.Channel, _ => { })],
             ["Mention"] = [await RowAsync(h, QueuedMessageOrigin.Mention, _ => { })],
@@ -106,12 +107,13 @@ public class C2878PruneTests
     [Arguments("Scheduled", QueuedMessageOrigin.Scheduled)]
     [Arguments("OpenTask", QueuedMessageOrigin.Delegation)]
     [Arguments("Land", QueuedMessageOrigin.Delegation)]
+    [Arguments("SupervisionNotice", QueuedMessageOrigin.Supervision)]
     public async Task C2878_A_kind_that_stays_is_canceled_when_it_is_named(string name, QueuedMessageOrigin origin)
     {
         await using var h = await BridgeQueueHarness.CreateAsync();
         var id = name == "Land"
             ? await LandRowAsync(h, await TaskAsync(h, AgentTaskStatus.Succeeded, null), LandNotificationKind.Held, AgentTaskEventType.LandRequested)
-            : await RowAsync(h, origin, _ => { });
+            : await RowAsync(h, origin, m => m.SourceTaskSupervisionNoticeId = name == "SupervisionNotice" ? Guid.NewGuid() : null);
         if (name == "OpenTask")
         {
             var asking = await TaskAsync(h, AgentTaskStatus.Blocked, null);
