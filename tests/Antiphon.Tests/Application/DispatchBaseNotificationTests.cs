@@ -32,7 +32,7 @@ namespace Antiphon.Tests.Application;
 /// warning reaches the caller prompt through the session queue.</para>
 /// </summary>
 [Category("Integration")]
-[ParallelLimiter<ProcessSpawnLimit>]
+[ParallelLimiter<GitProcessSpawnLimit>]
 [Category("Slow")]
 public partial class DispatchBaseNotificationTests
 {
