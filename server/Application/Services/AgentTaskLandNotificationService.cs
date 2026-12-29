@@ -214,10 +214,11 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
                     : IsCompletionNoteKind(note.Kind)
                     ? $"task:{current?.RootTaskId ?? await store.RootTaskIdByIdAsync(note.TaskId, ct):N}"
                     : note.Kind == LandNotificationKind.ProviderInputWait ? $"provider-wait:{note.Id:N}" : $"land:{note.Id:N}";
+                var header = completion?.NoteHeader ?? (current?.FailureReason is string reason
+                    ? TaskCompletionNotification.FailureHeader(note.Body, reason) : note.Body.Split('\n')[0]);
                 await messages.EnqueueAsync(session, note.Body, MessageSendMode.WhenIdle, ct,
                     legacyCheck ? QueuedMessageOrigin.Check : QueuedMessageOrigin.Delegation, conversationKey, note.TaskId, note.ContentDigest,
-                    completion?.NoteHeader ?? (current?.FailureReason is string reason
-                        ? AgentTaskDispatcher.FailureHeader(note.Body, reason) : note.Body.Split('\n')[0]), onCreated: message => note.QueueMessageId = message,
+                    header, onCreated: message => note.QueueMessageId = message,
                     deliverIfIdle: false, sourceLandNotificationId: note.Id,
                     afterLandQueueInsert: boundary is null ? null : (queueId, token) => boundary.ReachedAsync("queue-inserted", note.TaskId, queueId, token),
                     holdUntil: completion is { DistillRequested: true, DistillMode: OutputDistillerMode.Apply } ? completion.DistillDeadlineAt : null,

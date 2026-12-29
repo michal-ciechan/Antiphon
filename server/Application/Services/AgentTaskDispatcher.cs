@@ -5121,13 +5121,6 @@ public sealed partial class AgentTaskDispatcher
         return true;
     }
 
-    // Keep multiline recovery guidance in the header when the report fit inline.
-    internal static string FailureHeader(string body, string reason)
-    {
-        var suffix = "\n\n" + reason.ReplaceLineEndings("\n");
-        return body.EndsWith(suffix, StringComparison.Ordinal) ? body[..^suffix.Length] : body.Split('\n')[0];
-    }
-
     private async Task NotifyFailedTaskAsync(
         AgentTask task, string reason, string sweep, AgentTaskLandNotification? notification,
         CancellationToken ct)
@@ -5136,11 +5129,12 @@ public sealed partial class AgentTaskDispatcher
         {
             try
             {
+                var recipient = await _store.LandNotifications.StandingSuccessorAsync(parentSession, ct) ?? parentSession;
                 await _queue.EnqueueAsync(
-                    parentSession, notification.Body, MessageSendMode.WhenIdle, ct,
+                    recipient, notification.Body, MessageSendMode.WhenIdle, ct,
                     QueuedMessageOrigin.Delegation, $"task:{task.RootTaskId:N}",
                     task.Id, notification.ContentDigest,
-                    FailureHeader(notification.Body, reason), sourceLandNotificationId: notification.Id,
+                    TaskCompletionNotification.FailureHeader(notification.Body, reason), sourceLandNotificationId: notification.Id,
                     afterLandQueueInsert: (_, token) =>
                         _store.Queue.ApplyCompletionStampAsync(task.Id, notification.ContentDigest, UtcNow(), token));
             }

@@ -132,7 +132,14 @@ public sealed class TaskCompletionRestartTests
         var fresh = await SystemPromptLaunchWorld.StartAsync(caller, fresh: true);
         var successor = Guid.Parse(fresh.PersistentSessionId!);
         successor.ShouldNotBe(caller.SessionId);
-        if (missedInsert) await ScanAsync(connection, clock: new FakeTimeProvider(DateTimeOffset.UtcNow.AddMinutes(6)));
+        if (missedInsert)
+        {
+            // Without pending work Fresh owes a boot probe first. Finish that separate turn.
+            await caller.Queue.FlushSessionAsync(successor, default);
+            SystemPromptLaunchWorld.Factory(caller).Created.Single().SubmittedBodies
+                .ShouldContain(new AgentSessionSettings().BootProbeBody.Trim());
+            await ScanAsync(connection, clock: new FakeTimeProvider(DateTimeOffset.UtcNow.AddMinutes(6)));
+        }
         await ScanAsync(connection, successor);
         await ScanAsync(connection);
         var note = await db.AgentTaskLandNotifications.SingleAsync(n => n.TaskId == request.Id);
