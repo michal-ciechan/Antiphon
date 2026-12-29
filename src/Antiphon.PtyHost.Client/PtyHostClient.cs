@@ -35,6 +35,10 @@ public sealed class PtyHostClient : IAsyncDisposable
 
     public HelloAckMessage Hello { get; }
 
+    /// <summary>The kernel peer on this exact connection, independent of the configured launch policy.</summary>
+    public int? ConnectedPeerPid => _pipe is NamedPipeClientStream pipe && pipe.IsConnected
+        ? PtyHostPeerCredentials.Read(pipe.SafePipeHandle)?.Pid : null;
+
     /// <param name="pipe">A connection whose hello is done.</param>
     internal PtyHostClient(Stream pipe, HelloAckMessage hello)
     {

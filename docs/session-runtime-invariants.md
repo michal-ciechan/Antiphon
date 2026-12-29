@@ -218,8 +218,8 @@ first-write path. Other providers and ordinary messages retain their existing ru
 ## pty-host rendezvous and peer proof (CARD-1653 S2)
 
 Two runner settings, both default off. With the defaults the pipe names, the client
-`PipeOptions.Asynchronous` and the frame order are unchanged, and no statx, getsockopt or
-`GetNamedPipeServerProcessId` call runs. Forced stops use the independent check below in every mode.
+`PipeOptions.Asynchronous` and the frame order are unchanged, and launch skips the peer probe. Forced stops and legacy adoption use the independent
+checks below in every mode.
 
 - `SessionRunner:PtyHostSocketDirMode` = `Legacy` (default) | `Owned`; `SessionRunner:PtyHostSocketDir`
   overrides `<PtyHostDir>/sock`; null, empty and whitespace-only (an empty environment variable
@@ -243,13 +243,13 @@ Two runner settings, both default off. With the defaults the pipe names, the cli
   recorded start for an adoption. Unreadable credentials are unproven, and so is a proof step that
   throws (a socket-file probe, the peer reader or the start-time liveness read): no configuration
   value or probe fault may make the adoption sweep kill a live host it has not proven (D-1).
-  - Enforce writes nothing to an unproven peer, not even the hello, and does not retry. A fresh
+  - Enforce writes nothing to an unproven peer, not even the hello, and ends that attempt. A fresh
     launch fails (`pty_host_peer_mismatch: launch refused for session <id>`) and tears down the
     host it spawned. An adoption refusal (`pty_host_peer_mismatch: adoption refused for session
     <id>`) never kills `manifest.HostPid` or deletes its manifest: the session is a held pending
     row `pty_host_peer_unproven` (Starting, no SessionExited). The vanish sweep releases it as
     `Exited/ProcessVanished` once the host pid is dead at its start, exactly as S1's
-    `pty_host_identity_unproven`. A proven peer's later adoption failure keeps today's exit path.
+    `pty_host_identity_unproven`. A proven host's explicit protocol failure can still take the verified stop path.
   - Observe connects anyway and logs `pty_host_peer_mismatch (observe): session <id>` once per
     connect. Windows Observe does not set `CurrentUserOnly` (it would refuse, not log).
   - Under Owned, adopting a host still on `/tmp/antiphon-pty-<id>` logs
@@ -263,23 +263,32 @@ message, host code or manifest schema. Witnesses: `Card1653SocketDirTests` (Linu
 
 ### Forced stops after adoption (CARD-0829)
 
-The liveness window only selects candidates for reconnect. Before a forced stop the runner
-matches the host executable path and name and checks the exact session argument.
-Windows pins the process handle and matches the boot identifier and exact UTC creation
-time. Linux checks the boot ID, PID namespace and kernel start ticks. On Linux an unbound
-host listens for one same-user stop request on a second socket named by its instance ID
-in the session socket directory. The runner checks the connected peer PID and the host
-checks the session ID before stopping its terminal and exiting. This works on Linux 4.15
-without sending a signal by PID. Both platforms require a recorded start time. A host
-stop does not establish the child's exit.
+The liveness window selects reconnect candidates. After the workspace and custody
+census, the runner contacts the hosts concurrently. Each attempt gets five seconds
+for connect, greeting, status and attach together. Startup then releases the API even
+if a host never replied. An unproven or silent host retains its manifest, its session
+id and a visible Starting row with Pending set to `pty_host_stop_unproven` or the
+specific peer or identity reason. The liveness sweep retries unbound holds under
+the session launch gate. Death releases the hold, removes the manifest and publishes
+one exit. A runner shutdown only detaches. Workspace conflicts and verification
+custody keep their separate admission and release rules.
 
-A missing socket, status error or later shutdown timeout cannot turn a PID observed on
-restart into proof. A failed unbound adoption without a confirmed stop registers the
-manifest's exit as before, warns with `pty_host_stop_unproven` and moves the record to
-`<session>.json.unproven` outside the active sweep. If the move fails the original is
-retained with a warning. A surviving process may need operator cleanup. Legacy hosts
-can still reconnect and receive protocol requests on their established pipe. Peer and
-workspace refusals retain their existing pending rows and custody keeps its own stop rules.
+Before a forced stop the runner matches the host executable, generation and exact
+session argument. Windows pins the process handle and checks boot identity and
+UTC creation time. Linux checks boot ID, PID namespace and kernel start ticks.
+A current unbound Linux host serves a separate same-user socket named by its
+instance in the session socket directory. The runner checks the connected peer
+PID. The host checks the session id, stops its terminal and gives itself 500 ms
+to exit even if a terminal write blocks dispatch. A bad request leaves the
+listener available.
+
+Hosts from 746d22b4e9 have no HostIdentity. The runner can capture it in memory
+during adoption only when the socket's kernel peer matches the host PID and the
+greeting matches both session and recorded instance. On Linux 4.15, a private
+pipe's F_SETOWN binds the legacy host before the generation check. Only a
+verified stop enables the pipe notification and writes to it. No legacy stop
+socket or on-disk upgrade is needed. A failed stop leaves the running row and
+its manifest in place. A host exit alone does not prove a child exit.
 
 ## Ceiling supervision (CARD-1610 S2)
 

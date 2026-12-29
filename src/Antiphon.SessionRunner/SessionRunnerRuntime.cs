@@ -2048,19 +2048,22 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
             return 0;
         }
 
-        var adopted = 0;
+        // Finish the census and custody checks in order. Only the independent conversations
+        // with hosts overlap, with one attempt per session even if a manifest was copied.
+        var hosts = new Dictionary<Guid, (string File, PtyHostManifest Manifest)>();
         foreach (var file in Directory.EnumerateFiles(manifestDir, "*.json"))
         {
             ct.ThrowIfCancellationRequested();
             var manifest = PtyHostManifest.TryLoad(file);
             if (manifest is null || manifest.SessionId == Guid.Empty)
             {
-                if (WorkspaceUseGate is not null)
-                {
-                    WorkspaceUseGate.MarkCensusUnknown();
-                    continue;
-                }
-                AdoptedHostStop.SetAside(file, manifest?.SessionId ?? Guid.Empty, _logger);
+                WorkspaceUseGate?.MarkCensusUnknown();
+                _logger.LogWarning("pty_host_stop_unproven: unreadable host manifest retained");
+                if (Guid.TryParseExact(Path.GetFileNameWithoutExtension(file), "N", out var id))
+                    _sessions.TryAdd(id, RunnerSession.CreatePendingConflict(new PtyHostManifest
+                    {
+                        SessionId = id, HostPid = 0, PipeName = "",
+                    }, _settings, _events, _logger, AdoptedHostStop.Unproven));
                 continue;
             }
 
@@ -2116,103 +2119,123 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
                 if (manifest.AnsiLogPath is { } ansi) _custody.Value.Store.RequireOutsideSnapshot(ansi, binding);
             }
 
-            using var hostAttempt = _startup.Begin("pty-host-adoption", manifest.SessionId);
-            await CreationEffectAsync(manifest.SessionId, "adoption");
-
-            var retainManifest = manifest.HostPid > 0 && manifest.HostStartTimeUtc == default;
-            if (retainManifest && WorkspaceUseGate is not null)
-            {
-                WorkspaceUseGate.MarkCensusUnknown();
-                _logger.LogWarning("pty_host_stop_unproven: missing host start for session {SessionId}", manifest.SessionId);
-                continue;
-            }
-            if (!retainManifest && manifest.HostPid > 0 && probe.IsAlive(manifest.HostPid, manifest.HostStartTimeUtc))
-            {
-                var session = new RunnerSession(manifest.SessionId, _settings, _events, _logger, _transcriptClaims)
-                    { StopIntents = StopIntents, Reconnect = ReconnectPolicy(manifest.SessionId) };
-                session.BindAcceptedGeneration(manifest.AcceptedStartedAt);
-                if (manifest.VerificationBinding is { } binding)
-                    session.SetCustody(_custody.Value, binding);
-                try
-                {
-                    var running = await session.AdoptAsync(manifest, probe, ct);
-                    _sessions.TryAdd(manifest.SessionId, session);
-                    adopted++;
-                    hostAttempt.Complete(1, running ? "running" : "exited");
-                    _logger.LogInformation(
-                        "Adopted pty-host for session {SessionId} (host pid {HostPid}, {State})",
-                        manifest.SessionId, manifest.HostPid, running ? "running" : "exited while runner was down");
-                    continue;
-                }
-                catch (PtyHostIdentityRefusedException)
-                {
-                    // CARD-1653: a peer that did not name this session and host proves nothing
-                    // about the manifest's pid, so a refusal never kills it or forgets its
-                    // manifest. The detached session sent nothing past hello; the held pending
-                    // row surfaces as the server's pending incident until the vanish sweep sees
-                    // the host pid dead or a later restart adopts a host that proves itself.
-                    await session.DisposeAsync();
-                    _sessions.TryAdd(manifest.SessionId, RunnerSession.CreatePendingConflict(
-                        manifest, _settings, _events, _logger, PtyHostIdentityRefusedException.UnprovenPendingReason));
-                    hostAttempt.Complete(0, "refused");
-                    continue;
-                }
-                catch (PtyHostPeerRefusedException) when (manifest.VerificationBinding is null)
-                {
-                    // CARD-1653 S2: the kernel says another process is behind the pipe, which proves
-                    // nothing about the manifest's pid. Nothing was written to the peer. Keep the host
-                    // and its manifest as a held pending row the vanish sweep releases on evidence.
-                    await session.DisposeAsync();
-                    _sessions.TryAdd(manifest.SessionId, RunnerSession.CreatePendingConflict(
-                        manifest, _settings, _events, _logger, PtyHostPeerPolicy.UnprovenPendingReason));
-                    hostAttempt.Complete(0, "refused");
-                    continue;
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex,
-                        "Live pty-host for session {SessionId} (pid {HostPid}) could not be adopted; treating as dead",
-                        manifest.SessionId, manifest.HostPid);
-                    await session.DisposeAsync();
-                    if (WorkspaceUseGate is not null)
-                    {
-                        _sessions.TryAdd(manifest.SessionId, RunnerSession.CreatePendingConflict(
-                            manifest, _settings, _events, _logger, WorkspaceOwnershipConflictReason));
-                        continue;
-                    }
-                    if (manifest.VerificationBinding is null)
-                        retainManifest = !AdoptedHostStop.TryStop(manifest);
-                }
-            }
-
-            // A dead unbound host took its ConPTY child with it. A live host that still carries
-            // a verification binding was not killed: adoption failure is not an automatic stop.
-            // The operator verifies that host's pid and start identity, stops it through an owned
-            // handle, then reissues CleanupVerification. Registering the discovered session as
-            // Exited reports the manifest's fate. It is not proof a bound child has exited.
-            var ownHostStop = manifest.AcceptedStartedAt is { } stoppedGeneration
-                ? StopIntents.Snapshot(manifest.SessionId, stoppedGeneration, 9) : null;
-            var exitedSession = RunnerSession.CreateAdoptedExited(manifest, _settings, _events, _logger,
-                ownHostStop is { Target: ProcessStopTarget.Host, Outcome: ProcessStopOutcome.Issued } ? ownHostStop : null);
-            if (manifest.VerificationBinding is { } exitedBinding)
-                exitedSession.SetCustody(_custody.Value, exitedBinding);
-            _sessions.TryAdd(manifest.SessionId, exitedSession);
-            hostAttempt.Complete(0, "terminal");
-            if (retainManifest)
-                AdoptedHostStop.SetAside(file, manifest.SessionId, _logger);
-            else
-            {
-                TryDeleteFile(file);
-                _logger.LogWarning(
-                    "pty-host for session {SessionId} (pid {HostPid}) is gone; registered as Exited ({Reason})",
-                    manifest.SessionId, manifest.HostPid, exitedSession.ToDto().ExitReason);
-            }
+            hosts.TryAdd(manifest.SessionId, (file, manifest));
         }
 
+        var results = await Task.WhenAll(hosts.Values.Select(host => AdoptManifestAsync(host.File, host.Manifest, probe, ct)));
+        var adopted = results.Count(success => success);
         pty.Complete(adopted); sweep.Complete(adopted);
         _absenceAdoptionComplete = true;
         WorkspaceUseGate?.CompleteCensus();
         return adopted;
+    }
+
+    private async Task<bool> AdoptManifestAsync(string file, PtyHostManifest manifest,
+        IProcessLivenessProbe probe, CancellationToken ct)
+    {
+        using var attempt = _startup.Begin("pty-host-adoption", manifest.SessionId);
+        await CreationEffectAsync(manifest.SessionId, "adoption");
+
+        if (manifest.HostPid > 0 && AdoptedHostStop.MayBeAlive(manifest, probe))
+        {
+            if (manifest.HostStartTimeUtc == default) WorkspaceUseGate?.MarkCensusUnknown();
+            var (session, reason) = await TryAdoptLiveHostAsync(manifest, probe, ct);
+            if (session is not null)
+            {
+                _sessions.TryAdd(manifest.SessionId, session);
+                attempt.Complete(1, session.HasExited ? "exited" : "running");
+                return true;
+            }
+
+            if (reason is not null)
+            {
+                var held = RunnerSession.CreatePendingConflict(manifest, _settings, _events, _logger, reason);
+                if (manifest.VerificationBinding is { } binding)
+                    held.SetCustody(_custody.Value, binding);
+                _sessions.TryAdd(manifest.SessionId, held);
+                attempt.Complete(0, "held");
+                return false;
+            }
+        }
+
+        // The host is absent or a verified stop observed its exit. An adoption timeout
+        // never reaches this path, even when the manifest itself contains exit evidence.
+        var ownHostStop = manifest.AcceptedStartedAt is { } stoppedGeneration
+            ? StopIntents.Snapshot(manifest.SessionId, stoppedGeneration, 9) : null;
+        var exited = RunnerSession.CreateAdoptedExited(manifest, _settings, _events, _logger,
+            ownHostStop is { Target: ProcessStopTarget.Host, Outcome: ProcessStopOutcome.Issued } ? ownHostStop : null);
+        if (manifest.VerificationBinding is { } exitedBinding)
+            exited.SetCustody(_custody.Value, exitedBinding);
+        _sessions.TryAdd(manifest.SessionId, exited);
+        attempt.Complete(0, "terminal");
+        TryDeleteFile(file);
+        _logger.LogWarning("pty-host for session {SessionId} is gone; registered as Exited ({Reason})",
+            manifest.SessionId, exited.ToDto().ExitReason);
+        return false;
+    }
+
+    private async Task<(RunnerSession? Session, string? Pending)> TryAdoptLiveHostAsync(
+        PtyHostManifest manifest, IProcessLivenessProbe probe, CancellationToken ct)
+    {
+        var session = new RunnerSession(manifest.SessionId, _settings, _events, _logger, _transcriptClaims)
+            { StopIntents = StopIntents, Reconnect = ReconnectPolicy(manifest.SessionId) };
+        session.BindAcceptedGeneration(manifest.AcceptedStartedAt);
+        if (manifest.VerificationBinding is { } binding)
+            session.SetCustody(_custody.Value, binding);
+
+        // The connect limit alone does not cover the greeting, status or attach.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            await session.AdoptAsync(manifest, probe, deadline.Token);
+            _logger.LogInformation("Adopted pty-host for session {SessionId} (host pid {HostPid})",
+                manifest.SessionId, manifest.HostPid);
+            return (session, null);
+        }
+        catch (Exception ex)
+        {
+            await session.DisposeAsync();
+            ct.ThrowIfCancellationRequested();
+            if (ex is PtyHostIdentityRefusedException)
+                return (null, PtyHostIdentityRefusedException.UnprovenPendingReason);
+            if (ex is PtyHostPeerRefusedException)
+                return (null, PtyHostPeerPolicy.UnprovenPendingReason);
+
+            // Preserve the proven-host protocol failure path. Silence or a failed connection
+            // is never a reason to stop a session, even with a current manifest.
+            if (WorkspaceUseGate is null && ex is InvalidOperationException && session.AdoptionHelloAccepted
+                && !deadline.IsCancellationRequested && AdoptedHostStop.TryStop(manifest))
+                return (null, null);
+
+            _logger.LogWarning(ex, "pty_host_stop_unproven: holding session {SessionId} for adoption", manifest.SessionId);
+            return (null, AdoptedHostStop.Unproven);
+        }
+    }
+
+    private async Task RetryAdoptionAsync(RunnerSession held, IProcessLivenessProbe probe, CancellationToken ct)
+    {
+        var id = held.SessionId;
+        var gate = _launchLocks.GetOrAdd(id, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (!_sessions.TryGetValue(id, out var current) || current != held || held.PendingAdoption is not { } manifest)
+                return;
+
+            var (session, reason) = await TryAdoptLiveHostAsync(manifest, probe, ct);
+            if (session is null)
+            {
+                if (reason is null) held.MarkVanishedIfDead(probe);
+                return;
+            }
+
+            if (_sessions.TryUpdate(id, session, held))
+                await held.DisposeAsync();
+            else
+                await session.DisposeAsync();
+        }
+        finally { gate.Release(); }
     }
 
     private void RetainWorkspaceOwner(string path, Guid sessionId)
@@ -2348,6 +2371,8 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         IProcessLivenessProbe probe, CancellationToken ct)
     {
         var marked = SweepVanishedSessions(probe).ToList();
+        await Task.WhenAll(_sessions.Values.Where(s => s.PendingAdoption is not null)
+            .Select(s => RetryAdoptionAsync(s, probe, ct)));
         await _herdr.RetryPendingAsync(marked, probe, ct);
         return marked;
     }

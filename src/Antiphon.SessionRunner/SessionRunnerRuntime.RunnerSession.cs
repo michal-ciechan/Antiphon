@@ -99,11 +99,20 @@ public sealed partial class SessionRunnerRuntime
         private int _hostPid;
         private DateTime? _hostStartTimeUtc;
         private PtyHostManifest? _adoptedHost;
+        private PtyHostProcessIdentity? _legacyHostIdentity;
         private string? _pwshCache;
-        // CARD-1653: a held pending row keeps the manifest host's start and manifest path so the
-        // vanish sweep can release it once that exact host is dead.
-        private DateTime _retainedHostStartTimeUtc;
-        private string? _retainedManifestPath;
+        private PtyHostManifest? _retainedManifest;
+        internal bool AdoptionHelloAccepted { get; private set; }
+        internal PtyHostManifest? PendingAdoption
+        {
+            get
+            {
+                lock (_gate)
+                    return VerificationBinding is null && _pendingReason is AdoptedHostStop.Unproven
+                        or PtyHostIdentityRefusedException.UnprovenPendingReason or PtyHostPeerPolicy.UnprovenPendingReason
+                        ? _retainedManifest : null;
+            }
+        }
         private int? _childPid;
         private DateTime _startedAt;
         private TerminalScreen? _screen;
@@ -983,6 +992,8 @@ public sealed partial class SessionRunnerRuntime
             _pipeName = manifest.PipeName;
             _client = await ConnectProvenAsync("adoption", manifest.HostStartTimeUtc, probe, TimeSpan.FromSeconds(5),
                 hello => HelloNamesManifestHost(hello, manifest), ct);
+            AdoptionHelloAccepted = true;
+            _legacyHostIdentity = AdoptedHostStop.LegacyIdentity(manifest, _client);
             // Use the runner's local clock conversion for reconnect liveness only. A forced stop
             // must use the original host evidence even if this PID now names a different process.
             _hostStartTimeUtc = TryReadHostStartTimeUtc(_hostPid);
@@ -1248,7 +1259,7 @@ public sealed partial class SessionRunnerRuntime
         /// A live pty host this runner observed but did not adopt: a workspace ownership conflict
         /// or (CARD-1653) a peer that did not prove the manifest's identity. Listed as Starting +
         /// Adopted with the reason in Pending, no client, the host left running and its manifest
-        /// retained. Only the identity and peer reasons are released by the vanish sweep.
+        /// retained. The vanish sweep retries unbound host holds and releases them on evidence.
         /// </summary>
         public static RunnerSession CreatePendingConflict(PtyHostManifest manifest,
             SessionRunnerSettings settings, SessionRunnerEventHub events, ILogger logger, string pendingReason)
@@ -1262,8 +1273,7 @@ public sealed partial class SessionRunnerRuntime
                 _startedAt = manifest.ChildStartTimeUtc ?? manifest.CreatedAtUtc,
                 _adopted = true, _status = "Starting", _pendingReason = pendingReason,
                 _acceptedStartedAt = manifest.AcceptedStartedAt,
-                _retainedHostStartTimeUtc = manifest.HostStartTimeUtc,
-                _retainedManifestPath = PtyHostManifest.PathFor(settings.PtyHostManifestDir, manifest.SessionId),
+                _retainedManifest = manifest.HostPid > 0 ? manifest : null,
             };
             session._clientReady.TrySetResult(false);
             session._launchFinished.TrySetResult();
@@ -2178,26 +2188,16 @@ public sealed partial class SessionRunnerRuntime
         /// </summary>
         private bool ReleaseUnprovenHostIfDead(IProcessLivenessProbe probe)
         {
-            int hostPid;
-            DateTime hostStart;
-            string? manifestPath;
+            if (PendingAdoption is not { } manifest || AdoptedHostStop.MayBeAlive(manifest, probe))
+                return false;
+
             lock (_gate)
             {
-                if (_pendingReason is not (PtyHostIdentityRefusedException.UnprovenPendingReason
-                    or PtyHostPeerPolicy.UnprovenPendingReason))
-                    return false;
-                hostPid = _hostPid;
-                hostStart = _retainedHostStartTimeUtc;
-                manifestPath = _retainedManifestPath;
+                if (_status == "Exited") return false;
+                // Delete before making the id available. A relaunch owns the next manifest.
+                TryDeleteFile(PtyHostManifest.PathFor(_settings.PtyHostManifestDir, _sessionId));
+                return CompletePendingAsExited("ProcessVanished");
             }
-
-            if (probe.IsAlive(hostPid, hostStart))
-                return false;
-            if (!CompletePendingAsExited("ProcessVanished"))
-                return false;
-            if (manifestPath is not null)
-                TryDeleteFile(manifestPath);
-            return true;
         }
 
         /// <summary>CARD-1653 S2: null under Off; otherwise the peer must be <paramref name="expectedPid"/> at its start.</summary>
@@ -2354,7 +2354,7 @@ public sealed partial class SessionRunnerRuntime
         /// really gone, so a new host for the same session id cannot lose the pipe-name race to it.
         /// Ack-first (the normal path — the host deletes its manifest and exits), bounded wait,
         /// then a verified kill: with the child already exited the host protects nothing, and a
-        /// lingering one only exists to reject the relaunch. Never throws.
+        /// lingering one must not be allowed to overwrite a replacement's manifest.
         /// </summary>
         public async Task EnsureExitedHostGoneAsync(TimeSpan bound, CancellationToken ct)
         {
@@ -2391,20 +2391,11 @@ public sealed partial class SessionRunnerRuntime
                     killed = true;
                 }
 
-                try
-                {
-                    await Task.Delay(50, ct);
-                }
-                catch (OperationCanceledException)
-                {
-                    return;
-                }
+                await Task.Delay(50, ct);
             }
 
-            _logger.LogWarning(
-                "Exited session {SessionId}'s pty-host (pid {HostPid}) survived shutdown + kill within "
-                + "{Bound}; the relaunch may race its pipe",
-                _sessionId, _hostPid, bound);
+            if (HostProcessStillAlive())
+                throw new InvalidOperationException($"Session '{_sessionId}' still has a live pty-host; custody was retained.");
         }
 
         // Linux TASK_COMM_LEN is 15 chars, so "Antiphon.PtyHost" becomes "Antiphon.PtyHos"
@@ -2440,6 +2431,10 @@ public sealed partial class SessionRunnerRuntime
 
         private bool HostProcessStillAlive()
         {
+            // A connected adoption keeps the id fenced even if reading the local process
+            // name or exact UTC start fails. This check grants no stop authority.
+            if (_adoptedHost is { } manifest)
+                return AdoptedHostStop.MayBeAlive(manifest, _processLiveness);
             try
             {
                 using var host = System.Diagnostics.Process.GetProcessById(_hostPid);
@@ -2458,8 +2453,8 @@ public sealed partial class SessionRunnerRuntime
             {
                 // Pending and adopted-dead records have no connected host to escalate against.
                 if (_adoptedHost is not { } manifest || VerificationBinding is not null) return;
-                if (!AdoptedHostStop.TryStop(manifest))
-                    AdoptedHostStop.SetAside(PtyHostManifest.PathFor(_settings.PtyHostManifestDir, _sessionId), _sessionId, _logger);
+                if (!AdoptedHostStop.TryStop(manifest, _legacyHostIdentity, StopIntents))
+                    _logger.LogWarning("pty_host_stop_unproven: retaining session {SessionId} and its manifest", _sessionId);
                 return;
             }
             try

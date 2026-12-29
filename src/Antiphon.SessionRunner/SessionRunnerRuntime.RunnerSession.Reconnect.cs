@@ -73,10 +73,11 @@ public sealed partial class SessionRunnerRuntime
             HostUnreachablePendingReason => IHerdrRunnerSessionState.PendingUnavailable(
                 $"The terminal host of session {_sessionId} does not answer ({_pendingReason}). Nothing was sent. The runner "
                 + "tries again once a minute while the host process lives; stop the session to end it."),
-            PtyHostIdentityRefusedException.UnprovenPendingReason or PtyHostPeerPolicy.UnprovenPendingReason =>
+            PtyHostIdentityRefusedException.UnprovenPendingReason or PtyHostPeerPolicy.UnprovenPendingReason
+                or AdoptedHostStop.Unproven =>
                 IHerdrRunnerSessionState.PendingUnavailable(
-                    $"What answers for the terminal host of session {_sessionId} did not prove to be it ({_pendingReason}). Nothing "
-                    + $"was sent. The session ends with host process {_hostPid}; a restart of the runner checks the host again."),
+                    $"The runner could not verify the terminal host of session {_sessionId} ({_pendingReason}). Nothing "
+                    + "was sent. The session stays held while the runner retries adoption."),
             _ => IHerdrRunnerSessionState.PendingUnavailable(),
         };
 

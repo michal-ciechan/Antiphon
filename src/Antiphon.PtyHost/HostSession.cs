@@ -637,15 +637,37 @@ public sealed class HostSession : IAsyncDisposable
                 PtyHostProcessIdentity.StopPipe(_options.PipeName, _hostInstanceId),
                 PipeDirection.In, 1, PipeTransmissionMode.Byte,
                 PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-            await pipe.WaitForConnectionAsync(ct);
             var request = new byte[16];
-            await pipe.ReadExactlyAsync(request, ct);
-            if (new Guid(request) != _options.SessionId) return;
-            await KillAsync(TimeSpan.Zero);
-            RequestExit("verified adoption stop");
+            var stopping = false;
+            while (!ct.IsCancellationRequested)
+            {
+                await pipe.WaitForConnectionAsync(ct);
+                try
+                {
+                    using var read = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    read.CancelAfter(TimeSpan.FromSeconds(1));
+                    await pipe.ReadExactlyAsync(request, read.Token);
+                    if (new Guid(request) != _options.SessionId || stopping) continue;
+                    stopping = true;
+                    // Arm before terminal teardown. A write blocked on the slave can keep
+                    // the dispatch loop alive even after the agent exits and we cancel it.
+                    _ = EndProcessIfStuckAsync();
+                    await KillAsync(TimeSpan.Zero);
+                    RequestExit("verified adoption stop");
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+                catch (IOException) { /* Incomplete request. Accept the next one. */ }
+                finally { pipe.Disconnect(); }
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex) { _log.Error("Adoption stop unavailable", ex); }
+    }
+
+    private static async Task EndProcessIfStuckAsync()
+    {
+        await Task.Delay(TimeSpan.FromMilliseconds(500));
+        Process.GetCurrentProcess().Kill();
     }
 
     private void StartLingerExpiry()
