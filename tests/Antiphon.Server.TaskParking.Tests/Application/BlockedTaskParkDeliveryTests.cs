@@ -781,6 +781,19 @@ public sealed class BlockedTaskParkDeliveryTests
         await scope.ServiceProvider.GetRequiredService<AgentTaskLandNotificationService>().ReconcileAsync(final.Id, CancellationToken.None);
         await f.FlushAsync(parentId);
         await using var after = f.Db();
+        var rows = await after.SessionQueuedMessages.AsNoTracking()
+            .Where(m => m.AgentSessionId == parentId && m.SourceTaskId == f.TaskId)
+            .Select(m => new { m.SourceLandNotificationId, m.Status, m.DeliveryAttempts })
+            .ToListAsync();
+        if (busyCaller)
+        {
+            var blocked = notes.Single(n => n.Id != final.Id);
+            var earlier = rows.Single(m => m.SourceLandNotificationId == blocked.Id);
+            earlier.Status.ShouldBe(QueuedMessageStatus.Canceled, "G-194: the answered question is obsolete");
+            earlier.DeliveryAttempts.ShouldBe(0, "G-194: never type the obsolete question");
+        }
+        var current = rows.Single(m => m.SourceLandNotificationId == final.Id);
+        current.DeliveryAttempts.ShouldBe(1, $"G-194: the new report is {current.Status} after the caller flush");
         var prompts = await after.TranscriptEntries.AsNoTracking().Where(t => t.AgentSessionId == parentId
             && t.Kind == TranscriptKinds.UserPrompt).Select(t => t.Text).ToListAsync();
         prompts.ShouldContain(t => t != null
