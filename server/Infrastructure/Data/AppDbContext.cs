@@ -181,6 +181,16 @@ public partial class AppDbContext : DbContext
     internal sealed record ActionTaskFence(Guid TaskId, int Attempt, Guid SessionId, DateTime Generation);
     internal ActionTaskFence? RuntimeActionTaskFence { get; set; }
 
+    internal async Task LockTaskAndFenceAsync(Guid taskId, CancellationToken ct)
+    {
+        var locks = new EfRowLocks(this);
+        await locks.LockAsync<AgentTask>(taskId, ct);
+        if (RuntimeActionTaskFence is not { } fence) return;
+        if (fence.TaskId != taskId)
+            await locks.LockAsync<AgentTask>(fence.TaskId, ct);
+        await locks.LockAsync<AgentSession>(fence.SessionId, ct);
+    }
+
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         RequireImmutablePipelineEvidence();
@@ -196,8 +206,7 @@ public partial class AppDbContext : DbContext
         // never over report preparation, parent delivery or other external effects.
         await using var transaction = Database.CurrentTransaction is null
             ? await Database.BeginTransactionAsync(cancellationToken) : null;
-        await Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"AgentSessions\" WHERE \"Id\" = {fence.SessionId} FOR UPDATE", cancellationToken);
-        await Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"AgentTasks\" WHERE \"Id\" = {fence.TaskId} FOR UPDATE", cancellationToken);
+        await LockTaskAndFenceAsync(fence.TaskId, cancellationToken);
         var tracked = ChangeTracker.Entries<AgentTask>().Single(e => e.Entity.Id == fence.TaskId);
         var status = tracked.Property(t => t.Status).OriginalValue;
         var token = tracked.Property(t => t.ConcurrencyToken).OriginalValue;

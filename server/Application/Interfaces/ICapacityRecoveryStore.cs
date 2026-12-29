@@ -64,6 +64,9 @@ public interface ICapacityRecoveryStore
 
     // Locks.
 
+    /// <summary>Lock the task and any runtime action fence before superseding waits under a provider lock.</summary>
+    Task LockSupersedeRowsAsync(Guid taskId, CancellationToken ct);
+
     /// <summary><c>pg_advisory_xact_lock</c> on the kind's provider key. Needs the caller's transaction.</summary>
     Task TakeProviderLockAsync(AgentKind kind, CancellationToken ct);
 

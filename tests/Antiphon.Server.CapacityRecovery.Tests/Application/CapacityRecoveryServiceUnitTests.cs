@@ -118,6 +118,8 @@ public sealed class CapacityRecoveryServiceUnitTests
 
         public IStandingSessionOwnershipStore StandingOwnership => throw Unexpected();
 
+        public Task LockSupersedeRowsAsync(Guid taskId, CancellationToken ct) => throw Unexpected();
+
         public Task TakeProviderLockAsync(AgentKind kind, CancellationToken ct)
         {
             Calls.Add($"lock:{kind}");

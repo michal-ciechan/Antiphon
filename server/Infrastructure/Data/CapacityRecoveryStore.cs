@@ -14,6 +14,9 @@ public sealed class CapacityRecoveryStore(AppDbContext db) : ICapacityRecoverySt
 
     // Locks.
 
+    public Task LockSupersedeRowsAsync(Guid taskId, CancellationToken ct) =>
+        db.LockTaskAndFenceAsync(taskId, ct);
+
     /// <summary>
     /// Transaction-scoped advisory lock. Callers must hold an explicit EF transaction;
     /// PostgreSQL otherwise treats the SELECT as its own xact and drops the lock immediately.
