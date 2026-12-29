@@ -1220,6 +1220,9 @@ public class AgentSessionServiceIntegrationTests
         runner.KillGenerationCalls.Count.ShouldBe(before + 1);
         runner.KillGenerationCalls.ShouldAllBe(call => call.Expected == generation && call.SessionId == id);
         runner.Killed.ShouldBeEmpty();
+        // A probe begun before the stop can still carry the old Running sample.
+        await using var stale = schema.CreateDbContext();
+        await SessionReconciliationFixture.BuildService(stale, runner, new MockEventBus()).ScanAsync(default);
         var final = await scan.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == id);
         final.Status.ShouldBe(scenario == "replaced" ? SessionStatus.Running : SessionStatus.Failed);
         final.FailureReason.ShouldBe(scenario == "replaced" ? null : "launch verification failed");

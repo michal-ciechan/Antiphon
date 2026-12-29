@@ -920,6 +920,22 @@ The normal hold-time p99 under shared-disk load is unmeasured. After activation,
 Waits over one second emit a Warning with the wait duration and acquisition outcome.
 CARD-2118 owns `idle_in_transaction_session_timeout` and PostgreSQL keepalive settings.
 
+## Stops after failure (CARD-2857)
+
+A Failed session alone still permits re-adoption. An explicit stop of that desktop
+generation, or an unconfirmed stop after a late launch failure, records a warning
+in the existing slot intent ledger. The slot job retries that generation, including
+on a desktop without phone-home. Pending and confirmed stops fence a late healthy
+probe. The stop leaves the Failed reason and original end intact.
+
+When a deadline fails a task without a settlement report, the pool janitor can
+release its fresh remote Worktree seat. It requires the same dispatch generation,
+a submitted capture and two stable minutes of runner-proved idle, then checks
+ownership, pending work and input under the recipient gate. Only a matching
+conditional exit receipt retires the seat. The runner retains the checkout.
+An unavailable or busy runner keeps the seat. A recorded mirror inspection
+continues to follow the CARD-1719 rules below.
+
 ## Dormant terminal runner seat integration (CARD-0667 S4b)
 
 `TerminalRunnerSeatRelease:AutomaticEnabled` remains false. When explicitly enabled,

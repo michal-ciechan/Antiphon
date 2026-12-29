@@ -20,13 +20,14 @@ Both fixtures use one session in an isolated PostgreSQL schema cloned from the s
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | red | tests/Antiphon.Tests | stop-before | `/*/*/AgentSessionServiceIntegrationTests/C2857_*` | V-1 | before fix | 4 | 10 |
 | CP-2 | red | tests/Antiphon.Server.RunnerCapacity.Tests | seat-before | `/*/*/GhostSeatReleaseTests/C2857_*` | V-2 | before fix | 5 | 5 |
-| CP-3 | green | tests/Antiphon.Tests | stop | `/*/*/AgentSessionServiceIntegrationTests/(C2857_*)\|(C2834_*)\|(C2438_*)\|(C691_*)\|(a_kill_*)\|(AgentSessionService_kill_*)` | V-1, R-1 | pass | 18 | 10 |
+| CP-3 | green | tests/Antiphon.Tests | stop | `/*/*/AgentSessionServiceIntegrationTests/(C2857_*)\|(C2834_*)\|(C2438_*)\|(C691_*)\|(a_kill_*)\|(AgentSessionService_kill_*)\|(AgentSessionService_first_delta_*)\|(AgentSessionService_turn_completion_*)` | V-1, R-1 | pass | 18 | 10 |
 | CP-4 | green | CP-3 | reconciliation | `/*/*/SessionReconciliationServiceTests/*` | R-1 | pass | 1 | 5 |
 | CP-5 | green | tests/Antiphon.Server.RunnerCapacity.Tests | seat | `/*/*/(GhostSeatReleaseTests*)\|(RunnerSlotReconcileJobUnitTests*)\|(RunnerSlotServiceUnitTests*)/*` | V-2, R-1 | pass | 7 | 6 |
 | CP-6 | green | tests/Antiphon.Server.Persistence.Tests | store | `/*/*/(Phase9RunnerSlotStoreTests*)\|(AppDbContextModelTests*)\|(SessionTranscriptSummaryMigrationInvariantTests*)/*` | R-1, R-2 | pass | 3 | 5 |
 | CP-7 | green | CP-3 | dispatcher | `/*/*/(PhoneHomeRollingRunnerTests*)\|(RefOnlyProductionCompositionTests*)\|(DelegationTestServicesTests*)/*` | R-2 | pass | 3 | 5 |
-| CP-8 | green | tests/Antiphon.Tests.Invariants | harness | `/*/*/DelegationHarnessCensusTests/*` | R-2 | pass | 1 | 3 |
+| CP-8 | green | tests/Antiphon.Tests.Invariants | harness | `/*/*/(DelegationHarnessCensusTests*)\|(TestFixtureCleanupGuardTests*)/*` | R-2 | pass | 1 | 3 |
 | CP-9 | green | CP-3 | guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)/*` | R-2 | pass | 9 | 5 |
 | CP-10 | green | tests/Antiphon.Server.PhoneHome.Tests | remote | `/*/*/PhoneHomeDeferredKillTests/*` | R-1 | pass | 1 | 5 |
 | CP-11 | red | tests/Antiphon.Tests | launch-before | `/*/*/AgentSessionLaunchFailureTests/C2857_*` | V-1 | before fix | 3 | 5 |
 | CP-12 | green | CP-3 | launch | `/*/*/AgentSessionLaunchFailureTests/(C2857_*)\|(Card_effort_*)\|(Card_launch_failure_*)\|(Card_work_prompt_*)\|(Codex_prompt_failure_*)\|(Interactive_launch_failure_*)\|(Killing_an_already_reaped_*)` | V-1, R-1 | pass | 9 | 5 |
+| CP-13 | green | CP-3 | budgets | `/*/*/DelegationDispatchRecoveryBoundaryTests/C1149_C1150_Statement_budgets` | R-2 | pass | 14 | 5 |
