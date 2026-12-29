@@ -41,6 +41,8 @@ public sealed class LandIndexCustodyTests
         using var leaf = Process.GetProcessById(driver.Leaf!.Value);
         var operation = (await harness.OperationAsync()).ShouldNotBeNull();
         using var root = operation.ChildProcessId is int pid ? Process.GetProcessById(pid) : null;
+        var entries = Directory.GetFiles(Children(repo));
+        var journal = entries.Length == 1 ? JsonNode.Parse(File.ReadAllText(entries[0])) : null;
         try
         {
             crash.Process.Kill(entireProcessTree: false);
@@ -56,6 +58,9 @@ public sealed class LandIndexCustodyTests
             operation.ChildOperation.ShouldNotBeNull().ShouldContain("index");
             operation.ChildProcessStartTicks.GetValueOrDefault().ShouldBeGreaterThan(0L);
             driver.JournalPid.ShouldBe(operation.ChildProcessId);
+            journal.ShouldNotBeNull();
+            journal["StartTicks"]!.GetValue<long>().ShouldBe(operation.ChildProcessStartTicks.GetValueOrDefault());
+            journal["TaskId"]!.GetValue<Guid>().ShouldBe(fixture.TaskId);
             Directory.GetFiles(Children(repo)).ShouldBeEmpty();
             if (OperatingSystem.IsLinux())
             {

@@ -318,6 +318,31 @@ clock. No new sleeps, repeated tree scans or global locks are needed. Fresh TRX
 confirmed the selected methods and named classes. CP-6 through CP-8 reuse CP-5's
 analyzer build. After repairs only the affected projects were rebuilt.
 
+#### CARD-2023 landing index regeneration
+
+The [custody cases](superpowers/plans/2026-12-29-card-2023-index-custody.md) replace SDK work
+with the compiled test assembly at the process boundary. Each of the three commands starts
+one waiting dotnet root and one payload. Completion uses six starts. Cancellation and
+timeout each use four plus one PowerShell leaf. Restart adds one crash worker and one
+leaf to the six starts. PID reuse uses one unrelated PowerShell process. These add about
+3.6, 3, 4.8 and 0.6 seconds of Windows launch time respectively. The pre-fix Linux tests,
+without waiting roots, took 1.39, 2.06, 1.17, 25.92 and 0.23 seconds in that order.
+Only restart pays for landing through rebase with a private copy of the repository
+template and one schema from the shared database fixture. Budget up to 100 Git commands
+there including registration, local transport and observation, about 180 seconds on
+slow Windows. The other cases write two tiny inputs directly into separate scratch
+repositories. Their journal lookup caches the common directory after one Git call.
+Teardown uses process handles and fixture disposal without a shell.
+
+ProcessSpawnLimit admits one native tree per assembly. Readiness comes from a file
+event. A fake clock expires the build budget and cancellation uses the caller token.
+The tests check the live processes, journal identity, lease directory and outcome.
+The existing artifact cases cover the argv decisions. One journal spans the three
+commands and the slot wait. Recovery walks the process table only for a recorded live
+root. There is no repeated Git scan per child or per file. Final builds each named
+project once with analyzers and reuses the main build for its Git and policy rows.
+The custody filter selects four methods, including both stop arguments.
+
 #### Old-card repair witnesses
 
 The [six-card verification design](superpowers/plans/2026-12-29-old-card-repairs.md) groups the

@@ -21,3 +21,6 @@ One crash case needs the real landing world, the shared PostgreSQL template and 
 | CP-2 | all | tests/Antiphon.Server.TaskCommits.Tests | artifacts | `/*/*/LandGeneratedArtifactTests/*` | R-1 | all cases, 0 failed | 1 | 6 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-3 | all | tests/Antiphon.Tests | policy | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)/*` | R-2 | all listed, 0 failed | 9 | 10 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-4 | all | tests/Antiphon.Tests.Invariants | fixtures | `/*/*/TestFixtureCleanupGuardTests/*` | R-2 | 1 executed, 0 failed | 1 | 4 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-5 | all | CP-3 | git-process | `/*/*/ServerGitProcessTests/*` | R-2 | all cases, 0 failed | 1 | 3 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-6 | all | tests/Antiphon.Server.Git.Tests | git-assembly | `/*/*/(GitIndexLockTests*)\|(ServerGitAssemblyTests*)/*` | R-2 | both classes, 0 failed | 2 | 4 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-7 | all | tests/Antiphon.ServerStack.Tests | build-inputs | `/*/*/ServerDockerInputsTests/*` | R-2 | all cases, 0 failed | 1 | 4 | true | TUNIT_DISABLE_JSON_REPORT=true |
