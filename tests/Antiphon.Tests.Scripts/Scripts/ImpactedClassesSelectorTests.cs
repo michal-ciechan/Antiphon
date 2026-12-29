@@ -1573,6 +1573,36 @@ public sealed partial class ImpactedClassesSelectorTests
     private static readonly string[] MirrorProjects = ["tests/Antiphon.Resilience.Tests", "tests/Antiphon.Server.Git.Tests"];
 
     [Test]
+    public async Task C1858_DelegationSettings_selects_the_worktree_lock_outcomes()
+    {
+        var rows = await ProjectRowsAsync(Root(), false, "server/Application/Settings/DelegationSettings.cs");
+        AssertProjectOf(rows, "AgentTaskWorktreeLockOutcomeTests", "tests/Antiphon.Tests");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C1847_split_tests_and_shared_sources_select_their_compiling_projects(bool merge)
+    {
+        var rows = await ProjectRowsAsync(Root(), merge,
+            "tests/Antiphon.MarkdownPdf.Tests/MarkdownPdfCommandTests.cs," +
+            "tests/Antiphon.Observability.Tests/StartupEndpointTests.cs," +
+            "tests/Antiphon.Tests.Release/Application/LandGraphLandRefreshTests.cs," +
+            "tests/Antiphon.Server.Persistence.Tests/Infrastructure/Phase9TerminalRunnerSeatReleaseStoreTests.cs," +
+            "tests/Antiphon.ServerStack.Tests/Scripts/VolumeRetirementContentTests.cs," +
+            "tests/Shared/NativeLinuxPolicyWitnessTests.cs");
+        AssertProjectOf(rows, "MarkdownPdfCommandTests", "tests/Antiphon.MarkdownPdf.Tests");
+        AssertProjectOf(rows, "StartupEndpointTests", "tests/Antiphon.Observability.Tests");
+        AssertProjectOf(rows, "Phase9TerminalRunnerSeatReleaseStoreTests", "tests/Antiphon.Server.Persistence.Tests");
+        AssertProjectOf(rows, "VolumeRetirementContentTests", "tests/Antiphon.ServerStack.Tests");
+        AssertProjectsOf(rows, "NativeLinuxPolicyWitnessTests",
+            "tests/Antiphon.Agents.Pty.Tests", "tests/Antiphon.PtyHost.Tests",
+            "tests/Antiphon.Server.DesktopLegacyRelease.Tests", "tests/Antiphon.ServerStack.Tests",
+            "tests/Antiphon.SessionRunner.Tests", "tests/Antiphon.TestHarness.Tests",
+            "tests/Antiphon.Tests", "tests/Antiphon.Tests.Release", "tests/Antiphon.Tests.Scripts", "tests/Antiphon.Tests.Tui");
+    }
+
+    [Test]
     public async Task C1843_mirror_test_paths_select_their_own_project()
     {
         var root = Root();
