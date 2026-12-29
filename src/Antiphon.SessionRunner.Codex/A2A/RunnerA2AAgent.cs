@@ -28,6 +28,19 @@ public sealed class RunnerA2AAgent : IAgentHandler
 
     public async Task ExecuteAsync(RequestContext context, AgentEventQueue eventQueue, CancellationToken cancellationToken)
     {
+        try
+        {
+            await RouteAsync(context, eventQueue, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            // Agent cleanup has unwound, so the context and slot are free when the failure becomes visible.
+            await _ends.FailAsync(context, eventQueue, exception, cancellationToken);
+        }
+    }
+
+    private async Task RouteAsync(RequestContext context, AgentEventQueue eventQueue, CancellationToken cancellationToken)
+    {
         string? requested = null;
         if (context.Message.Metadata?.TryGetValue(HeadlessA2AAgent.AgentKey, out var value) == true)
         {
