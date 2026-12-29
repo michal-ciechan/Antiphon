@@ -209,6 +209,26 @@ duration already includes its children. In one Windows trace, 547 git calls took
 12. Does the executed filter select just the intended classes and cases, including parameter
     rows and any matches introduced by wildcards?
 
+CARD-2874 and CARD-2876 add zero process starts in setup, execution or cleanup
+for their changed witnesses on Linux and Windows. The guard fixtures write one
+small build-file tree per case and call the guard in process. The snapshot
+publication and job tests reuse the existing recorded Docker and sender calls.
+The watchdog uses one private temporary folder per test, a fake clock and an
+in-memory alert recorder. It reads a few final names and writes no real alert.
+Cases share no mutable fixture state and need no spawn limiter, sleeps, Git
+queries, databases, brokers or real server hosts.
+
+The guard reads an applicable XML file once per consuming project and image,
+since relative items and optional imports depend on that context. The real
+checkout's warm CLI check took 1.690 seconds on the loaded Linux runner against
+the five-second budget. The watchdog enumerates only the backup directory's
+top level until it has that day's verdict. It uses finalized filenames and
+file metadata, avoiding dump reads, hashes, Docker and status-file polling.
+Tests check exit codes, missing paths, publication order and alert outcomes.
+The checkpoint design uses method filters for red witnesses and one native
+analyzer-enabled build per named project for Final. The full Unit lane stays
+with nightly and release qualification.
+
 The [CARD-1973, CARD-1952 and CARD-1966 regressions](superpowers/plans/2026-12-29-old-cards-f-repairs.md)
 add no per-case Git, Docker CLI or .NET child. The PostgreSQL witness reuses the
 assembly's single test server. Each of three switch forms opens the original and

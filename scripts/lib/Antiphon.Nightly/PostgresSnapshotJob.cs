@@ -580,6 +580,8 @@ namespace Antiphon.Nightly
             output.Add(statusLine);
             var sent = new JobStatusSender(host, seams.Resolve, seams.TempDirectory).Send(statusLine, seams.ChatId, seams.SenderRoot);
             output.Add("telegram=" + sent.ToString(CultureInfo.InvariantCulture));
+            if (sent != 0)
+                host.Error.WriteLine("postgres-snapshot-job: notification failed (exit " + sent.ToString(CultureInfo.InvariantCulture) + ")");
             return sent != 0 && code == 0 ? sent : code;
         }
 
