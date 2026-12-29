@@ -19,7 +19,7 @@ public sealed record PruneRow(
     public static string RecordKey(Guid sessionId) => $"queue-prune; session={sessionId:D};";
 }
 
-/// <summary>Not about a landing; a landing that is over; one that was refused; one whose request still waits.</summary>
+/// <summary>Not about a landing; a landing that is over; one that was refused or left work to do; one whose request still waits.</summary>
 public enum PruneLand { None, Over, Failed, Open }
 
 public partial interface ISessionMessageQueueStore

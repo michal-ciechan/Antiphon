@@ -37,8 +37,7 @@ public sealed partial class SessionMessageQueueStore
                         && t.Status != AgentTaskStatus.Canceled)
                     // This note names its task in the header only.
                     || m.Origin == QueuedMessageOrigin.System && m.NoteHeader != null && m.NoteHeader.StartsWith(SystemNoteMarks.Task)
-                        && db.AgentTasks.Any(t => t.ParentSessionId == sessionId
-                            && t.Status != AgentTaskStatus.Succeeded && t.Status != AgentTaskStatus.Failed
+                        && db.AgentTasks.Any(t => t.Status != AgentTaskStatus.Succeeded && t.Status != AgentTaskStatus.Failed
                             && t.Status != AgentTaskStatus.Canceled
                             && m.NoteHeader.StartsWith(SystemNoteMarks.Task + t.Id.ToString().Substring(0, 8) + SystemNoteMarks.WaitsFor)),
                 Land = db.AgentTaskLandNotifications.Where(n => n.Id == m.SourceLandNotificationId
@@ -46,7 +45,8 @@ public sealed partial class SessionMessageQueueStore
                             || n.Kind == LandNotificationKind.Conflict || n.Kind == LandNotificationKind.Outcome))
                     .Select(n => (PruneLand?)(db.AgentTaskLandRequests.Any(r => r.Id == n.RequestId && r.IsPending) ? PruneLand.Open
                         : n.Kind == LandNotificationKind.Outcome && db.AgentTaskEvents.Any(e =>
-                            e.Id == n.SourceEventId && e.Type == AgentTaskEventType.LandRefused) ? PruneLand.Failed
+                            e.Id == n.SourceEventId && (e.Type == AgentTaskEventType.LandRefused
+                                || e.Type == AgentTaskEventType.LandedWithResidue)) ? PruneLand.Failed
                         : PruneLand.Over)).FirstOrDefault(),
                 Instructions = m.Origin == QueuedMessageOrigin.System
                     && (m.NoteHeader == IOrchestratorInstructionsStore.NoteHeader || m.Body.StartsWith(SystemNoteMarks.PolicyDrift)),

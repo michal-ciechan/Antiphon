@@ -283,11 +283,11 @@ public sealed partial class AttentionStore
         (from n in db.AgentTaskLandNotifications.AsNoTracking()
          where !n.IsLegacy && n.ConfirmedAt == null && n.State != LandNotificationState.NotRequired
              && n.State != LandNotificationState.LegacyUnverified
-             // CARD-2878: somebody canceled the note. That closes it; nobody is going to receive it.
-             && n.State != LandNotificationState.Canceled
          join t in db.AgentTasks on n.TaskId equals t.Id
          join message in db.SessionQueuedMessages on n.QueueMessageId equals message.Id into messages
          from m in messages.DefaultIfEmpty()
+         // CARD-2878: a note that somebody canceled is closed. One that the queue gave up itself never reached its caller.
+         where n.State != LandNotificationState.Canceled || m.DeliveryVerdict == DeliveryVerdict.SpillBodyMissing
          let received = n.Kind == LandNotificationKind.TaskCompletion && ReceivedReports.Any(r =>
              r.Id == n.TaskId && r.ParentSessionId == n.ParentSessionId && r.CompletedAt <= n.CreatedAt)
          let requestEnded = n.Kind == LandNotificationKind.Aged

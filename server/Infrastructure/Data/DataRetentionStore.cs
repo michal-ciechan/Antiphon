@@ -173,7 +173,9 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
                 && !m.MaintenanceSlotActive
                 && m.DeferredFromRunAttemptId == null
                 && (m.SourceLandNotificationId == null || db.AgentTaskLandNotifications.Any(n =>
-                    n.Id == m.SourceLandNotificationId && n.ConfirmedAt != null))
+                    n.Id == m.SourceLandNotificationId && (n.ConfirmedAt != null
+                        // Attention still shows a note that the queue gave up, by this verdict.
+                        || n.State == LandNotificationState.Canceled && m.DeliveryVerdict != DeliveryVerdict.SpillBodyMissing)))
                 && (m.Origin != QueuedMessageOrigin.Channel || m.ChannelReplySettledAt != null)
                 && (m.ReviewThreadId == null || m.ReviewReplyConsumedAt != null)
                 && !outboundSources.Any(s => s.Id == m.Id)

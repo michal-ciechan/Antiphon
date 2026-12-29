@@ -1345,7 +1345,7 @@ about a landing that is over as `Landing`.
 | `Ui`, `Channel`, `Mention`, `Scheduled` | people's messages and scheduled prompts; name the kind in `include` to cancel them |
 | `OpenTask` | a note about a task that has not ended, such as a question or that it waits for its runner; name it in `include` |
 | `OpenLanding` | a note about a landing whose request still waits (held, aged, conflict); name it in `include` |
-| `FailedLanding` | a landing that was refused; name it in `include` |
+| `FailedLanding` | a landing that was refused, or is published but left something to repair; name it in `include` |
 | `Instructions` | the standing or orchestrator instructions changed. Antiphon tells a session once, so without a new start it would never hear of it; name it in `include` |
 | `SupervisionNotice` | a notice about a failed task, a late report or a ceiling; name it in `include` |
 
@@ -1355,6 +1355,7 @@ What a cancellation does to what hangs on a note is the same as for the single `
   reminding, because a canceled note counts as seen.
 - **Land and completion notification:** the next scan sets it to `Canceled`
   (`queue_canceled_unconfirmed`). It is not sent again and leaves the attention list.
+  A note that the queue gave up itself, because its text was lost, stays there.
 - **Supervision notice** (only when named): the notice ends with `queue_message_canceled` and is
   not sent again. A late report stays in the attention list (CARD-2871).
 - **Check note:** it cannot close a compaction episode; a later check does.

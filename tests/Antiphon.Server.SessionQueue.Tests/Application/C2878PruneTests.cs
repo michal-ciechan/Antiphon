@@ -333,18 +333,31 @@ public class C2878PruneTests
     {
         await using var h = await BridgeQueueHarness.CreateAsync();
         await RowAsync(h, QueuedMessageOrigin.System, m => m.CreatedAt = h.Now.AddDays(-31));
+        var ended = await TaskAsync(h, AgentTaskStatus.Succeeded, null);
+        await LandRowAsync(h, ended, LandNotificationKind.TaskCompletion, AgentTaskEventType.Completed);
+        var lost = await LandRowAsync(h, ended, LandNotificationKind.Outcome, AgentTaskEventType.Landed, waits: false);
         var preview = await h.Queue.PruneAsync(h.SessionId, new PruneQueueRequest(), "tester", Ct);
         await h.Queue.PruneAsync(h.SessionId, new PruneQueueRequest(Confirm: preview.Confirm, Reason: "stale"), "tester", Ct);
         await using var db = h.CreateObserverContext();
+        await db.SessionQueuedMessages.Where(m => m.AgentSessionId == h.SessionId)
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.CreatedAt, h.Now.AddDays(-31)));
         var retention = new DataRetentionStore(db, new EfUnitOfWork(db));
 
         await retention.DeleteEligibleQueueRowsAsync(h.SessionId, h.Now.AddDays(-30), Ct);
-        (await h.Queue.ListCanceledNotesAsync(h.SessionId, 0, 50, Ct)).Messages.Count.ShouldBe(1, "it was canceled a moment ago");
+        (await h.Queue.ListCanceledNotesAsync(h.SessionId, 0, 50, Ct)).Messages.Count.ShouldBe(3, "they were canceled a moment ago");
 
         await db.SessionQueuedMessages.Where(m => m.AgentSessionId == h.SessionId)
             .ExecuteUpdateAsync(s => s.SetProperty(m => m.CanceledAt, h.Now.AddDays(-31)));
         await retention.DeleteEligibleQueueRowsAsync(h.SessionId, h.Now.AddDays(-30), Ct);
-        (await h.Queue.ListCanceledNotesAsync(h.SessionId, 0, 50, Ct)).Messages.ShouldBeEmpty();
+        (await h.Queue.ListCanceledNotesAsync(h.SessionId, 0, 50, Ct)).Messages.Count.ShouldBe(2, "their notifications are still open");
+
+        await db.AgentTaskLandNotifications.Where(n => n.TaskId == ended)
+            .ExecuteUpdateAsync(s => s.SetProperty(n => n.State, LandNotificationState.Canceled));
+        await db.SessionQueuedMessages.Where(m => m.Id == lost)
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.DeliveryVerdict, DeliveryVerdict.SpillBodyMissing));
+        await retention.DeleteEligibleQueueRowsAsync(h.SessionId, h.Now.AddDays(-30), Ct);
+        (await h.Queue.ListCanceledNotesAsync(h.SessionId, 0, 50, Ct)).Messages.Select(m => m.Id)
+            .ShouldBe([lost], "attention still shows the note that the queue gave up");
     }
 
     [Test]
@@ -425,6 +438,65 @@ public class C2878PruneTests
 
         // One search per row takes about four seconds here, one search for all of them a tenth of a second.
         clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(1.5));
+    }
+
+    /// <summary>Nobody canceled this note: the queue gave it up, because the bytes behind its file pointer are gone.</summary>
+    [Test]
+    [Arguments(LandNotificationKind.Outcome)]
+    [Arguments(LandNotificationKind.TaskCompletion)]
+    public async Task C2878_A_note_that_the_queue_gave_up_stays_in_attention(LandNotificationKind kind)
+    {
+        await using var h = await BridgeQueueHarness.CreateAsync();
+        var ended = await TaskAsync(h, AgentTaskStatus.Succeeded, null);
+        var id = await LandRowAsync(h, ended, kind, kind == LandNotificationKind.Outcome ? AgentTaskEventType.LandRefused : AgentTaskEventType.Completed, waits: false);
+        Guid note;
+        await using (var db = h.CreateObserverContext())
+        {
+            var row = await db.SessionQueuedMessages.SingleAsync(m => m.Id == id);
+            note = row.SourceLandNotificationId!.Value;
+            RemoteSpillCourier.MarkUndeliverable(row, h.Now);
+            await db.SaveChangesAsync();
+        }
+        await using (var own = h.CreateObserverContext())
+            await new AgentTaskLandNotificationService(new LandNotificationStore(own), new EfUnitOfWork(own), h.Queue,
+                new CompletionNoteFlushQueue(), null!, h.Clock).ReconcileAsync(note, Ct);
+
+        await using var read = h.CreateObserverContext();
+        (await read.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == note)).State.ShouldBe(LandNotificationState.Canceled);
+        (await new AttentionStore(read).ListUnconfirmedLandNotesAsync(100, 100, Ct)).ShouldContain(n => n.Id == note);
+    }
+
+    /// <summary>"Published, but the canonical checkout was not fast-forwarded. Fix it there" asks for work, as a refusal does.</summary>
+    [Test]
+    public async Task C2878_A_landing_with_residue_stays_unless_it_is_named()
+    {
+        await using var h = await BridgeQueueHarness.CreateAsync();
+        await LandRowAsync(h, await TaskAsync(h, AgentTaskStatus.Succeeded, null), LandNotificationKind.Outcome, AgentTaskEventType.LandedWithResidue, waits: false);
+        (await h.Queue.PruneAsync(h.SessionId, new PruneQueueRequest(), "tester", Ct)).Count.ShouldBe(0);
+    }
+
+    /// <summary>The runner-wait note is known by its header. Other rows with that text keep their own kind.</summary>
+    [Test]
+    [Arguments("person", "Ui")]
+    [Arguments("other task", null)]
+    [Arguments("body only", null)]
+    [Arguments("open", "OpenTask")]
+    [Arguments("moved from another session", "OpenTask")]
+    public async Task C2878_The_runner_wait_note_is_known_by_its_header(string shape, string? kept)
+    {
+        await using var h = await BridgeQueueHarness.CreateAsync();
+        var open = await TaskAsync(h, AgentTaskStatus.Working, null);
+        if (shape == "moved from another session")
+            await using (var db = h.CreateObserverContext())
+                await db.AgentTasks.Where(t => t.Id == open).ExecuteUpdateAsync(s => s.SetProperty(t => t.ParentSessionId, (Guid?)Guid.NewGuid()));
+        var header = $"[task {DelegationReportFormatter.Short(shape == "other task" ? Guid.NewGuid() : open)} waits for runner a_b%c]";
+        await RowAsync(h, shape == "person" ? QueuedMessageOrigin.Ui : QueuedMessageOrigin.System, m =>
+        {
+            m.Body = header + "\nTask waits";
+            if (shape != "body only") m.NoteHeader = header;
+        });
+        var preview = await h.Queue.PruneAsync(h.SessionId, new PruneQueueRequest(), "tester", Ct);
+        (preview.Count, preview.Kept.Keys.SingleOrDefault()).ShouldBe((kept is null ? 1 : 0, kept));
     }
 
     private static SessionQueuedMessage New(BridgeQueueHarness h, long sequence, QueuedMessageOrigin origin, Action<SessionQueuedMessage> shape)
