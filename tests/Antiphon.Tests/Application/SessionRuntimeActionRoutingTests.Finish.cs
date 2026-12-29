@@ -1055,10 +1055,13 @@ public partial class SessionRuntimeActionRoutingTests
                 {
                     if (busy)
                     {
+                        // Only a saved deferral lets the intent of the TurnEnd below take this one over. Without
+                        // the wait, the order of the two saves decided which intent submits.
                         await ShortPoll.UntilAsync(async () =>
                         {
                             await using var db = f.H.CreateObserverContext();
-                            return await db.SessionRuntimeActions.AnyAsync(a => a.Id == actionId && a.Phase == 8);
+                            return await db.SessionRuntimeActions.AnyAsync(a => a.Id == actionId && a.Phase == 8
+                                && a.FailureReason == "Deferred");
                         });
                         f.H.Adapter.Inputs.ShouldBeEmpty(label);
                         await f.StreamAsync(f.Entry("TurnEnd"));
@@ -1072,7 +1075,9 @@ public partial class SessionRuntimeActionRoutingTests
                         await using var db = f.H.CreateObserverContext();
                         (await db.TranscriptEntries.CountAsync(t => t.Kind == "UserPrompt"
                             && t.Text == ChannelPreamble.RecoveryNoteBody)).ShouldBe(1, label);
-                        (await db.SessionRuntimeActions.AnyAsync(a => a.Id == actionId && a.Phase == 8)).ShouldBeTrue(label);
+                        (await db.SessionRuntimeActions.AnyAsync(a => a.AgentSessionId == f.H.SessionId && a.Phase == 8
+                            && (busy ? a.Sequence > storedSequence : a.Id == actionId)))
+                            .ShouldBeTrue(label + " keeps the intent that owns the held submission");
                     }
                     else await ShortPoll.UntilAsync(async () =>
                     {
