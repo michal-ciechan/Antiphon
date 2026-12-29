@@ -588,12 +588,183 @@ public sealed class TaskCompletionRestartTests
         prompts.ShouldContain(e => e.Text!.Contains(resolvedByHelper ? "Conflict resolved by merge task" : "Landing rebase conflicted."));
     }
 
+    [Test]
+    [Arguments("two live")]
+    [Arguments("only obsolete")]
+    [Arguments("send now")]
+    [Arguments("scan")]
+    [Arguments("two servers")]
+    [Arguments("busy")]
+    [Arguments("spill head")]
+    [Arguments("spill second")]
+    [Arguments("spill head remote")]
+    [Arguments("spill second remote")]
+    [Arguments("spill second remote at claim")]
+    public async Task Retirement_preserves_the_live_run(string scenario)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        using var workspace = new TempWorkspace();
+        var connection = schema.ConnectionString;
+        await using var db = CreateContext(connection);
+        var caller = await SeedSessionAsync(workspace.Path, connection);
+        var second = scenario.Contains("second");
+        var spill = scenario.StartsWith("spill") || scenario == "only obsolete";
+        var remote = scenario.Contains("remote");
+        var late = scenario.EndsWith("at claim");
+        var live = new List<TaskCompletionCrashWorker.Request>();
+        Guid? root = null;
+
+        async Task<TaskCompletionCrashWorker.Request> AddAsync(AgentTaskStatus status)
+        {
+            var request = await SeedAsync(connection, workspace.Path, status, false, parent: caller, root: root);
+            root ??= request.Id;
+            await TaskCompletionCrashWorker.SettleAsync(request, connection);
+            return request;
+        }
+
+        if (second) live.Add(await AddAsync(AgentTaskStatus.Succeeded));
+        var old = await AddAsync(AgentTaskStatus.Blocked);
+        if (!second && scenario != "only obsolete") live.Add(await AddAsync(AgentTaskStatus.Succeeded));
+        if (scenario == "two live") live.Add(await AddAsync(AgentTaskStatus.Succeeded));
+        if (remote)
+            await db.AgentSessions.Where(s => s.Id == caller).ExecuteUpdateAsync(u => u.SetProperty(s => s.RunnerCwd, "/runner"));
+        if (spill)
+        {
+            var padding = new string('x', 1100);
+            await db.SessionQueuedMessages.Where(m => m.SourceTaskId == old.Id)
+                .ExecuteUpdateAsync(u => u.SetProperty(m => m.Body, m => m.Body + padding));
+        }
+        var rows = await db.SessionQueuedMessages.AsNoTracking().Where(m => m.AgentSessionId == caller)
+            .OrderBy(m => m.CreatedAt).ToListAsync();
+        rows.Count.ShouldBe(live.Count + 1);
+        rows.Select(m => m.ConversationKey).Distinct().Single().ShouldBe(TaskCompletionNotification.ConversationKey(root!.Value));
+        var obsolete = rows[second ? 1 : 0];
+        obsolete.SourceTaskId.ShouldBe(old.Id);
+        if (spill)
+        {
+            rows.Sum(m => m.Body.Length).ShouldBeLessThan(3000);
+            obsolete.Body.Length.ShouldBeGreaterThan(1024);
+        }
+
+        Task ReopenAsync() => db.AgentTasks.Where(t => t.Id == old.Id).ExecuteUpdateAsync(u => u
+            .SetProperty(t => t.Status, AgentTaskStatus.Working).SetProperty(t => t.CompletedAt, (DateTime?)null));
+        if (!late) await ReopenAsync();
+        var bothReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var arrivals = 0;
+        async Task MeetAsync()
+        {
+            if (Interlocked.Increment(ref arrivals) == 2) bothReady.SetResult();
+            await bothReady.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        }
+
+        IInterceptor? observer = scenario switch
+        {
+            "busy" => new AfterRetirement(() => EntryAsync(caller, TranscriptKinds.UserPrompt, "Busy", connection)),
+            "two servers" => new BeforeClaim(MeetAsync),
+            _ when late => new BeforeClaim(ReopenAsync),
+            _ => null,
+        };
+        using var host = TaskCompletionCrashWorker.BuildHost(connection, observer);
+        await host.StartAsync();
+        await RegisterCallerAsync(host, caller, connection);
+        var queue = host.Services.GetRequiredService<SessionMessageQueueService>();
+        if (scenario is "send now" or "scan")
+        {
+            if (scenario == "send now") await queue.SendNowAsync(caller, obsolete.Id, default);
+            else
+            {
+                await using var scope = host.Services.CreateAsyncScope();
+                await scope.ServiceProvider.GetRequiredService<AgentTaskLandNotificationService>()
+                    .ReconcileAsync(obsolete.SourceLandNotificationId!.Value, default);
+            }
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            await using var wakes = host.Services.GetRequiredService<CompletionNoteFlushQueue>().ReadAllAsync(deadline.Token)
+                .GetAsyncEnumerator();
+            (await wakes.MoveNextAsync()).ShouldBeTrue();
+            wakes.Current.ShouldBe(caller);
+            await queue.FlushSessionAsync(wakes.Current, default);
+        }
+        else if (scenario == "two servers")
+        {
+            using var other = TaskCompletionCrashWorker.BuildHost(connection, new BeforeClaim(MeetAsync));
+            await other.StartAsync();
+            await RegisterCallerAsync(other, caller, connection);
+            var peer = other.Services.GetRequiredService<SessionMessageQueueService>();
+            await Task.WhenAll(queue.FlushSessionAsync(caller, default), peer.FlushSessionAsync(caller, default));
+            await other.StopAsync();
+            arrivals.ShouldBe(2);
+        }
+        else await queue.FlushSessionAsync(caller, default);
+        if (scenario == "busy")
+        {
+            var waiting = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.SourceTaskId == live[0].Id);
+            waiting.Status.ShouldBe(QueuedMessageStatus.Pending);
+            waiting.DeliveryAttempts.ShouldBe(0);
+            (await db.TranscriptEntries.AnyAsync(e => e.AgentSessionId == caller && e.Text == "Busy")).ShouldBeTrue();
+            await EntryAsync(caller, TranscriptKinds.TurnEnd, null, connection);
+            await queue.OnTurnEndAsync(caller, default);
+        }
+        host.Services.GetRequiredService<RemoteSpillCourier>().IsStaged(caller).ShouldBeFalse();
+        await host.StopAsync();
+
+        var saved = await db.SessionQueuedMessages.Where(m => m.AgentSessionId == caller).ToListAsync();
+        foreach (var row in saved)
+        {
+            row.RemoteSpillBody.ShouldBeNull();
+            row.RemoteSpillRelativePath.ShouldBeNull();
+            File.Exists(TypedBodySpill.InboxAbsolutePath(workspace.Path, row.Id.ToString("D"))).ShouldBeFalse();
+            if (row.Id == obsolete.Id)
+            {
+                row.Status.ShouldBe(QueuedMessageStatus.Canceled);
+                row.DeliveryAttempts.ShouldBe(0);
+            }
+            else row.DeliveryAttempts.ShouldBe(1);
+        }
+        var prompts = await db.TranscriptEntries.Where(e => e.AgentSessionId == caller
+            && e.Kind == TranscriptKinds.UserPrompt && e.Text != "Start the delegate." && e.Text != "Busy").ToListAsync();
+        prompts.Count.ShouldBe(live.Count == 0 ? 0 : 1);
+        if (live.Count == 0) return;
+        var prompt = prompts.Single();
+        prompt.Text!.ShouldNotContain(old.Report);
+        await ScanAsync(connection);
+        foreach (var current in live)
+        {
+            prompt.Text.ShouldContain(current.Report);
+            if (live.Count == 1) prompt.Text.ShouldBe(rows.Single(m => m.SourceTaskId == current.Id).Body);
+            var note = await db.AgentTaskLandNotifications.SingleAsync(n => n.TaskId == current.Id);
+            note.State.ShouldBe(LandNotificationState.Confirmed);
+            note.ConfirmingPromptSequence.ShouldBe(prompt.Sequence);
+        }
+    }
+
+    private sealed class BeforeClaim(Func<Task> before) : DbCommandInterceptor
+    {
+        private int _entered;
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData data, InterceptionResult<DbDataReader> result, CancellationToken ct = default)
+        {
+            if (command.CommandText.Contains("AgentTasks") && command.CommandText.Contains("FOR UPDATE")
+                && Interlocked.Exchange(ref _entered, 1) == 0)
+                await before();
+            return result;
+        }
+    }
+
+    private sealed class AfterRetirement(Func<Task> after) : DbTransactionInterceptor
+    {
+        public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData data,
+            CancellationToken ct = default) =>
+            data.Context!.ChangeTracker.Entries<SessionQueuedMessage>().Any(m => m.Entity.Status == QueuedMessageStatus.Canceled)
+                ? after() : Task.CompletedTask;
+    }
+
     private static async Task<TaskCompletionCrashWorker.Request> SeedAsync(
-        string connection, string cwd, AgentTaskStatus status, bool profiled, bool mirror = false, Guid? parent = null)
+        string connection, string cwd, AgentTaskStatus status, bool profiled, bool mirror = false, Guid? parent = null, Guid? root = null)
     {
         var caller = parent ?? await SeedSessionAsync(cwd, connection);
         var (task, session) = await SeedDispatchedTaskAsync(cwd, caller, t =>
         {
+            if (root.HasValue) t.RootTaskId = root.Value;
             if (mirror)
             {
                 t.Workspace = WorkspaceMode.Worktree;
@@ -674,25 +845,27 @@ public sealed class TaskCompletionRestartTests
         using var host = TaskCompletionCrashWorker.BuildHost(connection, clock: clock);
         if (logs is not null) host.Services.GetRequiredService<ILoggerFactory>().AddProvider(logs);
         await host.StartAsync();
-        if (flush is Guid caller)
-        {
-            var adapter = new FakeAgentProtocolAdapter
-            {
-                OnSubmitted = async body =>
-                {
-                    await EntryAsync(caller, TranscriptKinds.UserPrompt, body, connection);
-                    await EntryAsync(caller, TranscriptKinds.TurnEnd, null, connection);
-                },
-            };
-            await adapter.EnableClaudeDialogObservationAsync(connection, caller);
-            host.Services.GetRequiredService<AgentSessionRuntime>().Register(caller, adapter);
-        }
+        if (flush is Guid caller) await RegisterCallerAsync(host, caller, connection);
         using var scanner = new AgentTaskLandNotificationHostedService(
             host.Services.GetRequiredService<IServiceScopeFactory>(), NullLogger<AgentTaskLandNotificationHostedService>.Instance);
         if (scan) await scanner.ScanLandNotificationsOnceAsync(default);
         if (flush is Guid id)
             await host.Services.GetRequiredService<SessionMessageQueueService>().FlushSessionAsync(id, default);
         await host.StopAsync();
+    }
+
+    private static async Task RegisterCallerAsync(IHost host, Guid caller, string connection)
+    {
+        var adapter = new FakeAgentProtocolAdapter
+        {
+            OnSubmitted = async body =>
+            {
+                await EntryAsync(caller, TranscriptKinds.UserPrompt, body, connection);
+                await EntryAsync(caller, TranscriptKinds.TurnEnd, null, connection);
+            },
+        };
+        await adapter.EnableClaudeDialogObservationAsync(connection, caller);
+        host.Services.GetRequiredService<AgentSessionRuntime>().Register(caller, adapter);
     }
 }
 
@@ -770,6 +943,7 @@ internal static class TaskCompletionCrashWorker
             services.AddScoped<IAgentSessionRuntimeStore, AgentSessionRuntimeStore>();
             services.AddSingleton<AgentSessionRuntime>();
             services.AddScoped<ISessionMessageQueueStore, SessionMessageQueueStore>();
+            services.AddSingleton<RemoteSpillCourier>();
             services.AddSingleton<SessionMessageQueueService>();
             services.AddScoped<IAgentTaskStore, AgentTaskStore>();
             services.AddScoped<AgentTaskService>();
