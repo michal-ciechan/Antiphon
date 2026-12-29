@@ -6440,7 +6440,7 @@ public sealed class RemoteScriptContractTests
                 wrapper.Append("preflight-before-seed=" + (census >= 0 && census < seedAt ? "yes" : "no") + "\n");
             }
         }
-        wrapper.ToString().ShouldContain("retired-container=false exit=0 cases=runner-cache-seed,deploy-temp-runner,verify-runner-caches");
+        wrapper.ToString().ShouldContain("retired-container=false exit=0 cases=deploy-temp-runner-settings,runner-cache-seed,deploy-temp-runner,verify-runner-caches");
         wrapper.ToString().ShouldContain("preflight-before-seed=yes");
         wrapper.ToString().ShouldContain("retired-container=true exit=2 cases=\n");
         wrapper.ToString().ShouldNotContain("retired-container=true exit=2 cases=runner-cache-seed");

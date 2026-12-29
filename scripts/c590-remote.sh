@@ -10417,6 +10417,9 @@ case_deploy_temp_runner() {
     local linux_compiler_policy
     linux_compiler_policy="$(runner_linux_compiler_policy "$SERVER2_TEMP_ENV")" \
         || write_result false RunnerLinuxCompilerPolicySettingInvalid 2
+    if [ "${CASE:-}" = deploy-temp-runner-settings ]; then
+        write_result true '' 0
+    fi
     c1008_rollout_lock
     # Never replace an unverified leftover, including a stopped project container.
     c849_no_temp_containers
@@ -11134,7 +11137,7 @@ if [ "${C1008_CONTEXT:-}" = default ] && [ "${C1008_DRY_RUN:-0}" = 1 ]; then
     esac
 fi
 case "$CASE" in
-    retire-temp-containers) c849_evidence_dir ;;
+    retire-temp-containers|deploy-temp-runner-settings) c849_evidence_dir ;;
     deploy-parent|retire-temp-runner|retire-temp-inventory)
         if [ "${C1008_CONTEXT:-}" = default ]; then c849_evidence_dir; else ensure_dirs; fi
         ;;
@@ -11155,7 +11158,8 @@ case "$CASE" in
 esac
 printf '%s\n' "$LANE" > "$CASE_DIR/lane.txt"
 if [ "${C590_REEXEC:-}" != "1" ] && [[ "$CASE" != runner-cache-* ]] \
-    && [[ "$CASE" != verify-runner-caches* ]] && [ "${C1008_CONTEXT:-}" != default ] && [ "$CASE" != retire-temp-containers ]; then
+    && [[ "$CASE" != verify-runner-caches* ]] && [ "${C1008_CONTEXT:-}" != default ] \
+    && [ "$CASE" != retire-temp-containers ] && [ "$CASE" != deploy-temp-runner-settings ]; then
     ensure_checkout
     export C590_REEXEC=1
     exec bash "$CHECKOUT/scripts/c590-remote.sh"
@@ -11183,7 +11187,7 @@ case "$CASE" in
     test-context-engine) context_probe "$CHECKOUT/docker/tests/Dockerfile.dockerignore" test-probe tests/Shared/TestClassificationMetadata.cs ;;
     server2-independent-handoff) case_handoff ;;
     deploy-parent) case_deploy_parent ;;
-    deploy-temp-runner) case_deploy_temp_runner ;;
+    deploy-temp-runner|deploy-temp-runner-settings) case_deploy_temp_runner ;;
     retire-temp-containers) case_retire_temp_containers ;;
     retire-temp-inventory) case_retire_temp_inventory ;;
     retire-temp-runner) case_retire_temp_runner ;;

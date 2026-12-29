@@ -81,7 +81,7 @@ public sealed class Server2RollingDriverTests
 
     // CARD-1609 normal retire-temp visits the host twice: preview, then apply. CR/LF, slash direction and a drive prefix are the same
     // target. Order is not.
-    private const string HappyHostOrder = "runner-cache-seed:,deploy-temp-runner:,verify-runner-caches:server2-temp,deploy-parent:,verify-runner-caches:server2,retire-temp-containers:,retire-temp-containers:,retire-temp-runner::preview,retire-temp-runner::apply";
+    private const string HappyHostOrder = "deploy-temp-runner-settings:,runner-cache-seed:,deploy-temp-runner:,verify-runner-caches:server2-temp,deploy-parent:,verify-runner-caches:server2,retire-temp-containers:,retire-temp-containers:,retire-temp-runner::preview,retire-temp-runner::apply";
 
     private static string HostTarget(JsonObject c)
     {
@@ -117,7 +117,8 @@ public sealed class Server2RollingDriverTests
         // cannot ignore them.
         JsonObject[] Logical() =>
         [
-            Visit("runner-cache-seed"), Visit("deploy-temp-runner"), Visit("verify-runner-caches", "server2-temp"), Visit("deploy-parent"),
+            Visit("deploy-temp-runner-settings"), Visit("runner-cache-seed"), Visit("deploy-temp-runner"),
+            Visit("verify-runner-caches", "server2-temp"), Visit("deploy-parent"),
             Visit("verify-runner-caches", "server2"), Visit("retire-temp-containers"), Visit("retire-temp-containers"),
             Visit("retire-temp-runner", dryRun: true), Visit("retire-temp-runner", dryRun: false),
         ];
@@ -133,12 +134,12 @@ public sealed class Server2RollingDriverTests
         HostTarget(windowsPath).ShouldBe(HostTarget(linuxPath), "C849_ORACLE path form");
         HostTarget(linuxPath).ShouldBe("verify-runner-caches:/c/runner/server2", "C849_ORACLE path form");
         var swapped = Logical();
-        (swapped[0], swapped[1]) = (swapped[1], swapped[0]);
+        (swapped[1], swapped[2]) = (swapped[2], swapped[1]);
         HostOrder(swapped).ShouldNotBe(HappyHostOrder, "C849_ORACLE swapped hosts stayed green");
         HostOrder(Logical().SkipLast(1)).ShouldNotBe(HappyHostOrder, "C849_ORACLE dropped target stayed green");
         var l = Logical();
-        HostOrder(new[] { l[0], l[1], l[3], l[2] }.Concat(l.Skip(4))).ShouldNotBe(HappyHostOrder, "C849_ORACLE reorder stayed green");
-        var previewSwap = Logical().Take(7).Append(Visit("retire-temp-runner", dryRun: false)).Append(Visit("retire-temp-runner", dryRun: true));
+        HostOrder(new[] { l[0], l[1], l[2], l[4], l[3] }.Concat(l.Skip(5))).ShouldNotBe(HappyHostOrder, "C849_ORACLE reorder stayed green");
+        var previewSwap = Logical().SkipLast(2).Append(Visit("retire-temp-runner", dryRun: false)).Append(Visit("retire-temp-runner", dryRun: true));
         HostOrder(previewSwap).ShouldNotBe(HappyHostOrder, "C849_ORACLE preview/apply swap stayed green");
     }
 
@@ -152,10 +153,11 @@ public sealed class Server2RollingDriverTests
         HostOrder(c).ShouldBe(HappyHostOrder, "T-1 host order/targets");
         p.Length.ShouldBe(5, "T-1 post count");
         (S(p[0]["runnerId"]) == "server2-temp" && S(p[0]["suffix"]) == "/drain" && S(p[0]["body"]!["redirectTo"]) == "server2"
-            && !B(p[0]["body"]!["retireWhenIdle"]) && t1.IndexOf(p[0]) < t1.IndexOf(c[0])).ShouldBeTrue("T-1 hold before seed");
-        (S(p[1]["runnerId"]) == "server2-temp" && S(p[1]["suffix"]) == "/drain/clear" && t1.IndexOf(p[1]) > t1.IndexOf(c[2])).ShouldBeTrue("T-1 temp verify before clear");
+            && !B(p[0]["body"]!["retireWhenIdle"]) && t1.IndexOf(c[0]) < t1.IndexOf(p[0])
+            && t1.IndexOf(p[0]) < t1.IndexOf(c[1])).ShouldBeTrue("T-1 settings before hold before seed");
+        (S(p[1]["runnerId"]) == "server2-temp" && S(p[1]["suffix"]) == "/drain/clear" && t1.IndexOf(p[1]) > t1.IndexOf(c[3])).ShouldBeTrue("T-1 temp verify before clear");
         (S(p[2]["runnerId"]) == "server2" && S(p[2]["suffix"]) == "/drain" && S(p[2]["body"]!["redirectTo"]) == "server2-temp" && !B(p[2]["body"]!["retireWhenIdle"])).ShouldBeTrue("T-1 main drain");
-        (S(p[3]["runnerId"]) == "server2" && S(p[3]["suffix"]) == "/drain/clear" && t1.IndexOf(p[3]) > t1.IndexOf(c[4])).ShouldBeTrue("T-1 main verify before clear");
+        (S(p[3]["runnerId"]) == "server2" && S(p[3]["suffix"]) == "/drain/clear" && t1.IndexOf(p[3]) > t1.IndexOf(c[5])).ShouldBeTrue("T-1 main verify before clear");
         (S(p[4]["runnerId"]) == "server2-temp" && S(p[4]["suffix"]) == "/drain" && S(p[4]["body"]!["redirectTo"]) == "server2" && B(p[4]["body"]!["retireWhenIdle"])).ShouldBeTrue("T-1 retirement drain");
         // T-6: the operator token never reaches the output or the trace; the command's sources and the fakes are ASCII.
         t1.Out.ShouldNotContain(Server2RollingWorld.Token, Case.Sensitive, "T-6 token custody");
@@ -222,19 +224,20 @@ public sealed class Server2RollingDriverTests
         var c = t.Cases;
         var p = t.Posts;
         t.Exit.ShouldBe(0, "T-8 exit: " + t.Out);
-        (c.Length == 3 && S(c[0]["name"]) == "runner-cache-seed" && S(c[1]["name"]) == "deploy-temp-runner").ShouldBeTrue("T-8 seed/start");
-        (S(c[2]["name"]) == "verify-runner-caches" && S(c[2]["runnerId"]) == "server2-temp" && S(c[2]["sourceSha"]) == Sha).ShouldBeTrue("T-8 verify target");
+        (c.Length == 4 && S(c[0]["name"]) == "deploy-temp-runner-settings" && S(c[1]["name"]) == "runner-cache-seed"
+            && S(c[2]["name"]) == "deploy-temp-runner").ShouldBeTrue("T-8 settings/seed/start");
+        (S(c[3]["name"]) == "verify-runner-caches" && S(c[3]["runnerId"]) == "server2-temp" && S(c[3]["sourceSha"]) == Sha).ShouldBeTrue("T-8 verify target");
         (p.Length == 2 && S(p[0]["suffix"]) == "/drain" && !B(p[0]["body"]!["retireWhenIdle"]) && S(p[1]["suffix"]) == "/drain/clear"
-            && t.IndexOf(p[1]) > t.IndexOf(c[2])).ShouldBeTrue("T-8 hold until verified");
+            && t.IndexOf(p[1]) > t.IndexOf(c[3])).ShouldBeTrue("T-8 hold until verified");
         p.Any(x => S(x["runnerId"]) == "server2").ShouldBeFalse("T-8 no main post");
         t = RunC727("retired", "deploy-temp", Set(("tempDraining", true), ("tempRetiredAt", RetiredAt), ("tempContainer", false)));
         c = t.Cases;
         p = t.Posts;
         t.Exit.ShouldBe(0, "T-9 exit: " + t.Out);
-        string.Join(",", c.Select(x => S(x["name"]))).ShouldBe("runner-cache-seed,deploy-temp-runner,verify-runner-caches", "T-9 seed/replacement/verify");
+        string.Join(",", c.Select(x => S(x["name"]))).ShouldBe("deploy-temp-runner-settings,runner-cache-seed,deploy-temp-runner,verify-runner-caches", "T-9 settings/seed/replacement/verify");
         (p.Length == 3 && S(p[0]["suffix"]) == "/drain/clear" && S(p[1]["suffix"]) == "/drain" && !B(p[1]["body"]!["retireWhenIdle"])
             && S(p[2]["suffix"]) == "/drain/clear").ShouldBeTrue("T-9 rearm and final clear");
-        (t.IndexOf(p[2]) > t.IndexOf(c[2])).ShouldBeTrue("T-9 clear after verify");
+        (t.IndexOf(c[0]) < t.IndexOf(p[0]) && t.IndexOf(p[2]) > t.IndexOf(c[3])).ShouldBeTrue("T-9 settings before rearm and clear after verify");
         p.Any(x => S(x["runnerId"]) == "server2").ShouldBeFalse("T-9 main untouched");
         t = RunC727("retired-container-present", "deploy-temp", Set(("tempDraining", true), ("tempRetiredAt", RetiredAt), ("tempContainer", true), ("tempOffline", true)));
         (t.Exit == 2 && t.Out.Contains("TempContainersRemain")).ShouldBeTrue("T-9 leftover container refused");
@@ -410,10 +413,11 @@ public sealed class Server2RollingDriverTests
         var c = t.Cases;
         var p = t.Posts;
         t.Exit.ShouldBe(0, "T-18 retired registration succeeds: " + t.Out);
-        string.Join(",", c.Select(x => S(x["name"]))).ShouldBe("runner-cache-seed,deploy-temp-runner,verify-runner-caches", "T-18 retired host order");
+        string.Join(",", c.Select(x => S(x["name"]))).ShouldBe("deploy-temp-runner-settings,runner-cache-seed,deploy-temp-runner,verify-runner-caches", "T-18 retired host order");
         (p.Length == 3 && S(p[0]["suffix"]) == "/drain/clear" && S(p[1]["suffix"]) == "/drain" && S(p[1]["body"]!["redirectTo"]) == "server2"
             && !B(p[1]["body"]!["retireWhenIdle"]) && S(p[2]["suffix"]) == "/drain/clear").ShouldBeTrue("T-18 retired clear and safe hold");
-        (t.IndexOf(p[0]) < t.IndexOf(p[1]) && t.IndexOf(p[1]) < t.IndexOf(c[0]) && t.IndexOf(p[2]) > t.IndexOf(c[2])).ShouldBeTrue("T-18 retired order and verification gate");
+        (t.IndexOf(c[0]) < t.IndexOf(p[0]) && t.IndexOf(p[0]) < t.IndexOf(p[1]) && t.IndexOf(p[1]) < t.IndexOf(c[1])
+            && t.IndexOf(p[2]) > t.IndexOf(c[3])).ShouldBeTrue("T-18 retired order and verification gate");
         (S(p[0]["body"]!["reason"]).Contains("CARD-0948") && B(t.State["tempDeployed"]) && !B(t.State["tempDraining"]) && t.State["tempRetiredAt"] == null)
             .ShouldBeTrue("T-18 retired evidence and accepting state");
         var final = FinalTempStatus(t);
@@ -434,12 +438,13 @@ public sealed class Server2RollingDriverTests
         var c = t.Cases;
         var p = t.Posts;
         t.Exit.ShouldBe(0, "T-19 cleared offline registration succeeds: " + t.Out);
-        string.Join(",", c.Select(x => S(x["name"]))).ShouldBe("runner-cache-seed,deploy-temp-runner,verify-runner-caches", "T-19 cleared host order");
+        string.Join(",", c.Select(x => S(x["name"]))).ShouldBe("deploy-temp-runner-settings,runner-cache-seed,deploy-temp-runner,verify-runner-caches", "T-19 cleared host order");
         var needsHold = !draining || retireWhenIdle;
         var clear = needsHold ? p[1] : p[0];
         (p.Length == (needsHold ? 2 : 1) && (!needsHold || (S(p[0]["suffix"]) == "/drain" && S(p[0]["body"]!["redirectTo"]) == "server2"
             && !B(p[0]["body"]!["retireWhenIdle"]))) && S(clear["suffix"]) == "/drain/clear").ShouldBeTrue("T-19 cleared safe hold");
-        ((!needsHold || t.IndexOf(p[0]) < t.IndexOf(c[0])) && t.IndexOf(clear) > t.IndexOf(c[2])).ShouldBeTrue("T-19 cleared verification gate");
+        (t.IndexOf(c[0]) < t.IndexOf(p[0]) && (!needsHold || t.IndexOf(p[0]) < t.IndexOf(c[1]))
+            && t.IndexOf(clear) > t.IndexOf(c[3])).ShouldBeTrue("T-19 cleared verification gate");
         (B(t.State["tempDeployed"]) && !B(t.State["tempDraining"]) && t.State["tempRetiredAt"] == null).ShouldBeTrue("T-19 cleared accepting state");
         var final = FinalTempStatus(t);
         (B(final["dispatchEligible"]) && B(final["acceptingNewWork"]) && S(final["buildVersion"]) == Sha && !B(final["draining"]) && final["retiredAt"] == null)
@@ -451,7 +456,8 @@ public sealed class Server2RollingDriverTests
     {
         var t = RunC727("retire-race", "deploy-temp", Set(("tempDraining", true), ("tempRetireWhenIdle", true)));
         (t.Exit == 2 && t.Out.Contains("TempRunnerRetiredDuringHold")).ShouldBeTrue("T-21 retirement stamp refuses before seed: " + t.Out);
-        (t.Cases.Length == 0 && t.State["tempRetiredAt"] != null).ShouldBeTrue("T-21 race no build or seed");
+        t.Cases.Select(x => S(x["name"])).ShouldBe(["deploy-temp-runner-settings"], "T-21 race no build or seed");
+        t.State["tempRetiredAt"].ShouldNotBeNull("T-21 retirement stamp retained");
         (B(t.State["tempDraining"]) && !B(t.State["tempRetireWhenIdle"])).ShouldBeTrue("T-21 race holds admission");
         var retired = Set(("tempDraining", true), ("tempRetiredAt", RetiredAt), ("tempContainer", false));
         var old = (JsonObject)retired.DeepClone();
@@ -462,7 +468,8 @@ public sealed class Server2RollingDriverTests
         t.Cases.ShouldBeEmpty("T-21 invalid redirect no host mutation");
         t = RunC727("hold-post-fails", "deploy-temp", retired);
         (t.Exit == 2 && t.Out.Contains("RunnerApiFailed")).ShouldBeTrue("T-21 fallible hold refuses");
-        (!B(t.State["tempContainer"]) && t.Cases.Length == 0).ShouldBeTrue("T-21 clear gap no container to register");
+        t.Cases.Select(x => S(x["name"])).ShouldBe(["deploy-temp-runner-settings"], "T-21 clear gap no deploy or seed");
+        B(t.State["tempContainer"]).ShouldBeFalse("T-21 clear gap no container to register");
         var census = t.Trace.Where(x => S(x["kind"]) == "census").ToArray();
         var clearPosts = t.Trace.Where(x => S(x["kind"]) == "http" && S(x["method"]) == "POST" && S(x["suffix"]) == "/drain/clear").ToArray();
         (census.Length == 3 && clearPosts.Length == 1 && S(census[0]["name"]) == "temp-project-absent"

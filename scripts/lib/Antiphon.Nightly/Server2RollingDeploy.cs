@@ -1295,6 +1295,7 @@ namespace Antiphon.Nightly
                     // Read-only. The host recheck runs under c1008_rollout_lock (FD 8). This wrapper does not hold that lock across the
                     // host case: a nested flock on the same file deadlocks.
                     AssertTempRetirementClearable();
+                    InvokeHostCase("deploy-temp-runner-settings", output: TextWriter.Null);
                     if (RollingPs.True(P(s, "retiredAt")))
                     {
                         if (!RollingPs.Eq(P(s, "available"), false) || !RollingPs.Eq(P(s, "dispatchEligible"), false)

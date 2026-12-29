@@ -71,7 +71,7 @@ namespace Antiphon.Nightly
         /// </summary>
         public static readonly IReadOnlyList<string> LiveCases = new[]
         {
-            "deploy-parent", "deploy-temp-runner", "retire-temp-runner", "retire-temp-containers", "runner-cache-inventory",
+            "deploy-parent", "deploy-temp-runner", "deploy-temp-runner-settings", "retire-temp-runner", "retire-temp-containers", "runner-cache-inventory",
             "runner-cache-fixture", "runner-cache-seed", "runner-cache-reset", "verify-runner-caches", "verify-runner-caches-retired",
             "runner-cache-prune-preview", "runner-cache-prune", "nested-residue", "persistent-restart", "server2-independent-handoff",
             "git-credential-smoke", "baseline-build-failure", "server-image-payload", "runner-image-payload", "testing-runner-payload",

@@ -147,7 +147,7 @@ namespace Antiphon.Nightly
             "runner-cache-prune-preview", "runner-cache-prune",
         };
 
-        private static readonly string[] StagedCases = { "retire-temp-containers", "retire-temp-runner", "retire-temp-inventory", "deploy-parent", "deploy-temp-runner" };
+        private static readonly string[] StagedCases = { "retire-temp-containers", "retire-temp-runner", "retire-temp-inventory", "deploy-parent", "deploy-temp-runner", "deploy-temp-runner-settings" };
 
         /// <summary>
         /// Assert-C1008BridgeContext: the recycle context's exact keys and values for its case (deploy-parent: antiphon-runner;
