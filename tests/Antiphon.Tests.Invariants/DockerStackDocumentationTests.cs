@@ -11,6 +11,17 @@ namespace Antiphon.Tests.Invariants;
 [Category("Unit")]
 public sealed class DockerStackDocumentationTests
 {
+    [Test]
+    public void Routine_rollout_reuses_valid_markers_on_populated_caches()
+    {
+        var rollout = Section(Read("docs/docker-stack.md"), "## Staged server2 rolling rollout (CARD-0934)",
+            "<a id=\"offline-status-criteria\"></a>");
+        rollout.ShouldContain("For empty cache volumes use `scripts/antiphon verify-card0849-caches --case Seed --cold --sha <sha>`", Case.Sensitive);
+        rollout.ShouldContain("Populated volumes with a valid marker need no Seed. Normal `deploy-temp` reuses the marker.", Case.Sensitive);
+        rollout.ShouldContain("require operator confirmation in a separate maintenance window", Case.Sensitive);
+        rollout.ShouldNotContain("otherwise use the [documented Seed source]", Case.Sensitive);
+    }
+
     // CARD-2801. Repository discovery stays one find. This designated reader
     // checks the scripts still call it once.
     [Test]

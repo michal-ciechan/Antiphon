@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using Antiphon.Nightly;
+using Antiphon.TestSupport;
 using Antiphon.Tests.Application;
+using Antiphon.Tests.Infrastructure;
 using Shouldly;
 using TUnit.Core;
 
@@ -468,15 +470,32 @@ public sealed class Server2RollingDriverTests
         try
         {
             var start = OperatingSystem.IsWindows() ? new ProcessStartInfo("wsl", ["-e", "bash", "-c", "command -v jq"]) : new ProcessStartInfo("bash", ["-c", "command -v jq"]);
-            start.RedirectStandardOutput = true;
-            start.RedirectStandardError = true;
-            using var probe = Process.Start(start)!;
-            probe.StandardOutput.ReadToEnd();
-            probe.StandardError.ReadToEnd();
-            if (!probe.WaitForExit(30000)) { probe.Kill(true); return null; }
-            return probe.ExitCode == 0 ? (OperatingSystem.IsWindows() ? "wsl" : "bash") : null;
+            return CaptureMarkerProcess(start, TimeSpan.FromSeconds(30))?.ExitCode == 0
+                ? (OperatingSystem.IsWindows() ? "wsl" : "bash") : null;
         }
         catch (Exception) { return null; }
+    }
+
+    private static (int ExitCode, string Output, string Error)? CaptureMarkerProcess(ProcessStartInfo start, TimeSpan timeout)
+    {
+        start.RedirectStandardOutput = true;
+        start.RedirectStandardError = true;
+        using var process = Process.Start(start)!;
+        var output = process.StandardOutput.ReadToEnd();
+        var error = process.StandardError.ReadToEnd();
+        if (process.WaitForExit((int)timeout.TotalMilliseconds)) return (process.ExitCode, output, error);
+        process.Kill(entireProcessTree: true);
+        return null;
+    }
+
+    [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
+    public void Marker_process_deadline_includes_redirected_output()
+    {
+        // The stand-in keeps both pipes open. Its own exit gives the old reader a bounded failure.
+        var start = new ProcessStartInfo(ScriptHarnessProcess.ResolvePowerShell(),
+            ["-NoProfile", "-NonInteractive", "-Command", "[Console]::Error.WriteLine('ready'); Start-Sleep -Seconds 3"]);
+        CaptureMarkerProcess(start, TimeSpan.FromMilliseconds(250)).ShouldBeNull();
     }
 
     private static string Linux(string shell, string path)
@@ -513,6 +532,7 @@ public sealed class Server2RollingDriverTests
     };
 
     [Test]
+    [ParallelLimiter<ProcessSpawnLimit>]
     public void T20_cold_marker_survives_parent_image_cleanup()
     {
         var shell = MarkerShell();

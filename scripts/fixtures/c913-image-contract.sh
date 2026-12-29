@@ -122,6 +122,9 @@ fresh() {
 }
 fresh
 bash "$root/probe.sh" net9-offline > "$root/out" 2>&1 || { cat "$root/out"; fail probe-success; }
+if grep -Eq 'RuntimeFrameworkVersion|TargetLatestRuntimePatch|TargetingPackVersion' "$root/project"; then
+    fail sdk-default-project-overrides-pack-selection
+fi
 [ -f "$root/config" ] && grep -Fq '<packageSources><clear/></packageSources>' "$root/config" &&
     grep -Fq '<fallbackPackageFolders><clear/></fallbackPackageFolders>' "$root/config" || fail sources-and-fallbacks-cleared
 pass sources-and-fallbacks-cleared

@@ -282,6 +282,7 @@ public sealed class CodexRunnerImageContractTests
     {
         var output = LinuxShell("bash \"$repo/scripts/fixtures/c913-image-contract.sh\" probe \"$repo\"\n", "repo");
         output.ShouldContain("PASS sources-and-fallbacks-cleared", customMessage: "sources-and-fallbacks-cleared");
+        output.ShouldContain("PASS sdk-default-net9-and-net10");
         output.ShouldContain("PASS probe-boundaries-complete");
         output.ShouldNotContain("FAIL ");
     }
