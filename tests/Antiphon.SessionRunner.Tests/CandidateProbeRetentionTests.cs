@@ -20,6 +20,35 @@ public class CandidateProbeRetentionTests
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
 
     [Test]
+    [Arguments("queue-operation")]
+    [Arguments("attachment")]
+    [Arguments("user")]
+    public void C2889_Claude_adoption_matches_the_input_log_against_the_body(string type)
+    {
+        var wrapped = $"<pasted_content id=\"6768\">\n{Prompt}\n</pasted_content id=\"6768\">";
+        var line = type switch
+        {
+            "queue-operation" => JsonSerializer.Serialize(new { type, operation = "enqueue", content = wrapped }),
+            "attachment" => JsonSerializer.Serialize(new { type, attachment = new { type = "queued_command", prompt = wrapped } }),
+            _ => ClaudeLine("/elsewhere", wrapped),
+        };
+        var file = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(file, line + "\n");
+            var input = new SessionInputLog();
+            input.Append("Unrelated input to another conversation");
+            var probe = new TranscriptCandidateProbe(file);
+            probe.Refresh(input).ShouldBeTrue();
+            probe.ContentMatched.ShouldBeFalse();
+            input.Append(Prompt);
+            probe.Refresh(input);
+            probe.ContentMatched.ShouldBeTrue();
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Test]
     [Arguments("Claude")]
     [Arguments("Codex")]
     public async Task A_tailer_still_looking_keeps_nothing_it_read_of_other_cwds(string provider)

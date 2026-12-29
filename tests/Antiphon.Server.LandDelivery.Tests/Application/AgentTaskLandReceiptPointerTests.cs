@@ -38,6 +38,9 @@ public sealed class AgentTaskLandReceiptPointerTests
     [Arguments("remote, moved", true, null)]
     [Arguments("remote, text held, moved", true, null)]
     [Arguments("remote, stuck before, moved, past the expiry", true, null)]
+    [Arguments("remote, wrapped, moved, past the expiry", true, null)]
+    [Arguments("local, wrapped, moved, another text in the file", false, Mismatch)]
+    [Arguments("remote, wrapped, moved, another digest", false, Mismatch)]
     [Arguments("local, moved, another digest", false, Mismatch)]
     [Arguments("remote, moved, another digest", false, Mismatch)]
     [Arguments("remote, text held, moved, another digest", false, Mismatch)]
@@ -78,6 +81,11 @@ public sealed class AgentTaskLandReceiptPointerTests
         var prompt = await db.TranscriptEntries.SingleAsync(t =>
             t.AgentSessionId == h.SessionId && t.Kind == TranscriptKinds.UserPrompt && t.Text == row.Body);
         var file = TypedBodySpill.InboxAbsolutePath(h.TempRoot, row.Id.ToString("D"));
+        if (arm.Contains("wrapped"))
+        {
+            prompt.Kind = TranscriptKinds.QueuedUserPrompt;
+            prompt.Text = $"<pasted_content id=\"6768\">\n{row.Body}\n</pasted_content id=\"6768\">";
+        }
         if (arm.Contains("file gone") || arm.Contains("cannot be read")) File.Delete(file);
         if (arm.Contains("cannot be read")) Directory.CreateDirectory(file);
         if (arm.Contains("another text in the file")) await File.WriteAllTextAsync(file, note.Body + " and more");
