@@ -232,6 +232,20 @@ the stored attempt without repeated setup, filesystem scans or retries. The fina
 client and caller rows share one analyzer build, as do the queue and its policy
 and roster checks. The other projects cover skip policy and dispatcher impact.
 
+The [CARD-2869 snapshot tests](superpowers/plans/2026-12-29-card-2869-snapshot-staging.md)
+start zero native children on either OS. Independent cases own their temporary
+paths. The fixture writes a synthetic ACL and a one-word target directly. A
+recording launcher supplies the Docker and sender outcomes. The snapshot only
+needs a writable ancestor, a sentinel file and a 1 MiB fake dump. The real
+platform case reads the selected path without creating it. Existing fake time
+covers the job clock. The cases add no sleep, limiter, global lock or repeated
+tree scan. Admission, cleanup and sender behavior are asserted by their
+outcomes. The child argument assertion covers the scheduler's override contract.
+The two red methods shared one analyzer-off build (76.6 s) and took 0.28 s and
+0.19 s of test time. The final snapshot classes share one analyzer-on build.
+The named impact and guard classes use their own projects. Native Windows
+evidence is pending.
+
 Standing recovery keeps its isolated database state and existing process limiter.
 Each trial needs a fresh PtyHost and FakeClaude to exercise process exit, matching
 the 1.2 second Windows startup estimate before database work. Native Windows timing

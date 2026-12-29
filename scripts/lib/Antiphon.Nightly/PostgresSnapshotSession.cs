@@ -312,12 +312,20 @@ namespace Antiphon.Nightly
             }
         }
 
-        /// <summary>Get-SnapshotDefaultStaging: &lt;LocalApplicationData&gt;/antiphon/postgres-snapshot-staging (the temp path when unknown).</summary>
+        /// <summary>Resolve the platform's default staging directory.</summary>
         public string DefaultStaging()
         {
+            if (Platform.IsWindows)
+            {
+                var profile = _seams.FolderPath?.Invoke(Environment.SpecialFolder.UserProfile);
+                if (string.IsNullOrWhiteSpace(profile))
+                    throw new InvalidOperationException("Windows user profile is unavailable. Specify --staging-path.");
+                return Path.Combine(profile, "antiphon-snapshot-staging");
+            }
+
             var local = _seams.FolderPath?.Invoke(Environment.SpecialFolder.LocalApplicationData);
             if (string.IsNullOrWhiteSpace(local)) local = Path.GetTempPath();
-            return Path.Combine(Path.Combine(local, "antiphon"), "postgres-snapshot-staging");
+            return Path.Combine(local, "antiphon", "postgres-snapshot-staging");
         }
 
         /// <summary>

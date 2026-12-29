@@ -12,7 +12,7 @@
 //
 // The job reads the one word in &lt;runner&gt;\snapshot-target (desktop or server2; anything else fails closed, target-invalid), resolves
 // the pinned postgres-snapshot.ps1 (the four source literals and a SOURCE-SHA match, as before), runs it as Windows PowerShell's
-// child with -Plain -Execute -OneDriveCopy -StagingPath C:\Users\lndco\antiphon-snapshot-staging -Target &lt;word&gt;, prints its
+// child with -Plain -Execute -OneDriveCopy -Target &lt;word&gt;, prints its
 // lines (secrets filtered), writes job-status\db-backup.json and posts one line ("DB backup: OK 0.7 GB +cloud src=server2", "DB
 // backup: FAIL exit 9 source-mismatch src=server2") through ClaudeBot's tg-send.cs. Every line and exit is the scripts' (captured
 // from them before their bodies were replaced). Processes run on the host's launcher; the clock and environment are the host's;
@@ -365,9 +365,6 @@ namespace Antiphon.Nightly
     /// <summary>The Windmill job and its helpers (invoke-postgres-snapshot.ps1 and invoke-postgres-snapshot-stale.ps1).</summary>
     public static class PostgresSnapshotJob
     {
-        /// <summary>The staging the scheduled child uses (the profile directory's parents pass CARD-1413; Local\antiphon does not).</summary>
-        public const string Staging = @"C:\Users\lndco\antiphon-snapshot-staging";
-
         /// <summary>The main checkout's launcher, the first candidate.</summary>
         public const string MainCheckoutScript = @"C:\src\Antiphon\scripts\postgres-snapshot.ps1";
 
@@ -461,7 +458,7 @@ namespace Antiphon.Nightly
         /// <summary>The child's arguments (Get-PlainSnapshotChildArguments).</summary>
         public static IReadOnlyList<string> ChildArguments(string snapshot, string target) => new[]
         {
-            "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", snapshot, "-Plain", "-Execute", "-OneDriveCopy", "-StagingPath", Staging, "-Target", target,
+            "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", snapshot, "-Plain", "-Execute", "-OneDriveCopy", "-Target", target,
         };
 
         /// <summary>Get-PlainSnapshotFailDetail: "exit &lt;n&gt;[ &lt;reason&gt;] src=&lt;target&gt;", the reason from the child's own SNAPSHOT fail line for that exit.</summary>

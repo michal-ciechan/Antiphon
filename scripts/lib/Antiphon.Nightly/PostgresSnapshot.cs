@@ -87,7 +87,7 @@ namespace Antiphon.Nightly
         /// <summary>-Database: the source database.</summary>
         public string Database { get; init; } = "antiphon";
 
-        /// <summary>-StagingPath (blank: &lt;LocalApplicationData&gt;/antiphon/postgres-snapshot-staging).</summary>
+        /// <summary>-StagingPath (blank selects the platform default).</summary>
         public string StagingPath { get; init; } = "";
 
         /// <summary>-Destination (blank: &lt;sync&gt;/antiphon-postgres, or C:\Users\lndco\antiphon-backups with --plain).</summary>

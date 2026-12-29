@@ -204,7 +204,8 @@ public sealed class PostgresSnapshotTests
     {
         using var world = new SnapshotWorld(new FakeSnapshotPlatform { IsWindows = true });
         var dest = world.PathOf("backups");
-        var snapshot = world.Run(["--execute", "--plain", "--destination", dest, "--sync-root", world.Sync, "--staging-path", world.Stage]);
+        world.Fake = new SnapshotDockerFake { Server2 = true, Scenario = "good" };
+        var snapshot = world.Run(["--execute", "--plain", "--target", "server2", "--destination", dest, "--sync-root", world.Sync, "--staging-path", world.Stage]);
 
         snapshot.Exit.ShouldBe(0, snapshot.ToString());
         world.FakePlatform!.Created.Select(Path.GetDirectoryName).ShouldContain(world.Stage);
