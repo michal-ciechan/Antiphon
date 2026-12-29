@@ -171,7 +171,7 @@ public sealed class LandIndexCustodyTests
                 }, file, args),
         };
         var result = await verifier.VerifyAsync(repo.Path, null, CancellationToken.None);
-        result.Ok.ShouldBeTrue(result.Description);
+        result.Passed.ShouldBeTrue(result.Description);
         RequiresPrivateSdk(Read(repo.Path, "build"));
     }
 
