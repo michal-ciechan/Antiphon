@@ -320,13 +320,18 @@ public sealed class PreDispatchFailureDeliveryTests
         await parent.InsertTranscriptEntryAsync(TranscriptKinds.TurnEnd, stopReason: "end_turn");
         await parent.Queue.OnTurnEndAsync(parent.SessionId, CancellationToken.None);
         await RecoverAsync(second, CancellationToken.None);
-        await AssertReceiptAsync(parent, original, rootId, CancellationToken.None);
+        var obsolete = await verify.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == original.Id);
+        obsolete.State.ShouldBe(LandNotificationState.NotRequired);
+        obsolete.ConfirmedAt.ShouldBeNull();
+        var retired = (await RowsAsync(schema.ConnectionString, parent.SessionId)).ShouldHaveSingleItem();
+        retired.Status.ShouldBe(QueuedMessageStatus.Canceled);
+        retired.DeliveryAttempts.ShouldBe(0);
         await AssertReceiptAsync(other, later, rootId, CancellationToken.None);
         await RecoverAsync(second, CancellationToken.None);
         await parent.Queue.OnTurnEndAsync(parent.SessionId, CancellationToken.None);
         (await RowsAsync(schema.ConnectionString, parent.SessionId)).Count.ShouldBe(1);
         (await RowsAsync(schema.ConnectionString, other.SessionId)).Count.ShouldBe(1);
-        parent.Adapter.SubmittedBodies.Count.ShouldBe(1);
+        parent.Adapter.SubmittedBodies.ShouldBeEmpty();
         other.Adapter.SubmittedBodies.Count.ShouldBe(1);
         sink.Items.ShouldBeEmpty();
     }
