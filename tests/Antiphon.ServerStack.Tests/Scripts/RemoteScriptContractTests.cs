@@ -6559,9 +6559,9 @@ public sealed class RemoteScriptContractTests
             printf 'partial\n' > "$stage/payload"
             printf 'keep\n' > "$root/sibling"
             write_result() { printf 'seed-failure=%s\n' "$2"; exit "$3"; }
-            """ + "\n" + Block(Remote(), "c849_seed_failure") + "\n" + """
+            """ + "\n" + Block(Remote(), "c849_seed_failure") + "\n" + Block(Remote(), "c849_seed_cleanup") + "\n" + """
             # C1210_PREFLIGHT
-            ( c849_seed_failure '' Interrupted )
+            ( C849_SEED_STAGE="$stage"; trap 'c849_seed_cleanup' EXIT; c849_seed_failure '' Interrupted )
             [ -e "$stage" ] && echo stage-left || echo stage-cleaned
             [ "$(cat "$root/sibling")" = keep ] && echo cleanup-sibling-retained
             """);
@@ -6574,16 +6574,14 @@ public sealed class RemoteScriptContractTests
     [Arguments("busy", 2, "CacheConsumersBusy")]
     [Arguments("term", 143, "UnhandledExit 143")]
     [Arguments("hup", 129, "UnhandledExit 129")]
+    [Arguments("errexit", 1, "UnhandledExit 1")]
     [Arguments("copy-error", 2, "CopyFailed")]
     [ParallelLimiter<ProcessSpawnLimit>]
     public void C875_Seed_removes_only_its_stage_on_exit(string outcome, int expectedExit, string diagnosis)
     {
-        RequireLinuxPwsh();
         var remote = Remote();
-        var exitTrap = remote.Split('\n').Last(line => line.Contains("UnhandledExit $ec", StringComparison.Ordinal)
-            && line.EndsWith("' EXIT", StringComparison.Ordinal));
         var output = C849ExtractedShell(Block(remote, "c849_seed") + "\n" + Block(remote, "c849_seed_failure") + "\n" +
-            $"outcome='{outcome}'\n" + """
+            CacheSeedExitHarness(remote) + $"outcome='{outcome}'\n" + """
             root="$(mktemp -d)"; trap 'rm -rf -- "$root"' EXIT
             SERVER2_ROOT="$root/host cache"; CASE_DIR="$root/case"
             RUN=owned; C849_READY="$SERVER2_ROOT/cache/seed-accepted"
@@ -6608,13 +6606,12 @@ public sealed class RemoteScriptContractTests
                     busy) write_result false CacheConsumersBusy 2 ;;
                     term) kill -TERM "$BASHPID" ;;
                     hup) kill -HUP "$BASHPID" ;;
+                    errexit) false ;;
                 esac
                 exit 99
             }
             # C1210_PREFLIGHT
-            ( WROTE=0; set -e
-            """ + "\n" + exitTrap + "\n" + """
-            c849_seed ) > "$root/result" 2>&1
+            ( set -e; run_seed ) > "$root/result" 2>&1
             printf 'seed-exit=%s\n' "$?"
             cat "$root/result"
             owned="$(cat "$root/owned-stage")"
@@ -6624,12 +6621,20 @@ public sealed class RemoteScriptContractTests
             [ ! -e "$C849_READY" ] && echo marker-absent
             """);
         output.ShouldContain($"seed-exit={expectedExit}\n");
-        if (outcome is "busy" or "copy-error")
-            output.ShouldContain("diagnosis=" + diagnosis);
+        output.ShouldContain("diagnosis=" + diagnosis);
         output.ShouldContain("owned-stage-removed");
         output.ShouldContain("sibling-retained");
         output.ShouldContain("recovery-retained");
         output.ShouldContain("marker-absent");
+    }
+
+    private static string CacheSeedExitHarness(string remote)
+    {
+        var exitTrap = remote.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n')
+            .Last(line => line.Contains("UnhandledExit $ec", StringComparison.Ordinal)
+                && line.EndsWith("' EXIT", StringComparison.Ordinal));
+        return Block(remote, "c849_seed_cleanup") + "\nrun_seed() (\nWROTE=0; C849_SEED_STAGE=''\n"
+            + exitTrap + "\nc849_seed\n)\n";
     }
 
     [Test]
@@ -6641,7 +6646,7 @@ public sealed class RemoteScriptContractTests
             CacheSeedTreeHarness() + "\n" + SavedImportStandIn() + Block(remote, "c849_saved_copy") + "\n" +
             Block(remote, "c849_no_cache_attachments") + "\n" +
             string.Join("\n", new[] { "c849_manifest_write", "c849_manifest_validate", "c849_manifest_compare", "c849_compare_import", "c849_contract_receipt" }.Select(name => Block(remote, name))) + "\n" +
-            Block(remote, "c849_seed_failure") + "\n" + Block(remote, "c849_seed") + "\n" +
+            Block(remote, "c849_seed_failure") + "\n" + Block(remote, "c849_seed") + "\n" + CacheSeedExitHarness(remote) +
             Block(remote, "c1008_rollout_lock") + "\n" +
             RetirementPrelude(remote) +
             Block(remote, "c1609_temp_retirement_clearable") + "\n" +
@@ -6724,10 +6729,10 @@ public sealed class RemoteScriptContractTests
                 return 1
             }
             require_lane() { :; }
-            write_result() { printf 'seed-result=%s:%s\n' "$1" "$2"; exit "$3"; }
+            write_result() { WROTE=1; printf 'seed-result=%s:%s\n' "$1" "$2"; exit "$3"; }
             # C1210_PREFLIGHT
             C997_TRACE="$root/trace-tar"
-            ( c849_seed ) > "$root/result" 2>&1
+            run_seed > "$root/result" 2>&1
             printf 'success=%s %s\n' "$?" "$(cat "$root/result")"
             test -s "$C849_READY" && echo marker-written
             grep -q '^donor=saved$' "$C849_READY" && echo saved-identity
@@ -6743,7 +6748,7 @@ public sealed class RemoteScriptContractTests
             mv "$C849_READY" "$root/accepted-marker"
             RUN=smoke
             c849_smoke() { return 1; }
-            ( c849_seed ) > "$root/smoke-result" 2>&1
+            run_seed > "$root/smoke-result" 2>&1
             printf 'smoke-exit=%s diagnosis=%s\n' "$?" "$(cat "$root/smoke-result")"
             test ! -e "$C849_READY" && echo smoke-no-ready-marker
             if compgen -G "$SERVER2_ROOT/cache/stage-$RUN-*" > /dev/null; then echo smoke-stage-left; else echo smoke-stage-cleaned; fi
