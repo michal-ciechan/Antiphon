@@ -85,6 +85,40 @@ public class AgentTaskOverdueDeadlineTests
             e => e.AgentTaskId == task && e.Type == AgentTaskEventType.Failed)).ShouldBeTrue();
     }
 
+    /// <summary>The sweep goes on with the next task after one that could not be failed. The save of the next one must
+    /// not fail the first as well: nobody would hear of it, because its caller is told only after its own save.</summary>
+    [Test]
+    public async Task a_failure_that_was_not_saved_is_not_written_with_the_next_overdue_task()
+    {
+        await using var one = new Scenario();
+        await using var two = new Scenario();
+        Guid[] tasks = [await one.SeedTaskAsync(dispatchedMinutesAgo: 150_000), await two.SeedTaskAsync(dispatchedMinutesAgo: 150_000)];
+        foreach (var scenario in new[] { one, two })
+            await scenario.SeedEntriesAsync(
+                (TranscriptKinds.UserPrompt, "the brief", 149_000),
+                (TranscriptKinds.TurnEnd, null, 148_000));
+        // The order of the sweep is not stated, so the fault takes whichever of the two comes first.
+        var (harness, _) = CreateHarness(saveInterceptor: new ThrowOnceSaveInterceptor(when: db => db.ChangeTracker
+            .Entries<AgentTask>().Any(e => tasks.Contains(e.Entity.Id) && e.Entity.Status == AgentTaskStatus.Failed)));
+
+        await harness.FailOverdueTasksAsync(CancellationToken.None);
+
+        Guid open;
+        await using (var verify = CreateContext())
+        {
+            var rows = await verify.AgentTasks.Where(t => tasks.Contains(t.Id)).ToListAsync();
+            rows.Count(t => t.Status == AgentTaskStatus.Failed).ShouldBe(1, "the task after the fault is still failed");
+            open = rows.Single(t => t.Status == AgentTaskStatus.Working).Id;
+            (await verify.AgentTaskEvents.AnyAsync(e => e.AgentTaskId == open && e.Type == AgentTaskEventType.Failed))
+                .ShouldBeFalse();
+        }
+
+        await harness.FailOverdueTasksAsync(CancellationToken.None);
+        await using var after = CreateContext();
+        (await after.AgentTasks.SingleAsync(t => t.Id == open)).Status.ShouldBe(AgentTaskStatus.Failed, "the next sweep retries it");
+        (await after.AgentTaskEvents.CountAsync(e => e.AgentTaskId == open && e.Type == AgentTaskEventType.Failed)).ShouldBe(1);
+    }
+
     [Test]
     public async Task an_overdue_pool_delegate_keeps_its_row_idle_while_the_session_lives()
     {

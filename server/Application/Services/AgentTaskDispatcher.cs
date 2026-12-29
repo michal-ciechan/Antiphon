@@ -4223,11 +4223,16 @@ public sealed partial class AgentTaskDispatcher
             // tick. RunSweepAsync stays the outer net for anything outside the loop.
             try
             {
+                // Read before an earlier task's failure was forgotten below; the step changes it only after a reload.
+                _store.AttachIfDetached(task);
                 if (await TryFailOverdueAsync(task, pauses.GetValueOrDefault(task.Id), ct))
                     failed++;
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
+                // CARD-2866: a Failed status, its event and its notices stay tracked after a failed save, and the next
+                // task's save would write them for a caller that is never told.
+                _store.Discard();
                 _logger.LogError(
                     ex, "Overdue-deadline evaluation of task {ShortId} failed; the sweep continues "
                     + "with the remaining {Count} task(s)",
