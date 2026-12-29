@@ -85,10 +85,15 @@ public sealed class MergeSubsetPlanTests
                 {
                     bool Matches(string method) => parts.Any(part => Filter(part.Filter).MatchesFilter(
                         "/Antiphon.Tests/Antiphon.Tests.Invariants/ScriptModelSpawnLaneTests/" + method, bag));
+                    Matches("Script_model_families_use_the_wide_lane").ShouldBeTrue();
                     Matches("Probe_A_overlaps_probe_B").ShouldBeFalse();
                     Matches("Probe_B_overlaps_probe_A").ShouldBeFalse();
                 }
-                continue;
+                if (request.Filter == NightlyTestsPlan.RepositoryInvariantFilter)
+                {
+                    parts.Single().Filter.ShouldBe(request.Filter);
+                    continue;
+                }
             }
             var selector = Filter(request.Filter);
             var expected = cases.Where(c => selector.MatchesFilter(c.Path, bag)).ToArray();

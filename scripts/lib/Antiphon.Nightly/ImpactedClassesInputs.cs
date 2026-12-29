@@ -11,6 +11,7 @@
 #nullable disable
 using System;
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -292,6 +293,7 @@ namespace Antiphon.Nightly
             var prefix = repo.Replace('\\', '/').TrimEnd('/') + "/";
             long readTicks = 0, declarationTicks = 0, deriveTicks = 0;
             var sources = new List<(string File, string Text)>();
+            var downgrade = new List<(string File, string Text)>();
             var stack = new Stack<string>();
             stack.Push(root);
             while (stack.Count != 0)
@@ -326,16 +328,18 @@ namespace Antiphon.Nightly
                     if (includeInvariants && text.Contains(NightlyTestsPlan.RepositoryInvariantCategory, StringComparison.Ordinal))
                         result.ReadInvariantDeclarations(relative, text);
                     declarationTicks += Stopwatch.GetTimestamp() - phase;
-                    phase = Stopwatch.GetTimestamp();
-                    var code = derive != null && derive.Count > 0 ? WithoutCommentLines(text) : text;
-                    foreach (var pattern in derive ?? Array.Empty<Regex>())
-                    {
-                        if (!pattern.IsMatch(code)) continue;
-                        result.DerivedFiles.Add(relative);
-                        break;
-                    }
-                    deriveTicks += Stopwatch.GetTimestamp() - phase;
+                    if (derive?.Count > 0) downgrade.Add((relative, text));
                 }
+            }
+            if (downgrade.Count > 0)
+            {
+                var phase = Stopwatch.GetTimestamp();
+                result.DerivedFiles.UnionWith(ParallelSources(downgrade).Where(source =>
+                {
+                    var code = WithoutCommentLines(source.Text);
+                    return derive.Any(pattern => pattern.IsMatch(code));
+                }).Select(source => source.File));
+                deriveTicks = Stopwatch.GetTimestamp() - phase;
             }
             var start = Stopwatch.GetTimestamp();
             result.ReadDeclarations(sources, linked);
@@ -360,6 +364,12 @@ namespace Antiphon.Nightly
             if (!names.Contains(name)) names.Add(name);
         }
 
+        // Large partials and generated fixtures cluster by directory. Give each
+        // worker more files as it finishes instead of assigning contiguous ranges.
+        private static ParallelQuery<(string File, string Text)> ParallelSources(List<(string File, string Text)> sources) =>
+            Partitioner.Create(sources, loadBalance: true).AsParallel().AsOrdered()
+                .WithDegreeOfParallelism(Math.Min(Environment.ProcessorCount, 6));
+
         // Parse independently, then reduce in source order. A contract's file selects the inheritors,
         // but only the files declaring those inheritors determine which projects compile them.
         private void ReadDeclarations(List<(string File, string Text)> sources, Func<string, bool> linked)
@@ -367,7 +377,7 @@ namespace Antiphon.Nightly
             var bases = new List<(string File, string Name)>();
             var children = new List<(string Parent, string Name)>();
             var declared = new HashSet<string>(StringComparer.Ordinal);
-            var parsed = sources.AsParallel().AsOrdered().WithDegreeOfParallelism(Math.Min(Environment.ProcessorCount, 6))
+            var parsed = ParallelSources(sources)
                 .Select(s => ParseFile(s, linked?.Invoke(s.File) == true));
             foreach (var file in parsed)
             {
@@ -482,7 +492,8 @@ namespace Antiphon.Nightly
                     foreach (var node in method.DescendantNodes())
                     {
                         if (node is ObjectCreationExpressionSyntax creation && creation.Type.GetLastToken().ValueText == "C1008HostFixture"
-                            || node is ImplicitObjectCreationExpressionSyntax && method.ReturnType.GetLastToken().ValueText == "C1008HostFixture")
+                            || node is ImplicitObjectCreationExpressionSyntax && (method.ReturnType.GetLastToken().ValueText == "C1008HostFixture"
+                                || node.FirstAncestorOrSelf<VariableDeclarationSyntax>()?.Type.GetLastToken().ValueText == "C1008HostFixture"))
                             readers.Add(name);
                         if (node is not InvocationExpressionSyntax call) continue;
                         var callee = call.Expression.GetLastToken().ValueText;
@@ -491,8 +502,12 @@ namespace Antiphon.Nightly
                         if (call.Expression is MemberAccessExpressionSyntax access && access.Expression.GetLastToken().ValueText == "C1374CensusProbes"
                             && !call.ArgumentList.Arguments.Any(a => a.Expression.Kind() == SyntaxKind.FalseLiteralExpression))
                             readers.Add(name);
-                        if ((callee.StartsWith("Read", StringComparison.Ordinal) || callee.StartsWith("Open", StringComparison.Ordinal))
-                            && call.ArgumentList.DescendantNodes().OfType<LiteralExpressionSyntax>().Any(l => paths.Contains(l.Token.ValueText)))
+                        if (!callee.StartsWith("Read", StringComparison.Ordinal) && !callee.StartsWith("Open", StringComparison.Ordinal)) continue;
+                        var path = call.ArgumentList.Arguments.FirstOrDefault()?.Expression;
+                        if (path is IdentifierNameSyntax local)
+                            path = method.DescendantNodes().OfType<VariableDeclaratorSyntax>()
+                                .FirstOrDefault(v => v.Identifier.ValueText == local.Identifier.ValueText)?.Initializer?.Value;
+                        if (path?.DescendantNodesAndSelf().OfType<LiteralExpressionSyntax>().Any(l => paths.Contains(l.Token.ValueText)) == true)
                             readers.Add(name);
                     }
                 }

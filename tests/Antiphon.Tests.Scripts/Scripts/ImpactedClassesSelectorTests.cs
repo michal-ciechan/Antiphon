@@ -1650,6 +1650,7 @@ public sealed partial class ImpactedClassesSelectorTests
                 partial class RemoteScriptContractTests
                 {
                     [Test] void NewReader() => File.ReadAllText(Path.Combine(root, "{{RunnerComposeBase}}"));
+                    [Test] void LocalRead() { var path = Path.Combine(root, "{{RunnerComposeBase}}"); File.ReadLines(path); }
                     [Test] void Renamed() => Prepare();
                     [Test] void Census() => C1374CensusProbes.Check(host: true);
                     [Test] void Docs() => text.ShouldContain("{{RunnerComposeBase}}");
@@ -1668,7 +1669,7 @@ public sealed partial class ImpactedClassesSelectorTests
             result.Exit.ShouldBe(0, result.Text);
             using var json = JsonDocument.Parse(result.Stdout);
             FilterRows(json.RootElement, "filters").Single(row => row.Filter.Contains("/RemoteScriptContractTests/"))
-                .Filter.ShouldBe("/*/*/RemoteScriptContractTests/(Census*)|(NewReader*)|(Renamed*)");
+                .Filter.ShouldBe("/*/*/RemoteScriptContractTests/(Census*)|(LocalRead*)|(NewReader*)|(Renamed*)");
         }
         finally { DeleteTree(scratch); }
     }

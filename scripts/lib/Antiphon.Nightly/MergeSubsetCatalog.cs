@@ -39,7 +39,8 @@ namespace Antiphon.Nightly
             static MergeSubsetPlan.RequestRow Request(ImpactedRow row) =>
                 new() { Id = row.Id, Project = row.Project, Filter = row.Filter };
             Portable = portable.Select(Request).ToArray();
-            Windows = Portable.Concat(windows.Select(Request)).ToArray();
+            Windows = portable.Concat(windows).Where(row => row.WindowsFilter != "")
+                .Select(row => Request(row with { Filter = row.WindowsFilter ?? row.Filter })).ToArray();
             var repo = selector.Repo;
             var costs = ReadCosts(string.IsNullOrEmpty(costPath)
                 ? Path.Combine(repo, "scripts", "lib", "nightly-class-costs.json") : costPath);

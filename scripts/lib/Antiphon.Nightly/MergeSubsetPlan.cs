@@ -183,15 +183,18 @@ namespace Antiphon.Nightly
                 else parts.Add(portion);
             }
             var first = result.Rows.Count;
-            for (var i = 0; i < parts.Count; i++)
+            var whole = parts.Where(p => !split && p.Methods.Count == classes[(row.Project, p.Name)].Methods.Count).ToList();
+            parts.RemoveAll(whole.Contains);
+            var count = parts.Count + (whole.Count > 0 ? 1 : 0);
+            string NextId() => count == 1 ? row.Id : row.Id + "-" + (result.Rows.Count - first + 1).ToString(CultureInfo.InvariantCulture);
+            if (whole.Count > 0)
+                result.Rows.Add(Emit(row, NextId(), ImpactedClassesRun.ClassFilter(whole.Select(p => p.Name)),
+                    whole.Sum(p => p.Cases), RowMinutes(whole), Covers(whole)));
+            foreach (var part in parts)
             {
-                var part = parts[i];
-                var id = parts.Count == 1 ? row.Id : row.Id + "-" + (i + 1).ToString(CultureInfo.InvariantCulture);
-                var filter = !split && part.Methods.Count == classes[(row.Project, part.Name)].Methods.Count
-                    ? "/*/*/(" + part.Name + "*)/*"
-                    : MethodFilter(part.Name, part.Methods.Select(method => method.Name).Distinct(StringComparer.Ordinal));
+                var filter = MethodFilter(part.Name, part.Methods.Select(method => method.Name).Distinct(StringComparer.Ordinal));
                 var minutes = part.Unpriced ? 1 : Minutes(part.Serial, part.Cases, part.Lanes);
-                result.Rows.Add(Emit(row, id, filter, part.Cases, minutes, Covers(new[] { part })));
+                result.Rows.Add(Emit(row, NextId(), filter, part.Cases, minutes, Covers(new[] { part })));
             }
             VerifyParts(row, portions, result.Rows.Skip(first), classes);
         }
