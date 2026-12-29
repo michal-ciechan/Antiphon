@@ -3,6 +3,7 @@ using System.Globalization;
 using Antiphon.Checkpoints;
 using Antiphon.TestSupport;
 using Antiphon.Tests.TestHelpers;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 
@@ -273,22 +274,48 @@ public sealed class HeldPipeProcessContractTests : CheckpointTestBase
         writer.Lives().ShouldBeTrue();
     }
 
-    // The bound counts from the command's end: the limit does not start it again.
+    // The post-kill drain can reach its bound before the pipe handover finishes.
     [Test]
     [Timeout(60_000)]
     public async Task a_writer_that_cannot_be_seen_is_named_at_the_limit_too(CancellationToken cancellationToken)
     {
         var dir = TempDir();
-        await using var writer = new Holder(dir, processName: OperatingSystem.IsMacOS() ? "bash" : "sh");
+        await using var writer = new Holder(dir);
         var notes = new List<string>();
+        var table = new Blind();
+        var clock = new ExpiringDrainClock();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        limit.CancelAfter(TimeSpan.FromSeconds(5));
-        await Should.ThrowAsync<OperationCanceledException>(new ProcessDriver(new Blind()).RunAsync(Shell(dir, $"""
-            (sh -c 'echo $$ > {writer.File}; while :; do echo tick; sleep 0.3; done' &)
+        var run = new ProcessDriver(table) { KillDrainClock = clock }.RunAsync(Shell(dir, $"""
+            (sh -c 'echo $$ > {writer.File}; exec sleep 60.774' &)
             while [ ! -s {writer.File} ]; do sleep 0.05; done
-            """) with { OnPipeHeld = notes.Add }, limit.Token).WaitAsync(Prompt, cancellationToken));
+            """) with { OnPipeHeld = notes.Add }, limit.Token);
+        try
+        {
+            while (!(table.Handle.HasExited && writer.Lives()))
+                await Task.Delay(50, cancellationToken);
+        }
+        finally
+        {
+            limit.Cancel();
+            await Should.ThrowAsync<OperationCanceledException>(() => run.WaitAsync(Prompt));
+        }
 
+        clock.Bound.ShouldBe(TimeSpan.FromSeconds(10));
         notes.ShouldBe(["output pipe held by a process this user cannot see"]);
+        writer.Lives().ShouldBeTrue();
+    }
+
+    private sealed class ExpiringDrainClock : FakeTimeProvider
+    {
+        public TimeSpan Bound { get; private set; }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Bound = dueTime;
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            Advance(dueTime);
+            return timer;
+        }
     }
 
     // The writer went on after the command and is gone too: the rest is in the pipe and ends by itself.
@@ -311,7 +338,8 @@ public sealed class HeldPipeProcessContractTests : CheckpointTestBase
     // The table of a tool that may look at nobody.
     private sealed class Blind : UnixRowProcessTable, IProcessHandleFactory
     {
-        public IProcessHandle Create(ProcessStartInfo startInfo) => new UnixRowProcessHandle(startInfo, this);
+        public UnixRowProcessHandle Handle { get; private set; } = null!;
+        public IProcessHandle Create(ProcessStartInfo startInfo) => Handle = new UnixRowProcessHandle(startInfo, this);
         internal override string? PipeRead(int descriptor) => Current.PipeRead(descriptor);
         internal override IReadOnlyList<int> Writes(int pid, IReadOnlyCollection<string> pipes) => [];
         protected override IEnumerable<int> Pids() => [];
