@@ -209,6 +209,20 @@ duration already includes its children. In one Windows trace, 547 git calls took
 12. Does the executed filter select just the intended classes and cases, including parameter
     rows and any matches introduced by wildcards?
 
+For CARD-2295, the Linux publication witness uses one private socket-fixture root and
+starts the actual fake launcher and one short-lived leaf. The success path starts
+one `mv` for exact-target publication and removes the old `dirname` child. The
+socket and fresh-launch cases reuse their existing per-case pipe and launch setup.
+Generation capture and handle-based cleanup run in process with the existing
+assembly-local limiter. The Windows lane has no fake-launcher process cost.
+
+For CARD-2521, the Windows canaries keep one loopback stub and private Codex home
+per launch. The incident comparison runs a short control and a long turn. The
+npm route starts Node and Codex, and the native override starts Codex directly.
+The rollout check reads the completed fixture in process. Residue checks use WMI
+with a five-second observation window and 250 ms between samples, with no new
+CLI starts or per-case setup. The legacy batch case still tests the stock npm shim.
+
 CARD-2874 and CARD-2876 add zero process starts in setup, execution or cleanup
 for their changed witnesses on Linux and Windows. The guard fixtures write one
 small build-file tree per case and call the guard in process. The snapshot
