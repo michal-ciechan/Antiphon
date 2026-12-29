@@ -49,7 +49,7 @@ public sealed class LandIndexCustodyTests
             await crash.Process.WaitForExitAsync(budget.Token);
             Alive(child).ShouldBeTrue();
             Alive(leaf).ShouldBeTrue();
-            var leases = new RepositoryMutationLease(new LandingGit());
+            var leases = new RepositoryMutationLease(fixture.Git);
             await leases.RecoverAtStartupAsync([repo], budget.Token);
             Alive(child).ShouldBeFalse("restart left the index driver running");
             Alive(leaf).ShouldBeFalse("restart left the index driver's child running");
@@ -187,6 +187,7 @@ public sealed class LandIndexCustodyTests
     public async Task Restart_spares_a_reused_pid()
     {
         using var repo = new ScratchGitRepo();
+        var taskId = Guid.NewGuid();
         using var other = Process.Start(new ProcessStartInfo("pwsh")
         {
             UseShellExecute = false, ArgumentList = { "-NoProfile", "-NonInteractive", "-Command", "Start-Sleep 180" },
@@ -194,14 +195,14 @@ public sealed class LandIndexCustodyTests
         try
         {
             using (var journal = await RepositoryChildJournal.BeginAsync(repo.Path,
-                new(Guid.NewGuid(), "land-index-regen"), CancellationToken.None))
+                new(taskId, "land-index-regen"), CancellationToken.None))
                 await journal.StartedAsync(other.Id, other.StartTime.ToUniversalTime().Ticks - 1, CancellationToken.None);
             var path = Directory.GetFiles(Children(repo.Path)).Single();
             var stale = JsonNode.Parse(File.ReadAllText(path))!;
             if (LinuxProcessIdentity.TryRead(other.Id) is { } live)
                 stale["KernelIdentity"] = (live with { StartTicks = live.StartTicks - 1 }).ToJournalIdentity();
             File.WriteAllText(path, stale.ToJsonString());
-            var leases = new RepositoryMutationLease(new LandingGit());
+            var leases = new RepositoryMutationLease(new LandingGitFixture.FixtureGit(repo.Path, taskId));
             await leases.RecoverAtStartupAsync([repo.Path], CancellationToken.None);
             Alive(other).ShouldBeTrue("only the PID matched");
             File.Exists(path).ShouldBeFalse();
