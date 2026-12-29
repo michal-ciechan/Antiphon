@@ -215,7 +215,8 @@ public sealed class CheckpointTaskOwnershipTests : CheckpointTestBase
         retryDriver.When(CheckpointFixtures.IsRun, (request, _) =>
         {
             CheckpointFixtures.WriteResults(CheckpointFixtures.TrxFile(request), (flaky, "Failed"));
-            return Task.FromResult(new DriverResult(1, "", ""));
+            // Only a zero exit still reaches a known-flaky rerun (CARD-2859).
+            return Task.FromResult(new DriverResult(0, "", ""));
         });
         var retryManifest = new CheckpointManifest();
         retryManifest.Builds.Add(new BuildSpec { Id = "bin-a", Project = "tests/Antiphon.Tests", OutputPath = "bin-a/" });

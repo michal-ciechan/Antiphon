@@ -215,7 +215,7 @@ public sealed class RowVerbTests : CheckpointTestBase
     {
         var fixture = New();
         fixture.Trx = "c585-failures.trx";
-        fixture.RunExit = 1;
+        fixture.RunExit = 2;
         var row = await Row(fixture, "--no-slot");
         row.Exit.ShouldBe(1, row.Text);
         row.Line.ShouldContain("executed=3 passed=2 failed=1 skipped=0");
@@ -553,7 +553,7 @@ public sealed class RowVerbTests : CheckpointTestBase
         var red = New();
         red.Broker.Enqueue("unreachable");
         red.Trx = "c585-failures.trx";
-        red.RunExit = 1;
+        red.RunExit = 2;
         (await Row(red)).Exit.ShouldBe(1);
     }
 
