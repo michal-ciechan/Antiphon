@@ -1585,7 +1585,7 @@ public sealed partial class ImpactedClassesSelectorTests
     public async Task C1858_DelegationSettings_selects_the_worktree_lock_outcomes()
     {
         var rows = await ProjectRowsAsync(Root(), false, "server/Application/Settings/DelegationSettings.cs");
-        AssertProjectOf(rows, "AgentTaskWorktreeLockOutcomeTests", "tests/Antiphon.Tests");
+        AssertProjectOf(rows, "AgentTaskWorktreeLockOutcomeTests", "tests/Antiphon.Server.LandCleanup.Tests");
     }
 
     [Test]

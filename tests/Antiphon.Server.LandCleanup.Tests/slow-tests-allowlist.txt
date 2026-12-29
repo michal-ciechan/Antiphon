@@ -12,3 +12,5 @@ Antiphon.Tests.Application.AgentTaskLandRemoteSourceRetentionBTests
 Antiphon.Tests.Application.AgentTaskLandRemoteSourceRetentionCTests
 # CARD-0452: V28-V35 real journal, endpoint, verifier and cleanup recovery episodes.
 Antiphon.Tests.Application.AgentTaskLandRemoteSourceRetentionDTests
+# CARD-0443: real producer plus standing notification/completion workers and recipient receipt; measured 62-85s.
+Antiphon.Tests.Application.AgentTaskWorktreeLockOutcomeTests
