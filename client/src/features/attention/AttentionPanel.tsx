@@ -50,6 +50,8 @@ import {
   keyOf,
   openAttentionCount,
   masterCiBadge,
+  refusedPushBadge,
+  REFUSED_PUSH_ACTION,
   targetOf,
   visualOf,
   type AttentionGroupKey,
@@ -243,7 +245,12 @@ export function AttentionRow({
   const testsRed = useSuggestion('master-ci-tests-red')
   const named = useSuggestion('master-ci-named')
   const github = useSuggestion('master-ci-github')
-  const visual = masterCiBadge(item.kind, testsRed, named, github) ?? visualOf(item.kind)
+  // CARD-2879. Off in the app, where the server does not send this kind yet.
+  const notOnGitHub = useSuggestion('push-not-on-github')
+  const refused = useSuggestion('push-github-refused')
+  const visual = masterCiBadge(item.kind, testsRed, named, github)
+    ?? refusedPushBadge(item.kind, notOnGitHub, refused)
+    ?? visualOf(item.kind)
   const Icon = visual.icon
   const target = targetOf(item)
   const seconds = ageSeconds(item)
@@ -369,6 +376,9 @@ export function AttentionRowActions({
   const [killAsked, setKillAsked] = useState(false)
   const [abandonAsked, setAbandonAsked] = useState(false)
   const queryClient = useQueryClient()
+  // CARD-2879. The button is drawn only; what it does comes with the server half, once a version is chosen.
+  const notOnGitHub = useSuggestion('push-not-on-github')
+  const refused = useSuggestion('push-github-refused')
 
   const settle = (success: string, failure: string) => ({
     onSuccess: () => {
@@ -461,6 +471,7 @@ export function AttentionRowActions({
   // A verb whose subject the row does not carry cannot be offered — the server names the actions and
   // the ids separately, so this is the one place they are checked against each other.
   const usable = item.actions.filter((action) => {
+    if ((action as string) === REFUSED_PUSH_ACTION) return notOnGitHub || refused
     if (
       action === 'Reply' ||
       action === 'Retry' ||
@@ -490,7 +501,7 @@ export function AttentionRowActions({
             disabled={pending}
             onClick={() => run(action)}
           >
-            {ACTION_LABEL[action]}
+            {(action as string) === REFUSED_PUSH_ACTION ? 'Try again' : ACTION_LABEL[action]}
           </Button>
         ))}
       </Group>

@@ -445,6 +445,26 @@ export function masterCiBadge(kind: string, testsRed: boolean, named: boolean, g
   return null
 }
 
+/**
+ * CARD-2879. Two names for the line about a card whose issue GitHub would not close or open. The server does not send this
+ * kind yet, so nothing in the app shows it. Choose one; the first that is on wins, which is what "All suggestions" shows.
+ */
+export const REFUSED_PUSH_KIND = 'TrackerPushRefused'
+export const REFUSED_PUSH_ACTION = 'PushAgain'
+const REFUSED_PUSH_HINT = 'Antiphon could not close or reopen the issue. Usually the token may not write there, or the repository is archived.'
+export const REFUSED_PUSH_BADGES = {
+  'push-not-on-github': { label: 'Not on GitHub', color: 'warning', icon: TbPlugConnectedX, hint: REFUSED_PUSH_HINT },
+  'push-github-refused': { label: 'GitHub refused', color: 'warning', icon: TbPlugConnectedX, hint: REFUSED_PUSH_HINT },
+} as const satisfies Record<string, AttentionVisual>
+
+/** The suggested badge for this kind, or null when both CARD-2879 switches are off. */
+export function refusedPushBadge(kind: string, notOnGitHub: boolean, refused: boolean): AttentionVisual | null {
+  if (kind !== REFUSED_PUSH_KIND) return null
+  if (notOnGitHub) return REFUSED_PUSH_BADGES['push-not-on-github']
+  if (refused) return REFUSED_PUSH_BADGES['push-github-refused']
+  return null
+}
+
 /** Drawn when the server sends a kind this build does not know. Never throw on a missing entry. */
 const UNKNOWN_ATTENTION_VISUAL: AttentionVisual = {
   label: 'Unknown kind',

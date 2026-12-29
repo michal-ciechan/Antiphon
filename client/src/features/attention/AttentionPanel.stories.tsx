@@ -1,13 +1,16 @@
-import { Box, MantineProvider } from '@mantine/core'
+import { Box } from '@mantine/core'
 import type { Meta, StoryObj } from '@storybook/react'
 import type { ReactNode } from 'react'
 import { screen, userEvent, within } from 'storybook/test'
 import { NEVER, status } from '../../stories/support/stubApi'
-import { theme } from '../../theme'
+import { parseSuggestions } from '../../shared/suggestions'
 import { inApp, storyApi } from '../agents/agentsSeed'
 import { GROK_BUSY, NOT_CONFIRMED, NO_INPUT_BOX, parkedRow } from '../agents/parkedSeed'
 import { AttentionPanel } from './AttentionPanel'
-import { BLOCKED_ROW, LEAKED_ROW, MASTER_CI_ROW, attentionOf, attentionRoutes } from './attentionSeed'
+import {
+  BLOCKED_ROW, LEAKED_ROW, MASTER_CI_ROW, REFUSED_CLOSE_ROW, REFUSED_REOPEN_ROW, attentionOf, attentionRoutes,
+} from './attentionSeed'
+import { REFUSED_PUSH_BADGES } from './attentionVisuals'
 
 /** The attention list itself (see Pages/Attention for the page): everything that is stuck, worst first. */
 const meta: Meta<typeof AttentionPanel> = {
@@ -59,13 +62,9 @@ export const OnPhone: Story = { globals: { viewport: { value: 'iphone12' } } }
  */
 const redTests = () => storyApi(attentionRoutes(attentionOf([BLOCKED_ROW, MASTER_CI_ROW, LEAKED_ROW])))
 
-function Light({ children }: { children: ReactNode }) {
-  return (
-    <MantineProvider theme={theme} forceColorScheme="light">
-      <Box bg="var(--mantine-color-body)" mih="100vh">{children}</Box>
-    </MantineProvider>
-  )
-}
+/** Goes with `parameters: LIGHT`, which switches Storybook's own theme. */
+const Light = ({ children }: { children: ReactNode }) => <Box bg="var(--mantine-color-body)" mih="100vh">{children}</Box>
+const LIGHT = { colorScheme: 'light' }
 
 const phoneList = () => (
   <Box maw={390} mx="auto">
@@ -87,15 +86,32 @@ export const RedTestsDesktop: Story = {
 export const RedTestsOnPhoneLight: Story = {
   beforeEach: redTests,
   render: () => <Light>{phoneList()}</Light>,
+  parameters: LIGHT,
   globals: { viewport: { value: 'iphone12' } },
 }
 
 export const RedTestsDesktopLight: Story = {
   beforeEach: redTests,
   render: () => <Light><AttentionPanel /></Light>,
+  parameters: LIGHT,
 }
 
 /** Three parked messages. "Send now" stands only where the server accepts it. */
 export const ParkedMessages: Story = {
   beforeEach: () => storyApi(attentionRoutes(attentionOf([NOT_CONFIRMED, NO_INPUT_BOX, GROK_BUSY].map(parkedRow)))),
 }
+
+/**
+ * CARD-2879. Today a refused push shows nowhere in this list, so Before has no such line. After adds one for a finished card
+ * and one for a reopened card.
+ */
+const refusedPushes: Story['beforeEach'] = ({ globals }) => {
+  const on = parseSuggestions(globals.suggest)
+  const shown = on === 'all' || Object.keys(REFUSED_PUSH_BADGES).some((id) => on.has(id))
+  return storyApi(attentionRoutes(attentionOf([BLOCKED_ROW, ...(shown ? [REFUSED_CLOSE_ROW, REFUSED_REOPEN_ROW] : []), LEAKED_ROW])))
+}
+
+export const RefusedPushOnPhone: Story = { ...RedTestsOnPhone, beforeEach: refusedPushes }
+export const RefusedPushDesktop: Story = { ...RedTestsDesktop, beforeEach: refusedPushes }
+export const RefusedPushOnPhoneLight: Story = { ...RedTestsOnPhoneLight, beforeEach: refusedPushes }
+export const RefusedPushDesktopLight: Story = { ...RedTestsDesktopLight, beforeEach: refusedPushes }
