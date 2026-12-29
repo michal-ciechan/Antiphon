@@ -22,7 +22,7 @@ public sealed class EvidenceGitFixtureTests
         var missing = await full.GitAsync("-C", cold, "rev-list", "--objects", "--no-object-names",
             "--missing=print", "--no-walk", anchor);
         foreach (var entry in expected)
-            missing.ShouldContain("?" + entry.Oid, entry.Path);
+            missing.ShouldContain("?" + entry.Oid, Case.Sensitive, entry.Path);
 
         await using var borrowed = await EvidenceGitFixture.CreateAsync(anchored: true, source: cold, anchor: anchor);
         (await borrowed.TreeAsync(anchor)).ShouldBe(expected);
