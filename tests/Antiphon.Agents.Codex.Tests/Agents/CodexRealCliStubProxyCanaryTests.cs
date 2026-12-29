@@ -84,11 +84,9 @@ public class CodexRealCliStubProxyCanaryTests
         result.ExitCode.ShouldBe(0, result.Combined);
         result.Combined.ShouldContain(reply);
             stub.Requests.All.ShouldAllBe(r => r.ListenPort == stub.ListenPort);
-            result.Combined.Contains(
-                    "Refusing to create helper binaries under temporary dir",
-                    StringComparison.Ordinal)
-                .ShouldBeTrue(
-                    "Codex currently warns, rather than fails, when CODEX_HOME is a per-test temporary directory.");
+            Directory.EnumerateFiles(Path.Combine(launchHome, "sessions"), "rollout-*.jsonl", SearchOption.AllDirectories)
+                .Any(path => File.ReadLines(path).Any(line => line.Contains(nonce, StringComparison.Ordinal)))
+                .ShouldBeTrue("Codex stored this turn in the fixture's temporary home");
         }
         finally
         {
