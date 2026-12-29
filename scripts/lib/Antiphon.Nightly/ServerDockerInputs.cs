@@ -9,7 +9,8 @@
 // including analyzer references. Check their project files, imported files, linked sources and resources against each
 // stage's COPY destinations before publish and that Dockerfile's effective ignore rules. Link is a logical name;
 // Include is the file on disk.
-//// It reads files only: no MSBuild evaluation, no build, no Docker, no network. Conditional items count as if they applied;
+// It reads files only: no MSBuild evaluation, build, Docker or network. Conditions are conservative except for
+// supported same-path Exists imports and the repository's tests-only ItemGroup condition.
 // a dynamic Include ($, @ or %), a wildcard Include (* or ?) that matches no file, a COPY option other than --from, --chown
 // or --chmod, or a COPY with a variable fails closed. A wildcard Include stands for the files it matches (CARD-1729). Lines on host.Out: "DOCKER INPUT missing <path> (<reason>)" for each missing input (by path), then
 // "DOCKER INPUT projects=<n> linked=<n> missing=<n>"; or one "DOCKER INPUT error: <message>". Exit 0 every input copied, 1 an
@@ -65,6 +66,10 @@ namespace Antiphon.Nightly
         private static readonly Regex Ownership = new Regex(@"^(--(?:chown|chmod)=\S+\s+)+", Insensitive);
         private static readonly Regex Token = new Regex("\"[^\"]*\"|\\S+", RegexOptions.CultureInvariant);
         private static readonly Regex Dynamic = new Regex("[$@%]", RegexOptions.CultureInvariant);
+        private const string ThisFileDirectory = "$(MSBuildThisFileDirectory)";
+        private static readonly Regex OptionalImport = new Regex(@"\A\s*Exists\(\s*(['""])(.*?)\1\s*\)\s*\z", Insensitive);
+        private const string TestsOnly =
+            "'$([System.IO.Path]::GetDirectoryName($(MSBuildProjectDirectory)))' == '$(MSBuildThisFileDirectory)tests'";
         private static readonly Regex Wildcard = new Regex("[*?]", RegexOptions.CultureInvariant);
 
         // The files an MSBuild-style wildcard include matches under the directory before its first wildcard segment.
@@ -124,11 +129,16 @@ namespace Antiphon.Nightly
             {
                 var file = files.Path.Combine(repository, dockerfile);
                 var (copies, roots) = BuildCopies(files.File.ReadAllText(file), stage);
-                var required = ImageInputs(repository, files, roots, projects, linked);
                 var ignore = files.File.Exists(file + ".dockerignore") ? file + ".dockerignore" : files.Path.Combine(repository, ".dockerignore");
                 var rules = IgnoreRules(files.File.ReadAllLines(ignore));
-                foreach (var failure in MissingInputs(repository, files, required, copies, rules))
-                    missing.Add((stage == "server-build" ? "" : dockerfile + ": ") + failure);
+                var missingReason = MissingInputReason(repository, files, copies, rules);
+                var required = ImageInputs(repository, files, roots, projects, linked, missingReason);
+                foreach (var path in required.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ThenBy(p => p, StringComparer.Ordinal))
+                {
+                    var reason = missingReason(path);
+                    if (reason != null)
+                        missing.Add((stage == "server-build" ? "" : dockerfile + ": ") + path + " (" + reason + ")");
+                }
             }
             if (linked.Count == 0) throw new InvalidOperationException("No projects or linked inputs found");
             foreach (var failure in missing) output.WriteLine("DOCKER INPUT missing " + failure);
@@ -137,47 +147,91 @@ namespace Antiphon.Nightly
         }
 
         private static HashSet<string> ImageInputs(string repository, IFileSystem files, List<string> roots,
-            HashSet<string> projects, HashSet<string> linked)
+            HashSet<string> projects, HashSet<string> linked, Func<string, string> missingReason)
         {
             var required = new HashSet<string>(StringComparer.Ordinal);
             var visited = new HashSet<(string Project, string File)>();
-            foreach (var root in roots) Visit(root, root);
-            foreach (var shared in new[] { "Directory.Build.props", "Directory.Build.targets", "global.json" })
+            var imageProjects = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var root in roots) VisitProject(root);
+            foreach (var shared in new[] { "global.json", "Directory.Packages.props" })
                 if (files.File.Exists(files.Path.Combine(repository, shared))) required.Add(shared);
+            foreach (var path in files.Directory.EnumerateFiles(repository))
+                if (string.Equals(files.Path.GetFileName(path), "NuGet.config", StringComparison.OrdinalIgnoreCase))
+                    required.Add(files.Path.GetFileName(path));
             return required;
+
+            void VisitProject(string project)
+            {
+                if (!imageProjects.Add(project)) return;
+                projects.Add(project);
+                Visit(project, project);
+                foreach (var name in new[] { "Directory.Build.props", "Directory.Build.targets" })
+                {
+                    // MSBuild finds the nearest file of each kind independently. A parent
+                    // shadowed by that file is reached only through an explicit import.
+                    var search = files.Path.GetDirectoryName(project);
+                    while (search != null)
+                    {
+                        var candidate = Normalize(files.Path.Combine(search, name));
+                        if (files.File.Exists(files.Path.Combine(repository, candidate)))
+                        {
+                            Visit(project, candidate);
+                            break;
+                        }
+                        search = search.Length == 0 ? null : files.Path.GetDirectoryName(search);
+                    }
+                }
+            }
 
             void Visit(string project, string file)
             {
                 if (!visited.Add((project, file))) return;
-                projects.Add(project);
                 required.Add(file);
                 var directory = files.Path.GetDirectoryName(project) ?? "";
+                var fileDirectory = files.Path.GetDirectoryName(file) ?? "";
                 var xml = new XmlDocument { XmlResolver = null };
                 xml.LoadXml(files.File.ReadAllText(files.Path.Combine(repository, file)));
                 foreach (XmlElement item in xml.SelectNodes("//ItemGroup/*[@Include] | //Import[@Project]"))
                 {
                     var import = item.Name == "Import";
+                    if (!import && item.ParentNode is XmlElement group &&
+                        string.Equals(group.GetAttribute("Condition").Trim(), TestsOnly, StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(files.Path.GetDirectoryName(directory), files.Path.Combine(fileDirectory, "tests"), StringComparison.Ordinal))
+                        continue;
+
                     var attribute = import ? "Project" : "Include";
                     var kind = item.Name + " " + attribute;
                     foreach (var include in item.GetAttribute(attribute).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                     {
                         // Package assets (e.g. ConPTY) arrive at restore, not through the checkout.
                         if (item.Name == "Content" && include.StartsWith("$(Pkg", StringComparison.Ordinal)) continue;
-                        if (Dynamic.IsMatch(include)) throw new InvalidOperationException("Dynamic " + kind + " needs guard support: " + include);
-                        var parent = import ? files.Path.GetDirectoryName(file) : directory;
-                        var pathInRepo = files.Path.Combine(repository, parent ?? "", include.Replace('\\', '/'));
-                        var relative = Normalize(files.Path.GetRelativePath(repository, pathInRepo).Replace('\\', '/'));
-                        if (item.Name == "ProjectReference" || import)
+                        var fromFile = include.StartsWith(ThisFileDirectory, StringComparison.OrdinalIgnoreCase);
+                        var literal = fromFile ? include.Substring(ThisFileDirectory.Length).TrimStart('/', '\') : include;
+                        if (Dynamic.IsMatch(literal)) throw new InvalidOperationException("Dynamic " + kind + " needs guard support: " + include);
+                        var parent = import || fromFile ? fileDirectory : directory;
+                        var pathInRepo = files.Path.Combine(repository, parent, literal.Replace('\', '/'));
+                        var relative = Normalize(files.Path.GetRelativePath(repository, pathInRepo).Replace('\', '/'));
+                        if (import)
                         {
-                            Visit(import ? project : relative, relative);
+                            var condition = OptionalImport.Match(item.GetAttribute("Condition"));
+                            if (condition.Success && string.Equals(condition.Groups[2].Value, include, StringComparison.Ordinal)
+                                && missingReason(relative) != null)
+                                continue;
+                            required.Add(relative);
+                            if (files.File.Exists(files.Path.Combine(repository, relative))) Visit(project, relative);
+                            continue;
+                        }
+                        if (item.Name == "ProjectReference")
+                        {
+                            VisitProject(relative);
                             continue;
                         }
                         // Also protect explicitly embedded files after a move into their consuming project.
-                        var external = directory.Length > 0 && !relative.StartsWith(directory.Replace('\\', '/') + "/", StringComparison.Ordinal);
+                        var external = directory.Length > 0 && !relative.StartsWith(directory.Replace('\', '/') + "/", StringComparison.Ordinal);
                         if (!external && item.Name != "EmbeddedResource") continue;
-                        var paths = Wildcard.IsMatch(include)
-                            ? ExpandWildcard(files, files.Path.Combine(repository, directory), include, files.Path.DirectorySeparatorChar, kind)
-                                .Select(path => files.Path.GetRelativePath(repository, path).Replace('\\', '/'))
+                        var paths = Wildcard.IsMatch(literal)
+                            ? ExpandWildcard(files, files.Path.Combine(repository, parent), literal, files.Path.DirectorySeparatorChar, kind)
+                                .Select(path => files.Path.GetRelativePath(repository, path).Replace('\', '/'))
                             : new[] { relative };
                         foreach (var path in paths)
                         {
@@ -189,16 +243,17 @@ namespace Antiphon.Nightly
             }
         }
 
-        private static IEnumerable<string> MissingInputs(string repository, IFileSystem files, HashSet<string> required,
+        private static Func<string, string> MissingInputReason(string repository, IFileSystem files,
             List<CopyRule> copies, (bool Negated, Regex Pattern)[] rules)
         {
             var separator = files.Path.DirectorySeparatorChar;
             var sources = copies.Select(copy => copy.Source).Distinct().ToDictionary(source => source, source =>
                 (IsDirectory: files.Directory.Exists(JoinPath(repository, source, separator)), Pattern: GlobPattern(source)));
-            foreach (var path in required.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ThenBy(p => p, StringComparer.Ordinal))
+            return path =>
             {
+                if (!files.File.Exists(JoinPath(repository, path, separator))) return "source absent";
+                if (IsIgnored(path, rules)) return "dockerignore excludes input";
                 var expected = "src/" + path;
-                var copied = false;
                 foreach (var copy in copies)
                 {
                     var source = copy.Source;
@@ -212,12 +267,10 @@ namespace Antiphon.Nightly
                     {
                         actual = copy.DirectoryTarget ? Normalize(copy.Target + "/" + path.Split('/')[^1]) : copy.Target;
                     }
-                    if (string.Equals(actual, expected, StringComparison.Ordinal)) { copied = true; break; }
+                    if (string.Equals(actual, expected, StringComparison.Ordinal)) return null;
                 }
-                if (!files.File.Exists(JoinPath(repository, path, separator))) yield return path + " (source absent)";
-                else if (IsIgnored(path, rules)) yield return path + " (dockerignore excludes input)";
-                else if (!copied) yield return path + " (no COPY to /" + expected + " before publish)";
-            }
+                return "no COPY to /" + expected + " before publish";
+            };
         }
 
         // COPYs must precede the first publish. One continued RUN can publish several projects.
