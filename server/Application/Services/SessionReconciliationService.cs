@@ -365,6 +365,40 @@ public sealed class SessionReconciliationService
         return closedSessionIds.Count;
     }
 
+    /// <summary>
+    /// CARD-2866. One locked write of a pass that goes on after a failure. The whole scan shares one unit of work, and a
+    /// rollback undoes the database only: the changes stay tracked, and the next save, of the alert service or a later
+    /// pass, would write them without this step's row lock and generation check. So a step that ends without its commit
+    /// (a failed save or commit, a cancellation, an early return) forgets everything tracked. The rows the pass read
+    /// before are then detached, and <see cref="LockAndReloadAsync"/> tracks the next one again before it is changed.
+    /// </summary>
+    private sealed class LockedStep : IAsyncDisposable
+    {
+        private readonly IUnitOfWork _unitOfWork;
+        private readonly ITransactionScope _transaction;
+        private bool _committed;
+
+        private LockedStep(IUnitOfWork unitOfWork, ITransactionScope transaction) =>
+            (_unitOfWork, _transaction) = (unitOfWork, transaction);
+
+        public static async Task<LockedStep> BeginAsync(IUnitOfWork unitOfWork, CancellationToken ct) =>
+            new(unitOfWork, await unitOfWork.BeginAsync(ct));
+
+        public async Task SaveAndCommitAsync(CancellationToken ct)
+        {
+            await _unitOfWork.SaveAsync(ct);
+            await _transaction.CommitAsync(ct);
+            _committed = true;
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            if (!_committed)
+                _unitOfWork.Discard();
+            return _transaction.DisposeAsync();
+        }
+    }
+
     private async Task LockAndReloadAsync(AgentSession session, CancellationToken ct)
     {
         // The original single-row lock read threw if the session disappeared after selection.
@@ -742,7 +776,7 @@ public sealed class SessionReconciliationService
         }
 
         var probedGeneration = row.StartedAt;
-        await using var transaction = await _unitOfWork.BeginAsync(ct);
+        await using var step = await LockedStep.BeginAsync(_unitOfWork, ct);
         await LockAndReloadAsync(row, ct);
         if (row.Status != SessionStatus.Failed
             || !SessionGeneration.Equal(row.StartedAt, probedGeneration)
@@ -806,8 +840,7 @@ public sealed class SessionReconciliationService
 
         try
         {
-            await _unitOfWork.SaveAsync(ct);
-            await transaction.CommitAsync(ct);
+            await step.SaveAndCommitAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
