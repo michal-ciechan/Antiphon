@@ -1136,8 +1136,24 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         Guid sessionId, TimeSpan timeout, CancellationToken ct, string? exitReasonOverride = null)
     {
         var session = GetSession(sessionId);
-        await session.KillAsync(timeout, ct, exitReasonOverride);
-        return session.ToDto();
+        if (session.PendingAdoption is null)
+        {
+            await session.KillAsync(timeout, ct, exitReasonOverride);
+            return session.ToDto();
+        }
+
+        // Retry can replace the held object with the attached one while stop waits.
+        var gate = _launchLocks.GetOrAdd(sessionId, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            var current = GetSession(sessionId);
+            if (current != session && !SessionGeneration.Equal(current.AcceptedStartedAt, session.AcceptedStartedAt))
+                throw new InvalidOperationException($"Session '{sessionId}' changed while waiting to stop.");
+            await StopUnderGateAsync(current, timeout, ct, exitReasonOverride: exitReasonOverride);
+            return current.ToDto();
+        }
+        finally { gate.Release(); }
     }
 
     /// <summary>
@@ -1191,12 +1207,12 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
                     sessionId, false, KillGenerationOutcomes.AlreadyExited, session.AcceptedStartedAt, session.ToDto().ExitReason);
             }
 
-            session.StopIntents = StopIntents;
-            await session.KillAsync(timeout, ct);
+            await StopUnderGateAsync(session, timeout, ct);
             // The bounded exit wait can finish while the child still owns its seat.
             if (!session.HasExited)
                 return new RunnerKillGenerationResult(
-                    sessionId, false, KillGenerationOutcomes.ExitUnconfirmed, session.AcceptedStartedAt);
+                    sessionId, false, KillGenerationOutcomes.ExitUnconfirmed, session.AcceptedStartedAt,
+                    Message: session.ToDto().PendingMessage);
             return new RunnerKillGenerationResult(
                 sessionId, true, KillGenerationOutcomes.Killed, session.AcceptedStartedAt, session.ToDto().ExitReason);
         }
@@ -1817,8 +1833,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         {
             try
             {
-                session.StopIntents = StopIntents;
-            await session.KillAsync(timeout, ct);
+                await StopUnderGateAsync(session, timeout, ct, release: true);
             }
             catch (Exception ex) when (ex is not OperationCanceledException && !session.TerminalReleaseInProgress)
             {
@@ -1827,7 +1842,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
 
             if (!session.HasExited)
                 throw new InvalidOperationException(
-                    $"Session '{sessionId:D}' is still live after slot release; custody was retained.");
+                    session.ToDto().PendingMessage ?? $"Session '{sessionId:D}' is still live after slot release; custody was retained.");
         }
 
         ct.ThrowIfCancellationRequested();
@@ -1901,15 +1916,13 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
                 continue;
             try
             {
-                session.StopIntents = StopIntents;
-            await session.KillAsync(timeout, ct);
+                killed.Add(await KillAsync(sessionId, timeout, ct));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogWarning(ex, "Kill-all failed for session {SessionId}", sessionId);
+                killed.Add(session.ToDto());
             }
-
-            killed.Add(session.ToDto());
         }
 
         return killed;
@@ -2063,7 +2076,7 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
                     _sessions.TryAdd(id, RunnerSession.CreatePendingConflict(new PtyHostManifest
                     {
                         SessionId = id, HostPid = 0, PipeName = "",
-                    }, _settings, _events, _logger, AdoptedHostStop.Unproven));
+                    }, _settings, _events, _logger, PtyHostHold.Unreadable));
                 continue;
             }
 
@@ -2136,42 +2149,96 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         using var attempt = _startup.Begin("pty-host-adoption", manifest.SessionId);
         await CreationEffectAsync(manifest.SessionId, "adoption");
 
-        if (manifest.HostPid > 0 && AdoptedHostStop.MayBeAlive(manifest, probe))
-        {
-            if (manifest.HostStartTimeUtc == default) WorkspaceUseGate?.MarkCensusUnknown();
-            var (session, reason) = await TryAdoptLiveHostAsync(manifest, probe, ct);
-            if (session is not null)
-            {
-                _sessions.TryAdd(manifest.SessionId, session);
-                attempt.Complete(1, session.HasExited ? "exited" : "running");
-                return true;
-            }
+        var (session, adopted) = await ResolveHostAsync(manifest, file, HostRequest.Adopt, probe, ct);
+        _sessions.TryAdd(manifest.SessionId, session);
+        attempt.Complete(adopted ? 1 : 0, adopted ? session.HasExited ? "exited" : "running"
+            : session.HasExited ? "terminal" : "held");
+        return adopted;
+    }
 
-            if (reason is not null)
+    private enum HostRequest { Adopt, Stop, Release }
+
+    // Startup owns the census. Every later transition holds the launch gate.
+    // Relaunch uses the same exit boundary as other sessions: a hold occupies the id.
+    private async Task<(RunnerSession Session, bool Adopted)> ResolveHostAsync(
+        PtyHostManifest manifest, string file, HostRequest request, IProcessLivenessProbe probe,
+        CancellationToken ct, RunnerSession? held = null, string? exitReasonOverride = null)
+    {
+        if (held is not null && manifest.HostPid == 0)
+        {
+            // An unreadable manifest provides only the id from its file name.
+            // Re-read even on release so a recovered live host cannot be forgotten.
+            var recovered = PtyHostManifest.TryLoad(file);
+            if (HasCustodyLedger && _custody.Value.Store.ReadReservations().Any(b => b.Generation.SessionId == held.SessionId))
+                return (held, false);
+            if (recovered is null || recovered.SessionId == Guid.Empty)
             {
-                var held = RunnerSession.CreatePendingConflict(manifest, _settings, _events, _logger, reason);
-                if (manifest.VerificationBinding is { } binding)
-                    held.SetCustody(_custody.Value, binding);
-                _sessions.TryAdd(manifest.SessionId, held);
-                attempt.Complete(0, "held");
-                return false;
+                if (request == HostRequest.Release)
+                {
+                    File.Delete(file);
+                    held.CompletePendingAsExited("Released");
+                }
+                return (held, false);
             }
+            if (recovered.SessionId != held.SessionId || recovered.VerificationBinding is not null
+                || WorkspaceUseGate?.IsRetiring(recovered.Cwd) == true)
+                return (held, false);
+            manifest = recovered;
+            RecordAdoptedAttempt(manifest.SessionId, manifest.AcceptedStartedAt);
+            held.Hold(manifest, AdoptedHostStop.Unproven);
         }
 
-        // The host is absent or a verified stop observed its exit. An adoption timeout
-        // never reaches this path, even when the manifest itself contains exit evidence.
-        var ownHostStop = manifest.AcceptedStartedAt is { } stoppedGeneration
-            ? StopIntents.Snapshot(manifest.SessionId, stoppedGeneration, 9) : null;
-        var exited = RunnerSession.CreateAdoptedExited(manifest, _settings, _events, _logger,
-            ownHostStop is { Target: ProcessStopTarget.Host, Outcome: ProcessStopOutcome.Issued } ? ownHostStop : null);
-        if (manifest.VerificationBinding is { } exitedBinding)
-            exited.SetCustody(_custody.Value, exitedBinding);
-        _sessions.TryAdd(manifest.SessionId, exited);
-        attempt.Complete(0, "terminal");
-        TryDeleteFile(file);
-        _logger.LogWarning("pty-host for session {SessionId} is gone; registered as Exited ({Reason})",
-            manifest.SessionId, exited.ToDto().ExitReason);
-        return false;
+        if (manifest.HostPid <= 0 || !AdoptedHostStop.MayBeAlive(manifest, probe))
+        {
+            if (held is not null)
+            {
+                held.FinishHold("ProcessVanished");
+                return (held, false);
+            }
+            var exited = RunnerSession.CreateAdoptedExited(manifest, _settings, _events, _logger);
+            if (manifest.VerificationBinding is { } binding)
+                exited.SetCustody(_custody.Value, binding);
+            TryDeleteFile(file);
+            _logger.LogWarning("pty-host for session {SessionId} is gone, registered as Exited ({Reason})",
+                manifest.SessionId, exited.ToDto().ExitReason);
+            return (exited, false);
+        }
+
+        if (request != HostRequest.Adopt)
+        {
+            ArgumentNullException.ThrowIfNull(held);
+            if (AdoptedHostStop.TryStop(manifest, AdoptedHostStop.HeldPeer(manifest), StopIntents))
+                held.FinishHold(exitReasonOverride ?? PtyExitReason.KilledByRequest.ToString());
+            else
+                _logger.LogWarning("pty_host_stop_unproven: {Reason}", held.ToDto().PendingMessage);
+            return (held, false);
+        }
+
+        if (manifest.HostStartTimeUtc == default) WorkspaceUseGate?.MarkCensusUnknown();
+        var (session, reason) = await TryAdoptLiveHostAsync(manifest, probe, ct);
+        if (session is not null) return (session, true);
+
+        if (held is null)
+        {
+            held = RunnerSession.CreatePendingConflict(manifest, _settings, _events, _logger, reason!);
+            if (manifest.VerificationBinding is { } binding)
+                held.SetCustody(_custody.Value, binding);
+        }
+        else held.Hold(manifest, reason!);
+        return (held, false);
+    }
+
+    private async Task StopUnderGateAsync(RunnerSession session, TimeSpan timeout, CancellationToken ct,
+        bool release = false, string? exitReasonOverride = null)
+    {
+        session.StopIntents = StopIntents;
+        if (session.PendingAdoption is not { } manifest)
+        {
+            await session.KillAsync(timeout, ct, exitReasonOverride);
+            return;
+        }
+        await ResolveHostAsync(manifest, PtyHostManifest.PathFor(_settings.PtyHostManifestDir, session.SessionId),
+            release ? HostRequest.Release : HostRequest.Stop, _processLiveness, ct, session, exitReasonOverride);
     }
 
     private async Task<(RunnerSession? Session, string? Pending)> TryAdoptLiveHostAsync(
@@ -2202,18 +2269,12 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
             if (ex is PtyHostPeerRefusedException)
                 return (null, PtyHostPeerPolicy.UnprovenPendingReason);
 
-            // Preserve the proven-host protocol failure path. Silence or a failed connection
-            // is never a reason to stop a session, even with a current manifest.
-            if (WorkspaceUseGate is null && ex is InvalidOperationException && session.AdoptionHelloAccepted
-                && !deadline.IsCancellationRequested && AdoptedHostStop.TryStop(manifest))
-                return (null, null);
-
             _logger.LogWarning(ex, "pty_host_stop_unproven: holding session {SessionId} for adoption", manifest.SessionId);
-            return (null, AdoptedHostStop.Unproven);
+            return (null, ex is RunnerSession.AttachResyncException ? PtyHostHold.Resync : AdoptedHostStop.Unproven);
         }
     }
 
-    private async Task RetryAdoptionAsync(RunnerSession held, IProcessLivenessProbe probe, CancellationToken ct)
+    private async Task<Guid?> RetryAdoptionAsync(RunnerSession held, IProcessLivenessProbe probe, CancellationToken ct)
     {
         var id = held.SessionId;
         var gate = _launchLocks.GetOrAdd(id, _ => new SemaphoreSlim(1, 1));
@@ -2221,19 +2282,17 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
         try
         {
             if (!_sessions.TryGetValue(id, out var current) || current != held || held.PendingAdoption is not { } manifest)
-                return;
+                return null;
 
-            var (session, reason) = await TryAdoptLiveHostAsync(manifest, probe, ct);
-            if (session is null)
-            {
-                if (reason is null) held.MarkVanishedIfDead(probe);
-                return;
-            }
+            var (session, adopted) = await ResolveHostAsync(manifest, PtyHostManifest.PathFor(_settings.PtyHostManifestDir, id),
+                HostRequest.Adopt, probe, ct, held);
+            if (!adopted) return held.HasExited ? id : null;
 
             if (_sessions.TryUpdate(id, session, held))
                 await held.DisposeAsync();
             else
                 await session.DisposeAsync();
+            return null;
         }
         finally { gate.Release(); }
     }
@@ -2345,12 +2404,15 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     /// Pending herdr sessions are not Running; use
     /// <see cref="SweepVanishedSessionsAsync"/> so the sweep can re-run the adoption bar.
     /// </summary>
-    public IReadOnlyList<Guid> SweepVanishedSessions(IProcessLivenessProbe probe)
+    public IReadOnlyList<Guid> SweepVanishedSessions(IProcessLivenessProbe probe) =>
+        SweepVanishedSessions(probe, includeHolds: true);
+
+    private IReadOnlyList<Guid> SweepVanishedSessions(IProcessLivenessProbe probe, bool includeHolds)
     {
         var marked = new List<Guid>();
         foreach (var (sessionId, session) in _sessions)
         {
-            if (session.MarkVanishedIfDead(probe))
+            if ((includeHolds || session.PendingAdoption is null) && session.MarkVanishedIfDead(probe))
             {
                 _logger.LogWarning(
                     "Liveness sweep marked session {SessionId} as Exited: its process vanished without an exit event",
@@ -2370,9 +2432,11 @@ public sealed partial class SessionRunnerRuntime : IAsyncDisposable
     public async Task<IReadOnlyList<Guid>> SweepVanishedSessionsAsync(
         IProcessLivenessProbe probe, CancellationToken ct)
     {
-        var marked = SweepVanishedSessions(probe).ToList();
-        await Task.WhenAll(_sessions.Values.Where(s => s.PendingAdoption is not null)
+        var marked = SweepVanishedSessions(probe, includeHolds: false).ToList();
+        var released = await Task.WhenAll(_sessions.Values.Where(s => s.PendingAdoption is not null)
             .Select(s => RetryAdoptionAsync(s, probe, ct)));
+        foreach (var id in released)
+            if (id.HasValue) marked.Add(id.Value);
         await _herdr.RetryPendingAsync(marked, probe, ct);
         return marked;
     }

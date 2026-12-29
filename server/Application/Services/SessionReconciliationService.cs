@@ -497,12 +497,10 @@ public sealed class SessionReconciliationService
             // CARD-2785: a pty session that is held has no Herdr to look at.
             var ptyHost = runnerSession.Pending!.StartsWith("pty_host_", StringComparison.Ordinal);
             var detail = ptyHost
-                ? $"The terminal host of session {runnerSession.SessionId} has not answered, or not proven to be it, for "
-                + $"at least {_settings.HerdrPendingAlertMinutes} minute(s) (Pending={runnerSession.Pending}). "
-                + "Input is deferred with no delivery attempt charged; the agent was not killed. "
-                + (runnerSession.Pending == "pty_host_unreachable"
-                    ? "The runner tries again once a minute while the host process lives; stop the session to end it."
-                    : "The session ends with its host process; a restart of the runner checks the host again.")
+                ? $"Session {runnerSession.SessionId} has been held for at least {_settings.HerdrPendingAlertMinutes} "
+                + $"minute(s) (Pending={runnerSession.Pending}). Input is deferred with no delivery attempt charged. "
+                + (PtyHostHold.Describe(runnerSession.Pending, runnerSession.HostPid)
+                    ?? $"Host PID {runnerSession.HostPid} does not answer. The runner retries once a minute while the host lives. You can stop the session to end it.")
                 : $"Herdr has been unreachable for session {runnerSession.SessionId} for at least "
                 + $"{_settings.HerdrPendingAlertMinutes} minute(s) (Pending={runnerSession.Pending}). "
                 + "Input is deferred with no delivery attempt charged; the session was not killed "

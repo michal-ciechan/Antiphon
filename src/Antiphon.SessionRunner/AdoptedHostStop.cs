@@ -31,6 +31,27 @@ internal static class AdoptedHostStop
 
     internal sealed record LegacyProof(PtyHostProcessIdentity Host, int? AgentPid, LinuxProcessIdentity? Agent);
 
+    // A server blocked on terminal input can still prove ownership of its listening
+    // socket. Read the kernel peer without sending a frame or waiting for a greeting.
+    public static LegacyProof? HeldPeer(PtyHostManifest manifest)
+    {
+        if (manifest.HostIdentity is not null || manifest.VerificationBinding is not null
+            || manifest.HostInstanceId is null || manifest.HostStartTimeUtc == default)
+            return null;
+        try
+        {
+            using var pipe = new NamedPipeClientStream(".", manifest.PipeName, PipeDirection.InOut,
+                PipeOptions.CurrentUserOnly);
+            pipe.Connect(250);
+            if (PtyHostPeerCredentials.Read(pipe.SafePipeHandle)?.Pid != manifest.HostPid) return null;
+            using var host = Process.GetProcessById(manifest.HostPid);
+            var identity = PtyHostProcessIdentity.TryRead(host.Id, host.MainModule?.FileName);
+            return identity is null ? null : new(identity, manifest.ChildPid,
+                manifest.ChildPid is int pid ? LinuxProcessIdentity.TryRead(pid) : null);
+        }
+        catch (Exception ex) when (Unavailable(ex)) { return null; }
+    }
+
     public static bool TryStop(PtyHostManifest manifest, LegacyProof? legacy = null,
         ProcessStopIntentStore? intents = null)
     {
@@ -55,23 +76,12 @@ internal static class AdoptedHostStop
             }
 
             if (!OperatingSystem.IsLinux()) return false;
-            using var signal = manifest.HostIdentity is null ? BindSignal(host.Id) : null;
+            using var signal = BindSignal(host.Id);
             if (!MatchesImageAndGeneration()
                 || !PtyHostLauncher.NamesSession(PtyHostLauncher.LinuxArguments(host.Id), manifest.SessionId))
                 return false;
 
-            if (manifest.HostIdentity is null)
-                return signal is not null && intents is not null
-                    && StopLegacyHost(signal, manifest, instance, legacy!, intents)
-                    && host.WaitForExit(1000);
-
-            // Current hosts own their terminal and stop over their instance socket.
-            using var pipe = new NamedPipeClientStream(".", PtyHostProcessIdentity.StopPipe(manifest.PipeName, instance),
-                PipeDirection.Out, PipeOptions.CurrentUserOnly);
-            pipe.Connect(0);
-            if (PtyHostPeerCredentials.Read(pipe.SafePipeHandle)?.Pid != host.Id) return false;
-            pipe.Write(manifest.SessionId.ToByteArray());
-            return host.WaitForExit(1000);
+            return StopLinuxHost(host, signal, manifest, instance, legacy, intents);
 
             bool MatchesImageAndGeneration() => !host.HasExited
                 && Path.GetFileName(recorded.Image) == PtyHostLauncher.HostExeName
@@ -80,26 +90,50 @@ internal static class AdoptedHostStop
         catch (Exception ex) when (Unavailable(ex)) { return false; }
     }
 
-    private static bool StopLegacyHost(AnonymousPipeServerStream host, PtyHostManifest manifest,
-        Guid instance, LegacyProof legacy, ProcessStopIntentStore intents)
+    private static bool StopLinuxHost(Process host, AnonymousPipeServerStream? signal, PtyHostManifest manifest,
+        Guid instance, LegacyProof? legacy, ProcessStopIntentStore? intents)
     {
-        // Losing the terminal sends SIGHUP, which a blocked agent can ignore.
-        // Use only the child reported on the proven connection, never a disk PID.
-        if (legacy is { AgentPid: int agentPid, Agent: { } agent })
+        // Pin the direct child while its verified parent still owns it. The old host
+        // cannot help, and even a current host's watchdog can beat terminal teardown.
+        // A disk PID on its own is never authority to signal a process.
+        var pid = manifest.ChildPid.GetValueOrDefault();
+        using var childSignal = pid > 0 ? BindSignal(pid) : null;
+        using var child = childSignal is null ? null : VerifiedChild();
+        if (host.HasExited) return false;
+
+        if (manifest.HostIdentity is not null)
+        {
+            using var pipe = new NamedPipeClientStream(".", PtyHostProcessIdentity.StopPipe(manifest.PipeName, instance),
+                PipeDirection.Out, PipeOptions.CurrentUserOnly);
+            pipe.Connect(0);
+            if (PtyHostPeerCredentials.Read(pipe.SafePipeHandle)?.Pid != host.Id) return false;
+            pipe.Write(manifest.SessionId.ToByteArray());
+            host.WaitForExit(1000);
+        }
+        if (child is not null && !child.HasExited
+            && (!Send(childSignal!, ProcessStopTarget.Child, pid, manifest.ChildStartTimeUtc)
+                || !child.WaitForExit(1000)))
+            return false;
+
+        return host.HasExited || (signal is not null
+            && Send(signal, ProcessStopTarget.Host, manifest.HostPid, manifest.HostStartTimeUtc)
+            && host.WaitForExit(1000));
+
+        Process? VerifiedChild()
         {
             try
             {
-                using var child = BindSignal(agentPid);
-                if (child is not null && LinuxProcessIdentity.TryRead(agentPid) == agent
-                    && File.ReadLines($"/proc/{agentPid}/status").Contains($"PPid:\t{manifest.HostPid}"))
-                    Send(child, ProcessStopTarget.Child, agentPid, manifest.ChildStartTimeUtc);
+                if (legacy is not null && (legacy.AgentPid != pid || legacy.Agent is null
+                    || LinuxProcessIdentity.TryRead(pid) != legacy.Agent)) return null;
+                if (!File.ReadLines($"/proc/{pid}/status").Contains($"PPid:\t{host.Id}")) return null;
+                return Process.GetProcessById(pid);
             }
-            catch (Exception ex) when (Unavailable(ex)) { /* Child may have exited. Still stop the verified host. */ }
+            catch (Exception ex) when (Unavailable(ex)) { return null; }
         }
-        return Send(host, ProcessStopTarget.Host, manifest.HostPid, manifest.HostStartTimeUtc);
 
         bool Send(AnonymousPipeServerStream bound, ProcessStopTarget target, int pid, DateTime? started)
         {
+            if (intents is null) return false;
             var stop = intents.Attempt(new()
             {
                 RequestId = Guid.NewGuid(), SessionId = manifest.SessionId, HostInstanceId = instance,
@@ -141,7 +175,21 @@ internal static class AdoptedHostStop
 
     public const string Unproven = "pty_host_stop_unproven";
 
-    // Without a start stamp only absence counts. Never use a minimum date to infer PID reuse.
-    public static bool MayBeAlive(PtyHostManifest manifest, IProcessLivenessProbe probe) =>
-        probe.IsAlive(manifest.HostPid, manifest.HostStartTimeUtc == default ? DateTime.UtcNow : manifest.HostStartTimeUtc);
+    // The legacy time window can detect absence. Recorded kernel generations
+    // also detect reuse inside it. An unreadable observation proves neither.
+    public static bool MayBeAlive(PtyHostManifest manifest, IProcessLivenessProbe probe)
+    {
+        if (!probe.IsAlive(manifest.HostPid, manifest.HostStartTimeUtc == default ? DateTime.UtcNow : manifest.HostStartTimeUtc))
+            return false;
+        if (manifest.HostIdentity is not { } expected) return true;
+        try
+        {
+            using var host = Process.GetProcessById(manifest.HostPid);
+            if (OperatingSystem.IsWindows() && manifest.HostStartTimeUtc != default
+                && host.StartTime.ToUniversalTime() != manifest.HostStartTimeUtc) return false;
+            var actual = PtyHostProcessIdentity.TryRead(host.Id, host.MainModule?.FileName);
+            return actual is null || actual == expected;
+        }
+        catch (Exception ex) when (Unavailable(ex)) { return true; }
+    }
 }

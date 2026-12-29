@@ -101,18 +101,15 @@ public sealed partial class SessionRunnerRuntime
         private PtyHostManifest? _adoptedHost;
         private AdoptedHostStop.LegacyProof? _legacyHost;
         private string? _pwshCache;
-        private PtyHostManifest? _retainedManifest;
-        internal bool AdoptionHelloAccepted { get; private set; }
         internal PtyHostManifest? PendingAdoption
         {
             get
             {
                 lock (_gate)
-                    return VerificationBinding is null && _pendingReason is AdoptedHostStop.Unproven
-                        or PtyHostIdentityRefusedException.UnprovenPendingReason or PtyHostPeerPolicy.UnprovenPendingReason
-                        ? _retainedManifest : null;
+                    return VerificationBinding is null && _pendingReason is not null ? _retainedManifest : null;
             }
         }
+        private PtyHostManifest? _retainedManifest;
         private int? _childPid;
         private DateTime _startedAt;
         private TerminalScreen? _screen;
@@ -964,6 +961,8 @@ public sealed partial class SessionRunnerRuntime
             finally { _launchFinished.TrySetResult(); }
         }
 
+        internal sealed class AttachResyncException(string message) : InvalidOperationException(message);
+
         private async Task<bool> AdoptCoreAsync(PtyHostManifest manifest, IProcessLivenessProbe probe, CancellationToken ct)
         {
             RetainCheckout(manifest.Cwd ?? TranscriptSidecar.TryLoad(TranscriptSidecar.PathFor(_settings.SessionLogPath, _sessionId))?.Cwd);
@@ -992,7 +991,6 @@ public sealed partial class SessionRunnerRuntime
             _pipeName = manifest.PipeName;
             _client = await ConnectProvenAsync("adoption", manifest.HostStartTimeUtc, probe, TimeSpan.FromSeconds(5),
                 hello => HelloNamesManifestHost(hello, manifest), ct);
-            AdoptionHelloAccepted = true;
             var legacyIdentity = AdoptedHostStop.LegacyIdentity(manifest, _client);
             // Use the runner's local clock conversion for reconnect liveness only. A forced stop
             // must use the original host evidence even if this PID now names a different process.
@@ -1045,7 +1043,7 @@ public sealed partial class SessionRunnerRuntime
 
                 // Output flooded past the ring between Status and Attach; the ansi log has it all.
                 if (attempt >= 3)
-                    throw new InvalidOperationException(
+                    throw new AttachResyncException(
                         $"Session {_sessionId}: attach kept resyncing (ring {resync.FirstAvailableSeq}..{resync.LastSeq}).");
                 RebuildInterpretationFromAnsiLog(resync.LastSeq);
                 attachAt = resync.LastSeq;
@@ -1225,8 +1223,7 @@ public sealed partial class SessionRunnerRuntime
             PtyHostManifest manifest,
             SessionRunnerSettings settings,
             SessionRunnerEventHub events,
-            ILogger logger,
-            ProcessStopIntentDto? liveHostStop = null)
+            ILogger logger)
         {
             var session = new RunnerSession(manifest.SessionId, settings, events, logger)
             {
@@ -1240,7 +1237,7 @@ public sealed partial class SessionRunnerRuntime
                 _status = "Exited",
                 _exitCode = manifest.ExitCode,
                 _exitSignal = manifest.ExitSignal,
-                _exitStopIntent = liveHostStop ?? ProcessStopIntent.Recovered(manifest.ExitStopIntent)
+                _exitStopIntent = ProcessStopIntent.Recovered(manifest.ExitStopIntent)
                     ?? (manifest.AcceptedStartedAt is { } gen ? ProcessStopIntentStore.ReadRecovered(
                         Path.Combine(settings.SessionLogPath, "pty-hosts", "stop-intents"), manifest.SessionId, gen) : null),
                 _exitReason = manifest.ExitReason ?? "ProcessVanished",
@@ -1270,17 +1267,27 @@ public sealed partial class SessionRunnerRuntime
             var session = new RunnerSession(manifest.SessionId, settings, events, logger)
             {
                 _sidecar = ReadTranscriptSidecar(settings, manifest.SessionId),
-                CheckoutPath = RunnerWorkspaceService.TryResolveFinal(manifest.Cwd ?? ""),
-                _hostPid = manifest.HostPid, _childPid = manifest.ChildPid,
-                _hostStartTimeUtc = manifest.HostStartTimeUtc,
-                _startedAt = manifest.ChildStartTimeUtc ?? manifest.CreatedAtUtc,
-                _adopted = true, _status = "Starting", _pendingReason = pendingReason,
-                _acceptedStartedAt = manifest.AcceptedStartedAt,
-                _retainedManifest = manifest.HostPid > 0 ? manifest : null,
+                _adopted = true, _status = "Starting",
             };
+            session.Hold(manifest, pendingReason);
             session._clientReady.TrySetResult(false);
             session._launchFinished.TrySetResult();
             return session;
+        }
+
+        internal void Hold(PtyHostManifest manifest, string reason)
+        {
+            lock (_gate)
+            {
+                _pendingReason = reason;
+                if (ReferenceEquals(_retainedManifest, manifest)) return;
+                _retainedManifest = reason == WorkspaceOwnershipConflictReason ? null : manifest;
+                _hostPid = manifest.HostPid;
+                _childPid = manifest.ChildPid;
+                _startedAt = manifest.ChildStartTimeUtc ?? manifest.CreatedAtUtc;
+                _acceptedStartedAt = manifest.AcceptedStartedAt;
+                RetainCheckout(manifest.Cwd);
+            }
         }
 
         /// <summary>
@@ -2119,8 +2126,9 @@ public sealed partial class SessionRunnerRuntime
         /// </summary>
         public bool MarkVanishedIfDead(IProcessLivenessProbe probe, string exitReason = "ProcessVanished")
         {
-            if (ReleaseUnprovenHostIfDead(probe))
-                return true;
+            if (PendingAdoption is { } manifest)
+                return manifest.HostPid > 0 && !AdoptedHostStop.MayBeAlive(manifest, probe)
+                    && FinishHold("ProcessVanished");
             using var paneLease = !IHerdrRunnerSessionState.HasPlacement(_herdrState) || HerdrPaneId is null ? null
                 : IHerdrRunnerSessionState.LockPane(_herdrState!, HerdrPaneId);
             int? pid;
@@ -2183,23 +2191,14 @@ public sealed partial class SessionRunnerRuntime
             return true;
         }
 
-        /// <summary>
-        /// CARD-1653 D-5 (and S2's peer refusal): a row held because its peer did not prove the manifest's identity is
-        /// released only by evidence. Once the manifest's host pid is dead at its recorded start,
-        /// the row exits as ProcessVanished, SessionExited is published once and the retained
-        /// manifest is deleted. Workspace and Herdr pending rows are not touched.
-        /// </summary>
-        private bool ReleaseUnprovenHostIfDead(IProcessLivenessProbe probe)
+        internal bool FinishHold(string reason)
         {
-            if (PendingAdoption is not { } manifest || AdoptedHostStop.MayBeAlive(manifest, probe))
-                return false;
-
             lock (_gate)
             {
                 if (_status == "Exited") return false;
                 // Delete before making the id available. A relaunch owns the next manifest.
                 TryDeleteFile(PtyHostManifest.PathFor(_settings.PtyHostManifestDir, _sessionId));
-                return CompletePendingAsExited("ProcessVanished");
+                return CompletePendingAsExited(reason);
             }
         }
 

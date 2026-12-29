@@ -325,7 +325,35 @@ public sealed record RunnerSessionDto(
     IReadOnlyList<RunnerTaskConversation>? TaskConversations = null,
     // CARD-2402 D-7: the launch's own argv carried --dangerously-skip-permissions (from the
     // runner sidecar). Null on older runners and without a sidecar; only true answers the dialog.
-    bool? PermissionBypassLaunch = null);
+    bool? PermissionBypassLaunch = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PendingMessage => PtyHostHold.Describe(Pending, HostPid);
+}
+
+public static class PtyHostHold
+{
+    public const string Unreadable = "pty_host_manifest_unreadable";
+    public const string Resync = "pty_host_attach_resync";
+
+    public static string? Describe(string? pending, int? hostPid)
+    {
+        if (pending == Unreadable)
+            return "Host PID unknown because the manifest is unreadable, so the runner rereads it each sweep and an explicit slot release clears it.";
+
+        var reason = pending switch
+        {
+            "pty_host_identity_unproven" => "the greeting did not match the recorded session or host instance",
+            "pty_host_peer_unproven" => "the socket peer could not be verified",
+            "pty_host_stop_unproven" => "the runner could not complete the connection to the host",
+            Resync => "output kept overtaking the attach request",
+            _ => null,
+        };
+        return reason is null ? null :
+            $"Host PID {hostPid?.ToString() ?? "unknown"} is held because {reason}. " +
+            "The runner retries each sweep. If stop or release cannot verify ownership, restore the host socket or wait for host exit.";
+    }
+}
 
 public sealed record RunnerBufferDto(
     Guid SessionId,
