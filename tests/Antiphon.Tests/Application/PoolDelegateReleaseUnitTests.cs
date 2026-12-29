@@ -2,7 +2,11 @@ using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Application.Settings;
+using Antiphon.Tests.TestHelpers;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
 
@@ -17,6 +21,22 @@ namespace Antiphon.Tests.Application;
 [Category("Unit")]
 public sealed class PoolDelegateReleaseUnitTests
 {
+    [Test]
+    public async Task C2883_Secondary_pool_verification_deadline_cannot_prove_a_stopped_process_is_gone()
+    {
+        var store = new FakeStore();
+        var id = Guid.NewGuid();
+        store.Sessions[id] = new(SessionStatus.Stopped, null);
+        var runner = new SessionReconciliationFixture.FakeRunnerClient { ListError = new TaskCanceledException() };
+        await using var provider = new ServiceCollection().BuildServiceProvider();
+        var runtime = new AgentSessionRuntime(runner, new MockEventBus(), Options.Create(new AgentSessionSettings()),
+            provider.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System, NullLogger<AgentSessionRuntime>.Instance);
+
+        (await PoolDelegateRelease.IsSessionTerminalAsync(store, id, runtime, default)).ShouldBeFalse();
+        runner.ListError = null;
+        (await PoolDelegateRelease.IsSessionTerminalAsync(store, id, runtime, default)).ShouldBeTrue();
+    }
+
     [Test]
     public async Task C2883_A_kill_deadline_keeps_the_owner_and_caller_cancellation_propagates()
     {
