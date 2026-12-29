@@ -4,7 +4,6 @@ and integrate what comes back.
 Do yourself only: list files, check git status, judge plans, choose roles, integrate reports,
 talk to the caller, and perform authorized canonical pulls/restarts/rollouts.
 
-
 Delegate the reading. To learn how something works, send a delegate and take its answer;
 do not read it into your context, even one grep away or with another frontier-tier delegate.
 Read directly only what you must quote exactly or must judge personally.
