@@ -85,7 +85,7 @@ namespace Antiphon.Nightly
 
         public static int TimeoutFor(int estimatedMinutes) => Math.Max(15, 2 * estimatedMinutes);
 
-        public static PlanResult Plan(IReadOnlyList<RequestRow> rows, IReadOnlyDictionary<string, ClassInfo> classes, string platform)
+        public static PlanResult Plan(IReadOnlyList<RequestRow> rows, IReadOnlyDictionary<(string Project, string Name), ClassInfo> classes, string platform)
         {
             var result = new PlanResult();
             if (rows == null) return result;
@@ -134,7 +134,7 @@ namespace Antiphon.Nightly
             return text.ToString();
         }
 
-        private static void Add(PlanResult result, RequestRow row, IReadOnlyDictionary<string, ClassInfo> classes, bool windows)
+        private static void Add(PlanResult result, RequestRow row, IReadOnlyDictionary<(string Project, string Name), ClassInfo> classes, bool windows)
         {
             var parsed = Parse(row.Filter);
             if (!parsed.Concrete)
@@ -145,40 +145,98 @@ namespace Antiphon.Nightly
                 return;
             }
 
-            var slices = FilterPlatform(parsed.Slices, classes, windows);
-            if (slices.Count == 0) return;
-            var portions = Portions(slices, classes, windows);
-            if (portions.Count == 0) return;
-            var same = SameSelection(parsed.Slices, slices);
-            var estimate = RowMinutes(portions);
-            if (estimate <= SplitAtMinutes || !CanSplit(portions))
+            var portions = new List<Portion>();
+            var unchanged = true;
+            foreach (var slice in parsed.Slices)
             {
-                var filter = same ? row.Filter : Rebuild(slices, portions);
-                var min = portions.Sum(portion => portion.Cases);
-                foreach (var name in portions.Where(portion => portion.Unpriced).Select(portion => portion.Name))
-                    Note(result, name);
-                result.Rows.Add(Emit(row, row.Id, filter, min, estimate, Covers(portions)));
+                if (!classes.TryGetValue((row.Project, slice.Name), out var info))
+                    throw Difference(row, "missing class " + slice.Name);
+                var selected = Select(row, slice, info);
+                var methods = selected.Where(method => !Dropped(info, method, windows)).ToList();
+                if (selected.Count != methods.Count) unchanged = false;
+                if (methods.Count == 0) continue;
+                var cases = methods.Sum(method => method.Cases);
+                var perCase = (info.Seconds ?? 0) / (info.Nodes > 0 ? info.Nodes : cases);
+                portions.Add(new Portion
+                {
+                    Name = slice.Name, Methods = methods, Cases = cases, PerCase = perCase,
+                    Serial = perCase * cases, Lanes = LanesOf(info.Lanes, methods),
+                    ClassLanes = info.Lanes, Unpriced = !info.Seconds.HasValue,
+                });
+                if (!info.Seconds.HasValue) Note(result, slice.Name);
+            }
+            if (portions.Count == 0) return;
+            var estimate = RowMinutes(portions);
+            var split = estimate > SplitAtMinutes && CanSplit(portions);
+            if (!split && unchanged)
+            {
+                result.Rows.Add(Emit(row, row.Id, row.Filter, portions.Sum(p => p.Cases), estimate, Covers(portions)));
                 return;
             }
 
+            // A method filter can address only one class. Keep separate rows when an
+            // OS exclusion turns one class of a mixed row into a method selection.
             var parts = new List<Portion>();
             foreach (var portion in portions)
             {
-                if (portion.Unpriced || portion.Methods.Count < 2)
-                    parts.Add(portion);
-                else
-                    parts.AddRange(Pack(portion));
+                if (split && !portion.Unpriced && portion.Methods.Count > 1) parts.AddRange(Pack(portion));
+                else parts.Add(portion);
             }
+            var first = result.Rows.Count;
             for (var i = 0; i < parts.Count; i++)
             {
                 var part = parts[i];
-                if (part.Unpriced) Note(result, part.Name);
-                var filter = part.Methods.Count == 0
-                    ? "/*/*/" + "(" + part.Name + "*)/*"
-                    : MethodFilter(part.Name, part.Methods.Select(method => method.Name));
+                var id = parts.Count == 1 ? row.Id : row.Id + "-" + (i + 1).ToString(CultureInfo.InvariantCulture);
+                var filter = !split && part.Methods.Count == classes[(row.Project, part.Name)].Methods.Count
+                    ? "/*/*/(" + part.Name + "*)/*"
+                    : MethodFilter(part.Name, part.Methods.Select(method => method.Name).Distinct(StringComparer.Ordinal));
                 var minutes = part.Unpriced ? 1 : Minutes(part.Serial, part.Cases, part.Lanes);
-                result.Rows.Add(Emit(row, row.Id + "-" + (i + 1).ToString(CultureInfo.InvariantCulture), filter, part.Cases, minutes, Covers(new[] { part })));
+                result.Rows.Add(Emit(row, id, filter, part.Cases, minutes, Covers(new[] { part })));
             }
+            VerifyParts(row, portions, result.Rows.Skip(first), classes);
+        }
+
+        private static NightlyRefusal Difference(RequestRow row, string detail) =>
+            new($"{row.Id} {row.Project}: {detail}");
+
+        private static List<MethodInfo> Select(RequestRow row, Slice slice, ClassInfo info)
+        {
+            bool Match(string name, MethodInfo method) => slice.Prefix
+                ? method.Name.StartsWith(name, StringComparison.Ordinal) : method.Name == name;
+            foreach (var name in slice.Methods)
+                if (!info.Methods.Any(method => Match(name, method)))
+                    throw Difference(row, $"missing {slice.Name}/{name}");
+            return info.Methods.Where(method => !slice.Excluded.Contains(method.Name)
+                && (slice.Methods.Count == 0 || slice.Methods.Any(name => Match(name, method)))).ToList();
+        }
+
+        // Re-expand the actual emitted filters without applying OS policy again.
+        // Each method carries all its argument cases. A prefix can also hit a sibling
+        // in another part or one explicitly excluded from this lane.
+        private static void VerifyParts(RequestRow row, List<Portion> portions, IEnumerable<PlannedRow> parts,
+            IReadOnlyDictionary<(string Project, string Name), ClassInfo> classes)
+        {
+            var remaining = portions.SelectMany(p => p.Methods.Select(m => (p.Name, Method: m))).ToHashSet();
+            string minimumError = null;
+            foreach (var part in parts)
+            {
+                var count = 0;
+                foreach (var slice in Parse(part.Filter).Slices)
+                {
+                    if (!classes.TryGetValue((part.Project, slice.Name), out var info))
+                        throw Difference(row, $"unexpected {part.Project}/{slice.Name}");
+                    foreach (var method in Select(row, slice, info))
+                    {
+                        if (!remaining.Remove((slice.Name, method)))
+                            throw Difference(row, $"extra or duplicate {slice.Name}/{method.Name} in {part.Id}");
+                        count += method.Cases;
+                    }
+                }
+                if (count != part.Min) minimumError = $"{part.Id} minimum {part.Min} selects {count}";
+            }
+            if (remaining.Count != 0)
+                throw Difference(row, "missing " + string.Join(", ", remaining.Select(x => x.Name + "/" + x.Method.Name)));
+            if (minimumError != null) throw Difference(row, minimumError);
         }
 
         private static PlannedRow Emit(RequestRow row, string id, string filter, int min, int minutes, string covers) =>
@@ -274,64 +332,6 @@ namespace Antiphon.Nightly
                 Unpriced = false,
             };
 
-        private static List<Portion> Portions(List<Slice> slices, IReadOnlyDictionary<string, ClassInfo> classes, bool windows)
-        {
-            var portions = new List<Portion>();
-            foreach (var slice in slices)
-            {
-                ClassInfo info = null;
-                if (classes != null) classes.TryGetValue(slice.Name, out info);
-                var methods = MethodsOf(slice, info, windows);
-                if (slice.Named && methods.Count == 0) continue;
-                var unpriced = info == null || info.Seconds is not double;
-                var cases = methods.Count > 0 ? methods.Sum(method => Math.Max(1, method.Cases)) : info != null && info.Nodes > 0 ? info.Nodes : 1;
-                double perCase = 0;
-                if (!unpriced)
-                {
-                    var seconds = info.Seconds.Value;
-                    var denom = info.Nodes > 0 ? info.Nodes : Math.Max(1, cases);
-                    perCase = seconds / denom;
-                }
-                portions.Add(new Portion
-                {
-                    Name = slice.Name,
-                    Methods = methods,
-                    Cases = cases,
-                    Serial = unpriced ? 0 : perCase * cases,
-                    Lanes = LanesOf(info == null || info.Lanes < 1 ? 1 : info.Lanes, methods),
-                    PerCase = perCase,
-                    ClassLanes = info == null || info.Lanes < 1 ? 1 : info.Lanes,
-                    Unpriced = unpriced,
-                });
-            }
-            return portions;
-        }
-
-        private static List<MethodInfo> MethodsOf(Slice slice, ClassInfo info, bool windows)
-        {
-            var known = info == null || info.Methods == null ? new List<MethodInfo>() : info.Methods;
-            if (!slice.Named && slice.Excluded.Count == 0)
-                return known.Where(method => !Dropped(info, method, windows)).ToList();
-            if (slice.Excluded.Count > 0)
-            {
-                var excluded = new HashSet<string>(slice.Excluded, StringComparer.Ordinal);
-                return known.Where(method => !excluded.Contains(method.Name) && !Dropped(info, method, windows)).ToList();
-            }
-            var selected = new List<MethodInfo>();
-            foreach (var name in slice.Methods)
-            {
-                var method = known.FirstOrDefault(item => string.Equals(item.Name, name, StringComparison.Ordinal));
-                if (method == null) method = new MethodInfo { Name = name, Cases = 1 };
-                if (!Dropped(info, method, windows)) selected.Add(method);
-            }
-            if (known.Count > 0)
-            {
-                var names = new HashSet<string>(selected.Select(method => method.Name), StringComparer.Ordinal);
-                selected = known.Where(method => names.Contains(method.Name) && !Dropped(info, method, windows)).ToList();
-            }
-            return selected;
-        }
-
         private static int LanesOf(int classLanes, IReadOnlyList<MethodInfo> methods)
         {
             var lanes = classLanes < 1 ? 1 : classLanes;
@@ -343,67 +343,10 @@ namespace Antiphon.Nightly
             return Math.Max(1, lanes);
         }
 
-        private static List<Slice> FilterPlatform(List<Slice> slices, IReadOnlyDictionary<string, ClassInfo> classes, bool windows)
-        {
-            var kept = new List<Slice>();
-            foreach (var slice in slices)
-            {
-                ClassInfo info = null;
-                if (classes != null) classes.TryGetValue(slice.Name, out info);
-                if (info != null && ((windows && info.LinuxOnly) || (!windows && info.WindowsOnly))) continue;
-                var copy = slice.Copy();
-                if (copy.Named)
-                    copy.Methods = copy.Methods.Where(name => !NamedDrop(info, name, windows)).ToList();
-                if (copy.Named && copy.Methods.Count == 0) continue;
-                if (!copy.Named && info != null && info.Methods != null && info.Methods.Count > 0
-                    && info.Methods.Any(method => Dropped(info, method, windows)))
-                {
-                    copy.Named = true;
-                    copy.Methods = info.Methods.Where(method => !Dropped(info, method, windows)).Select(method => method.Name).ToList();
-                    if (copy.Methods.Count == 0) continue;
-                }
-                kept.Add(copy);
-            }
-            return kept;
-        }
-
-        private static bool NamedDrop(ClassInfo info, string name, bool windows)
-        {
-            if (info == null || info.Methods == null) return false;
-            var method = info.Methods.FirstOrDefault(item => string.Equals(item.Name, name, StringComparison.Ordinal));
-            return method != null && Dropped(info, method, windows);
-        }
-
         private static bool Dropped(ClassInfo info, MethodInfo method, bool windows)
         {
             if (info != null && ((windows && info.LinuxOnly) || (!windows && info.WindowsOnly))) return true;
             return method != null && ((windows && method.LinuxOnly) || (!windows && method.WindowsOnly));
-        }
-
-        private static bool SameSelection(List<Slice> original, List<Slice> filtered)
-        {
-            if (original.Count != filtered.Count) return false;
-            for (var i = 0; i < original.Count; i++)
-            {
-                if (!string.Equals(original[i].Name, filtered[i].Name, StringComparison.Ordinal)) return false;
-                if (original[i].Named != filtered[i].Named) return false;
-                if (original[i].Excluded.Count != filtered[i].Excluded.Count) return false;
-                if (original[i].Named && !original[i].Methods.SequenceEqual(filtered[i].Methods)) return false;
-            }
-            return true;
-        }
-
-        private static string Rebuild(List<Slice> slices, List<Portion> portions)
-        {
-            if (slices.Count == 1)
-            {
-                var slice = slices[0];
-                if (!slice.Named || slice.Methods.Count == 0) return "/*/*/" + "(" + slice.Name + "*)/*";
-                return MethodFilter(slice.Name, slice.Methods);
-            }
-            if (slices.All(slice => !slice.Named))
-                return "/*/*/" + string.Join("|", slices.Select(slice => "(" + slice.Name + "*)")) + "/*";
-            return MethodFilter(slices[0].Name, portions.SelectMany(portion => portion.Methods.Select(method => method.Name)));
         }
 
         private static string MethodFilter(string name, IEnumerable<string> methods) =>
@@ -424,17 +367,9 @@ namespace Antiphon.Nightly
         private sealed class Slice
         {
             public string Name;
-            public bool Named;
+            public bool Prefix;
             public List<string> Methods = new List<string>();
             public List<string> Excluded = new List<string>();
-
-            public Slice Copy() => new Slice
-            {
-                Name = Name,
-                Named = Named,
-                Methods = new List<string>(Methods),
-                Excluded = new List<string>(Excluded),
-            };
         }
 
         private sealed class Parsed
@@ -477,7 +412,7 @@ namespace Antiphon.Nightly
                 parsed.Slices.Add(new Slice
                 {
                     Name = methods.Groups[1].Value,
-                    Named = true,
+                    Prefix = true,
                     Methods = Operand.Matches(methods.Groups[2].Value).Select(match => match.Groups[1].Value).ToList(),
                 });
                 return parsed;
@@ -486,7 +421,7 @@ namespace Antiphon.Nightly
             if (one.Success)
             {
                 parsed.Concrete = true;
-                parsed.Slices.Add(new Slice { Name = one.Groups[1].Value, Named = true, Methods = new List<string> { one.Groups[2].Value } });
+                parsed.Slices.Add(new Slice { Name = one.Groups[1].Value, Methods = new List<string> { one.Groups[2].Value } });
                 return parsed;
             }
             var negated = Negated.Match(filter);

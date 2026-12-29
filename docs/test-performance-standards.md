@@ -619,6 +619,24 @@ for the slot. The Final filters bound syntax/ownership, selector compatibility, 
 index and policy checks by class or method. The per-path audit reuses pinned inputs and
 the selector's initialized census. Neither verification requires a full test assembly.
 
+### CARD-1983 and CARD-2881 repair
+
+The new cases launch zero children on either OS, so Windows adds no process
+startup cost. The Compose fixture writes only a project, a table, an index and
+two partials to its own temporary directory. It needs both partials to test a
+call across files. The refusal cases use in-memory rows. No fixture needs Git
+history, a clock, polling or a sleep. The solution test uses one path per hand
+row and shares one lazy, read-only census with the shipped pricing tests.
+Its Linux and Windows cases use the real platform argument and match the
+emitted filters with Microsoft Testing Platform. The cases can run independently
+after initialization with no extra limiter. The selector retains the source
+texts for pricing and indexes ownership by project and class. Only changes
+confined to runner Compose files need the reader trace. The plan checks
+rewritten parts within each original row, keeping method groups intact.
+CP-9 ran the three red cases in 18.17 seconds. CP-2, CP-5 and CP-10 share
+the Scripts build on green. CP-2 covers the selector and its nightly callers,
+CP-10 covers planning and Merge, and CP-5 covers the generated index.
+
 The Antiphon board was checked on 2026-10-23; reuse these cards rather than filing duplicates:
 CARD-0856 (270-minute Windows full run; integration DB/git dominate, contended historical sample),
 CARD-1314 (duration buckets), CARD-1313 (change-aware ordinary selection and timing), CARD-1404

@@ -1,3 +1,6 @@
+using System.Reflection;
+using Microsoft.Testing.Platform.Extensions.Messages;
+using Microsoft.Testing.Platform.Requests;
 using System.Text.Json;
 using Antiphon.Nightly;
 using Shouldly;
@@ -13,27 +16,29 @@ namespace Antiphon.Tests.Scripts;
 [Category("Unit")]
 public sealed class MergeSubsetPlanTests
 {
+    // One solution census for all the shipped policy and pricing assertions. Exercise
+    // every path-based hand row without replaying a release's Git history.
+    private static readonly Lazy<MergeSubsetCatalog> Solution = new(() =>
+    {
+        var root = RepoRoot();
+        using var table = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "tests", "impacted-classes.json")));
+        var paths = table.RootElement.GetProperty("kinds").EnumerateArray()
+            .Where(kind => kind.TryGetProperty("globs", out _))
+            .Select(kind => kind.GetProperty("globs")[0].GetString()!.Replace("**", "Example").Replace("*", "Example"));
+        var options = ImpactedClassesOptions.Parse(["--merge-subset", "--path", string.Join(',', paths)], root, root);
+        using var error = new StringWriter();
+        var code = MergeSubsetCatalog.Select(options, NightlyHost.Production(TextWriter.Null, error), null, out var catalog);
+        code.ShouldBe(0, error.ToString());
+        return catalog;
+    });
+
     [Test]
     public void C2881_plan_preserves_each_compiling_project_and_partial_method_prefix()
     {
-        var root = RepoRoot();
-        var selection = ImpactedClassesRun.Select(root, "--merge-subset", "--json", "--path",
-            "Directory.Build.targets,server/Application/Services/AgentTaskDispatcher.cs,tests/live-lanes.json");
-        selection.Exit.ShouldBe(0, selection.Text);
-        using var json = JsonDocument.Parse(selection.Stdout);
-        MergeSubsetPlan.RequestRow[] Read(string lane) => json.RootElement.GetProperty(lane).EnumerateArray()
-            .Select(row => new MergeSubsetPlan.RequestRow
-            {
-                Id = row.GetProperty("id").GetString(),
-                Project = row.GetProperty("project").GetString(),
-                Filter = row.GetProperty("treenodeFilter").GetString(),
-            }).ToArray();
-        var portable = Read("filters");
-        var windows = portable.Concat(Read("windowsFilters")).ToArray();
-        var classes = MergeSubsetCatalog.Load(root, windows, null);
+        var catalog = Solution.Value;
         foreach (var platform in new[] { "linux", "windows" })
         {
-            var plan = MergeSubsetPlan.Plan(platform == "linux" ? portable : windows, classes, platform);
+            var plan = catalog.Plan(platform);
             var gate = plan.Rows.SingleOrDefault(r => r.Id == "CP-merge-subset-ReleaseGatePlatformTests");
             gate.ShouldNotBeNull(platform);
             gate.Project.ShouldBe("tests/Antiphon.Tests.Scripts");
@@ -46,6 +51,61 @@ public sealed class MergeSubsetPlanTests
             main.ShouldContain(r => r.Filter.Contains("StartupArgvMatchesProductionApplyOff")
                 || r.Filter.Contains("(LiveLaneIsolationTests*)"));
         }
+    }
+
+    [Test]
+    [Arguments("linux")]
+    [Arguments("windows")]
+    public void C2881_solution_filters_select_the_same_cases_after_pricing(string platform)
+    {
+        var catalog = Solution.Value;
+        var windows = platform == "windows";
+        var selected = windows ? catalog.Windows : catalog.Portable;
+        var plan = catalog.Plan(platform);
+        var emitted = new List<string>();
+        var inventory = catalog.Classes.ToLookup(pair => pair.Key.Project, pair => pair.Value);
+        foreach (var request in selected)
+        {
+            var parts = plan.Rows.Where(r => r.Project == request.Project &&
+                (r.Id == request.Id || r.Id.StartsWith(request.Id + "-", StringComparison.Ordinal)
+                    && int.TryParse(r.Id[(request.Id.Length + 1)..], out _))).ToArray();
+            emitted.AddRange(parts.Select(p => p.Id));
+            if (request.Id.StartsWith("CP-invariants-", StringComparison.Ordinal))
+            {
+                parts.Single().Filter.ShouldBe(request.Filter);
+                continue;
+            }
+            var cases = inventory[request.Project].SelectMany(type => type.Methods.Select(method =>
+                (Path: $"/Assembly/Namespace/{type.Name}/{method.Name}", method.Cases,
+                    Excluded: windows ? type.LinuxOnly || method.LinuxOnly : type.WindowsOnly || method.WindowsOnly))).ToArray();
+#pragma warning disable TPEXP // Same MTP matcher used by MergeHighRadiusSubsetTests.
+            static TreeNodeFilter Filter(string text) => (TreeNodeFilter)Activator.CreateInstance(typeof(TreeNodeFilter),
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, [text], null)!;
+            var bag = new PropertyBag();
+            var selector = Filter(request.Filter);
+            var expected = cases.Where(c => selector.MatchesFilter(c.Path, bag)).ToArray();
+            expected.ShouldNotBeEmpty(request.Id);
+            var actual = parts.SelectMany(part =>
+            {
+                var filter = Filter(part.Filter);
+                var found = cases.Where(c => filter.MatchesFilter(c.Path, bag)).ToArray();
+                found.Sum(c => c.Cases).ShouldBe(part.Min, part.Id);
+                return found;
+            }).ToArray();
+#pragma warning restore TPEXP
+            actual.OrderBy(c => c.Path).ShouldBe(expected.Where(c => !c.Excluded).OrderBy(c => c.Path), request.Id);
+        }
+        emitted.ShouldBe(plan.Rows.Select(r => r.Id));
+    }
+
+    [Test]
+    public void C2881_prefix_expanding_into_another_part_refuses_the_duplicate()
+    {
+        var row = ClassRow("CP-split", "tests/Antiphon.Tests", "SlowTests");
+        var classes = Classes(("SlowTests", Priced(3600, 2, 1, [Method("Same", 1), Method("SameAgain", 1)])));
+        var error = Should.Throw<NightlyRefusal>(() => MergeSubsetPlan.Plan([row], classes, "linux"));
+        error.Message.ShouldContain(row.Id);
+        error.Message.ShouldContain("SameAgain");
     }
 
     [Test]
@@ -217,7 +277,7 @@ public sealed class MergeSubsetPlanTests
             new MergeSubsetPlan.RequestRow { Id = "CP-invariants-e2e", Project = "tests/Antiphon.E2E", Filter = "/*/*.Invariants/*/*" },
             new MergeSubsetPlan.RequestRow { Id = "CP-merge-subset-mystery", Project = "tests/Antiphon.Tests", Filter = "/*/*/*/*[Category=Unit]" },
         };
-        var plan = MergeSubsetPlan.Plan(rows, new Dictionary<string, MergeSubsetPlan.ClassInfo>(), "windows");
+        var plan = MergeSubsetPlan.Plan(rows, new Dictionary<(string, string), MergeSubsetPlan.ClassInfo>(), "windows");
 
         plan.Rows.Select(row => row.EstimatedMinutes).ShouldBe(new[] { 10, 2, 8 });
         plan.Rows.ShouldAllBe(row => row.TimeoutMinutes == MergeSubsetPlan.TimeoutFor(row.EstimatedMinutes) && row.Filter == rows.Single(item => item.Id == row.Id).Filter);
@@ -246,7 +306,7 @@ public sealed class MergeSubsetPlanTests
     public void shipped_policy_keeps_the_linux_companions()
     {
         var rows = CompanionRows();
-        var classes = MergeSubsetCatalog.Load(RepoRoot(), rows, null);
+        var classes = Solution.Value.Classes;
         var linux = MergeSubsetPlan.Plan(rows, classes, "linux");
         var windows = MergeSubsetPlan.Plan(rows, classes, "windows");
 
@@ -316,11 +376,7 @@ public sealed class MergeSubsetPlanTests
         row.GetProperty("mergeWallSeconds").GetInt32().ShouldBe(3229);
         row.GetProperty("source").GetString().ShouldContain("CARD-1584");
         row.GetProperty("source").GetString().ShouldContain("ac17e9de");
-        var classes = MergeSubsetCatalog.Load(root, new[]
-        {
-            ClassRow("CP-merge-windows-e2e", "tests/Antiphon.E2E", "AgentTaskLandDeliveryE2ETests"),
-        }, null);
-        classes["AgentTaskLandDeliveryE2ETests"].Seconds.ShouldBe(3229);
+        Solution.Value.Classes[("tests/Antiphon.E2E", "AgentTaskLandDeliveryE2ETests")].Seconds.ShouldBe(3229);
     }
 
     private static int Minutes(double serialSeconds, int cases, int lanes)
@@ -341,13 +397,19 @@ public sealed class MergeSubsetPlanTests
             Methods = methods.ToList(),
         };
 
-    private static Dictionary<string, MergeSubsetPlan.ClassInfo> Classes(params (string Name, MergeSubsetPlan.ClassInfo Info)[] rows)
+    private static Dictionary<(string, string), MergeSubsetPlan.ClassInfo> Classes(params (string Name, MergeSubsetPlan.ClassInfo Info)[] rows)
     {
-        var classes = new Dictionary<string, MergeSubsetPlan.ClassInfo>(StringComparer.Ordinal);
+        var classes = new Dictionary<(string, string), MergeSubsetPlan.ClassInfo>();
         foreach (var (name, info) in rows)
         {
             info.Name = name;
-            classes[name] = info;
+            if (info.Methods.Count == 0)
+            {
+                info.Methods = CompanionRows().Where(r => r.Filter.Contains("/" + name + "/"))
+                    .Select(r => Method(r.Filter.Split('/')[4], 1)).ToList();
+                if (info.Methods.Count == 0) info.Methods.Add(Method("Only", 1));
+            }
+            classes[(name == "AgentTaskLandDeliveryE2ETests" ? "tests/Antiphon.E2E" : "tests/Antiphon.Tests", name)] = info;
         }
         return classes;
     }
