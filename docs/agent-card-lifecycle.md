@@ -76,7 +76,7 @@ Closing a card (Done or Canceled), `scripts/antiphon card close`, or archiving i
 
 The sweep still leaves a task created after the close uncanceled, including a post-Done `Mutation`. `CreateAsync` (ordinary create and a new handoff child) returns 409 `card_implementation_closed` for `Code`, `Custom`, `Debug`, `Docs`, `Merge`, `Commit`, and `Deploy` when the resolved card is Done, Canceled, or archived. That resolution includes an explicit card, the first `CARD-nnnn` in the title, the caller parent's card, and a follow-up's card. Unbound creates stay admitted. `CreateMergeTaskAsync` and `CreateCommitTaskAsync` copy the parent card and do not apply this refusal.
 
-On an ordinary create, `card_implementation_closed` and `card_admission_changed` are decided before the capacity preview and before BaseTask git errors (`worktree_base_*`). A closed card that is also at capacity returns `card_implementation_closed`. Handoff and SourceLanding keep the same decision inside the card transaction, before their capacity ensure and git.
+On an ordinary create, `card_implementation_closed` and `card_admission_changed` are decided before the capacity preview and before BaseTask git errors (`worktree_base_*`). A closed card that is also at capacity returns `card_implementation_closed`. SourceLanding makes the decision inside the card transaction before the open-gate capacity check and Git inspection. A new handoff child also makes the decision inside the card transaction. Its host-capacity check (`handoff_capacity_held`) and the fallback capacity check used when `DelegationOpenGate` is absent can refuse first. The injected open gate and Git inspection come after the card decision.
 
 ## Blocked by another card (CARD-0100)
 
