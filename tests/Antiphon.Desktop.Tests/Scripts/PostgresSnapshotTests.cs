@@ -167,6 +167,74 @@ public sealed class PostgresSnapshotTests
         Should.Throw<NightlyUsageException>(() => PostgresSnapshotOptions.Parse(["-WhatIf"])).Message.ShouldBe("unexpected argument '-WhatIf'");
     }
 
+    [Test]
+    public void Windows_default_bypasses_the_writable_local_app_data_parent()
+    {
+        var platform = new FakeSnapshotPlatform { IsWindows = true };
+        using var world = new SnapshotWorld(platform);
+        var oldParent = world.PathOf("local", "antiphon");
+        var oldStage = Path.Combine(oldParent, "postgres-snapshot-staging");
+        Directory.CreateDirectory(oldStage);
+        var sentinel = Path.Combine(oldStage, "operator-file");
+        File.WriteAllText(sentinel, "keep");
+        platform.Security[oldParent] = new SnapshotSecurity(FakeSnapshotPlatform.Me,
+        [
+            new SnapshotAclRule(FakeSnapshotPlatform.Me, "Allow", 2032127),
+            new SnapshotAclRule(FakeSnapshotPlatform.Users, "Allow", 2032127),
+        ]);
+        world.Fake = new SnapshotDockerFake { Server2 = true, Scenario = "good" };
+        string[] args = ["--execute", "--plain", "--target", "server2", "--destination", world.PathOf("backups"), "--sync-root", world.Sync];
+
+        var refused = world.Run([.. args, "--staging-path", oldStage]);
+        refused.Exit.ShouldBe(3, refused.ToString());
+        refused.Out.ShouldContain("SNAPSHOT fail exit=3 reason=staging-parent");
+        NoDocker(refused);
+
+        var snapshot = world.Run(args);
+        snapshot.Exit.ShouldBe(0, snapshot.ToString());
+        var staging = world.PathOf("antiphon-snapshot-staging");
+        Directory.Exists(staging).ShouldBeTrue();
+        Directory.GetFileSystemEntries(staging).ShouldBeEmpty();
+        File.ReadAllText(sentinel).ShouldBe("keep");
+        platform.Restricted.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void Explicit_safe_staging_wins_on_Windows()
+    {
+        using var world = new SnapshotWorld(new FakeSnapshotPlatform { IsWindows = true });
+        var dest = world.PathOf("backups");
+        var snapshot = world.Run(["--execute", "--plain", "--destination", dest, "--sync-root", world.Sync, "--staging-path", world.Stage]);
+
+        snapshot.Exit.ShouldBe(0, snapshot.ToString());
+        world.FakePlatform!.Created.Select(Path.GetDirectoryName).ShouldContain(world.Stage);
+        Directory.Exists(world.PathOf("antiphon-snapshot-staging")).ShouldBeFalse();
+    }
+
+    [Test]
+    public void Default_staging_uses_the_real_platform_and_folder_resolver()
+    {
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        using var world = new SnapshotWorld();
+        var seams = new PostgresSnapshotSeams();
+        var session = new PostgresSnapshotSession(world.Host(output, error), seams);
+        string expected;
+        if (OperatingSystem.IsWindows())
+        {
+            var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            Path.IsPathFullyQualified(profile).ShouldBeTrue();
+            expected = Path.Combine(profile, "antiphon-snapshot-staging");
+        }
+        else
+        {
+            var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            expected = Path.Combine(string.IsNullOrWhiteSpace(local) ? Path.GetTempPath() : local, "antiphon", "postgres-snapshot-staging");
+        }
+
+        session.DefaultStaging().ShouldBe(expected);
+    }
+
     // ---- the age path's plan and refusals ----
 
     [Test]

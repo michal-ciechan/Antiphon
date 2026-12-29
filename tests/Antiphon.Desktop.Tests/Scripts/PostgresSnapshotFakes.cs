@@ -256,6 +256,8 @@ internal sealed class FakeSnapshotPlatform : IPostgresSnapshotPlatform
 
     public Dictionary<string, SnapshotUnixStat> Stats { get; } = new(StringComparer.Ordinal);
 
+    public Dictionary<string, SnapshotSecurity> Security { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     public int UidValue { get; set; } = 1000;
 
     public List<string> Restricted { get; } = [];
@@ -268,9 +270,14 @@ internal sealed class FakeSnapshotPlatform : IPostgresSnapshotPlatform
 
     public bool Elevated() => false;
 
-    public SnapshotSecurity ReadSecurity(string path) => Open.Contains(Full(path))
-        ? new SnapshotSecurity(Me, [new SnapshotAclRule(Me, "Allow", 2032127), new SnapshotAclRule(Users, "Allow", 1179817, Inherited: true)])
-        : new SnapshotSecurity(Me, [new SnapshotAclRule(Me, "Allow", 2032127)]);
+    public SnapshotSecurity ReadSecurity(string path)
+    {
+        var full = Full(path);
+        if (Security.TryGetValue(full, out var security)) return security;
+        return Open.Contains(full)
+            ? new SnapshotSecurity(Me, [new SnapshotAclRule(Me, "Allow", 2032127), new SnapshotAclRule(Users, "Allow", 1179817, Inherited: true)])
+            : new SnapshotSecurity(Me, [new SnapshotAclRule(Me, "Allow", 2032127)]);
+    }
 
     public int Uid() => UidValue;
 
@@ -364,7 +371,7 @@ internal sealed class SnapshotWorld : IDisposable
             _ => null,
         },
         Platform = Platform,
-        LocalApplicationData = () => PathOf("local"),
+        FolderPath = folder => folder == System.Environment.SpecialFolder.UserProfile ? Root : PathOf("local"),
     };
 
     public PostgresSnapshotSession Session(StringWriter? output = null) => new(Host(output ?? new StringWriter(), new StringWriter()), Seams);
