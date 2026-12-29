@@ -63,8 +63,9 @@ public static class ReportWriter
         var green = model.Rows.Count(row => row.ExitCode == ExitCodes.Green);
         var skipped = model.Rows.Count(row => row.State is "skipped");
         var red = model.Rows.Count - green - skipped;
+        var builds = model.Builds.Count(build => build.State != "unused");
         text.AppendLine(
-            $"wall: {Format(model.WallSeconds)}  sequential-equivalent: {Format(model.SequentialEquivalentSeconds)}  builds: {model.Builds.Count}  max-concurrent-builds: {model.MaxConcurrentBuilds}  rows: {green} green {red} red {skipped} skipped");
+            $"wall: {Format(model.WallSeconds)}  sequential-equivalent: {Format(model.SequentialEquivalentSeconds)}  builds: {builds}  max-concurrent-builds: {model.MaxConcurrentBuilds}  rows: {green} green {red} red {skipped} skipped");
         var projects = ProjectReports.Split(model);
         foreach (var entry in projects)
             text.AppendLine($"PROJECT {entry.Project} verdict={entry.Report.Verdict} exit={entry.Report.ExitCode} rows={entry.Report.Rows.Count} receipt={entry.RelativePath}");
