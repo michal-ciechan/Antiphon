@@ -84,6 +84,28 @@ RUN mkdir -p /opt/net9-packs \
  && test -f "/opt/net9-packs/packs/Microsoft.AspNetCore.App.Ref/${NET9_PACK_VERSION}/data/FrameworkList.xml" \
  && rm /tmp/net9-sdk.tar.gz
 
+# CARD-0916: an ordinary net9.0 project takes the packs its SDK selects, and SDK 10.0.405
+# selects 9.0.23. That is the last .NET 9 release (end of life 2026-11-10). Without these
+# packs, a net9.0 restore without a package source fails with NU1100. The 9.0.20 packs above
+# stay: the cache smoke in scripts/c590-remote.sh pins them, and Fixture can run that smoke
+# in the standing runner's older image. About 71 MiB.
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS net9-default-packs
+ARG NET9_DEFAULT_SDK_VERSION=9.0.321
+ARG NET9_DEFAULT_PACK_VERSION=9.0.23
+ARG NET9_DEFAULT_SDK_SHA512=612bae8e90be6e69b65b904647b88a28d0d8c4d79ed4b208d9fdfa61ab34be57e6fd018ab46c3897dc08aad203380130e6af3e748f742a09aa11f8f189cab7e8
+RUN mkdir -p /opt/net9-default-packs \
+ && curl -fsSL -o /tmp/net9-sdk.tar.gz "https://builds.dotnet.microsoft.com/dotnet/Sdk/${NET9_DEFAULT_SDK_VERSION}/dotnet-sdk-${NET9_DEFAULT_SDK_VERSION}-linux-x64.tar.gz" \
+ && echo "${NET9_DEFAULT_SDK_SHA512}  /tmp/net9-sdk.tar.gz" | sha512sum -c - \
+ && tar --no-same-owner -xzf /tmp/net9-sdk.tar.gz -C /opt/net9-default-packs \
+      "./packs/Microsoft.NETCore.App.Ref/${NET9_DEFAULT_PACK_VERSION}" \
+      "./packs/Microsoft.NETCore.App.Host.linux-x64/${NET9_DEFAULT_PACK_VERSION}" \
+      "./packs/Microsoft.AspNetCore.App.Ref/${NET9_DEFAULT_PACK_VERSION}" \
+ && chmod 0755 "/opt/net9-default-packs/packs/Microsoft.NETCore.App.Host.linux-x64/${NET9_DEFAULT_PACK_VERSION}/runtimes/linux-x64/native/apphost" \
+ && test -f "/opt/net9-default-packs/packs/Microsoft.NETCore.App.Ref/${NET9_DEFAULT_PACK_VERSION}/data/FrameworkList.xml" \
+ && test -x "/opt/net9-default-packs/packs/Microsoft.NETCore.App.Host.linux-x64/${NET9_DEFAULT_PACK_VERSION}/runtimes/linux-x64/native/apphost" \
+ && test -f "/opt/net9-default-packs/packs/Microsoft.AspNetCore.App.Ref/${NET9_DEFAULT_PACK_VERSION}/data/FrameworkList.xml" \
+ && rm /tmp/net9-sdk.tar.gz
+
 FROM mcr.microsoft.com/dotnet/aspnet:9.0 AS runtime-base
 ARG SOURCE_REVISION=unknown
 ARG GIT_VERSION
@@ -243,6 +265,7 @@ RUN apt-get update \
 # the base survives alongside SDK 10 and runtime 10.
 COPY --from=build /usr/share/dotnet /usr/share/dotnet
 COPY --from=net9-packs /opt/net9-packs/packs/ /usr/share/dotnet/packs/
+COPY --from=net9-default-packs /opt/net9-default-packs/packs/ /usr/share/dotnet/packs/
 COPY --from=node22 /usr/local /usr/local
 # Baked, non-secret git and ssh custody configuration (D-8). The private key half never enters
 # the image; dind-entrypoint.sh materialises it on the /run/antiphon tmpfs at 0400 uid 1654,

@@ -1979,8 +1979,11 @@ The `session-testing` image now carries the .NET 9.0.20 `Microsoft.NETCore.App.R
 archive, pinned to the SHA-512 in
 the [official .NET 9 release record](https://builds.dotnet.microsoft.com/dotnet/release-metadata/9.0/releases.json)
 and checked before extraction. Archive ownership is discarded and the native apphost
-template is set to 0755 so uid 1654 can execute it. Only those three packs are copied into the final image;
-the .NET 9 SDK is not installed alongside SDK 10. `scripts/antiphon verify-card0660-codex-image`
+template is set to 0755 so uid 1654 can execute it. Only those three packs are copied into the final image.
+The same three packs at 9.0.23 come from the pinned SDK 9.0.321 archive (CARD-0916). SDK 10.0.405 selects
+them for an ordinary `net9.0` project, and 9.0.23 is the last .NET 9 release. The 9.0.20 packs stay because
+the cache smoke pins them and can run in the standing runner's older image.
+The .NET 9 SDK is not installed alongside SDK 10. `scripts/antiphon verify-card0660-codex-image`
 (`--target`, `--image`, `--source-revision`, `--results-root`, `--skip-build`)
 checks eight Codex rows, Grok, jq and, for `session-testing`, `net9-offline`:
 **11 rows**. The native row runs as uid 1654 with `--network none`, fresh task-owned
