@@ -2687,9 +2687,9 @@
     },
     {
       "path": "server/Application/Dtos/AgentTaskDtos.Ceiling.cs",
-      "classes": 101,
+      "classes": 102,
       "reason": "cap",
-      "owed": 76,
+      "owed": 77,
       "first": [
         "WorktreeDefaultContinuationTests",
         "WorktreeRetirementRaceTests",
@@ -2751,6 +2751,7 @@
         "OutboundConversionTaskTests",
         "PhoneHomeTaskCreateTests",
         "PinnedAgentKindTests",
+        "PipelineHandoffPilotTests",
         "PipelineSpeedIntegrationTests",
         "PostLandMutationAdmissionTests",
         "ProviderSignInRequiredCreateTests",
@@ -2781,9 +2782,9 @@
     },
     {
       "path": "server/Application/Dtos/AgentTaskDtos.Model.cs",
-      "classes": 94,
+      "classes": 95,
       "reason": "cap",
-      "owed": 69,
+      "owed": 70,
       "first": [
         "WorktreeRetirementRaceTests",
         "AgentTaskCallerResolutionTests",
@@ -2838,6 +2839,7 @@
         "OutboundConversionTaskTests",
         "PhoneHomeRollingRunnerTests",
         "PhoneHomeTaskCreateTests",
+        "PipelineHandoffPilotTests",
         "PipelineSpeedIntegrationTests",
         "PostLandMutationAdmissionTests",
         "ProviderSignInRequiredCreateTests",
@@ -2868,9 +2870,9 @@
     },
     {
       "path": "server/Application/Dtos/AgentTaskDtos.cs",
-      "classes": 118,
+      "classes": 119,
       "reason": "cap",
-      "owed": 93,
+      "owed": 94,
       "first": [
         "MutationAdmissionTests",
         "RemotePoolFollowUpAdmissionTests",
@@ -2945,6 +2947,7 @@
         "OutboundConversionTaskTests",
         "PhoneHomeTaskCreateTests",
         "PinnedAgentKindTests",
+        "PipelineHandoffPilotTests",
         "PipelineSpeedIntegrationTests",
         "PostLandMutationAdmissionTests",
         "ProviderSignInRequiredCreateTests",
@@ -10821,9 +10824,9 @@
     },
     {
       "path": "server/Application/Settings/DelegationSettings.cs",
-      "classes": 410,
+      "classes": 411,
       "reason": "cap",
-      "owed": 385,
+      "owed": 386,
       "first": [
         "InstructionBundleTests",
         "PostLandMutationWorktreeTests",
@@ -11054,6 +11057,7 @@
         "HostBudgetServiceTests",
         "HostEndpointTests",
         "HostOccupancySampleEndpointTests",
+        "ImpactedClassesSelectorTests",
         "InstructionBundleTests",
         "InstructionFragmentTests",
         "LandConflictResolverSpawnTests",
@@ -12532,9 +12536,9 @@
     },
     {
       "path": "server/Domain/Entities/AgentTask.cs",
-      "classes": 602,
+      "classes": 603,
       "reason": "cap",
-      "owed": 577,
+      "owed": 578,
       "first": [
         "CapacityAdmissionLifecycleTests",
         "GhostSeatReleaseTests",
@@ -12946,6 +12950,7 @@
         "Phase9TaskSupervisionNoticeStoreTests",
         "Phase9TaskWorkspaceContextStoreTests",
         "Phase9TaskWorktreeRetirementStoreTests",
+        "Phase9TerminalRunnerSeatReleaseStoreTests",
         "Phase9WatchdogStoreTests",
         "Phase9WorkspaceSlotReleaseStoreTests",
         "Phase9WorkspaceUseAdmissionStoreTests",
@@ -13127,18 +13132,18 @@
     },
     {
       "path": "server/Domain/Entities/AgentTaskLandNotification.cs",
-      "classes": 61,
+      "classes": 62,
       "reason": "cap",
-      "owed": 36,
+      "owed": 37,
       "first": [
         "CheckNoteDeliveryHandoffWorkerTests",
         "Phase9MergeHelperOutcomeStoreTests",
         "Phase9ParkAndLandNotificationStoreTests",
         "Phase9PublicationAndDistillationStoreTests",
         "Phase9RemoteSpillCourierStoreTests",
+        "Phase9TerminalRunnerSeatReleaseStoreTests",
         "SessionStatePinQueryTests",
-        "SettlementSyncRecoveryTests",
-        "AgentTaskLandReceiptWatermarkTests"
+        "SettlementSyncRecoveryTests"
       ],
       "owedClasses": [
         "AgentTaskLandHeldNotificationTests",
@@ -13165,6 +13170,7 @@
         "Phase9ParkAndLandNotificationStoreTests",
         "Phase9PublicationAndDistillationStoreTests",
         "Phase9RemoteSpillCourierStoreTests",
+        "Phase9TerminalRunnerSeatReleaseStoreTests",
         "PipelineHandoffObservationTests",
         "PostLandMutationDeliveryTests",
         "PreDispatchFailureDeliveryTests",
@@ -74247,6 +74253,7 @@
     {
       "path": "tests/Shared/NativeLinuxPolicyWitnessTests.cs",
       "classes": [
+        "ImpactedClassesSelectorTests",
         "ReleaseGatePlatformTests"
       ]
     },

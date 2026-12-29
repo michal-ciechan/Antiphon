@@ -241,6 +241,34 @@ clock. No new sleeps, repeated tree scans or global locks are needed. Fresh TRX
 confirmed the selected methods and named classes. CP-6 through CP-8 reuse CP-5's
 analyzer build. After repairs only the affected projects were rebuilt.
 
+#### Old-card repair witnesses
+
+The [six-card verification design](superpowers/plans/2026-12-29-old-card-repairs.md) groups the
+selector, receipt, seat and handoff cases by the project that compiles them. The selector cases
+run in process from path inputs and reuse the checkout's cached source texts. The Merge argument
+writes one temporary impact row. Project ownership adds one scan of immediate test-project folders
+and literal compile links per command. The selector groups linked owners once before emitting rows.
+
+The carried receipt and seat cases seed one isolated database per argument from the shared fixture.
+They use stored rows and scripted transcript input with zero per-case CLI starts. The receipt's age
+is set on the row, and the handoff endpoint uses the pilot's fake clock. The cold receipt red run
+recorded about 19 s per argument, including shared setup. The child POST reuses the in-process HTTP
+host and seeds one mismatched child. Its existing scratch repository fixture starts six Git commands
+per case after the template is ready, with three Git commands once for template initialization.
+At three Windows processes per Git command and 0.6 s per process, the per-case start budget is about
+11 s before Git work. The request returns from the recovery path before child dispatch.
+
+The two Linux-only nested Git cases copy the class's published repository template. Each copy starts
+one shell, two copy commands and one Git command. Nested setup starts one shell and two Git commands.
+The file and symlink are written in process. Preview runs the real retirement audit once per variant
+under the class's existing six-seat maximum, with private paths, Docker shim state and Git stores.
+The proof checks refusal, the absence of the disposable classification and an empty removal list.
+The Windows lane has no nested-preview process budget.
+
+The Linux Final rows build each selected project once with analyzers enabled. The policy batch reuses
+the main integration build. The new cases leave timeouts and limiter widths at their existing values.
+The checkpoint TRX resolves each parameterized witness and the named affected classes.
+
 The [CARD-0825 child environment witnesses](superpowers/plans/2026-12-29-card-0825-build-child-environment.md)
 exercise two checkpoint start records in process and one real slot child under
 the existing assembly-local limiter. Windows start cost for that child is about
