@@ -380,7 +380,9 @@ public partial class AgentTaskReplyIntegrationTests
         child.DispatchedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
         await SeedTurnAsync(childSession, DelegationReportFormatter.TaskMarker(child.Id), "No commit needed.");
-        await CreateService(factory).OnTurnEndAsync(childSession, CancellationToken.None);
+        // The parent's scope still tracks the queued child. Dispatch happened in a separate context.
+        await CreateService(C527Factory(repo.WorktreeRoot)).OnTurnEndAsync(childSession, CancellationToken.None);
+        (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == child.Id)).Status.ShouldBe(AgentTaskStatus.Succeeded);
         var warnings = await db.AgentTaskEvents.AsNoTracking().Where(e => e.AgentTaskId == child.Id
             && e.Type == AgentTaskEventType.Warning && e.Detail.Contains("upstream")).Select(e => e.Detail).ToListAsync();
         if (variant is "ahead" or "behind") warnings.ShouldBeEmpty();
