@@ -76,7 +76,12 @@ internal static class ReleaseImageInputs
             var rule = line.Trim();
             if (rule is "" or "." || line.StartsWith('#')) continue;
             var negate = rule.StartsWith('!');
-            exclusions.Add((!negate, Pattern(negate ? rule[1..].Trim() : rule)));
+            if (negate)
+            {
+                rule = rule[1..].Trim();
+                if (rule.Length == 0) throw new NightlyRefusal("bare-ignore-negation:" + ignore);
+            }
+            exclusions.Add((!negate, Pattern(rule)));
         }
         var sources = new List<Regex>();
         var all = false;

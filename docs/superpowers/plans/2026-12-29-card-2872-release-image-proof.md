@@ -32,9 +32,10 @@ Exercise SIGINT and SIGTERM with a local Docker stand-in through the CLI.
 The historical roster under docs is an input wherever COPY includes it.
 
 For the round 2 repair, CP-9 and CP-10 exercise probe interruption and a bare
-ignore negation. The affected release class and CP-6 are the repair's Final rows.
+ignore negation. CP-7 reruns both methods with the affected release class. CP-6
+covers the index and CP-3 covers the matched nightly launcher row.
 The same Docker stand-in models an image removal conflict while its container
-is alive. Each new case adds one archived fixture and two Git calls, without
+is alive. Each new case uses one private Git fixture and two Git calls, without
 real Docker or an additional test project. The separate release-pin witness
 requires built images before either release run starts.
 

@@ -199,6 +199,9 @@ public sealed class ReleaseImageProofTests
         name.ShouldBe(docker.Tags[0].Split(':')[0]);
         docker.Commands.Where(command => command[3] == "container").Single()
             .ShouldBe(["docker", "--context", "private-builder", "container", "rm", "--force", name]);
+        var removals = docker.World.Launcher.Launches.Where(launch => launch.Arguments[3] == "rm").ToArray();
+        removals.Length.ShouldBe(5);
+        removals.ShouldAllBe(launch => launch.ProtectFromCtrlC && launch.TimeoutMilliseconds > 0 && launch.TimeoutMilliseconds <= 30_000);
         Directory.Exists(docker.Leases.Last().WorkingDirectory).ShouldBeFalse();
         Launch(docker.World, docker.Pin, "Full").Refusal.ShouldBe("release-image-proof-red:probe:exit-130");
     }
@@ -324,11 +327,7 @@ public sealed class ReleaseImageProofTests
                 Commands.Add([launch.FileName, .. args]);
                 if (args[2] == "container" && args[3] == "rm" && args[4] == "--force")
                 {
-                    if (RunningContainer != args.Last()) return new NightlyLaunchResult
-                    {
-                        ExitCode = 1, StandardErrorText = $"Error response from daemon: No such container: {args.Last()}\n",
-                    };
-                    RunningContainer = null;
+                    if (RunningContainer == args.Last()) RunningContainer = null;
                     return new NightlyLaunchResult { ExitCode = 0 };
                 }
                 if (args[2] == "image" && args[3] == "rm")

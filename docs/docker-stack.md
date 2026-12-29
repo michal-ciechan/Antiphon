@@ -14,14 +14,17 @@ scripts/antiphon release-image-proof --sha <full-sha> --context <docker-context>
 
 On Windows use `scripts\antiphon.cmd` with the same flags. Choose a Docker context
 that builds Linux amd64 images with Buildx provenance enabled. Each build takes a slot
-and uses `--pull`. The command archives
+and uses `--pull`. The proof build needs internet access to pull base images and
+fetch build dependencies. The command archives
 the commit once, builds `session-testing`, `runtime`, `receipt-probe` and the root
 server in order, checks image IDs, sizes and revision labels, then runs a single
 unprivileged `session-testing` container by ID. It overrides the entrypoint,
 disables networking and uses no mounts. It checks tool versions and restores,
 builds and runs net9.0 and net10.0 apphosts using the pin's SDK policy and empty
-package sources. Ctrl+C and SIGTERM stop the leased child and run the same tag
-and scratch cleanup as other failures. The command never
+package sources. Ctrl+C and SIGTERM stop the leased child. Cleanup force-removes
+the run's named container before removing the image tags if the probe was interrupted.
+Docker cleanup shares a 30-second budget and keeps running through another Ctrl+C.
+The command removes its scratch directory and never
 pushes, invokes Compose, starts the stack or changes a deployment.
 
 The SHA-256 digest in `release-image-proof.json` covers the proof including the

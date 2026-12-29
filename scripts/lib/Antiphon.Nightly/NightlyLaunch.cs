@@ -36,6 +36,7 @@ namespace Antiphon.Nightly
     /// barriers); null takes the defaults. A Watched launch ignores them. CaptureOutput (Watched custody, unit 10 of
     /// 2026-11-22-remaining-ps1-to-csharp.md): the child's stdout and stderr are read into the result's LogText instead
     /// of shared with this process (a PowerShell "&amp; tool 2&gt;&amp;1" capture), so the caller decides what is printed.
+    /// ProtectFromCtrlC lets a Watched cleanup child finish independently of the parent's console interrupt.
     /// </summary>
     public sealed record NightlyLaunch(
         string FileName,
@@ -46,7 +47,8 @@ namespace Antiphon.Nightly
         string LogPath = null,
         NightlyCustody Custody = NightlyCustody.Watched,
         NativeProcessHooks Hooks = null,
-        bool CaptureOutput = false)
+        bool CaptureOutput = false,
+        bool ProtectFromCtrlC = false)
     {
         /// <summary>FileName and the arguments, space separated: the text of the exec trace line (Invoke-NightlyWatchedCommand's Write-NightlyTrace).</summary>
         public string CommandText => FileName + " " + string.Join(" ", Arguments ?? Array.Empty<string>());
@@ -175,11 +177,20 @@ namespace Antiphon.Nightly
             if (!string.IsNullOrEmpty(launch.LogPath))
                 throw new NotSupportedException("A Watched child writes to this process's own streams; LogPath is Owned custody's.");
             _beforeStart?.Invoke();
-            var start = new ProcessStartInfo(launch.FileName)
+            var ignoreInterruptInShell = launch.ProtectFromCtrlC && !OperatingSystem.IsWindows();
+            var start = new ProcessStartInfo(ignoreInterruptInShell ? "/bin/sh" : launch.FileName)
             {
                 UseShellExecute = false,
                 WorkingDirectory = launch.WorkingDirectory ?? "",
+                CreateNoWindow = launch.ProtectFromCtrlC,
             };
+            if (ignoreInterruptInShell)
+            {
+                start.ArgumentList.Add("-c");
+                start.ArgumentList.Add("trap '' INT; exec \"$@\"");
+                start.ArgumentList.Add("sh");
+                start.ArgumentList.Add(launch.FileName);
+            }
             foreach (var argument in launch.Arguments ?? Array.Empty<string>()) start.ArgumentList.Add(argument ?? "");
             ApplyEnvironment(start, launch.Environment);
             var lines = new List<string>();

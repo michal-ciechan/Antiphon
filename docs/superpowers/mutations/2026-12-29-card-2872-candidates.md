@@ -20,3 +20,6 @@ each change, restore it and run the same method green. Keep both TRX files.
 | PC-12 | Keep the first build's bases for every target. | `/*/*/ReleaseImageProofTests/Pulls_and_records_resolved_bases_for_each_target` | The second target loses its own resolved SDK digest. |
 | PC-13 | Skip tag cleanup for an interrupted slot. | `/*/*/ReleaseImageProofTests/Interrupted_second_build_removes_attempted_tags_and_unpack_directory` | The two attempted tags are missing from the removal list. |
 | PC-14 | Exclude all docs from the runner projection. | `/*/*/ReleaseImageProofTests/Tests_and_index_can_move_but_a_copied_roster_cannot` | A changed copied roster reaches selection. |
+| PC-15 | Skip force-removal of the probe container. | `/*/*/ReleaseImageProofTests/Interrupted_probe_removes_its_container_before_its_images` | The stand-in still holds the container and refuses the runner tag removal. |
+| PC-16 | Accept a bare ignore negation. | `/*/*/ReleaseImageProofTests/Bare_ignore_negation_refuses_before_building` | Proof starts building the malformed context. |
+| PC-17 | Drop the cleanup timeout or drop Ctrl+C protection, in separate runs. | `/*/*/ReleaseImageProofTests/Interrupted_probe_removes_its_container_before_its_images` | The cleanup launch fails its timeout or signal-protection assertion. |

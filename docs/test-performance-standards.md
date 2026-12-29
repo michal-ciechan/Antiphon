@@ -316,6 +316,18 @@ lookups. The release tests and Shadow hop share one analyzer build. The original
 eleven cases grew to twenty with the repair. The separate CLI signal witness
 uses a Docker stand-in to interrupt the second leased build.
 
+The round 2 repair adds two cases. Each starts two Git children on Linux
+and uses the same 3.6-second slow Windows estimate. The bare negation witness
+reads one adjacent ignore file and refuses before the archive or Docker work.
+The interrupted probe uses the existing four small builds in the stand-in,
+holds the runner image until its named container is removed, and refuses
+admission from the red receipt before a second Git read. Both cases seed files
+in process and use private paths. Docker cleanup and its timeout are observed
+through the fake launcher. The separate CLI witness delivers signals to a private
+process group. The repair runs the two exact red methods, then shares one
+analyzer-enabled Release build across the 22 cases in the changed class. The
+tracked-file cleanup and index invariants build in their own small project.
+
 The [CARD-2869 snapshot tests](superpowers/plans/2026-12-29-card-2869-snapshot-staging.md)
 start zero native children on either OS. Independent cases own their temporary
 paths. The fixture writes a synthetic ACL and a one-word target directly. A
