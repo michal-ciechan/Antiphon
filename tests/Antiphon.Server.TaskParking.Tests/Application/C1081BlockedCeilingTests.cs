@@ -653,6 +653,7 @@ public sealed class C1081BlockedCeilingTests
             (await built.Dispatcher.FailOverdueTasksAsync(default)).ShouldBe(1);
             var task = await h.TaskAsync();
             task.Status.ShouldBe(AgentTaskStatus.Failed);
+            task.FailureReason!.ShouldStartWith($"Inspect session {h.SessionId} and any kept checkout before retrying.");
             task.FailureReason!.ShouldContain("60 min", customMessage: "one excluded hour");
             task.FailureReason!.ShouldContain("Blocked");
             task.FailureReason!.ShouldContain("4h00m");

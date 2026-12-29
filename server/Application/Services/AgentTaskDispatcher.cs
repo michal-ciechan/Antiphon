@@ -4431,18 +4431,16 @@ public sealed partial class AgentTaskDispatcher
         // Recovery can prove a result in a retained file, but absent activity cannot prove idle.
         if (verdict.Kind == TaskDeadlinePolicy.DeadlineKind.Ceiling && !hasTranscript) return false;
 
-        // The Summary already names the clock, the phase and the last entry's age — the failure
-        // reason and the attention row are deliberately the same sentence, so a human who saw the
-        // Overdue row reads the failure it became in the words it was previewed in.
-        var reason =
-            $"{verdict.Summary} "
-            + "The task is Failed, not escalated and not retried: a bigger model cannot finish a "
-            + "task that never ends, and re-running it is your call. The session was NOT killed by the deadline. "
-            + "The pool can end an idle remote worker after two minutes of proven inactivity and keep its checkout. "
-            + $"Read session {sessionId} before deciding whether to retry.";
-        if (wait is { IsWait: true })
-            reason = verdict.Summary + $" The task is Failed. The session was not killed; its runner seat may still be occupied. An idle remote worker can later release its seat and keep the checkout. New Refine calls on this task are refused. Preserve the worktree and pending queue, then inspect session {sessionId} and its runner seat before choosing recovery.";
-        else if (_providerWait is not null && task.AgentKind == AgentKind.ClaudeCode && wait is null)
+        // The delegate's failure notice adds its own metadata and instructions. Lead with
+        // recovery and keep the reason short, retaining the exact Overdue summary.
+        var reason = wait is { IsWait: true }
+            ? $"Preserve the worktree and pending queue, then inspect session {sessionId} and its runner seat before choosing recovery. "
+                + "The session was not killed; its runner seat may still be occupied. An idle remote worker may be released with its checkout kept. "
+                + $"New Refine calls on this task are refused. {verdict.Summary}"
+            : $"Inspect session {sessionId} and any kept checkout before retrying. "
+                + "The task is Failed, not escalated and not retried. The session was NOT killed. "
+                + $"After two proven idle minutes, the pool may release a remote worker and keep its checkout. {verdict.Summary}";
+        if (_providerWait is not null && task.AgentKind == AgentKind.ClaudeCode && wait is null)
             reason += " Current provider dialog observation unavailable; the ordinary deadline still applies.";
         if (bindRefusal.Outcome == BindRefusalOutcome.UnreportedActivity)
         {
