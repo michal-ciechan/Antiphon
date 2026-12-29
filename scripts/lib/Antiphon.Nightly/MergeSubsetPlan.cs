@@ -149,12 +149,17 @@ namespace Antiphon.Nightly
 
             var portions = new List<Portion>();
             var unchanged = true;
+            // These exact release-companion filters are an intentional opt-in.
+            var companion = row.Id.StartsWith("CP-cut-companion-", StringComparison.Ordinal)
+                && row.Project == ImpactedProjects.Default
+                && RcImpactCredit.AntiphonTestsCompanion.Any(name => row.Filter == RcImpactCredit.CompanionFilter(name));
             foreach (var slice in parsed.Slices)
             {
                 if (!classes.TryGetValue((row.Project, slice.Name), out var info))
                     throw Difference(row, "missing class " + slice.Name);
                 var selected = Select(row, slice, info);
-                var methods = selected.Where(method => !Dropped(info, method, windows)).ToList();
+                var methods = selected.Where(method => !Dropped(info, method, windows)
+                    && (companion || !(info.Explicit || method.Explicit))).ToList();
                 if (selected.Count != methods.Count) unchanged = false;
                 if (methods.Count == 0) continue;
                 var cases = methods.Sum(method => method.Cases);
@@ -373,8 +378,7 @@ namespace Antiphon.Nightly
 
         private static bool Dropped(ClassInfo info, MethodInfo method, bool windows)
         {
-            return info.Explicit || method.Explicit
-                || (windows ? info.LinuxOnly || method.LinuxOnly : info.WindowsOnly || method.WindowsOnly);
+            return windows ? info.LinuxOnly || method.LinuxOnly : info.WindowsOnly || method.WindowsOnly;
         }
 
         private static string MethodFilter(string name, IEnumerable<string> methods) =>
