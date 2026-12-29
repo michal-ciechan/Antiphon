@@ -2337,13 +2337,19 @@ public sealed class AgentTaskLandService
         var start = new ProcessStartInfo { FileName = file, WorkingDirectory = cwd, UseShellExecute = false,
             CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var arg in args) start.ArgumentList.Add(arg);
-        new Antiphon.Build.BuildDriverEnvironment().Apply(start);
         if (string.Equals(file, "dotnet", StringComparison.OrdinalIgnoreCase))
         {
+            // A reusable SDK server can inherit the journal lock, or be killed with the landing's tree.
+            start.Environment["ANTIPHON_LINUX_COMPILER_POLICY"] = "0";
+            start.Environment["UseSharedCompilation"] = "false";
+            start.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+            start.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0";
+            start.Environment["DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER"] = "1";
             var leaseDir = Antiphon.Build.LeaseTempDirectory.Ambient.Value;
             if (!string.IsNullOrEmpty(leaseDir))
                 start.Environment["TMPDIR"] = leaseDir;
         }
+        new Antiphon.Build.BuildDriverEnvironment().Apply(start);
         if (observer is not null) await observer.BeforeStartAsync(ct);
         Process process;
         try

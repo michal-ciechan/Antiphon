@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "policyHash": "e7572a69a4bc722646f4970d58dc667364039b50ad76fdbb43a8b848f35bcdc0",
+  "policyHash": "ac8097f9046d6b6694604a89193b2b0819a5c40166d6c73565986d0e0c4feb57",
   "defaultSuites": [
     "antiphon",
     "tui",
@@ -79,6 +79,8 @@
     "server-post-land-mutation",
     "server-standing-sessions",
     "server-task-parking",
+    "server-dispatch-pipeline",
+    "server-dispatch-base",
     "server-review-evidence",
     "server-sessions",
     "server-runner-settlement",
@@ -174,6 +176,8 @@
         "server-post-land-mutation",
         "server-standing-sessions",
         "server-task-parking",
+        "server-dispatch-pipeline",
+        "server-dispatch-base",
         "server-review-evidence",
         "server-sessions",
         "server-runner-settlement",
@@ -274,6 +278,8 @@
         "server-post-land-mutation",
         "server-standing-sessions",
         "server-task-parking",
+        "server-dispatch-pipeline",
+        "server-dispatch-base",
         "server-review-evidence",
         "server-sessions",
         "server-runner-settlement",
@@ -1060,7 +1066,7 @@
           "owner": "CARD-1323"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-dispatch-base",
           "class": "AgentTaskDispatchBaseGuardTests",
           "methods": [
             "C1213_RemoteSourceLandingKeepsLegacyIdentity"
@@ -2908,6 +2914,8 @@
     "tests/Antiphon.Server.PostLandMutation.Tests/Antiphon.Server.PostLandMutation.Tests.csproj",
     "tests/Antiphon.Server.StandingSessions.Tests/Antiphon.Server.StandingSessions.Tests.csproj",
     "tests/Antiphon.Server.TaskParking.Tests/Antiphon.Server.TaskParking.Tests.csproj",
+    "tests/Antiphon.Server.DispatchPipeline.Tests/Antiphon.Server.DispatchPipeline.Tests.csproj",
+    "tests/Antiphon.Server.DispatchBase.Tests/Antiphon.Server.DispatchBase.Tests.csproj",
     "tests/Antiphon.Server.ReviewEvidence.Tests/Antiphon.Server.ReviewEvidence.Tests.csproj",
     "tests/Antiphon.Server.Sessions.Tests/Antiphon.Server.Sessions.Tests.csproj",
     "tests/Antiphon.Server.RunnerSettlement.Tests/Antiphon.Server.RunnerSettlement.Tests.csproj",
@@ -3511,6 +3519,20 @@
       "name": "Antiphon.Server.TaskParking.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.TaskParking.Tests",
+      "mode": "unattended"
+    },
+    "server-dispatch-pipeline": {
+      "project": "tests/Antiphon.Server.DispatchPipeline.Tests/Antiphon.Server.DispatchPipeline.Tests.csproj",
+      "name": "Antiphon.Server.DispatchPipeline.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.DispatchPipeline.Tests",
+      "mode": "unattended"
+    },
+    "server-dispatch-base": {
+      "project": "tests/Antiphon.Server.DispatchBase.Tests/Antiphon.Server.DispatchBase.Tests.csproj",
+      "name": "Antiphon.Server.DispatchBase.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.DispatchBase.Tests",
       "mode": "unattended"
     },
     "server-review-evidence": {
@@ -4232,6 +4254,18 @@
     {
       "role": "primary",
       "consumers": [],
+      "project": "tests/Antiphon.Server.DispatchPipeline.Tests/Antiphon.Server.DispatchPipeline.Tests.csproj",
+      "reason": "Smaller builds group 4c gives the tests of the dispatch pipeline, its holds, admission and handoffs, their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.DispatchBase.Tests/Antiphon.Server.DispatchBase.Tests.csproj",
+      "reason": "Smaller builds group 4a gives the tests of the base of a dispatched worktree their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
       "project": "tests/Antiphon.Server.ReviewEvidence.Tests/Antiphon.Server.ReviewEvidence.Tests.csproj",
       "reason": "Smaller builds group 5a gives the tests of the review evidence, the verification rounds and the interim verification their own nightly and rc suite."
     },
@@ -4315,7 +4349,7 @@
     }
   ],
   "selectionCatalog": {
-    "hash": "e5ca2e5a65f5c26110405ddf475ec3f359227e95a727b4227083a8fb1efbcb9f",
+    "hash": "4a420981714bcc05e34e7e08dc3bbff7b4c86dcaccbca6c48f92a8161b4f1757",
     "path": "tests/test-selection-policy.json"
   }
 }

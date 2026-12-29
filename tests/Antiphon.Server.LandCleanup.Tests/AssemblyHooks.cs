@@ -16,7 +16,7 @@ internal static partial class AssemblyHooks
     {
         // Check each limiter in the assembly that owns it.
         RequireLimiter<ProcessSpawnLimit>(typeof(AgentTaskLandHalfResetWindowsTests), typeof(AgentTaskLandRegistrationSafetyWindowsTests),
-            typeof(AgentTaskLandRemoteSourceRetentionDTests));
+            typeof(AgentTaskLandRemoteSourceRetentionDTests), typeof(AgentTaskWorktreeLockOutcomeTests));
         RequireLimiter<GitProcessSpawnLimit>(typeof(AgentTaskLandAdoptionConcurrencyTests), typeof(AgentTaskLandCheckpointMatrixTests),
             typeof(AgentTaskLandCleanupSafetyTests), typeof(AgentTaskLandHalfResetTests), typeof(AgentTaskLandPersistenceFailureTests),
             typeof(AgentTaskLandRegistrationSafetyTests), typeof(AgentTaskLandRemovalMatrixTests), typeof(AgentTaskLandRemoteSourceRetentionATests),
@@ -27,7 +27,7 @@ internal static partial class AssemblyHooks
         // AgentTaskLandCheckpointWorkerTests of Antiphon.Tests and not in this git-only matrix.
         if (typeof(AgentTaskLandCheckpointMatrixTests).GetMethod("C665_WorkerDeathKeepsRecordedTreeAcrossActualRegistrationDrop") is not null)
             throw new InvalidOperationException("The worker-death cases belong to AgentTaskLandCheckpointWorkerTests.");
-        return WebTestAssemblyBootstrap.InitializeAsync(context);
+        return WebTestAssemblyBootstrap.InitializeAsync(context, warmAdditionalModel: WebTestAssemblyBootstrap.WarmBridgeModel);
     }
 
     [After(Assembly)]

@@ -249,6 +249,13 @@ and verify the exact remote SHA. First, on that pin, run
 `scripts\antiphon.cmd qualification-invariant-preflight --merge --expected-source-sha <pin>` from the candidate
 checkout root; any failure or missing proof (a stale `tests/derived-impact-index.json` included) refuses the pin at
 once, before selection or launch (CARD-2706). Repair on the rc line and journal the new pin.
+**Before the cuts start**, run all RepositoryInvariant rows on that pin with
+`scripts\antiphon.cmd qualification-invariant-preflight --expected-source-sha <pin>`
+on Windows. Then run
+`scripts\antiphon.cmd release-image-proof --sha <pin> --context <docker-context> --output "<root>\candidates\<id>"`
+or copy an intact green `release-image-proof.json` there if the image inputs are unchanged.
+Repeat on every repair pin. A missing, red, damaged or different-tree receipt refuses
+the new run. Follow [the pin prerequisites](../../../docs/release-gates.md#before-the-cuts-card-2872).
 Follow the [Impact procedure](../../../docs/release-gates.md#impact-qualification-and-human-publication-card-2607).
 For a first cut add `-SelectionMode Impact -BaselineSha <base> -ImpactSelectionPath <uncapped-json>`.
 After repairs use the printed `LAUNCH` arguments from `qualification-plan-restart`, including
@@ -287,12 +294,11 @@ wrapper's console and wrote its log through a `1>` wrapper buffer; the run itsel
 - `qualification-preflight --checkout-root <checkout>` runs on the checkout before the starter.
   It refuses (exit 2) `longpaths-not-enabled` with the same fix command when local
   `core.longpaths` is not `true`. It does not change the checkout.
-- Optionally run `scripts\antiphon.cmd qualification-invariant-preflight --expected-source-sha <full-HEAD>`
-  from the candidate checkout root before launch (`scripts/antiphon` on sh). Omit `--merge` for the full
-  repository invariant selection; the required `--merge` check above stays first. The command runs strict checkpoints serially with analyzers and
+- Omit `--merge` for the required full invariant sweep after the early subset.
+  The command runs strict checkpoints serially with analyzers and
   waits for completion. Windows includes native rows. Other hosts name outstanding Windows IDs
   and exit nonzero when any remain. Keep the generated plan, run ID, report path, SHA, counts,
-  exit and all failed or unexecuted IDs. This optional diagnostic grants no cut or qualification
+  exit and all failed or unexecuted IDs. Stop on any such ID. This prerequisite grants no cut or qualification
   credit. It never starts qualification, reads or takes `run.lock`, or changes launch state.
 - `qualification-start-supervisor --task-root <task-dir> --launch-record <task-dir>\launch-record.json
   --log-root <candidate>\logs --state-root <state-dir> --run-id <id>` copies the built CLI into

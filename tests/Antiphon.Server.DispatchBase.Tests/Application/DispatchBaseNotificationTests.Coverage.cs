@@ -762,7 +762,7 @@ public partial class DispatchBaseNotificationTests
         if (reason == "sibling-hold")
         {
             sibling.LandRequestedAt = DateTime.UtcNow.AddMinutes(-1);
-            await AgentTaskDispatchBaseGuardTests.SeedPendingSiblingLandAsync(db, repo, sibling);
+            await DispatchBaseSeed.SeedPendingSiblingLandAsync(db, repo, sibling);
         }
         if (reason == "invalid-ref") task.WorktreeBaseRequestedRef = "no-such-c508-ref";
         if (reason == "optional-expiry")

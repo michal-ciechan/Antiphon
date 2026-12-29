@@ -5,6 +5,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Git;
 using Antiphon.Tests.Scripts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
@@ -562,7 +563,7 @@ public class LandGeneratedArtifactTests
         public int Calls { get; private set; }
         public List<string> Worktrees { get; } = [];
 
-        public Task<DerivedImpactRegenResult> RegenerateAsync(string landWorktree, CancellationToken ct)
+        public Task<DerivedImpactRegenResult> RegenerateAsync(string landWorktree, LandingVerifier.IndexObserver observer, CancellationToken ct)
         {
             Calls++;
             Worktrees.Add(landWorktree);
@@ -579,7 +580,7 @@ public class LandGeneratedArtifactTests
     {
         public int Calls { get; private set; }
 
-        public Task<DerivedImpactRegenResult> RegenerateAsync(string landWorktree, CancellationToken ct)
+        public Task<DerivedImpactRegenResult> RegenerateAsync(string landWorktree, LandingVerifier.IndexObserver observer, CancellationToken ct)
         {
             Calls++;
             return Task.FromResult(new DerivedImpactRegenResult(false, false, reason, 1));

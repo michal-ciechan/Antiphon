@@ -1,5 +1,7 @@
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.SessionRunner.Contracts;
+using Microsoft.Extensions.Logging;
 
 namespace Antiphon.Server.Application.Services;
 
@@ -76,8 +78,17 @@ public sealed partial class AgentTaskDispatcher
             if (!terminal) _bootWedgePending?.Mark(task.Id);
             try
             {
-                if (!await _sessions.KillGenerationAsync(sessionId, generation, SessionTerminationSource.SystemRequest, ct))
+                try
+                {
+                    if (!await _sessions.KillGenerationAsync(sessionId, generation, SessionTerminationSource.SystemRequest, ct))
+                        return MissingBriefResult.Unclear;
+                }
+                catch (Exception ex) when (RunnerDeadline.Expired(ex, ct))
+                {
+                    _logger.LogWarning("Runner {RunnerId} did not confirm the stop of session {SessionId}, deferring brief recovery",
+                        session.RunnerId ?? PhoneHomeProtocol.LocalRunnerId, sessionId);
                     return MissingBriefResult.Unclear;
+                }
                 if (terminal)
                     return MissingBriefResult.Released;
 

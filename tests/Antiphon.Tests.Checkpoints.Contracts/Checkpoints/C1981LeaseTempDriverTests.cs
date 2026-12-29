@@ -90,6 +90,10 @@ public sealed class C1981LeaseTempDriverTests : CheckpointTestBase
             try
             {
                 var child = int.Parse((await host.StandardOutput.ReadLineAsync(cancellationToken))!);
+                // The shell reports the PID at fork. Until exec, the child can still look like a pty host.
+                var command = $"/proc/{child}/cmdline";
+                while (!(await File.ReadAllTextAsync(command, cancellationToken)).StartsWith("sleep\0", StringComparison.Ordinal))
+                    await Task.Delay(20, cancellationToken);
                 RunsStill(child).ShouldBeTrue();
                 host.HasExited.ShouldBeFalse();
                 peer.HasExited.ShouldBeFalse();

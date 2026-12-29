@@ -33,9 +33,9 @@ public class AgentTaskWorktreeContinuityTests
         await repo.GitAsync("push", "-u", "origin", "master");
         var targetBefore = (await repo.GitReadAsync("rev-parse", "master")).Trim();
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = AgentTaskDispatchBaseGuardTests.CreateContext(schema);
-        var card = await AgentTaskDispatchBaseGuardTests.SeedCardAsync(db, "CARD-0442");
-        var source = await AgentTaskDispatchBaseGuardTests.SeedKeptSiblingAsync(
+        await using var db = DispatchBaseSeed.CreateContext(schema);
+        var card = await DispatchBaseSeed.SeedCardAsync(db, "CARD-0442");
+        var source = await DispatchBaseSeed.SeedKeptSiblingAsync(
             db, repo, card.Id, "A", startRef: "master");
         AgentTask? parent = null;
         if (scenario == "inherited_parent")
@@ -230,12 +230,12 @@ public class AgentTaskWorktreeContinuityTests
         await repo.GitAsync("remote", "add", "origin", remote.Path);
         await repo.GitAsync("push", "-u", "origin", "master");
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = AgentTaskDispatchBaseGuardTests.CreateContext(schema);
-        var card = await AgentTaskDispatchBaseGuardTests.SeedCardAsync(db, "CARD-0442");
+        await using var db = DispatchBaseSeed.CreateContext(schema);
+        var card = await DispatchBaseSeed.SeedCardAsync(db, "CARD-0442");
         var (land, worktrees) = WorktreeLandKit.CreateLand(db, repo);
         var task = await WorktreeLandKit.SeedSucceededWorktreeAsync(
             db, worktrees, repo, card.Id);
-        var sibling = await AgentTaskDispatchBaseGuardTests.SeedKeptSiblingAsync(
+        var sibling = await DispatchBaseSeed.SeedKeptSiblingAsync(
             db, repo, card.Id, scenario == "uncertain_sibling" ? "L" : "X", startRef: "master");
         if (scenario == "uncertain_sibling")
         {

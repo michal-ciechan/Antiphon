@@ -1,5 +1,49 @@
 # Self-contained Docker stack (CARD-0590)
 
+## Release image proof (CARD-2872)
+
+Before the cuts start, run **all RepositoryInvariant rows** on the pin with
+`scripts\antiphon.cmd qualification-invariant-preflight --expected-source-sha <pin>`
+on Windows. The early `--merge` subset alone leaves rows outstanding.
+Follow the [candidate procedure](release-gates.md#before-the-cuts-card-2872)
+and run the image proof from the repository root.
+
+```sh
+scripts/antiphon release-image-proof --sha <full-sha> --context <docker-context> --output "<root>/candidates/<id>"
+```
+
+On Windows use `scripts\antiphon.cmd` with the same flags. Choose a Docker context
+that builds Linux amd64 images with Buildx provenance enabled. Each build takes a slot
+and uses `--pull`. The proof build needs internet access to pull base images and
+fetch build dependencies. The command archives
+the commit once, builds `session-testing`, `runtime`, `receipt-probe` and the root
+server in order, checks image IDs, sizes and revision labels, then runs a single
+unprivileged `session-testing` container by ID. It overrides the entrypoint,
+disables networking and uses no mounts. It checks tool versions and restores,
+builds and runs net9.0 and net10.0 apphosts using the pin's SDK policy and empty
+package sources. Ctrl+C and SIGTERM stop the leased child. Cleanup force-removes
+the run's named container before removing the image tags if the probe was interrupted.
+Docker cleanup shares a 30-second budget and keeps running through another Ctrl+C.
+The command removes its scratch directory and never
+pushes, invokes Compose, starts the stack or changes a deployment.
+
+The SHA-256 digest in `release-image-proof.json` covers the proof including the
+built SHA, Git modes and object IDs, context membership, target measurements,
+checks and result. Schema 2 records the base image URIs and SHA-256 digests
+from each build's [Buildx metadata](https://docs.docker.com/reference/cli/docker/buildx/build/#metadata-file).
+Missing base evidence fails the proof. Compare receipts to see a tag move.
+Admission checks the recorded build offline. Rebuild to refresh bases or replace
+an earlier schema.
+
+`ReleaseImageInputs.Read` selects tracked blobs from the pin for both the archive
+and admission. Each Dockerfile uses its own adjacent `.dockerignore` when present,
+otherwise the root rules. Local `COPY` paths narrow the selection. The three runner
+targets share `COPY . .`, so even nested documentation and rosters can count.
+The server takes only the paths it copies. The active Dockerfile and ignore file
+are included in each context. Unsupported input syntax, links and submodules in
+the selection require a review of the projection before building. Give the command sole ownership
+of its scratch directory, tags and receipt. Concurrent outside writes are unsupported.
+
 ## Staged server2 rolling rollout (CARD-0934)
 
 The SHA deployed to AppHost and server2 is the current `rc/YYYY-MM-DD` tip, never master

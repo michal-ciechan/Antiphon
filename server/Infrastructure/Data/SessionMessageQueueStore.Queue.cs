@@ -486,7 +486,8 @@ public sealed partial class SessionMessageQueueStore
                 m.Status == QueuedMessageStatus.Pending && m.DeliveryAttempts >= maxAttempts,
                 m.NoteHeader,
                 false,
-                (string?)null,
+                m.Status == QueuedMessageStatus.Pending && m.LastWithholdReason == ISessionMessageQueueStore.InboxFileUnwritable
+                    ? m.LastWithholdReason : null,
                 m.Status == QueuedMessageStatus.Sent,
                 m.LastDeliveryStartedAt,
                 (string?)null))

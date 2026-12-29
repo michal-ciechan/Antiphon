@@ -31,13 +31,13 @@ public class DelegateScriptWorktreeBaseTests
         using var repo = new ScratchGitRepo("c442-v15");
         await repo.CommitFileAsync("seed.txt", "M\n");
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
-        await using var db = AgentTaskDispatchBaseGuardTests.CreateContext(schema);
-        var card = await AgentTaskDispatchBaseGuardTests.SeedCardAsync(db, "CARD-0442");
-        var source = await AgentTaskDispatchBaseGuardTests.SeedKeptSiblingAsync(db, repo, card.Id, "A");
+        await using var db = DispatchBaseSeed.CreateContext(schema);
+        var card = await DispatchBaseSeed.SeedCardAsync(db, "CARD-0442");
+        var source = await DispatchBaseSeed.SeedKeptSiblingAsync(db, repo, card.Id, "A");
         if (scenario == "wait")
         {
             source.LandRequestedAt = DateTime.UtcNow;
-            await AgentTaskDispatchBaseGuardTests.SeedPendingSiblingLandAsync(db, repo, source);
+            await DispatchBaseSeed.SeedPendingSiblingLandAsync(db, repo, source);
         }
         await db.SaveChangesAsync();
         var sourceSha = (await repo.GitReadAsync("rev-parse", source.WorktreeBranch!)).Trim();
@@ -100,7 +100,7 @@ public class DelegateScriptWorktreeBaseTests
                 run.Output.ShouldContain("Retry or select a base explicitly");
                 break;
         }
-        await using var verify = AgentTaskDispatchBaseGuardTests.CreateContext(schema);
+        await using var verify = DispatchBaseSeed.CreateContext(schema);
         var created = await verify.AgentTasks.AsNoTracking().SingleAsync(t =>
             t.Id == relay.CreatedTaskId);
         created.Status.ShouldBe(AgentTaskStatus.Queued);

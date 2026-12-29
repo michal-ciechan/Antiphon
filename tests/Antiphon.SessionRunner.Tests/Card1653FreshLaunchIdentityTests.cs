@@ -1,3 +1,4 @@
+using Antiphon.PtyHost.Client;
 using Antiphon.PtyHost.Protocol;
 using Antiphon.SessionRunner.Contracts;
 using Antiphon.TestSupport;
@@ -50,7 +51,7 @@ public class Card1653FreshLaunchIdentityTests
         var logger = new PtyHostStrangerWorld.RecordingLogger();
         await using var peer = await PtyHostFakeHost.FakePeer.StartAsync(sessionId,
             new HelloAckMessage(PtyHostProtocol.Version, "c1653-fake", ackSession, ackStatus, [], ackInstance));
-        var runtime = new SessionRunnerRuntime(Options.Create(settings), logger);
+        await using var runtime = new SessionRunnerRuntime(Options.Create(settings), logger);
         var pidFile = Path.Combine(root, "fake-host.pid");
         try
         {
@@ -74,7 +75,7 @@ public class Card1653FreshLaunchIdentityTests
             }
 
             File.Exists(pidFile).ShouldBeTrue("the fake host source ran");
-            var hostPid = int.Parse((await LiveFixtureText.ReadWithRetryAsync(pidFile)).Trim());
+            var hostPid = (await PtyHostFakeHost.ReadIdentityAsync(pidFile)).Pid;
             var probe = new SystemProcessLivenessProbe();
             var deadline = DateTime.UtcNow.AddSeconds(5);
             while (probe.IsAlive(hostPid, DateTime.UtcNow) && DateTime.UtcNow < deadline)
@@ -83,10 +84,117 @@ public class Card1653FreshLaunchIdentityTests
         }
         finally
         {
-            if (File.Exists(pidFile)
-                && int.TryParse((await LiveFixtureText.ReadWithRetryAsync(pidFile)).Trim(), out var pid))
-                try { using var host = System.Diagnostics.Process.GetProcessById(pid); host.Kill(); } catch { }
-            await runtime.DisposeAsync();
+            await PtyHostFakeHost.StopPublishedAsync(pidFile);
         }
+    }
+
+    /// <summary>CARD-2295: the published fake host is stopped even when the kernel has no pidfd.</summary>
+    [Test]
+    public async Task Stop_published_ends_a_live_host(CancellationToken cancellationToken)
+    {
+        var root = TestSessionLogRoot.Create("c1653-launch");
+        var source = PtyHostFakeHost.WriteFakeHostSource(root);
+        var pidFile = Path.Combine(root, "fake-host.pid");
+        var identity = default(FixtureProcessIdentity);
+        var started = false;
+        try
+        {
+            using var launcher = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                Path.Combine(source, PtyHostLauncher.HostExeName))
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            })!;
+            await launcher.WaitForExitAsync(cancellationToken);
+            var stderr = await launcher.StandardError.ReadToEndAsync(cancellationToken);
+            launcher.ExitCode.ShouldBe(0, stderr);
+            identity = await PtyHostFakeHost.ReadIdentityAsync(pidFile);
+            started = true;
+            SameGeneration(identity.Pid, identity.StartTime).ShouldBeTrue("the published host is still the process the launcher started");
+
+            await PtyHostFakeHost.StopPublishedAsync(pidFile);
+
+            SameGeneration(identity.Pid, identity.StartTime).ShouldBeFalse("a live published host is stopped");
+        }
+        finally
+        {
+            if (started) KillSameGeneration(identity.Pid, identity.StartTime);
+        }
+    }
+
+    /// <summary>CARD-2295: a live process whose start time is not the published one is not signalled.</summary>
+    [Test]
+    public async Task Stop_published_does_not_signal_a_different_start_time(CancellationToken cancellationToken)
+    {
+        var sleepPath = File.Exists("/usr/bin/sleep") ? "/usr/bin/sleep" : "/bin/sleep";
+        using var sleep = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(sleepPath, "60")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        })!;
+        var root = TestSessionLogRoot.Create("c1653-launch");
+        var pidFile = Path.Combine(root, "fake-host.pid");
+        try
+        {
+            var stat = await File.ReadAllTextAsync($"/proc/{sleep.Id}/stat", cancellationToken);
+            LinuxProcessIdentity.TryParseStartTicks(stat, out var start).ShouldBeTrue();
+            var other = start > 0 ? start - 1 : start + 1;
+            var forged = Retimed(stat, other);
+            LinuxProcessIdentity.TryParseStartTicks(forged, out var publishedStart).ShouldBeTrue();
+            publishedStart.ShouldBe(other);
+            await File.WriteAllTextAsync(pidFile, forged, cancellationToken);
+
+            await PtyHostFakeHost.StopPublishedAsync(pidFile);
+
+            sleep.HasExited.ShouldBeFalse("a process with another start time is not signalled");
+            SameGeneration(sleep.Id, start).ShouldBeTrue("the original process is still the occupant of that pid");
+        }
+        finally
+        {
+            try
+            {
+                if (!sleep.HasExited) sleep.Kill();
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+            }
+        }
+    }
+
+    private static bool SameGeneration(int pid, long startTicks)
+    {
+        try
+        {
+            var stat = File.ReadAllText($"/proc/{pid}/stat");
+            if (!LinuxProcessIdentity.TryParseStartTicks(stat, out var ticks) || ticks != startTicks)
+                return false;
+            var state = stat[stat.LastIndexOf(')') + 2];
+            return state is not ('Z' or 'X');
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or IOException)
+        {
+            return false;
+        }
+    }
+
+    private static void KillSameGeneration(int pid, long startTicks)
+    {
+        if (!SameGeneration(pid, startTicks)) return;
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(pid);
+            process.Kill();
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+        }
+    }
+
+    private static string Retimed(string stat, long startTicks)
+    {
+        var endName = stat.LastIndexOf(')');
+        var fields = stat[(endName + 2)..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        fields[19] = startTicks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return string.Concat(stat.AsSpan(0, endName + 2), string.Join(' ', fields));
     }
 }

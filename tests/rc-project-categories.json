@@ -592,6 +592,12 @@
     "tests/Antiphon.Server.TaskParking.Tests/Antiphon.Server.TaskParking.Tests.csproj": [
       "server"
     ],
+    "tests/Antiphon.Server.DispatchPipeline.Tests/Antiphon.Server.DispatchPipeline.Tests.csproj": [
+      "server"
+    ],
+    "tests/Antiphon.Server.DispatchBase.Tests/Antiphon.Server.DispatchBase.Tests.csproj": [
+      "server"
+    ],
     "tests/Antiphon.Server.ReviewEvidence.Tests/Antiphon.Server.ReviewEvidence.Tests.csproj": [
       "server"
     ],
@@ -710,6 +716,8 @@
     "tests/Antiphon.Server.PostLandMutation.Tests/Antiphon.Server.PostLandMutation.Tests.csproj",
     "tests/Antiphon.Server.StandingSessions.Tests/Antiphon.Server.StandingSessions.Tests.csproj",
     "tests/Antiphon.Server.TaskParking.Tests/Antiphon.Server.TaskParking.Tests.csproj",
+    "tests/Antiphon.Server.DispatchPipeline.Tests/Antiphon.Server.DispatchPipeline.Tests.csproj",
+    "tests/Antiphon.Server.DispatchBase.Tests/Antiphon.Server.DispatchBase.Tests.csproj",
     "tests/Antiphon.Server.ReviewEvidence.Tests/Antiphon.Server.ReviewEvidence.Tests.csproj",
     "tests/Antiphon.Server.Sessions.Tests/Antiphon.Server.Sessions.Tests.csproj",
     "tests/Antiphon.Server.RunnerSettlement.Tests/Antiphon.Server.RunnerSettlement.Tests.csproj",

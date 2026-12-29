@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
+using static Antiphon.Tests.Application.DispatchBaseSeed;
 
 namespace Antiphon.Tests.Application;
 

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Management;
 using System.Text.Json;
 using Antiphon.Agents.Pty;
@@ -86,21 +87,22 @@ public sealed class CodexCommandLengthSessionTests
         int? hop2Target = null)
     {
         RealCliStubGate.SkipIfNotEligible(AgentKind.Codex);
-        var shim = NpmShimPath();
+        var configuredExe = Environment.GetEnvironmentVariable(HeadedCodexGate.ExeOverrideEnv);
+        var executable = string.IsNullOrWhiteSpace(configuredExe) ? NpmShimPath() : Path.GetFullPath(configuredExe);
         developer ??= hop2Target is null ? CodexInstructionFixtures.Incident : null;
 
         string? controlInstructions = null;
         if (controlDeveloper is not null)
-            controlInstructions = await LaunchOnceAsync(shim, controlDeveloper, ptyBackend, compareFixture: controlDeveloper);
+            controlInstructions = await LaunchOnceAsync(executable, controlDeveloper, ptyBackend, compareFixture: controlDeveloper);
 
         var incidentInstructions = await LaunchOnceAsync(
-            shim, developer, ptyBackend, compareFixture: developer, hop2Target: hop2Target);
+            executable, developer, ptyBackend, compareFixture: developer, hop2Target: hop2Target);
         if (compareBaseInstructions && controlInstructions is not null)
             controlInstructions.ShouldBe(incidentInstructions);
     }
 
     private static async Task<string?> LaunchOnceAsync(
-        string shim,
+        string executable,
         string? developer,
         string ptyBackend,
         string? compareFixture,
@@ -133,7 +135,7 @@ public sealed class CodexCommandLengthSessionTests
         args.AddRange(["-c", "disable_paste_burst=true"]);
         if (hop2Target is int target)
         {
-            developer = FitHop2Payload(shim, cwd, env, args, target);
+            developer = FitHop2Payload(executable, cwd, env, args, target);
             compareFixture = developer;
         }
 
@@ -144,7 +146,7 @@ public sealed class CodexCommandLengthSessionTests
         var options = Options.Create(new AgentRegistrySettings
         {
             DefaultDefinition = "codex",
-            Definitions = { ["codex"] = new AgentDefinition { Kind = "Codex", Exe = shim } },
+            Definitions = { ["codex"] = new AgentDefinition { Kind = "Codex", Exe = executable } },
             CodexReadyQuietPeriodMs = 1_000,
             CodexReadyMaxWaitMs = 60_000,
             CodexDoneQuietPeriodMs = 3_000,
@@ -160,7 +162,7 @@ public sealed class CodexCommandLengthSessionTests
                 new AgentLaunchSpec(
                     "codex",
                     AgentKind.Codex,
-                    shim,
+                    executable,
                     args,
                     env,
                     cwd,
@@ -170,10 +172,15 @@ public sealed class CodexCommandLengthSessionTests
                 CancellationToken.None);
 
             var pid = adapter.Pid ?? throw new InvalidOperationException("runner DTO has no child pid");
-            var (name, commandLine) = QueryProcess(pid);
-            name.ShouldBe("node.exe");
-            commandLine.ShouldContain(@"\bin\codex.js");
-            commandLine.ShouldNotContain("codex.cmd");
+            var (image, commandLine) = QueryProcess(pid);
+            if (executable.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                image.ShouldBe(executable, StringCompareShould.IgnoreCase);
+            else
+            {
+                Path.GetFileName(image).ShouldBe("node.exe", StringCompareShould.IgnoreCase);
+                commandLine.ShouldContain(CodexScriptPath(executable), Case.Insensitive);
+                commandLine.ShouldNotContain("codex.cmd");
+            }
 
             (await adapter.WaitForReadyAsync(CancellationToken.None)).ShouldBeTrue();
             // Near-cap (~30k) argv can leave the TUI quiet after splash while it is still
@@ -216,7 +223,7 @@ public sealed class CodexCommandLengthSessionTests
 
             var killed = await adapter.KillAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
             killed.ShouldBeTrue();
-            AssertNoProcessMentions($"127.0.0.1:{stub.ListenPort}");
+            await AssertNoProcessMentionsAsync($"127.0.0.1:{stub.ListenPort}");
 
             return ExtractInstructions(strings);
         }
@@ -251,26 +258,18 @@ public sealed class CodexCommandLengthSessionTests
     }
 
     private static string FitHop2Payload(
-        string shim,
+        string executable,
         string cwd,
         IReadOnlyDictionary<string, string> env,
         IReadOnlyList<string> prefix,
         int hop2Target)
     {
-        var shimDir = Path.GetDirectoryName(shim)!;
-        var js = Path.GetFullPath(Path.Combine(shimDir, "node_modules", "@openai", "codex", "bin", "codex.js"));
-        if (!File.Exists(js))
-            throw new SkipTestException($"codex.js not found at {js}");
-        var native = ResolveNative(shimDir) ?? throw new SkipTestException("vendored codex.exe not found");
-        var sibling = Path.Combine(shimDir, "node.exe");
-        var node = File.Exists(sibling)
-            ? Path.GetFullPath(sibling)
-            : WindowsCommandLine.ResolveExecutable("node.exe", cwd, new Dictionary<string, string>(env, StringComparer.OrdinalIgnoreCase));
-
+        var direct = executable.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+        var shimDir = Path.GetDirectoryName(executable)!;
+        var native = direct ? executable : ResolveNative(shimDir) ?? throw new SkipTestException("vendored codex.exe not found");
         var filler = new string('A', Math.Max(100, hop2Target));
         var payload = CodexInstructionFixtures.StartSentinel + filler;
         IReadOnlyList<string> UserArgs() => [.. prefix, "developer_instructions=" + payload];
-        IReadOnlyList<string> Hop1Args() => Prepend(js, UserArgs());
 
         var hop2 = WindowsCommandLine.Measure(native, UserArgs());
         if (hop2 > hop2Target)
@@ -278,6 +277,15 @@ public sealed class CodexCommandLengthSessionTests
         else
             payload += new string('A', hop2Target - hop2);
         WindowsCommandLine.Measure(native, UserArgs()).ShouldBe(hop2Target);
+        if (direct) return payload;
+
+        var js = CodexScriptPath(executable);
+        if (!File.Exists(js)) throw new SkipTestException($"codex.js not found at {js}");
+        var sibling = Path.Combine(shimDir, "node.exe");
+        var node = File.Exists(sibling)
+            ? sibling
+            : WindowsCommandLine.ResolveExecutable("node.exe", cwd, new Dictionary<string, string>(env, StringComparer.OrdinalIgnoreCase));
+        IReadOnlyList<string> Hop1Args() => Prepend(js, UserArgs());
 
         var hop1 = WindowsCommandLine.Measure(node, Hop1Args());
         if (hop1 > CodexLaunchProblemTypes.TransportCeilingChars)
@@ -327,16 +335,20 @@ public sealed class CodexCommandLengthSessionTests
         return null;
     }
 
-    private static (string Name, string CommandLine) QueryProcess(int pid)
+    private static string CodexScriptPath(string shim) =>
+        Path.Combine(Path.GetDirectoryName(shim)!, "node_modules", "@openai", "codex", "bin", "codex.js");
+
+    private static (string Image, string CommandLine) QueryProcess(int pid)
     {
         using var searcher = new ManagementObjectSearcher(
-            $"SELECT Name, CommandLine FROM Win32_Process WHERE ProcessId={pid}");
-        foreach (ManagementObject obj in searcher.Get())
+            $"SELECT ExecutablePath, CommandLine FROM Win32_Process WHERE ProcessId={pid}");
+        using var processes = searcher.Get();
+        foreach (ManagementObject obj in processes)
         {
             using (obj)
             {
                 return (
-                    obj["Name"]?.ToString() ?? "",
+                    obj["ExecutablePath"]?.ToString() ?? "",
                     obj["CommandLine"]?.ToString() ?? "");
             }
         }
@@ -344,17 +356,33 @@ public sealed class CodexCommandLengthSessionTests
         throw new InvalidOperationException($"Win32_Process pid {pid} not found");
     }
 
-    private static void AssertNoProcessMentions(string needle)
+    private static async Task AssertNoProcessMentionsAsync(string needle)
+    {
+        var elapsed = Stopwatch.StartNew();
+        var remaining = FindProcessesMentioning(needle);
+        while (remaining.Count != 0 && elapsed.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            await Task.Delay(250);
+            remaining = FindProcessesMentioning(needle);
+        }
+        remaining.ShouldBeEmpty("the Codex process tree still carries the fixture's stub endpoint");
+    }
+
+    private static List<uint> FindProcessesMentioning(string needle)
     {
         using var searcher = new ManagementObjectSearcher("SELECT ProcessId, CommandLine FROM Win32_Process");
-        foreach (ManagementObject obj in searcher.Get())
+        using var processes = searcher.Get();
+        var remaining = new List<uint>();
+        foreach (ManagementObject obj in processes)
         {
             using (obj)
             {
                 var cmd = obj["CommandLine"]?.ToString() ?? "";
-                cmd.Contains(needle, StringComparison.OrdinalIgnoreCase).ShouldBeFalse(cmd);
+                if (cmd.Contains(needle, StringComparison.OrdinalIgnoreCase))
+                    remaining.Add((uint)obj["ProcessId"]);
             }
         }
+        return remaining;
     }
 
     private static IEnumerable<string> WalkStrings(JsonElement el)

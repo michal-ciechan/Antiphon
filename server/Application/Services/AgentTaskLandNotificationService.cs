@@ -279,7 +279,7 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
             // CARD-0544 D-9: a Completion may legitimately be rendered (distilled, shrunk, batched,
             // spilled); its receipt compares the committed wire rendering instead of the raw Body.
             // Other kinds keep the immutable body, including when the queue typed its owned
-            // spill pointer: the pointer is receipt only while its file still has those bytes.
+            // spill pointer: that is the receipt when the pointer leads to those bytes (CARD-2880).
             var expected = note.Body;
             TaskCompletionNotification.Delivery? rendering = null;
             if (TaskCompletionNotification.HasSnapshot(note))
@@ -307,28 +307,22 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
             }
             else if (row.Body != note.Body)
             {
-                var ownedPointer = row.Body.Contains(TypedBodySpill.PointerHeadline, StringComparison.Ordinal)
-                    && row.Body.Contains(TypedBodySpill.InboxRelativePath(row.Id.ToString("D")),
-                        StringComparison.Ordinal);
-                if (ownedPointer)
+                if (OwnedSpillPointer.Is(row))
                 {
-                    var saved = row.RemoteSpillBody;
-                    if (saved is null)
-                    {
-                        var cwd = await store.SessionCwdByIdAsync(session, ct);
-                        if (!string.IsNullOrWhiteSpace(cwd))
-                        {
-                            var path = TypedBodySpill.InboxAbsolutePath(cwd, row.Id.ToString("D"));
-                            if (File.Exists(path)) saved = await File.ReadAllTextAsync(path, ct);
-                        }
-                    }
-                    if (saved != note.Body)
+                    // The file lies with the session the row was typed to, and that must be the session scanned below:
+                    // the note's own, or the one a new conversation of the standing agent carried the row to.
+                    // Its folder is read only when the row no longer holds the text.
+                    var leads = (row.AgentSessionId == deliveredTo || ReceiptScanTarget.FollowsQueueDestination(note, row, row.Body))
+                        && await OwnedSpillPointer.LeadsToAsync(row, note.Body, note.ContentDigest,
+                            row.RemoteSpillBody is null ? await store.SessionFolderByIdAsync(row.AgentSessionId, ct) : null, ct);
+                    if (!leads)
                     {
                         note.LastErrorCode = "queue_pointer_content_mismatch";
                         note.LastErrorAt = now;
                         await uow.SaveAsync(ct);
                         return;
                     }
+                    if (note.LastErrorCode == "queue_pointer_content_mismatch") note.LastErrorCode = null;
                     expected = row.Body;
                 }
                 else note.LastErrorCode = "queue_payload_changed_unconfirmed";
@@ -558,20 +552,32 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
     /// <summary>
     /// Looks for an already committed prompt on the session that owns the receipt. A carried
     /// completion must use its new destination, just as it does during ordinary reconciliation.
+    /// CARD-2880: a prompt with the row's own pointer counts only when the pointer leads to the note's text. When the
+    /// file cannot be read just now, the note is kept and asked again.
     /// </summary>
     private async Task<bool> HasStoredReceiptAsync(AgentTaskLandNotification note, SessionQueuedMessage row, CancellationToken ct)
     {
         if (row.LastDeliveryBaselineSequence is null && row.LastDeliveryStartedAt is null) return false;
         var target = ReceiptScanTarget.FollowsCarriedCompletion(note, row)
-            || ReceiptScanTarget.FollowsQueueDestination(note, row, note.Body)
+            || ReceiptScanTarget.FollowsQueueDestination(note, row, OwnedSpillPointer.Is(row) ? row.Body : note.Body)
             ? row.AgentSessionId : note.ParentSessionId;
         if (target is not Guid session || session == Guid.Empty) return false;
         var tolerance = (supervision?.Value ?? new SupervisionSettings()).DeliveryVerification.UnobservableBaselineConfirmClockToleranceSeconds;
         var expected = new HashSet<string>(StringComparer.Ordinal) { note.Body, row.Body };
+        var ownPointer = row.Body != note.Body && OwnedSpillPointer.Is(row);
         if (TaskCompletionNotification.TryReadDelivery(note.CompletionDeliveryJson) is { } rendering)
+        {
             expected.Add(rendering.WireText);
+            ownPointer &= rendering.WireText != row.Body;
+        }
         foreach (var text in expected)
-            if (await store.FindReceiptAsync(session, note, row, text, tolerance, ct) is not null) return true;
+        {
+            if (await store.FindReceiptAsync(session, note, row, text, tolerance, ct) is null) continue;
+            if (!ownPointer || text != row.Body) return true;
+            var folder = row.RemoteSpillBody is null ? await store.SessionFolderByIdAsync(row.AgentSessionId, ct) : null;
+            if (await OwnedSpillPointer.FindContentAsync(row, note.Body, note.ContentDigest, folder, ct)
+                is OwnedSpillPointer.FileContent.Same or OwnedSpillPointer.FileContent.Unknown) return true;
+        }
         return false;
     }
 

@@ -459,24 +459,21 @@ public sealed partial class ImpactedClassesSelectorTests
 
     private static readonly string[] LandPublicationClasses = ["AgentTaskLandNotificationRecoveryTests"];
 
-    private static readonly string[] LandNotificationClasses = ["PreDispatchFailureDeliveryTests"];
+    private static readonly string[] DispatchPipelineClasses = ["PreDispatchFailureDeliveryTests"];
 
     private static readonly string[] ExpectationClasses = ["ExpectationDebtTests"];
 
     // CARD-1820. Undeclared classes stay on this Linux row. The hand windows:only e2e class does not.
     private const string LandNotificationDerivedFilter =
-        "/*/*/(AgentTaskDispatchBaseGuardTests*)"
-        + "|(AgentTaskReplyIntegrationTests*)"
+        "/*/*/(AgentTaskReplyIntegrationTests*)"
         // CARD-2422: the layering-guard row selects the guard for every server source path.
-        + "|(C1729LayeringGuardTests*)"
-        + "|(DispatchBaseNotificationTests*)"
-        + "|(PreDispatchFailureDeliveryTests*)/*";
+        + "|(C1729LayeringGuardTests*)/*";
 
     private const string LandDeliveryDerivedFilter =
         "/*/*/(AgentTaskLandHeldNotificationTests*)|(AgentTaskLandMonitoringTests*)"
         + "|(AgentTaskLandNotificationParkFollowUpTests*)|(AgentTaskLandNotificationPersistenceTests*)"
         + "|(AgentTaskLandNotificationReconcileLoadTests*)|(AgentTaskLandNotificationRescanTests*)"
-        + "|(AgentTaskLandQueueAgingTests*)|(AgentTaskLandQueuedReceiptTests*)|(AgentTaskLandReceiptTests*)"
+        + "|(AgentTaskLandQueueAgingTests*)|(AgentTaskLandQueuedReceiptTests*)|(AgentTaskLandReceiptPointerTests*)|(AgentTaskLandReceiptTests*)"
         + "|(AgentTaskLandReceiptWatermarkSafetyTests*)|(AgentTaskLandReceiptWatermarkTests*)|(AgentTaskLandSweepTests*)"
         + "|(C0747LandReceiptReplayTests*)/*";
 
@@ -585,21 +582,22 @@ public sealed partial class ImpactedClassesSelectorTests
             .Where(line => line.StartsWith("treenodeFilter=", StringComparison.Ordinal))
             .ToArray();
         lines.ShouldBe(["treenodeFilter=" + LandNotificationDerivedFilter]);
-        foreach (var name in LandNotificationClasses)
-            lines[0].ShouldContain("(" + name + "*)", Case.Sensitive, name);
 
         var ran = await RunAsync(root, "--path", path, "--json");
         ran.Exit.ShouldBe(0, ran.Text);
         using var json = JsonDocument.Parse(ran.Stdout);
         json.RootElement.GetProperty("treenodeFilter").GetString().ShouldBe(LandNotificationDerivedFilter);
-        // The sweep and the prune tests (CARD-2878) exercise receipt delivery. The displaced readers stay in the capped remainder.
+        // The sweep, the prune tests (CARD-2878) and the pointer tests (CARD-2880) exercise receipt delivery. The displaced readers stay in the capped remainder.
         var owed = json.RootElement.GetProperty("owed").EnumerateArray().Single(row => row.GetProperty("path").GetString() == path);
         Strings(owed, "first").ShouldContain("AgentTaskCommitEndpointTests");
         Strings(owed, "first").ShouldContain("CheckNoteDeliveryHandoffTests");
+        Strings(owed, "first").ShouldContain("C0747QueueRowExpiryTests");
         // The printed treenodeFilter stays the Antiphon.Tests row; the E2E row is the Linux probe only.
         FilterRows(json.RootElement, "filters").ShouldBe([
             ("tests/Antiphon.E2E", e2e),
-            ("tests/Antiphon.Server.DataRetention.Tests", "/*/*/(C0747QueueRowExpiryTests*)|(DataRetentionServiceTests*)/*"),
+            ("tests/Antiphon.Server.DataRetention.Tests", "/*/*/(DataRetentionServiceTests*)/*"),
+            ("tests/Antiphon.Server.DispatchBase.Tests", "/*/*/(AgentTaskDispatchBaseGuardTests*)|(DispatchBaseNotificationTests*)/*"),
+            ("tests/Antiphon.Server.DispatchPipeline.Tests", "/*/*/(PreDispatchFailureDeliveryTests*)/*"),
             ("tests/Antiphon.Server.Expectations.Tests", "/*/*/(ExpectationDebtTests*)/*"),
             ("tests/Antiphon.Server.LandDelivery.Tests", LandDeliveryDerivedFilter),
             ("tests/Antiphon.Server.LandPublication.Tests", "/*/*/(AgentTaskLandNotificationRecoveryTests*)|(AgentTaskLandPublicationTests*)/*"),
@@ -679,7 +677,7 @@ public sealed partial class ImpactedClassesSelectorTests
             lane.ShouldBe(row.Windows ? "required" : null, row.Kind + " windows lane");
         }
 
-        Strings(kinds["land-notification"], "classes").ShouldBe(LandNotificationClasses.Concat(LandDeliveryClasses).Concat(LandPublicationClasses).Concat(ReceiptScanClasses).Concat(ExpectationClasses), ignoreOrder: true);
+        Strings(kinds["land-notification"], "classes").ShouldBe(DispatchPipelineClasses.Concat(LandDeliveryClasses).Concat(LandPublicationClasses).Concat(ReceiptScanClasses).Concat(ExpectationClasses), ignoreOrder: true);
         Strings(kinds["server-git-start-sites"], "globs").ShouldBe(ServerGitStartSites, ignoreOrder: true);
         var migrations = Strings(kinds["migrations"], "classes");
         foreach (var name in DowngradeCallerClasses)
@@ -715,12 +713,12 @@ public sealed partial class ImpactedClassesSelectorTests
         }
 
         // The why-missed witnesses stay required as reverse edges change with the checkout.
+        AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.DispatchPipeline.Tests", DispatchPipelineClasses);
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.Expectations.Tests", ExpectationClasses);
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.LandDelivery.Tests", LandDeliveryClasses);
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.LandPublication.Tests", LandPublicationClasses);
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Server.ReceiptScan.Tests", ReceiptScanClasses);
-        AssertWhyMissedClassFilter(filters, "tests/Antiphon.Tests",
-            [.. LandNotificationClasses, "ServerGitProcessTests", "ProcessSpawnLimitTests"]);
+        AssertWhyMissedClassFilter(filters, "tests/Antiphon.Tests", "ServerGitProcessTests", "ProcessSpawnLimitTests");
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Tests.Release", "LandGraphLandRefreshTests");
         AssertWhyMissedClassFilter(filters, "tests/Antiphon.Tests.Scripts", "TestSelectionTests");
         filters.ShouldContain(("tests/Antiphon.Tests.Scripts", LinuxOnlyCensusFilter));
@@ -1584,7 +1582,7 @@ public sealed partial class ImpactedClassesSelectorTests
     public async Task C1858_DelegationSettings_selects_the_worktree_lock_outcomes()
     {
         var rows = await ProjectRowsAsync(Root(), false, "server/Application/Settings/DelegationSettings.cs");
-        AssertProjectOf(rows, "AgentTaskWorktreeLockOutcomeTests", "tests/Antiphon.Tests");
+        AssertProjectOf(rows, "AgentTaskWorktreeLockOutcomeTests", "tests/Antiphon.Server.LandCleanup.Tests");
     }
 
     [Test]

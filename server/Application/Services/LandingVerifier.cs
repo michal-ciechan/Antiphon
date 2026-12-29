@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -57,6 +58,64 @@ public sealed class LandingVerifier(ILogger<LandingVerifier>? logger = null, IBu
     private static LandingVerification Reported(LandVerification result) =>
         new(result.Ok, result.Ok ? result.Description : result.Step + " failed", result.MemoryWait,
             result.Ok ? null : result.Step, result.Ok ? null : result.KeptOutput);
+
+    // Regeneration holds the repository lease throughout. One journal covers the probe,
+    // slot wait, build and driver so a crash between children also leaves the temp owner.
+    internal sealed class IndexObserver(string repository, Guid? taskId = null,
+        Func<int?, long?, CancellationToken, Task>? record = null) : ILandingChildObserver, IDisposable
+    {
+        private RepositoryChildJournal? _journal;
+        private Process? _gate;
+
+        internal async Task<DerivedImpactRegenProcess> RunAsync(string file, IReadOnlyList<string> args,
+            Action<ProcessStartInfo>? configure, CancellationToken ct)
+        {
+            Process? Start(ProcessStartInfo start)
+            {
+                start.RedirectStandardInput = true;
+                foreach (var arg in args) start.ArgumentList.Add(arg);
+                configure?.Invoke(start);
+                start.ArgumentList.Insert(0, IndexChild.Switch);
+                start.ArgumentList.Insert(0, typeof(IndexChild).Assembly.Location);
+                return _gate = Process.Start(start);
+            }
+
+            var result = await AgentTaskLandService.RunProcessAsync(repository, this, ct, Start, file);
+            return new(result.Ok, result.StdOut);
+        }
+
+        public async Task BeforeStartAsync(CancellationToken ct) =>
+            _journal ??= await RepositoryChildJournal.BeginAsync(repository,
+                new(taskId, RepositoryChildJournal.IndexPurpose), ct);
+
+        public void StartFailed(Exception error)
+        {
+            var journal = _journal!;
+            _journal = null;
+            journal.StartFailed(error);
+        }
+
+        public async Task StartedAsync(int processId, long startTicks, CancellationToken ct)
+        {
+            await _journal!.StartedAsync(processId, startTicks, ct);
+            if (record is not null) await record(processId, startTicks, ct);
+            ct.ThrowIfCancellationRequested();
+            using var input = _gate!.StandardInput;
+            input.BaseStream.WriteByte(1);
+        }
+
+        public async Task ExitedAsync(CancellationToken ct)
+        {
+            _gate = null;
+            if (record is not null) await record(null, null, ct);
+        }
+
+        public void Dispose()
+        {
+            if (_gate is null) _journal?.StreamsClosed();
+            else _journal?.Dispose(); // Unconfirmed join keeps its journal for recovery.
+        }
+    }
 
     private sealed class Observer(string repository, ILogger<LandingVerifier>? logger, LandingVerificationCorrelation? correlation,
         LandVerificationWaits? waits) : ILandingChildObserver

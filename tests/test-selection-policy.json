@@ -590,6 +590,24 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.DispatchPipeline\\.Tests/.*$",
+      "sets": [
+        "server.dispatch-pipeline"
+      ],
+      "full": false,
+      "id": "P-SERVER-DISPATCH-PIPELINE"
+    },
+    {
+      "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.DispatchBase\\.Tests/.*$",
+      "sets": [
+        "server.dispatch-base"
+      ],
+      "full": false,
+      "id": "P-SERVER-DISPATCH-BASE"
+    },
+    {
+      "partition": "",
       "pattern": "^tests/Antiphon\\.Server\\.ReviewEvidence\\.Tests/.*$",
       "sets": [
         "server.review-evidence"
@@ -5484,6 +5502,62 @@
       "eligibility": "unattended",
       "dependsOn": [],
       "remainderProjects": [
+        "tests/Antiphon.Server.DispatchPipeline.Tests/Antiphon.Server.DispatchPipeline.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds group 4c selects the dispatch pipeline, hold, admission and handoff tests on edits of their project. Server edits stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.dispatch-pipeline",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Server.DispatchBase.Tests/Antiphon.Server.DispatchBase.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds group 4a selects the tests of the base of a dispatched worktree on edits of their project. Server edits stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.dispatch-base",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
         "tests/Antiphon.Server.ReviewEvidence.Tests/Antiphon.Server.ReviewEvidence.Tests.csproj"
       ],
       "sourceInputs": [],
@@ -6580,7 +6654,7 @@
       "id": "bundle-client"
     }
   ],
-  "catalogHash": "e5ca2e5a65f5c26110405ddf475ec3f359227e95a727b4227083a8fb1efbcb9f",
+  "catalogHash": "4a420981714bcc05e34e7e08dc3bbff7b4c86dcaccbca6c48f92a8161b4f1757",
   "prerequisites": [
     {
       "reason": "Stage owned native test children from the candidate build.",

@@ -513,6 +513,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
     [Arguments("standing")]
     [Arguments("unreadable")]
     [Arguments("stop-refused")]
+    [Arguments("stop-timeout")]
     public async Task C2756_Never_replace_unproven_dispatch(string scenario)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -547,12 +548,13 @@ public partial class DelegationDispatchRecoveryBoundaryTests
                 break;
             case "unreadable": wire.Runner.ReadTranscript = _ => throw new IOException(); break;
             case "stop-refused": wire.RefuseStop = true; break;
+            case "stop-timeout": wire.StopTimeout = true; break;
         }
         await db.SaveChangesAsync();
         if (scenario == "launch-owned") host.Queue.TryRegister(seed.SessionId).ShouldBeTrue();
         await host.NeverStartedAsync();
         wire.Launches.ShouldBeEmpty();
-        wire.Stops.Count.ShouldBe(scenario == "stop-refused" ? 1 : 0);
+        wire.Stops.Count.ShouldBe(scenario is "stop-refused" or "stop-timeout" ? 1 : 0);
         wire.Runner.Inputs.ShouldBe(0);
         (await db.AgentTasks.AsNoTracking().SingleAsync(t => t.Id == seed.TaskId)).Status
             .ShouldBe(AgentTaskStatus.Dispatched);
@@ -600,6 +602,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         public List<(Guid Id, DateTime Generation)> Stops { get; } = [];
         public List<(Guid SessionId, Guid AgentId, AgentLaunchSpec Spec)> Launches { get; } = [];
         public bool RefuseStop { get; set; }
+        public bool StopTimeout { get; set; }
         public bool Offline { get; set; }
         public Action? OnStoreLookup { get; set; }
         public FakeAgentProtocolAdapter Adapter { get; } = new() { ReadyResult = false };
@@ -677,6 +680,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         public async Task<bool> KillGenerationAsync(Guid sessionId, DateTime generation, SessionTerminationSource source, CancellationToken ct)
         {
             Stops.Add((sessionId, generation));
+            if (StopTimeout) throw new TaskCanceledException("generation stop deadline");
             if (RefuseStop) return false;
             await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connection));
             return await db.AgentSessions.Where(s => s.Id == sessionId && s.StartedAt == generation)

@@ -1370,6 +1370,7 @@ isolates each item and reports errors after processing the remaining batch.
 
   The scanned session is the keyed row's AgentSessionId when ReceiptScanTarget.FollowsQueueDestination is
   true and that session row exists; otherwise it is the note's ParentSessionId (CARD-1157).
+  A row typed as its own spill pointer is followed only when it carries the note's id and digest (CARD-2880).
 
   Startup warms active sessions and sessions referenced by open tasks, queues or notes before
   hosted consumers start. A land note in `NotRequired`, `Canceled` or `LegacyUnverified` pins

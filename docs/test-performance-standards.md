@@ -209,6 +209,53 @@ duration already includes its children. In one Windows trace, 547 git calls took
 12. Does the executed filter select just the intended classes and cases, including parameter
     rows and any matches introduced by wildcards?
 
+For CARD-2295, the Linux publication witness uses one private socket-fixture root and
+starts the actual fake launcher and one short-lived leaf. The success path starts
+one `mv` for exact-target publication and removes the old `dirname` child. The
+socket and fresh-launch cases reuse their existing per-case pipe and launch setup.
+Generation capture runs in process. Cleanup uses a pidfd when the kernel has
+one, and otherwise reads the start time again before signalling that process.
+Both stay in process with the existing assembly-local limiter. The Windows
+lane has no fake-launcher process cost.
+
+For CARD-2521, the Windows canaries keep one loopback stub and private Codex home
+per launch. The incident comparison runs a short control and a long turn. The
+npm route starts Node and Codex, and the native override starts Codex directly.
+The rollout check reads the completed fixture in process. Residue checks use WMI
+with a five-second observation window and 250 ms between samples, with no new
+CLI starts or per-case setup. The legacy batch case still tests the stock npm shim.
+
+CARD-2883 adds zero child starts per case in setup, execution or cleanup on
+either OS. The existing shared database fixture isolates seeded rows by schema.
+Other cases use in-process stores, HTTP handlers and a scripted WebSocket.
+Up to three owners expose whether the first blocks the rest. The silent HTTP
+List measures the real three-second limit. Other deadlines use exceptions or
+a cancellation signal without sleeps. Assertions check state, visits and
+cancellation. No CLI replay, new limiter or global lock is needed. Delivery
+retains its existing serialization. Owner state lasts one scan, so later
+sessions skip a failed probe and the next scan gets fresh evidence.
+The initial red filters build three projects. The additional probe cases
+require one changed test project build. Green class filters share a single
+analyzer build per project, with TRX inspection for wildcard and parameter
+coverage. The two dispatcher stop cases use those same fixtures and one
+build per changed revision. The recovery selection limits a 381-case class
+to C2756 stop decisions and the existing statement budgets.
+
+CARD-2883 repair 6f715c85 also starts zero child processes per added case on
+both platforms. It reuses isolated schema fixtures and the existing exclusive
+orchestrator fixture with its fake adapter. The latter waits for the queue's
+idle signal. The launch fixture seeds the dispatch time directly. Get and
+cancel represent deadlines by exceptions. Four sessions and two passes
+expose starvation beyond the two-call limit. The pool test shares the
+three-attempt fixture with the unconfirmed-stop case. Checks cover the
+stored outcome, caller note, attention, attempts, claims and delivery.
+The tick shares its local list and the reconciler shares the deadline
+count per owner. Neither stores an answer across ticks. No shell replay,
+sleep, new global lock or process limiter is needed. The repair uses one
+build per project per checkpoint group, with exact class or method selections
+and TRX inspection. The wider caller inventory is split by project and the
+large dispatcher class by method family to bound the cost of a failed row.
+
 CARD-2874 and CARD-2876 add zero process starts in setup, execution or cleanup
 for their changed witnesses on Linux and Windows. The guard fixtures write one
 small build-file tree per case and call the guard in process. The snapshot
@@ -295,6 +342,39 @@ the stored attempt without repeated setup, filesystem scans or retries. The fina
 client and caller rows share one analyzer build, as do the queue and its policy
 and roster checks. The other projects cover skip policy and dispatcher impact.
 
+The [CARD-2872 image proof tests](superpowers/plans/2026-12-29-card-2872-release-image-proof.md)
+own tiny repositories and candidate folders. LibGit2Sharp seeds the pin in
+process. Setup and cleanup launch no children. The two early refusals start
+none. After the round 1 repair each build or admission that reaches input
+comparison starts two Git processes, one recursive tree listing and one
+`cat-file --batch` for the pinned rules and, for a build, the selected blobs.
+Failed proofs and corrupt receipts stop before a second read. A successful
+build with one comparison uses four calls, with two comparisons six. Allow
+3.6 to 10.8 seconds for two to six calls on slow Windows including its launcher.
+The first Linux
+green case bodies took 0.01 to 0.22 seconds each. The Git-only limiter allows
+two to four isolated cases by default. There are no sleeps or global locks.
+
+The Docker stand-in observes the staged bytes, build order, container isolation
+and tag cleanup. Failure cases change one observation. One archive serves all
+four builds. Compile the two contexts' patterns once per pin. Each tracked path
+visits at most the two sets of rules, and receipt comparison uses dictionary
+lookups. The release tests and Shadow hop share one analyzer build. The original
+eleven cases grew to twenty with the repair. The separate CLI signal witness
+uses a Docker stand-in to interrupt the second leased build.
+
+The round 2 repair adds two cases. Each starts two Git children on Linux
+and uses the same 3.6-second slow Windows estimate. The bare negation witness
+reads one adjacent ignore file and refuses before the archive or Docker work.
+The interrupted probe uses the existing four small builds in the stand-in,
+holds the runner image until its named container is removed, and refuses
+admission from the red receipt before a second Git read. Both cases seed files
+in process and use private paths. Docker cleanup and its timeout are observed
+through the fake launcher. The separate CLI witness delivers signals to a private
+process group. The repair runs the two exact red methods, then shares one
+analyzer-enabled Release build across the 22 cases in the changed class. The
+tracked-file cleanup and index invariants build in their own small project.
+
 The [CARD-2869 snapshot tests](superpowers/plans/2026-12-29-card-2869-snapshot-staging.md)
 start zero native children on either OS. Independent cases own their temporary
 paths. The fixture writes a synthetic ACL and a one-word target directly. A
@@ -317,6 +397,49 @@ reuse the adapter's snapshot, wait for launch queue idle and advance the supervi
 clock. No new sleeps, repeated tree scans or global locks are needed. Fresh TRX
 confirmed the selected methods and named classes. CP-6 through CP-8 reuse CP-5's
 analyzer build. After repairs only the affected projects were rebuilt.
+
+#### CARD-2023 landing index regeneration
+
+The [custody cases](superpowers/plans/2026-12-29-card-2023-index-custody.md) replace SDK work
+with the compiled test assembly at the process boundary. Each of the three commands starts
+one waiting dotnet root and one payload. Completion uses six starts. Cancellation and
+timeout each use four plus one PowerShell leaf. Restart adds one crash worker and one
+leaf to the six starts. PID reuse uses one unrelated PowerShell process. These add about
+3.6, 3, 4.8 and 0.6 seconds of Windows launch time respectively. The pre-fix Linux tests,
+without waiting roots, took 1.39, 2.06, 1.17, 25.92 and 0.23 seconds in that order.
+Only restart pays for landing through rebase with a private copy of the repository
+template and one schema from the shared database fixture. Budget up to 100 Git commands
+there including registration, local transport and observation, about 180 seconds on
+slow Windows. The other cases write two tiny inputs directly into separate scratch
+repositories. Their journal lookup caches the common directory after one Git call.
+Teardown uses process handles and fixture disposal without a shell.
+
+ProcessSpawnLimit admits one native tree per assembly. Readiness comes from a file
+event. A fake clock expires the build budget and cancellation uses the caller token.
+The tests check the live processes, journal identity, lease directory and outcome.
+The existing artifact cases cover the argv decisions. One journal spans the three
+commands and the slot wait. Recovery walks the process table only for a recorded live
+root. There is no repeated Git scan per child or per file. Final builds each named
+project once with analyzers and reuses the main build for its Git and policy rows.
+The original custody filter selected four methods, including both stop arguments.
+
+The Review repair keeps the six starts in the completed index case. Its payload
+adds four environment reads per invocation to the observation it already writes.
+The verifier witness adds one dotnet payload and one Git common-directory lookup
+using a private copy of the same scratch-repository template. Budget about 2.4
+seconds for the four Windows process starts including the Git launcher children.
+The pre-fix Linux checkpoint executed six cases in 61.5 seconds on the busy host,
+with four passes and the two SDK settings assertions red. Slot wait and build time
+are separate from that measurement.
+
+The Linux lease fixture still starts one peer, one host and one child. It reads
+only the reported child's command line until exec within the existing test token.
+It adds no child starts, setup replays or host scans. Disposal still has to stop
+the owned tree and leave the peer running. The SDK settings are applied once to
+each launch in the shared verifier launcher. The pinned analyzer build supplies
+all rows for each project. The assembly census builds its declared references once
+and runs only the impacted census class. The full Invariants project has no server
+or database setup and includes the index byte comparison and fixture cleanup.
 
 #### Old-card repair witnesses
 

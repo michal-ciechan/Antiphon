@@ -30,6 +30,32 @@ public sealed class AgentSessionRuntimeBoundedReadTests
     private static readonly DateTimeOffset Start = new(2026, 10, 19, 12, 0, 0, TimeSpan.Zero);
 
     [Test]
+    public async Task C2883_The_prompt_watchdog_still_checks_a_known_live_remote_when_local_inventory_times_out()
+    {
+        var live = Guid.NewGuid();
+        var unknown = Guid.NewGuid();
+        var runner = new BlockingSessionRunnerClient();
+        Fault(runner, "canceled");
+        var time = new FakeTimeProvider(Start);
+        await using var provider = new ServiceCollection().BuildServiceProvider();
+        var runtime = NewRuntime(runner, provider, time, new RemoteInventoryDirectory([live], [unknown]));
+        var store = new Antiphon.Tests.TestHelpers.Ports.InMemoryWatchdogStore();
+        store.ActiveSessions.Add(new(live, AgentKind.ClaudeCode, Start.UtcDateTime));
+        store.ActiveSessions.Add(new(unknown, AgentKind.ClaudeCode, Start.UtcDateTime));
+        var watchdog = new WatchdogService(
+            store, runtime, new WatchdogMatcher(), new WatchdogCooldownStore(), new MockEventBus(),
+            Options.Create(new WatchdogSettings()), time, NullLogger<WatchdogService>.Instance);
+
+        (await watchdog.ScanAsync(default)).ShouldBe(0);
+        runner.ListCalls.ShouldBe(1);
+        runner.SnapshotCalls.ShouldBe(1, "only the confirmed live remote should be probed");
+        (await runtime.IsLiveForExpectationAsync(live, default)).ShouldBeTrue();
+        await Should.ThrowAsync<Antiphon.Server.Application.Exceptions.ServiceUnavailableException>(
+            () => runtime.IsLiveForExpectationAsync(unknown, default));
+        runner.ListCalls.ShouldBe(1, "neither remote decision needs another local List");
+    }
+
+    [Test]
     public async Task C1362_Blocked_runner_list_does_not_hold_the_pump_during_a_watchdog_scan()
     {
         var runner = new BlockingSessionRunnerClient();

@@ -357,6 +357,42 @@ public sealed partial class SessionMessageQueueService
         _remoteSpills.Stage(sessionId, cwd, new PhoneHomeInputSpill(relative, body, row.Id));
     }
 
+    /// <summary>
+    /// CARD-2880: a row that already was a pointer can come from another conversation, whose folder (or runner) has the
+    /// file. Before it is typed on this machine, the held text must be in this session's folder. The runner writes the
+    /// file of a remote session itself. False means the text cannot be put there: the pointer must not be typed.
+    /// </summary>
+    private async Task<bool> EnsureLocalSpillFilesAsync(
+        ISessionMessageQueueStore store, Guid sessionId, IReadOnlyList<SessionQueuedMessage> run, string wire, CancellationToken ct)
+    {
+        var held = run.Where(m => !string.IsNullOrEmpty(m.RemoteSpillBody)
+            && (IsOwnedSpillPointer(m.Body, m.Id) || IsOwnedSpillPointer(wire, m.Id))).ToList();
+        if (held.Count == 0) return true;
+        var (cwd, runnerCwd, _) = await LoadSpillPlacementAsync(sessionId, store, ct);
+        if (!string.IsNullOrWhiteSpace(runnerCwd)) return true;
+        foreach (var row in held)
+        {
+            if (string.IsNullOrWhiteSpace(cwd))
+            {
+                _logger.LogWarning("Session {SessionId} has no working folder for a spill file; message {MessageId} is not typed", sessionId, row.Id);
+                return false;
+            }
+            var path = TypedBodySpill.InboxAbsolutePath(cwd, row.Id.ToString("D"));
+            if (OwnedSpillPointer.Compare(path, row.RemoteSpillBody!) == OwnedSpillPointer.FileContent.Same) continue;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                await File.WriteAllTextAsync(path, row.RemoteSpillBody, ct);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogWarning(ex, "Could not write the spill file at {Path}; message {MessageId} is not typed", path, row.Id);
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static bool IsOwnedSpillPointer(string? body, Guid messageId) =>
         !string.IsNullOrEmpty(body)
         && body.Contains(TypedBodySpill.InboxRelativePath(messageId.ToString("D")), StringComparison.Ordinal);
@@ -2015,6 +2051,8 @@ public sealed partial class SessionMessageQueueService
             BindGeneratedSpill(sessionId, message, sendNowBody);
             if (!await HoldSpillBodyForDeliveryAsync(store, sessionId, message, sendNowBody, ct))
                 throw new ConflictException(RemoteSpillUndeliverableException.MissingBodyReason);
+            if (!await EnsureLocalSpillFilesAsync(store, sessionId, [message], sendNowBody, ct))
+                throw new ConflictException("The message's text could not be written to the session's inbox folder; nothing was typed.");
             if (await CancelExpiredBriefsAsync(store, [message], ct))
                 return await BuildQueueDtoAsync(store, sessionId, MaxAttempts, ct);
             var startedAt = UtcNow();
@@ -2337,13 +2375,15 @@ public sealed partial class SessionMessageQueueService
 
         // CARD-0679 (review 87af1bf6): an unknown phone-home session keeps its queued work moving;
         // a runner that is really unreachable leaves the row Pending (BackendUnreachable).
-        var live = (await _runtime.ListLiveOrUnknownSessionsAsync(ct)).ToHashSet();
+        var sweep = await _runtime.ListSweepCandidatesAsync(includeUnknownRemote: true, ct);
+        var live = sweep.Candidates.ToHashSet();
         await using (var candidateScope = _scopeFactory.CreateAsyncScope())
         {
             var candidateStore = candidateScope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
             var sessions = await candidateStore.ListRunningBindingsAsync(candidates, ct);
             candidates = sessions.Where(s => _runtime.IsAcceptedRunnerBinding(s.RunnerId)
-                    && (live.Contains(s.Id) || _runtime.RemoteInventoryPending(s.RunnerId)))
+                    && (live.Contains(s.Id) || s.RunnerId is { } owner && owner != PhoneHomeProtocol.LocalRunnerId
+                        && sweep.UnansweredRunnerIds.Contains(owner)))
                 .Select(s => s.Id).ToList();
         }
         var flushed = 0;
@@ -2359,6 +2399,11 @@ public sealed partial class SessionMessageQueueService
                 var store = scope.ServiceProvider.GetRequiredService<ISessionMessageQueueStore>();
                 if (await CanWriteResumeInputAsync(store, sessionId, ct) && !await ReadWorkingAsync(store, sessionId, ct))
                     result = await DeliverNextLockedAsync(store, sessionId, ct);
+            }
+            catch (Exception ex) when (RunnerDeadline.Expired(ex, ct))
+            {
+                _logger.LogDebug("Stranded queue deferred after runner deadline for session {SessionId}", sessionId);
+                continue;
             }
             finally
             {
@@ -3259,6 +3304,13 @@ public sealed partial class SessionMessageQueueService
         BindGeneratedSpill(sessionId, head, body);
         if (!await HoldSpillBodyForDeliveryAsync(store, sessionId, head, body, ct))
             return FlushResult.Failed;
+        if (!await EnsureLocalSpillFilesAsync(store, sessionId, run, body, ct))
+        {
+            // Only these messages: the ones behind them could be typed.
+            await store.ChargeDurableWithholdAsync(sessionId, ISessionMessageQueueStore.InboxFileUnwritable, UtcNow(), ct,
+                run.Select(m => m.Id).ToList());
+            return FlushResult.Failed;
+        }
         var spilled = committedWire is null && !ReferenceEquals(body, composed) && body != composed;
         if (committedWire is not null && head.RemoteSpillBody is null)
             await RestageCommittedSpillAsync(store, sessionId, run, completionRows, committedWire, ct);
@@ -6875,8 +6927,8 @@ public sealed partial class SessionMessageQueueService
 
             if (!await CanWriteResumeInputAsync(store, sessionId, ct))
                 return new LocalCommandPollResult.Skipped("receipt readiness pending");
-            if (!(await _runtime.ListLiveSessionsAsync(ct)).Contains(sessionId))
-                return new LocalCommandPollResult.Skipped("not live");
+            if (!(await _runtime.ListSweepCandidatesAsync(includeUnknownRemote: false, ct)).Candidates.Contains(sessionId))
+                return new LocalCommandPollResult.Skipped("liveness unconfirmed");
             if (!await IsAcceptingInputAsync(sessionId, ct))
                 return new LocalCommandPollResult.Skipped("not Running");
             if (await ReadWorkingAsync(store, sessionId, ct))

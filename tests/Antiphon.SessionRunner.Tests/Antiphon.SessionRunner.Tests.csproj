@@ -40,6 +40,9 @@
     <Compile Include="..\Shared\TestClassificationMetadata.cs" Link="TestSupport\TestClassificationMetadata.cs" />
     <Compile Include="..\Shared\TestClassificationGuardTests.cs" Link="TestSupport\TestClassificationGuardTests.cs" />
     <Compile Include="..\Shared\HerdrTestProcess.cs" Link="TestSupport\HerdrTestProcess.cs" />
+    <Compile Include="..\Shared\FixtureHolderProtocol.cs" Link="TestSupport\FixtureHolderProtocol.cs" />
+    <Compile Include="..\Shared\FixtureProcessHandles.cs" Link="TestSupport\FixtureProcessHandles.cs" />
+    <Compile Include="..\Shared\OwnedFixtureProcess.cs" Link="TestSupport\OwnedFixtureProcess.cs" />
     <Compile Include="..\Shared\TestShell.cs" Link="TestSupport\TestShell.cs" />
     <Compile Include="..\Shared\RunnerChildDirectories.cs" Link="TestSupport\RunnerChildDirectories.cs" />
     <Compile Include="..\Shared\ReadOnlyDirectory.cs" Link="TestSupport\ReadOnlyDirectory.cs" />

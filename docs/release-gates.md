@@ -127,6 +127,8 @@ supply Impact credit. The Full ledger and card readback apply to Full only.
    `tests/derived-impact-index.json`, run `scripts/antiphon regenerate-derived-impact-index`
    and commit the index), then journal the new pin. Release attempt 11 failed 30 minutes into its
    Linux half on a stale index that this check names in minutes.
+   **Before the cuts start**, complete both [pin prerequisites](#before-the-cuts-card-2872)
+   on every new pin, including repairs.
 2. For the first cut save `impacted-classes --range <base>..<new> --release-uncapped --json`
    from the candidate checkout as UTF-8 JSON. Supply `-SelectionMode Impact -BaselineSha <base>
    -ImpactSelectionPath <file>`. The base must be a proper ancestor. No passes carry into this run.
@@ -163,6 +165,31 @@ terminal state or matching supervisor copy staged as `impact-run.json`, its
 Name the run explicitly. Keep its false bit intact. On refusal restore the
 missing original or qualify again with Impact. Never patch a green. A new
 tip needs new Windows and Linux evidence.
+
+### Before the cuts (CARD-2872)
+
+After journalling and the early generated-file check, run **all RepositoryInvariant
+rows** on the pin. From the pinned Windows checkout run
+`scripts\antiphon.cmd qualification-invariant-preflight --expected-source-sha <pin>`.
+Omit `--merge` for this sweep. Keep the strict report and resolve every failed
+or outstanding row, including native Windows rows, before starting either cut.
+
+Build the pin's images once from a checkout that has its Git object. Use
+`scripts\antiphon.cmd release-image-proof --sha <pin> --context <docker-context> --output "<root>\candidates\<id>"`
+on Windows or `scripts/antiphon release-image-proof --sha <pin> --context <docker-context> --output "<root>/candidates/<id>"`
+on Linux. See [the build and probe](docker-stack.md#release-image-proof-card-2872).
+Keep `release-image-proof.json` directly in the candidate folder. To reuse an earlier
+green build, copy that file unchanged to the new candidate. The built SHA stays in
+the receipt. The full invariant sweep still belongs to the new pin.
+
+Both the supervisor and `release-cut` enter the same RC run core. Before it writes
+`Started`, a new run refuses with exit 3 and a `release-image-proof-` reason.
+For `missing`, stage the receipt. For `tree-mismatch:<path>`, rebuild on the new pin.
+For `red:<step>`, fix the reported failure and rebuild. For `invalid`, `digest`,
+`images-incomplete` or `check-missing:<name>`, recover the intact original or rebuild.
+Keep the pin available locally for the Git comparison. Existing runs, their
+self-update hops and publication of prior results retain their original evidence
+rules. The Linux packs below are still required for Impact credit.
 
 ## Serialising the two lanes
 
@@ -1098,6 +1125,7 @@ See [key custody](agent-credentials.md#5-key-custody).
 | Script | Job |
 |---|---|
 | `scripts\antiphon.cmd release-candidate --ref <ref>` | Journal an existing `rc/YYYY-MM-DD` tip, or keep today's create-only push for a legacy stamp ref. An omitted `--ref` refuses. |
+| `scripts\antiphon.cmd release-image-proof --sha <pin> --context <docker-context> --output <candidate-folder>` | Build and probe all four images [before the cuts](#before-the-cuts-card-2872). |
 | `scripts/release-cut.ps1` (`scripts\antiphon.cmd release-cut --ref <rc/YYYY-MM-DD>`) | The lane entrypoint: journal the named rc ref, run the `rc` profile on it and publish only on RC complete-green. The script is the launcher Windmill starts; the lane is the `release-cut` command, which runs the candidate, the rc run and the publisher in one process. |
 | `scripts\antiphon.cmd publish-release --candidate-id <id> [--impact-run <runId>] [--what-if]` | On a long-lived id, write `vMAJOR.YYYYMMDD.PATCH-rc.K` and a GitHub pre-release at the tested SHA. A legacy stamp id still publishes a final tag directly. |
 | `scripts\antiphon.cmd promote-release --tag <vMAJOR.YYYYMMDD.PATCH-rc.K> --candidate-id <id> [--what-if]` | Write final `vMAJOR.YYYYMMDD.PATCH` at the same peeled SHA. It does not delete the pre-release tag. A legacy `vYYYY.MM.DD.N-rc.K` promotes to `vYYYY.MM.DD.N`. |

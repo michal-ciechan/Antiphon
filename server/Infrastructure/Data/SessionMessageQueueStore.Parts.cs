@@ -51,8 +51,8 @@ public sealed partial class SessionMessageQueueStore
         db.RemoteControlModalEpisodes.AsNoTracking().AnyAsync(
             e => e.SessionId == sessionId && e.AcceptedStartedAt == generation && e.ResolvedAt == null, ct);
 
-    public Task ChargeDurableWithholdAsync(Guid sessionId, string recordedReason, DateTime now, CancellationToken ct) =>
-        db.SessionQueuedMessages
+    public Task ChargeDurableWithholdAsync(Guid sessionId, string recordedReason, DateTime now, CancellationToken ct, IReadOnlyCollection<Guid>? only = null) =>
+        (only is null ? db.SessionQueuedMessages : db.SessionQueuedMessages.Where(m => only.Contains(m.Id)))
             .Where(m => m.AgentSessionId == sessionId
                 && m.Status == QueuedMessageStatus.Pending
                 && m.DeliveryAttempts == 0

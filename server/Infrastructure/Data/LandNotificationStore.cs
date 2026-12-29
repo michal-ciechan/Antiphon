@@ -45,8 +45,8 @@ public sealed class LandNotificationStore(AppDbContext db) : ILandNotificationSt
     public Task<DateTime?> SessionStartedAtOrDefaultByIdAsync(Guid id, CancellationToken ct) =>
         LandNotificationReconcileQueries.SessionStartedAtOrDefaultById(db, id, ct);
 
-    public Task<string> SessionCwdByIdAsync(Guid id, CancellationToken ct) =>
-        LandNotificationReconcileQueries.SessionCwdById(db, id, ct);
+    public Task<AgentSession?> SessionFolderByIdAsync(Guid id, CancellationToken ct) =>
+        LandNotificationReconcileQueries.SessionFolderById(db, id, ct);
 
     public Task<Guid> RootTaskIdByIdAsync(Guid id, CancellationToken ct) =>
         LandNotificationReconcileQueries.RootTaskIdById(db, id, ct);

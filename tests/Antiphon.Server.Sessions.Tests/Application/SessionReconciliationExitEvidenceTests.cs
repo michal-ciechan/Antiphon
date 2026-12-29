@@ -28,6 +28,110 @@ public sealed class SessionReconciliationExitEvidenceTests
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     [Test]
+    public async Task C2883_Repair_two_get_deadlines_bound_each_pass_and_rotate_the_first_probe()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = Db(schema);
+        var sessions = Enumerable.Range(0, 4).Select(_ => LiveSession()).ToArray();
+        db.AddRange(sessions);
+        await db.SaveChangesAsync();
+        var gets = new List<Guid>();
+        var runner = new SessionReconciliationFixture.FakeRunnerClient
+        {
+            GetOverride = id =>
+            {
+                gets.Add(id);
+                throw new TaskCanceledException("deadline");
+            },
+        };
+        var service = SessionReconciliationFixture.BuildService(db, runner, new MockEventBus());
+
+        for (var pass = 0; pass < 2; pass++)
+        {
+            (await service.ScanAsync(default)).ShouldBe(0);
+            gets.Count.ShouldBe(2 * (pass + 1));
+        }
+        gets.Distinct().Count().ShouldBe(4);
+        (await db.AgentSessions.AsNoTracking().CountAsync(s => s.Status == SessionStatus.Running)).ShouldBe(4);
+
+        var silent = gets[0];
+        runner.GetOverride = id => throw (id == silent
+            ? new TaskCanceledException("deadline") : new KeyNotFoundException());
+        (await service.ScanAsync(default)).ShouldBe(3);
+        (await ReadAsync(schema, silent)).Status.ShouldBe(SessionStatus.Running);
+    }
+
+    [Test]
+    public async Task C2883_Secondary_probe_deadline_leaves_the_next_failed_session_for_another_scan()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = Db(schema);
+        var rows = new[] { Session(Guid.NewGuid(), SessionStatus.Failed), Session(Guid.NewGuid(), SessionStatus.Failed) };
+        db.AddRange(rows);
+        await db.SaveChangesAsync();
+        var calls = 0;
+        var runner = new SessionReconciliationFixture.FakeRunnerClient
+        {
+            Sessions = rows.Select(s => Exited(s.Id, null, null, null, Generation) with { Status = "Running" }).ToList(),
+            OnProbe = (_, _) => ++calls == 1 ? throw new OperationCanceledException() : Task.CompletedTask,
+        };
+        var service = SessionReconciliationFixture.BuildService(db, runner, new MockEventBus());
+
+        (await service.ScanAsync(default)).ShouldBe(0);
+        calls.ShouldBe(1);
+        (await db.AgentSessions.AsNoTracking().CountAsync(s => s.Status == SessionStatus.Failed)).ShouldBe(2);
+    }
+
+    [Test]
+    public async Task C2883_A_local_only_inventory_deadline_is_not_an_empty_inventory()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = Db(schema);
+        var live = LiveSession();
+        db.Add(live);
+        await db.SaveChangesAsync();
+        var runner = new SessionReconciliationFixture.FakeRunnerClient { ListError = new OperationCanceledException() };
+        var service = SessionReconciliationFixture.BuildService(db, runner, new MockEventBus());
+        (await service.ScanAsync(default)).ShouldBe(0);
+        (await ReadAsync(schema, live.Id)).Status.ShouldBe(SessionStatus.Running);
+    }
+
+    [Test]
+    [Arguments("cancel")]
+    [Arguments("http")]
+    public async Task C2883_A_failed_refresh_keeps_confirmed_absence_and_bounds_further_requests(string fault)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = Db(schema);
+        db.AddRange(LiveSession(), LiveSession(), LiveSession());
+        await db.SaveChangesAsync();
+        var gets = new List<Guid>();
+        var runner = new SessionReconciliationFixture.FakeRunnerClient
+        {
+            GetOverride = id =>
+            {
+                gets.Add(id);
+                if (gets.Count == 1)
+                    throw new HttpRequestException("missing", null, System.Net.HttpStatusCode.NotFound);
+                if (fault == "cancel") throw new TaskCanceledException("deadline");
+                throw new HttpRequestException("runner unavailable");
+            },
+        };
+        var bus = new MockEventBus();
+        var service = SessionReconciliationFixture.BuildService(db, runner, bus, launchResumeEnabled: false);
+
+        (await service.ScanAsync(default)).ShouldBe(1);
+        gets.Count.ShouldBe(fault == "cancel" ? 3 : 2);
+        bus.PublishedEvents.Count(e => e.EventName == "SessionExited").ShouldBe(1);
+        var rows = await db.AgentSessions.AsNoTracking().ToListAsync();
+        rows.Single(s => s.Id == gets[0]).Status.ShouldBe(SessionStatus.Failed);
+        rows.Where(s => s.Id != gets[0]).ShouldAllBe(s => s.Status == SessionStatus.Running && s.EndedAt == null);
+
+        runner.GetOverride = null;
+        (await service.ScanAsync(default)).ShouldBe(2, "the next pass can ask this runner again");
+    }
+
+    [Test]
     public async Task C2868_Stall_and_reconciliation_can_lock_the_same_live_and_ended_sessions()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
