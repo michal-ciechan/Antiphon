@@ -259,7 +259,7 @@ public class AgentTaskPoolTests
         using var handler = new CheckpointOwnerHttpHandler(async (message, ct) =>
         {
             message.Method.ShouldBe(HttpMethod.Get);
-            message.RequestUri!.PathAndQuery.ShouldBe(AgentTaskAssignmentEndpointTests.Route);
+            message.RequestUri!.PathAndQuery.ShouldBe(AgentTaskRoutes.CurrentAssignment);
             var token = message.Headers.GetValues(AgentTaskEndpoints.TokenHeader).Single();
             (token == environment["ANTIPHON_TASK_TOKEN"]).ShouldBeTrue();
             assignmentReads++;
@@ -369,7 +369,7 @@ public class AgentTaskPoolTests
         var endpointDenied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var handler = new CheckpointOwnerHttpHandler(async (request, ct) =>
         {
-            request.RequestUri!.PathAndQuery.ShouldBe(AgentTaskAssignmentEndpointTests.Route);
+            request.RequestUri!.PathAndQuery.ShouldBe(AgentTaskRoutes.CurrentAssignment);
             await using var scope = provider.CreateAsyncScope();
             try
             {
@@ -1122,7 +1122,7 @@ public class AgentTaskPoolTests
         using var handler = new CheckpointOwnerHttpHandler(async (message, ct) =>
         {
             message.Method.ShouldBe(HttpMethod.Get);
-            message.RequestUri!.PathAndQuery.ShouldBe(AgentTaskAssignmentEndpointTests.Route);
+            message.RequestUri!.PathAndQuery.ShouldBe(AgentTaskRoutes.CurrentAssignment);
             var token = message.Headers.GetValues(AgentTaskEndpoints.TokenHeader).Single();
             (token == rawToken).ShouldBeTrue();
             await using var scope = provider.CreateAsyncScope();
