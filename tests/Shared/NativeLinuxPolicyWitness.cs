@@ -123,7 +123,9 @@ public static class NativeLinuxPolicyWitness
     // tui with their classes. Record count, order and every other field are unchanged.
     // Smaller builds group 4a moves the AgentTaskDispatchBaseGuardTests record from suite antiphon to suite server-dispatch-base with its
     // class. Record count, order and every other field are unchanged.
-    public const string LegacyExclusionDigest = "ccb2ccf9d009b291fa875cb86591d27b030f6c3f52199ead7ecb83caa97fd7c3";
+    // Smaller builds group 5c moves the OperatorTokenFileTests record (Linux) from suite antiphon to suite server-apikeys with its class.
+    // Record count, order and every other field are unchanged.
+    public const string LegacyExclusionDigest = "b992cfdc03c164091c78bf4ed8e1aef1d40f53862a45e9fb3a7d7bf5309f2df4";
     public const string LinuxReasonPrefix = "Linux-only by construction:";
     public const string AttributeResourceName = "Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs";
     public const string BaselineResourceName = "Antiphon.TestSupport.NativeLinuxWindowsBaseline.json";

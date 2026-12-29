@@ -1110,7 +1110,7 @@
           "owner": "CARD-1811"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-apikeys",
           "class": "OperatorTokenFileTests",
           "methods": [
             "Windows_credential_reader_requires_a_fixed_local_volume"
