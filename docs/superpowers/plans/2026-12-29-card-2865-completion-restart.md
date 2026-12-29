@@ -16,6 +16,23 @@ Save a TaskCompletion obligation with every reported session settlement and canc
 - R-1 preserves the inspection warning, question identity, retained report, profile header, shared commit and non-session behavior.
 - R-2 covers the matching impacted-classes globs and Final guards.
 
+### Changes before receipt
+
+| Between end and receipt | What the caller gets | Test (TaskCompletionRestartTests unless named) |
+|---|---|---|
+| Cancel or reviewer retirement waits on the runner | Other task writers can commit. The same attempt, session and status can still commit one cancellation. | Cancel_stop_allows_an_independent_task_writer (both) |
+| Stop succeeds but the end save fails | The cancel request fails. No false success or partial note. Repeat Cancel on the still-open task to commit one end and deliver once. | Cancel_save_after_stop_uses_normal_lock_budget_and_can_be_repeated |
+| Competing servers reach the save | The committed end and one note survive. | Two_servers_commit_one_end |
+| Host dies after commit, before insert | Startup queues the saved event once for all six report variants. | Hard_stop_after_commit_recovers_one_prompt |
+| Failure saved but insert lost | One failure report on recovery. | Post_dispatch_failure_recovers_after_queue_insert_is_lost |
+| Caller stops, then resumes or stays away | Pending until return, then one prompt. After expiry no input or false receipt. | Stopped_caller_keeps_the_obligation_without_a_submission (both) |
+| Fresh replaces the caller before recovery, during insert or after insert | Only the successor gets the pending report. | Fresh_start_carries_the_stopped_callers_note_to_one_confirmed_prompt (all three) |
+| Task is retried and requeued | The old unsent report remains history. | Obsolete_end_is_closed_before_first_send, PreDispatchFailureDeliveryTests.Pre_dispatch_snapshot_survives_task_retry |
+| Blocked task is answered and reopened | No stale question, even when already queued. A later end owns its own report. | Obsolete_end_is_closed_before_first_send, AgentTaskSettlementRaceTests.the_answer_turn_settles_the_task_and_delivers_one_done_note |
+| Land conflicts while caller is busy | The completed report plus the land conflict notice. | Conflict_change_preserves_the_busy_callers_report (false) |
+| A helper resolves a merge-back conflict while caller is busy | The original report and the saved resolution update. | Conflict_change_preserves_the_busy_callers_report (true) |
+| Host stops after enqueue, after submission before confirmation, or after receipt | One queue identity, one prompt, confirmation from its transcript sequence. | Ordinary_restart_keeps_one_prompt |
+
 ## Performance budget
 
 Use one PostgreSQL clone per independent case. Seed only the two sessions, task and turns. One owned dotnet child per hard stop under ProcessSpawnLimit, about 0.6 seconds of launch cost per child on Windows plus runtime setup. Other new cases run in process. Use file notification and the commit interceptor, with no timing race or sleeps. Share the analyzer-enabled Final build across main rows.
@@ -65,6 +82,7 @@ The initial CP-3 produced a 74 MiB TUnit report over the 25 MiB evidence limit. 
 | CP-37 | Final | tests/Antiphon.E2E | probe | `/*/*/LandDeliveryFixtureProbeTests/*` | R-2 | probe regression | 1 | 4 |
 | CP-38 | Final | CP-27 | rescan | `/*/*/AgentTaskLandNotificationRescanTests/*` | R-2 | Rescan and backoff | 1 | 3 |
 | CP-39 | Final | CP-32 | attention-rest | `/*/*/AttentionServiceTests/(a_r*)\|(a_s*)\|(a_t*)\|(a_w*)\|(an*)\|(b*)\|(c*)\|(n*)\|(o*)\|(p*)\|(r*)\|(s*)\|(t*)\|(u*)` | R-2 | remaining attention cases | 91 | 4 |
+| CP-40 | LastRed | tests/Antiphon.Tests | last-red | `/*/*/TaskCompletionRestartTests/(Cancel*)\|(Conflict*)\|(Fresh*)\|(Stopped*)` | V-3, V-4, V-6, V-7 | Review 5fdbdd87 stop, conflict and late insert | 10 | 4 |
 
 CP-32 originally ran all 173 attention cases. Its 37 MiB trace exceeded the evidence limit. CP-32 and CP-39 partition those cases by method prefix.
 
