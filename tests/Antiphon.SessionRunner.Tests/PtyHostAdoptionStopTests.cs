@@ -337,7 +337,16 @@ public sealed class PtyHostAdoptionStopTests
                 blocked.IsCompleted.ShouldBeFalse();
                 var stopped = await runtime.KillAsync(id, TimeSpan.Zero, ct);
                 await blocked.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                logger.Text.ShouldContain("did not confirm a kill");
+                if (OperatingSystem.IsWindows())
+                {
+                    // A Windows host reads its pipe apart from the ConPTY input it cannot deliver, so it confirms the kill
+                    // and reports the exit code itself; the unconfirmed-kill fallback records no code.
+                    logger.Text.ShouldNotContain("did not confirm a kill");
+                    stopped.ExitCode.ShouldNotBeNull(logger.Text);
+                    stopped.ExitReason.ShouldBe("KilledByRequest", logger.Text);
+                }
+                else
+                    logger.Text.ShouldContain("did not confirm a kill");
                 stopped.Status.ShouldBe("Exited", logger.Text);
             }
             else
