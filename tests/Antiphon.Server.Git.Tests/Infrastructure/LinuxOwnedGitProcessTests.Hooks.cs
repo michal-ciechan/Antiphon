@@ -409,7 +409,7 @@ public sealed partial class LinuxOwnedGitProcessTests
     [Arguments("git credential-cache--daemon")]
     [Arguments("git fsmonitor--daemon")]
     [Timeout(10_000)]
-    [NativeLinuxOnly("Marked processes with shared Git and SSH helper names outlive the Git command.")]
+    [NativeLinuxOnly("Shared Git daemons outside the Git tree may outlive the command.")]
     public async Task Shared_helpers_survive_cancellation(string helper, CancellationToken ct)
     {
         using var safety = DescendantLeakScope.Create();
@@ -433,7 +433,7 @@ public sealed partial class LinuxOwnedGitProcessTests
             safety.Apply(privateStart);
             marker.Apply(privateStart);
             using var owned = Process.Start(privateStart).ShouldNotBeNull();
-            await marker.TerminateLinuxMembersAsync(child.Id, _ => { });
+            await marker.SweepLinuxOrphansAsync(child.Id, _ => { });
             owned.HasExited.ShouldBeTrue("the same sweep must end a private child");
             child.HasExited.ShouldBeFalse("a shared helper may inherit the invocation marker");
         }
@@ -461,11 +461,17 @@ public sealed partial class LinuxOwnedGitProcessTests
     {
         var io = new FakeProc { Entries = ["100", "101"] };
         var ticks = 100L;
-        io.Stat = pid => pid == 100 ? new(pid, 1, ticks, 'S') : new(pid, 100, 110, 'S');
-        io.EnvironmentRead = read =>
+        var currentPid = 0;
+        io.Stat = pid =>
         {
-            if (read == 2) return []; // still a child, but without the marker
-            if (read == 3 && reused) ticks = 200; // PID recycled during the final marker read
+            currentPid = pid;
+            return pid == 100 ? new(pid, 1, ticks, 'S') : new(pid, 100, 110, 'S');
+        };
+        var markedReads = 0;
+        io.EnvironmentRead = _ =>
+        {
+            if (currentPid == 101) return []; // outside the handle kill, marker authority only
+            if (++markedReads == 2 && reused) ticks = 200; // recycled during the last marker read
             return io.EnvironmentBytes;
         };
         using var members = new LinuxOwnedGitMembers(io, markerOnly: true);
