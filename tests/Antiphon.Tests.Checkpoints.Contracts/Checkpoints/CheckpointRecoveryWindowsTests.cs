@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using Antiphon.Checkpoints;
 using Antiphon.Tests.TestHelpers;
+using Antiphon.TestSupport;
 using Shouldly;
 using TUnit.Core;
 
@@ -12,6 +13,62 @@ namespace Antiphon.Tests.Checkpoints;
 [ParallelLimiter<CheckpointToolSpawnLimit>]
 public sealed class CheckpointRecoveryWindowsTests : CheckpointTestBase
 {
+    [Test]
+    public Task teardown_waits_for_a_brief_dll_holder() => HeldDllAsync(releaseOnRetry: true);
+
+    [Test]
+    public Task teardown_names_a_persistent_dll_holder() => HeldDllAsync(releaseOnRetry: false);
+
+    private async Task HeldDllAsync(bool releaseOnRetry)
+    {
+        NativeWindowsGate.Require("native Windows custody proof requires Windows");
+        // The holder models an outside reader. It must outlive the inner scope's child joins.
+        using var child = new Process();
+        var attempts = 0;
+        await using var scope = new CheckpointTestScope(beforeDelete: _ =>
+        {
+            // Make the first real Windows delete encounter the open handle, independent of host speed.
+            if (++attempts == 2 && releaseOnRetry) child.StandardInput.WriteLine("release");
+        });
+        var root = scope.TempDir();
+        var dll = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "staged")).FullName, "held.dll");
+        var host = TestHelperOutput.PathOf("Antiphon.ScriptHarnessHost");
+        File.Copy(host, dll);
+        child.StartInfo = new ProcessStartInfo("dotnet")
+        {
+            WorkingDirectory = Path.GetTempPath(), UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true,
+            ArgumentList = { host, "checkpoint-hold-dll", dll },
+        };
+        child.Start().ShouldBeTrue();
+        try
+        {
+            (await child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10))).ShouldBe(child.Id.ToString());
+            if (releaseOnRetry)
+            {
+                await scope.DisposeAsync();
+                attempts.ShouldBeGreaterThan(1);
+                Directory.Exists(root).ShouldBeFalse();
+                await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                child.ExitCode.ShouldBe(0);
+            }
+            else
+            {
+                var error = await Should.ThrowAsync<IOException>(async () => await scope.DisposeAsync());
+                error.Message.ShouldContain("held.dll");
+                error.Message.ShouldContain($"pid={child.Id}");
+                error.Message.ShouldContain(child.ProcessName, Case.Insensitive);
+                File.Exists(dll).ShouldBeTrue();
+                child.HasExited.ShouldBeFalse();
+            }
+        }
+        finally
+        {
+            releaseOnRetry = false;
+            await Stop(child);
+        }
+    }
+
     [Test]
     public async Task native_identity_keeps_live_then_removes_dead()
     {
