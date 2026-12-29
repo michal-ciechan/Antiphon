@@ -770,9 +770,18 @@ files do not use this union rule.
 
 Run `scripts/antiphon check-server-docker-inputs` without Docker. CI and `ServerDockerInputsTests`
 check the server and runner publish stages. The guard follows project references (including analyzers)
-and imports, expands linked file globs and checks explicit embedded resources, including local ones.
-It checks each file against that Dockerfile's ignore rules and COPY destinations before publish.
-Use literal repository paths for these inputs. NuGet supplies package assets at restore.
+and imports. It reads the nearest `Directory.Build.props` and `Directory.Build.targets` for each
+project, independently, and follows explicit imports from them. It also requires root `global.json`,
+`Directory.Packages.props` and `NuGet.config` when present. It resolves a leading
+`$(MSBuildThisFileDirectory)` in imports and includes, expands linked file globs and checks explicit
+embedded resources, including local ones.
+
+The static check uses each stage's ignore rules and COPY destinations before publish. It skips an
+unavailable import guarded by `Exists` on the same path and skips the root targets' tests-only item
+group for projects outside that scope. Other conditions are treated as applicable. Other dynamic
+paths fail the check, except package content supplied by NuGet at restore. Ordinary project-local
+includes such as `Compile` and `AdditionalFiles`, default SDK globs and MSBuild targets that create
+inputs are outside this check. A real image build verifies the release pin.
 
 ### Repository analyzers (2026-12-26)
 
