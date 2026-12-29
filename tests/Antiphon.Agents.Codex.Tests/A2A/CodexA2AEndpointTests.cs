@@ -167,6 +167,143 @@ public class CodexA2AEndpointTests
     }
 
     [Test]
+    [Arguments(TaskState.Canceled)]
+    [Arguments(TaskState.Completed)]
+    [Arguments(TaskState.Failed)]
+    public async Task The_final_state_is_stored_when_the_client_leaves_before_the_sdk_saved_it(TaskState final)
+    {
+        await using var host = await Host.StartAsync();
+        var turn = new FakeTurn([Started()], Block: true);
+        var (task, seen) = await LeaveWhileTheEndIsUnsavedAsync(host, turn, host.SendBlocking, () => EndAsync(host, turn, final));
+
+        task.Status.State.ShouldBe(final);
+        if (final == TaskState.Completed) ArtifactText(task).ShouldBe("done");
+        seen.Where(state => state.IsTerminal()).ShouldBe([final]);
+    }
+
+    [Test]
+    public async Task A_stopped_blocking_run_is_canceled_although_the_sdk_drops_the_event_that_its_queue_took()
+    {
+        await using var host = await Host.StartAsync();
+        var turn = new FakeTurn([Started()], Block: true);
+        host.Launcher.Script(turn);
+        var context = Guid.NewGuid().ToString("N");
+        var send = host.SendBlocking(Send("long job", context), CancellationToken.None);
+        var id = await WorkingAsync(host, turn, context);
+
+        // As a disconnect, but the SDK never closes the queue: it cancels the run and still takes the turn's last event.
+        await ((IAsyncDisposable)host.Handler).DisposeAsync();
+
+        try { await send.WaitAsync(TimeSpan.FromSeconds(10)); }
+        catch (OperationCanceledException) { }
+        (await host.Store.GetTaskAsync(id))!.Status.State.ShouldBe(TaskState.Canceled);
+    }
+
+    [Test]
+    public async Task A_disconnect_does_not_change_a_state_that_is_already_final()
+    {
+        await using var host = await Host.StartAsync();
+        var turn = new FakeTurn([Started()], Block: true);
+        var (task, _) = await LeaveWhileTheEndIsUnsavedAsync(host, turn, host.SendBlocking,
+            () => EndAsync(host, turn, TaskState.Canceled), savedMeanwhile: TaskState.Completed);
+
+        task.Status.State.ShouldBe(TaskState.Completed);
+    }
+
+    /// <summary>The SDK detaches these runs from their request, so the turn goes on and its queue is read to the end.</summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_client_that_leaves_a_streaming_or_immediate_send_does_not_lose_the_result(bool streaming)
+    {
+        await using var host = await Host.StartAsync();
+        var turn = new FakeTurn([Started()], Block: true);
+        var (task, seen) = await LeaveWhileTheEndIsUnsavedAsync(host, turn, streaming ? host.SendStreaming : host.SendImmediate,
+            () => EndAsync(host, turn, TaskState.Completed));
+
+        task.Status.State.ShouldBe(TaskState.Completed);
+        ArtifactText(task).ShouldBe("done");
+        seen.Where(state => state.IsTerminal()).ShouldBe([TaskState.Completed]);
+    }
+
+    /// <summary>
+    /// Ends the turn while the SDK cannot save (the test holds the task's lock), lets the client leave, and then frees the
+    /// lock. Returns the stored task and the states another client saw that follows the task.
+    /// </summary>
+    private static async Task<(AgentTask Task, List<TaskState> Seen)> LeaveWhileTheEndIsUnsavedAsync(Host host, FakeTurn turn,
+        Func<SendMessageRequest, CancellationToken, Task> sender, Func<Task> end, TaskState? savedMeanwhile = null)
+    {
+        host.Launcher.Script(turn);
+        var context = Guid.NewGuid().ToString("N");
+        using var gone = new CancellationTokenSource();
+        var send = sender(Send("long job", context), gone.Token);
+        var id = await WorkingAsync(host, turn, context);
+
+        var seen = new List<TaskState>();
+        var following = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var follower = savedMeanwhile is null ? FollowAsync() : Task.CompletedTask;
+        if (savedMeanwhile is null) await following.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        using (await host.Notifier.AcquireTaskLockAsync(id))
+        {
+            await end();
+            await gone.CancelAsync();
+            // Without the repair the run ends here; with it the turn waits for the lock.
+            await Task.WhenAny(send, Task.Delay(300));
+            if (savedMeanwhile is { } state)
+            {
+                var saved = (await host.Store.GetTaskAsync(id))!;
+                saved.Status = new A2A.TaskStatus { State = state };
+                await host.Store.SaveTaskAsync(id, saved);
+            }
+        }
+        try { await send.WaitAsync(TimeSpan.FromSeconds(10)); }
+        catch (OperationCanceledException) { }
+
+        var free = host.Slots.CurrentCount;
+        for (var attempt = 0; attempt < 200 && free < 2; attempt++, free = host.Slots.CurrentCount) await Task.Delay(50);
+        free.ShouldBe(2);
+        AgentTask? task = null;
+        for (var attempt = 0; attempt < 20 && task?.Status.State.IsTerminal() != true; attempt++)
+        {
+            task = await host.Store.GetTaskAsync(id);
+            if (!task!.Status.State.IsTerminal()) await Task.Delay(50);
+        }
+        if (task!.Status.State.IsTerminal()) await follower.WaitAsync(TimeSpan.FromSeconds(10));
+        return (task, seen);
+
+        async Task FollowAsync()
+        {
+            await foreach (var update in host.Handler.SubscribeToTaskAsync(new SubscribeToTaskRequest { Id = id }, null))
+            {
+                if ((update.StatusUpdate?.Status ?? update.Task?.Status) is { } status) seen.Add(status.State);
+                following.TrySetResult();
+            }
+        }
+    }
+
+    /// <summary>Ends the running turn and gives it time to write the end into the SDK's queue.</summary>
+    private static async Task EndAsync(Host host, FakeTurn turn, TaskState final)
+    {
+        if (final == TaskState.Canceled) _ = host.Agent.StopTurnAsync(host.LastTaskId!, CancellationToken.None);
+        else if (final == TaskState.Failed) turn.Finish("""{"type":"turn.failed","error":{"message":"usage limit reached"}}""");
+        else turn.Finish(Item("""{"id":"a","type":"agent_message","text":"done"}"""), Completed());
+        for (var attempt = 0; attempt < 15 && host.Slots.CurrentCount < 2; attempt++) await Task.Delay(20);
+    }
+
+    private static async Task<string> WorkingAsync(Host host, FakeTurn turn, string context)
+    {
+        await turn.Running.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        for (var attempt = 0; attempt < 200; attempt++)
+        {
+            var task = (await host.Store.ListTasksAsync(new ListTasksRequest { ContextId = context })).Tasks.SingleOrDefault();
+            if (task?.Status.State == TaskState.Working) return host.LastTaskId = task.Id;
+            await Task.Delay(50);
+        }
+        throw new TimeoutException("The task never became Working.");
+    }
+
+    [Test]
     public async Task The_turn_ends_at_turn_completed_even_if_a_leftover_child_keeps_stdout_open()
     {
         await using var host = await Host.StartAsync();
@@ -260,6 +397,16 @@ public class CodexA2AEndpointTests
     {
         public TaskCompletionSource Running { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool Killed { get; set; }
+        public Channel<string> Output { get; } = Channel.CreateUnbounded<string>();
+        public TaskCompletionSource Exit { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>A blocked turn's own end: its last lines, end of output, exit.</summary>
+        public void Finish(params string[] lines)
+        {
+            foreach (var line in lines) Output.Writer.TryWrite(line);
+            Output.Writer.TryComplete();
+            Exit.TrySetResult();
+        }
     }
 
     internal sealed class FakeLauncher : ICodexTurnLauncher
@@ -283,12 +430,14 @@ public class CodexA2AEndpointTests
     private sealed class FakeProcess : IHeadlessTurnProcess
     {
         private readonly FakeTurn _turn;
-        private readonly Channel<string> _lines = Channel.CreateUnbounded<string>();
-        private readonly TaskCompletionSource _exit = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly Channel<string> _lines;
+        private readonly TaskCompletionSource _exit;
 
         public FakeProcess(FakeTurn turn)
         {
             _turn = turn;
+            _lines = turn.Output;
+            _exit = turn.Exit;
             foreach (var line in turn.Lines) _lines.Writer.TryWrite(line);
             if (!turn.Block)
             {
@@ -350,6 +499,25 @@ public class CodexA2AEndpointTests
         public string Root => _root.FullName;
 
         public CodexA2AAgent Agent => _app.Services.GetRequiredService<CodexA2AAgent>();
+        public IA2ARequestHandler Handler => _app.Services.GetRequiredService<IA2ARequestHandler>();
+        public ITaskStore Store => _app.Services.GetRequiredService<ITaskStore>();
+        public ChannelEventNotifier Notifier => _app.Services.GetRequiredService<ChannelEventNotifier>();
+        public SemaphoreSlim Slots => _app.Services.GetRequiredService<RunnerA2ATurnSlots>().Slots;
+        public string? LastTaskId { get; set; }
+
+        // Straight to the request handler: the token is the request's own, so leaving is not at the mercy of a socket.
+        public Task SendBlocking(SendMessageRequest request, CancellationToken gone) => Handler.SendMessageAsync(request, null, gone);
+
+        public Task SendImmediate(SendMessageRequest request, CancellationToken gone)
+        {
+            request.Configuration = new SendMessageConfiguration { ReturnImmediately = true };
+            return Handler.SendMessageAsync(request, null, gone);
+        }
+
+        public async Task SendStreaming(SendMessageRequest request, CancellationToken gone)
+        {
+            await foreach (var _ in Handler.SendStreamingMessageAsync(request, null, gone)) { }
+        }
 
         public static async Task<Host> StartAsync(Dictionary<string, string?>? extra = null)
         {

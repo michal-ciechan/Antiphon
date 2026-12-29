@@ -19,8 +19,8 @@ public sealed class GrokA2AAgent : HeadlessA2AAgent
     private readonly GrokTurnRunner _runner;
 
     public GrokA2AAgent(IOptions<RunnerA2ASettings> options, IGrokTurnLauncher launcher, IGrokSignInCheck signIn,
-        RunnerA2ATurnSlots slots, ITaskStore store, TimeProvider clock, ILogger<GrokA2AAgent> log)
-        : base(options.Value, slots, store, clock, log)
+        RunnerA2ATurnSlots slots, ITaskStore store, ChannelEventNotifier notifier, TimeProvider clock, ILogger<GrokA2AAgent> log)
+        : base(options.Value, slots, store, notifier, clock, log)
     {
         _runner = new GrokTurnRunner(Settings, launcher, signIn, clock);
     }

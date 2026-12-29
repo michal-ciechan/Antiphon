@@ -19,8 +19,8 @@ public sealed class ClaudeA2AAgent : HeadlessA2AAgent
     private readonly ClaudeTurnRunner _runner;
 
     public ClaudeA2AAgent(IOptions<RunnerA2ASettings> options, IClaudeTurnLauncher launcher, RunnerA2ATurnSlots slots,
-        ITaskStore store, TimeProvider clock, ILogger<ClaudeA2AAgent> log)
-        : base(options.Value, slots, store, clock, log)
+        ITaskStore store, ChannelEventNotifier notifier, TimeProvider clock, ILogger<ClaudeA2AAgent> log)
+        : base(options.Value, slots, store, notifier, clock, log)
     {
         _runner = new ClaudeTurnRunner(Settings, launcher, clock);
     }
