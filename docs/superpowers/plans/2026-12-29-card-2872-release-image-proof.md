@@ -12,7 +12,7 @@ master, previews and the later Linux pack credit decision independent.
 - V-3 checks digest, completeness, exact and equivalent pins, changed build inputs
   and red proof at admission. Use one manifest for the archive and comparison.
 - R-1 covers release-cut, Impact credit and the existing RC hop chain.
-- R-2 covers the nightly-live-lane impact mapping. R-3 covers Final's policy,
+- R-2 covers nightly-live-lane, test-fixture-cleanup and the regenerated index. R-3 covers Final's policy,
   mechanical contract, placement guidance and layering guards.
 - R-4 checks the task history with evidence-diff and merge-tree against fetched master.
 
@@ -31,3 +31,4 @@ inputs and in-process Docker observations. No OS-specific product branches.
 | CP-3 | S2 | tests/Antiphon.Tests.Scripts | nightly-impact | `/*/*/(LiveLaneRunnerTests*)\|(NightlyCoreGoldenTests*)/*` | R-2 | LiveLaneRunnerTests, NightlyCoreGoldenTests | 2 | 5 |
 | CP-4 | S2 | tests/Antiphon.Tests | guards | `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)/*` | R-3 | TestClassificationPolicyTests, TestClassificationGuardTests, SlowTestRegistryMergeTests, SlowTestTripwireTests, NativeLinuxPolicyWitnessTests, TestLaneCategoryGuardTests, MechanicalPcContractTests, TaskPlatformGuidanceTests, C1729LayeringGuardTests | 9 | 8 |
 | CP-5 | S2 | CP-2 | shadow-hop | `/*/*/ChangeAwareReleaseTests/C1313_ParameterHopsInProcess` | R-1 | C1313_ParameterHopsInProcess | 1 | 2 |
+| CP-6 | S2 | tests/Antiphon.Tests.Invariants | index | `/*/*/(TestFixtureCleanupGuardTests*)\|(DerivedImpactIndexInvariantTests*)/*` | R-2 | TestFixtureCleanupGuardTests, DerivedImpactIndexInvariantTests | 4 | 5 |
