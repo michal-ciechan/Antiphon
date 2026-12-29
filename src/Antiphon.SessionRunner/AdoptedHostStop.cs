@@ -11,6 +11,9 @@ namespace Antiphon.SessionRunner;
 /// <summary>Forced stops of hosts found on disk. A liveness observation never grants stop authority.</summary>
 internal static class AdoptedHostStop
 {
+    private static PtyHostProcessIdentity? Read(Process host) =>
+        PtyHostProcessIdentity.TryRead(host.Id, host.MainModule?.FileName?.Replace(" (deleted)", ""));
+
     // Older hosts have an instance id but no host identity or stop listener. Capture
     // the generation during the conversation, before requesting the live status.
     // A manifest alone, or a different process echoing the hello, cannot grant this.
@@ -24,7 +27,7 @@ internal static class AdoptedHostStop
         {
             if (client.ConnectedPeerPid != manifest.HostPid) return null;
             using var host = Process.GetProcessById(manifest.HostPid);
-            return PtyHostProcessIdentity.TryRead(host.Id, host.MainModule?.FileName);
+            return Read(host);
         }
         catch (Exception ex) when (Unavailable(ex)) { return null; }
     }
@@ -45,7 +48,7 @@ internal static class AdoptedHostStop
             pipe.Connect(250);
             if (PtyHostPeerCredentials.Read(pipe.SafePipeHandle)?.Pid != manifest.HostPid) return null;
             using var host = Process.GetProcessById(manifest.HostPid);
-            var identity = PtyHostProcessIdentity.TryRead(host.Id, host.MainModule?.FileName);
+            var identity = Read(host);
             return identity is null ? null : new(identity, manifest.ChildPid,
                 manifest.ChildPid is int pid ? LinuxProcessIdentity.TryRead(pid) : null);
         }
@@ -85,7 +88,7 @@ internal static class AdoptedHostStop
 
             bool MatchesImageAndGeneration() => !host.HasExited
                 && Path.GetFileName(recorded.Image) == PtyHostLauncher.HostExeName
-                && PtyHostProcessIdentity.TryRead(host.Id, host.MainModule?.FileName) == recorded;
+                && Read(host) == recorded;
         }
         catch (Exception ex) when (Unavailable(ex)) { return false; }
     }
@@ -111,13 +114,12 @@ internal static class AdoptedHostStop
             host.WaitForExit(1000);
         }
         if (child is not null && !child.HasExited
-            && (!Send(childSignal!, ProcessStopTarget.Child, pid, manifest.ChildStartTimeUtc)
-                || !child.WaitForExit(1000)))
+            && !Send(childSignal!, ProcessStopTarget.Child, pid, manifest.ChildStartTimeUtc))
             return false;
 
-        return host.HasExited || (signal is not null
+        return (host.HasExited || (signal is not null
             && Send(signal, ProcessStopTarget.Host, manifest.HostPid, manifest.HostStartTimeUtc)
-            && host.WaitForExit(1000));
+            && host.WaitForExit(1000))) && (child is null || child.WaitForExit(1000));
 
         Process? VerifiedChild()
         {
@@ -187,8 +189,8 @@ internal static class AdoptedHostStop
             using var host = Process.GetProcessById(manifest.HostPid);
             if (OperatingSystem.IsWindows() && manifest.HostStartTimeUtc != default
                 && host.StartTime.ToUniversalTime() != manifest.HostStartTimeUtc) return false;
-            var actual = PtyHostProcessIdentity.TryRead(host.Id, host.MainModule?.FileName);
-            return actual is null || actual == expected;
+            var actual = Read(host);
+            return actual is null || actual with { Image = expected.Image } == expected;
         }
         catch (Exception ex) when (Unavailable(ex)) { return true; }
     }

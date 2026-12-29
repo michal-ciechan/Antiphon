@@ -1,20 +1,32 @@
 # CARD-0829 safe adoption cleanup
 
-A surviving manifest is discovery evidence. Only a process with the recorded generation, boot, PID namespace where applicable, host executable and session argument can receive a forced stop. Preserve the proof across adoption and refuse to upgrade a legacy record from today's PID. Keep peer refusal, workspace holds and verification custody independent. Round 1 repair (a18bbc7b) holds live unproven hosts and retries them. Round 2 repair (4add599a) uses the following table for unbound sessions. Workspace conflicts and verification custody retain their own fences.
+A surviving manifest is discovery evidence. Only a process with the recorded generation, boot, PID namespace where applicable, host executable and session argument can receive a forced stop. Preserve the proof across adoption and refuse to upgrade a legacy record from today's PID. Keep peer refusal, workspace holds and verification custody independent. Round 1 repair (a18bbc7b) holds live unproven hosts and retries them. The round 2 repair (4add599a) and round 3 correction use the following table for unbound sessions. Workspace conflicts and verification custody retain their own fences.
 
 | Held host | Sweep | Stop | Explicit release | Relaunch | Next runner start |
 |---|---|---|---|---|---|
 | Proven alive and ours | Retry attach | Stop host and agent | Stop both and drop row | Refuse | Attach or hold |
-| Gone or recorded identity differs | Free id and seat, publish exit once | Record absence | Drop row | Allow after exit | Record exit, remove manifest |
+| Gone or proven change of start, boot or PID namespace | Free id and seat, publish exit once | Record absence | Drop row | Allow after exit | Record exit, remove manifest |
+| Only the image path differs | Retry attach | Require matching image and stop proof | Same as stop | Refuse | Attach or hold |
 | Proof unavailable | Retry adoption | Explain hold | Explain hold | Refuse | Retry or hold |
 | Unreadable manifest | Read again, apply this table | Explain hold | Clear unreadable record | Refuse until cleared | Read again or hold |
 
 A successful adoption keeps the original agent. Even a proven host that rejects status or repeatedly requests resync survives adoption. Only a requested stop or release may use the manifest identity, or for 746d22b4e9 the kernel peer on the session socket with matching host executable and session argument. A silent socket can prove its peer without a greeting. A greeting that contradicts the legacy instance rules out that shortcut. A failed stop retains the seat and explains recovery. An unreadable row reports the PID as unknown. Terminal history does not occupy capacity. Replaced files from outside writers are unsupported.
 
+## Cost of a held row
+
+Each unbound hold retains its session id, manifest and **one runner seat**. It blocks a relaunch of that id. If running and held rows fill the runner, phone-home refuses new launches there with a capacity error. There is **no maximum hold time**. The default sweep interval and the deadline for one attach attempt are each five seconds. Neither limits retries. Host linger starts after agent exit.
+
+The next successful attach returns the same seat to useful work. It becomes free on observed exit or proven PID reuse, a verified stop or release that ends the session, or explicit release of an unreadable record. For a legacy host with a lost socket, restore the matching socket or have the owner verify and end that specific host independently. The next sweep can then observe its exit. A PID from a manifest alone cannot authorize a stop.
+
+**Observed on Linux.** Review 628bb23b saw 18 holds in 421 adoptions of a flooding agent. Sixteen recovered after one sweep and none ended the agent. On the reviewed code removing a running host's program folder caused a false exit and freed its seat while both processes lived. A frozen host kept its seat after an unsuccessful stop in both formats.
+
+**Unknown.** The sample gives no production hold rate, time to recovery for the other two holds, or worst-case dispatch delay. Native Windows results remain due.
+
 ## Verification
 
 - V-1 and R-1 exercise a missing socket with a live foreign PID inside the two-minute window and no workspace gate. Require survival, no issued intent, a warning, a retained active manifest, a held row and no exit. D-1 rejects relaunch until observed death. CARD-2861 starts three greetings together, returns despite one silent peer and recovers it on the next sweep.
-- V-2 and R-2 use the real host through a failing status reply. Only an explicit stop ends the matching host. A proven mismatch frees the id without signalling anyone. Missing start, missing identity, different boot, generation, namespace, image or session preserve it. D-2 verifies a different peer cannot authorize a legacy kill or remove the manifest on timeout. With a blocked agent both a proven legacy host without the stop socket and a current host must end along with their agent.
+- V-2 and R-2 use the real host through a failing status reply. Only an explicit stop ends the matching host. A different boot, generation or PID namespace frees the id without signalling anyone. Missing start, missing identity, a different image or a different session preserve the hold. D-2 verifies a different peer cannot authorize a legacy kill or remove the manifest on timeout. With a blocked agent both a proven legacy host without the stop socket and a current host must end along with their agent.
+- Round 3 tests remove the running Linux host's private program folder between runners. Adoption must retain the original host, agent and manifest. The Linux kernel's ` (deleted)` marker must still allow a proven stop. With SIGSTOP confirmed in /proc, a generation stop must end both processes for current and legacy records without waiting for a frozen parent to reap first. Windows exercises a stale recorded path and both generation stops without SIGSTOP. Each case owns one fresh launch under the existing process limiter and 30-second hang guard.
 - V-3 and R-3 preserve Enforce peer refusal and proven-host failure. Use a real host for explicit stops, including a blocked legacy agent. Drive four resync replies through the attach loop. Check sweep recovery and explicit release of unreadable records, generation fencing, relaunch, and the row and incident messages. Check the production manifest writer, every forced stop and the pending and exited cleanup paths by inspection. Windows repeats CP-2 on its native apphost and pipe, with its own process creation timestamp, boot and command-line reader.
 - R-4 covers the Final policy, mechanical, platform and layer checks, plus matching impact rows. Check the diff, provenance and merge tree. No migration or mutation controls are assigned.
 
