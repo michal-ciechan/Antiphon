@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Diagnostics;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Services;
@@ -10,6 +11,7 @@ using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 using Shouldly;
 using TUnit.Core;
 
@@ -24,6 +26,188 @@ public sealed class SessionReconciliationExitEvidenceTests
 {
     private static readonly DateTime Generation = new(2026, 12, 1, 8, 0, 0, DateTimeKind.Utc);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    [Test]
+    public async Task C2868_Stall_and_reconciliation_can_lock_the_same_live_and_ended_sessions()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var low = LiveSession();
+        var high = Session(Guid.NewGuid(), SessionStatus.Stopped);
+        if (low.Id.CompareTo(high.Id) > 0) (low.Id, high.Id) = (high.Id, low.Id);
+        await using var stall = Db(schema);
+        stall.AddRange(high, low);
+        await stall.SaveChangesAsync();
+        using var deadline = new CancellationTokenSource(CapacityLockProbe.Deadline);
+        var ct = deadline.Token;
+        var probe = new CommandProbe();
+        await using var scan = Db(schema, probe);
+        await scan.Database.OpenConnectionAsync(ct);
+        var holder = ((NpgsqlConnection)scan.Database.GetDbConnection()).ProcessID;
+        async Task ReserveBothAsync()
+        {
+            await using var transaction = await stall.Database.BeginTransactionAsync(ct);
+            var rows = await new RunAttemptStallStore(stall).LockGenerationsAsync([high.Id, low.Id], ct);
+            rows.Count.ShouldBe(2);
+            await transaction.CommitAsync(ct);
+        }
+
+        // At the first lock, let the real ordered stall query run up to the held row.
+        // If the ended (high) row was first, stall now holds low and the next lock closes the cycle.
+        Task? reservation = null;
+        probe.AfterRead = ("FOR ", async () =>
+        {
+            reservation = ReserveBothAsync();
+            while (!reservation.IsCompleted && await CapacityLockProbe.BlockedByAsync(schema.ConnectionString, holder, ct) is null)
+                await Task.Delay(10, ct);
+        });
+        var sessions = new[] { Exited(high.Id, 1, 0, null, Generation), Exited(low.Id, 0, 0, null, Generation) };
+        try
+        {
+            (await Service(scan, sessions).ScanAsync(ct)).ShouldBe(1);
+        }
+        finally
+        {
+            if (reservation is not null) await reservation;
+        }
+        probe.Fired.ShouldBeTrue();
+        probe.LockIds.ShouldBe(new[] { low.Id, high.Id });
+        probe.Commits.ShouldBe(2);
+        probe.Commands.Count(c => c.Contains("FOR NO KEY UPDATE")).ShouldBe(2);
+        (await ReadAsync(schema, low.Id)).Status.ShouldBe(SessionStatus.Stopped);
+        (await ReadAsync(schema, high.Id)).ExitCode.ShouldBe(1);
+    }
+
+    [Test]
+    public async Task C2868_A_writer_can_finish_while_the_runner_is_answering()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var row = LiveSession();
+        await using var writer = Db(schema);
+        writer.Add(row);
+        await writer.SaveChangesAsync();
+        using var deadline = new CancellationTokenSource(CapacityLockProbe.Deadline);
+        var ct = deadline.Token;
+        var probe = new CommandProbe();
+        await using var scan = Db(schema, probe);
+        await scan.Database.OpenConnectionAsync(ct);
+        var holder = ((NpgsqlConnection)scan.Database.GetDbConnection()).ProcessID;
+        var asking = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var runner = new ListedInventoryRunner { BeforeGet = () =>
+        {
+            asking.SetResult();
+            return answer.Task.WaitAsync(ct);
+        }};
+        var service = SessionReconciliationFixture.BuildService(scan, runner, new MockEventBus());
+        var sweep = service.ScanAsync(ct);
+        bool blocked;
+        try
+        {
+            await asking.Task.WaitAsync(ct);
+            var watch = Stopwatch.StartNew();
+            var write = writer.AgentSessions.Where(s => s.Id == row.Id)
+                .ExecuteUpdateAsync(u => u.SetProperty(s => s.Cols, 81), ct);
+            while (!write.IsCompleted && await CapacityLockProbe.BlockedByAsync(schema.ConnectionString, holder, ct) is null)
+                await Task.Delay(10, ct);
+            blocked = !write.IsCompleted;
+            // Pay the 12-second stand-in only when PostgreSQL confirms the regression.
+            if (blocked) await Task.Delay(TimeSpan.FromSeconds(12), ct);
+            answer.SetResult();
+            (await write).ShouldBe(1);
+            Console.WriteLine($"C2868 writer={watch.Elapsed.TotalMilliseconds:F1}ms blocked={blocked}");
+        }
+        finally
+        {
+            answer.TrySetResult();
+            await sweep;
+        }
+        blocked.ShouldBeFalse();
+        var saved = await ReadAsync(schema, row.Id);
+        saved.Cols.ShouldBe(81);
+        saved.FailureReason.ShouldBe(SessionReconciliationService.RunnerUnknownSessionReason);
+    }
+
+    [Test]
+    [Arguments("ended")]
+    [Arguments("replaced")]
+    [Arguments("stopping")]
+    [Arguments("moved")]
+    [Arguments("deleted")]
+    public async Task C2868_A_change_between_refresh_and_lock_wins(string change)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var row = LiveSession();
+        await using var writer = Db(schema);
+        writer.Add(row);
+        await writer.SaveChangesAsync();
+        var refreshed = false;
+        var runner = new SessionReconciliationFixture.FakeRunnerClient { GetOverride = id =>
+        {
+            refreshed = true;
+            if (change == "replaced") throw new KeyNotFoundException();
+            return Exited(id, 1, 0, null, Generation);
+        }};
+        var probe = new CommandProbe();
+        var changedAfterRefresh = false;
+        probe.BeforeRead = ("FOR ", async () =>
+        {
+            changedAfterRefresh = refreshed;
+            switch (change)
+            {
+                case "ended":
+                    row.Status = SessionStatus.Stopped;
+                    row.EndedAt = Generation.AddMinutes(1);
+                    row.ExitCode = 0;
+                    break;
+                case "replaced": row.StartedAt = Generation.AddHours(1); break;
+                case "stopping": row.Status = SessionStatus.Stopping; break;
+                case "moved":
+                    (row.RunnerId, row.RunnerStoreId, row.RunnerCwd) = ("other", Guid.NewGuid(), "/other");
+                    break;
+                case "deleted": writer.Remove(row); break;
+            }
+            await writer.SaveChangesAsync();
+        });
+        await using var scan = Db(schema, probe);
+        var bus = new MockEventBus();
+        (await SessionReconciliationFixture.BuildService(scan, runner, bus).ScanAsync(default)).ShouldBe(0);
+        changedAfterRefresh.ShouldBeTrue();
+        bus.PublishedEvents.ShouldBeEmpty();
+        var saved = await writer.AgentSessions.AsNoTracking().SingleOrDefaultAsync();
+        if (change == "deleted") saved.ShouldBeNull();
+        else
+        {
+            saved.ShouldNotBeNull();
+            (saved.Status, saved.StartedAt, saved.EndedAt, saved.ExitCode, saved.RunnerId)
+                .ShouldBe((row.Status, row.StartedAt, row.EndedAt, row.ExitCode, row.RunnerId));
+            saved.FailureReason.ShouldBeNull();
+            saved.ExitSignal.ShouldBeNull();
+        }
+    }
+
+    [Test]
+    public async Task C2868_A_failed_close_cannot_escape_through_a_later_save()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var row = LiveSession();
+        await using (var seed = Db(schema))
+        {
+            seed.Add(row);
+            await seed.SaveChangesAsync();
+        }
+        await using var scan = Db(schema, new ThrowOnceSaveInterceptor());
+        (await Should.ThrowAsync<InvalidOperationException>(() => Service(scan, []).ScanAsync(default)))
+            .Message.ShouldContain("ThrowOnceSaveInterceptor");
+        await scan.SaveChangesAsync();
+        (await ReadAsync(schema, row.Id)).Status.ShouldBe(SessionStatus.Running);
+        scan.ChangeTracker.Entries().ShouldBeEmpty();
+    }
+
+    private static AgentSession LiveSession() => new()
+    {
+        Id = Guid.NewGuid(), DefinitionName = "claude", Cwd = "/synthetic", Status = SessionStatus.Running,
+        StartedAt = Generation, CreatedAt = Generation, LastSeenAt = Generation,
+    };
 
     [Test]
     public async Task Unchanged_ended_sessions_take_no_lock_and_no_command_of_their_own()
@@ -224,10 +408,13 @@ public sealed class SessionReconciliationExitEvidenceTests
         return await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == id);
     }
 
-    private sealed class CommandProbe : DbCommandInterceptor
+    private sealed class CommandProbe : DbCommandInterceptor, IDbTransactionInterceptor
     {
         public List<string> Commands { get; } = [];
-        public int Locks => Commands.Count(c => c.Contains("FOR UPDATE"));
+        public List<Guid> LockIds { get; } = [];
+        public int Locks => LockIds.Count;
+        public int Commits { get; private set; }
+        private long _lockStart;
         public (string Text, Func<Task> Run)? BeforeRead { get; set; }
         public (string Text, Func<Task> Run)? AfterRead { get; set; }
         public bool Fired { get; private set; }
@@ -237,7 +424,21 @@ public sealed class SessionReconciliationExitEvidenceTests
         {
             Commands.Add(command.CommandText);
             await FireAsync(BeforeRead, command);
+            if (command.CommandText.Contains("FOR UPDATE") || command.CommandText.Contains("FOR NO KEY UPDATE"))
+            {
+                LockIds.Add((Guid)command.Parameters[0].Value!);
+                _lockStart = Stopwatch.GetTimestamp();
+            }
             return result;
+        }
+
+        public Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
+            CancellationToken cancellationToken = default)
+        {
+            Commits++;
+            if (_lockStart != 0)
+                Console.WriteLine($"C2868 lock request through commit={Stopwatch.GetElapsedTime(_lockStart).TotalMilliseconds:F1}ms");
+            return Task.CompletedTask;
         }
 
         public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData,
