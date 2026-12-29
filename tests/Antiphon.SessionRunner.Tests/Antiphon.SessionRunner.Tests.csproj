@@ -43,7 +43,6 @@
     <Compile Include="..\Shared\TestShell.cs" Link="TestSupport\TestShell.cs" />
     <Compile Include="..\Shared\RunnerChildDirectories.cs" Link="TestSupport\RunnerChildDirectories.cs" />
     <Compile Include="..\Shared\ReadOnlyDirectory.cs" Link="TestSupport\ReadOnlyDirectory.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/WindowsFileLockOwners.cs" Link="TestHelpers/WindowsFileLockOwners.cs" />
     <Compile Include="..\Shared\TestTiming.cs" Link="TestSupport\TestTiming.cs" />
     <Compile Include="..\Shared\TestTrace.cs" Link="TestSupport\TestTrace.cs" />
     <Compile Include="..\Shared\TestTraceOtlp.cs" Link="TestSupport\TestTraceOtlp.cs" />
