@@ -74576,6 +74576,7 @@
         "ChannelOutboundUnifiedTransportTests",
         "DerivedImpactIndexTests",
         "ImpactedClassesCensusTests",
+        "ImpactedClassesSelectorTests",
         "IncrementalSelectionSoundnessInvariantTests",
         "IncrementalSelectionSoundnessTests",
         "LandConflictResolverSpawnTests",
