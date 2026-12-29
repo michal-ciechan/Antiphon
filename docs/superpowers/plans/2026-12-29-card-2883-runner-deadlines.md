@@ -35,3 +35,4 @@ One red group and one green group, sharing each project's native output. Use the
 | CP-15 | green | tests/Antiphon.Server.Expectations.Tests | debt | `/*/*/ExpectationDebtTests/*` | R-2 | pass | 1 | 3 |
 | CP-16 | green | tests/Antiphon.Server.ReceiptScan.Tests | receipt-cache | `/*/*/(LandNotificationDestinationUnitTests*)\|(LandReceiptScanCacheTests*)/*` | R-2 | pass | 2 | 3 |
 | CP-17 | green | CP-4 | pointer | `/*/*/CodexBootPointerCanaryTests/*` | R-2 | pass | 1 | 3 |
+| CP-18 | probes | tests/Antiphon.Tests | before-probes | `/*/*/(SessionReconciliationExitEvidenceTests*)\|(PoolDelegateReleaseUnitTests*)/C2883_Secondary_*` | V-2, V-4 | before fix | 2 | 5 |
