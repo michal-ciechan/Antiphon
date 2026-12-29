@@ -877,7 +877,9 @@ public class PhoneHomeLaunchTransportTests
         session.Status.ShouldBe(SessionStatus.Failed);
         session.FailureReason.ShouldBe(TransportLosingLocalClient.Message);
         (await world.ReadTaskWarningsAsync()).ShouldBeEmpty();
-        (await world.ReadKillIntentsAsync()).ShouldBeEmpty();
+        // CARD-2857: nothing confirmed that the process ended, so its stop stays recorded for the retry job.
+        (await world.ReadKillIntentsAsync()).ShouldBe(
+            [$"pending:kill-generation:{PhoneHomeProtocol.LocalRunnerId}:{world.Generation.Ticks}"]);
     }
 
     // --- CARD-0679 R5 repair (review 137c1631). ---
