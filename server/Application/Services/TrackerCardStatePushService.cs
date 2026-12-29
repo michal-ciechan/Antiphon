@@ -213,7 +213,7 @@ public sealed class TrackerCardStatePushService : ICardStatePush
         CancellationToken ct)
     {
         var since = changedAt.AddSeconds(-60);
-        var posted = await tracker.FetchCommentsSinceAsync(config, since, ct);
+        var posted = await tracker.FetchIssueCommentsSinceAsync(config, issueRef.ExternalId, since, ct);
         string[] headlines = [$"Card {issueRef.Card.Identifier} closed as ", $"Card {issueRef.Card.Identifier} reopened "];
         // Only the newest one decides: closed, reopened and closed again within the slack is a new closing.
         var last = posted

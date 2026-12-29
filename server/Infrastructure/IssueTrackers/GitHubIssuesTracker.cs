@@ -86,8 +86,23 @@ public sealed partial class GitHubIssuesTracker : IBidirectionalIssueTracker, IG
         return issues;
     }
 
-    public async Task<IReadOnlyList<TrackedIssueComment>> FetchCommentsSinceAsync(
+    public Task<IReadOnlyList<TrackedIssueComment>> FetchCommentsSinceAsync(
         IssueTrackerConfig config,
+        DateTime? since,
+        CancellationToken ct) =>
+        ListCommentsAsync(config, "issues/comments?per_page=100&sort=created&direction=asc", since, ct);
+
+    // One issue's comments come in the order of their ids; that endpoint knows no sort.
+    public Task<IReadOnlyList<TrackedIssueComment>> FetchIssueCommentsSinceAsync(
+        IssueTrackerConfig config,
+        string externalId,
+        DateTime since,
+        CancellationToken ct) =>
+        ListCommentsAsync(config, $"issues/{ParseIssueNumber(externalId)}/comments?per_page=100", since, ct);
+
+    private async Task<IReadOnlyList<TrackedIssueComment>> ListCommentsAsync(
+        IssueTrackerConfig config,
+        string resource,
         DateTime? since,
         CancellationToken ct)
     {
@@ -97,7 +112,7 @@ public sealed partial class GitHubIssuesTracker : IBidirectionalIssueTracker, IG
         var page = 1;
         while (true)
         {
-            var path = new StringBuilder($"repos/{repository}/issues/comments?per_page=100&sort=created&direction=asc&page={page}");
+            var path = new StringBuilder($"repos/{repository}/{resource}&page={page}");
             if (since is DateTime sinceUtc)
             {
                 path.Append("&since=")

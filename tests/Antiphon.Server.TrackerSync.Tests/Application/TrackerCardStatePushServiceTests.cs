@@ -60,6 +60,7 @@ public class TrackerCardStatePushServiceTests
             fake.SetStateCalls[0].State.ShouldBe("closed");
             fake.SetStateCalls[0].StateReason.ShouldBe("completed");
             fake.FetchByIdsCalls.ShouldBe(1);
+            fake.RepositoryCommentListings.ShouldBe(0, "an earlier comment is looked for on the issue, not in the whole repository");
             fake.Candidates.Single().Labels.ShouldContain("status:done");
 
             await using var verify = CreateContext();

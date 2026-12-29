@@ -506,6 +506,11 @@ public sealed class GatingBidirectionalTracker(TrackerKind kind) : IBidirectiona
         IssueTrackerConfig config, DateTime? since, CancellationToken ct) =>
         Task.FromResult(CommentsSince);
 
+    public Task<IReadOnlyList<TrackedIssueComment>> FetchIssueCommentsSinceAsync(
+        IssueTrackerConfig config, string externalId, DateTime since, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<TrackedIssueComment>>(
+            CommentsSince.Where(c => c.IssueExternalId == externalId && c.UpdatedAt >= since).ToList());
+
     public Task<TrackedIssueComment> PostCommentAsync(
         IssueTrackerConfig config, string externalId, string body, CancellationToken ct)
     {

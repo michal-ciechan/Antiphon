@@ -83,6 +83,41 @@ public class GitHubIssuesTrackerWriteTests
     }
 
     [Test]
+    public async Task FetchIssueCommentsSinceAsync_asks_that_issue_only_and_paginates()
+    {
+        var page = 0;
+        var handler = new StubHttpMessageHandler(_ =>
+        {
+            var ids = ++page == 1 ? Enumerable.Range(1, 100) : [101];
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = Json("[" + string.Join(",", ids.Select(i => $$"""
+                    {
+                      "id": {{i}},
+                      "body": "c{{i}}",
+                      "html_url": "https://github.test/acme/app/issues/3#issuecomment-{{i}}",
+                      "user": { "login": "alice" },
+                      "created_at": "2026-08-24T10:00:00Z",
+                      "updated_at": "2026-08-24T10:00:00Z",
+                      "issue_url": "https://api.github.test/repos/acme/app/issues/3"
+                    }
+                    """)) + "]"),
+            };
+        });
+        var tracker = new GitHubIssuesTracker(new HttpClient(handler));
+
+        var comments = await tracker.FetchIssueCommentsSinceAsync(
+            NewConfig(), "acme/app#3", new DateTime(2026, 8, 24, 9, 0, 0, DateTimeKind.Utc), CancellationToken.None);
+
+        comments.Count.ShouldBe(101);
+        comments.ShouldAllBe(c => c.IssueExternalId == "acme/app#3");
+        handler.Requests.Select(r => r.RequestUri!.AbsolutePath).ShouldBe(
+            ["/api/v3/repos/acme/app/issues/3/comments", "/api/v3/repos/acme/app/issues/3/comments"]);
+        handler.Requests.Select(r => Uri.UnescapeDataString(r.RequestUri!.Query)).ShouldBe(
+            ["?per_page=100&page=1&since=2026-08-24T09:00:00.0000000Z", "?per_page=100&page=2&since=2026-08-24T09:00:00.0000000Z"]);
+    }
+
+    [Test]
     public async Task FetchCommentsSinceAsync_paginates_until_short_page()
     {
         var page = 0;

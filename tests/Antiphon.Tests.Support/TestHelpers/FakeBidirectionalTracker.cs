@@ -17,7 +17,7 @@ internal sealed class FakeBidirectionalTracker(TrackerKind kind) : IBidirectiona
     public bool HangOnSetState { get; set; }
     /// <summary>List open issues only, as the active_states filter of the real tracker does.</summary>
     public bool ListOpenOnly { get; set; }
-    /// <summary>Asked before each write (<c>comment</c>, <c>label</c>, <c>state</c> or <c>create</c>) and before the comment listing (<c>comments</c>); a returned exception fails that call.</summary>
+    /// <summary>Asked before each write (<c>comment</c>, <c>label</c>, <c>state</c> or <c>create</c>) and before a comment listing (<c>comments</c>, or <c>issue-comments</c> for one issue); a returned exception fails that call.</summary>
     public Func<string, Exception?>? Fault { get; set; }
     /// <summary>What the tracker stamps a posted comment with.</summary>
     public TimeProvider Clock { get; set; } = TimeProvider.System;
@@ -29,6 +29,8 @@ internal sealed class FakeBidirectionalTracker(TrackerKind kind) : IBidirectiona
     public int ReplaceLabelCalls { get; private set; }
     public int UpdateContentCalls { get; private set; }
     public int FetchByIdsCalls { get; private set; }
+    /// <summary>Listings of the whole repository's comments; a single issue's listing is not counted.</summary>
+    public int RepositoryCommentListings { get; private set; }
     public int WriteCallCount =>
         PostCommentCalls.Count + SetStateCalls.Count + CreateIssueCalls.Count
         + AddLabelCalls + RemoveLabelCalls + ReplaceLabelCalls + UpdateContentCalls;
@@ -73,7 +75,16 @@ internal sealed class FakeBidirectionalTracker(TrackerKind kind) : IBidirectiona
         IssueTrackerConfig config, DateTime? since, CancellationToken ct)
     {
         Fail("comments");
+        RepositoryCommentListings++;
         return Task.FromResult(CommentsSince);
+    }
+
+    public Task<IReadOnlyList<TrackedIssueComment>> FetchIssueCommentsSinceAsync(
+        IssueTrackerConfig config, string externalId, DateTime since, CancellationToken ct)
+    {
+        Fail("issue-comments");
+        return Task.FromResult<IReadOnlyList<TrackedIssueComment>>(
+            CommentsSince.Where(c => c.IssueExternalId == externalId && c.UpdatedAt >= since).ToList());
     }
 
     public Task<TrackedIssueComment> PostCommentAsync(

@@ -64,6 +64,13 @@ public interface IBidirectionalIssueTracker : IIssueTracker
         DateTime? since,
         CancellationToken ct);
 
+    /// <summary>The comments of one issue since a time, without paging through the rest of the repository.</summary>
+    Task<IReadOnlyList<TrackedIssueComment>> FetchIssueCommentsSinceAsync(
+        IssueTrackerConfig config,
+        string externalId,
+        DateTime since,
+        CancellationToken ct);
+
     Task<TrackedIssueComment> PostCommentAsync(
         IssueTrackerConfig config,
         string externalId,
