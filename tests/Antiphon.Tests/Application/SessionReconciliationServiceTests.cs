@@ -1609,6 +1609,75 @@ public class SessionReconciliationServiceTests
         (await after.AgentIncidents.CountAsync(i => i.SessionId == first)).ShouldBe(1);
     }
 
+    private sealed class LostCommit(Func<bool> armed) : Microsoft.EntityFrameworkCore.Diagnostics.DbTransactionInterceptor
+    {
+        private int _done;
+
+        public override Task TransactionCommittedAsync(System.Data.Common.DbTransaction transaction,
+            Microsoft.EntityFrameworkCore.Diagnostics.TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            if (armed() && Interlocked.Exchange(ref _done, 1) == 0)
+                throw new InvalidOperationException("connection lost after the commit");
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>A step that did not commit, or whose commit was not confirmed, costs the rest of the scan nothing: the
+    /// other re-adoptions, the stop of a session that must not run and the agent pass. The next scan leaves each session
+    /// running with one incident.</summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task The_rest_of_the_scan_survives_a_step_whose_commit_failed_or_is_unknown(bool lostCommit)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        Store.Value = schema.ConnectionString;
+        var rows = new List<(Guid Agent, Guid Id, DateTime At)>();
+        for (var i = 0; i < 3; i++)
+            rows.Add(await SeedWorkingAgentWithSessionAsync(
+                NewMarker(), SessionStatus.Failed, staleAgent: true, agentStatus: AgentStatus.Failed));
+        var stopped = await SeedWorkingAgentWithSessionAsync(
+            NewMarker(), SessionStatus.Stopped, staleAgent: true, agentStatus: AgentStatus.Stopped);
+        var phantom = await SeedAgentAsync(NewMarker(), AgentStatus.Running, Guid.NewGuid(), DateTime.UtcNow.AddHours(-1));
+        var runner = new FakeRunnerClient();
+        await using (var seed = CreateContext())
+        {
+            var sessions = await seed.AgentSessions.ToListAsync();
+            foreach (var session in sessions)
+                session.StartedAt = SessionGeneration.Normalize(session.StartedAt);
+            await seed.SaveChangesAsync();
+            Guid[] running = [.. rows.Select(r => r.Id), stopped.Item2];
+            runner.Sessions = running.SelectMany(id => RunnerRunning(id, sessions.Single(s => s.Id == id).StartedAt).Sessions).ToList();
+        }
+
+        var probes = 0;
+        runner.OnProbe = (_, _) => { probes++; return Task.CompletedTask; };
+        var flapState = new SessionReAdoptionState();
+        IInterceptor fault = lostCommit
+            ? new LostCommit(() => probes > 0)
+            : new ThrowOnceSaveInterceptor(when: db => db.ChangeTracker.Entries<AgentSession>().Any(e => e.State == EntityState.Modified));
+        await using (var scan = CreateContext(fault))
+            await BuildService(scan, runner, new MockEventBus(), reAdoptions: flapState).ScanAsync(CancellationToken.None);
+
+        runner.KillGenerationCalls.Count.ShouldBe(1);
+        await using (var verify = CreateContext())
+        {
+            var states = await verify.AgentSessions.ToDictionaryAsync(s => s.Id, s => s.Status);
+            rows.Count(r => states[r.Id] == SessionStatus.Running).ShouldBe(lostCommit ? 3 : 2);
+            (await verify.Agents.SingleAsync(a => a.Id == phantom)).Status.ShouldBe(AgentStatus.Failed);
+        }
+
+        await using (var scan = CreateContext())
+            await BuildService(scan, runner, new MockEventBus(), reAdoptions: flapState).ScanAsync(CancellationToken.None);
+        await using var after = CreateContext();
+        foreach (var row in rows)
+        {
+            (await after.AgentSessions.SingleAsync(s => s.Id == row.Id)).Status.ShouldBe(SessionStatus.Running);
+            (await after.Agents.SingleAsync(a => a.Id == row.Agent)).Status.ShouldBe(AgentStatus.Running);
+            (await after.AgentIncidents.CountAsync(i => i.SessionId == row.Id)).ShouldBe(1);
+        }
+    }
+
     private static async Task TransitionFailureShapeAsync(string shape, SessionRunnerSessionDto? foreign)
     {
         var marker = NewMarker();
