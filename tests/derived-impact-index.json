@@ -24518,7 +24518,7 @@
       "reason": "cap",
       "owed": 111,
       "first": [
-        "AgentSessionServiceIntegrationTests",
+        "TranscriptSinceClientTests",
         "AgentSessionRuntimeTests",
         "RemoteControlModalPersistenceTests",
         "PhoneHomeLaunchConnectionLossTests",
@@ -24532,7 +24532,6 @@
         "AgentSessionInterruptedLaunchResumeTests",
         "AgentSessionLaunchQueueOwnershipTests",
         "AgentSessionRuntimeTests",
-        "AgentSessionServiceIntegrationTests",
         "AgentTaskDeliveryWatchdogTests",
         "AgentTaskInputFallbackTests",
         "AgentTaskLandNotificationRecoveryTests",
@@ -24636,6 +24635,7 @@
         "StandingRunnerCwdTests",
         "TaskSupervisionVisibilityTests",
         "TerminalSeatReleaseTests",
+        "TranscriptSinceClientTests",
         "UnixPtyArgvAdmissionTests",
         "WorkspaceSourceVerificationWireTests",
         "WorktreeDefaultCallerTests"
@@ -61660,6 +61660,7 @@
       "path": "src/Antiphon.SessionRunner.Contracts/SessionGeneration.cs",
       "classes": [
         "AgentSessionLaunchFailureTests",
+        "AgentSessionServiceIntegrationTests",
         "C1677RetentionDispatchTests",
         "C1677TempSweepDispatchTests",
         "CodexCliObservationTests",
@@ -61682,8 +61683,7 @@
         "RunnerSessionGenerationTests",
         "RunnerTerminalSessionGenerationTests",
         "SessionReconciliationServiceTests",
-        "SessionRunnerGenerationWireTests",
-        "TranscriptSinceClientTests"
+        "SessionRunnerGenerationWireTests"
       ]
     },
     {
