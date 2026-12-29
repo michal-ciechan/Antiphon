@@ -18,24 +18,31 @@ public sealed class CheckpointSlotContractTests
     {
         await using var host = await BuildSlotBrokerFixture.StartAsync(budget: 1);
         var recorder = (BuildSlotBrokerFixture.Recorder)host.Recording();
-        var client = new BuildSlotClient(recorder, "http://slots.test/build-slots", holders: new Holders(100, 101));
+        CheckpointLeaseOwner? blocker = null;
+        // The client reaches its retry delay only after the broker has answered busy.
+        var client = new BuildSlotClient(recorder, "http://slots.test/build-slots",
+            delay: (_, _) => blocker!.ReleaseAsync(), holders: new Holders(100, 101));
         var session = await client.ProbeAsync(CancellationToken.None);
         var first = await client.AcquireAsync(session, "first", CancellationToken.None);
-        first.State.ShouldBe("granted");
-        var queued = client.AcquireAsync(session, "second", CancellationToken.None);
-        await Task.Delay(30);
-        await first.DisposeAsync();
-        await using var second = await queued.WaitAsync(TimeSpan.FromSeconds(60));
-        second.State.ShouldBe("granted");
-        var posts = recorder.Calls.Where(call => call.Method == "POST" && call.Path == "/build-slots").ToArray();
-        posts.Length.ShouldBeGreaterThanOrEqualTo(3);
-        using var p0 = JsonDocument.Parse(posts[0].Body);
-        using var p1 = JsonDocument.Parse(posts[1].Body);
-        using var p2 = JsonDocument.Parse(posts[^1].Body);
-        p0.RootElement.GetProperty("processStartUtc").GetString().ShouldBe(Start);
-        p1.RootElement.GetProperty("processStartUtc").GetString().ShouldBe(Start);
-        p2.RootElement.GetProperty("pid").GetInt32().ShouldBe(101);
-        host.Broker.List().Occupied.ShouldBe(1);
+        blocker = new CheckpointLeaseOwner(first);
+        await blocker.VerifyAsync(async () =>
+        {
+            first.State.ShouldBe("granted");
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            await using var second = await client.AcquireAsync(session, "second", deadline.Token);
+            second.State.ShouldBe("granted");
+            var posts = recorder.Calls.Where(call => call.Method == "POST" && call.Path == "/build-slots").ToArray();
+            posts.Length.ShouldBeGreaterThanOrEqualTo(3);
+            var expectedPid = 100;
+            foreach (var post in posts)
+            {
+                using var payload = JsonDocument.Parse(post.Body);
+                payload.RootElement.GetProperty("processStartUtc").GetString().ShouldBe(Start);
+                payload.RootElement.GetProperty("pid").GetInt32().ShouldBe(expectedPid);
+                expectedPid = 101;
+            }
+            host.Broker.List().Occupied.ShouldBe(1);
+        });
 
         var duplicate = new DuplicateGrantHandler();
         var holders = new Holders(100, 101, 102);
@@ -167,19 +174,26 @@ public sealed class CheckpointSlotContractTests
     [Test]
     public async Task malformed_grant_is_refused()
     {
+        static void PrintOutcome(string label, SlotLease lease) =>
+            Console.WriteLine(lease.Diagnostic?.Line(label)
+                ?? $"BUILD SLOT label={label} state={lease.State} reason={lease.SlotReason} exit={lease.ExitCode}");
+
         foreach (var body in new[] { "{", "[]", "{}", """{"maxCpuCount":6}""", """{"leaseId":"L","maxCpuCount":0}""", """{"leaseId":"L","maxCpuCount":"six"}""" })
         {
             var handler = new ScriptedHttpHandler();
             handler.Enqueue(HttpStatusCode.OK, body);
-            var lease = await Client(handler).AcquireAsync(Enabled, "invalid", CancellationToken.None);
+            await using var lease = await Client(handler).AcquireAsync(Enabled, "invalid", CancellationToken.None);
+            PrintOutcome("invalid", lease);
             lease.ExitCode.ShouldBe(2);
             lease.MaxCpuCount.ShouldBe(0);
             lease.State.ShouldBe("refused");
+            lease.SlotReason.ShouldBe("invalid_grant");
         }
         var invalid = new ScriptedHttpHandler();
         invalid.Enqueue(HttpStatusCode.OK, """{"leaseId":"L-cleanup","maxCpuCount":0}""");
         invalid.Enqueue(HttpStatusCode.NoContent, "");
         var refused = await Client(invalid).AcquireAsync(Enabled, "cleanup", CancellationToken.None);
+        PrintOutcome("cleanup", refused);
         refused.ExitCode.ShouldBe(2);
         invalid.Calls.Count(call => call.Method == "DELETE" && call.Uri.EndsWith("/L-cleanup", StringComparison.Ordinal))
             .ShouldBe(1, "invalid-grant-released: an identifiable invalid grant must be released");
@@ -187,8 +201,10 @@ public sealed class CheckpointSlotContractTests
         var recorder = (BuildSlotBrokerFixture.Recorder)host.Recording(invalidateGrantAfter: 1);
         var client = new BuildSlotClient(recorder, "http://slots.test/build-slots", holders: new Holders(100, 101));
         var first = await client.AcquireAsync(Enabled, "sibling", CancellationToken.None);
+        PrintOutcome("sibling", first);
         first.State.ShouldBe("granted");
         var second = await client.AcquireAsync(Enabled, "invalid-second", CancellationToken.None);
+        PrintOutcome("invalid-second", second);
         second.ExitCode.ShouldBe(2);
         host.Broker.List().Occupied.ShouldBe(1, "invalid-grant-released: only the invalid second grant is removed");
         await first.DisposeAsync();
