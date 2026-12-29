@@ -30678,18 +30678,18 @@
     },
     {
       "path": "tests/Shared/ReadOnlyDirectory.cs",
-      "classes": 74,
+      "classes": 76,
       "reason": "cap",
-      "owed": 49,
+      "owed": 51,
       "first": [
+        "TestTimingChokePointTests",
         "UnsafeDeleteRecoveryTests",
         "AgentTaskDispatchBaseGuardTests",
         "AnchoredPathDeleteWitnessTests",
         "AppHostWorktreeGuardTests",
         "BaselineComparerTests",
         "C1818GcOwnerRobustnessTests",
-        "C487ReadOnlyCleanupWitnessTests",
-        "CardCliE2ETests"
+        "C487ReadOnlyCleanupWitnessTests"
       ],
       "owedClasses": [
         "AgentTaskDispatchBaseGuardTests",
@@ -30716,6 +30716,7 @@
         "GitServiceTests",
         "GrokSizeCaptureTests",
         "GrokStartupSizeTests",
+        "IsolatedSessionRunnerTeardownTests",
         "LandConflictResolverSpawnTests",
         "LandingFixtureGitInProcessTests",
         "LibGit2FetchVsGitTests",
@@ -30737,6 +30738,7 @@
         "SolutionImpactTests",
         "SourceRevisionStampContractTests",
         "TempRootSweepAnchoredDeleteTests",
+        "TestTimingChokePointTests",
         "UnsafeDeleteRecoveryTests",
         "VolumeRetirementContentTests",
         "WorktreeOutputLockTests",
@@ -75343,6 +75345,7 @@
         "C1441RunnerGitMaintenanceTests",
         "C1817RunnerRepositoryMaintenanceTests",
         "CheckpointEofStallTests",
+        "CheckpointRecoveryWindowsTests",
         "CheckpointTempScopeTests",
         "CompletedCardWorkspaceRemovalTests",
         "GitRepositoryContractTests",
@@ -75360,7 +75363,6 @@
         "ReviewLoopTests",
         "RollingVolumeRecycleScriptTests",
         "ScriptsLaneRepairTests",
-        "TestTimingChokePointTests",
         "VolumeRetirementHostProofTests"
       ]
     },
