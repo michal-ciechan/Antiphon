@@ -84,6 +84,7 @@ public sealed class CheckCompactionContinuationService
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 _logger.LogError(ex, "Compaction continuation discovery failed for seat {AgentId}", seatId);
+                _work.Discard();
             }
         }
 

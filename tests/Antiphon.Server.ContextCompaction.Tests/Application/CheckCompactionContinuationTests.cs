@@ -102,6 +102,35 @@ public class CheckCompactionContinuationTests
         (await db.AgentSessions.SingleAsync()).Status.ShouldBe(SessionStatus.Running);
     }
 
+    /// <summary>The stop request of one seat that could not be saved must not be written with the next seat's: a later
+    /// pass would then stop the session without looking at its transcript again, and its allowance would be spent.</summary>
+    [Test]
+    public async Task A_stop_request_that_was_not_saved_is_not_written_with_the_next_seat()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var one = await SeedAsync(schema.ConnectionString);
+        await SeedAsync(schema.ConnectionString);
+        var runner = Runner(one, success: true);
+        runner.GetOverride = (id, _) => Task.FromResult(new SessionRunnerSessionDto(
+            id, 1, one.Accepted, "Running", null, AgentExitReason.Unknown, 4, AcceptedStartedAt: one.Accepted));
+        runner.CompactionStopResultFor = Busy(one);
+        var fault = new ThrowOnceSaveInterceptor(when: context => context.ChangeTracker.Entries<CheckCompactionRecovery>()
+            .Any(e => e.State == EntityState.Modified && e.Entity.State == CheckCompactionRecoveryState.StopRequested));
+        await using (var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(
+            TestDbFixture.CreateDbContextOptions(schema.ConnectionString)).AddInterceptors(fault).Options))
+            await Service(db, one.Now, runner, new RecordingResume(one.SessionId, one.Generation2)).SweepAsync(CancellationToken.None);
+
+        var asked = runner.CompactionStops.ShouldHaveSingleItem();
+        await using var read = NewDb(schema.ConnectionString);
+        var episodes = await read.CheckCompactionRecoveries.ToListAsync();
+        episodes.Count.ShouldBe(2);
+        episodes.Single(e => e.AttemptId == asked.AttemptId).State.ShouldBe(CheckCompactionRecoveryState.StopRequested);
+        var unsaved = episodes.Single(e => e.AttemptId != asked.AttemptId);
+        unsaved.State.ShouldBe(CheckCompactionRecoveryState.Confirmed, "its stop request was not saved");
+        (await read.AgentSupervisionStates.SingleAsync(s => s.AgentId == unsaved.PhysicalAgentId))
+            .LastAutomaticCompactionRestartAt.ShouldBeNull();
+    }
+
     // Each on a fresh context, as every pass of the server has its own.
     private static async Task<CheckCompactionRecovery> SweepAsync(
         string connectionString, World world, FakeSessionRunnerClient runner, DateTime now)
