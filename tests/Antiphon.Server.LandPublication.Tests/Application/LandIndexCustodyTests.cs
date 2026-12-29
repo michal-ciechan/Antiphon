@@ -153,6 +153,34 @@ public sealed class LandIndexCustodyTests
         else steps.ShouldAllBe(step => step.Temp == Environment.GetEnvironmentVariable("TMPDIR"));
         steps.ShouldAllBe(step => step.JournalPid != null);
         Directory.GetFiles(Children(repo.Path)).ShouldBeEmpty();
+        foreach (var step in steps) RequiresPrivateSdk(step);
+    }
+
+    [Test]
+    public async Task Verifier_build_uses_the_same_private_sdk_policy()
+    {
+        using var repo = new ScratchGitRepo();
+        Seed(repo.Path);
+        var verifier = new LandingVerifier
+        {
+            RunProcess = (cwd, observer, ct, file, args) => AgentTaskLandService.RunProcessAsync(cwd, observer, ct,
+                start =>
+                {
+                    ConfigurePayload(start, repo.Path, "");
+                    return Process.Start(start);
+                }, file, args),
+        };
+        var result = await verifier.VerifyAsync(repo.Path, null, CancellationToken.None);
+        result.Ok.ShouldBeTrue(result.Description);
+        RequiresPrivateSdk(Read(repo.Path, "build"));
+    }
+
+    private static void RequiresPrivateSdk(Observation step)
+    {
+        step.SharedCompilation.ShouldBe("false");
+        step.NodeReuseDisabled.ShouldBe("1");
+        step.UseBuildServer.ShouldBe("0");
+        step.NoBuildServer.ShouldBe("1");
     }
 
     [Test]
