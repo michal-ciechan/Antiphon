@@ -70,6 +70,7 @@ public sealed class OrchestratorInvestigationSweepService
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
+                work.Discard();
                 _logger.LogWarning(ex,
                     "Orchestrator investigation sweep failed for session {SessionId}; continues",
                     sessionId);

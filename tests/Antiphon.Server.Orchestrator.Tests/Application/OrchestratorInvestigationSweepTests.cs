@@ -92,11 +92,37 @@ public class OrchestratorInvestigationSweepTests
             "the global sweep must leave the parallel single-session fixtures alone");
     }
 
-    private static OrchestratorInvestigationSweepService CreateSweep()
+    /// <summary>One session's incident that cannot be saved must not be sent again with the next session's: a row that
+    /// never saves would silence every later session of the sweep.</summary>
+    [Test]
+    public async Task An_incident_that_could_not_be_saved_is_not_sent_with_the_next_session()
+    {
+        await using var one = new Scenario();
+        await using var two = new Scenario();
+        foreach (var scenario in new[] { one, two })
+        {
+            await scenario.SeedColdRunAsync();
+            await scenario.SeedDispatchAsync();
+        }
+
+        Guid[] sessions = [one.SessionId, two.SessionId];
+        var sweep = CreateSweep(new ThrowOnceSaveInterceptor(when: db => db.ChangeTracker.Entries<AgentIncident>()
+            .Any(e => e.State == EntityState.Added && sessions.Contains(e.Entity.SessionId ?? Guid.Empty))));
+
+        await sweep.SweepAsync(CancellationToken.None);
+        (await one.IncidentsAsync()).Concat(await two.IncidentsAsync()).ShouldHaveSingleItem();
+
+        await sweep.SweepAsync(CancellationToken.None);
+        (await one.IncidentsAsync()).ShouldHaveSingleItem();
+        (await two.IncidentsAsync()).ShouldHaveSingleItem();
+    }
+
+    private static OrchestratorInvestigationSweepService CreateSweep(ThrowOnceSaveInterceptor? saveFault = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddDbContext<AppDbContext>(o => o.UseNpgsql(TestDbFixture.ConnectionString));
+        services.AddDbContext<AppDbContext>(o => o.UseNpgsql(TestDbFixture.ConnectionString)
+            .AddInterceptors(saveFault is null ? [] : [saveFault]));
         services.AddScoped<IOrchestratorInvestigationSweepStore, OrchestratorInvestigationSweepStore>();
         services.AddScoped<ISessionOwnerLookupStore, SessionOwnerLookupStore>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
