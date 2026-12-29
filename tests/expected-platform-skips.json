@@ -13,6 +13,11 @@
     },
     {
       "platform": "linux",
+      "test": "Antiphon.Tests.Checkpoints.CheckpointRecoveryWindowsTests.teardown_names_a_running_program_as_access_denied",
+      "reasonPrefix": "native Windows custody proof requires Windows"
+    },
+    {
+      "platform": "linux",
       "test": "Antiphon.Tests.Checkpoints.CheckpointRecoveryWindowsTests.teardown_names_a_working_directory_holder",
       "reasonPrefix": "native Windows custody proof requires Windows"
     },

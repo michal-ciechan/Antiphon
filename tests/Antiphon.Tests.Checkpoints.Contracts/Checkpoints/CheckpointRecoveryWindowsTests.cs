@@ -22,6 +22,38 @@ public sealed class CheckpointRecoveryWindowsTests : CheckpointTestBase
     [Test]
     public Task teardown_names_a_working_directory_holder() => HeldPathAsync(releaseOnRetry: false, holdDirectory: true);
 
+    [Test]
+    public async Task teardown_names_a_running_program_as_access_denied()
+    {
+        RequireWindows();
+        // No file is held open. The only lock is the child running with this folder as its working directory.
+        var root = Directory.CreateTempSubdirectory("c327-cwd-").FullName;
+        using var child = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "ping.exe"),
+            ["-n", "40", "127.0.0.1"])
+        {
+            WorkingDirectory = root,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+        })!;
+        RegisterCheckpointChild(child);
+        try
+        {
+            var error = Should.Throw<IOException>(() => ReadOnlyDirectory.Delete(root));
+            error.Message.ShouldContain("0x80070005");
+            error.Message.ShouldNotContain("0x80070020");
+            error.Message.ShouldContain($"pid={child.Id}");
+            error.Message.ShouldContain(child.ProcessName, Case.Insensitive);
+            child.HasExited.ShouldBeFalse();
+            Directory.Exists(root).ShouldBeTrue();
+        }
+        finally
+        {
+            await Stop(child);
+            if (Directory.Exists(root)) ReadOnlyDirectory.Delete(root);
+        }
+    }
+
     private async Task HeldPathAsync(bool releaseOnRetry, bool holdDirectory = false)
     {
         RequireWindows();
