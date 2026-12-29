@@ -478,15 +478,20 @@ public sealed class PreDispatchFailureDeliveryTests
         await using var recovered = BuildProvider(schema.ConnectionString, sink, UnknownKey, parent, clock, checkEnabled: false);
         await RecoverAsync(recovered, CancellationToken.None);
         var held = await verify.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == debt.Id);
-        held.State.ShouldBe(LandNotificationState.DestinationUnavailable);
-        (held.NextAttemptAt - held.LastErrorAt!.Value).ShouldBe(TimeSpan.FromMinutes(5));
+        held.State.ShouldBe(LandNotificationState.AwaitingReceipt);
+        held.ConfirmingPromptSequence.ShouldBeNull();
         held.Body.ShouldBe(debt.Body);
-        (await RowsAsync(schema.ConnectionString, parent.SessionId)).ShouldBeEmpty();
+        var pending = (await RowsAsync(schema.ConnectionString, parent.SessionId)).ShouldHaveSingleItem();
+        held.QueueMessageId.ShouldBe(pending.Id);
+        pending.SourceLandNotificationId.ShouldBe(debt.Id);
+        pending.Status.ShouldBe(QueuedMessageStatus.Pending);
+        pending.DeliveryAttempts.ShouldBe(0);
+        (await NotePromptsAsync(schema.ConnectionString, parent.SessionId)).ShouldBeEmpty();
         await verify.AgentSessions.Where(s => s.Id == parent.SessionId).ExecuteUpdateAsync(s => s.SetProperty(s => s.Status, SessionStatus.Running));
-        clock.SetUtcNow(new DateTimeOffset(held.NextAttemptAt, TimeSpan.Zero));
         await RecoverAsync(recovered, CancellationToken.None);
         await parent.Queue.FlushStrandedQueuesAsync(CancellationToken.None);
         await RecoverAsync(recovered, CancellationToken.None);
+        (await RowsAsync(schema.ConnectionString, parent.SessionId)).ShouldHaveSingleItem().Id.ShouldBe(pending.Id);
         await AssertReceiptAsync(parent, debt, taskId, CancellationToken.None);
     }
 

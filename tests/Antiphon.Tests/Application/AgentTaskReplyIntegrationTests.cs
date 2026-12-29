@@ -983,7 +983,7 @@ public partial class AgentTaskReplyIntegrationTests
     {
         using var workspace = new TempWorkspace();
         var (task, sessionId) = await SeedDispatchedTaskAsync(workspace.Path);
-        var service = CreateService();
+        var service = CreateService(new TestScopeFactory(freshScopes: true));
         var marker = DelegationReportFormatter.TaskMarker(task.Id);
 
         await SeedTurnAsync(sessionId, marker, "I'll start.", closingVerdict: false);
@@ -1008,7 +1008,7 @@ public partial class AgentTaskReplyIntegrationTests
     {
         using var workspace = new TempWorkspace();
         var (task, sessionId) = await SeedDispatchedTaskAsync(workspace.Path);
-        var service = CreateService();
+        var service = CreateService(new TestScopeFactory(freshScopes: true));
         var marker = DelegationReportFormatter.TaskMarker(task.Id);
 
         await SeedTurnAsync(sessionId, marker, "I'll start.", closingVerdict: false);
