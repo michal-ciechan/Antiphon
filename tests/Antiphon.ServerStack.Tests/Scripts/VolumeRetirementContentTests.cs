@@ -844,8 +844,8 @@ public sealed class VolumeRetirementContentTests(VolumeRetirementContentSeed rep
             """);
         setup.Exit.ShouldBe(0, setup.Output);
         var dotGit = Path.Combine(nested, ".git");
-        const string admin = ".fixture-admin";
-        Directory.Move(dotGit, Path.Combine(nested, admin));
+        const string admin = "../.fixture-admin";
+        Directory.Move(dotGit, Path.GetFullPath(Path.Combine(nested, admin)));
         if (symlink)
             Directory.CreateSymbolicLink(dotGit, admin);
         else
