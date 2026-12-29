@@ -75,6 +75,7 @@ public sealed class TrackerBidirectionalSyncService
                 continue;
             }
 
+            var stored = new List<TrackerSyncChange>();
             try
             {
                 // A failed board took the tracked state of the others with it: read this one again.
@@ -82,7 +83,7 @@ public sealed class TrackerBidirectionalSyncService
                     ? (await _store.LoadTrackedBoardsAsync(listed.Id, ct)).SingleOrDefault()
                     : listed;
                 if (board is not null)
-                    results.Add(await SyncBoardAsync(board, now, ct));
+                    results.Add(await SyncBoardAsync(board, now, stored, ct));
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
@@ -91,8 +92,7 @@ public sealed class TrackerBidirectionalSyncService
                 // after it was reported as failed, and a row that cannot be saved must not fail the next board too.
                 _unitOfWork.Discard();
                 forgotten = true;
-                results.Add(new TrackerSyncBoardResult(
-                    listed.Id, listed.Name, 0, 0, 0, 0, 0, 0, [], Error: ex.Message));
+                results.Add(FailedBoard(listed, stored, ex.Message));
             }
             finally
             {
@@ -103,12 +103,34 @@ public sealed class TrackerBidirectionalSyncService
         return new TrackerSyncRunResult(results, ConcurrentRunSkipped: concurrentSkipped);
     }
 
-    private async Task<TrackerSyncBoardResult> SyncBoardAsync(Board board, DateTime utcNow, CancellationToken ct)
+    /// <summary>
+    /// CARD-2870: what was saved or sent before the board failed stays so, and the next run does not find it again. Only
+    /// this result can announce it.
+    /// </summary>
+    private static TrackerSyncBoardResult FailedBoard(Board board, List<TrackerSyncChange> stored, string error)
+    {
+        int Count(TrackerSyncChangeKind kind) => stored.Count(c => c.Kind == kind);
+        return new TrackerSyncBoardResult(
+            board.Id, board.Name, 0,
+            CommentsIn: Count(TrackerSyncChangeKind.CommentIn),
+            CommentsOut: Count(TrackerSyncChangeKind.CommentOut),
+            LabelsChanged: Count(TrackerSyncChangeKind.LabelsChanged),
+            StateChanges: Count(TrackerSyncChangeKind.ClosedOnGitHub) + Count(TrackerSyncChangeKind.ReopenedOnGitHub),
+            Creates: Count(TrackerSyncChangeKind.Created),
+            Skips: [], Error: error)
+        {
+            ExternalReopens = Count(TrackerSyncChangeKind.ReopenedFromGitHub),
+            StatusAdvances = Count(TrackerSyncChangeKind.MovedFromGitHub),
+            Changes = stored
+        };
+    }
+
+    /// <param name="stored">CARD-0171: itemised record of what this run changed on this board (a notification is
+    /// addressed per board). An entry is added only once it is saved or public, so it holds when the board fails.</param>
+    private async Task<TrackerSyncBoardResult> SyncBoardAsync(
+        Board board, DateTime utcNow, List<TrackerSyncChange> stored, CancellationToken ct)
     {
         var skips = new List<string>();
-        // CARD-0171: itemised record of what this run changed. Per SyncBoardAsync invocation —
-        // never shared across boards, because a notification is addressed per board.
-        var changes = new List<TrackerSyncChange>();
         if (!IssueTrackerConfigParser.TryParse(board, out var config, out var error) || config is null)
         {
             skips.Add(error ?? "tracker config unavailable");
@@ -160,28 +182,36 @@ public sealed class TrackerBidirectionalSyncService
         }
 
         // IN reopen arm (cursor-proven external reopen of a terminal card)
-        var externalReopens = ApplyExternalReopens(board, config, refsByExternalId, pulledIssues, utcNow, changes);
+        var pulled = new List<TrackerSyncChange>();
+        var externalReopens = ApplyExternalReopens(board, config, refsByExternalId, pulledIssues, utcNow, pulled);
 
         // IN status arm: a status:* label further along than its card moves the card forward (never back).
         var queueRemovals = new List<AgentQueueRemoval>();
         var statusAdvances = await ApplyExternalStatusAdvancesAsync(
-            board, config, refsByExternalId, pulledIssues, utcNow, changes, queueRemovals, ct);
+            board, config, refsByExternalId, pulledIssues, utcNow, pulled, queueRemovals, ct);
 
         // (2) comments IN
-        var commentsIn = await PullCommentsAsync(board, bi, config, refsByExternalId, utcNow, changes, ct);
+        var commentsIn = await PullCommentsAsync(board, bi, config, refsByExternalId, utcNow, pulled, ct);
+
+        // CARD-2866: what the pull brought is saved before anything goes out. If it cannot be saved, the board fails while
+        // nothing is public that the next run would send again.
+        await _unitOfWork.SaveAsync(ct);
+        stored.AddRange(pulled);
+        if (pulled.Count > 0)
+            await _eventBus.PublishToAllAsync("BoardChanged", new { boardId = board.Id }, ct);
+        foreach (var removal in queueRemovals)
+            await CardLifecycleTransitions.PublishQueueRemovalAsync(_eventBus, removal, ct);
 
         // (3) pushes OUT
         var (commentsOut, labelsChanged, stateChanges) = await PushOutboundAsync(
-            board, bi, config, refsByExternalId, pulledIssues, utcNow, changes, ct);
+            board, bi, config, refsByExternalId, pulledIssues, utcNow, stored, ct);
 
         // (4) creates
         var creates = await CreateMissingIssuesAsync(
-            board, bi, config, refsByExternalId, pulledIssues, utcNow, changes, ct);
+            board, bi, config, refsByExternalId, pulledIssues, utcNow, stored, ct);
 
         await _unitOfWork.SaveAsync(ct);
         await _eventBus.PublishToAllAsync("BoardChanged", new { boardId = board.Id }, ct);
-        foreach (var removal in queueRemovals)
-            await CardLifecycleTransitions.PublishQueueRemovalAsync(_eventBus, removal, ct);
 
         return new TrackerSyncBoardResult(
             board.Id, board.Name, issuesPulled, commentsIn, commentsOut,
@@ -189,7 +219,7 @@ public sealed class TrackerBidirectionalSyncService
         {
             ExternalReopens = externalReopens,
             StatusAdvances = statusAdvances,
-            Changes = changes
+            Changes = stored
         };
     }
 
@@ -457,10 +487,6 @@ public sealed class TrackerBidirectionalSyncService
             // CARD-0198/CARD-0199: state before labels and content-edit comments. Either stamps
             // LastOutboundSyncedAt = utcNow, which makes SyncStateAsync's reopen.CreatedAt >
             // LastOutboundSyncedAt gate false for a reopen that belongs to this same pass.
-            // CARD-2866: what the pull left pending is saved before anything goes out. If it cannot be saved, the board
-            // fails while nothing is public that the next run would send again.
-            if (TrackerCardStatePushService.StateDiffers(issueRef))
-                await _unitOfWork.SaveAsync(ct);
             var state = await _cardStatePush.PushStateAsync(tracker, config, issueRef, utcNow, changes, ct);
             stateChanges += state.Changed;
             // CARD-2870: what follows stamps LastOutboundSyncedAt, and a reopen older than that stamp is never tried again.
@@ -625,7 +651,7 @@ public sealed class TrackerBidirectionalSyncService
             return 0;
 
         // Orphan pre-check: GH issues with card markers but no ref
-        var creates = 0;
+        var relinked = new List<TrackerSyncChange>();
         foreach (var issue in pulledIssues)
         {
             if (refsByExternalId.ContainsKey(issue.ExternalId))
@@ -655,11 +681,15 @@ public sealed class TrackerBidirectionalSyncService
             };
             card.ExternalIssueRef = linked;
             _store.AddExternalIssueRef(linked);
-            creates++; // linked, not duplicated
-            // Recorded so Changes.Count > 0 stays equivalent to the counter sum: this arm
-            // increments `creates`, so it must contribute a change too.
-            changes.Add(Change(TrackerSyncChangeKind.Created, linked));
+            // Linked, not duplicated. Counted in `creates`, so it must contribute a change too: Changes.Count > 0 stays
+            // equivalent to the counter sum.
+            relinked.Add(Change(TrackerSyncChangeKind.Created, linked));
         }
+
+        if (relinked.Count > 0)
+            await _unitOfWork.SaveAsync(ct);
+        changes.AddRange(relinked);
+        var creates = relinked.Count;
 
         var linkedIds = board.Cards
             .Where(c => c.ExternalIssueRef is not null)

@@ -130,11 +130,6 @@ public sealed class TrackerCardStatePushService : ICardStatePush
         }
     }
 
-    /// <summary>Whether card and issue differ in open or closed, so that <see cref="PushStateAsync"/> may comment.</summary>
-    internal static bool StateDiffers(ExternalIssueRef issueRef) =>
-        IsTerminal(issueRef.Card)
-        != string.Equals(issueRef.LastKnownExternalState, "closed", StringComparison.OrdinalIgnoreCase);
-
     private static bool IsTerminal(Card card) =>
         card.BoardColumn.IsTerminal || card.Status is CardStatus.Done or CardStatus.Canceled;
 

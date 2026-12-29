@@ -273,6 +273,67 @@ public class TrackerBidirectionalSyncTests
         }
     }
 
+    /// <summary>The next run does not bring again what this one saved, so only this one's result can announce it, also when
+    /// the board fails later in the run.</summary>
+    [Test]
+    [Arguments("move")]
+    [Arguments("reopen")]
+    public async Task A_failed_board_reports_what_was_saved_or_sent_before_the_failure(string shape)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var tempRoot = NewTempRoot();
+        var clock = new FakeTimeProvider(FaultStart);
+        AppDbContext Open() => new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        try
+        {
+            await using (var seed = Open())
+            {
+                var graph = await SeedLinkedBoardAsync(seed, tempRoot, clock);
+                graph.Card.ExternalIssueRef!.LastOutboundSyncedAt = clock.GetUtcNow().UtcDateTime.AddHours(-1);
+                if (shape == "reopen")
+                {
+                    graph.Card.BoardColumn = graph.DoneColumn;
+                    graph.Card.BoardColumnId = graph.DoneColumn.Id;
+                    graph.Card.Status = CardStatus.Done;
+                    graph.Card.ExternalIssueRef.LastKnownExternalState = "closed";
+                }
+                else
+                    seed.Add(Col(graph.Board, "review", "Review", 3, CardStatus.Review, active: false, terminal: false,
+                        clock.GetUtcNow().UtcDateTime));
+
+                AddEchoRevision(seed, graph.Card, clock, CardRevisionKind.ContentEdit);
+                await seed.SaveChangesAsync();
+            }
+
+            var at = clock.GetUtcNow().UtcDateTime.AddMinutes(-1);
+            var fail = true;
+            var fake = new FakeBidirectionalTracker(TrackerKind.GitHubIssues)
+            {
+                Candidates = [Issue("acme/app#1", "open", "T", "B",
+                    shape == "move" ? ["status:review", "status:backlog"] : [])],
+                CommentsSince = [new("101", "acme/app#1", "alice", "one", "https://github.test/1", at, at)],
+                Fault = call => call == "label" && fail ? new HttpRequestException("label") : null,
+            };
+            TrackerSyncBoardResult failed, next;
+            await using (var db = Open())
+                failed = (await NewSut(db, fake, clock).RunAsync(null, CancellationToken.None)).Boards.Single();
+            fail = false;
+            clock.Advance(TimeSpan.FromMinutes(1));
+            await using (var db = Open())
+                next = (await NewSut(db, fake, clock).RunAsync(null, CancellationToken.None)).Boards.Single();
+
+            var arrived = shape == "move" ? TrackerSyncChangeKind.MovedFromGitHub : TrackerSyncChangeKind.ReopenedFromGitHub;
+            failed.Error.ShouldNotBeNull();
+            failed.Changes.Select(c => c.Kind).ShouldBe([arrived, TrackerSyncChangeKind.CommentIn, TrackerSyncChangeKind.CommentOut]);
+            (failed.StatusAdvances + failed.ExternalReopens, failed.CommentsIn, failed.CommentsOut).ShouldBe((1, 1, 1));
+            next.Changes.Select(c => c.Kind).ShouldBe([TrackerSyncChangeKind.LabelsChanged]);
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, true); } catch (IOException) { }
+        }
+    }
+
     /// <summary>The first of two edits is out when the second one fails.</summary>
     [Test]
     public async Task An_edit_comment_is_not_posted_again_because_the_next_edit_failed()
@@ -345,7 +406,12 @@ public class TrackerBidirectionalSyncTests
             };
             await using (var db = Open(new ThrowOnceSaveInterceptor(when: context =>
                              context.ChangeTracker.Entries<CardComment>().Any(e => e.State == EntityState.Added))))
-                (await NewSut(db, fake, clock).RunAsync(null, CancellationToken.None)).Boards.Single().Error.ShouldNotBeNull();
+            {
+                var failed = (await NewSut(db, fake, clock).RunAsync(null, CancellationToken.None)).Boards.Single();
+                failed.Error.ShouldNotBeNull();
+                failed.Changes.ShouldBeEmpty("nothing of it was saved");
+            }
+
             fake.PostCommentCalls.ShouldBeEmpty();
 
             await using (var db = Open())
