@@ -32,9 +32,14 @@ public sealed partial class SessionMessageQueueStore
                 OpenTask = m.Origin == QueuedMessageOrigin.Delegation && db.AgentTasks.Any(t => t.Id == m.SourceTaskId
                     && t.Status != AgentTaskStatus.Succeeded && t.Status != AgentTaskStatus.Failed
                     && t.Status != AgentTaskStatus.Canceled),
+                Land = db.AgentTaskLandNotifications.Any(n => n.Id == m.SourceLandNotificationId
+                    && (n.Kind == LandNotificationKind.Held || n.Kind == LandNotificationKind.Aged
+                        || n.Kind == LandNotificationKind.Conflict
+                        || n.Kind == LandNotificationKind.Outcome && db.AgentTaskEvents.Any(e =>
+                            e.Id == n.SourceEventId && e.Type == AgentTaskEventType.LandRefused))),
             })
             .ToListAsync(ct))
-        .Select(m => new PruneRow(m.Id, m.Sequence, m.Origin, m.CreatedAt, m.HoldUntil, m.Attempted, m.Claimed, m.OpenTask))
+        .Select(m => new PruneRow(m.Id, m.Sequence, m.Origin, m.CreatedAt, m.HoldUntil, m.Attempted, m.Claimed, m.OpenTask, m.Land))
         .ToList();
 
     public Task<int> CancelUntypedAsync(Guid sessionId, IReadOnlyList<Guid> ids, DateTime now, CancellationToken ct) =>

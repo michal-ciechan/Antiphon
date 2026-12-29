@@ -1339,6 +1339,7 @@ answers its `canceledAt` again. All rows go in one statement.
 | `newer` | younger than the age, or later than the preview |
 | `Ui`, `Channel`, `Mention`, `Scheduled` | people's messages and scheduled prompts; name the kind in `include` to cancel them |
 | `OpenTask` | a note about a task that has not ended, such as a question; name it in `include` |
+| `Land` | a landing that was refused, is held, waits too long or has a conflict; name it in `include` |
 
 What a cancellation does to what hangs on a note is the same as for the single `DELETE`:
 

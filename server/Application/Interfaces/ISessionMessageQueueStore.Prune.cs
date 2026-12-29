@@ -8,10 +8,11 @@ namespace Antiphon.Server.Application.Interfaces;
 /// CARD-2878: what a prune must know of one Pending row, without its text. <c>Attempted</c>: something was typed or may
 /// have been. <c>Claimed</c>: another part of Antiphon owns the row, or it is an instruction to this session.
 /// <c>OpenTask</c>: a note about a task that has not ended, such as a question that waits for an answer.
+/// <c>Land</c>: a landing that was refused, held, waits too long or has a conflict.
 /// </summary>
 public sealed record PruneRow(
     Guid Id, long Sequence, QueuedMessageOrigin Origin, DateTime CreatedAt, DateTime? HoldUntil,
-    bool Attempted, bool Claimed, bool OpenTask)
+    bool Attempted, bool Claimed, bool OpenTask, bool Land)
 {
     /// <summary>How the audit record of a prune of this session begins.</summary>
     public static string RecordKey(Guid sessionId) => $"queue-prune; session={sessionId:D};";

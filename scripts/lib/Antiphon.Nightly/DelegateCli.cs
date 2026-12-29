@@ -21,7 +21,7 @@
 //            [--timeout-minutes N] [--heartbeat-minutes N] [--json]
 //   inbox    [--limit N]   this session's own held notes (CARD-2719), oldest first, nothing typed: printed, then marked received.
 //            create says when notes to your session are withheld (an adopted session); collect its report here, or with watch/status.
-//   prune-inbox [--older-than-hours N] [--include Ui,Channel,Mention,Scheduled,OpenTask] [--session guid]
+//   prune-inbox [--older-than-hours N] [--include Ui,Channel,Mention,Scheduled,OpenTask,Land] [--session guid]
 //            [--confirm value --reason text]
 //            counts this session's stale notes that were never typed (CARD-2878), by kind and age, without text. Run it again
 //            with the --confirm value it prints and a --reason to cancel exactly those notes. Default: older than 24 hours.
