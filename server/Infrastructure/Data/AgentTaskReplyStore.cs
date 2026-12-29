@@ -143,12 +143,6 @@ public sealed class AgentTaskReplyStore(AppDbContext db) : IAgentTaskReplyStore
         await isolated.SaveChangesAsync(ct);
     }
 
-    public AgentTaskEvent AddedTerminalEvent(Guid taskId) =>
-        db.ChangeTracker.Entries<AgentTaskEvent>()
-            .Where(e => e.State == EntityState.Added && e.Entity.AgentTaskId == taskId)
-            .Select(e => e.Entity)
-            .First(e => e.Type is AgentTaskEventType.Completed or AgentTaskEventType.Failed or AgentTaskEventType.Blocked);
-
     public bool HasLocalSyncDebt(Guid taskId, int attempt) =>
         db.AgentTaskSyncDebts.Local.Any(d => d.TaskId == taskId && d.Attempt == attempt);
 
@@ -390,13 +384,6 @@ public sealed class AgentTaskReplyStore(AppDbContext db) : IAgentTaskReplyStore
     public Task<bool> CompletionNotificationExistsAsync(Guid id, Guid sourceEventId, CancellationToken ct) =>
         db.AgentTaskLandNotifications.AsNoTracking().AnyAsync(
             n => n.Id == id && n.SourceEventId == sourceEventId && n.Kind == LandNotificationKind.TaskCompletion, ct);
-
-    public Task<Guid> LatestCompletionNotificationIdAsync(Guid taskId, string digest, Guid? preferredId, CancellationToken ct) =>
-        db.AgentTaskLandNotifications.AsNoTracking()
-            .Where(n => n.TaskId == taskId && n.Kind == LandNotificationKind.TaskCompletion && n.ContentDigest == digest)
-            .OrderByDescending(n => n.Id == preferredId)
-            .ThenByDescending(n => n.CreatedAt)
-            .Select(n => n.Id).FirstAsync(ct);
 
     public Task<Guid?> ReadNotificationQueueMessageIdAsync(Guid notificationId, CancellationToken ct) =>
         db.AgentTaskLandNotifications.AsNoTracking()

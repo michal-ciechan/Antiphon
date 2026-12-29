@@ -15,6 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
 using static Antiphon.Tests.Application.AgentTaskReplyIntegrationTests;
@@ -37,7 +38,7 @@ public sealed class TaskCompletionRestartTests
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         using var workspace = new TempWorkspace();
         var connection = schema.ConnectionString;
-        var request = await SeedAsync(connection, workspace.Path, status, profiled);
+        var request = await SeedAsync(connection, workspace.Path, status, profiled, mirror: status != AgentTaskStatus.Succeeded);
         var prepared = CrashWorkerProcess.Prepare(new(TaskCompletionCrashWorker.Marker,
             JsonSerializer.Serialize(request), TaskCompletionCrashWorker.Database, connection,
             "/*/*/TaskCompletionRestartTests/Ordinary_restart_keeps_one_prompt", request.Ready, status.ToString()));
@@ -93,11 +94,17 @@ public sealed class TaskCompletionRestartTests
     }
 
     private static async Task<TaskCompletionCrashWorker.Request> SeedAsync(
-        string connection, string cwd, AgentTaskStatus status, bool profiled)
+        string connection, string cwd, AgentTaskStatus status, bool profiled, bool mirror = false)
     {
         var caller = await SeedSessionAsync(cwd, connection);
         var (task, session) = await SeedDispatchedTaskAsync(cwd, caller, t =>
         {
+            if (mirror)
+            {
+                t.Workspace = WorkspaceMode.Worktree;
+                t.RunnerId = "fixture";
+                t.RemoteWorktreePath = cwd;
+            }
             if (!profiled) return;
             t.VerificationProfileVersion = 1;
             t.VerificationRound = VerificationRound.Final;
@@ -129,9 +136,23 @@ public sealed class TaskCompletionRestartTests
             .Where(n => n.TaskId == request.Id).ToListAsync()).ShouldHaveSingleItem("the end must commit its own caller note");
         var source = await db.AgentTaskEvents.SingleAsync(e => e.Id == committed.SourceEventId);
         source.AgentTaskId.ShouldBe(task.Id);
+        source.Type.ShouldBe(request.Status switch
+        {
+            AgentTaskStatus.Canceled => AgentTaskEventType.Canceled,
+            AgentTaskStatus.Blocked => AgentTaskEventType.Blocked,
+            AgentTaskStatus.Failed => AgentTaskEventType.Failed,
+            _ => AgentTaskEventType.Completed,
+        });
         source.At.ShouldBe(task.CompletedAt.ShouldNotBeNull());
         committed.Body.ShouldContain(request.Report);
-        await ScanAsync(connection);
+        if (task.RunnerId is not null)
+        {
+            // A dead producer cannot finish inspection. The backstop becomes eligible on its saved deadline.
+            committed.NextAttemptAt.ShouldBeGreaterThan(committed.CreatedAt);
+            await ScanAsync(connection, clock: new FakeTimeProvider(new DateTimeOffset(committed.NextAttemptAt)));
+        }
+        else await ScanAsync(connection);
+        (await db.SessionQueuedMessages.CountAsync(m => m.SourceLandNotificationId == committed.Id)).ShouldBe(1);
         await ScanAsync(connection, request.Caller);
         var unmarked = await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == committed.Id);
         unmarked.ConfirmedAt.ShouldBeNull();
@@ -152,9 +173,9 @@ public sealed class TaskCompletionRestartTests
             && e.Kind == TranscriptKinds.UserPrompt && e.Text!.Contains(request.Report))).ShouldBe(1);
     }
 
-    private static async Task ScanAsync(string connection, Guid? flush = null)
+    internal static async Task ScanAsync(string connection, Guid? flush = null, TimeProvider? clock = null)
     {
-        using var host = TaskCompletionCrashWorker.BuildHost(connection);
+        using var host = TaskCompletionCrashWorker.BuildHost(connection, clock: clock);
         await host.StartAsync();
         if (flush is Guid caller)
         {
@@ -224,7 +245,7 @@ internal static class TaskCompletionCrashWorker
         await host.StopAsync();
     }
 
-    internal static IHost BuildHost(string connection, IInterceptor? observer = null) =>
+    internal static IHost BuildHost(string connection, IInterceptor? observer = null, TimeProvider? clock = null) =>
         new HostBuilder().ConfigureServices(services =>
         {
             services.AddDbContext<AppDbContext>(o =>
@@ -232,7 +253,7 @@ internal static class TaskCompletionCrashWorker
                 o.UseNpgsql(connection);
                 if (observer != null) o.AddInterceptors(observer);
             });
-            services.AddSingleton(TimeProvider.System);
+            services.AddSingleton(clock ?? TimeProvider.System);
             services.AddSingleton<IEventBus, MockEventBus>();
             services.AddSingleton(Options.Create(new DelegationSettings { CommitOnSettle = false, OutputDistillerEnabled = false }));
             services.AddSingleton(Options.Create(new AgentSessionSettings()));

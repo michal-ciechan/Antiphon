@@ -113,6 +113,10 @@ public interface IAgentTaskStore
 
     void AddTaskEvent(AgentTaskEvent taskEvent);
 
+    void AddNotification(AgentTaskLandNotification notification);
+
+    AgentTaskLandNotification? LocalCompletion(Guid taskId, DateTime? completedAt);
+
     void AddIncident(AgentIncident incident);
 
     void AddQueuedMessage(SessionQueuedMessage message);

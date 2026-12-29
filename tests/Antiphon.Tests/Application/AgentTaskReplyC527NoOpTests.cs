@@ -73,18 +73,9 @@ public partial class AgentTaskReplyIntegrationTests
             var resolved = await db.AgentTaskEvents.SingleAsync(e => e.AgentTaskId == seeded.Task.Id
                 && e.Type == AgentTaskEventType.CommitRecoveryNotNeeded);
             resolved.Detail.ShouldBe($"{started.Id:D} NothingToCommit");
-            if (interruption == "status")
-            {
-                // Parity with the commit-on-settle Off arm: an unavailable-inspection header is
-                // not Durable, so it mints no durable completion outbox row.
-                (await db.AgentTaskLandNotifications.AnyAsync(n => n.TaskId == seeded.Task.Id)).ShouldBeFalse();
-            }
-            else
-            {
-                var note = await db.AgentTaskLandNotifications.SingleAsync(n => n.TaskId == seeded.Task.Id);
-                receipt.Prompt.Text.ShouldBe(note.Body);
-                receipt.Note.SourceLandNotificationId.ShouldBe(note.Id);
-            }
+            var note = await db.AgentTaskLandNotifications.SingleAsync(n => n.TaskId == seeded.Task.Id);
+            receipt.Prompt.Text.ShouldBe(note.Body);
+            receipt.Note.SourceLandNotificationId.ShouldBe(note.Id);
         }
         (await repo.GitReadAsync("rev-parse", "HEAD")).Trim().ShouldBe(baseline);
         (await repo.GitReadAsync("show", "HEAD:a.md")).ShouldBe("base");

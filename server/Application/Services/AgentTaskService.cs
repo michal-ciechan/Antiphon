@@ -3282,7 +3282,7 @@ public sealed class AgentTaskService
             {
                 var queued = await CancelCurrentAsync(observed, reason, ct, stopSession: false);
                 await claim.CommitAsync(ct);
-                return await AfterCancelCommitAsync(queued, ct, includeReason: !string.IsNullOrWhiteSpace(reason));
+                return await AfterCancelCommitAsync(queued, ct);
             }
             await claim.CommitAsync(ct);
         }
@@ -3301,7 +3301,7 @@ public sealed class AgentTaskService
             canceled = await CancelCurrentAsync(observed, reason, ct, stopSession: true);
         }
         finally { gate?.Release(); }
-        return await AfterCancelCommitAsync(canceled, ct, includeReason: !string.IsNullOrWhiteSpace(reason));
+        return await AfterCancelCommitAsync(canceled, ct);
     }
 
     internal async Task RetireSupersededReviewTaskAsync(Guid id, CancellationToken ct)
@@ -3386,11 +3386,19 @@ public sealed class AgentTaskService
         if (trimmed is not null)
             task.FailureReason = trimmed;
         var text = CancellationText(trimmed);
-        AddEvent(task.Id, AgentTaskEventType.Canceled, null,
+        var canceled = AddEvent(task.Id, AgentTaskEventType.Canceled, null,
             left is null ? text : $"{Clamp(text, 4000 - left.Length - 1)}\n{left}", now);
         if (task.AgentSessionId is Guid recipient && _replyStore is not null)
             await AgentTaskReplyService.CancelTaskInputsAsync(_replyStore, task, recipient, now, ct);
         await MergeHelperOutcome.RecordUnresolvedAsync(_store.MergeHelper, task, now, ct);
+        if (TaskCompletionNotification.Applies(task))
+        {
+            var note = DelegationReportFormatter.BuildCompletionNote(task, _settings, text,
+                land: await LandCompletionFacts.LoadAsync(_store.LandCompletion, task, ct),
+                verification: TaskCompletionNotification.HeaderBit(task, null));
+            _store.AddNotification(TaskCompletionNotification.Create(task, canceled, text, note, _settings,
+                _timeProvider.GetUtcNow(), AgentTaskReplyService.HasStoppedMirror(task)));
+        }
         await _store.SaveAsync(ct);
         return task;
     }
@@ -3399,24 +3407,25 @@ public sealed class AgentTaskService
 
     // Seat and workspace release probe the queue gate themselves. Only the Canceled
     // commit belongs inside that gate; Continue must reload the terminal row afterward.
-    internal async Task<AgentTaskSummaryDto> AfterCancelCommitAsync(AgentTask task, CancellationToken ct,
-        bool includeReason = true)
+    internal async Task<AgentTaskSummaryDto> AfterCancelCommitAsync(AgentTask task, CancellationToken ct)
     {
         // CARD-1488/1497: no lease waiter, closing-line nudge or parent wait note outlives the
         // cancel. After the commit and the queue gate, best-effort, before the seat goes back.
         await TerminalTaskResidue.RetireAsync(task, _store.TerminalResidue, _messageQueue, _leaseWaiters, _logger, CancellationToken.None);
+        var completion = _store.LocalCompletion(task.Id, task.CompletedAt);
         if (AgentTaskReplyService.HasStoppedMirror(task))
         {
             // The cancel is durable. A disconnected caller cannot withdraw the warning or the release.
             ct = CancellationToken.None;
-            if (await AgentTaskReplyService.InspectStoppedMirrorAsync(task, _runners, _timeProvider) is { } warning)
-            {
+            var warning = await AgentTaskReplyService.InspectStoppedMirrorAsync(task, _runners, _timeProvider);
+            if (warning is not null)
                 AddEvent(task.Id, AgentTaskEventType.Warning, null, warning, UtcNow());
-                if (task.ReplyTo == AgentTaskReplyTo.Session)
-                    await EnqueueParentNoteAsync(task, CancellationText(includeReason ? task.FailureReason : null), warning, ct);
-                await _store.SaveAsync(ct);
-            }
+            if (completion is not null)
+                TaskCompletionNotification.FinishInspection(completion, warning, UtcNow());
+            if (warning is not null || completion is not null) await _store.SaveAsync(ct);
         }
+        if (completion is not null && _replies is not null)
+            await _replies.DeliverCompletionObligationAsync(completion, ct);
         if (task.SourceLandingOperationId is not null) _completionNotes?.Recovery.Check(task.Id);
         if (_seatReleaseScopes is not null)
         {
@@ -5704,17 +5713,14 @@ public sealed class AgentTaskService
             prior.FailureCode);
     }
 
-    internal Task EnqueueBlockedParentNoteAsync(AgentTask task, string reason, CancellationToken ct) =>
-        EnqueueParentNoteAsync(task, reason, null, ct);
-
-    private async Task EnqueueParentNoteAsync(AgentTask task, string reason, string? warning, CancellationToken ct)
+    internal async Task EnqueueBlockedParentNoteAsync(AgentTask task, string reason, CancellationToken ct)
     {
         if (task.ParentSessionId is not Guid parentSession)
             return;
         if (!await _store.SessionExistsAsync(parentSession, ct))
             return;
 
-        var note = DelegationReportFormatter.BuildCompletionNote(task, _settings, reason, warning: warning,
+        var note = DelegationReportFormatter.BuildCompletionNote(task, _settings, reason,
             land: await LandCompletionFacts.LoadAsync(_store.LandCompletion, task, ct));
         var nextSequence = await _store.NextQueuedSequenceAsync(parentSession, ct);
         _store.AddQueuedMessage(new SessionQueuedMessage
@@ -5864,9 +5870,10 @@ public sealed class AgentTaskService
 
     /// <param name="walledSession">CARD-2806: the session a usage wall ended. The next dispatch waits for its end, until
     /// a Retried event names it too: then the operator accepted that it may still run.</param>
-    private void AddEvent(Guid taskId, AgentTaskEventType type, AgentModelLevel? level, string detail, DateTime at,
-        Guid? walledSession = null) =>
-        _store.AddTaskEvent(new AgentTaskEvent
+    private AgentTaskEvent AddEvent(Guid taskId, AgentTaskEventType type, AgentModelLevel? level, string detail, DateTime at,
+        Guid? walledSession = null)
+    {
+        var taskEvent = new AgentTaskEvent
         {
             Id = Guid.NewGuid(),
             AgentTaskId = taskId,
@@ -5875,7 +5882,10 @@ public sealed class AgentTaskService
             ModelLevel = level,
             Detail = Clamp(detail, 4000),
             At = at,
-        });
+        };
+        _store.AddTaskEvent(taskEvent);
+        return taskEvent;
+    }
 
     internal static (string Token, string Hash) NewToken()
     {
