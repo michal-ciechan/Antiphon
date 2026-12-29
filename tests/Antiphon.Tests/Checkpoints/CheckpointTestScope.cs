@@ -212,21 +212,13 @@ internal sealed class CheckpointTestScope : IAsyncDisposable
                         if ((current & FileAttributes.ReadOnly) != 0)
                             File.SetAttributes(path, current & ~FileAttributes.ReadOnly);
                     }
-                _beforeDelete?.Invoke(root);
-                if (!native)
-                    _io.RemoveDirectory(root, recursive: true);
-                else
+                void Remove(string path, bool recursive)
                 {
-                    // An entry made read-only after the tree check would refuse the delete; that takes the full
-                    // read-only pass and deletes again, as before.
-                    try { _io.RemoveDirectory(root, recursive: true); }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                    {
-                        if (!_io.DirectoryExists(root)) throw;
-                        ReadOnlyDirectory.ClearReadOnly(root);
-                        _io.RemoveDirectory(root, recursive: true);
-                    }
+                    _beforeDelete?.Invoke(path);
+                    _io.RemoveDirectory(path, recursive);
                 }
+                if (native) ReadOnlyDirectory.Delete(root, Remove, attributesCleared: true);
+                else Remove(root, true);
                 new CheckpointTempRootSweep(_context, _temp).Unregister(root);
                 CheckpointUsageEvent.Write("root-delete", root, context: _context);
             }

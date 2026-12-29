@@ -70,9 +70,10 @@ internal static class WindowsFileLockOwners
 
     internal sealed class DiagnosticCleanupException(string message, Exception inner) : IOException(message, inner);
 
-    public static string RunWorker(string pathsJson)
+    public static string RunWorker(string pathsJson) => QueryFiles(JsonSerializer.Deserialize<string[]>(pathsJson)!);
+
+    internal static string QueryFiles(string[] paths)
     {
-        var paths = JsonSerializer.Deserialize<string[]>(pathsJson)!;
         var key = new StringBuilder(33);
         var status = RmStartSession(out var session, 0, key);
         if (status != 0) return "holder unknown: RmStartSession=" + status;
@@ -106,7 +107,7 @@ internal static class WindowsFileLockOwners
         {
             using var process = Process.GetProcessById(row.Process.Pid);
             if (process.StartTime.ToUniversalTime() == start)
-                image = process.MainModule?.FileName ?? "unknown";
+                image = process.MainModule?.FileName ?? process.ProcessName;
             else image = "unknown: generation changed";
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)

@@ -340,19 +340,12 @@ public sealed class CheckpointHeadSourceInProcessTests
 
     private static string Run(string cwd, bool check, params string[] args)
     {
-        using var process = new Process();
-        process.StartInfo = new ProcessStartInfo(CheckpointFixtureProcess.GitExecutable)
-        {
-            WorkingDirectory = cwd, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false,
-        };
-        foreach (var arg in args) process.StartInfo.ArgumentList.Add(arg);
-        process.Start();
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(30_000)) { process.Kill(true); throw new TimeoutException("git " + string.Join(' ', args)); }
-        if (check && process.ExitCode != 0)
-            throw new InvalidOperationException("git " + string.Join(' ', args) + " exit " + process.ExitCode + ": " + stderr.GetAwaiter().GetResult());
-        return stdout.GetAwaiter().GetResult();
+        var start = new ProcessStartInfo(CheckpointFixtureProcess.GitExecutable) { WorkingDirectory = cwd };
+        foreach (var arg in args) start.ArgumentList.Add(arg);
+        var result = CheckpointFixtureProcess.Run(start, 30_000);
+        if (check && result.Exit != 0)
+            throw new InvalidOperationException("git " + string.Join(' ', args) + " exit " + result.Exit + ": " + result.Stderr);
+        return result.Stdout;
     }
 
     private sealed class Repo : IDisposable
