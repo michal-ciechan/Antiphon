@@ -1,0 +1,30 @@
+# CARD-2857 Stop a failed session and release an idle delegate
+
+Code afbfd7cf starts at `c20824aaa2c215ca6d79f02d431a95eedb8ae78b`. The card and the Code brief supply the acceptance cases. There is no separate TestDesign or PC list.
+
+## Verification
+
+- V-1 requests a stop of a Failed desktop session through both stop APIs. Inspect the durable warning, run reconciliation against a healthy listing, and retry in fresh scopes. Refuse unsupported runners, crossed exit replies and replacement generations. Preserve the failure and original end.
+- V-2 models the state left by a deadline one second after TurnEnd. With no settlement report, qualify the idle remote Worktree seat by the next sweep after two stable minutes. Retain it on changed generation, draft, Working or crossed reply. Never force release or change the Failed task.
+- R-1 checks first stops, terminal preservation, re-adoption without a stop request, generation retry, the pool janitor and slot job. The stop row selects the applicable methods of AgentSessionServiceIntegrationTests. Its unrelated raw ConPTY launch requires Windows. No OS branch changes.
+- R-2 covers matched impact globs, the required policy, mechanical, platform and layering guards, analyzer build, evidence diff and merge-tree.
+- R-3 traces the two failures at release 746d22b4e9 and task base, including the launch, queue action, seat owners and runner signal boundary. No production process is targeted.
+
+## Cost
+
+Both fixtures use one session in an isolated PostgreSQL schema cloned from the shared template. No new test starts a child process on either OS. Advance the fake clocks and script runner responses in process. Keep the existing class scheduling for the other cases. Share one build per project in each source group. The main cold graph budget is ten minutes. Use analyzers for green.
+
+### Checkpoints
+
+| CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
+|---|---|---|---|---|---|---|---:|---:|
+| CP-1 | red | tests/Antiphon.Tests | stop-before | `/*/*/AgentSessionServiceIntegrationTests/C2857_*` | V-1 | before fix | 4 | 10 |
+| CP-2 | red | tests/Antiphon.Server.RunnerCapacity.Tests | seat-before | `/*/*/GhostSeatReleaseTests/C2857_*` | V-2 | before fix | 5 | 5 |
+| CP-3 | green | tests/Antiphon.Tests | stop | `/*/*/AgentSessionServiceIntegrationTests/(C2857_*)\|(C2834_*)\|(C2438_*)\|(C691_*)\|(a_kill_*)\|(AgentSessionService_kill_*)` | V-1, R-1 | pass | 18 | 10 |
+| CP-4 | green | CP-3 | reconciliation | `/*/*/SessionReconciliationServiceTests/*` | R-1 | pass | 1 | 5 |
+| CP-5 | green | tests/Antiphon.Server.RunnerCapacity.Tests | seat | `/*/*/(GhostSeatReleaseTests)\|(RunnerSlotReconcileJobUnitTests)\|(RunnerSlotServiceUnitTests)/*` | V-2, R-1 | pass | 7 | 6 |
+| CP-6 | green | tests/Antiphon.Server.Persistence.Tests | store | `/*/*/(Phase9RunnerSlotStoreTests)\|(AppDbContextModelTests)\|(SessionTranscriptSummaryMigrationInvariantTests)/*` | R-1, R-2 | pass | 3 | 5 |
+| CP-7 | green | CP-3 | dispatcher | `/*/*/(PhoneHomeRollingRunnerTests)\|(RefOnlyProductionCompositionTests)\|(DelegationTestServicesTests)/*` | R-2 | pass | 3 | 5 |
+| CP-8 | green | tests/Antiphon.Tests.Invariants | harness | `/*/*/DelegationHarnessCensusTests/*` | R-2 | pass | 1 | 3 |
+| CP-9 | green | CP-3 | guards | `/*/*/(TestClassificationPolicyTests)\|(TestClassificationGuardTests)\|(SlowTestRegistryMergeTests)\|(SlowTestTripwireTests)\|(NativeLinuxPolicyWitnessTests)\|(TestLaneCategoryGuardTests)\|(MechanicalPcContractTests)\|(TaskPlatformGuidanceTests)\|(C1729LayeringGuardTests)/*` | R-2 | pass | 9 | 5 |
+| CP-10 | green | tests/Antiphon.Server.PhoneHome.Tests | remote | `/*/*/PhoneHomeDeferredKillTests/*` | R-1 | pass | 1 | 5 |
