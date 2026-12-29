@@ -313,7 +313,7 @@ namespace Antiphon.Nightly
 
             _projectDirs = ProjectDirectories();
             var projects = _options.ReleaseUncapped ? Index().TestProjects : null;
-            if (projects != null) ReadReleaseProjects(projects);
+            ReadProjectOwners(projects ?? TestProjectPaths(), fromReleaseIndex: projects != null);
             SetTiming("tableMs", tableClock.Elapsed.TotalMilliseconds);
             var censusClock = Stopwatch.StartNew();
             // One walk: class declarations and downgrade-pattern files. A file is a derive hit when any pattern matches,
@@ -1047,15 +1047,30 @@ namespace Antiphon.Nightly
             }
         }
 
-        // The remainder catalog is not a list of release projects. Include explicit linked sources
-        // (including tests/Shared), in addition to the directory and Checkpoints wildcard owners.
-        private void ReadReleaseProjects(List<string> projects)
+        private IEnumerable<string> TestProjectPaths()
+        {
+            if (_options.PinnedInputs != null)
+                return _options.PinnedInputs.Keys.Where(path => path.StartsWith("tests/", StringComparison.Ordinal)
+                    && path.EndsWith(".csproj", StringComparison.Ordinal) && path.Count(c => c == '/') == 2);
+            var tests = Path.Combine(_repo, "tests");
+            return Directory.Exists(tests)
+                ? Directory.EnumerateDirectories(tests)
+                    .SelectMany(directory => Directory.EnumerateFiles(directory, "*.csproj"))
+                    .Select(file => Path.GetRelativePath(_repo, file).Replace('\\', '/'))
+                : Array.Empty<string>();
+        }
+
+        // The remainder catalog describes release selections. Standalone test projects and shared
+        // sources also have owners in ordinary selection, even when they appear in no remainder.
+        private void ReadProjectOwners(IEnumerable<string> projects, bool fromReleaseIndex)
         {
             foreach (var file in projects)
             {
                 var project = RcImpactSelection.ProjectDirectory(file);
-                _projectDirs.Add(project);
                 var xml = _options.PinnedInputs == null ? XDocument.Load(Path.Combine(_repo, file)) : XDocument.Parse(_options.PinnedInputs[file]);
+                if (!fromReleaseIndex && !_projectDirs.Contains(project)
+                    && !xml.Descendants("IsTestProject").Any(value => ImpactedProjects.PsEq(value.Value.Trim(), "true"))) continue;
+                if (!_projectDirs.Contains(project)) _projectDirs.Add(project);
                 foreach (var item in xml.Descendants("Compile"))
                 {
                     var include = ((string)item.Attribute("Include") ?? "").Replace('\\', '/');
@@ -1072,7 +1087,7 @@ namespace Antiphon.Nightly
         {
             IEnumerable<string> Owners(string file)
             {
-                if (_census.TestSources.Contains(file) && _links.TryGetValue(file, out var linked))
+                if (_links.TryGetValue(file, out var linked) && (!_options.ReleaseUncapped || _census.TestSources.Contains(file)))
                 {
                     foreach (var owner in linked) yield return owner;
                     if (file.StartsWith("tests/Shared/", StringComparison.Ordinal)) yield break;

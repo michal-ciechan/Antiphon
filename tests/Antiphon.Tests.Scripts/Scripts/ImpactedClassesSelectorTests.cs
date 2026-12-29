@@ -1584,17 +1584,41 @@ public sealed partial class ImpactedClassesSelectorTests
     [Arguments(true)]
     public async Task C1847_split_tests_and_shared_sources_select_their_compiling_projects(bool merge)
     {
-        var rows = await ProjectRowsAsync(Root(), merge,
-            "tests/Antiphon.MarkdownPdf.Tests/MarkdownPdfCommandTests.cs," +
-            "tests/Antiphon.Observability.Tests/StartupEndpointTests.cs," +
-            "tests/Antiphon.Tests.Release/Application/LandGraphLandRefreshTests.cs," +
-            "tests/Antiphon.Server.Persistence.Tests/Infrastructure/Phase9TerminalRunnerSeatReleaseStoreTests.cs," +
-            "tests/Antiphon.ServerStack.Tests/Scripts/VolumeRetirementContentTests.cs," +
-            "tests/Shared/NativeLinuxPolicyWitnessTests.cs");
-        AssertProjectOf(rows, "MarkdownPdfCommandTests", "tests/Antiphon.MarkdownPdf.Tests");
-        AssertProjectOf(rows, "StartupEndpointTests", "tests/Antiphon.Observability.Tests");
-        AssertProjectOf(rows, "Phase9TerminalRunnerSeatReleaseStoreTests", "tests/Antiphon.Server.Persistence.Tests");
-        AssertProjectOf(rows, "VolumeRetirementContentTests", "tests/Antiphon.ServerStack.Tests");
+        (string Project, string Source, string Class)[] cases =
+        [
+            ("Antiphon.MarkdownPdf.Tests", "MarkdownPdfCommandTests.cs", "MarkdownPdfCommandTests"),
+            ("Antiphon.Observability.Tests", "StartupEndpointTests.cs", "StartupEndpointTests"),
+            ("Antiphon.Tests.Release", "Scripts/RcFullTimingContractTests.cs", "RcFullTimingContractTests"),
+            ("Antiphon.Server.Persistence.Tests", "Infrastructure/Phase9TerminalRunnerSeatReleaseStoreTests.cs", "Phase9TerminalRunnerSeatReleaseStoreTests"),
+            ("Antiphon.ServerStack.Tests", "Scripts/VolumeRetirementContentTests.cs", "VolumeRetirementContentTests"),
+        ];
+        List<(string Project, string Filter)> rows;
+        if (merge)
+        {
+            // Merge schedules the hand table and fixed guards. Supply a single hand row to
+            // exercise project routing without expanding the production Merge set.
+            var table = Path.GetTempFileName();
+            try
+            {
+                await File.WriteAllTextAsync(table, JsonSerializer.Serialize(new
+                {
+                    schema = 1,
+                    kinds = new[] { new { id = "owners", globs = new[] { "src/owners.cs" }, classes = cases.Select(test => test.Class) } },
+                }));
+                var run = await RunAsync(Root(), "--merge-subset", "--table", table, "--path", "src/owners.cs", "--json");
+                run.Exit.ShouldBe(0, run.Text);
+                using var json = JsonDocument.Parse(run.Stdout);
+                rows = FilterRows(json.RootElement, "filters");
+            }
+            finally { File.Delete(table); }
+        }
+        else
+        {
+            var paths = cases.Select(test => $"tests/{test.Project}/{test.Source}").Append("tests/Shared/NativeLinuxPolicyWitnessTests.cs");
+            rows = await ProjectRowsAsync(Root(), false, string.Join(',', paths));
+        }
+        foreach (var test in cases) AssertProjectOf(rows, test.Class, "tests/" + test.Project);
+        if (merge) return; // Merge covers the shared repository invariant in the policy's namespace rows.
         AssertProjectsOf(rows, "NativeLinuxPolicyWitnessTests",
             "tests/Antiphon.Agents.Pty.Tests", "tests/Antiphon.PtyHost.Tests",
             "tests/Antiphon.Server.DesktopLegacyRelease.Tests", "tests/Antiphon.ServerStack.Tests",
@@ -1662,8 +1686,8 @@ public sealed partial class ImpactedClassesSelectorTests
             .Select(method => method.Identifier.ValueText).ShouldBe(expectedMethods, ignoreOrder: true);
     }
 
-    // The map is the catalog's data, not a second hand list: dropping the entry moves the class back
-    // to Antiphon.Tests although its csproj is still there, and a catalog that does not parse is refused.
+    // Both the catalog and a test project can supply ownership. With neither declaration the
+    // class uses the legacy default. A catalog that does not parse is refused.
     [Test]
     public async Task C1843_project_map_reads_the_catalog_remainder_projects()
     {
