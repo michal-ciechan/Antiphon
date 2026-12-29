@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Shouldly;
 using TUnit.Core;
+using static Antiphon.Tests.Review.ReviewLiveGitHubGate;
 
 namespace Antiphon.Tests.Review;
 
@@ -31,12 +32,6 @@ namespace Antiphon.Tests.Review;
 public class ReviewLiveGitHubTests(ReviewLiveGitHubTests.Factory factory)
 {
     private static readonly TimeSpan StepTimeout = TimeSpan.FromSeconds(120);
-
-    public const string AppIdVariable = "ANTIPHON_LIVE_GITHUB_APP_ID";
-    public const string InstallationVariable = "ANTIPHON_LIVE_GITHUB_INSTALLATION_ID";
-    public const string KeyVariable = "ANTIPHON_LIVE_GITHUB_APP_KEY";
-    public const string RepoVariable = "ANTIPHON_LIVE_GITHUB_REPO";
-    public const string PrVariable = "ANTIPHON_LIVE_GITHUB_PR";
 
     /// <summary>The run the first test leaves waiting for fixes; the polling test asks it for another round.</summary>
     private static string? _runId;
