@@ -343,6 +343,24 @@ root. There is no repeated Git scan per child or per file. Final builds each nam
 project once with analyzers and reuses the main build for its Git and policy rows.
 The custody filter selects four methods, including both stop arguments.
 
+The Review repair keeps the six starts in the completed index case. Its payload
+adds four environment reads per invocation to the observation it already writes.
+The verifier witness adds one dotnet payload and one Git common-directory lookup
+using a private copy of the same scratch-repository template. Budget about 2.4
+seconds for the four Windows process starts including the Git launcher children.
+The pre-fix Linux checkpoint executed six cases in 61.5 seconds on the busy host,
+with four passes and the two SDK settings assertions red. Slot wait and build time
+are separate from that measurement.
+
+The Linux lease fixture still starts one peer, one host and one child. It reads
+only the reported child's command line until exec within the existing test token.
+It adds no child starts, setup replays or host scans. Disposal still has to stop
+the owned tree and leave the peer running. The SDK settings are applied once to
+each launch in the shared verifier launcher. The pinned analyzer build supplies
+all rows for each project. The assembly census builds its declared references once
+and runs only the impacted census class. The full Invariants project has no server
+or database setup and includes the index byte comparison and fixture cleanup.
+
 #### Old-card repair witnesses
 
 The [six-card verification design](superpowers/plans/2026-12-29-old-card-repairs.md) groups the
