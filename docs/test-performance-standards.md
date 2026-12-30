@@ -214,10 +214,11 @@ either OS. They use a fake time provider, a held worker and one private director
 with a nested read-only file. The existing command witness uses a recording
 launcher. The real evaluator and CLI cases retain their existing Git fixtures,
 process limit and integration timeouts. The two-project probe case starts one
-evaluator and its Git inventories using an in-process fixture seed. The held-worker case needs no sleep or
-load condition. The copy keeps an independent byte copy of every ordinary file and
+evaluator and its two Git inventories using an in-process fixture seed. The held
+worker uses a signal and fake time. The copy keeps independent bytes for ordinary files and
 prepares each destination parent once. Each pass shares path and import checks
-within its own filesystem view, with at most four project workers. Both passes
+within its own filesystem view, with at most six project workers. The pin and
+expression checks share parsed definitions and one tracked-file inventory. Both passes
 share same-path parsed MSBuild XML and retain separate graph proofs. The checkpoint filters select
 the changed methods for red and the named classes for Final. Each group shares
 one build per test project. Native Windows still owes the copy and read-only

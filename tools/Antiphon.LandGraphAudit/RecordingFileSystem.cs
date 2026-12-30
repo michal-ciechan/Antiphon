@@ -12,6 +12,9 @@ internal sealed class RecordingFileSystem(string repo) : MSBuildFileSystemBase
     private readonly string _realRepo = SolutionAudit.RealPath(repo);
     private readonly ConcurrentDictionary<string, string> _realPaths = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string?> _linkTargets = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, bool> _files = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, bool> _directories = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, bool> _entries = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _refusals = new(StringComparer.Ordinal);
     private readonly AsyncLocal<string?> _owner = new();
     public string? Owner { get => _owner.Value; set => _owner.Value = value; }
@@ -72,9 +75,24 @@ internal sealed class RecordingFileSystem(string repo) : MSBuildFileSystemBase
                && (directory || path.EndsWith(".md", StringComparison.OrdinalIgnoreCase));
     }
 
-    public override bool FileExists(string path) { Record(path, nameof(FileExists)); return base.FileExists(path); }
-    public override bool DirectoryExists(string path) { Record(path, nameof(DirectoryExists), true, true); return base.DirectoryExists(path); }
-    public override bool FileOrDirectoryExists(string path) { Record(path, nameof(FileOrDirectoryExists), true); return base.FileOrDirectoryExists(path); }
+    // Observe every caller even when the filesystem answer is already known in this pass.
+    public override bool FileExists(string path)
+    {
+        Record(path, nameof(FileExists));
+        return _files.GetOrAdd(path, base.FileExists);
+    }
+
+    public override bool DirectoryExists(string path)
+    {
+        Record(path, nameof(DirectoryExists), true, true);
+        return _directories.GetOrAdd(path, base.DirectoryExists);
+    }
+
+    public override bool FileOrDirectoryExists(string path)
+    {
+        Record(path, nameof(FileOrDirectoryExists), true);
+        return _entries.GetOrAdd(path, base.FileOrDirectoryExists);
+    }
     public override TextReader ReadFile(string path) { Record(path, nameof(ReadFile)); return base.ReadFile(path); }
     public override string ReadFileAllText(string path) { Record(path, nameof(ReadFileAllText)); return base.ReadFileAllText(path); }
     public override byte[] ReadFileAllBytes(string path) { Record(path, nameof(ReadFileAllBytes)); return base.ReadFileAllBytes(path); }
