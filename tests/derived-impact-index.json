@@ -957,7 +957,7 @@
     },
     {
       "path": "Antiphon.sln",
-      "classes": 462,
+      "classes": 463,
       "reason": "allowlist"
     },
     {
@@ -29432,9 +29432,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/Infrastructure/DockerStackDocuments.cs",
-      "classes": 148,
+      "classes": 149,
       "reason": "cap",
-      "owed": 123,
+      "owed": 124,
       "first": [
         "ScheduleCardActionTests",
         "VolumeRetirementPublicationTests",
@@ -29467,6 +29467,7 @@
         "ComplexityChainScriptTests",
         "D2AdvisoryDocumentationTests",
         "DataProtectionKeyRingStatusTests",
+        "DataRetentionPolicyTests",
         "DelegationAllowedRootsFileTests",
         "DirectoryBuildRspTests",
         "DispatchBaseWarningRosterTests",
@@ -31568,7 +31569,8 @@
     {
       "path": "appsettings.json.example",
       "classes": [
-        "AgentRegistrySettingsTests"
+        "AgentRegistrySettingsTests",
+        "DataRetentionPolicyTests"
       ]
     },
     {
@@ -58163,6 +58165,12 @@
       ]
     },
     {
+      "path": "server/Infrastructure/Supervision/DataRetentionHostedService.cs",
+      "classes": [
+        "DataRetentionPolicyTests"
+      ]
+    },
+    {
       "path": "server/Infrastructure/Supervision/DbRateSampler.cs",
       "classes": [
         "DbRateAvailabilityTests",
@@ -58353,6 +58361,7 @@
     {
       "path": "server/appsettings.json",
       "classes": [
+        "DataRetentionPolicyTests",
         "HangfirePostgreSqlStorageTests",
         "HangfireStorageSelectionTests",
         "LiveLaneIsolationInvariantTests",
