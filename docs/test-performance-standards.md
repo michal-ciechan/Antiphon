@@ -518,6 +518,24 @@ root. There is no repeated Git scan per child or per file. Final builds each nam
 project once with analyzers and reuses the main build for its Git and policy rows.
 The original custody filter selected four methods, including both stop arguments.
 
+The Review repair keeps the six starts in the completed index case. Its payload
+adds four environment reads per invocation to the observation it already writes.
+The verifier witness adds one dotnet payload and one Git common-directory lookup
+using a private copy of the same scratch-repository template. Budget about 2.4
+seconds for the four Windows process starts including the Git launcher children.
+The pre-fix Linux checkpoint executed six cases in 61.5 seconds on the busy host,
+with four passes and the two SDK settings assertions red. Slot wait and build time
+are separate from that measurement.
+
+The Linux lease fixture still starts one peer, one host and one child. It reads
+only the reported child's command line until exec within the existing test token.
+It adds no child starts, setup replays or host scans. Disposal still has to stop
+the owned tree and leave the peer running. The SDK settings are applied once to
+each launch in the shared verifier launcher. The pinned analyzer build supplies
+all rows for each project. The assembly census builds its declared references once
+and runs only the impacted census class. The full Invariants project has no server
+or database setup and includes the index byte comparison and fixture cleanup.
+
 #### CARD-2858 owned child join
 
 The [CARD-2858 checkpoint plan](superpowers/plans/2026-12-30-card-2858-owned-child-join.md)
@@ -536,31 +554,14 @@ adds its own Git setup and local seed push. The two existing Linux cleanup paths
 compiler payload, or walks more than its single worktree registration in fixtures.
 
 The tests wait on the child handle, the holder's pipe handshake and the journal deletion
-event. A fake clock expires the existing Git deadline. They keep admission and verdict
+event. A fake clock expires the existing Git deadline. Other worktree tests can freeze
+metadata time while the Git deadline continues against wall time. They keep admission and verdict
 assertions on the real lease and verifier. Teardown joins the fixture holder without a
 helper CLI. The existing one-wide process limiter and the nonparallel worktree cases
 keep other test spawns out of the inherited lock. The release path shares one join with
-LandingGit and adds no Git query or repeated identity sample. Final reuses one checkpoint
+LandingGit and adds no Git query. The observer uses the journal's start-identity sample. Final reuses one checkpoint
 build per project and runs one analyzer build of the two changed test projects. The
 selected filters name the touched classes, affected callers and required guards.
-
-The Review repair keeps the six starts in the completed index case. Its payload
-adds four environment reads per invocation to the observation it already writes.
-The verifier witness adds one dotnet payload and one Git common-directory lookup
-using a private copy of the same scratch-repository template. Budget about 2.4
-seconds for the four Windows process starts including the Git launcher children.
-The pre-fix Linux checkpoint executed six cases in 61.5 seconds on the busy host,
-with four passes and the two SDK settings assertions red. Slot wait and build time
-are separate from that measurement.
-
-The Linux lease fixture still starts one peer, one host and one child. It reads
-only the reported child's command line until exec within the existing test token.
-It adds no child starts, setup replays or host scans. Disposal still has to stop
-the owned tree and leave the peer running. The SDK settings are applied once to
-each launch in the shared verifier launcher. The pinned analyzer build supplies
-all rows for each project. The assembly census builds its declared references once
-and runs only the impacted census class. The full Invariants project has no server
-or database setup and includes the index byte comparison and fixture cleanup.
 
 #### Old-card repair witnesses
 
