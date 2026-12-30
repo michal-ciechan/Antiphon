@@ -49,13 +49,13 @@ internal static class BuildSlotHistoryCommand
             {
                 Timeout = TimeSpan.FromSeconds(30),
             };
-            using var response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead);
+            using var deadline = new System.Threading.CancellationTokenSource(http.Timeout);
+            using var response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
             if (!response.IsSuccessStatusCode)
             {
                 Console.Error.WriteLine($"{Name}: broker history GET returned HTTP {(int)response.StatusCode}.");
                 return 1;
             }
-            using var deadline = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(30));
             page = await response.Content.ReadFromJsonAsync<BuildSlotHistoryPage>(deadline.Token);
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException or IOException)
@@ -111,6 +111,9 @@ internal static class BuildSlotHistoryCommand
     ];
 
     private static string Utc(DateTimeOffset value) => value.UtcDateTime.ToString("O", CultureInfo.InvariantCulture);
+    private static DateTimeOffset Minute(DateTimeOffset value) =>
+        new(value.UtcTicks - value.UtcTicks % TimeSpan.TicksPerMinute, TimeSpan.Zero);
+
     private static string Number(double? value) => value?.ToString("0.###", CultureInfo.InvariantCulture) ?? "";
 
     private static string Csv(string field) =>
