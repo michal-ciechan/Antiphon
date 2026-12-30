@@ -3,7 +3,13 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
+using Antiphon.Server.Infrastructure.Supervision;
+using Antiphon.Tests.Infrastructure;
+using Antiphon.Tests.TestHelpers;
 using Antiphon.Tests.TestHelpers.Ports;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -16,6 +22,41 @@ namespace Antiphon.Tests.Application;
 public sealed class DataRetentionPolicyTests
 {
     private static readonly DateTime Now = new(2026, 12, 4, 12, 0, 0, DateTimeKind.Utc);
+
+    [Test]
+    public void C2896_Task_deletion_defaults_to_off() =>
+        new RetentionSettings().TaskRetentionDays.ShouldBe(0);
+
+    [Test]
+    [Arguments("server/appsettings.json")]
+    [Arguments("appsettings.json.example")]
+    public void C2896_Shipped_task_window_is_zero(string path)
+    {
+        var config = new ConfigurationBuilder().SetBasePath(DockerStackDocuments.RepoRoot)
+            .AddJsonFile(path).Build();
+        config.GetValue<int?>("Retention:TaskRetentionDays").ShouldBe(0);
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(30)]
+    public async Task C2896_Startup_warns_once_only_for_a_positive_task_window(int days)
+    {
+        // Observe startup independently of the timer and any individual sweep.
+        var settings = new RetentionSettings { TaskRetentionDays = days, SweepHours = 0 };
+        var logger = new ListLogger<DataRetentionHostedService>();
+        await using var services = new ServiceCollection().BuildServiceProvider();
+        using var host = new DataRetentionHostedService(services.GetRequiredService<IServiceScopeFactory>(),
+            Options.Create(settings), logger);
+        await host.StartAsync(default);
+        await host.StopAsync(default);
+
+        var warnings = logger.Entries.Where(e => e.Level == LogLevel.Warning).ToList();
+        if (days == 0)
+            warnings.ShouldBeEmpty();
+        else
+            warnings.ShouldHaveSingleItem().Message.ShouldContain("CARD-2896");
+    }
 
     [Test]
     public async Task A_zero_session_window_skips_sessions()
@@ -46,6 +87,7 @@ public sealed class DataRetentionPolicyTests
 
         var service = CreateService(store, work);
         (await service.PreviewTasksAsync(default)).Rows.ShouldBe(0);
+        (await service.PruneTasksAsync(default)).ShouldBe(0);
         var result = await service.RunOnceAsync(CancellationToken.None);
 
         result.Passes!.Single(p => p.Pass == "Tasks").Status.ShouldBe(DataRetentionPassStatus.Skipped);
