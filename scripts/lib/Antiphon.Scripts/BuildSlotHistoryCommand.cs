@@ -21,7 +21,7 @@ internal static class BuildSlotHistoryCommand
     private static readonly string[] Columns =
     [
         "minute_utc", "at_utc", "event", "request_id", "lease_id", "label", "wait_s", "held_s",
-        "load1", "cpu_pct", "mem_available_mib", "disk_busy_pct", "disk_device",
+        "load1", "cpu_pct", "mem_available_mib",
     ];
 
     internal static int Run(string[] args) => RunAsync(args).GetAwaiter().GetResult();
@@ -108,7 +108,6 @@ internal static class BuildSlotHistoryCommand
         Utc(minute), Utc(entry?.AtUtc ?? sample!.AtUtc), entry?.Kind ?? "", entry?.RequestId.ToString() ?? "",
         entry?.LeaseId?.ToString() ?? "", entry?.Label ?? "", Number(entry?.WaitSeconds), Number(entry?.HeldSeconds),
         Number(sample?.Load1), Number(sample?.CpuPercent), sample?.MemoryAvailableMiB?.ToString(CultureInfo.InvariantCulture) ?? "",
-        Number(sample?.DiskBusyPercent), sample?.DiskDevice ?? "",
     ];
 
     private static string Utc(DateTimeOffset value) => value.UtcDateTime.ToString("O", CultureInfo.InvariantCulture);
@@ -123,10 +122,10 @@ internal static class BuildSlotHistoryCommand
     private static void WriteTable(IEnumerable<string[]> rows)
     {
         // Keep full request/lease IDs and sub-second timestamps in CSV. Fit the common table on a terminal.
-        Console.WriteLine($"{"Time (UTC)",-20} {"Event",-12} {"Label",-14} {"Wait s",8} {"Held s",8} {"Load1",7} {"CPU %",7} {"Mem MiB",9} {"Disk %",7} Device");
+        Console.WriteLine($"{"Time (UTC)",-20} {"Event",-12} {"Label",-14} {"Wait s",8} {"Held s",8} {"Load1",7} {"CPU %",7} {"Mem MiB",9}");
         foreach (var row in rows)
         {
-            Console.WriteLine($"{row[1][..19],-20} {row[2],-12} {row[5],-14} {row[6],8} {row[7],8} {row[8],7} {row[9],7} {row[10],9} {row[11],7} {row[12]}");
+            Console.WriteLine($"{row[1][..19],-20} {row[2],-12} {row[5],-14} {row[6],8} {row[7],8} {row[8],7} {row[9],7} {row[10],9}");
         }
     }
 }

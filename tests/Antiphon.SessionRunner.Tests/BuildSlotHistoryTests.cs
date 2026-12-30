@@ -205,10 +205,8 @@ public sealed class BuildSlotHistoryTests
         var settings = new Dictionary<string, string?>
         {
             ["SessionRunner:BuildSlots:MaxConcurrent"] = "1",
-            ["SessionRunner:BuildSlots:HistoryEnabled"] = "true",
+            ["SessionRunner:BuildSlotsOnly"] = "true",
         };
-        settings.ContainsKey("SessionRunner:BuildSlots:HistoryDiskMount").ShouldBeFalse();
-        settings.ContainsKey("SessionRunner:BuildSlots:HistoryDiskDevice").ShouldBeFalse();
         return BuildSlotTestHost.StartAsync(settings, liveness,
             memory ?? new BuildSlotBrokerTests.FakeMemory { AvailableBytes = 64L * 1024 * 1024 * 1024 }, time);
     }
