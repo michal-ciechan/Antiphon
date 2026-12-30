@@ -261,7 +261,6 @@ public class RefusedStopGuidanceTests
     [Arguments("reconcile", 0)]
     [Arguments("reconcile", 137)]
     [Arguments("exit", 0)]
-    [Arguments("exit", 137)]
     public async Task A_real_earlier_reason_survives_the_stop(string path, int code)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -270,6 +269,22 @@ public class RefusedStopGuidanceTests
         closed.ExitCode.ShouldBe(code);
         closed.Status.ShouldBe(code == 0 ? SessionStatus.Stopped : SessionStatus.Failed);
         closed.FailureReason.ShouldBe(EarlierReason);
+    }
+
+    // What Antiphon itself writes on a Stopping row speaks of a stop that is still owed. The observed exit ends that.
+    [Test]
+    [Arguments("kill not delivered: remote generation exit was not confirmed.")]
+    [Arguments(DirectResumeCancellation.PendingReason)]
+    [Arguments(DirectResumeCancellation.DeferredReason)]
+    public async Task A_failed_exit_event_names_the_exit_and_not_the_owed_stop(string owed)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var closed = await CloseStoppingAsync(schema, Guid.NewGuid(), owed, "exit", 137);
+
+        closed.Status.ShouldBe(SessionStatus.Failed);
+        var reason = closed.FailureReason.ShouldNotBeNull();
+        reason.ShouldContain("code 137");
+        reason.ShouldNotContain(owed);
     }
 
     private static async Task<AgentSession> CloseStoppingAsync(
