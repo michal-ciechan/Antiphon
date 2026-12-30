@@ -26,26 +26,32 @@ public sealed class CheckpointRecoveryWindowsTests : CheckpointTestBase
     public async Task teardown_names_a_running_program_as_access_denied()
     {
         RequireWindows();
-        // No file is held open. The only lock is the child running with this folder as its working directory.
-        var root = Directory.CreateTempSubdirectory("c327-cwd-").FullName;
-        using var child = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "ping.exe"),
-            ["-n", "40", "127.0.0.1"])
+        // The child runs an image inside the folder. Its working directory is outside, so the mapped image
+        // is the only lock. Windows refuses to delete a running image with access denied. A working
+        // directory inside the folder is a sharing violation: teardown_names_a_working_directory_holder.
+        var root = Directory.CreateTempSubdirectory("c327-image-").FullName;
+        var image = Path.Combine(root, "cmd.exe");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), image);
+        using var child = Process.Start(new ProcessStartInfo(image, "/d /q /c \"echo ready& set /p hold=\"")
         {
-            WorkingDirectory = root,
+            WorkingDirectory = Path.GetTempPath(),
             UseShellExecute = false,
             CreateNoWindow = true,
+            RedirectStandardInput = true,
             RedirectStandardOutput = true,
         })!;
         RegisterCheckpointChild(child);
         try
         {
+            // The first line proves the image runs before the delete starts.
+            (await child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10))).ShouldBe("ready");
             var error = Should.Throw<IOException>(() => ReadOnlyDirectory.Delete(root));
             error.Message.ShouldContain("0x80070005");
             error.Message.ShouldNotContain("0x80070020");
             error.Message.ShouldContain($"pid={child.Id}");
             error.Message.ShouldContain(child.ProcessName, Case.Insensitive);
             child.HasExited.ShouldBeFalse();
-            Directory.Exists(root).ShouldBeTrue();
+            File.Exists(image).ShouldBeTrue();
         }
         finally
         {
@@ -92,6 +98,7 @@ public sealed class CheckpointRecoveryWindowsTests : CheckpointTestBase
             {
                 var error = await Should.ThrowAsync<IOException>(async () => await scope.DisposeAsync());
                 error.Message.ShouldContain(holdDirectory ? root : "held.dll");
+                error.Message.ShouldContain("0x80070020");
                 error.Message.ShouldContain($"pid={child.Id}");
                 error.Message.ShouldContain(child.ProcessName, Case.Insensitive);
                 File.Exists(dll).ShouldBeTrue();
