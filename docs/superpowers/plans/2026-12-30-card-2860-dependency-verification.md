@@ -4,6 +4,21 @@ V-1 compares the full solution direct and transitive NuGet advisories before and
 
 A reference change can reach most test assemblies through their shared libraries. The rows cover direct behavior and matching impact rules. Review API, migration and checkpoint process suites are the expensive selections. Existing fixtures retain their current subprocess and database use. One checkpoint build per owning project shares native output. The whole Unit lane stays with rc and nightly.
 
+## Performance budget
+
+The first serial CP-6 through CP-28 run took 52 minutes 17 seconds on Linux
+(`20261230-155501-7bb2` at `48ffab2d4c5119b6e649908b438cd0b4a49938a5`).
+The longest test row was CP-27 at about eight minutes. The combined run
+needs a performance follow-up under R1. The estimates remain provisional.
+Keep the existing deadlines and limit slot admission to 19 minutes.
+The run's report records build and host times, with case durations in each TRX.
+
+The package changes invalidated the build graph on CP-12 and CP-27.
+The guarded refresh updates the manifest and evaluation record. Their diff
+adds CP-29 to R-2. It reads the committed tree with one git call and checks the
+selector, count and digest against the embedded and on-disk manifest.
+Run the three rows serially in the repair group, sharing native build outputs.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Environment |
@@ -36,6 +51,7 @@ A reference change can reach most test assemblies through their shared libraries
 | CP-26 | Final | tests/Antiphon.Tests.Invariants | dependencies | `/*/*/(AdditiveMigrationRuleWitnessTests*)\|(AntiphonTestsProjectReferenceGuardTests*)\|(CheckpointToolProjectContractTests*)\|(CustomBuildOutputGuardTests*)\|(DotnetToolManifestContractTests*)\|(E2ECopyOwnedPtyHostAppHostContractTests*)\|(LandGraphAuditProjectInstanceTests*)\|(LinkedTestHelperClosureTests*)\|(PackageVersionPinContractTests*)\|(PlanCoverageBindingInvariantTests*)\|(RepositoryAnalyzerWiringGuardTests*)\|(StagedHelperGuardTests*)\|(TestProjectSolutionMembershipTests*)/*` | V-2, R-1, R-2 | All selected classes | 13 | 7 | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-27 | Final | tests/Antiphon.Tests.Release | dependencies | `/*/*/(C2607ImpactReleaseTests*)\|(IncrementalSelectionSoundnessInvariantTests*)\|(LandGraphEvaluationTests*)\|(LandGraphLandRefreshTests*)\|(QualificationRestartTests*)\|(RcImpactSelectionTests*)\|(RcInputOwnersMapTests*)\|(RcManifestIntegrationTests*)\|(ReleaseImpactEvaluationTests*)\|(ReleaseImpactRuntimeTests*)\|(ReleasePublishTests*)/*` | R-2 | All selected classes | 11 | 7 | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-28 | Final | tests/Antiphon.Tests.Scripts | dependencies | `/*/*/(CheckpointToolCommandTests*)\|(DerivedImpactIndexTests*)\|(ImpactedClassesCensusTests*)\|(ImpactedClassesSelectorTests*)\|(NightlyDiscoveryParserTests*)\|(NightlyPolicyTests*)\|(NightlyPrerequisiteTests*)\|(ReleaseGateE2EEvidenceTests*)\|(ReleaseGatePlatformTests*)\|(ReleaseGatePolicyTests*)\|(RepoCommandsFileTests*)\|(TestSelectionCatalogTests*)/*` | V-2, R-1, R-2 | All selected classes | 12 | 7 | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-29 | Repair | tests/Antiphon.Tests | graph | `/*/*/LandNonCodeSkipInvariantTests/*` | R-2 | LandNonCodeSkipInvariantTests | 1 | 3 | TUNIT_DISABLE_JSON_REPORT=true |
 
 ### Native Windows
 - tests/Antiphon.Tests.Checkpoints.Contracts `/*/*/(CheckpointFixtureGitEnvironmentTests*)|(CheckpointLargeStampTests*)|(CheckpointRecoveryFixtureTests*)|(CheckpointRecoveryWindowsTests*)|(CheckpointRepeatHostTests*)|(CheckpointShadowCustodyTests*)|(CheckpointStatePublicationTests*)|(CheckpointStepDeadlineProcessContractTests*)|(CheckpointTempLifecycleTests*)|(CheckpointWindowsAnchoredDeleteTests*)|(CheckpointWindowsAnchoredPathDeleteWitnessTests*)|(RerunFilterHostTests*)|(TimeoutProcessContractTests*)/*`
