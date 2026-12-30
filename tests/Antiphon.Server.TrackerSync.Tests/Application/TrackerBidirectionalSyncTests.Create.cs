@@ -25,6 +25,7 @@ public partial class TrackerBidirectionalSyncTests
 
         world.Issues.Keys.ShouldHaveSingleItem().ShouldBe(1, "the first POST succeeded even though its link was lost");
         incomplete.Error.ShouldBeNull();
+        incomplete.Creates.ShouldBe(0);
         incomplete.Skips.ShouldHaveSingleItem().ShouldContain(pageLimit ? "limit" : "page 2: 502");
         (await world.LinkAsync(cardId)).ShouldBeNull();
 
@@ -75,6 +76,7 @@ public partial class TrackerBidirectionalSyncTests
         var recovered = await world.SyncAsync();
 
         recovered.Error.ShouldBeNull();
+        recovered.Creates.ShouldBe(0);
         recovered.Skips.ShouldBeEmpty();
         (await world.LinkAsync(cardId)).ShouldBe("acme/app#1");
         world.Issues.Keys.ShouldBe([1]);

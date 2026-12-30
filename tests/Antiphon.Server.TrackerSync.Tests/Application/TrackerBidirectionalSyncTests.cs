@@ -1253,15 +1253,13 @@ public partial class TrackerBidirectionalSyncTests
             ];
             var linked = await sut.RunAsync(graph.Board.Id, CancellationToken.None);
             fake.CreateIssueCalls.Count.ShouldBe(0); // linked, never POSTed a new issue
-            // Creates counter may be 0 when the read-sync orphan link fires first, or 1 from the
-            // create-phase pre-check — either way the card must end with exactly one export ref.
+            linked.Boards.Single().Creates.ShouldBe(0);
 
             await using var verify = CreateContext();
             var refRow = await verify.ExternalIssueRefs.SingleAsync(r => r.CardId == card.Id);
             refRow.ExternalId.ShouldBe("acme/app#99");
             refRow.Origin.ShouldBe(ExternalIssueOrigin.AntiphonExport);
             (await verify.Cards.CountAsync(c => c.BoardId == graph.Board.Id)).ShouldBe(1);
-            _ = linked;
         }
         finally
         {

@@ -50882,7 +50882,8 @@
         "DeliveryFailurePageTests",
         "Phase9ApiKeyStoreTests",
         "Phase9AuditStoreTests",
-        "Phase9BootPromptDeliveryHistoryStoreTests"
+        "Phase9BootPromptDeliveryHistoryStoreTests",
+        "TrackerBidirectionalSyncTests"
       ]
     },
     {
