@@ -105,8 +105,85 @@ public partial class TrackerBidirectionalSyncTests
         world.Requests.ShouldNotContain(request => request.Contains($"/issues/{excludedNumber}", StringComparison.Ordinal));
     }
 
+    /// <summary>The run reads the list twice. When only the first one stops, nothing was pulled, and the result says so.</summary>
+    [Test]
+    public async Task A_list_that_stops_only_once_in_a_run_is_told()
+    {
+        await using var world = await GoneWorld.CreateAsync(1);
+        world.PullRequestPad = 1;
+        world.FailListPage = 2;
+        world.FailListPageTimes = 1;
+
+        var result = await world.SyncAsync();
+
+        result.Skips.ShouldHaveSingleItem().ShouldContain("stopped on page 2: 502");
+        (await world.SyncAsync()).Skips.ShouldBeEmpty();
+    }
+
+    /// <summary>A board collects issues that are closed on both sides. They do not use up the reads of an open card's issue,
+    /// and that they were not all read is nothing to tell run after run.</summary>
+    [Test]
+    public async Task Finished_issues_do_not_delay_the_close_of_an_active_one()
+    {
+        var finished = ExternalTrackerSyncService.MaxLinkedReadsPerRun + 5;
+        await using var world = await GoneWorld.CreateAsync(Enumerable.Range(1, finished + 1).ToArray());
+        for (var number = 1; number <= finished; number++)
+        {
+            var closed = number;
+            world.Issues[closed] = () => GoneWorld.Issue(closed, "closed");
+        }
+
+        await world.FinishBothSidesAsync(finished);
+        var active = finished + 1;
+        world.Issues[active] = () => GoneWorld.Issue(active, "closed");
+
+        var result = await world.SyncAsync();
+
+        result.Skips.ShouldBeEmpty();
+        (await world.CardsAsync()).Single(card => card.Number == active).ShouldBe((active, CardStatus.Done, "closed"));
+        world.Requests.Count(request => System.Text.RegularExpressions.Regex.IsMatch(request, @"/issues/\d+$"))
+            .ShouldBe(ExternalTrackerSyncService.MaxLinkedReadsPerRun);
+    }
+
+    /// <summary>The issues read in one run stay unfinished: they are gone. The next run starts with the one that was left.</summary>
+    [Test]
+    public async Task The_next_run_reads_the_linked_issue_this_one_left()
+    {
+        var numbers = Enumerable.Range(1, ExternalTrackerSyncService.MaxLinkedReadsPerRun + 1).ToArray();
+        await using var world = await GoneWorld.CreateAsync(numbers);
+        foreach (var number in numbers)
+            world.Issues[number] = () => GoneWorld.Status(System.Net.HttpStatusCode.NotFound);
+        var last = numbers.OrderBy(number => $"acme/app#{number}", StringComparer.Ordinal).Last();
+        world.Issues[last] = () => GoneWorld.Issue(last, "closed");
+
+        await world.SyncAsync();
+        (await world.CardsAsync()).Single(card => card.Number == last).Status.ShouldBe(CardStatus.Backlog);
+        await world.SyncAsync();
+
+        (await world.CardsAsync()).Where(card => card.Status == CardStatus.Done).ShouldBe([(last, CardStatus.Done, "closed")]);
+    }
+
     private sealed partial class GoneWorld
     {
+        /// <summary>Cards 1 to <paramref name="last"/> are done and their issues are known to be closed, read longest ago.</summary>
+        public async Task FinishBothSidesAsync(int last)
+        {
+            await using var db = Open();
+            var terminal = (await db.BoardColumns.SingleAsync(column => column.IsTerminal)).Id;
+            foreach (var card in await db.Cards.Include(card => card.ExternalIssueRef).ToListAsync())
+            {
+                if (int.Parse(card.ExternalIssueRef!.ExternalKey[1..], System.Globalization.CultureInfo.InvariantCulture) > last)
+                    continue;
+                card.BoardColumnId = terminal;
+                card.Status = CardStatus.Done;
+                card.CompletedAt = card.ExternalIssueRef.LastSyncedAt;
+                card.ExternalIssueRef.LastKnownExternalState = "closed";
+                card.ExternalIssueRef.LastSyncedAt = card.ExternalIssueRef.LastSyncedAt.AddDays(-1);
+            }
+
+            await db.SaveChangesAsync();
+        }
+
         public async Task<string> TitleAsync(int number)
         {
             await using var db = Open();
