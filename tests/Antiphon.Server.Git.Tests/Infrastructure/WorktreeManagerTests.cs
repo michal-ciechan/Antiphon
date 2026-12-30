@@ -1149,8 +1149,8 @@ public class WorktreeManagerFilterChildTests
         try
         {
             var root = await addStarted.Task.WaitAsync(ct);
-            var holder = await owner.AcceptAsync(ct);
             await root.WaitForExitAsync(ct);
+            var holder = await owner.AcceptAsync(ct);
             holder.HasExited.ShouldBeFalse("the exact hook child still holds redirected output after Git exits");
             creation.IsCompleted.ShouldBeFalse();
 
@@ -1191,7 +1191,7 @@ public class WorktreeManagerFilterChildTests
             cancel.Cancel();
             await owner.StopAsync();
             try { await creation; }
-            catch (Exception ex) when (ex is OperationCanceledException or TimeoutException) { }
+            catch (Exception ex) when (ex is OperationCanceledException or GitCommandTimeoutException) { }
         }
     }
 
