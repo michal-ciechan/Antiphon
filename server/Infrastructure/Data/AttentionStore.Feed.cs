@@ -347,7 +347,9 @@ public sealed partial class AttentionStore
     {
         var eligible = from m in db.SessionQueuedMessages.AsNoTracking()
             join session in db.AgentSessions.AsNoTracking() on m.AgentSessionId equals session.Id
-            where (m.Status == QueuedMessageStatus.Pending && m.DeliveryAttempts >= maxAttempts && m.SourceLandNotificationId == null)
+            let inboxFailure = m.Status == QueuedMessageStatus.Pending && (m.LastWithholdReason == ISessionMessageQueueStore.InboxFileUnwritable
+                || m.LastWithholdReason != null && m.LastWithholdReason.StartsWith(ISessionMessageQueueStore.RecursiveInboxFile))
+            where inboxFailure || (m.Status == QueuedMessageStatus.Pending && m.DeliveryAttempts >= maxAttempts && m.SourceLandNotificationId == null)
                 || (m.Status == QueuedMessageStatus.Sent && m.DeliveryVerdict == null && m.DeliveryAttempts > 0)
                 || (m.Status == QueuedMessageStatus.Canceled && m.RulesRefreshKey != null
                     && m.RulesAcknowledgedAt == null && m.RulesCoveredByMessageId == null
@@ -356,7 +358,7 @@ public sealed partial class AttentionStore
                     && m.RulesReceiptJson != null
                     && EF.Functions.JsonContains(m.RulesReceiptJson,
                         "{\"Generation\":\"" + session.GrokRulesGeneration.Value.ToString() + "\"}"))
-            select new { Message = m, Generation = session.GrokRulesGeneration, session.Status };
+            select new { Message = m, Generation = session.GrokRulesGeneration, session.Status, inboxFailure };
         // Only the page projects message bodies. The census needs a single count row per session.
         var counts = await eligible.GroupBy(row => row.Message.AgentSessionId)
             .Select(g => new AttentionParkedSessionCount(g.Key, g.Count(),
@@ -369,7 +371,8 @@ public sealed partial class AttentionStore
                 row.Message.Id, row.Message.AgentSessionId, row.Message.Body, row.Message.Origin, row.Message.CreatedAt,
                 row.Message.DeliveryAttempts, row.Message.LastDeliveryStartedAt, row.Generation,
                 row.Message.Status == QueuedMessageStatus.Canceled,
-                row.Message.Status == QueuedMessageStatus.Sent, row.Message.DeliveryVerdict, row.Status))
+                row.Message.Status == QueuedMessageStatus.Sent, row.Message.DeliveryVerdict, row.Status,
+                row.inboxFailure ? row.Message.LastWithholdReason : null))
             .ToListAsync(ct);
         return new AttentionParkedPage(counts, parked);
     }

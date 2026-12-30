@@ -1768,7 +1768,7 @@ public sealed partial class AttentionService
         var total = page.Counts.Sum(row => row.Total);
         var critical = page.Counts.Where(row => IsChannelBound(owners.GetValueOrDefault(row.SessionId)))
             .Sum(row => row.NonAbandoned);
-        var undelivered = page.Rows.Where(m => !m.AbandonedRules && !m.Unconfirmed)
+        var undelivered = page.Rows.Where(m => !m.AbandonedRules && !m.Unconfirmed && m.InboxFailure == null)
             .Select(m => new ParkedRow(m.Id, m.AgentSessionId, m.Verdict, m.Session)).ToList();
         var views = _queue is null
             ? undelivered.ToDictionary(row => row.Id, ParkedMessageText.Write)
@@ -1783,6 +1783,15 @@ public sealed partial class AttentionService
             // Critical when the agent is channel-bound: a parked channel reply is not a stalled
             // delivery, it is a person on the other end of a line that has gone dead.
             var bound = IsChannelBound(owner);
+            if (message.InboxFailure is { } failure)
+            {
+                items.Add(new AttentionItemDto(
+                    AttentionKind.ParkedMessage, bound ? AlertSeverity.Critical : AlertSeverity.Error, null, message.AgentSessionId,
+                    agentId, message.Id, $"Pending message for {agentName ?? $"session {message.AgentSessionId:N}"}",
+                    failure, $"session={message.AgentSessionId:D} message={message.Id:D}", message.CreatedAt,
+                    null, [AttentionAction.OpenAgent, AttentionAction.CancelMessage]));
+                continue;
+            }
             if (message.AbandonedRules)
             {
                 items.Add(new AttentionItemDto(

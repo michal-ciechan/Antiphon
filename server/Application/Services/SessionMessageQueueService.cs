@@ -254,6 +254,14 @@ public sealed partial class SessionMessageQueueService
     private async Task<bool> HoldSpillBodyForDeliveryAsync(
         ISessionMessageQueueStore store, Guid sessionId, SessionQueuedMessage row, string wire, CancellationToken ct)
     {
+        if (row.RemoteSpillBody is { } held && IsOwnedSpillPointer(held, row.Id)
+            && held.Contains(TypedBodySpill.PointerHeadline, StringComparison.Ordinal))
+        {
+            var reason = $"{ISessionMessageQueueStore.RecursiveInboxFile} (session {sessionId:D}, message {row.Id:D})";
+            _logger.LogError("{Reason}", reason);
+            await store.ChargeDurableWithholdAsync(sessionId, reason, UtcNow(), ct, [row.Id]);
+            return false;
+        }
         if (!string.IsNullOrEmpty(row.RemoteSpillBody) || !IsOwnedSpillPointer(wire, row.Id))
             return true;
         if (await RemoteSpillCourier.HasCompleteMatchingUserPromptAsync(store.Spills, sessionId, wire, ct))
@@ -357,6 +365,63 @@ public sealed partial class SessionMessageQueueService
         _remoteSpills.Stage(sessionId, cwd, new PhoneHomeInputSpill(relative, body, row.Id));
     }
 
+    // A synchronous open, compare or rename can outlive cancellation. Keep the worker
+    // independent of the store and session lock. A stalled folder gets at most one worker.
+    private readonly ConcurrentDictionary<string, byte> _writingInbox = new(StringComparer.Ordinal);
+
+    private async Task<bool> WriteInboxAsync(string path, string text, Guid sessionId, Guid messageId, CancellationToken ct)
+    {
+        var folder = Path.GetDirectoryName(path)!;
+        if (!_writingInbox.TryAdd(folder, 0)) return false;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var token = deadline.Token;
+        var worker = Task.Run(async () =>
+        {
+            try
+            {
+                if (OwnedSpillPointer.Compare(path, text) == OwnedSpillPointer.FileContent.Same) return;
+                if (_boundary is not null)
+                    await _boundary.ReachedAsync("inbox-before-write", sessionId, messageId, token);
+                if (token.IsCancellationRequested) return;
+                Directory.CreateDirectory(folder);
+                var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                try
+                {
+                    await File.WriteAllTextAsync(temporary, text, token);
+                    token.ThrowIfCancellationRequested();
+                    File.Move(temporary, path, overwrite: true);
+                }
+                catch
+                {
+                    File.Delete(temporary);
+                    throw;
+                }
+                if (_boundary is not null)
+                    await _boundary.ReachedAsync("inbox-after-write", sessionId, messageId, token);
+            }
+            finally
+            {
+                _writingInbox.TryRemove(folder, out _);
+                if (_boundary is not null)
+                    await _boundary.ReachedAsync("inbox-write-ended", sessionId, messageId, CancellationToken.None);
+            }
+        }, CancellationToken.None);
+        try
+        {
+            await worker.WaitAsync(TimeSpan.FromSeconds(1), ct);
+            return true;
+        }
+        catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)
+        {
+            deadline.Cancel();
+            ct.ThrowIfCancellationRequested();
+            _logger.LogWarning("Inbox write deadline reached for session {SessionId}, message {MessageId}", sessionId, messageId);
+            return false;
+        }
+    }
+
+    private sealed class InboxWriteTimeout() : ConflictException(ISessionMessageQueueStore.InboxFileUnwritable);
+
     /// <summary>
     /// CARD-2880: a row that already was a pointer can come from another conversation, whose folder (or runner) has the
     /// file. Before it is typed on this machine, the held text must be in this session's folder. The runner writes the
@@ -366,7 +431,7 @@ public sealed partial class SessionMessageQueueService
         ISessionMessageQueueStore store, Guid sessionId, IReadOnlyList<SessionQueuedMessage> run, string wire, CancellationToken ct)
     {
         var held = run.Where(m => !string.IsNullOrEmpty(m.RemoteSpillBody)
-            && (IsOwnedSpillPointer(m.Body, m.Id) || IsOwnedSpillPointer(wire, m.Id))).ToList();
+            && IsOwnedSpillPointer(wire, m.Id)).ToList();
         if (held.Count == 0) return true;
         var (cwd, runnerCwd, _) = await LoadSpillPlacementAsync(sessionId, store, ct);
         if (!string.IsNullOrWhiteSpace(runnerCwd)) return true;
@@ -378,11 +443,9 @@ public sealed partial class SessionMessageQueueService
                 return false;
             }
             var path = TypedBodySpill.InboxAbsolutePath(cwd, row.Id.ToString("D"));
-            if (OwnedSpillPointer.Compare(path, row.RemoteSpillBody!) == OwnedSpillPointer.FileContent.Same) continue;
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                await File.WriteAllTextAsync(path, row.RemoteSpillBody, ct);
+                if (!await WriteInboxAsync(path, row.RemoteSpillBody!, sessionId, row.Id, ct)) return false;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -420,8 +483,8 @@ public sealed partial class SessionMessageQueueService
     /// a blocked write, a missing courier, or a file stem that is not a queue id throws
     /// and types nothing.
     /// </summary>
-    private string CollapseClaudeChannel(
-        Guid sessionId, string body, string fileStem, string? cwd, string? runnerCwd)
+    private async Task<string> CollapseClaudeChannelAsync(
+        Guid sessionId, string body, string fileStem, string? cwd, string? runnerCwd, CancellationToken ct)
     {
         if (!Guid.TryParse(fileStem, out var headId))
             throw new TypedBodySpill.ClaudeChannelSpillRefusedException(
@@ -445,10 +508,7 @@ public sealed partial class SessionMessageQueueService
         var absolute = TypedBodySpill.InboxAbsolutePath(cwd, headId.ToString("D"));
         try
         {
-            var dir = Path.GetDirectoryName(absolute);
-            if (!string.IsNullOrWhiteSpace(dir))
-                Directory.CreateDirectory(dir);
-            File.WriteAllText(absolute, body);
+            if (!await WriteInboxAsync(absolute, body, sessionId, headId, ct)) throw new InboxWriteTimeout();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -457,6 +517,22 @@ public sealed partial class SessionMessageQueueService
         }
 
         return line;
+    }
+
+    private async Task<string> FitQueuedAsync(ISessionMessageQueueStore store, SessionQueuedMessage owner,
+        string body, string? envelope, PtyDeliveryCeilings? ceilings, string? marker, CancellationToken ct)
+    {
+        try
+        {
+            return await SpillQueueBodyAsync(owner.AgentSessionId, body, owner.Id.ToString("D"), envelope, store, ct,
+                ceilings, owner.SpecialistInputPolicyJson, marker);
+        }
+        catch (InboxWriteTimeout)
+        {
+            await store.ChargeDurableWithholdAsync(owner.AgentSessionId, ISessionMessageQueueStore.InboxFileUnwritable,
+                UtcNow(), ct, [owner.Id]);
+            throw;
+        }
     }
 
     internal async Task<string> SpillQueueBodyAsync(
@@ -495,7 +571,7 @@ public sealed partial class SessionMessageQueueService
             if (kind == AgentKind.ClaudeCode
                 && TypedBodySpill.ClaudeChannelCollapses(body)
                 && !ChannelPromptCorrelation.IsSpillPointer(body))
-                return CollapseClaudeChannel(sessionId, body, fileStem, cwd, runnerCwd);
+                return await CollapseClaudeChannelAsync(sessionId, body, fileStem, cwd, runnerCwd, ct);
         }
 
         if (System.Text.Encoding.UTF8.GetByteCount(body) <= ceilings.SingleWriteMaxBytes)
@@ -515,35 +591,28 @@ public sealed partial class SessionMessageQueueService
         // writes nothing: its Cwd is a Windows path the session cannot see, so a desktop write
         // would leave a file no one reads behind a prompt pointing at nothing.
         if (!string.IsNullOrWhiteSpace(runnerCwd))
+            _remoteSpills?.Stage(sessionId, runnerCwd!, new PhoneHomeInputSpill(relative, body));
+        else
         {
-            var fit = TypedBodySpill.Fit(new TypedBodySpill.Request(
-                Body: body,
-                CeilingBytes: ceilings.SingleWriteMaxBytes,
-                // No absolute path: nothing is written here.
-                AbsoluteSpillPath: null,
-                RelativeSpillPath: relative,
-                AgentKind: kind,
-                EnvelopePrefix: channelEnvelope,
-                // The relative path IS where the runner will put it, so the pointer is correct
-                // even though this process never touched a filesystem.
-                ApiFallback: relative,
-                Logger: _logger, ChannelMarker: channelMarker));
-            if (fit.Spilled)
-                _remoteSpills?.Stage(sessionId, runnerCwd!, new PhoneHomeInputSpill(relative, body));
-            return fit.ToType;
+            if (string.IsNullOrWhiteSpace(cwd)) return body;
+            var path = TypedBodySpill.InboxAbsolutePath(cwd, fileStem);
+            Guid.TryParse(fileStem, out var messageId);
+            try
+            {
+                if (!await WriteInboxAsync(path, body, sessionId, messageId, ct)) throw new InboxWriteTimeout();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // CARD-0025 keeps the inline fallback for an immediate filesystem refusal.
+                _logger.LogWarning(ex, "Could not write the spill file at {Path}; typing the original body", path);
+                return body;
+            }
         }
 
-        string? absolute = null;
-        if (!string.IsNullOrWhiteSpace(cwd))
-            absolute = TypedBodySpill.InboxAbsolutePath(cwd, fileStem);
-
+        // The bounded writer above owns local I/O. Fit only renders the pointer.
         return TypedBodySpill.Fit(new TypedBodySpill.Request(
-            Body: body,
-            CeilingBytes: ceilings.SingleWriteMaxBytes,
-            AbsoluteSpillPath: absolute,
-            RelativeSpillPath: relative,
-            AgentKind: kind,
-            EnvelopePrefix: channelEnvelope,
+            Body: body, CeilingBytes: ceilings.SingleWriteMaxBytes, AbsoluteSpillPath: null,
+            AgentKind: kind, EnvelopePrefix: channelEnvelope, ApiFallback: relative,
             Logger: _logger, ChannelMarker: channelMarker)).ToType;
     }
 
@@ -1301,12 +1370,11 @@ public sealed partial class SessionMessageQueueService
                     await guardTx.DisposeAsync();
             }
 
-            var nowBody = await SpillQueueBodyAsync(
-                sessionId, row.Body, row.Id.ToString("D"),
+            var nowBody = await FitQueuedAsync(store, row, row.Body,
                 origin == QueuedMessageOrigin.Channel
                     ? TypedBodySpill.TryReadChannelEnvelope(row.Body)
                     : null,
-                store, ct);
+                null, null, ct);
             HoldGeneratedSpillBytes(row, row.Body, nowBody);
             if (!ReferenceEquals(nowBody, trimmed) && nowBody != trimmed)
                 row.Body = nowBody;
@@ -2080,20 +2148,21 @@ public sealed partial class SessionMessageQueueService
 
             var baseline = await CaptureTranscriptBaselineAsync(store, sessionId, ct);
             ChannelPromptCorrelation.PrepareFirstAttempt(message);
-            var sendNowBody = await SpillQueueBodyAsync(
-                sessionId, message.Body, message.Id.ToString("D"),
+            var sendNowBody = await FitQueuedAsync(store, message, message.Body,
                 message.Origin == QueuedMessageOrigin.Channel
                     ? TypedBodySpill.TryReadChannelEnvelope(message.Body)
                     : null,
-                store, ct, specialistInputPolicyJson: message.SpecialistInputPolicyJson);
+                null, null, ct);
             HoldGeneratedSpillBytes(message, message.Body, sendNowBody);
-            if (sendNowBody != message.Body)
-                message.Body = sendNowBody;
             BindGeneratedSpill(sessionId, message, sendNowBody);
             if (!await HoldSpillBodyForDeliveryAsync(store, sessionId, message, sendNowBody, ct))
                 throw new ConflictException(RemoteSpillUndeliverableException.MissingBodyReason);
-            if (!await EnsureLocalSpillFilesAsync(store, sessionId, [message], sendNowBody, ct))
+            if (sendNowBody == message.Body && !await EnsureLocalSpillFilesAsync(store, sessionId, [message], sendNowBody, ct))
+            {
+                await store.ChargeDurableWithholdAsync(sessionId, ISessionMessageQueueStore.InboxFileUnwritable, UtcNow(), ct, [message.Id]);
                 throw new ConflictException("The message's text could not be written to the session's inbox folder; nothing was typed.");
+            }
+            message.Body = sendNowBody;
             if (await CancelExpiredBriefsAsync(store, [message], ct))
                 return await BuildQueueDtoAsync(store, sessionId, MaxAttempts, ct);
             await using var claim = firstCompletion ? await store.BeginOrJoinAsync(ct) : null;
@@ -3280,6 +3349,11 @@ public sealed partial class SessionMessageQueueService
             && head.ConversationKey is not null
             && head.Origin is QueuedMessageOrigin.Channel or QueuedMessageOrigin.Delegation;
 
+        // Shared delegation pointers are one committed wire, even after a pre-input refund.
+        // Never fold another report into that wire or batch two copies of it together.
+        var shared = batches && head.Origin == QueuedMessageOrigin.Delegation
+            && head.Body.Contains(TypedBodySpill.PointerHeadline, StringComparison.Ordinal)
+            && pending.Count > 1 && pending[1].Body == head.Body;
         if (batches)
         {
             var budget = head.Origin == QueuedMessageOrigin.Delegation
@@ -3290,6 +3364,11 @@ public sealed partial class SessionMessageQueueService
             foreach (var m in pending.Skip(1))
             {
                 if (IsCodexPointer(rulesSession.AgentKind, m)) break;
+                if (shared && m.Body != head.Body) break;
+                if (!shared && head.Origin == QueuedMessageOrigin.Delegation
+                    && (OwnedSpillPointer.Is(head) && OwnedSpillPointer.Is(m)
+                        || m.Body.Contains(TypedBodySpill.PointerHeadline, StringComparison.Ordinal)
+                            && !OwnedSpillPointer.Is(m))) break;
                 // A shared channel spill is already one immutable delivery. Retyping a retry
                 // must not batch its pointers into a second spill or overwrite the owned file.
                 if (head.Origin == QueuedMessageOrigin.Channel
@@ -3301,7 +3380,7 @@ public sealed partial class SessionMessageQueueService
                     || m.ExecutionTaskId != head.ExecutionTaskId
                     || m.Origin != head.Origin || m.ConversationKey != head.ConversationKey)
                     break;
-                if (used + m.Body.Length > budget)
+                if (!shared && used + m.Body.Length > budget)
                     break;
                 used += m.Body.Length;
                 run.Add(m);
@@ -3315,7 +3394,7 @@ public sealed partial class SessionMessageQueueService
         foreach (var member in run)
             ChannelPromptCorrelation.PrepareFirstAttempt(member);
 
-        var composed = run.Count == 1 || (head.Origin == QueuedMessageOrigin.Channel
+        var composed = run.Count == 1 || shared || (head.Origin == QueuedMessageOrigin.Channel
             && ChannelPromptCorrelation.IsSpillPointer(head.Body)
             && run.All(m => m.Body == head.Body))
             ? head.Body
@@ -3345,15 +3424,39 @@ public sealed partial class SessionMessageQueueService
                 && d.MemberQueueIds.Count == run.Count && run.All(m => d.MemberQueueIds.Contains(m.Id)))
             ? TaskCompletionNotification.TryReadDelivery(completionRows[0].CompletionDeliveryJson)!.WireText
             : null;
+        // CARD-2886. The runner admits only a queue id as a durable spill name.
+        // A refunded head has already spent its id. Use the first unused member's
+        // id for the batch and leave the old file and its bytes untouched.
+        var owner = shared ? run.FirstOrDefault(OwnedSpillPointer.Is) ?? head : head;
         var logicalBodies = run.ToDictionary(m => m.Id, m => m.Body);
+        if (head.Origin == QueuedMessageOrigin.Delegation && committedWire is null)
+        {
+            foreach (var member in run.Where(m => IsOwnedSpillPointer(m.Body, m.Id)))
+            {
+                if (!await HoldSpillBodyForDeliveryAsync(store, sessionId, member, member.Body, ct))
+                    return FlushResult.Failed;
+            }
+            if (!shared && run.Count > 1 && System.Text.Encoding.UTF8.GetByteCount(composed) > ceilings.SingleWriteMaxBytes)
+            {
+                owner = run.First(m => !OwnedSpillPointer.Is(m));
+                foreach (var member in run.Where(OwnedSpillPointer.Is))
+                {
+                    if (member.RemoteSpillBody is null) return FlushResult.Failed;
+                    logicalBodies[member.Id] = member.RemoteSpillBody;
+                }
+                composed = ChannelPromptFormat.FormatBatch(
+                    run.Take(run.Count - 1).Select(m => logicalBodies[m.Id]).ToList(), logicalBodies[run[^1].Id]);
+            }
+        }
         string body;
         try
         {
-            body = committedWire ?? await SpillQueueBodyAsync(
-                sessionId, composed, head.Id.ToString("D"), channelEnvelope, store, ct, ceilings,
-                head.SpecialistInputPolicyJson,
-                channelMarker: head.Origin == QueuedMessageOrigin.Channel
-                    ? ChannelPromptCorrelation.OpeningMarker(head.Body) : null);
+            body = committedWire ?? await FitQueuedAsync(store, owner, composed, channelEnvelope, ceilings,
+                head.Origin == QueuedMessageOrigin.Channel ? ChannelPromptCorrelation.OpeningMarker(head.Body) : null, ct);
+        }
+        catch (InboxWriteTimeout)
+        {
+            return FlushResult.Failed;
         }
         catch (TypedBodySpill.ClaudeChannelSpillRefusedException ex)
         {
@@ -3363,19 +3466,23 @@ public sealed partial class SessionMessageQueueService
                 sessionId);
             return FlushResult.Failed;
         }
-        var beforeSpill = firstCompletion && body != composed ? store.CaptureValues(head) : null;
-        HoldGeneratedSpillBytes(head, composed, body);
-        BindGeneratedSpill(sessionId, head, body);
-        if (!await HoldSpillBodyForDeliveryAsync(store, sessionId, head, body, ct))
+        var spilled = committedWire is null && body != composed;
+        var beforeSpill = firstCompletion && spilled ? store.CaptureValues(owner) : null;
+        if (spilled)
+        {
+            HoldGeneratedSpillBytes(owner, composed, body);
+            BindGeneratedSpill(sessionId, owner, body);
+        }
+        else if ((committedWire is not null || head.Origin != QueuedMessageOrigin.Delegation)
+            && !await HoldSpillBodyForDeliveryAsync(store, sessionId, owner, body, ct))
             return FlushResult.Failed;
-        if (!await EnsureLocalSpillFilesAsync(store, sessionId, run, body, ct))
+        if (!spilled && !await EnsureLocalSpillFilesAsync(store, sessionId, run, body, ct))
         {
             // Only these messages: the ones behind them could be typed.
             await store.ChargeDurableWithholdAsync(sessionId, ISessionMessageQueueStore.InboxFileUnwritable, UtcNow(), ct,
                 run.Select(m => m.Id).ToList());
             return FlushResult.Failed;
         }
-        var spilled = committedWire is null && !ReferenceEquals(body, composed) && body != composed;
         if (committedWire is not null && head.RemoteSpillBody is null)
             await RestageCommittedSpillAsync(store, sessionId, run, completionRows, committedWire, ct);
 
@@ -3457,7 +3564,7 @@ public sealed partial class SessionMessageQueueService
         if (await CancelExpiredBriefsAsync(store, run, ct)) return FlushResult.Nothing;
         var freeze = committedWire is null && completionRows.Count > 0;
         await using var claim = freeze || firstCompletion ? await store.BeginOrJoinAsync(ct) : null;
-        if (firstCompletion && await RetireObsoleteEndsAsync(store, run, ct, claim, beforeSpill) is { } lateRetirement)
+        if (firstCompletion && await RetireObsoleteEndsAsync(store, run, ct, claim, beforeSpill, owner) is { } lateRetirement)
             return lateRetirement;
         foreach (var m in run)
         {
@@ -3925,7 +4032,7 @@ public sealed partial class SessionMessageQueueService
     // composition, so the first-attempt claim always makes the final decision.
     private async Task<FlushResult?> RetireObsoleteEndsAsync(ISessionMessageQueueStore store,
         IReadOnlyList<SessionQueuedMessage> run, CancellationToken ct, ITransactionScope? claim = null,
-        ITrackedValues? beforeSpill = null)
+        ITrackedValues? beforeSpill = null, SessionQueuedMessage? spillOwner = null)
     {
         var first = run.Where(FirstCompletionAttempt).ToDictionary(m => m.SourceLandNotificationId!.Value);
         var ids = first.Keys.ToArray();
@@ -3938,7 +4045,7 @@ public sealed partial class SessionMessageQueueService
         if (obsolete.Count == 0) return null;
         // BindGeneratedSpill already acknowledged the staged delegation pointer. Undo
         // its held bytes and path (and SendNow's pointer) before saving any cancellation.
-        if (beforeSpill is not null) store.RestoreValues(head, beforeSpill);
+        if (beforeSpill is not null) store.RestoreValues(spillOwner ?? head, beforeSpill);
         var now = UtcNow();
         foreach (var note in obsolete)
         {
@@ -4020,9 +4127,12 @@ public sealed partial class SessionMessageQueueService
         if (string.Equals(wire, composed, StringComparison.Ordinal))
             return;
 
-        var relative = TypedBodySpill.InboxRelativePath(run[0].Id.ToString("D"));
+        var relative = TypedBodySpill.InboxRelativePath(SpillStem(run, wire));
         _remoteSpills.Stage(sessionId, runnerCwd!, new PhoneHomeInputSpill(relative, composed));
     }
+
+    private static string SpillStem(IReadOnlyList<SessionQueuedMessage> run, string wire) =>
+        (run.FirstOrDefault(m => IsOwnedSpillPointer(wire, m.Id)) ?? run[0]).Id.ToString("D");
 
     /// <summary>
     /// CARD-0544 G-106/G-110. Freeze each Completion member's logical note, the exact composed wire
@@ -4038,6 +4148,7 @@ public sealed partial class SessionMessageQueueService
         string? spillSha = null;
         if (spilled)
         {
+            var stem = SpillStem(run, wire);
             var session = await store.FindSessionCwdsAsync(sessionId, ct);
             // CARD-0604 D-4. A REMOTE session's file is written by the RUNNER, under RunnerCwd,
             // with POSIX separators -- the same join RunnerWorkspaceService.WriteSpillAsync makes.
@@ -4046,12 +4157,12 @@ public sealed partial class SessionMessageQueueService
             if (!string.IsNullOrWhiteSpace(session?.RunnerCwd))
             {
                 spillPath = session.RunnerCwd!.Replace('\\', '/').TrimEnd('/')
-                    + "/" + TypedBodySpill.InboxRelativePath(run[0].Id.ToString("D"));
+                    + "/" + TypedBodySpill.InboxRelativePath(stem);
                 spillSha = TaskCompletionNotification.Sha256(composed);
             }
             else if (!string.IsNullOrWhiteSpace(session?.Cwd))
             {
-                spillPath = TypedBodySpill.InboxAbsolutePath(session.Cwd!, run[0].Id.ToString("D"));
+                spillPath = TypedBodySpill.InboxAbsolutePath(session.Cwd!, stem);
                 spillSha = TaskCompletionNotification.Sha256(composed);
             }
         }

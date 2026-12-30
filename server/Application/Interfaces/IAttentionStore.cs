@@ -518,7 +518,7 @@ public sealed record AttentionHistoricalLandGroup(int Count, List<AttentionHisto
 public sealed record AttentionParkedMessageRow(
     Guid Id, Guid AgentSessionId, string Body, QueuedMessageOrigin Origin, DateTime CreatedAt, int DeliveryAttempts,
     DateTime? LastDeliveryStartedAt, Guid? Generation, bool AbandonedRules, bool Unconfirmed, DeliveryVerdict? Verdict,
-    SessionStatus Session);
+    SessionStatus Session, string? InboxFailure = null);
 
 public sealed record AttentionParkedSessionCount(Guid SessionId, int Total, int NonAbandoned);
 
