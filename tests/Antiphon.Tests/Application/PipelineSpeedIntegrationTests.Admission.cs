@@ -36,7 +36,7 @@ public sealed partial class PipelineSpeedIntegrationTests
         await using var claimDb = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
             .UseNpgsql(w.Schema.ConnectionString).AddInterceptors(sessionInsert).Options);
         await claimDb.Database.OpenConnectionAsync();
-        // Fail on a conflicting FK lock, before either barrier's existing 30-second guard.
+        // Fail on a conflicting FK lock. The limit counts only while a lock is waited for, and here none is.
         await claimDb.Database.ExecuteSqlRawAsync("SET lock_timeout = '2s'");
         var dispatcher = new OrchestratorService(new OrchestratorStore(claimDb, Options.Create(new OrchestratorSettings())),
             new EfUnitOfWork(claimDb), null!, null!, null!, null!, null!, null!, null!,
@@ -46,11 +46,11 @@ public sealed partial class PipelineSpeedIntegrationTests
         Guid? sessionId = null;
         try
         {
-            await Task.WhenAny(admission.Entered.Task, create).WaitAsync(Guard);
+            await HangGuard.ForAsync(Task.WhenAny(admission.Entered.Task, create), "the create to reach its commit");
             admission.Entered.Task.IsCompleted.ShouldBeTrue("create holds its admission transaction");
             await ProbeCardLockAsync(w);
             claim = ClaimAsync();
-            await Task.WhenAny(sessionInsert.Inserted.Task, claim).WaitAsync(Guard);
+            await HangGuard.ForAsync(Task.WhenAny(sessionInsert.Inserted.Task, claim), "the claim to insert its session");
             sessionInsert.Inserted.Task.IsCompleted.ShouldBeTrue(
                 "claim session insert must complete while create holds the card admission lock; "
                 + (claim.IsCompleted ? (await claim)?.GetBaseException().Message : "claim still running"));
@@ -61,12 +61,12 @@ public sealed partial class PipelineSpeedIntegrationTests
         finally
         {
             admission.Release.TrySetResult();
-            try { await create.WaitAsync(Guard); }
+            try { await HangGuard.ForAsync(create, "the released create to end"); }
             finally
             {
                 // The claim's subsequent card UPDATE still requires the admission fence.
                 sessionInsert.Release.TrySetResult();
-                if (claim is not null) await claim.WaitAsync(Guard);
+                if (claim is not null) await HangGuard.ForAsync(claim, "the released claim to end");
             }
         }
         (await claim!).ShouldBeNull("claim commits after admission releases the card");
@@ -104,7 +104,7 @@ public sealed partial class PipelineSpeedIntegrationTests
             (await data.Context.Set<AgentSession>().AsNoTracking().SingleAsync(s => s.Id == SessionId, ct))
                 .CardId.ShouldBe(session.CardId, "real claim inserted its session before the card UPDATE");
             Inserted.TrySetResult();
-            await Release.Task.WaitAsync(Guard, ct);
+            await Release.Task.WaitAsync(ct);
             return result;
         }
     }
@@ -139,7 +139,7 @@ public sealed partial class PipelineSpeedIntegrationTests
         Guid? otherBoardId = null;
         try
         {
-            await Task.WhenAny(locks.Attempt.Task, create).WaitAsync(Guard);
+            await HangGuard.ForAsync(Task.WhenAny(locks.Attempt.Task, create), "the create to reach the card lock");
             locks.Attempt.Task.IsCompleted.ShouldBeTrue("edit lands after admission pre-read");
             create.IsCompleted.ShouldBeFalse();
             var card = await edit.Cards.SingleAsync(c => c.Id == w.Card.Id);
@@ -188,13 +188,13 @@ public sealed partial class PipelineSpeedIntegrationTests
         finally { await tx.CommitAsync(); }
         if (change is "state" or "archived" or "platform" or "policy" or "board" or "identifier" or "review-policy")
         {
-            var error = await Should.ThrowAsync<ConflictException>(() => create.WaitAsync(Guard));
+            var error = await Should.ThrowAsync<ConflictException>(() => HangGuard.ForAsync(create, "the create to be refused"));
             error.Code.ShouldBe(change == "archived" ? "card_implementation_closed" : "card_admission_changed");
             (await w.TaskCountAsync()).ShouldBe(0);
         }
         else
         {
-            var child = await create.WaitAsync(Guard);
+            var child = await HangGuard.ForAsync(create, "the create to be admitted");
             child.CardId.ShouldBe(w.Card.Id, "unrelated edit must not refuse ordinary Code admission");
             (await w.TaskCountAsync()).ShouldBe(1);
             await using var verify = w.CreateContext();
@@ -531,7 +531,7 @@ public sealed partial class PipelineSpeedIntegrationTests
         Exception? setup = null;
         try
         {
-            try { await pause.BothPreReads.Task.WaitAsync(Guard); }
+            try { await HangGuard.ForAsync(pause.BothPreReads.Task, "both creates to reach the admission pre-read"); }
             catch (TimeoutException ex)
             {
                 throw new TimeoutException(
@@ -617,7 +617,7 @@ public sealed partial class PipelineSpeedIntegrationTests
 
     private static async Task<(CreateResult, CreateResult)> AwaitPairAsync(Task<CreateResult> first, Task<CreateResult> second)
     {
-        var pair = await Task.WhenAll(first, second).WaitAsync(Guard);
+        var pair = await HangGuard.ForAsync(Task.WhenAll(first, second), "both creates to end");
         return (pair[0], pair[1]);
     }
 
@@ -651,7 +651,7 @@ public sealed partial class PipelineSpeedIntegrationTests
             if (seen <= 2)
             {
                 if (seen == 2) BothPreReads.TrySetResult();
-                await Release.Task.WaitAsync(Guard, ct);
+                await Release.Task.WaitAsync(ct);
             }
             return result;
         }

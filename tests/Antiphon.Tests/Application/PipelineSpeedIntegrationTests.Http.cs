@@ -161,23 +161,6 @@ public sealed partial class PipelineSpeedIntegrationTests
     }
 
     [Test]
-    public async Task C1281_WiredRoundtrip()
-    {
-        await using (var correction = await CorrectionWorld.CreateAsync())
-        await using (var factory = new WiringFactory(correction: correction))
-        using (var client = factory.CreateClient())
-        {
-            client.DefaultRequestHeaders.Add(OperatorTokenFile.Header, OperatorTokenFile.ReadOrCreate(factory.OperatorTokenPath));
-            using var response = await client.PostAsJsonAsync(CorrectionUrl(correction), correction.Request);
-            response.StatusCode.ShouldBe(HttpStatusCode.OK, "real-program-correction-route: " + await response.Content.ReadAsStringAsync());
-            using var scope = factory.Services.CreateScope();
-            scope.ServiceProvider.GetRequiredService<ICheckpointReceiptValidator>().ShouldNotBeNull();
-            scope.ServiceProvider.GetRequiredService<ReviewEvidenceCorrectionService>().ShouldNotBeNull();
-            factory.SessionRunner.LaunchAttempts.ShouldBeEmpty();
-        }
-    }
-
-    [Test]
     public async Task C1281_WiredRoundtripDelivery()
     {
         foreach (var busy in new[] { false, true })
@@ -291,36 +274,24 @@ public sealed partial class PipelineSpeedIntegrationTests
         factory.SessionRunner.LaunchAttempts.ShouldBeEmpty();
     }
 
-    private static async Task RequireProblemAsync(HttpResponseMessage response, string code)
+    internal static async Task RequireProblemAsync(HttpResponseMessage response, string code)
     {
         response.StatusCode.ShouldBe(HttpStatusCode.Conflict, code + ": " + await response.Content.ReadAsStringAsync());
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         problem.RootElement.GetProperty("code").GetString().ShouldBe(code);
     }
 
-    private sealed class WiringFactory(C544World? world = null, CorrectionWorld? correction = null) : AntiphonWebAppFactory
+    private sealed class WiringFactory(C544World world) : AntiphonWebAppFactory
     {
-        protected override string ConnectionString => world?.Schema.ConnectionString ?? correction!.ConnectionString;
+        protected override string ConnectionString => world.Schema.ConnectionString;
         protected override void ApplyTestOverrides(IServiceCollection services)
         {
             // Isolate external/background activity; production route and component registrations must stand alone.
             services.RemoveAll<IHostedService>();
             services.RemoveAll<ISessionRunnerDirectory>();
             services.AddSingleton<ISessionRunnerDirectory>(new SingleRunnerDirectory(SessionRunner));
-            if (world is not null)
-            {
-                services.AddSingleton(Options.Create(world.Delegation));
-                services.AddSingleton<TimeProvider>(world.Clock);
-            }
-            if (correction is not null)
-                services.Configure<CheckpointReceiptSettings>(settings =>
-                {
-                    settings.StorageRoot = Path.Combine(correction.Root, "wired-retained");
-                    settings.ValidatorScript = typeof(Antiphon.Checkpoints.Program).Assembly.Location;
-                    settings.Producers = [new(correction.Request.ProducerIdentity,
-                        Path.Combine(correction.ProducerRoot, "producer-pack-index.json"), correction.Request.BundleDigest,
-                        correction.Request.RepositoryPath, correction.SelectionRepository)];
-                });
+            services.AddSingleton(Options.Create(world.Delegation));
+            services.AddSingleton<TimeProvider>(world.Clock);
         }
     }
 }

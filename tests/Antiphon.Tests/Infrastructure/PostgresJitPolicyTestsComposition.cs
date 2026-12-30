@@ -23,6 +23,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using Shouldly;
@@ -61,6 +62,8 @@ public sealed class PostgresJitPolicyTestsComposition
             var startup = Task.Run(() => factory.CreateClient(), ct);
             try
             {
+                // Other hosts may boot first (CreateHost). The 30 seconds below are for this one.
+                await Task.WhenAny(factory.Building, startup).WaitAsync(ct);
                 await using var blocked = new NpgsqlCommand("""
                     SELECT EXISTS (
                         SELECT 1 FROM pg_stat_activity
@@ -329,6 +332,10 @@ public sealed class PostgresJitPolicyTestsComposition
         private readonly string _workspace;
         private readonly string _mode;
         private readonly int? _lockTimeoutSeconds;
+        private readonly TaskCompletionSource _building = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>Done when the build of this host begins.</summary>
+        public Task Building => _building.Task;
 
         public JitCompositionFactory(string raw, string workspace, string mode, int? lockTimeoutSeconds = null)
         {
@@ -337,6 +344,16 @@ public sealed class PostgresJitPolicyTestsComposition
             _mode = mode;
             _lockTimeoutSeconds = lockTimeoutSeconds;
         }
+
+        // Hangfire resolves JobStorage from JobStorage.Current, one static of the process that every booting host sets. Hosts boot
+        // one at a time under the lock of WithHostDataPaths, and Program resolves the storage while it boots, for the dashboard.
+        // Outside that lock HangfireConnection could read the in-memory storage of another host.
+        protected override IHost CreateHost(IHostBuilder builder) =>
+            ProductionRunnerGuard.WithHostDataPaths(ProductionRunnerGuard.For(_workspace), () =>
+            {
+                _building.TrySetResult();
+                return base.CreateHost(builder);
+            });
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {

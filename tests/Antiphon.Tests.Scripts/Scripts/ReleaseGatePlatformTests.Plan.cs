@@ -45,7 +45,8 @@ public sealed partial class ReleaseGatePlatformTests
         var methods = new (string Class, string[] Methods)[]
         {
             ("AdvisoryChangePolicyTests", ["C1303_R12_LandRefusesUnavailableCorrectedEvidence", "C1281_ReceiptCorrection", "C1281_IncompleteNeverClean", "C1281_AdvisoryDoesNotRerun"]),
-            ("PipelineSpeedIntegrationTests", ["C1281_B1Authorization", "C1281_B1ReceiptImport", "C1281_B1CorrectionTransaction", "C1281_WiredRoundtrip", "C1281_WiredRoundtripDelivery"]),
+            ("PipelineSpeedCorrectionTests", ["C1281_B1Authorization", "C1281_B1ReceiptImport", "C1281_B1CorrectionTransaction", "C1281_WiredRoundtrip"]),
+            ("PipelineSpeedIntegrationTests", ["C1281_WiredRoundtripDelivery"]),
             ("AgentTaskDispatchBaseGuardTests", ["C1213_RemoteSourceLandingKeepsLegacyIdentity", "C1213_SourceLandingKeepsLegacyIdentity"]),
             ("AgentTaskDispatchFailureTests", ["a_git_timeout_fails_one_task_not_the_tick", "A_failing_dispatch_does_not_block_the_queue"]),
         };

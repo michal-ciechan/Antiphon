@@ -50,20 +50,6 @@ public sealed partial class PipelineSpeedIntegrationTests
     }
 
     [Test]
-    public async Task C1281_B1ReceiptImport()
-    {
-        await CorrectionScenarios.IncompleteNeverCleanAsync();
-        await ReceiptVariantsAsync();
-    }
-
-    [Test]
-    public async Task C1281_B1CorrectionTransaction()
-    {
-        await CorrectionScenarios.ReceiptCorrectionAsync();
-        await CorrectionTransactionsAsync();
-    }
-
-    [Test]
     public async Task C1281_AdmissionHolds()
     {
         foreach (var variant in new[] { "dependency", "overlap", "decision", "stage" })

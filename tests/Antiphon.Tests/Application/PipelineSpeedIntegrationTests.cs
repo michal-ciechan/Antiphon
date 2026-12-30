@@ -17,13 +17,15 @@ using TUnit.Core;
 
 namespace Antiphon.Tests.Application;
 
+/// <summary>
+/// CARD-1281, CARD-1289, CARD-1300 and CARD-1303 on worlds of their own: each case has its database, repository, clock and
+/// test server, and the only children are git in that repository. PipelineSpeedCorrectionTests has the cases that start the
+/// checkpoint tool. A case that holds one side of a race releases it itself, so the held side waits without a clock.
+/// </summary>
 [Category("Integration")]
-[ParallelLimiter<ProcessSpawnLimit>]
-[NotInParallel]
+[ParallelLimiter<GitProcessSpawnLimit>]
 public sealed partial class PipelineSpeedIntegrationTests
 {
-    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(30);
-
     [Test]
     public async Task C1281_B2AtomicChild()
     {
@@ -100,7 +102,7 @@ public sealed partial class PipelineSpeedIntegrationTests
             var create = CreateAsync(w, ChildRequest(w));
             try
             {
-                await Task.WhenAny(locks.Attempt.Task, locks.Insertion.Task, create).WaitAsync(Guard);
+                await HangGuard.ForAsync(Task.WhenAny(locks.Attempt.Task, locks.Insertion.Task, create), "the create to reach the card lock");
                 locks.Attempt.Task.IsCompleted.ShouldBeTrue("admission-waits-for-card-lock");
                 create.IsCompleted.ShouldBeFalse("admission-waits-for-card-lock");
                 await ProbeCardLockAsync(w);
@@ -112,7 +114,7 @@ public sealed partial class PipelineSpeedIntegrationTests
             finally
             {
                 await tx.CommitAsync();
-                try { await create.WaitAsync(Guard); } catch (ConflictException) { }
+                try { await HangGuard.ForAsync(create, "the create to end after the card was closed"); } catch (ConflictException) { }
             }
             var error = await Should.ThrowAsync<ConflictException>(() => create, "post-close-implementation-refused");
             error.Code.ShouldBe(terminal ? "card_implementation_closed" : "card_admission_changed");
@@ -128,11 +130,11 @@ public sealed partial class PipelineSpeedIntegrationTests
         var insertion = CreateAsync(queued, ChildRequest(queued));
         try
         {
-            await Task.WhenAny(hold.Entered.Task, insertion).WaitAsync(Guard);
+            await HangGuard.ForAsync(Task.WhenAny(hold.Entered.Task, insertion), "the create to reach its commit");
             hold.Entered.Task.IsCompleted.ShouldBeTrue("insertion-transaction-reached");
             await ProbeCardLockAsync(queued);
         }
-        finally { hold.Release.TrySetResult(); await insertion.WaitAsync(Guard); }
+        finally { hold.Release.TrySetResult(); await HangGuard.ForAsync(insertion, "the released create to end"); }
         // S0 supplies the fence only: exercise the close writer's required locked read,
         // without pretending the not-yet-implemented B-3 close service exists.
         await using var contender = queued.CreateContext();
@@ -234,7 +236,7 @@ public sealed partial class PipelineSpeedIntegrationTests
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public override async ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction,
             TransactionEventData data, InterceptionResult result, CancellationToken ct = default)
-        { Entered.TrySetResult(); await Release.Task.WaitAsync(Guard, ct); return result; }
+        { Entered.TrySetResult(); await Release.Task.WaitAsync(ct); return result; }
     }
 
     [Test]

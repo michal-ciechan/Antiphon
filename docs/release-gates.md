@@ -486,7 +486,7 @@ there, because a launched skip leaves the census incomplete:
 Git for Windows). Their sibling `C1213_SourceLandingKeepsLegacyIdentity` stays required. Since
 CARD-1425 the nine CARD-1281 producer-pack cases (five `AdvisoryChangePolicyTests` correction cases
 and `C1281_B1Authorization`, `C1281_B1ReceiptImport`, `C1281_B1CorrectionTransaction`,
-`C1281_WiredRoundtrip` in `PipelineSpeedIntegrationTests`) run from the deterministic in-test
+`C1281_WiredRoundtrip` in `PipelineSpeedCorrectionTests`) run from the deterministic in-test
 `C1281ProducerPackFixture`, whose inventory digest is pinned, and are required on every platform.
 `ReleaseGatePlatformTests.C1415_SkipExclusions` checks the shipped rows and that the pack cases
 are launched on both platforms.

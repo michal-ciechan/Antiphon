@@ -136,7 +136,7 @@ counts are not `Min` counts.
 | V-3 | `PipelineSpeedIntegrationTests.C1281_B2HttpChildRecovery` in `.Http.cs` | Spend and tracker trigger refusals; authorized control; committed-response loss; concurrent replay returns same child; changed digest refuses. One execution. Do not claim it independently detects removal of the inner spend check. |
 | V-4 | `PipelineSpeedIntegrationTests.C1281_B2AtomicChild` in `.cs` | Concurrent first create, restart, stale identity and faults at link/commit/post-commit yield one child or rollback with no link. One execution. |
 | R-1 | `AgentTaskScopeOverlapCreateTests` in same-named file | All six existing cases preserve ordinary Shared/Worktree advice, disjoint/read-only/foreign-repository behavior and undeclared shared writer handling. |
-| R-2 | `PipelineSpeedIntegrationTests.C1281_WiredRoundtrip` in `.Http.cs` | Real Program registration, complete caller receipt and persisted child roundtrip, with zero real runner launches. One execution with busy/eligible internal variants. Its existing correction arm is an unavoidable small co-selected fixture; no additional B-1 suite is selected. |
+| R-2 | `PipelineSpeedCorrectionTests.C1281_WiredRoundtrip` | Real Program registration, complete caller receipt and persisted child roundtrip, with zero real runner launches. One execution with busy/eligible internal variants. Its existing correction arm is an unavoidable small co-selected fixture; no additional B-1 suite is selected. |
 
 Conditional red-first tests, only for a reproduced missing behavior:
 
@@ -192,7 +192,7 @@ append-only audit under D-2; similarity to an older source is insufficient.
 | CP-3 | S1 | CP-1 | integration-spend-recovery | `/*/*/PipelineSpeedIntegrationTests/C1281_B2HttpChildRecovery` | V-3 | exact named method, 0 failed/skipped | 1 | 2 |
 | CP-4 | S1 | CP-1 | integration-atomic-child | `/*/*/PipelineSpeedIntegrationTests/C1281_B2AtomicChild` | V-4 | exact named method, 0 failed/skipped | 1 | 2 |
 | CP-5 | S1 | CP-1 | integration-ordinary-overlap | `/*/*/AgentTaskScopeOverlapCreateTests/*` | R-1 | all six methods, 0 failed/skipped | 6 | 2 |
-| CP-6 | S1 | CP-1 | integration-program-wiring | `/*/*/PipelineSpeedIntegrationTests/C1281_WiredRoundtrip` | R-2 | exact named method, 0 failed/skipped | 1 | 4 |
+| CP-6 | S1 | CP-1 | integration-program-wiring | `/*/*/PipelineSpeedCorrectionTests/C1281_WiredRoundtrip` | R-2 | exact named method, 0 failed/skipped | 1 | 4 |
 
 ## Risks and handoff
 

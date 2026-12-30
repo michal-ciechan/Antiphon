@@ -12,7 +12,7 @@ The initial width-2 run 20261031-021401-020d at 0948738178b347d15ace4fee0903d9ef
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
-| CP-105 | S2-S4 | `tests/Antiphon.Tests -> bin-c1610-fix3-final/` | server-integration-pipeline-speed-schema | `/*/*/PipelineSpeedIntegrationTests/*` | B1 rollback/upgrade and full affected class | 39 passed; no failed/skipped | 39 | 3 |
+| CP-105 | S2-S4 | `tests/Antiphon.Tests -> bin-c1610-fix3-final/` | server-integration-pipeline-speed-schema | `/*/*/(PipelineSpeedIntegrationTests*)\|(PipelineSpeedCorrectionTests*)/*` | B1 rollback/upgrade and full affected class | 39 passed; no failed/skipped | 39 | 3 |
 | CP-106 | S2-S4 | `tests/Antiphon.Server.Persistence.Tests -> bin-c1610-persistence-cp-106/` | server-model-drift | `/*/*/CardRelationshipSchemaTests/*` | current model/schema drift | no failed/skipped | 1 | 1 |
 | CP-107 | S2-S4 | CP-105 | server-migration-AgentTaskInternalDecisionMigrationTests | `/*/*/AgentTaskInternalDecisionMigrationTests/*` | migration-path sibling full class | no failed/skipped | 1 | 1 |
 | CP-108 | S2-S4 | `tests/Antiphon.Server.LandDelivery.Tests -> bin-c1610-landdelivery-cp-108/` | server-migration-AgentTaskLandApprovalPersistenceTests | `/*/*/AgentTaskLandApprovalPersistenceTests/*` | migration-path sibling full class | no failed/skipped | 10 | 1 |

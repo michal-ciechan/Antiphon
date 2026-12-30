@@ -37,7 +37,7 @@ Windows qualification.
 
 Not in the receipt (documented by-design skips, run separately as a diagnostic): the 9 pack-dependent
 identities, `/*/*/AdvisoryChangePolicyTests/(C1303_R12*)|(C1281_ReceiptCorrection*)|(C1281_IncompleteNeverClean*)`
-and `/*/*/PipelineSpeedIntegrationTests/(C1281_B1Authorization*)|(C1281_B1ReceiptImport*)|(C1281_B1CorrectionTransaction*)|(C1281_WiredRoundtrip)`,
+and `/*/*/PipelineSpeedCorrectionTests/(C1281_B1Authorization*)|(C1281_B1ReceiptImport*)|(C1281_B1CorrectionTransaction*)|(C1281_WiredRoundtrip)`,
 skip with the CARD-1415 reason on a clone without the producer pack. They run nowhere until a
 tracked fixture replaces the pack.
 

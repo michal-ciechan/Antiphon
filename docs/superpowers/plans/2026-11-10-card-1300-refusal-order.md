@@ -24,7 +24,7 @@ R-1. Batched guards, one run: classification policy, classification guard, slow-
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---|---|
-| CP-1 | S1 | n/a | card-1300-touched | not a checkpoint-tool row; build-slot native output `/*/*/(PipelineSpeedIntegrationTests*)\|(AgentTaskWorktreeBaseCreateTests*)/*` | V-1 V-2 V-3 V-4 V-5 | 0 failed | n/a | 40 |
+| CP-1 | S1 | n/a | card-1300-touched | not a checkpoint-tool row; build-slot native output `/*/*/(PipelineSpeedIntegrationTests*)\|(PipelineSpeedCorrectionTests*)\|(AgentTaskWorktreeBaseCreateTests*)/*` | V-1 V-2 V-3 V-4 V-5 | 0 failed | n/a | 40 |
 | CP-2 | S1 | n/a | card-1300-guards | not a checkpoint-tool row; build-slot native output `/*/*/(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)/*` | R-1 | 0 failed | n/a | 15 |
 
 CP-1 includes all of `AgentTaskWorktreeBaseCreateTests` because a TUnit 1.44 OR cannot name one method of a second class without a slash inside parentheses, which the importer rejects. That class has six methods. V-5 is `T0442_V17_existing_create_guards_precede_source_selection`.

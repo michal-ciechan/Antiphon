@@ -2,25 +2,39 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.Git;
+using Antiphon.Server.Infrastructure.Security;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
 using TUnit.Core;
+using static Antiphon.Tests.Application.PipelineSpeedIntegrationTests;
 
 namespace Antiphon.Tests.Application;
 
-public sealed partial class PipelineSpeedIntegrationTests
+/// <summary>
+/// CARD-1281 B-1: a review evidence correction through its endpoint. Every correction that is accepted, and every one that
+/// gets as far as the retained report, starts the checkpoint tool as a child, dotnet Antiphon.Checkpoints.dll with the
+/// validate verb. So these cases are on the strict lane, one at a time, and the other pipeline cases, which start git only,
+/// are on the git lane. The product gives that child 30 seconds.
+/// </summary>
+[Category("Integration")]
+[ParallelLimiter<ProcessSpawnLimit>]
+public sealed class PipelineSpeedCorrectionTests
 {
+    // Children: one validator for each of the four allowed principals. A denied caller starts none.
     [Test]
     public async Task C1281_B1Authorization()
     {
@@ -69,6 +83,60 @@ public sealed partial class PipelineSpeedIntegrationTests
             forged["actor"] = "forged";
             using var deniedActor = await scoped.PostAsJsonAsync(CorrectionUrl(w), forged);
             deniedActor.StatusCode.ShouldBe(HttpStatusCode.BadRequest, "actor-cannot-be-supplied");
+        }
+    }
+
+    // Children: one validator for each request that reaches a complete retained report. The refused selections, the blocked
+    // storage folder and the tampered file are found before it starts.
+    [Test]
+    public async Task C1281_B1ReceiptImport()
+    {
+        await CorrectionScenarios.IncompleteNeverCleanAsync();
+        await ReceiptVariantsAsync();
+    }
+
+    // Children: one validator for each post whose report and predecessor are accepted, also for the posts that a cut ends or
+    // that repeat an earlier one, and two at once for the concurrent pair.
+    [Test]
+    public async Task C1281_B1CorrectionTransaction()
+    {
+        await CorrectionScenarios.ReceiptCorrectionAsync();
+        await CorrectionTransactionsAsync();
+    }
+
+    // Children: one validator, below the real server.
+    [Test]
+    public async Task C1281_WiredRoundtrip()
+    {
+        await using var correction = await CorrectionWorld.CreateAsync();
+        await using var factory = new CorrectionFactory(correction);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add(OperatorTokenFile.Header, OperatorTokenFile.ReadOrCreate(factory.OperatorTokenPath));
+        using var response = await client.PostAsJsonAsync(CorrectionUrl(correction), correction.Request);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, "real-program-correction-route: " + await response.Content.ReadAsStringAsync());
+        using var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ICheckpointReceiptValidator>().ShouldNotBeNull();
+        scope.ServiceProvider.GetRequiredService<ReviewEvidenceCorrectionService>().ShouldNotBeNull();
+        factory.SessionRunner.LaunchAttempts.ShouldBeEmpty();
+    }
+
+    private sealed class CorrectionFactory(CorrectionWorld correction) : AntiphonWebAppFactory
+    {
+        protected override string ConnectionString => correction.ConnectionString;
+        protected override void ApplyTestOverrides(IServiceCollection services)
+        {
+            // Isolate external/background activity; production route and component registrations must stand alone.
+            services.RemoveAll<IHostedService>();
+            services.RemoveAll<ISessionRunnerDirectory>();
+            services.AddSingleton<ISessionRunnerDirectory>(new SingleRunnerDirectory(SessionRunner));
+            services.Configure<CheckpointReceiptSettings>(settings =>
+            {
+                settings.StorageRoot = Path.Combine(correction.Root, "wired-retained");
+                settings.ValidatorScript = typeof(Antiphon.Checkpoints.Program).Assembly.Location;
+                settings.Producers = [new(correction.Request.ProducerIdentity,
+                    Path.Combine(correction.ProducerRoot, "producer-pack-index.json"), correction.Request.BundleDigest,
+                    correction.Request.RepositoryPath, correction.SelectionRepository)];
+            });
         }
     }
 

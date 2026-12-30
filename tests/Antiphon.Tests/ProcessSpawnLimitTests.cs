@@ -41,6 +41,7 @@ public class ProcessSpawnLimitTests
         typeof(TestDbFixtureLazyInitializationTests),
         typeof(CheckCompactionCrashTests),
         typeof(CheckNoteDeliveryHandoffWorkerTests),
+        typeof(PipelineSpeedCorrectionTests), // each accepted correction starts the checkpoint tool
         // Unit 20: RunCheckpointScriptTests (test-run-checkpoint.ps1) is deleted; its cases run in process (RowVerbTests).
         // BuildSlotScriptTests moved to Antiphon.Tests.Scripts, which checks its limiter in the assembly hook.
         // NativeLinuxPolicyExecutionTests moved to Antiphon.TestHarness.Tests, where TestHarnessIsolationTests checks every process start.
@@ -65,6 +66,7 @@ public class ProcessSpawnLimitTests
         // Ten land classes moved to Antiphon.Server.LandProtocol.Tests and Antiphon.Server.LandCleanup.Tests, which check their
         // limiters in their assembly hooks.
         typeof(DelegationScopeHoldTests),
+        typeof(PipelineSpeedIntegrationTests),
         // CARD-1729 phase 7: GitDiffSpikeTests moved to Antiphon.Server.Git.Tests; ServerGitProcessSpawnLimitTests holds its row.
         // AgentTaskDispatchBaseGuardTests moved to Antiphon.Server.DispatchBase.Tests, which checks its limiter in the assembly hook.
     ];
