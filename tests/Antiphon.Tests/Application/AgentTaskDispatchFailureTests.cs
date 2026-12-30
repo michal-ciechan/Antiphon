@@ -1,9 +1,11 @@
+using System.Reflection;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.Server.Infrastructure.Git;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -79,8 +81,10 @@ public class AgentTaskDispatchFailureTests
         note[0].NoteHeader!.ShouldStartWith($"[task {DelegationReportFormatter.Short(task.Id)} failed]");
     }
 
+    // The clock only ends a hang. Nothing here waits for it: the held repository has a one second budget of its own, and the
+    // healthy one has the product's limit, so a busy host cannot time it out as well.
     [Test]
-    [Timeout(30_000)]
+    [Timeout(120_000)]
     public async Task a_git_timeout_fails_one_task_not_the_tick(CancellationToken ct)
     {
         // CARD-1415: Git for Windows sh did not wait on sleep unless usr\bin was on PATH.
@@ -91,7 +95,7 @@ public class AgentTaskDispatchFailureTests
         await slow.CommitFileAsync("README.md", "slow\n");
         await healthy.CommitFileAsync("README.md", "ok\n");
 
-        var hooks = Path.Combine(slow.Path, ".git-hooks-sleep");
+        var hooks = Path.Combine(slow.Path, HeldHooks);
         Directory.CreateDirectory(hooks);
         var hook = Path.Combine(hooks, "post-checkout");
         await File.WriteAllTextAsync(hook, "#!/bin/sh\n" + hold.ReadCommand + "\nexit 0\n");
@@ -101,7 +105,7 @@ public class AgentTaskDispatchFailureTests
                 | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
         await slow.GitAsync("config", "core.hooksPath", hooks);
 
-        var (dispatcher, _) = CreateHarness(worktreeAddTimeoutSeconds: 1);
+        var (dispatcher, _) = CreateHarness(shortBudgetForHeldRepository: true);
         var slowTask = await SeedQueuedWorktreeTaskAsync(
             slow.Path, createdAt: DateTime.UtcNow.AddSeconds(-2));
         var healthyTask = await SeedQueuedWorktreeTaskAsync(
@@ -352,7 +356,7 @@ public class AgentTaskDispatchFailureTests
     }
 
     private static (AgentTaskDispatcher Dispatcher, ServiceProvider Provider) CreateHarness(
-        int worktreeAddTimeoutSeconds = 180, string? connection = null)
+        bool shortBudgetForHeldRepository = false, string? connection = null)
     {
         var stopper = new RecordingSessionStopper();
         var services = new ServiceCollection();
@@ -381,11 +385,13 @@ public class AgentTaskDispatchFailureTests
         services.AddSingleton<SessionMessageQueueService>();
         services.AddSingleton<IDelegateSessionStopper>(stopper);
         services.AddSingleton<DelegationWorkspaceResolver>();
-        services.AddDelegationWorktreeGraph(new GitSettings
-        {
-            WorktreeBasePath = Directory.CreateTempSubdirectory("antiphon-0220-wt").FullName,
-            WorktreeAddTimeoutSeconds = worktreeAddTimeoutSeconds,
-        });
+        var git = new GitSettings { WorktreeBasePath = Directory.CreateTempSubdirectory("antiphon-0220-wt").FullName };
+        services.AddDelegationWorktreeGraph(git);
+        if (shortBudgetForHeldRepository)
+            services.Replace(ServiceDescriptor.Singleton<IWorktreeManager>(sp => HeldRepositoryWorktrees.Create(
+                ordinary: ActivatorUtilities.CreateInstance<WorktreeManager>(sp),
+                held: ActivatorUtilities.CreateInstance<WorktreeManager>(sp,
+                    Options.Create(new GitSettings { WorktreeBasePath = git.WorktreeBasePath, WorktreeAddTimeoutSeconds = 1 })))));
         services.TryAddScoped<IAgentTaskStore, AgentTaskStore>();
         services.AddScoped<AgentTaskService>();
         services.AddPhase9DispatcherStore();
@@ -536,6 +542,27 @@ public class AgentTaskDispatchFailureTests
     }
 
     private static AppDbContext CreateContext() => new(TestDbFixture.CreateDbContextOptions());
+
+    private const string HeldHooks = ".git-hooks-hold";
+
+    /// <summary>Two real managers: the one with the short budget serves the repository whose hook holds git, the other all the rest.</summary>
+    public class HeldRepositoryWorktrees : DispatchProxy
+    {
+        private IWorktreeManager _ordinary = null!;
+        private IWorktreeManager _held = null!;
+
+        internal static IWorktreeManager Create(IWorktreeManager ordinary, IWorktreeManager held)
+        {
+            var proxy = DispatchProxy.Create<IWorktreeManager, HeldRepositoryWorktrees>();
+            ((HeldRepositoryWorktrees)(object)proxy)._ordinary = ordinary;
+            ((HeldRepositoryWorktrees)(object)proxy)._held = held;
+            return proxy;
+        }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => targetMethod!.Invoke(
+            args is [string path, ..] && Directory.Exists(Path.Combine(path, HeldHooks)) ? _held : _ordinary,
+            BindingFlags.DoNotWrapExceptions, binder: null, args, culture: null);
+    }
 
     private sealed class TempWorkspace : IDisposable
     {
