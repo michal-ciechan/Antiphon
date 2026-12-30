@@ -2488,10 +2488,11 @@
     },
     {
       "path": "server/Application/Core/DelegationNoteDigest.cs",
-      "classes": 32,
+      "classes": 33,
       "reason": "cap",
-      "owed": 7,
+      "owed": 8,
       "first": [
+        "MatrixDefaultComplexityCreateTests",
         "OutputDistillationCanaryGuardTests",
         "ReadyGateFailureNoticeDeliveryTests",
         "RolePolicyToolBundleDispatchTests",
@@ -2501,6 +2502,7 @@
         "VerificationRoundDeliveryTests"
       ],
       "owedClasses": [
+        "MatrixDefaultComplexityCreateTests",
         "OutputDistillationCanaryGuardTests",
         "ReadyGateFailureNoticeDeliveryTests",
         "RolePolicyToolBundleDispatchTests",
@@ -7880,23 +7882,24 @@
     },
     {
       "path": "server/Application/Services/CompletionNoteWork.cs",
-      "classes": 51,
+      "classes": 52,
       "reason": "cap",
-      "owed": 26,
+      "owed": 27,
       "first": [
+        "AgentTaskReplyIntegrationTests",
         "C0747LandReceiptReplayTests",
         "DataRetentionServiceTests",
         "LandEvidenceWarningDeliveryTests",
         "LegacyCheckNotePublicationTests",
         "PhoneHomeCatchUpTests",
         "ReceiptScanDestinationIntegrationTests",
-        "RunnerAlarmCoordinatorTests",
-        "RunnerAlarmHostedServiceTests"
+        "RunnerAlarmCoordinatorTests"
       ],
       "owedClasses": [
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskLandNotificationParkFollowUpTests",
         "AgentTaskLandNotificationRescanTests",
+        "AgentTaskReplyIntegrationTests",
         "AgentTaskWorktreeLockOutcomeTests",
         "C0747LandReceiptReplayTests",
         "C0747QueueRowExpiryTests",
@@ -8451,18 +8454,18 @@
     },
     {
       "path": "server/Application/Services/LandDeliveryBoundary.cs",
-      "classes": 41,
+      "classes": 42,
       "reason": "cap",
-      "owed": 16,
+      "owed": 17,
       "first": [
+        "CompletionNoteDurableSweepTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "PipelineSpeedIntegrationTests",
         "PoolProviderProjectionStampTests",
         "ReviewEvidenceRecoveryTests",
         "SessionMessageQueueWedgedHeadTests",
         "SessionRuntimeActionRoutingTests",
-        "AgentTaskLandAdoptionTests",
-        "AgentTaskLandHeldNotificationTests"
+        "AgentTaskLandAdoptionTests"
       ],
       "owedClasses": [
         "AgentTaskLandAdoptionTests",
@@ -8470,6 +8473,7 @@
         "AgentTaskLandPublicationTests",
         "AgentTaskLandReceiptTests",
         "AgentTaskLandReceiptWatermarkSafetyTests",
+        "CompletionNoteDurableSweepTests",
         "DispatchCancellationTests",
         "DispatchPreparationTests",
         "DispatcherSiblingInspectionSchedulingTests",
@@ -16649,9 +16653,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AttentionStore.Feed.cs",
-      "classes": 66,
+      "classes": 67,
       "reason": "cap",
-      "owed": 41,
+      "owed": 42,
       "first": [
         "BlockedSeatEscalationNotifierTests",
         "BlockedTaskNotifierTests",
@@ -16671,6 +16675,7 @@
         "C2531HeldSyncDebtTests",
         "C2639DesktopDiskFloorTests",
         "C2837ParkedTextTests",
+        "C2880MovedSpillTests",
         "CardClosedAttentionTests",
         "ChannelInboundRecoveryTests",
         "ChannelIngressIncidentTests",
@@ -16708,9 +16713,9 @@
     },
     {
       "path": "server/Infrastructure/Data/AttentionStore.cs",
-      "classes": 66,
+      "classes": 67,
       "reason": "cap",
-      "owed": 41,
+      "owed": 42,
       "first": [
         "BlockedSeatEscalationNotifierTests",
         "BlockedTaskNotifierTests",
@@ -16730,6 +16735,7 @@
         "C2531HeldSyncDebtTests",
         "C2639DesktopDiskFloorTests",
         "C2837ParkedTextTests",
+        "C2880MovedSpillTests",
         "CardClosedAttentionTests",
         "ChannelInboundRecoveryTests",
         "ChannelIngressIncidentTests",
@@ -23652,20 +23658,21 @@
     },
     {
       "path": "server/Infrastructure/Data/WorkspaceSlotReleaseStore.cs",
-      "classes": 59,
+      "classes": 60,
       "reason": "cap",
-      "owed": 34,
+      "owed": 35,
       "first": [
+        "C2880MovedSpillTests",
         "CapacityRecoveryAcceptanceTests",
         "CapacityRecoveryGrantLivenessTests",
         "CardFileBoardLookupTests",
         "ChannelOutboundDeliveryTests",
         "CheckpointAdmissionBudgetTests",
         "CheckpointReceiptStallBudgetTests",
-        "CheckpointTerminalReceiptTests",
-        "CodeOwnersRefreshTests"
+        "CheckpointTerminalReceiptTests"
       ],
       "owedClasses": [
+        "C2880MovedSpillTests",
         "CapacityRecoveryAcceptanceTests",
         "CapacityRecoveryGrantLivenessTests",
         "CardFileBoardLookupTests",
@@ -27170,9 +27177,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/Agents/FakeAgentProtocolAdapter.cs",
-      "classes": 111,
+      "classes": 112,
       "reason": "cap",
-      "owed": 86,
+      "owed": 87,
       "first": [
         "AgentSessionBackendTests",
         "AgentStartRecoveryTests",
@@ -27189,6 +27196,7 @@
         "AgentStartRecoveryTests",
         "AgentTaskCheckSweepTests",
         "AgentTaskCommitEndpointTests",
+        "AgentTaskLandReceiptPointerTests",
         "AgentTaskPoolTests",
         "AgentTaskReplyIntegrationTests",
         "BoardServiceIntegrationTests",
@@ -27460,14 +27468,14 @@
       "reason": "cap",
       "owed": 96,
       "first": [
+        "AgentTaskLandReceiptPointerTests",
         "ChannelPromptCorrelationTests",
         "CheckNoteDeliveryHandoffWorkerTests",
         "CompactionRecoveryTests",
         "DeliveryFailurePageTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "PendingSettlementDeliveryTests",
-        "RepairSourceSettlementTests",
-        "SessionGenerationDeliveryOverlapTests"
+        "RepairSourceSettlementTests"
       ],
       "owedClasses": [
         "AgentSessionInterruptedLaunchResumeTests",
@@ -34008,6 +34016,7 @@
       "classes": [
         "AgentReportStoreTests",
         "AgentTaskLandNotificationRecoveryTests",
+        "AgentTaskLandReceiptPointerTests",
         "AgentTaskReplyIntegrationTests",
         "AgentTaskServiceIntegrationTests",
         "AgentTaskSettlementRaceTests",
@@ -34027,7 +34036,6 @@
         "DispatchBaseNotificationTests",
         "LegacyCheckNotePublicationTests",
         "MatrixChildReceiptTests",
-        "MatrixDefaultComplexityCreateTests",
         "PolledCompletionNoteShrinkTests",
         "PostLandMutationDeliveryTests",
         "WatchdogServiceTests"
@@ -43991,6 +43999,8 @@
     {
       "path": "server/Application/Services/ChannelPromptFormat.cs",
       "classes": [
+        "AgentTaskLandReceiptPointerTests",
+        "C2880MovedSpillTests",
         "ChannelBatchingTests",
         "ChannelContractsTests",
         "ChannelOutboundDiscoveryTests",
@@ -44250,9 +44260,9 @@
         "AgentTaskLandReceiptWatermarkSafetyTests",
         "AgentTaskLandReceiptWatermarkTests",
         "AgentTaskLandSweepTests",
-        "AgentTaskReplyIntegrationTests",
         "C0824RefOnlyLandingTests",
         "C2878PruneTests",
+        "C2880MovedSpillTests",
         "CompletionNoteDurableSweepTests",
         "CompletionNoteWorkQueueTests",
         "DispatchBaseNotificationTests",
@@ -45540,13 +45550,13 @@
         "C0747QueueRowExpiryTests",
         "C0824RefOnlyLandingTests",
         "C0824RefOnlyReceiptTests",
+        "C2880MovedSpillTests",
         "CapacityAdmissionLifecycleTests",
         "CapacityLockOrderTests",
         "CapacityObsoleteQueueTests",
         "CapacityObsoleteStandingTests",
         "CapacityRecoverySupervisionTests",
         "CodexCliObservationTests",
-        "CompletionNoteDurableSweepTests",
         "DispatchBaseNotificationTests",
         "DispatcherLeaseSpanTests",
         "LandDeliveryFixtureProbeTests",
