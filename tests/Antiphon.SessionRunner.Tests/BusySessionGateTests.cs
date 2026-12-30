@@ -170,25 +170,25 @@ public class BusySessionGateTests
     {
         await using var world = await RunnerCustodyReleaseTests.ReleaseWorld.Open();
         world.Recovery.Gone = hostGone;
-        var saved = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        byte[]? saved = null;
         world.Session!.CustodySealProbeForTests = async (_, ct) =>
         {
-            var bytes = world.SaveExitedReceipt();
-            saved.SetResult(bytes);
-            try { await Task.Delay(Timeout.Infinite, ct); }
+            saved = world.SaveExitedReceipt();
+            // Expire the real deadline in the probe itself, without racing the disk write or a continuation.
+            var limit = Task.Delay(Timeout.Infinite, ct);
+            world.Clock.Advance(TimeSpan.FromSeconds(40));
+            try { await limit; }
             catch (OperationCanceledException) when (answersAtTheLimit) { }
-            return new VerificationCustodyStatus(world.Binding, VerificationCustodyState.Exited, null, world.Host, bytes);
+            return new VerificationCustodyStatus(world.Binding, VerificationCustodyState.Exited, null, world.Host, saved);
         };
 
-        var read = Dispatcher(world.Runtime, world.Root).DispatchAsync(Frame(PhoneHomeOperation.ReadCustody,
-            new PhoneHomeReadCustodyRequest(world.Binding, seal)), CancellationToken.None);
-        var receipt = await saved.Task.WaitAsync(Wait);
-        world.Clock.Advance(TimeSpan.FromSeconds(40));
+        // One deadlock guard for the entire dispatch, including the host's durable writes.
+        var reply = await Dispatcher(world.Runtime, world.Root).DispatchAsync(Frame(PhoneHomeOperation.ReadCustody,
+            new PhoneHomeReadCustodyRequest(world.Binding, seal)), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(15));
 
-        var reply = await read.WaitAsync(Wait);
         var status = reply.Payload!.Value.Deserialize<VerificationCustodyStatus>(PhoneHomeFraming.Json)!;
         status.State.ShouldBe(VerificationCustodyState.Exited, status.Reason);
-        status.Receipt.ShouldBe(receipt);
+        status.Receipt.ShouldBe(saved.ShouldNotBeNull());
         world.Recovery.Kills.ShouldBeEmpty();
     }
 

@@ -49,6 +49,11 @@ original tests alone could pass whenever their assumed schedule happened to hold
   dead-host case reported `released_unknown` without any producer file. The
   fixture now advances the runner clock by 40 s after publication. All 12 delayed
   cases passed with the changes, including zero kills in all five receipt cases.
+  A full runner run at `954dd4f271cf846919ca85c9d3cfe6d0ded05ee4` then exposed a
+  five-second test guard on the publication signal. All five cases timed out
+  before the clock advance (5.99 to 7.36 s total). The probe now advances the
+  clock itself. A single 15 s deadlock guard covers the dispatch, provisionally
+  twice the longest observed case in that CARD-2791 sample.
 - Unit, `RunnerCustodyReleaseTests.cs`, covered pipe failure without a receipt.
   The CARD-2791 test saved inside the probe before waiting for cancellation.
   Neither exercised publication followed by pipe failure or publication during
