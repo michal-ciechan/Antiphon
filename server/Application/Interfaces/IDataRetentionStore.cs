@@ -29,6 +29,7 @@ public interface IDataRetentionStore
     Task<int> DeleteResolvedModalEpisodesAsync(DateTime cutoff, CancellationToken ct);
     IDisposable UseCommandTimeout(TimeSpan timeout);
     Task<List<Guid>> ReadTaskRootsAsync(DateTime cutoff, Guid? cursor, int batchSize, CancellationToken ct);
+    Task<(int Trees, int Rows)> PreviewTaskTreesAsync(List<Guid> batch, DateTime cutoff, HashSet<Guid> outboundTaskIds, CancellationToken ct);
     Task<(int Trees, int Rows)> DeleteTaskTreesAsync(List<Guid> batch, DateTime cutoff, HashSet<Guid> outboundTaskIds, CancellationToken ct);
     Task<int> RetainConfirmedPublicationIdentitiesAsync(CancellationToken ct);
     Task<int> DeleteTerminalCompactionRecoveriesAsync(DateTime cutoff, CheckCompactionRecoveryState[] unresolved, CancellationToken ct);

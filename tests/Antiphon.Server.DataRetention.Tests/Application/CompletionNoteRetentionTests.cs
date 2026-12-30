@@ -29,14 +29,21 @@ public sealed class CompletionNoteRetentionTests
         var session = Caller(db);
         var confirmed = Add(db, session, LandNotificationState.Confirmed);
         Add(db, session, LandNotificationState.LegacyUnverified, parent: confirmed);
-        Add(db, session, LandNotificationState.NotRequired);
-        Add(db, session, LandNotificationState.Canceled);
+        var retired = Add(db, session, LandNotificationState.NotRequired);
+        db.SessionQueuedMessages.Local.Single(m => m.Id == retired.QueueMessageId).SourceLandNotificationId = null;
+        Add(db, session, LandNotificationState.Canceled).QueueMessageId = null;
         Add(db, session, LandNotificationState.Confirmed, kind: LandNotificationKind.DeliveryFailure);
 
         var parent = Add(db, session, LandNotificationState.Confirmed);
+        var receipt = Add(db, session, LandNotificationState.Confirmed);
+        db.PipelineHandoffActions.Add(new PipelineHandoffAction
+        {
+            Id = Guid.NewGuid(), PredecessorTaskId = receipt.TaskId, SettlementEventId = receipt.SourceEventId,
+            NotificationId = receipt.Id, QueueId = receipt.QueueMessageId, CreatedAt = Now, Actor = "caller",
+        });
         var kept = new[]
         {
-            parent,
+            parent, receipt,
             Add(db, session, LandNotificationState.AwaitingReceipt, parent: parent),
             Add(db, session, LandNotificationState.Queued),
             Add(db, session, LandNotificationState.RetryPending),
@@ -48,7 +55,12 @@ public sealed class CompletionNoteRetentionTests
         db.ChangeTracker.Clear();
 
         var service = Service(db);
+        var preview = await service.PreviewTasksAsync(default);
+        preview.Trees.ShouldBe(4);
+        preview.Rows.ShouldBe(5);
+        (await db.AgentTaskLandNotifications.CountAsync()).ShouldBe(13);
         (await service.PruneTasksAsync(default)).ShouldBe(5);
+        (await service.PreviewTasksAsync(default)).Rows.ShouldBe(0);
         (await service.PruneTasksAsync(default)).ShouldBe(0);
         var ids = kept.Select(n => n.TaskId).ToArray();
         (await db.AgentTasks.Select(t => t.Id).ToArrayAsync()).ShouldBe(ids, ignoreOrder: true);
@@ -68,7 +80,7 @@ public sealed class CompletionNoteRetentionTests
         var note = Add(db, Caller(db), LandNotificationState.AwaitingReceipt);
         await db.SaveChangesAsync();
         var service = Service(db);
-        (await service.PruneTasksAsync(default)).ShouldBe(0);
+        (await service.PreviewTasksAsync(default)).Rows.ShouldBe(0);
 
         await using (var other = new AppDbContext(options))
         {
@@ -85,7 +97,37 @@ public sealed class CompletionNoteRetentionTests
     }
 
     [Test]
-    public async Task Twenty_thousand_finished_notes_are_pruned_in_bounded_transactions()
+    public async Task Failed_commit_rolls_back_message_note_event_and_task_together()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var note = Add(db, Caller(db), LandNotificationState.Canceled);
+        await db.SaveChangesAsync();
+        await using var prune = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString, new FailCommit()));
+        var store = new DataRetentionStore(prune, new EfUnitOfWork(prune));
+        var failure = await Should.ThrowAsync<InvalidOperationException>(() =>
+            store.DeleteTaskTreesAsync([note.TaskId], Now.AddDays(-180), [], default));
+        failure.Message.ShouldBe("planned rollback");
+        (await db.AgentTasks.CountAsync()).ShouldBe(1);
+        (await db.AgentTaskEvents.CountAsync()).ShouldBe(1);
+        (await db.AgentTaskLandNotifications.CountAsync()).ShouldBe(1);
+        (await db.SessionQueuedMessages.CountAsync()).ShouldBe(1);
+    }
+
+    private sealed class FailCommit : DbTransactionInterceptor
+    {
+        public override ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction,
+            TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("planned rollback");
+    }
+
+    [Test]
+    public Task Twenty_thousand_finished_notes_are_pruned_in_bounded_transactions() => MeasureAsync(withNotes: true);
+
+    [Test]
+    public Task Compare_the_same_backlog_without_notes() => MeasureAsync(withNotes: false);
+
+    private static async Task MeasureAsync(bool withNotes)
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
@@ -114,6 +156,7 @@ public sealed class CompletionNoteRetentionTests
                     WHERE n."Id" = {note.Id};
                 """);
             (await seed.AgentTaskLandNotifications.CountAsync()).ShouldBe(20_000);
+            if (!withNotes) (await seed.AgentTaskLandNotifications.ExecuteDeleteAsync()).ShouldBe(20_000);
         }
 
         var watch = new BatchWatch();
@@ -124,9 +167,9 @@ public sealed class CompletionNoteRetentionTests
         {
             (await service.PruneTasksAsync(default)).ShouldBe(5_000);
             watch.Milliseconds.Count.ShouldBe(sweep * 50);
-            (await db.AgentTaskLandNotifications.CountAsync()).ShouldBe(20_000 - sweep * 5_000);
+            (await db.AgentTaskLandNotifications.CountAsync()).ShouldBe(withNotes ? 20_000 - sweep * 5_000 : 0);
         }
-        Console.WriteLine($"CARD-2892 20000 rows in {elapsed.ElapsedMilliseconds} ms, 200 transactions, " +
+        Console.WriteLine($"CARD-2892 withNotes={withNotes}, 20000 rows in {elapsed.ElapsedMilliseconds} ms, 200 transactions, " +
             $"p95 {watch.Milliseconds.Order().ElementAt(189):F2} ms, max {watch.Milliseconds.Max():F2} ms");
         (await db.AgentTasks.AnyAsync()).ShouldBeFalse();
         (await db.AgentTaskEvents.AnyAsync()).ShouldBeFalse();
