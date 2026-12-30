@@ -41,6 +41,19 @@ public sealed class RemoteWorkspacePreparerTests
     public Task A_mirror_request_carries_the_desktop_origin_and_a_legacy_runner_failure_names_the_missing_feature() =>
         RemoteWorkspacePreparationUnitTests.A_mirror_request_carries_the_desktop_origin_and_a_legacy_runner_failure_names_the_missing_featureCase();
 
+    /// <summary>CARD-2890: a frame that never comes fails with its name. Without a limit the test hangs until its run is killed.</summary>
+    [Test]
+    public async Task C2890_A_lost_frame_is_named_and_does_not_hang_the_test()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.LostFrameBound = TimeSpan.FromMilliseconds(100);
+
+        var lost = await Should.ThrowAsync<TimeoutException>(() =>
+            rig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, 1).WaitAsync(TimeSpan.FromSeconds(10)));
+
+        lost.Message.ShouldContain("Expected 1 WorkspaceMirror request(s); saw 0");
+    }
+
     [Test]
     public async Task Mirror_runs_outside_the_claim_and_the_task_stays_queued_with_an_in_flight_hold()
     {

@@ -52,6 +52,9 @@ internal static class RemoteWorkspacePreparerFixture
         private string? _worktreeBase;
         private int _disposed;
         public string RunnerId => Host.AllowedRunnerId;
+
+        /// <summary>How long a wait goes on for something that never comes. Far above any busy host, it only names the cause.</summary>
+        public TimeSpan LostFrameBound { get; set; } = TimeSpan.FromMinutes(2);
         public DateTime Now => Clock.GetUtcNow().UtcDateTime;
         public RemoteWorkspacePreparer Preparer => Provider.GetRequiredService<RemoteWorkspacePreparer>();
 
