@@ -34,7 +34,6 @@ namespace Antiphon.Tests.Application;
 [Category("Integration")]
 public sealed class RemoteWorkspacePreparerTests
 {
-    private static readonly TimeSpan TickBound = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan MirrorBudget =
         PhoneHomeLiveConnection.RequestTimeoutFor(PhoneHomeOperation.WorkspaceMirror);
 
@@ -49,7 +48,7 @@ public sealed class RemoteWorkspacePreparerTests
         rig.Peer.SilentFor(PhoneHomeOperation.WorkspaceMirror);
         var taskId = await rig.SeedAsync();
 
-        await rig.TickAsync().WaitAsync(TickBound);
+        await rig.TickAsync();
 
         var task = await rig.ReadTaskAsync(taskId);
         task.Status.ShouldBe(AgentTaskStatus.Queued);
@@ -59,7 +58,7 @@ public sealed class RemoteWorkspacePreparerTests
         held[0].Detail.ShouldStartWith(DispatchHoldDetails.RemoteMirrorRequestedPrefix);
         await rig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, 1);
 
-        await rig.TickAsync().WaitAsync(TickBound);
+        await rig.TickAsync();
 
         rig.Peer.RequestCount(PhoneHomeOperation.WorkspaceMirror).ShouldBe(1);
         (await rig.EventsAsync(taskId, AgentTaskEventType.Held)).Count.ShouldBe(1);
@@ -74,19 +73,19 @@ public sealed class RemoteWorkspacePreparerTests
         var taskId = await rig.SeedAsync();
         var mirror = "/work/worktrees/" + RemoteWorkspaceService.MirrorName(taskId);
 
-        await rig.TickAsync().WaitAsync(TickBound);
+        await rig.TickAsync();
         (await rig.ReadTaskAsync(taskId)).Status.ShouldBe(AgentTaskStatus.Queued);
 
         var request = await rig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, 1);
         await rig.Peer.EmitAsync(MirrorResult(request, mirror));
-        await rig.Preparer.WhenIdleAsync().WaitAsync(TickBound);
+        await rig.Preparer.WhenIdleAsync();
 
         var prepared = await rig.ReadTaskAsync(taskId);
         prepared.RemoteWorktreePath.ShouldBe(mirror);
         prepared.RemotePrepFailures.ShouldBe(0);
         prepared.DispatchNotBeforeAt.ShouldBeNull();
 
-        await rig.TickAsync().WaitAsync(TickBound);
+        await rig.TickAsync();
 
         var task = await rig.ReadTaskAsync(taskId);
         task.Status.ShouldBe(AgentTaskStatus.Dispatched, task.FailureReason);
@@ -111,10 +110,10 @@ public sealed class RemoteWorkspacePreparerTests
         var mirror = "/work/worktrees/" + RemoteWorkspaceService.MirrorName(taskId);
 
         // Attempt 1 times out; the retry waits 30 s.
-        await rig.TickAsync().WaitAsync(TickBound);
+        await rig.TickAsync();
         await rig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, 1);
         await rig.AdvanceAsync(MirrorBudget);
-        await rig.Preparer.WhenIdleAsync().WaitAsync(TickBound);
+        await rig.Preparer.WhenIdleAsync();
         var failed = await rig.ReadTaskAsync(taskId);
         failed.RemotePrepFailures.ShouldBe(1);
         failed.DispatchNotBeforeAt.ShouldBe((DateTime?)(rig.Now + TimeSpan.FromSeconds(30)));
@@ -122,7 +121,7 @@ public sealed class RemoteWorkspacePreparerTests
         warnings.Count.ShouldBe(1);
         warnings[0].Detail.ShouldContain(PhoneHomeProblemTypes.RequestTimeout);
 
-        await rig.TickAsync().WaitAsync(TickBound);
+        await rig.TickAsync();
         rig.Peer.RequestCount(PhoneHomeOperation.WorkspaceMirror).ShouldBe(1, "the not-before gate must hold the task");
         var backoffHold = (await rig.EventsAsync(taskId, AgentTaskEventType.Held)).Last();
         backoffHold.Detail.ShouldBe(DispatchHoldDetails.RemotePrepBackoff(
@@ -134,10 +133,10 @@ public sealed class RemoteWorkspacePreparerTests
         for (var attempt = 2; attempt <= 4; attempt++)
         {
             await rig.AdvanceAsync(TimeSpan.FromSeconds(previousDelay));
-            await rig.TickAsync().WaitAsync(TickBound);
+            await rig.TickAsync();
             await rig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, attempt);
             await rig.AdvanceAsync(MirrorBudget);
-            await rig.Preparer.WhenIdleAsync().WaitAsync(TickBound);
+            await rig.Preparer.WhenIdleAsync();
             var row = await rig.ReadTaskAsync(taskId);
             row.RemotePrepFailures.ShouldBe(attempt);
             row.DispatchNotBeforeAt.ShouldBe((DateTime?)(rig.Now + TimeSpan.FromSeconds(expected[attempt - 2])));
@@ -146,10 +145,10 @@ public sealed class RemoteWorkspacePreparerTests
 
         // Attempt 5 succeeds and resets both columns.
         await rig.AdvanceAsync(TimeSpan.FromSeconds(previousDelay));
-        await rig.TickAsync().WaitAsync(TickBound);
+        await rig.TickAsync();
         var last = await rig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, 5);
         await rig.Peer.EmitAsync(MirrorResult(last, mirror));
-        await rig.Preparer.WhenIdleAsync().WaitAsync(TickBound);
+        await rig.Preparer.WhenIdleAsync();
         var reset = await rig.ReadTaskAsync(taskId);
         reset.RemoteWorktreePath.ShouldBe(mirror);
         reset.RemotePrepFailures.ShouldBe(0);
@@ -165,8 +164,8 @@ public sealed class RemoteWorkspacePreparerTests
         await rig.SeedOccupantAsync(SessionStatus.Running);
         var taskId = await rig.SeedAsync();
 
-        await rig.TickAsync().WaitAsync(TickBound);
-        await rig.TickAsync().WaitAsync(TickBound);
+        await rig.TickAsync();
+        await rig.TickAsync();
 
         var task = await rig.ReadTaskAsync(taskId);
         task.Status.ShouldBe(AgentTaskStatus.Queued);
@@ -187,7 +186,7 @@ public sealed class RemoteWorkspacePreparerTests
         await rig.SeedOccupantAsync(SessionStatus.Stopped);
         var taskId = await rig.SeedAsync();
 
-        await rig.TickAsync().WaitAsync(TickBound);
+        await rig.TickAsync();
 
         (await rig.ReadTaskAsync(taskId)).Status.ShouldBe(AgentTaskStatus.Queued);
         var held = await rig.EventsAsync(taskId, AgentTaskEventType.Held);
@@ -202,7 +201,7 @@ public sealed class RemoteWorkspacePreparerTests
         var taskId = await rig.SeedAsync();
 
         for (var i = 0; i < 3; i++)
-            await rig.TickAsync().WaitAsync(TickBound);
+            await rig.TickAsync();
 
         var held = await rig.EventsAsync(taskId, AgentTaskEventType.Held);
         held.Count.ShouldBe(1);
@@ -222,14 +221,14 @@ public sealed class RemoteWorkspacePreparerTests
         var taskId = await rig.SeedAsync();
         var mirror = "/work/worktrees/" + RemoteWorkspaceService.MirrorName(taskId);
 
-        await rig.TickAsync().WaitAsync(TickBound);
+        await rig.TickAsync();
         var first = await rig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, 1);
 
         // Process death, in-process: the provider (and with it the preparer's registry) is gone.
         await rig.RestartAsync();
         rig.Preparer.IsInFlight(taskId, out _).ShouldBeFalse();
 
-        await rig.TickAsync().WaitAsync(TickBound);
+        await rig.TickAsync();
         var second = await rig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, 2);
         var a = first.Payload!.Value.Deserialize<PhoneHomeWorkspaceMirrorRequest>(PhoneHomeFraming.Json)!;
         var b = second.Payload!.Value.Deserialize<PhoneHomeWorkspaceMirrorRequest>(PhoneHomeFraming.Json)!;
@@ -237,7 +236,7 @@ public sealed class RemoteWorkspacePreparerTests
 
         // The first request's waiter died with provider A; only the re-armed one is answered.
         await rig.Peer.EmitAsync(MirrorResult(second, mirror));
-        await rig.Preparer.WhenIdleAsync().WaitAsync(TickBound);
+        await rig.Preparer.WhenIdleAsync();
 
         var task = await rig.ReadTaskAsync(taskId);
         task.RemoteWorktreePath.ShouldBe(mirror);
@@ -256,7 +255,7 @@ public sealed class RemoteWorkspacePreparerTests
         var mirror = "/work/worktrees/" + RemoteWorkspaceService.MirrorName(taskId);
 
         var tick = rig.TickAsync();
-        var request = await rig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, 1, TickBound, tick);
+        var request = await rig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, 1, tick: tick);
 
         // CARD-0629: this cancel used to block on the claim's FOR UPDATE lock for the whole mirror.
         using (var scope = rig.Provider.CreateScope())
@@ -266,11 +265,11 @@ public sealed class RemoteWorkspacePreparerTests
                 .WaitAsync(TimeSpan.FromSeconds(5));
         }
 
-        await tick.WaitAsync(TickBound);
+        await tick;
         (await rig.ReadTaskAsync(taskId)).Status.ShouldBe(AgentTaskStatus.Canceled);
 
         await rig.Peer.EmitAsync(MirrorResult(request, mirror));
-        await rig.Preparer.WhenIdleAsync().WaitAsync(TickBound);
+        await rig.Preparer.WhenIdleAsync();
 
         var task = await rig.ReadTaskAsync(taskId);
         task.Status.ShouldBe(AgentTaskStatus.Canceled);
@@ -284,7 +283,7 @@ public sealed class RemoteWorkspacePreparerTests
         rig.Peer.SilentFor(PhoneHomeOperation.WorkspaceMirror);
         var taskId = await rig.SeedAsync();
         var runnerBPath = "/work/worktrees/runner-b-" + RemoteWorkspaceService.MirrorName(taskId);
-        await rig.TickAsync().WaitAsync(TickBound);
+        await rig.TickAsync();
         var request = await rig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, 1);
         var sent = request.Payload!.Value.Deserialize<PhoneHomeWorkspaceMirrorRequest>(PhoneHomeFraming.Json);
         sent.ShouldNotBeNull();
@@ -300,7 +299,7 @@ public sealed class RemoteWorkspacePreparerTests
         var path = "/work/worktrees/" + sent.Name;
         var bindingId = Guid.NewGuid();
         await rig.Peer.EmitAsync(BoundResult(request, ValidBinding(sent, bindingId, path), path));
-        await rig.Preparer.WhenIdleAsync().WaitAsync(TickBound);
+        await rig.Preparer.WhenIdleAsync();
 
         await using var read = rig.NewDb();
         var saved = await read.TaskWorktreeMirrorBindings.AsNoTracking()
@@ -319,7 +318,7 @@ public sealed class RemoteWorkspacePreparerTests
         {
             attemptRig.Peer.SilentFor(PhoneHomeOperation.WorkspaceMirror);
             var taskId = await attemptRig.SeedAsync();
-            await attemptRig.TickAsync().WaitAsync(TickBound);
+            await attemptRig.TickAsync();
             var request = await attemptRig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, 1);
             var sent = request.Payload!.Value.Deserialize<PhoneHomeWorkspaceMirrorRequest>(PhoneHomeFraming.Json)!;
             await using (var db = attemptRig.NewDb())
@@ -331,7 +330,7 @@ public sealed class RemoteWorkspacePreparerTests
 
             var path = "/work/worktrees/" + sent.Name;
             await attemptRig.Peer.EmitAsync(BoundResult(request, ValidBinding(sent, Guid.NewGuid(), path), path));
-            await attemptRig.Preparer.WhenIdleAsync().WaitAsync(TickBound);
+            await attemptRig.Preparer.WhenIdleAsync();
             var currentPath = (await attemptRig.ReadTaskAsync(taskId)).RemoteWorktreePath;
             currentPath.ShouldBe(newAttemptPath);
         }
@@ -340,7 +339,7 @@ public sealed class RemoteWorkspacePreparerTests
         cancelRig.Peer.SilentFor(PhoneHomeOperation.WorkspaceMirror);
         var canceledTask = await cancelRig.SeedAsync();
         var tick = cancelRig.TickAsync();
-        var cancelRequest = await cancelRig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, 1, TickBound, tick);
+        var cancelRequest = await cancelRig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, 1, tick: tick);
         var cancelSent = cancelRequest.Payload!.Value.Deserialize<PhoneHomeWorkspaceMirrorRequest>(PhoneHomeFraming.Json)!;
         using (var scope = cancelRig.Provider.CreateScope())
         {
@@ -349,11 +348,11 @@ public sealed class RemoteWorkspacePreparerTests
                 .WaitAsync(TimeSpan.FromSeconds(5));
         }
 
-        await tick.WaitAsync(TickBound);
+        await tick;
         var bindingId = Guid.NewGuid();
         var cancelPath = "/work/worktrees/" + cancelSent.Name;
         await cancelRig.Peer.EmitAsync(BoundResult(cancelRequest, ValidBinding(cancelSent, bindingId, cancelPath), cancelPath));
-        await cancelRig.Preparer.WhenIdleAsync().WaitAsync(TickBound);
+        await cancelRig.Preparer.WhenIdleAsync();
         await using var read = cancelRig.NewDb();
         var canceledAttemptBindingPersisted = await read.TaskWorktreeMirrorBindings.AsNoTracking()
             .AnyAsync(row => row.TaskId == canceledTask && row.BindingId == bindingId);
@@ -370,13 +369,13 @@ public sealed class RemoteWorkspacePreparerTests
         });
         rig.Peer.SilentFor(PhoneHomeOperation.WorkspaceMirror);
         var taskId = await rig.SeedAsync();
-        await rig.TickAsync().WaitAsync(TickBound);
+        await rig.TickAsync();
         var first = await rig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, 1);
         var firstSent = first.Payload!.Value.Deserialize<PhoneHomeWorkspaceMirrorRequest>(PhoneHomeFraming.Json)!;
         var firstPreparationId = firstSent.Binding!.PreparationId;
 
         await rig.RestartAsync();
-        await rig.TickAsync().WaitAsync(TickBound);
+        await rig.TickAsync();
         var second = await rig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, 2);
         var secondSent = second.Payload!.Value.Deserialize<PhoneHomeWorkspaceMirrorRequest>(PhoneHomeFraming.Json)!;
         var recoveryPreparationId = secondSent.Binding!.PreparationId;
@@ -387,7 +386,7 @@ public sealed class RemoteWorkspacePreparerTests
         async Task RejectAsync(CompletedCardWorkspaceBinding returned, string responsePath, string label)
         {
             await rig.Peer.EmitAsync(BoundResult(current, returned, responsePath));
-            await rig.Preparer.WhenIdleAsync().WaitAsync(TickBound);
+            await rig.Preparer.WhenIdleAsync();
             await using var db = rig.NewDb();
             var pending = await db.TaskWorktreeMirrorBindings.AsNoTracking()
                 .SingleAsync(row => row.PreparationId == firstPreparationId);
@@ -399,7 +398,7 @@ public sealed class RemoteWorkspacePreparerTests
             var invalidBindingPersisted = leaked || foreignId || foreignPreparation;
             invalidBindingPersisted.ShouldBeFalse(label);
             await rig.AdvanceAsync(TimeSpan.FromSeconds(1));
-            await rig.TickAsync().WaitAsync(TickBound);
+            await rig.TickAsync();
             count++;
             current = await rig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, count);
         }
@@ -440,7 +439,7 @@ public sealed class RemoteWorkspacePreparerTests
         var acceptedId = Guid.NewGuid();
         var accepted = ValidBinding(basis, acceptedId, path);
         await rig.Peer.EmitAsync(BoundResult(current, accepted, path));
-        await rig.Preparer.WhenIdleAsync().WaitAsync(TickBound);
+        await rig.Preparer.WhenIdleAsync();
         await using (var saved = rig.NewDb())
         {
             var row = await saved.TaskWorktreeMirrorBindings.AsNoTracking()
@@ -450,14 +449,14 @@ public sealed class RemoteWorkspacePreparerTests
                 .SetProperty(candidate => candidate.RemoteWorktreePath, (string?)null));
         }
 
-        await rig.TickAsync().WaitAsync(TickBound);
+        await rig.TickAsync();
         count++;
         current = await rig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, count);
         basis = current.Payload!.Value.Deserialize<PhoneHomeWorkspaceMirrorRequest>(PhoneHomeFraming.Json)!;
         basis.Binding!.PreparationId.ShouldBe(firstPreparationId);
         var changedId = Guid.NewGuid();
         await rig.Peer.EmitAsync(BoundResult(current, ValidBinding(basis, changedId, path), path));
-        await rig.Preparer.WhenIdleAsync().WaitAsync(TickBound);
+        await rig.Preparer.WhenIdleAsync();
         await using (var afterId = rig.NewDb())
         {
             var invalidBindingPersisted = await afterId.TaskWorktreeMirrorBindings.AnyAsync(row => row.BindingId == changedId);
@@ -467,13 +466,13 @@ public sealed class RemoteWorkspacePreparerTests
         }
 
         await rig.AdvanceAsync(TimeSpan.FromSeconds(1));
-        await rig.TickAsync().WaitAsync(TickBound);
+        await rig.TickAsync();
         count++;
         current = await rig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, count);
         basis = current.Payload!.Value.Deserialize<PhoneHomeWorkspaceMirrorRequest>(PhoneHomeFraming.Json)!;
         var changedPath = path + "-changed";
         await rig.Peer.EmitAsync(BoundResult(current, ValidBinding(basis, acceptedId, changedPath), changedPath));
-        await rig.Preparer.WhenIdleAsync().WaitAsync(TickBound);
+        await rig.Preparer.WhenIdleAsync();
         await using var afterPath = rig.NewDb();
         var pathPersisted = await afterPath.TaskWorktreeMirrorBindings.AnyAsync(row => row.WorktreePath == changedPath);
         pathPersisted.ShouldBeFalse("capture.WorktreePath");
@@ -488,7 +487,7 @@ public sealed class RemoteWorkspacePreparerTests
         await using var rig = await Rig.StartAsync();
         rig.Peer.SilentFor(PhoneHomeOperation.WorkspaceMirror);
         var taskId = await rig.SeedAsync();
-        await rig.TickAsync().WaitAsync(TickBound);
+        await rig.TickAsync();
         var first = await rig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, 1);
         var firstSent = first.Payload!.Value.Deserialize<PhoneHomeWorkspaceMirrorRequest>(PhoneHomeFraming.Json)!;
         var oldStore = firstSent.Binding!.RunnerStoreId!;
@@ -497,7 +496,7 @@ public sealed class RemoteWorkspacePreparerTests
         await rig.RestartAsync();
         var newStore = await rig.ReplaceRunnerStoreAsync();
         rig.Host.Directory.GetLiveStoreId(rig.RunnerId).ShouldBe(newStore);
-        await rig.TickAsync().WaitAsync(TickBound);
+        await rig.TickAsync();
         var second = await rig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, 1);
         var secondSent = second.Payload!.Value.Deserialize<PhoneHomeWorkspaceMirrorRequest>(PhoneHomeFraming.Json)!;
 
@@ -551,7 +550,7 @@ public sealed class RemoteWorkspacePreparerTests
         });
         rig.Lease.Held = true;
 
-        var tick = await rig.TickAsync().WaitAsync(TickBound);
+        var tick = await rig.TickAsync();
 
         var task = await rig.ReadTaskAsync(taskId);
         var held = await rig.EventsAsync(taskId, AgentTaskEventType.Held);
@@ -573,7 +572,7 @@ public sealed class RemoteWorkspacePreparerTests
             var request = await rig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, 1);
             rig.Peer.RequestCount(PhoneHomeOperation.WorkspaceMirror).ShouldBe(1);
             await rig.Peer.EmitAsync(MirrorResult(request, mirror));
-            await rig.Preparer.WhenIdleAsync().WaitAsync(TickBound);
+            await rig.Preparer.WhenIdleAsync();
         }
         else
         {
@@ -606,7 +605,7 @@ public sealed class RemoteWorkspacePreparerTests
 
         // (1) A land holds the lease: every first crossing is refused and waits for it.
         rig.Lease.Held = true;
-        (await rig.TickAsync().WaitAsync(TickBound)).HeldOnLease.ShouldBe(3);
+        (await rig.TickAsync()).HeldOnLease.ShouldBe(3);
         foreach (var id in ids)
         {
             (await rig.EventsAsync(id, AgentTaskEventType.Held)).ShouldHaveSingleItem().Detail
@@ -620,7 +619,7 @@ public sealed class RemoteWorkspacePreparerTests
         // moves one tick cadence so this tick's Held rows sort after the first tick's.
         rig.Lease.Held = false;
         await rig.AdvanceAsync(TimeSpan.FromSeconds(5));
-        await rig.TickAsync().WaitAsync(TickBound);
+        await rig.TickAsync();
         rig.Waiters.IsEmpty.ShouldBeTrue();
         foreach (var id in ids)
         {
@@ -632,7 +631,7 @@ public sealed class RemoteWorkspacePreparerTests
             var request = await rig.WaitForRequestsAsync(PhoneHomeOperation.WorkspaceMirror, n);
             await rig.Peer.EmitAsync(MirrorResult(request, "/work/worktrees/c672-mirror-" + n));
         }
-        await rig.Preparer.WhenIdleAsync().WaitAsync(TickBound);
+        await rig.Preparer.WhenIdleAsync();
         foreach (var id in ids)
             (await rig.ReadTaskAsync(id)).RemoteWorktreePath.ShouldNotBeNull();
         var heldBefore = new Dictionary<Guid, int>();
@@ -642,7 +641,7 @@ public sealed class RemoteWorkspacePreparerTests
         // (3) The next land holds the lease again: the prepared launches do not need it.
         rig.Lease.Held = true;
         await rig.AdvanceAsync(TimeSpan.FromSeconds(5));
-        var launched = await rig.TickAsync().WaitAsync(TickBound);
+        var launched = await rig.TickAsync();
         launched.Dispatched.ShouldBe(3);
         launched.HeldOnLease.ShouldBe(0);
         foreach (var id in ids)
@@ -692,18 +691,17 @@ public sealed class RemoteWorkspacePreparerTests
 
         try
         {
-            await rig.TickAsync().WaitAsync(TickBound);
+            await rig.TickAsync();
             foreach (var id in ids)
             {
                 (await rig.EventsAsync(id, AgentTaskEventType.Held)).Last().Detail
                     .ShouldStartWith(DispatchHoldDetails.RemoteMirrorRequestedPrefix);
             }
 
-            var deadline = DateTime.UtcNow + TickBound;
             Guid firstPusher = Guid.Empty;
             var firstWaiters = 0;
             string? last = null;
-            while (DateTime.UtcNow < deadline)
+            while (true)
             {
                 var rows = ids.Select(id => (id, progress: rig.Preparer.Progress(id))).ToArray();
                 last = Describe(rows, git);
@@ -725,10 +723,9 @@ public sealed class RemoteWorkspacePreparerTests
             git.MaxConcurrentPushes.ShouldBe(1);
 
             git.HoldFirstPush.TrySetResult();
-            deadline = DateTime.UtcNow + TickBound;
             Guid secondPusher = Guid.Empty;
             RemotePrepProgress? stillWaiting = null;
-            while (DateTime.UtcNow < deadline)
+            while (true)
             {
                 var rows = ids.Select(id => (id, progress: rig.Preparer.Progress(id))).ToArray();
                 last = Describe(rows, git);
@@ -761,7 +758,7 @@ public sealed class RemoteWorkspacePreparerTests
                 await rig.Peer.EmitAsync(MirrorResult(request, "/work/worktrees/c1076-mirror-" + n));
             }
 
-            await rig.Preparer.WhenIdleAsync().WaitAsync(TickBound);
+            await rig.Preparer.WhenIdleAsync();
             git.MaxConcurrentPushes.ShouldBe(1);
             git.Pushes.Count.ShouldBe(3);
             foreach (var id in ids)

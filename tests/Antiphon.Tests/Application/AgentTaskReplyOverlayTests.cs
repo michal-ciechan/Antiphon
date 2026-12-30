@@ -146,9 +146,11 @@ public class AgentTaskReplyOverlayTests
     [Test]
     public async Task Released_seat_window_open_question_enqueues_the_same_text()
     {
+        // A dispatcher tick in another class sends a released-seat answer it finds in the shared database.
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         const string accepted = "retained released-seat answer";
         foreach (var status in new[] { AgentTaskStatus.Working, AgentTaskStatus.Dispatched })
-            await AssertOpenQuestionEnqueuesAsync(status, accepted, accepted);
+            await AssertOpenQuestionEnqueuesAsync(status, accepted, accepted, schema.ConnectionString);
     }
 
     [Test]
@@ -306,9 +308,11 @@ public class AgentTaskReplyOverlayTests
     [Test]
     public async Task C1069_save_boundary_cancellation_different_text_is_answer_already_accepted()
     {
+        // Same shared-database tick as the identical-text enqueue: the seeded answer is not this test's to keep.
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         const string accepted = "retained released-seat answer";
         foreach (var shape in new[] { "turn-end", "tool-result" })
-            await AssertSaveBoundaryGuardAsync(shape, accepted, "a different in-turn reply");
+            await AssertSaveBoundaryGuardAsync(shape, accepted, "a different in-turn reply", schema.ConnectionString);
     }
 
     /// <summary>
@@ -316,21 +320,21 @@ public class AgentTaskReplyOverlayTests
     /// (the production ingestion write, with the session-state store enabled) after the
     /// queue's unlocked read and before the locked read that gates the insert.
     /// </summary>
-    private static async Task AssertSaveBoundaryGuardAsync(string shape, string accepted, string answer)
+    private static async Task AssertSaveBoundaryGuardAsync(string shape, string accepted, string answer, string? store = null)
     {
         await using var h = await CreateReplyHarnessAsync(services =>
         {
             services.AddSingleton(Options.Create(new SessionStateSettings()));
             services.AddSingleton<ISessionStateLoader, SessionStateLoader>();
             services.AddSingleton<SessionStateStore>();
-        });
+        }, store);
         var toolUseId = "call-question-c1069-boundary-" + shape;
         await h.InsertTranscriptEntryAsync(
             TranscriptKinds.ToolCall,
             toolName: GrokQuestionTool.AskUserQuestionName,
             toolUseId: toolUseId);
-        var task = await SeedTaskAsync(h, AgentTaskStatus.Working);
-        var stamp = await StampReleasedSeatWindowAsync(task.Id, accepted);
+        var task = await SeedTaskAsync(h, AgentTaskStatus.Working, store);
+        var stamp = await StampReleasedSeatWindowAsync(task.Id, accepted, store);
         h.Queue.OverlayQuestionInsertBoundary = async (_, sessionId, _) =>
         {
             var closure = shape == "turn-end"
@@ -370,7 +374,7 @@ public class AgentTaskReplyOverlayTests
         }
 
         h.Adapter.SubmittedBodies.ShouldBeEmpty(shape);
-        await using var db = CreateContext();
+        await using var db = OpenStore(store);
         (await db.SessionQueuedMessages.CountAsync(m => m.AgentSessionId == h.SessionId)).ShouldBe(0, shape);
         (await db.TranscriptEntries.CountAsync(t => t.AgentSessionId == h.SessionId
             && t.Kind == TranscriptKinds.UserPrompt)).ShouldBe(0, shape);
@@ -509,16 +513,16 @@ public class AgentTaskReplyOverlayTests
     }
 
     private static async Task AssertOpenQuestionEnqueuesAsync(
-        AgentTaskStatus status, string accepted, string answer)
+        AgentTaskStatus status, string accepted, string answer, string? store = null)
     {
-        await using var h = await CreateReplyHarnessAsync();
+        await using var h = await CreateReplyHarnessAsync(store: store);
         var toolUseId = "call-question-c1069-" + status;
         await h.InsertTranscriptEntryAsync(
             TranscriptKinds.ToolCall,
             toolName: GrokQuestionTool.AskUserQuestionName,
             toolUseId: toolUseId);
-        var task = await SeedTaskAsync(h, status);
-        var stamp = await StampReleasedSeatWindowAsync(task.Id, accepted);
+        var task = await SeedTaskAsync(h, status, store);
+        var stamp = await StampReleasedSeatWindowAsync(task.Id, accepted, store);
         h.Adapter.OnSubmitted = async submitted =>
         {
             await h.InsertTranscriptEntryAsync(
@@ -532,7 +536,7 @@ public class AgentTaskReplyOverlayTests
             .AnswerAsync(task.Id, answer, CancellationToken.None);
 
         h.Adapter.SubmittedBodies.ShouldBe([answer], status.ToString());
-        await using var db = CreateContext();
+        await using var db = OpenStore(store);
         var queued = await db.SessionQueuedMessages.SingleAsync(m => m.AgentSessionId == h.SessionId);
         queued.Status.ShouldBe(QueuedMessageStatus.Sent, status.ToString());
         queued.Origin.ShouldBe(QueuedMessageOrigin.Delegation);
@@ -599,9 +603,9 @@ public class AgentTaskReplyOverlayTests
         int TargetAttempt,
         DateTime AcceptedAt);
 
-    private static async Task<ReleasedSeatWindow> StampReleasedSeatWindowAsync(Guid taskId, string answer)
+    private static async Task<ReleasedSeatWindow> StampReleasedSeatWindowAsync(Guid taskId, string answer, string? store = null)
     {
-        await using var db = CreateContext();
+        await using var db = OpenStore(store);
         var stored = await db.AgentTasks.SingleAsync(t => t.Id == taskId);
         stored.Attempt = 2;
         stored.ReleasedSeatAnswer = answer;
@@ -667,11 +671,15 @@ public class AgentTaskReplyOverlayTests
         refused.Message.ShouldContain("ANSWER");
     }
 
+    private static AppDbContext OpenStore(string? store) =>
+        store is null ? CreateContext() : new AppDbContext(TestDbFixture.CreateDbContextOptions(store));
+
     private static async Task<BridgeQueueHarness> CreateReplyHarnessAsync(
-        Action<IServiceCollection>? configure = null)
+        Action<IServiceCollection>? configure = null, string? store = null)
     {
         var h = await ClaudeDialogFixture.CreateBridgeAsync(new BridgeQueueHarness.HarnessOptions
         {
+            ConnectionString = store,
             AlwaysOn = false,
             ConfigureServices = services =>
             {
@@ -781,7 +789,7 @@ public class AgentTaskReplyOverlayTests
             Task.FromResult(new HerdrPlacementCheckResult("create"));
     }
 
-    private static async Task<AgentTask> SeedTaskAsync(BridgeQueueHarness h, AgentTaskStatus status)
+    private static async Task<AgentTask> SeedTaskAsync(BridgeQueueHarness h, AgentTaskStatus status, string? store = null)
     {
         var now = DateTime.UtcNow;
         var id = Guid.NewGuid();
@@ -801,7 +809,7 @@ public class AgentTaskReplyOverlayTests
             CreatedAt = now,
             DispatchedAt = now,
         };
-        await using var db = CreateContext();
+        await using var db = OpenStore(store);
         db.AgentTasks.Add(task);
         await db.SaveChangesAsync();
         return task;
