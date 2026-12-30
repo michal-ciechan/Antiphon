@@ -394,6 +394,11 @@ public sealed class CompletionNoteRetentionTests
                     WHERE n."Id" = {note.Id};
                 """);
             (await seed.AgentTaskLandNotifications.CountAsync()).ShouldBe(20_000);
+            // A 181-day backlog has planner statistics. Collect them after the bulk
+            // insert without waiting for auto-analyze on a brand-new database.
+            await seed.Database.ExecuteSqlRawAsync("""
+                ANALYZE "AgentTasks", "AgentTaskEvents", "AgentTaskLandNotifications";
+                """);
             if (withNotes)
             {
                 // Each scan page contains five source/owner pairs with distinct roots.
@@ -414,7 +419,15 @@ public sealed class CompletionNoteRetentionTests
         }
 
         var watch = new BatchWatch();
-        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(options).AddInterceptors(watch).Options);
+        var commands = new Dictionary<string, TimeSpan>();
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(options)
+            .AddInterceptors(watch)
+            .LogTo((id, _) => id == RelationalEventId.CommandExecuted, data =>
+            {
+                var command = (CommandExecutedEventData)data;
+                var sql = command.Command.CommandText;
+                commands[sql] = commands.GetValueOrDefault(sql) + command.Duration;
+            }).Options);
         var service = Service(db);
         if (withNotes)
         {
@@ -424,6 +437,7 @@ public sealed class CompletionNoteRetentionTests
             preview.ScanComplete.ShouldBeFalse();
             watch.Milliseconds.ShouldBeEmpty();
         }
+        commands.Clear();
         var elapsed = Stopwatch.StartNew();
         for (var sweep = 1; sweep <= 4; sweep++)
         {
@@ -433,6 +447,8 @@ public sealed class CompletionNoteRetentionTests
         }
         Console.WriteLine($"CARD-2896 withNotesAndReferences={withNotes}, 20000 rows in {elapsed.ElapsedMilliseconds} ms, 200 transactions, " +
             $"p95 {watch.Milliseconds.Order().ElementAt(189):F2} ms, max {watch.Milliseconds.Max():F2} ms");
+        foreach (var (sql, time) in commands.OrderByDescending(pair => pair.Value).Take(6))
+            Console.WriteLine($"Sweep SQL {time.TotalMilliseconds:F0} ms  {sql.Split('\n')[0]}");
         elapsed.Elapsed.ShouldBeLessThanOrEqualTo(TimeSpan.FromSeconds(30));
         watch.Milliseconds.Max().ShouldBeLessThanOrEqualTo(200);
         watch.WriterBlockingLocks.ShouldBe(0);
