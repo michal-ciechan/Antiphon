@@ -619,7 +619,7 @@ public class ZombieCensusServiceTests
             await Task.CompletedTask;
             yield break;
         }
-    
+
         public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct)
         {
             GenerationStopCalls++;
@@ -634,7 +634,7 @@ public class ZombieCensusServiceTests
 
         public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
             Task.FromResult(new HerdrPlacementCheckResult("create"));
-}
+    }
 
     private sealed class ListLogger<T> : ILogger<T>
     {

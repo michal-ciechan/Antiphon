@@ -259,7 +259,7 @@ public sealed class GrokStartupReadyOrderingTests
         public async IAsyncEnumerable<SessionRunnerEvent> StreamEventsAsync(
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
         { await Task.CompletedTask; yield break; }
-    
+
         public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<RunnerTaskConversation>>([]);
 
@@ -268,5 +268,5 @@ public sealed class GrokStartupReadyOrderingTests
 
         public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
             Task.FromResult(new HerdrPlacementCheckResult("create"));
-}
+    }
 }

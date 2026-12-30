@@ -882,7 +882,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
 
         public IAsyncEnumerable<SessionRunnerEvent> StreamEventsAsync(CancellationToken ct) =>
             throw new NotSupportedException();
-    
+
         public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<RunnerTaskConversation>>([]);
 
@@ -891,7 +891,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
 
         public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
             Task.FromResult(new HerdrPlacementCheckResult("create"));
-}
+    }
 
     private sealed class UnavailableDirectory : ISessionRunnerDirectory
     {

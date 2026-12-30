@@ -1339,7 +1339,7 @@ public class AgentTaskDeadSessionReconciliationTests
 
         public IAsyncEnumerable<SessionRunnerEvent> StreamEventsAsync(CancellationToken ct) =>
             throw new NotSupportedException();
-    
+
         public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct)
         {
             GenerationStops.Add(sessionId);
@@ -1354,7 +1354,7 @@ public class AgentTaskDeadSessionReconciliationTests
 
         public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
             Task.FromResult(new HerdrPlacementCheckResult("create"));
-}
+    }
 
     private static AppDbContext CreateContext() => new(TestDbFixture.CreateDbContextOptions());
 }

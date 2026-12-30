@@ -3416,7 +3416,7 @@ public sealed partial class AgentSessionRuntime
             await Task.CompletedTask;
             yield break;
         }
-    
+
         public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct) =>
             Task.FromResult(new RunnerKillGenerationResult(sessionId, false, KillGenerationOutcomes.Missing, null));
 
@@ -3428,7 +3428,7 @@ public sealed partial class AgentSessionRuntime
 
         public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
             Task.FromResult(new HerdrPlacementCheckResult("create"));
-}
+    }
 }
 
 public sealed record AgentSessionRuntimeBufferSnapshot(string Buffer, long LastSequence);

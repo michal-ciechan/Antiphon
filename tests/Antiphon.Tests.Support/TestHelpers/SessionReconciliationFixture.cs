@@ -197,7 +197,7 @@ internal static class SessionReconciliationFixture
 
         public IAsyncEnumerable<SessionRunnerEvent> StreamEventsAsync(CancellationToken ct) =>
             throw new NotSupportedException();
-    
+
         public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<RunnerTaskConversation>>([]);
 
@@ -206,5 +206,5 @@ internal static class SessionReconciliationFixture
 
         public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
             Task.FromResult(new HerdrPlacementCheckResult("create"));
-}
+    }
 }

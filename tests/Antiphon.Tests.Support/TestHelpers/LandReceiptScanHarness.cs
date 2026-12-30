@@ -425,7 +425,7 @@ internal sealed class LandReceiptScanHarness : IAsyncDisposable
         public Task ClearLiveBufferAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
         public Task ResizeAsync(Guid sessionId, int cols, int rows, CancellationToken ct) => throw new NotSupportedException();
         public IAsyncEnumerable<SessionRunnerEvent> StreamEventsAsync(CancellationToken ct) => throw new NotSupportedException();
-    
+
         public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<RunnerTaskConversation>>([]);
 
@@ -434,7 +434,7 @@ internal sealed class LandReceiptScanHarness : IAsyncDisposable
 
         public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
             Task.FromResult(new HerdrPlacementCheckResult("create"));
-}
+    }
 
     /// <summary>While armed, any transcript insert fails before it commits (a retained persist failure).</summary>
     internal sealed class ArmedTranscriptSaveFault : SaveChangesInterceptor

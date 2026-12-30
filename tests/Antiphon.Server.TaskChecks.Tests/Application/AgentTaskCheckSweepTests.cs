@@ -1730,7 +1730,7 @@ public class AgentTaskCheckSweepTests
             await Task.CompletedTask;
             yield break;
         }
-    
+
         public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct)
         {
             GenerationStops++;
@@ -1746,5 +1746,5 @@ public class AgentTaskCheckSweepTests
 
         public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
             Task.FromResult(new HerdrPlacementCheckResult("create"));
-}
+    }
 }
