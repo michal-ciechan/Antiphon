@@ -379,6 +379,7 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
                 && review.Result != null && review.Result.Contains(ReviewEvidence.Heading)
                 && db.StageOutcomes.Any(outcome => outcome.StageTaskId == review.Id
                     && outcome.Stage == OrchestrationStage.Review && outcome.Source == StageOutcomeSource.Delegate
+                    && outcome.Outcome == StageOutcomeKind.Clean
                     && outcome.ReviewedSourceSha == null && outcome.ReviewedSourceRef == null
                     && outcome.ReviewedRepositoryPath == null
                     && !db.StageOutcomes.Any(successor => successor.SupersedesId == outcome.Id)))
@@ -390,9 +391,7 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
         {
             var evidence = ReviewEvidence.TryParseStoredBody(report.Result);
             if (evidence.Usable && evidence.ReviewedSourceClean == true && evidence.Scope == VerificationScope.Full
-                && evidence.SubjectTaskId is Guid subject
-                && DelegationReportFormatter.TryReadFindingLine(report.Id, report.Result, out var finding, out _)
-                && finding == StageOutcomeKind.Clean)
+                && evidence.SubjectTaskId is Guid subject)
                 result.Add((new(report.Id, subject), report.CardId));
         }
         return result;
