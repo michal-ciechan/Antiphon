@@ -39,33 +39,20 @@
   <ItemGroup>
     <!-- Pinned real-Claude record shapes (captured by headed canaries; e.g. compact-boundary.jsonl). -->
     <Content Include="Agents\Fixtures\**" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="..\Antiphon.Agents.Pty.Tests\Fixtures\CodexStartup\**\*"
-             Link="Fixtures\CodexStartup\%(RecursiveDir)%(Filename)%(Extension)"
-             CopyToOutputDirectory="PreserveNewest" />
-    <Compile Include="..\Antiphon.Agents.Pty.Tests\CodexStartupFixtures.cs"
-             Link="Agents\CodexStartupFixtures.cs" />
     <!-- CARD-0186 S4: the named-pipe herdr fake lives with the runner tests; compile it here so
          DirectSessionRunnerClient can talk to it without a test-project reference. -->
     <Compile Include="..\Antiphon.SessionRunner.Tests\FakeHerdrServer.cs"
              Link="TestHelpers\FakeHerdrServer.cs" />
     <Compile Include="..\Antiphon.SessionRunner.Tests\FakeHerdrTransport.cs"
              Link="TestHelpers\FakeHerdrTransport.cs" />
-    <Compile Include="..\Shared\HerdrTestProcess.cs" Link="TestHelpers\HerdrTestProcess.cs" />
     <Compile Include="..\Shared\TestShell.cs" Link="TestHelpers\TestShell.cs" />
-    <Compile Include="..\Shared\RunnerChildDirectories.cs" Link="TestHelpers\RunnerChildDirectories.cs" />
     <!-- Slice 13b: registers the Codex integration in the Core static default registries for hand-built services. -->
     <Compile Include="..\Shared\CodexAgentKindTestRegistration.cs" Link="TestHelpers\CodexAgentKindTestRegistration.cs" />
     <!-- A restart's recovery runs the probe's own unified recovery graph in process (UnifiedOutboundTransport). -->
     <Compile Include="..\Antiphon.ChannelOutbound.Probe\UnifiedRecoveryProbe.cs" Link="TestHelpers\Probe\UnifiedRecoveryProbe.cs" />
     <Compile Include="..\Antiphon.ChannelOutbound.Probe\ProbeShared.cs" Link="TestHelpers\Probe\ProbeShared.cs" />
-    <Compile Include="..\Antiphon.SessionRunner.Tests\TestHelpers\PhoneHomeTestWebSocket.cs"
-             Link="TestHelpers\PhoneHomeTestWebSocket.cs" />
-    <Compile Include="..\Antiphon.Resilience.Tests\ResilienceTestSupport.cs" Link="Infrastructure\Resilience\ResilienceTestSupport.cs" />
     <Compile Include="..\Shared\TestTimingAttribute.cs" Link="TestHelpers\TestTimingAttribute.cs" />
     <Compile Include="..\Shared\TestTimingRegistration.cs" Link="TestHelpers\TestTimingRegistration.cs" />
-    <Compile Include="..\Antiphon.SessionRunner.Tests\CompletedCardRunnerFixture.cs" Link="TestHelpers\CompletedCardRunnerFixture.cs" />
-    <Compile Include="..\Antiphon.SessionRunner.Tests\LocalHttpRunner.cs"
-             Link="TestHelpers\LocalHttpRunner.cs" />
     <Compile Include="..\Antiphon.SessionRunner.Tests\HerdrPaneDisposalFixture.cs"
              Link="TestHelpers\HerdrPaneDisposalFixture.cs" />
     <!-- CARD-2368: the native slot-layout witness reuses the runner tests' scratch origin, clone and pool. -->
@@ -120,16 +107,11 @@
   <ItemGroup>
     <Compile Include="..\Shared\NativeLinuxOnlyAttribute.cs" Link="TestSupport\NativeLinuxOnlyAttribute.cs" />
     <Compile Include="..\Shared\PlatformTaxonomy.cs" Link="TestSupport\PlatformTaxonomy.cs" />
-    <Compile Include="..\Shared\ExpectedDurationAttribute.cs" Link="TestSupport\ExpectedDurationAttribute.cs" />
-    <Compile Include="..\Shared\ExpectedDurationRoster.cs" Link="TestSupport\ExpectedDurationRoster.cs" />
     <Compile Include="..\Shared\NativeLinuxPolicyWitness.cs" Link="TestSupport\NativeLinuxPolicyWitness.cs" />
     <Compile Include="..\Shared\NativeLinuxPolicyWitnessTests.cs" Link="TestSupport\NativeLinuxPolicyWitnessTests.cs" />
     <Compile Include="..\..\tools\Antiphon.NativeLinuxMigrationAudit\NativeLinuxWindowsReasonAudit.cs" Link="TestSupport\NativeLinuxWindowsReasonAudit.cs" />
     <EmbeddedResource Include="..\Shared\NativeLinuxOnlyAttribute.cs">
       <LogicalName>Antiphon.TestSupport.NativeLinuxOnlyAttribute.cs</LogicalName>
-    </EmbeddedResource>
-    <EmbeddedResource Include="..\Shared\PlatformTaxonomy.cs">
-      <LogicalName>Antiphon.TestSupport.PlatformTaxonomy.cs</LogicalName>
     </EmbeddedResource>
     <EmbeddedResource Include="..\Shared\NativeLinuxWindowsBaseline.json">
       <LogicalName>Antiphon.TestSupport.NativeLinuxWindowsBaseline.json</LogicalName>
@@ -142,8 +124,6 @@
     <Compile Include="../Antiphon.Agents.Pty.Tests/EffortTestScreen.cs" Link="Agents/EffortTestScreen.cs" />
     <Compile Include="../Antiphon.Messaging.Tests/KestrelLoopback.cs" Link="TestHelpers/KestrelLoopback.cs" />
     <Compile Include="../Antiphon.Messaging.Tests/FakeSlack/FakeSlackServer.cs" Link="TestHelpers/FakeSlackServer.cs" />
-    <Compile Include="../Antiphon.Messaging.Tests/FakeTeams/FakeTeamsServer.cs" Link="TestHelpers/FakeTeamsServer.cs" />
-    <Compile Include="..\Shared\ProgressAwareWait.cs" Link="TestSupport\ProgressAwareWait.cs" />
     <Compile Include="..\Shared\DispatchWaitDiagnostic.cs" Link="TestSupport\DispatchWaitDiagnostic.cs" />
     <Compile Include="..\Shared\NativeWindowsGate.cs" Link="TestSupport\NativeWindowsGate.cs" />
     <Compile Include="..\Shared\TestClassificationGuardTests.cs" Link="TestSupport\TestClassificationGuardTests.cs" />
@@ -184,13 +164,7 @@
          LiveLaneExecutableTests, LiveLaneIsolationTests and LiveLaneEvidenceTests. -->
     <Compile Include="../Antiphon.LiveClaude.Tests/ClaudeDialogWatchdogCanaryTests.Launch.cs" Link="LiveClaude/ClaudeDialogWatchdogCanaryTests.Launch.cs" />
     <Compile Include="../Antiphon.LiveClaude.Tests/ClaudeDialogCanaryDiagnostics.cs" Link="LiveClaude/ClaudeDialogCanaryDiagnostics.cs" />
-    <Compile Include="../../scripts/lib/Antiphon.Scripts/DiskCensus.cs" Link="Scripts/DiskCensus.cs" />
-    <Compile Include="../../scripts/lib/Antiphon.Scripts/DiskCensusCommand.cs" Link="Scripts/DiskCensusCommand.cs" />
     <Compile Include="../../scripts/lib/Antiphon.Scripts/LiveLaneEvidence.cs" Link="Scripts/LiveLaneEvidence.cs" />
-    <!-- The CLI's census read for the live lane's input pin (LiveLaneRunnerTests); the CLI binds the same reader. -->
-    <Compile Include="../../scripts/lib/Antiphon.Scripts/LiveLaneInputCensusReader.cs" Link="Scripts/LiveLaneInputCensusReader.cs" />
-    <!-- The CLI's git and rc project graph seams for the live lane's fingerprint and status (W2 slice S22); the CLI binds the same. -->
-    <Compile Include="../../scripts/lib/Antiphon.Scripts/LiveLaneNightlySources.cs" Link="Scripts/LiveLaneNightlySources.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Antiphon.Tests.Support/Antiphon.Tests.Support.csproj" />
@@ -240,13 +214,28 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Remove="Checkpoints/**/*.cs" />
+    <!-- Helpers that only other projects compile. -->
+    <Compile Remove="Agents/HerdrRealCliCanarySupport.cs" />
+    <Compile Remove="Agents/PtyTempBatch.cs" />
+    <Compile Remove="Application/ParallelWorlds.cs" />
+    <Compile Remove="Application/PostLandMutationWorld.cs" />
+    <Compile Remove="Application/StandingRecoveryFixture.cs" />
+    <Compile Remove="Application/TaskParkProofWire.cs" />
+    <Compile Remove="Scripts/DerivedImpactIndexBuilder.cs" />
+    <Compile Remove="Scripts/LiveLaneFixtures.cs" />
+    <Compile Remove="Scripts/LiveLaneS22Fixtures.cs" />
+    <Compile Remove="TestHelpers/InterruptedWorktreeCreation.cs" />
+    <Compile Remove="TestHelpers/ParkGit.cs" />
+    <Compile Remove="TestHelpers/Ports/InMemoryApiErrorRecoveryStore.cs" />
+    <Compile Remove="TestHelpers/Ports/InMemoryReviewStore.cs" />
+    <Compile Remove="TestHelpers/PostLandWorldSnapshot.cs" />
+    <Compile Remove="TestHelpers/SaveSnapshotInterceptor.cs" />
+    <Compile Remove="TestHelpers/TaskCeilingHarness.cs" />
+    <Compile Remove="TestHelpers/TaskParkPublicationKit.cs" />
     <Compile Remove="C1816OutsideFolderProbe.cs" />
     <Compile Remove="Scripts/WindowsUnitSkipRoster.cs" />
     <Compile Remove="TestHelpers/CheckpointReportFixture.cs" />
     <Compile Remove="Infrastructure/HostCleanupCheckpointFixture.cs" />
     <Compile Remove="Infrastructure/DockerStackDocuments.cs" />
-  </ItemGroup>
-  <ItemGroup>
-    <Compile Include="../Shared/ReviewArtifactStoreContract.cs" Link="Shared/ReviewArtifactStoreContract.cs" />
   </ItemGroup>
 </Project>
