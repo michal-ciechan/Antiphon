@@ -9,6 +9,32 @@ namespace Antiphon.Tests.Application;
 
 public sealed partial class LandGraphEvaluationTests
 {
+    // A busy pool can start the timer callback after the worker returns.
+    private sealed class LateTimerClock : FakeTimeProvider
+    {
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            base.CreateTimer(callback, state, dueTime + TimeSpan.FromSeconds(1), period);
+    }
+
+    [Test]
+    public void C2897_LateTimerCannotApproveOverduePass()
+    {
+        var time = new LateTimerClock();
+        var output = new StringWriter();
+        var budget = TimeSpan.FromSeconds(10);
+        var timeouts = 0;
+        var code = AuditPhases.Run("Antiphon.sln", output, new WallClock(timeProvider: time), budget, budget,
+            () => { time.Advance(budget); return 0; },
+            () => { time.Advance(budget); return 0; },
+            () => { time.Advance(TimeSpan.FromMilliseconds(10_400)); return 0; },
+            () => timeouts++);
+
+        code.ShouldBe(2, output.ToString());
+        timeouts.ShouldBe(1);
+        ApprovedLines(output).ShouldBe(0);
+        output.ToString().ShouldContain("could not evaluate (time), graph not judged: evaluating Antiphon.sln pass 2 exceeded 10 s (elapsed 10.4 s)");
+    }
+
     [Test]
     public void PerPassClocksApproveWhenEachPassUsesItsWholeBudget()
     {

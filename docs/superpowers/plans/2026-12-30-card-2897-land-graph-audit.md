@@ -2,6 +2,8 @@
 
 Baseline `d2ea61e2fa17f295ebccdc20acc4e2ad26930370`.
 
+Repair base `4db2552b61b1b24bb22e17c99c2aea83c265fa0f`. Review 29b42891 accepted the cold and warm measurements. Keep them for V-4. CP-12 delays timer delivery past completion. The first two phases finish exactly at budget and the last finishes late. CP-3 also holds the real evaluator at pass 2 until killed and uses its own published record for cleanup. Run the incremental analyzer-enabled solution build for R-3, including the Release project.
+
 The baseline approves only after the source evaluation, an independently writable sibling copy and the canary evaluation agree. The source pass must observe absent and present reads, evaluated item paths, includes and imports, and the real solution and ProjectReference closure. The canary must establish the same graph after removing README.md, replacing and adding documentation, and omitting ignored output. A separate MSBuild evaluation with its own filesystem context is required. Within one audit the source and SDK are stable. External writes into the audited inputs or owned scratch directory during the audit are unsupported.
 
 ## Performance budget
@@ -34,6 +36,8 @@ The new clock and cleanup cases use private in-process fixtures with zero Git, d
 | CP-8 | final | CP-3 | graph-and-qualification | `/*/*/(LandGraphCanaryToleranceTests*)\|(ReleaseImpactEvaluationTests*)\|(QualificationInvariantPreflightTests*)/*` | V-4, R-1 | All named classes execute and pass | 3 | 2 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-9 | final | tests/Antiphon.Server.LandProtocol.Tests | landing-precheck | `/*/*/LandNonCodeSkipTests/*` | R-1 | Named class passes, rostered OS skips permitted | 1 | 5 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-10 | final | tests/Antiphon.Analyzers.Tests | fixture-analyzer | `/*/*/TestFixtureCleanupAnalyzerTests/*` | R-2 | Named class passes | 1 | 1 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-11 | final | CP-7 | lane-guard | `/*/*/TestLaneCategoryGuardTests/*` | R-2 | All lane cases pass | 1 | 1 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-12 | repair-red | tests/Antiphon.Tests.Release | late-callback | `/*/*/LandGraphEvaluationTests/C2897_LateTimerCannotApproveOverduePass` | V-1 | One overdue approval before repair | 1 | 1 | true | TUNIT_DISABLE_JSON_REPORT=true |
 
 ## Mutation handoff
 
