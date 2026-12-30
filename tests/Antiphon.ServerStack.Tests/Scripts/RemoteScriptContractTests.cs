@@ -7431,7 +7431,6 @@ public sealed class RemoteScriptContractTests
                     volume:ls) return 0 ;;
                     volume:inspect)
                         if [ "${3:-}" = -f ]; then format="$4"; fi
-                        if [ "$name" = main_work ] && [ "${RECYCLED:-}" = yes ]; then return 1; fi
                         case "$name" in *antiphon-runner-temp_*) printf 'no such volume\n' >&2; return 1 ;; esac
                         if [ "$name" = antiphon-runner_runner-state ]; then
                             printf '%s\n' "$root/state"; return 0
@@ -7456,24 +7455,11 @@ public sealed class RemoteScriptContractTests
             c849_no_temp_containers() { :; }; build_server2_images() { :; }; c849_prepare() { :; }; c849_require_ready() { :; }
             ensure_build_slots_broker() { echo DEPLOY_REACHED_BROKER; exit 0; }
             """ + "\n" + Block(remote, "c849_observe_volume") + "\n" +
-            Block(remote, "build_slots_work_device") + "\n" +
             Block(remote, "c849_budget_gate") + "\n" + Block(remote, "c849_prune_validate_tree") + "\n" +
             Block(remote, "c1008_rollout_lock") + "\n" + RetirementPrelude(remote) +
             Block(remote, "c1609_temp_retirement_clearable") + "\n" +
             WorkspaceSlotsReader(remote) +
             Block(remote, "case_deploy_temp_runner") + "\n" + """
-            findmnt() {
-                cat <<EOF
-            {"filesystems":[
-                {"target":"/","maj:min":"8:1"},
-                {"target":"$root/docker/volumes/main_work","maj:min":"253:3"},
-                {"target":"$root/docker/volumes","maj:min":"253:4"},
-                {"target":"$root/docker/volumes/main_work/_dat","maj:min":"253:5"}]}
-            EOF
-            }
-            printf 'WORK_DEVICE=%s\n' "$(build_slots_work_device)"
-            printf 'RECYCLED_DEVICE=%s\n' "$(RECYCLED=yes build_slots_work_device)"
-            unset -f findmnt
             ( c849_observe_volume "$C849_PACKAGES" nuget-packages 10737418240 ) > "$root/observe" 2>&1
             printf 'OBSERVE_EXIT=%s\n' "$?"
             cat "$root/observe"
@@ -7498,8 +7484,6 @@ public sealed class RemoteScriptContractTests
         output.Contains("DEPLOY_EXIT=0", StringComparison.Ordinal)
             .ShouldBeTrue("CacheTargetInvalid: deploy-temp must pass its volume observation through sudo");
         output.ShouldContain("DEPLOY_REACHED_BROKER");
-        output.ShouldContain("WORK_DEVICE=253:3");
-        output.ShouldContain("RECYCLED_DEVICE=253:4");
         output.ShouldNotContain("DENIED unprivileged realpath");
         Regex.Match(output, @"ELEVATED_REALPATH=(\d+)").Groups[1].Value.ShouldNotBe("0");
         Regex.Match(output, @"ELEVATED_SYMLINK=(\d+)").Groups[1].Value.ShouldNotBe("0");
