@@ -213,12 +213,11 @@ public sealed partial class QualificationTimingTests
             SetBudget(200);
             var reads = QualificationTiming.StartReadLog();
             Publish(new ChunkTimingUpdate { LogRoot = log, TimingRoot = timing, Suite = "antiphon", Chunk = "g6", TrxPath = trx, LastPhase = "complete", StartedAt = Run, RunId = "run-huge", Attempt = "1", Terminal = true });
-            reads.TrxBytes.ShouldBeGreaterThan(0, "unterminated-trx-tag-bounded-read-bytes");
+            reads.TrxBytes.ShouldBeGreaterThanOrEqualTo(262144, "unterminated-trx-tag-reaches-the-cap");
             reads.TrxBytes.ShouldBeLessThanOrEqualTo(262144 + 8192, "unterminated-trx-tag-bounded-read-bytes");
-            // Red control: force a scheduling pause on the sidecar's independent 200 ms clock.
-            var readClock = Stopwatch.StartNew();
-            Thread.Sleep(210);
-            var doc = QualificationTiming.ReadSidecar(Path.Combine(log, "antiphon-g6.timing.json"), readClock, 200);
+            // The one-argument overload starts a new running clock even when publication used a stopped one.
+            var doc = QualificationTiming.ReadSidecar(Path.Combine(log, "antiphon-g6.timing.json"),
+                QualificationTiming.BudgetWatch, QualificationTiming.BudgetDeadlineMilliseconds).ShouldNotBeNull();
             doc.Why.ShouldBe(QualificationTiming.RefusedWhy, "unterminated-trx-tag-refused");
             doc.P50Seconds.ShouldBeNull("unterminated-trx-tag-null-metrics");
             doc.FixtureSetupSeconds.ShouldBeNull("unterminated-trx-tag-null-metrics");
