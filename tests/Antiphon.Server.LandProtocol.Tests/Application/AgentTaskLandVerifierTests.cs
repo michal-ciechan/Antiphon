@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Antiphon.Server.Application.Services;
+using Antiphon.Server.Infrastructure.Git;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
@@ -12,6 +14,40 @@ namespace Antiphon.Tests.Application;
 [Category("Slow")]
 public sealed class AgentTaskLandVerifierTests
 {
+    [Test]
+    [Arguments(0)]
+    [Arguments(23)]
+    [Timeout(30_000)]
+    public async Task Already_exited_build_child_keeps_its_result_and_releases_the_fence(int exitCode, CancellationToken ct)
+    {
+        using var repo = new ScratchGitRepo("c2858-verifier");
+        var verifier = new LandingVerifier
+        {
+            RunProcess = (cwd, observer, token, _, _) => AgentTaskLandService.RunProcessAsync(cwd, observer,
+                token, start =>
+                {
+                    var child = Process.Start(start).ShouldNotBeNull();
+                    // Delay the observer until the exact child has gone. On Linux its /proc
+                    // start identity is already gone when the observer gets this handle.
+                    if (child.WaitForExit(TimeSpan.FromSeconds(10))) return child;
+                    child.Kill(entireProcessTree: true);
+                    child.WaitForExit();
+                    child.Dispose();
+                    throw new TimeoutException("The fixture build child did not exit.");
+                }, OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh",
+                OperatingSystem.IsWindows() ? ["/d", "/c", $"exit {exitCode}"] : ["-c", $"exit {exitCode}"]),
+        };
+
+        await WithOwnedOutputAsync(async output =>
+        {
+            var result = await verifier.VerifyAsync(repo.Path, null, output, ct);
+            result.Passed.ShouldBe(exitCode == 0);
+            if (exitCode != 0) result.FailureStep.ShouldBe("build");
+            await using var next = await new RepositoryMutationLease(new LandingGit()).TryAcquireAsync(repo.Path, ct);
+            next.ShouldNotBeNull("the completed build and drained streams must not fence the next landing");
+        });
+    }
+
     [Test]
     public async Task C448_V35_RealVerifierPreservesPreExistingOutput()
     {
