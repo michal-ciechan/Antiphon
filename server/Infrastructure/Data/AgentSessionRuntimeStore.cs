@@ -66,6 +66,13 @@ public sealed class AgentSessionRuntimeStore(AppDbContext db) : IAgentSessionRun
             .Select(s => new SessionMentionLivenessRow(s.Status, s.StartedAt, s.CardId, s.StandingAgentId))
             .FirstOrDefaultAsync(ct);
 
+    public async Task<HashSet<Guid>> ListOpenAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct) =>
+        (await db.AgentSessions.AsNoTracking()
+            .Where(s => sessionIds.Contains(s.Id)
+                && (s.Status == SessionStatus.Starting || s.Status == SessionStatus.Running || s.Status == SessionStatus.Stopping))
+            .Select(s => s.Id)
+            .ToListAsync(ct)).ToHashSet();
+
     public Task<Agent?> FindAgentByPersistentSessionTrackedAsync(string persistentSessionId, CancellationToken ct) =>
         db.Agents.FirstOrDefaultAsync(a => a.PersistentSessionId == persistentSessionId, ct);
 

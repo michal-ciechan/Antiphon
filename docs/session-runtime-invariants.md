@@ -2766,11 +2766,30 @@ epoch. Only completed observation, including the established per-event failure
 path, returns cumulative count/UTF-8-payload-byte credit. A frame's reservation
 travels across ingress, per-session queues and active workers; an idempotent lease
 releases it once. Closed-group unread cleanup releases memory without inventing
-observation credit. Catch-up still completes before live observation begins.
+observation credit. CARD-2891 allows the server to consume redundant SessionOutput
+at ingress during initial recovery, crediting both count and bytes. At most one
+screen delta waits for a session that is not replayed yet, and pressure leaves
+headroom for durable frames. The screen snapshot restores paints, but those
+transient deltas can be missed. A replayed session keeps all its output, because
+agent mentions exist only there.
+
+After the successful List, each listed session waits for its own bounded replay
+before its FIFO becomes ready. Held keys occupy no workers. Active sessions, and
+ended ones whose database row is still open, go first and establish dispatch
+eligibility: reconciliation and the dead-session sweep judge such a row from then
+on without another read. Changed exits, interrupted history and
+unverified reads follow alongside live observation within the remaining budget.
+The existing failure and timeout rules still count failed or unverified reads.
+Across connections the pump remembers persisted TerminalComplete proof only for
+an unchanged exit on the same runner, store, session and accepted generation.
+List LastSequence measures screen output, so a match alone cannot prove completion.
+An older runner without proof or a server restart costs another historical read.
+Two consecutive epochs lost before eligibility expose the disconnect reason in
+the existing runner outage row during caller grace. Recovery clears the streak.
 
 Four fixed workers (configurable 1–16) observe at most one event for a session at
 a time and return a nonempty session to the tail of the ready queue. Output,
-transcript, exit and transcript-incident events retain session FIFO, original
+transcript, exit and transcript-incident events admitted for observation retain session FIFO, original
 contents, ownership/generation checks and per-event failure isolation. Empty queue
 metadata is removed. A replacement observer group cannot start until its prior
 group joins; an uncooperative observer is reported and remains owned while the
