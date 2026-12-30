@@ -275,6 +275,23 @@ The extra host-only minute distinguishes a missing join from a carried value.
 The exact class rows share verified native builds with their affected callers.
 History reads take one snapshot. The CLI groups each stream once before ordering.
 
+CARD-2888 round-one repairs add two isolated loopback cases with independent
+queue state, a direct contention case and a ring wrap. They start no child
+processes. A dedicated thread attempts one grant with the reader lock held.
+Only the red path waits out its two-second bound. The wrap reuses one middle
+event for the minimum writes needed to displace one record at production capacity.
+The table case adds one staged CLI child (about 0.6 s Windows startup allowance).
+CSV escaping now uses a device field. Both cases check the actual output and
+the wire request. Only these CLI cases need the existing process limiter among
+the new history cases. No database, fixture build, sleep, poll or Git scan was
+added. Admission publishes one slot per event. Expiry advances through expired
+slots once. The recycle fixtures reuse the existing session Compose renders and
+Docker seed. The real fixture starts the broker with the other Compose services
+and looks up its ID in place of a separate container launch. The device checks
+reuse the host script case. These native Linux fixtures keep their limiters.
+The repair red run took 282 s including four builds. Share native builds for the
+full caller rows and compare their expanded TRX membership with the manifest.
+
 For CARD-2295, the Linux publication witness uses one private socket-fixture root and
 starts the actual fake launcher and one short-lived leaf. The success path starts
 one `mv` for exact-target publication and removes the old `dirname` child. The
