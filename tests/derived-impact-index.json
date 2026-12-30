@@ -60982,6 +60982,7 @@
     {
       "path": "src/Antiphon.Server.GitOperations/LinuxOwnedGitMembers.cs",
       "classes": [
+        "GitWorkspaceRepositoryProbeTests",
         "LinuxOwnedGitProcessTests",
         "RepositoryChildAdmissionTests"
       ]

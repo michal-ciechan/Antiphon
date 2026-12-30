@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using Antiphon.Observability;
+using Microsoft.Win32.SafeHandles;
 
 namespace Antiphon.Server.Infrastructure.Git;
 
@@ -331,28 +332,39 @@ internal sealed class LinuxProcOperations(Func<string, byte[]>? readEnvironment 
     internal static LinuxProcIdentity? ReadIdentityFile(int pid)
     {
         using var phase = AntiphonTrace.Span("git containment stat");
-        try
+        // A short-lived Git child can be reaped before Attach. Handle ENOENT at open
+        // so even an exit during lookup is ordinary absence, without an Exists race.
+        const int readOnlyCloseOnExec = 0x80000; // O_RDONLY | O_CLOEXEC
+        var path = "/proc/" + pid.ToString(CultureInfo.InvariantCulture) + "/stat";
+        var fd = Open(path, readOnlyCloseOnExec);
+        if (fd < 0)
         {
-            using var stream = File.OpenRead("/proc/" + pid.ToString(CultureInfo.InvariantCulture) + "/stat");
-            var buffer = new byte[4096];
-            var count = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
-            if (count == buffer.Length) throw new InvalidDataException("owned_git_stat_bound");
-            var text = Encoding.UTF8.GetString(buffer, 0, count);
-            var close = text.LastIndexOf(')');
-            if (close < 0) throw new InvalidDataException("owned_git_stat_invalid");
-            var fields = text[(close + 1)..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (fields.Length <= 19 || fields[0].Length != 1
-                || !int.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out var parent)
-                || !long.TryParse(fields[19], NumberStyles.None, CultureInfo.InvariantCulture, out var ticks))
-                throw new InvalidDataException("owned_git_stat_invalid");
-            return new(pid, parent, ticks, fields[0][0])
-            {
-                IsAgent = text.AsSpan(0, close).EndsWith("(ssh-agent", StringComparison.Ordinal)
-            };
+            var error = Marshal.GetLastPInvokeError();
+            if (error == 2) return null; // ENOENT
+            throw new IOException($"Cannot open {path}", new Win32Exception(error));
         }
-        catch (FileNotFoundException) { return null; }
-        catch (DirectoryNotFoundException) { return null; }
+
+        using var handle = new SafeFileHandle(fd, ownsHandle: true);
+        using var stream = new FileStream(handle, FileAccess.Read);
+        var buffer = new byte[4096];
+        var count = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+        if (count == buffer.Length) throw new InvalidDataException("owned_git_stat_bound");
+        var text = Encoding.UTF8.GetString(buffer, 0, count);
+        var close = text.LastIndexOf(')');
+        if (close < 0) throw new InvalidDataException("owned_git_stat_invalid");
+        var fields = text[(close + 1)..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (fields.Length <= 19 || fields[0].Length != 1
+            || !int.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out var parent)
+            || !long.TryParse(fields[19], NumberStyles.None, CultureInfo.InvariantCulture, out var ticks))
+            throw new InvalidDataException("owned_git_stat_invalid");
+        return new(pid, parent, ticks, fields[0][0])
+        {
+            IsAgent = text.AsSpan(0, close).EndsWith("(ssh-agent", StringComparison.Ordinal)
+        };
     }
+
+    [DllImport("libc", EntryPoint = "open", SetLastError = true)]
+    private static extern int Open(string path, int flags);
 
     public bool HasDisjointUserIds(int pid)
     {
