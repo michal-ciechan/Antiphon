@@ -124,7 +124,11 @@ public class AntiphonAppFixture
             _diagnostics?.Note($"[client-page] serving {_webRoot}");
         }
 
-        _isolatedSessionRunner = new IsolatedSessionRunner(GetRandomAvailablePort, FindRepositoryRoot(), modernPty: UseModernPty || DistillerCanary is not null || LandDelivery is not null);
+        _isolatedSessionRunner = new IsolatedSessionRunner(GetRandomAvailablePort, FindRepositoryRoot(),
+            modernPty: UseModernPty || DistillerCanary is not null || LandDelivery is not null)
+        {
+            DisableBuildSlotMemoryFloor = LandDelivery is not null
+        };
         var runnerStartup = _isolatedSessionRunner.StartAsync();
         var containerStartup = _container.StartAsync();
         try
