@@ -23,7 +23,7 @@ public sealed class LandIndexCustodyTests
     [Test]
     public Task Restart_after_gate_exit_joins_the_blocked_driver_before_admission()
     {
-        NativeWindowsGate.Require("Windows index descendants do not inherit the journal lock.");
+        NativeWindowsGate.Require("Windows job teardown after the recorded gate exits.");
         return RestartAsync(interruptJoin: true);
     }
 
@@ -71,9 +71,12 @@ public sealed class LandIndexCustodyTests
                 // WaitForExitAsync can see the exit code before Windows releases the
                 // worker's handles. Busy startup deliberately defers the whole join.
                 crash.Process.WaitForExit(OwnedProcessTree.ReapBoundMilliseconds).ShouldBeTrue();
-                var entry = entries.Single();
-                SpinWait.SpinUntil(() => RepositoryChildLock.Read(entry) == ChildLockState.Free,
-                    OwnedProcessTree.ReapBoundMilliseconds).ShouldBeTrue("crash worker still holds the child lock");
+                // Only the index tree now holds the journal lock. The worker's
+                // repository lease must be free for recovery to start.
+                using var lease = File.Open(Path.Combine(repo, ".git", "antiphon", "landing.lock"),
+                    FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                RepositoryChildLock.Read(entries.Single()).ShouldBe(ChildLockState.Held,
+                    "the journal must stay locked until the last Windows SDK process exits");
             }
             else
                 await crash.Process.WaitForExitAsync(budget.Token);
@@ -92,7 +95,7 @@ public sealed class LandIndexCustodyTests
             var details = string.Join(", ", log.Entries.Select(e => e.Message));
             var driverAliveAtReturn = Alive(child);
             var leafAliveAtReturn = Alive(leaf);
-            Alive(root).ShouldBeFalse();
+            Alive(root).ShouldBeFalse(details);
             operation.ChildOperation.ShouldNotBeNull().ShouldContain("index");
             operation.ChildProcessStartTicks.GetValueOrDefault().ShouldBeGreaterThan(0L);
             journal.ShouldNotBeNull();
