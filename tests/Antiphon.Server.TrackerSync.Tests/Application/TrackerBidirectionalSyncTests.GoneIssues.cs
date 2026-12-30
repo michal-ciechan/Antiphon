@@ -8,6 +8,7 @@ using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Server.Infrastructure.IssueTrackers;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
@@ -257,13 +258,16 @@ public partial class TrackerBidirectionalSyncTests
             return (issueRef.Card.Status, issueRef.LastKnownExternalState);
         }
 
-        private AppDbContext Open() => new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        private AppDbContext Open(params IInterceptor[] interceptors) =>
+            new(new DbContextOptionsBuilder<AppDbContext>(TestDbFixture.CreateDbContextOptions(schema.ConnectionString))
+                .AddInterceptors(interceptors).Options);
 
-        public async Task<TrackerSyncBoardResult> SyncAsync()
+        public async Task<TrackerSyncBoardResult> SyncAsync(params IInterceptor[] interceptors)
         {
             clock.Advance(TimeSpan.FromMinutes(5));
-            await using var db = Open();
-            var tracker = new GitHubIssuesTracker(new HttpClient(this, disposeHandler: false), time: clock);
+            await using var db = Open(interceptors);
+            using var client = new HttpClient(this, disposeHandler: false);
+            var tracker = new GitHubIssuesTracker(client, time: clock);
             return (await NewSut(db, tracker, clock).RunAsync(null, CancellationToken.None)).Boards.Single();
         }
 
@@ -289,9 +293,9 @@ public partial class TrackerBidirectionalSyncTests
         public static HttpResponseMessage Issue(int number, string state, string repository = "acme/app", string? title = null) =>
             Json(Payload(number, state, repository, title));
 
-        private static object Payload(int number, string state, string repository, string? title = null) => new
+        private static object Payload(int number, string state, string repository, string? title = null, string body = "") => new
         {
-            number, title = title ?? $"Issue {number}", body = "", state,
+            number, title = title ?? $"Issue {number}", body, state,
             labels = new[] { new { name = "status:backlog" } },
             html_url = $"https://github.test/{repository}/issues/{number}",
             repository_url = $"https://api.github.test/repos/{repository}",
@@ -414,6 +418,9 @@ public partial class TrackerBidirectionalSyncTests
 
         private async Task<HttpResponseMessage> DoAsync(HttpRequestMessage request, string path, CancellationToken ct)
         {
+            if (request.Method == HttpMethod.Post && path.EndsWith("/issues", StringComparison.Ordinal))
+                return await CreateIssueAsync(request, ct);
+
             var number = int.Parse(path.Split("/issues/")[1].Split('/')[0]);
             if (request.Method == HttpMethod.Patch
                 && JsonSerializer.Deserialize<JsonElement>(await request.Content!.ReadAsStringAsync(ct)).TryGetProperty("state", out var state))
