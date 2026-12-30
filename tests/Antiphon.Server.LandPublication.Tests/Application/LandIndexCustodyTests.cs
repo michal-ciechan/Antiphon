@@ -5,6 +5,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Infrastructure.Git;
 using Antiphon.SessionRunner;
 using Antiphon.Tests.TestHelpers;
+using Antiphon.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
@@ -17,7 +18,16 @@ namespace Antiphon.Tests.Application;
 public sealed class LandIndexCustodyTests
 {
     [Test]
-    public async Task Restart_joins_the_interrupted_driver_tree()
+    public Task Restart_joins_the_interrupted_driver_tree() => RestartAsync(interruptJoin: false);
+
+    [Test]
+    public Task Restart_after_gate_exit_joins_the_blocked_driver_before_admission()
+    {
+        NativeWindowsGate.Require("Windows index descendants do not inherit the journal lock.");
+        return RestartAsync(interruptJoin: true);
+    }
+
+    private static async Task RestartAsync(bool interruptJoin)
     {
         await using var harness = new LandingSafetyHarness();
         await harness.InitializeAsync();
@@ -45,15 +55,35 @@ public sealed class LandIndexCustodyTests
         var journal = entries.Length == 1 ? JsonNode.Parse(File.ReadAllText(entries[0])) : null;
         try
         {
+            root.ShouldNotBeNull();
+            if (OperatingSystem.IsWindows())
+            {
+                // Observe and clean up the exact processes even if Windows recycles a PID.
+                _ = root.SafeHandle;
+                _ = child.SafeHandle;
+                _ = leaf.SafeHandle;
+            }
             crash.Process.Kill(entireProcessTree: false);
             await crash.Process.WaitForExitAsync(budget.Token);
             Alive(child).ShouldBeTrue();
             Alive(leaf).ShouldBeTrue();
+            if (interruptJoin)
+            {
+                // Recovery signals the gate first. Interrupt it there while the driver
+                // is blocked on its own child, then start the next recovery.
+                root.Kill(entireProcessTree: false);
+                await root.WaitForExitAsync(budget.Token);
+            }
             var leases = new RepositoryMutationLease(fixture.Git);
             await leases.RecoverAtStartupAsync([repo], budget.Token);
-            Alive(child).ShouldBeFalse("restart left the index driver running");
+            if (interruptJoin)
+            {
+                await using var next = await leases.TryAcquireAsync(repo, budget.Token);
+                next.ShouldNotBeNull();
+                Alive(child).ShouldBeFalse("a new writer acquired the repository with the old index driver running");
+            }
+            Alive(child).ShouldBeFalse($"restart left the index driver running (gate exited={root.HasExited}, journals={Directory.GetFiles(Children(repo)).Length})");
             Alive(leaf).ShouldBeFalse("restart left the index driver's child running");
-            root.ShouldNotBeNull();
             Alive(root).ShouldBeFalse();
             operation.ChildOperation.ShouldNotBeNull().ShouldContain("index");
             operation.ChildProcessStartTicks.GetValueOrDefault().ShouldBeGreaterThan(0L);
