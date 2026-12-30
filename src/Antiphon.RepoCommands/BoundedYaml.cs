@@ -41,8 +41,8 @@ internal static class BoundedYaml
     }
 
     /// <summary>
-    /// Throws <see cref="YamlException"/> when an alias names an anchor that is still open (the alias is inside the node it
-    /// names), when the file expanded through its aliases has more than <paramref name="maxNodes"/> nodes, or when a node,
+    /// Throws <see cref="YamlException"/> when an alias has no preceding anchor or names a node that is still open,
+    /// when the file expanded through its aliases has more than <paramref name="maxNodes"/> nodes, or when a node,
     /// expanded through aliases, is deeper than <paramref name="maxDepth"/>. Text that is not YAML throws the parser's own
     /// <see cref="YamlException"/>. Never recurses.
     /// </summary>
@@ -62,9 +62,10 @@ internal static class BoundedYaml
                     anchors.Clear();
                     break;
                 case AnchorAlias alias:
-                    // An unknown anchor is left to YamlStream.Load, which reports it.
+                    // YamlStream resolves forward aliases later, too late to count their size and height here.
                     if (!anchors.TryGetValue(alias.Value.Value, out var target))
-                        break;
+                        throw new YamlException(alias.Start, alias.End,
+                            $"the alias *{alias.Value.Value} has no preceding anchor in this document");
                     if (target.Open)
                         throw new YamlException(alias.Start, alias.End,
                             $"the alias *{alias.Value.Value} is inside the node it names (an alias that contains itself)");
