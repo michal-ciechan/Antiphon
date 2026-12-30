@@ -2418,6 +2418,9 @@ public partial class AppDbContext : DbContext
             entity.Property(n => n.RequestId).IsRequired(false);
             entity.HasIndex(n => n.SourceEventId).IsUnique();
             entity.HasIndex(n => n.TaskId);
+            // Retention projects snapshot subjects on every page. Skip notes with no snapshot.
+            entity.HasIndex(n => n.TaskId, "IX_AgentTaskLandNotifications_WithSnapshot")
+                .HasFilter("\"CompletionSnapshotJson\" IS NOT NULL");
             entity.HasIndex(n => new { n.State, n.NextAttemptAt, n.Id });
             entity.HasOne<AgentTaskLandRequest>().WithMany().HasForeignKey(n => n.RequestId).IsRequired(false).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<AgentTaskEvent>().WithMany().HasForeignKey(n => n.SourceEventId).OnDelete(DeleteBehavior.Restrict);
@@ -2708,6 +2711,14 @@ public partial class AppDbContext : DbContext
             entity.Property(t => t.NextHandoff).HasMaxLength(400);
 
             entity.HasIndex(t => new { t.RootTaskId, t.CreatedAt }).HasDatabaseName("IX_AgentTasks_RootTaskId_CreatedAt");
+            // The retention reference projection only needs owners with a possible outgoing edge.
+            entity.HasIndex(t => t.Id, "IX_AgentTasks_WithTaskReferences")
+                .HasFilter("""
+                    "FollowUpOfTaskId" IS NOT NULL OR "RepairSourceTaskId" IS NOT NULL OR "ReviewSubjectTaskId" IS NOT NULL
+                    OR "VerificationSubjectTaskId" IS NOT NULL OR "WorktreeBaseTaskId" IS NOT NULL
+                    OR "RequestedWorktreeBaseTaskId" IS NOT NULL OR "WorktreeBasePreviewJson" IS NOT NULL
+                    OR "VerificationAdmissionJson" IS NOT NULL
+                    """);
             entity.HasIndex(t => t.Status).HasDatabaseName("IX_AgentTasks_Status");
             // CARD-1329. KeepSixShortfall groups every non-specialist task in the project
             // (open count plus MAX created and completed). IX_AgentTasks_Status does not
