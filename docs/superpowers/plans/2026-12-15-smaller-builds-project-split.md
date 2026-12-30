@@ -2616,9 +2616,64 @@ Without a price: C0824TransportLimiterTests, C1677RetentionServerTests, C1677Tem
 | Antiphon.Tests.Invariants.C0824TransportLimiterTests | Antiphon.Tests | Antiphon.Server.RunnerSettlement.Tests, as Antiphon.Tests.Application.C0824TransportLimiterTests |
 | Antiphon.Tests.Invariants.NativeWindowsFixtureGateTests | Antiphon.Tests | Antiphon.Server.Git.Tests |
 
+### Group 4f — Replies and settlement
+
+34 classes with 579 methods and 856 cases leave Antiphon.Tests for the new project Antiphon.Server.TaskReply.Tests, suite `server-task-reply`: what a delegate's reply does to its task. Turn ends, questions and answers, input and refinement, reports, settlement races, the completion note, and the recovery of all that after a restart. Nothing of this is built or run yet.
+
+**Against the cut.** SiblingToolReportBoundaryTests and SettlementLockOrderTests join the 31 classes of the cut that were left, and so does TaskCompletionRestartTests, which came with CARD-2865. DelegationQuestionDetectionTests shared a file with three classes that stay, so the first commit gives it a file of its own.
+
+**The nested harness comes along.** ClosingReportNudgeLifecycleTests, SiblingToolReportBoundaryTests, TaskCompletionRestartTests and TerminalTaskResidueTests use the workspace, the scope factory and the seeds inside AgentTaskReplyIntegrationTests. The members that group 4b left there as forwarders stay: they pass the database of the running case, and about 700 calls use them.
+
+**The project has a crash worker.** TaskCompletionRestartTests starts its own assembly again. So the project has its own TestWorkerModes, WorkerModeTests with two cases, and an assembly hook that runs a requested worker before the database opens. Antiphon.Tests keeps the worker of the check compaction. The parent of the crash worker waits for a ready file and stops the child, and the two `WorkerModeTests` read an exit code from a child that never starts a test session. Neither passes a report option.
+
+**Class teardowns.** No class has an After(Class), so ClassTeardownTrackerHooks is not compiled here. The assembly hook disposes the database through WebTestAssemblyBootstrap, as every other project does.
+
+**Shared files.** DecisionTempWorkspace, RecordingInterruptRunner and InMemoryDecisionQuestionFixture belong to the project. PickupFixture, GrokScreens, OverdueSweepHarness, InMemoryTaskReportTurnStore, WallRerouteFixture and the two process limiters are compiled by link, because other projects use them too.
+
+**The longest lane.** The whole run of Antiphon.Tests on the laptop on 2026-12-30 adds up to 2,351 seconds for AgentTaskReplyIntegrationTests, which runs up to four wide on the git lane: about 10 minutes. The strict lane has BlockedReplyReportRetentionTests with 173 seconds, ContinuationSettlementTests with 157 and the six crash cases. All cases with a time add up to 53 minutes, four wide, and the classes that run alone come after them. An estimate for the whole project is 16 to 20 minutes. No limiter, key, marker or category changes.
+
+Without a price: AgentTaskDeadSessionReconciliationTests, AgentTaskDecisionQuestionApiTests, AgentTaskDecisionQuestionTests, AgentTaskDecisionQuestionUnitTests, AgentTaskInputServiceUnitTests, AgentTaskMidTurnRefineTests, AgentTaskSettlementRaceTests, CardTaskSettlementUnitTests, ClosingReportNudgeLifecycleTests, DelegateBindRefusalRecoveryTests, DelegateBindRefusalRecoveryUnitTests, DelegationQuestionDetectionTests, InternalDecisionPolicyTests, PublishedCardCompletionUnitTests, SettlementLockOrderTests, SiblingToolReportBoundaryTests, TaskCompletionRestartTests, TaskReportFloorIndexTests, TaskReportTurnSelectorTests, TaskReportTurnSelectorUnitTests, TerminalTaskResidueTests.
+
+| Class | Old project | New project |
+|---|---|---|
+| Antiphon.Tests.Application.AgentTaskAnswerTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.AgentTaskCatchUpSettlementTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.AgentTaskDeadSessionReconciliationTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.AgentTaskDecisionQuestionApiTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.AgentTaskDecisionQuestionIntegrationTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.AgentTaskDecisionQuestionTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.AgentTaskDecisionQuestionUnitTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.AgentTaskInputFallbackTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.AgentTaskInputServiceUnitTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.AgentTaskInputSpillTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.AgentTaskInternalDecisionLifecycleTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.AgentTaskMidTurnRefineTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.AgentTaskRefineTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.AgentTaskReplyIntegrationTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.AgentTaskReplyOverlayTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.AgentTaskSettlementRaceTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.BlockedReplyReportRetentionTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.CardTaskSettlementTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.CardTaskSettlementUnitTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.ClosingReportNudgeLifecycleTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.ContinuationSettlementTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.DelegateBindRefusalRecoveryTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.DelegateBindRefusalRecoveryUnitTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.DelegationQuestionDetectionTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.InternalDecisionPolicyTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.PublishedCardCompletionTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.PublishedCardCompletionUnitTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.SettlementLockOrderTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.SiblingToolReportBoundaryTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.TaskCompletionRestartTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.TaskReportFloorIndexTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.TaskReportTurnSelectorTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.TaskReportTurnSelectorUnitTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+| Antiphon.Tests.Application.TerminalTaskResidueTests | Antiphon.Tests | Antiphon.Server.TaskReply.Tests |
+
 ### What stays in Antiphon.Tests — the decision of 2026-12-30
 
-After group 5b only batch 4f still leaves, when CARD-2865 is on master. The other batches of the cut stay. The numbers are from the inventory on 21b20ccbd1: 652 of the 1,099 code commits of three days selected a class of Antiphon.Tests.
+Batch 4f is the last one that leaves. The other batches of the cut stay. The numbers are from the inventory on 21b20ccbd1: 652 of the 1,099 code commits of three days selected a class of Antiphon.Tests.
 
 | What stays | Classes | Cases | Why |
 |---|---:|---:|---|
@@ -2665,7 +2720,7 @@ Five linked mirror classes have no file here and are not in the table.
 | 6 | 4d | Task create, list, capability, pricing. Prepared on refactor/split-group4d-task-create | 42 | 552 | 521 | 23 | 20 |
 | 7 | 5b | The last users of the gateway and the chat adapters. Prepared on refactor/split-group5b-freeing | 5 | 28 | - | 5 | - |
 | 8 | 5b | Worktrees, git and the host clean-up. Prepared on refactor/split-group5b-worktrees | 26 | 375 | 289 | 20 | 10 |
-| 9 | 4f | Replies and settlement, after CARD-2865 | 32 | 747 | 1,622 | 18 | 40 |
+| 9 | 4f | Replies and settlement, after CARD-2865. Prepared on refactor/split-group4f-task-reply | 34 | 856 | 1,389 | 21 | 40 |
 | stays | 4e | The dispatcher core and the recovery boundary | 23 | 847 | 3,605 | 17 | 48 |
 | stays | live | The live canaries | 23 | 92 | 7 | 22 | 1 |
 | stays | 5b | The other classes of hosting, retention, disk and the small areas | 74 | 754 | - | - | - |
@@ -2708,45 +2763,34 @@ The replies and the dispatcher were changed 40 and 48 times in the last week. Th
 
 So Antiphon.Tests could shrink to about 63 classes with 678 cases, and to 25 with 422 if the rules moved too. The decision of 2026-12-30 above stops earlier.
 
-### After group 5b — Map of what Antiphon.Tests still holds
+### After group 4f — Map of what Antiphon.Tests still holds
 
-255 classes with about 2,369 methods and 3,635 cases. The total is a new count. The rows are the count after group 1 without the classes that left since, so they do not add up to it exactly. The column "Names no server type" of the rows that lost classes in groups 3 and 5b was not counted again and is empty there. MatrixChildReceiptTests, which left with group 2, is still in the row of its old area. It takes the larger of two counts, the source text and the last discovery, because a data source can run code. Seconds are the sum of the last recorded class costs, and only a third of the classes have one. Heat counts the commits since 2026-12-12, without the split commits and without commits that touch more than 30 files: quiet is below 8, warm below 20, hot from 20. It matters less now, because the landings are short and the other sessions pause for them.
+222 classes with about 1,739 methods and 2,884 cases, without the classes of the folder Checkpoints. Every row is a new count, so the rows add up. A class counts with the larger of two numbers, the source text and an earlier discovery, because a data source can run code. Seconds are the sum of the last recorded class costs, and only a third of the classes have one. Heat counts the commits since 2026-12-12, without the split commits and without commits that touch more than 30 files: quiet is below 8, warm below 20, hot from 20.
 
-| Group | Area | Classes | Methods | Cases | Names no server type | Seconds | Heat |
-|---|---|---:|---:|---:|---:|---:|---|
-| 1 | **Without the server** | done | | | | | |
-| 2 | **Landing, what is left** | 6 | 33 | 75 | | | |
-| | Classes that wait for another group | 6 | 33 | 75 | | | |
-| 3 | **Sessions and runners** | 29 | 134 | 162 |  | 131 |  |
-| | Session runtime | 2 | 9 | 9 |  | - | hot |
-| | Grok, Codex and Claude | 22 | 73 | 75 |  | 7 | hot |
-| | Runner and phone home | 1 | 1 | 1 |  | 4 | hot |
-| | Session queue | 3 | 47 | 49 |  | 120 | hot |
-| | Standing sessions and specialists | 1 | 4 | 28 |  | - | warm |
-| 4 | **Dispatch and replies** | 60 | 961 | 1749 | | 5458 | |
-| | Dispatcher | 27 | 400 | 970 | | 4043 | hot |
-| | Task reply and settlement | 29 | 504 | 708 | 0 | 1214 | hot |
-| | Task create and list | 1 | 11 | 11 | 0 | - | hot |
-| | Channels and distillation | 1 | 21 | 33 | | - | quiet |
-| | Parking and task ceilings | 2 | 27 | 27 | 0 | 201 | quiet |
-| 5 | **The rest** | 162 | 1247 | 1663 |  | 802 |  |
-| | Platform and hosting | 40 | 308 | 374 |  | 68 | hot |
-| | Review evidence | 15 | 59 | 138 |  | - | warm |
-| | Test infrastructure | 37 | 253 | 384 |  | 637 | hot |
-| | Server2 and Docker scripts | 9 | 229 | 262 | | 20 | quiet |
-| | Retention and disk | 7 | 74 | 121 |  | 9 | warm |
-| | Repository guards | 39 | 223 | 281 | | 11 | hot |
-| | Operator CLI | 1 | 8 | 10 | | 19 | quiet |
-| | Nightly, rc and release | 5 | 29 | 28 | | 8 | warm |
-| | Desktop scripts | 2 | 8 | 8 | | - | quiet |
-| | Repository mirrors | 3 | 30 | 30 | 30 | - | quiet |
-| | Cards and boards | 3 | 18 | 18 | 0 | 30 | quiet |
-| | Expectations | 1 | 8 | 9 | 0 | - | quiet |
-
-The order is the order of the groups. What is left of group 3 are the 29 classes that stay, in the section above, and MatrixChildReceiptTests, which left already.
-
-**What groups 4 and 5 find in Support now.** The worlds of the review evidence and the completion (C544World and its rig), RunnerSyncKit, RemoteWorkspacePreparerFixture, RefOnlyDispatchFixture, RunnerSettlementWorld, DefaultRunnerKit, the agent control and supervision fixtures, InternalDecisionFixtures, DispatchBaseGuardFixture, DecisionQuestionTestService, and the session state, transcript and launch fixtures of 3b. LoadTimeoutParallelLimit and AbsenceCertificateShape stay compiled by link.
-
-**What group 4 still has to bring itself.** The rest of the harness nested in AgentTaskReplyIntegrationTests: SiblingToolReportBoundaryTests and TerminalTaskResidueTests use it, and the second waits for it since group 2. Its scope factory and its seeds are in Support since group 4b, the seeds of the dispatch base since group 4a.
+| Area | Classes | Methods | Cases | Seconds | Heat |
+|---|---:|---:|---:|---:|---|
+| Dispatcher | 26 | 377 | 950 | 4,043 | hot |
+| Test infrastructure | 37 | 250 | 387 | 637 | hot |
+| Platform and hosting | 40 | 311 | 380 | 68 | hot |
+| Repository guards | 36 | 214 | 285 | 1 | hot |
+| Server2 and Docker scripts | 9 | 191 | 262 | 20 | quiet |
+| Review evidence | 15 | 59 | 138 | - | warm |
+| Retention and disk | 7 | 74 | 121 | 9 | warm |
+| Grok, Codex and Claude | 22 | 73 | 75 | 7 | hot |
+| Session queue | 3 | 43 | 49 | 102 | hot |
+| Landing | 4 | 22 | 37 | 94 | warm |
+| Desktop legacy release | 1 | 8 | 35 | - | quiet |
+| Channels and distillation | 1 | 21 | 33 | - | quiet |
+| Nightly, rc and release | 5 | 26 | 29 | 8 | warm |
+| Standing sessions and specialists | 1 | 4 | 28 | - | warm |
+| Cards and boards | 3 | 18 | 18 | 30 | quiet |
+| Task create and list | 1 | 11 | 11 | - | hot |
+| Operator CLI | 1 | 3 | 10 | 19 | quiet |
+| Session runtime | 2 | 9 | 9 | - | hot |
+| Expectations | 1 | 8 | 9 | - | quiet |
+| Desktop scripts | 2 | 8 | 8 | - | quiet |
+| No area yet | 3 | 6 | 7 | - |  |
+| Parking and task ceilings | 1 | 2 | 2 | 26 | quiet |
+| Runner and phone home | 1 | 1 | 1 | 4 | hot |
 
 The cut of groups 4 and 5, their order and what stays for good are in the section above.
