@@ -215,6 +215,11 @@ public sealed class RunnerCustodyLedger
         var host = Store.ReadRecord<VerificationHostIdentity>(binding, "host-identity.json");
         if (host is null) return null;
         RequireHost(binding, host);
+        return ReadProducer(binding, host);
+    }
+
+    private VerificationCustodyStatus? ReadProducer(VerificationExecutionBinding binding, VerificationHostIdentity host)
+    {
         if (Store.ReadReceipt(binding, host, accepted: false) is not { } bytes) return null;
         return new(binding, Store.ValidateReceipt(bytes, binding, host).Disposition, null, host, bytes);
     }
@@ -228,9 +233,8 @@ public sealed class RunnerCustodyLedger
     }
 
     /// <summary>
-    /// Explicit dead-host Linux release. Always Unknown. Never a receipt. A kill happens only
-    /// for the recorded container after the seal, namespace, and host identity all match and
-    /// that host pid is gone.
+    /// Prefer a producer receipt to Linux recovery. A kill requires the sealed, recorded
+    /// container, matching namespace and host identity, and a dead host. A kill alone is Unknown.
     /// </summary>
     public VerificationCustodyStatus ReleaseDeadHost(VerificationExecutionBinding binding)
     {
@@ -261,7 +265,12 @@ public sealed class RunnerCustodyLedger
         }
         if (liveNamespace != ns.NamespaceId)
             return Unavailable(binding);
-        if (!_recovery.HostGone(host.HostPid, host.HostStartTimeUtc))
+        var gone = _recovery.HostGone(host.HostPid, host.HostStartTimeUtc);
+        // A pipe failure can hide a saved reply. The producer can also publish between the
+        // caller's read and this liveness check. Once gone, it can no longer publish.
+        if (ReadProducer(binding, host) is { } producer)
+            return Accept(producer);
+        if (!gone)
             return new(binding, VerificationCustodyState.Unknown, "custody_host_still_present", host);
 
         PtyTerminationObservation kill = new(false, 0);
