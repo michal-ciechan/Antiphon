@@ -354,7 +354,7 @@ public partial class TrackerBidirectionalSyncTests
                     open.Add(element);
             }
 
-            return Json(open);
+            return allStates && LongHistory ? WithNext(request, ListPage(request), Json(open)) : Json(open);
         }
 
         private async Task<HttpResponseMessage> PagedListAsync(HttpRequestMessage request, CancellationToken ct)
