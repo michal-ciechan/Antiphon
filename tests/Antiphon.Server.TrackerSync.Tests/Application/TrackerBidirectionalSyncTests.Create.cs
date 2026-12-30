@@ -124,7 +124,7 @@ public partial class TrackerBidirectionalSyncTests
         var cardId = await world.EnableExportAsync();
         world.LongHistory = longHistory;
         world.Write = () => GoneWorld.Status(System.Net.HttpStatusCode.UnprocessableEntity);
-        (await world.SyncAsync()).Skips.ShouldHaveSingleItem().ShouldContain("422");
+        var refused = await world.SyncAsync();
         world.Write = null;
 
         var early = await world.SyncAsync();
@@ -140,6 +140,7 @@ public partial class TrackerBidirectionalSyncTests
         late.Skips.ShouldBeEmpty();
         (await world.LinkAsync(cardId)).ShouldBe("acme/app#1");
         world.Issues.Keys.ShouldBe([1]);
+        refused.Skips.ShouldHaveSingleItem().ShouldContain("422");
     }
 
     [Test]
