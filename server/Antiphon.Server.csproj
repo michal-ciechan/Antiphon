@@ -73,6 +73,7 @@
     <InternalsVisibleTo Include="Antiphon.Server.DispatchPipeline.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.StackContracts.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.TaskCreate.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.TaskReply.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Tui" />
     <InternalsVisibleTo Include="Antiphon.Agents.Codex.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Support" />

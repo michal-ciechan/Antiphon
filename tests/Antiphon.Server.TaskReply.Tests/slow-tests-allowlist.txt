@@ -1,0 +1,4 @@
+# CARD-1472: real Git, isolated PostgreSQL and reply settlement under repository lease contention.
+Antiphon.Tests.Application.BlockedReplyReportRetentionTests
+# CARD-0613: real dispatch, real divergent Git history, settlement and a 12-row delivery-recovery matrix.
+Antiphon.Tests.Application.ContinuationSettlementTests

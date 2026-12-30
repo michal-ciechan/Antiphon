@@ -87,7 +87,7 @@ public sealed partial class ImpactedClassesSelectorTests
         using var json = JsonDocument.Parse(selected.Stdout);
         Strings(json.RootElement, "kinds").ShouldContain("input-delivery-uncertainty", path);
         var filters = FilterRows(json.RootElement, "filters");
-        AssertProjectOf(filters, "AgentTaskMidTurnRefineTests", "tests/Antiphon.Tests");
+        AssertProjectOf(filters, "AgentTaskMidTurnRefineTests", "tests/Antiphon.Server.TaskReply.Tests");
         AssertProjectOf(filters, "GrokRulesCompactionRecoveryTests", "tests/Antiphon.Server.Sessions.Tests");
         AssertProjectOf(filters, "GrokRulesReadyOrderingTests", "tests/Antiphon.Server.Sessions.Tests");
         AssertProjectOf(filters, "AttentionServiceTests", "tests/Antiphon.Server.Attention.Tests");
@@ -463,11 +463,8 @@ public sealed partial class ImpactedClassesSelectorTests
 
     private static readonly string[] ExpectationClasses = ["ExpectationDebtTests"];
 
-    // CARD-1820. Undeclared classes stay on this Linux row. The hand windows:only e2e class does not.
-    private const string LandNotificationDerivedFilter =
-        "/*/*/(AgentTaskReplyIntegrationTests*)"
-        // CARD-2422: the layering-guard row selects the guard for every server source path.
-        + "|(C1729LayeringGuardTests*)/*";
+    // CARD-2422: the layering-guard row selects the guard for every server source path.
+    private const string LandNotificationDerivedFilter = "/*/*/(C1729LayeringGuardTests*)/*";
 
     private const string LandDeliveryDerivedFilter =
         "/*/*/(AgentTaskLandHeldNotificationTests*)|(AgentTaskLandMonitoringTests*)"
@@ -610,6 +607,7 @@ public sealed partial class ImpactedClassesSelectorTests
                 "/*/*/(C2878PruneTests*)|(CompletionNoteDurableSweepTests*)|(LegacyCheckNotePublicationTests*)|(LinkedUnattemptedQueueWakeTests*)/*"),
             ("tests/Antiphon.Server.Sessions.Tests", "/*/*/(SessionRuntimeActionRoutingTests*)/*"),
             ("tests/Antiphon.Server.TaskParking.Tests", "/*/*/(BlockedTaskParkDeliveryTests*)/*"),
+            ("tests/Antiphon.Server.TaskReply.Tests", "/*/*/(AgentTaskReplyIntegrationTests*)/*"),
             ("tests/Antiphon.Server.WorktreeCleanup.Tests", "/*/*/(WorktreeLandingCleanupRetryTests*)/*"),
             ("tests/Antiphon.Tests", LandNotificationDerivedFilter),
         ]);
@@ -1069,7 +1067,7 @@ public sealed partial class ImpactedClassesSelectorTests
     public async Task C1819_antiphon_tests_edit_selects_the_lane_category_guard()
     {
         await AssertFakeDiff(
-            "tests/Antiphon.Tests/Application/ContinuationSettlementTests.cs",
+            "tests/Antiphon.Tests/Application/WatchdogServiceTests.cs",
             "test-lane-category",
             "TestLaneCategoryGuardTests",
             windows: false);

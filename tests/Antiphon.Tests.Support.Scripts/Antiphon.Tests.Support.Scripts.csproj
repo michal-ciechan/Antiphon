@@ -24,6 +24,7 @@
     <InternalsVisibleTo Include="Antiphon.Server.ReviewEvidence.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.StackContracts.Tests" />
     <InternalsVisibleTo Include="Antiphon.Server.TaskCreate.Tests" />
+    <InternalsVisibleTo Include="Antiphon.Server.TaskReply.Tests" />
     <InternalsVisibleTo Include="Antiphon.Tests.Scripts" />
     <InternalsVisibleTo Include="Antiphon.Tests.Release" />
     <InternalsVisibleTo Include="Antiphon.Tests.Tui" />

@@ -30,14 +30,10 @@ Antiphon.Tests.TestHelpers.TestDbFixtureLazyInitializationTests
 Antiphon.Tests.Invariants.TestDbFixtureLazyInitializationInvariantTests
 # CARD-0872: isolated queue and HTTP fixture with a real seven-second Herdr reply, 20.6s cold on Linux.
 Antiphon.Tests.Application.HerdrQueueReplyTests
-# CARD-0613: real dispatch, real divergent Git history, settlement and a 12-row delivery-recovery matrix.
-Antiphon.Tests.Application.ContinuationSettlementTests
 
 # CARD-1061: native NTFS junction lifecycle and bounded child process/pipe cleanup.
 Antiphon.Tests.TestHelpers.DirectoryLinkFixtureWindowsTests
 
-# CARD-1472: real Git, isolated PostgreSQL and reply settlement under repository lease contention.
-Antiphon.Tests.Application.BlockedReplyReportRetentionTests
 # CARD-1420: owned PostgreSQL containers, full migration, schema dumps and snapshot restore parity.
 Antiphon.Tests.TestHelpers.TestSchemaSnapshotTests
 

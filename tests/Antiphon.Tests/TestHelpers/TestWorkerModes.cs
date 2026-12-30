@@ -4,6 +4,5 @@ namespace Antiphon.Tests.TestHelpers;
 internal static class TestWorkerModes
 {
     internal static WorkerModes Modes { get; } = new(
-        new WorkerMode(Application.TaskCompletionCrashWorker.Marker, Application.TaskCompletionCrashWorker.RunAsync),
         new WorkerMode(CheckCompactionCrashWorker.Marker, CheckCompactionCrashWorker.RunAsync));
 }

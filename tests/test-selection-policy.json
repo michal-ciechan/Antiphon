@@ -599,6 +599,15 @@
     },
     {
       "partition": "",
+      "pattern": "^tests/Antiphon\\.Server\\.TaskReply\\.Tests/.*$",
+      "sets": [
+        "server.task-reply"
+      ],
+      "full": false,
+      "id": "P-SERVER-TASK-REPLY"
+    },
+    {
+      "partition": "",
       "pattern": "^tests/Antiphon\\.Server\\.StackContracts\\.Tests/.*$",
       "sets": [
         "server.stack-contracts"
@@ -5532,6 +5541,34 @@
       "members": [],
       "prerequisites": [],
       "id": "server.task-create",
+      "platforms": [
+        "any"
+      ],
+      "resources": {
+        "vendorExecutable": "none",
+        "interaction": "none",
+        "api": "none",
+        "browser": false,
+        "desktopUi": false,
+        "nativePty": false,
+        "postgres": true,
+        "docker": true,
+        "broker": false
+      }
+    },
+    {
+      "categories": [],
+      "eligibility": "unattended",
+      "dependsOn": [],
+      "remainderProjects": [
+        "tests/Antiphon.Server.TaskReply.Tests/Antiphon.Server.TaskReply.Tests.csproj"
+      ],
+      "sourceInputs": [],
+      "reason": "Smaller builds group 4f selects the reply, question, input and settlement tests on edits of their project. Server edits stay on their own rules.",
+      "owner": "smaller-builds",
+      "members": [],
+      "prerequisites": [],
+      "id": "server.task-reply",
       "platforms": [
         "any"
       ],

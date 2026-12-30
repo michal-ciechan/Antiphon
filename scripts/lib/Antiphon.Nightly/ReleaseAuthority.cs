@@ -351,6 +351,7 @@ namespace Antiphon.Nightly
             ("tests/Antiphon.Server.StandingSessions.Tests/Antiphon.Server.StandingSessions.Tests.csproj", "server-standing-sessions"),
             ("tests/Antiphon.Server.TaskParking.Tests/Antiphon.Server.TaskParking.Tests.csproj", "server-task-parking"),
             ("tests/Antiphon.Server.TaskCreate.Tests/Antiphon.Server.TaskCreate.Tests.csproj", "server-task-create"),
+            ("tests/Antiphon.Server.TaskReply.Tests/Antiphon.Server.TaskReply.Tests.csproj", "server-task-reply"),
             ("tests/Antiphon.Server.StackContracts.Tests/Antiphon.Server.StackContracts.Tests.csproj", "server-stack-contracts"),
             ("tests/Antiphon.Server.DispatchPipeline.Tests/Antiphon.Server.DispatchPipeline.Tests.csproj", "server-dispatch-pipeline"),
             ("tests/Antiphon.Server.DispatchBase.Tests/Antiphon.Server.DispatchBase.Tests.csproj", "server-dispatch-base"),

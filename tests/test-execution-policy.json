@@ -80,6 +80,7 @@
     "server-standing-sessions",
     "server-task-parking",
     "server-task-create",
+    "server-task-reply",
     "server-stack-contracts",
     "server-dispatch-pipeline",
     "server-dispatch-base",
@@ -179,6 +180,7 @@
         "server-standing-sessions",
         "server-task-parking",
         "server-task-create",
+        "server-task-reply",
         "server-stack-contracts",
         "server-dispatch-pipeline",
         "server-dispatch-base",
@@ -283,6 +285,7 @@
         "server-standing-sessions",
         "server-task-parking",
         "server-task-create",
+        "server-task-reply",
         "server-stack-contracts",
         "server-dispatch-pipeline",
         "server-dispatch-base",
@@ -2927,6 +2930,7 @@
     "tests/Antiphon.Server.StandingSessions.Tests/Antiphon.Server.StandingSessions.Tests.csproj",
     "tests/Antiphon.Server.TaskParking.Tests/Antiphon.Server.TaskParking.Tests.csproj",
     "tests/Antiphon.Server.TaskCreate.Tests/Antiphon.Server.TaskCreate.Tests.csproj",
+    "tests/Antiphon.Server.TaskReply.Tests/Antiphon.Server.TaskReply.Tests.csproj",
     "tests/Antiphon.Server.StackContracts.Tests/Antiphon.Server.StackContracts.Tests.csproj",
     "tests/Antiphon.Server.DispatchPipeline.Tests/Antiphon.Server.DispatchPipeline.Tests.csproj",
     "tests/Antiphon.Server.DispatchBase.Tests/Antiphon.Server.DispatchBase.Tests.csproj",
@@ -3540,6 +3544,13 @@
       "name": "Antiphon.Server.TaskCreate.Tests",
       "processGroup": "native-dotnet",
       "assembly": "Antiphon.Server.TaskCreate.Tests",
+      "mode": "unattended"
+    },
+    "server-task-reply": {
+      "project": "tests/Antiphon.Server.TaskReply.Tests/Antiphon.Server.TaskReply.Tests.csproj",
+      "name": "Antiphon.Server.TaskReply.Tests",
+      "processGroup": "native-dotnet",
+      "assembly": "Antiphon.Server.TaskReply.Tests",
       "mode": "unattended"
     },
     "server-stack-contracts": {
@@ -4281,6 +4292,12 @@
       "consumers": [],
       "project": "tests/Antiphon.Server.TaskCreate.Tests/Antiphon.Server.TaskCreate.Tests.csproj",
       "reason": "Smaller builds group 4d gives the tests that create, list, price and retry delegated tasks their own nightly and rc suite."
+    },
+    {
+      "role": "primary",
+      "consumers": [],
+      "project": "tests/Antiphon.Server.TaskReply.Tests/Antiphon.Server.TaskReply.Tests.csproj",
+      "reason": "Smaller builds group 4f gives the replies of delegated tasks and their settlement their own nightly and rc suite."
     },
     {
       "role": "primary",
