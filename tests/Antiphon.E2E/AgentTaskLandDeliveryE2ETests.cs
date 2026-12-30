@@ -203,9 +203,28 @@ public class AgentTaskLandDeliveryE2ETests
     [Test]
     public Task C467_RetainedEvidenceCompletesCleanup() => C467_V29_RealOutcomeProducerMatrix("retained-evidence");
 
+    private static async Task StartOutcomeFixtureAsync(Func<Task> initialize)
+    {
+        // The isolated runner inherits this at startup. Keep its lease and CPU cap for
+        // Owned.csproj, but don't make the outcome depend on free desktop memory.
+        const string floor = "SessionRunner__BuildSlots__MinAvailableMemoryMb";
+        var previous = Environment.GetEnvironmentVariable(floor);
+        try
+        {
+            Environment.SetEnvironmentVariable(floor, "0");
+            await initialize();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(floor, previous);
+        }
+    }
+
     private async Task C467_V29_RealOutcomeProducerMatrix(string outcome)
     {
-        await using var f = new LandDeliveryFixture(); await f.InitializeAsync(); await f.ArrangeOutcomeAsync(outcome);
+        await using var f = new LandDeliveryFixture();
+        await StartOutcomeFixtureAsync(() => f.InitializeAsync());
+        await f.ArrangeOutcomeAsync(outcome);
         var request = await f.RequestAsync(); await f.ReleaseExecutionAsync();
         var note = await f.ReceiptAsync(outcome == "conflict" ? LandNotificationKind.Conflict : LandNotificationKind.Outcome,
             requestId: request);
