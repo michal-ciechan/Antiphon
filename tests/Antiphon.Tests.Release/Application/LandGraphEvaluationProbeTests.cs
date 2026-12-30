@@ -50,6 +50,32 @@ public sealed partial class LandGraphEvaluationTests
         repo.AssertUntouched();
     }
 
+    [Test]
+    [Timeout(300_000)]
+    public async Task C2897_SeparateProjectsKeepTheirOwnProbeDiagnostics()
+    {
+        static string ProjectWithProbe(string name) => SdkProject($"""
+            <PropertyGroup Condition="Exists('$(MSBuildThisFileDirectory)../docs/{name}.md')">
+              <ProbeWitness>present</ProbeWitness>
+            </PropertyGroup>
+            """);
+        await using var repo = await AuditRepo.CreateAsync(new()
+        {
+            ["One/One.csproj"] = ProjectWithProbe("one"),
+            ["Two/Two.csproj"] = ProjectWithProbe("two"),
+        });
+
+        var run = await repo.RunToolAsync();
+
+        run.ExitCode.ShouldBe(1, run.Text);
+        var probes = run.Lines.Select(line => line.Replace('\\', '/')).ToArray();
+        probes.ShouldContain(line => line.StartsWith("refused: One/One.csproj file-probe ", StringComparison.Ordinal)
+                                  && line.Contains("/docs/one.md", StringComparison.Ordinal), run.Text);
+        probes.ShouldContain(line => line.StartsWith("refused: Two/Two.csproj file-probe ", StringComparison.Ordinal)
+                                  && line.Contains("/docs/two.md", StringComparison.Ordinal), run.Text);
+        run.Lines.ShouldNotContain("approved", run.Text);
+    }
+
     // V-12: direct property functions bypass MSBuild's recording file system.
     [Test]
     [Arguments("README.md", false)]

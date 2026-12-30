@@ -13,13 +13,14 @@ internal sealed class RecordingFileSystem(string repo) : MSBuildFileSystemBase
     private readonly ConcurrentDictionary<string, string> _realPaths = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string?> _linkTargets = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _refusals = new(StringComparer.Ordinal);
-    public string? Owner { get; set; }
+    private readonly AsyncLocal<string?> _owner = new();
+    public string? Owner { get => _owner.Value; set => _owner.Value = value; }
     public IEnumerable<string> Refusals => _refusals.Keys;
 
     // Share component reads between the recorder and policy checks within this filesystem view.
     // Both dictionaries die with the pass, so absence in the source never stands in for the copy.
     public string ResolvePath(string path) =>
-        _realPaths.GetOrAdd(path, p => SolutionAudit.RealPath(p, LinkTarget));
+        _realPaths.GetOrAdd(path, static (p, fs) => SolutionAudit.RealPath(p, fs.LinkTarget), this);
 
     private string? LinkTarget(string path) => _linkTargets.GetOrAdd(path, SolutionAudit.ReadLinkTarget);
 
