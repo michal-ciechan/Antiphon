@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Build.Construction;
 using Microsoft.Build.Definition;
@@ -138,15 +139,15 @@ internal static class SolutionAudit
             enableTargetOutputLogging: false);
         var fileSystem = new RecordingFileSystem(repo);
         var context = EvaluationContext.Create(EvaluationContext.SharingPolicy.Shared, fileSystem);
-        var refusals = new SortedSet<string>(StringComparer.Ordinal);
-        var evaluated = 0;
-        var realRepo = fileSystem.ResolvePath(repo);
-        var inputs = new BuildInputPolicy(repo, sdkDirectory, tracked, fileSystem.ResolvePath);
-        var evaluatedProjects = new HashSet<string>(BuildInputPolicy.PathComparer);
-        var evaluations = new HashSet<string>(StringComparer.Ordinal);
+        var refusals = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
+        Func<string, string> realPath = fileSystem.ResolvePath;
+        var realRepo = realPath(repo);
+        var inputs = new BuildInputPolicy(repo, sdkDirectory, tracked, realPath);
+        var evaluatedProjects = new ConcurrentDictionary<string, byte>(BuildInputPolicy.PathComparer);
+        var evaluations = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
         var memberConfiguration = new Dictionary<string, (string? Configuration, string? Platform)>(BuildInputPolicy.PathComparer);
-        var outsideSolution = new SortedSet<string>(StringComparer.Ordinal);
-        var explicitMemberConfiguration = new SortedSet<string>(StringComparer.Ordinal);
+        var outsideSolution = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
+        var explicitMemberConfiguration = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
 
         // Membership is complete before any project is evaluated. A ProjectReference is resolved
         // while its parent is evaluated, and that parent can appear earlier in the solution than
@@ -184,18 +185,22 @@ internal static class SolutionAudit
             solutionProjects.Add((absolutePath, globals));
         }
 
-        foreach (var (path, globals) in solutionProjects)
-            evaluated += Evaluate(path, globals);
+        // Workers share the pass's read caches. Evaluation keys are claimed before any loading,
+        // so a reference cycle or overlap between solution members never waits or evaluates twice.
+        Parallel.ForEach(solutionProjects, new ParallelOptions
+        {
+            MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount)
+        }, entry => Evaluate(entry.Path, entry.Globals));
 
-        int Evaluate(string projectPath, Dictionary<string, string> globals)
+        void Evaluate(string projectPath, Dictionary<string, string> globals)
         {
             projectPath = MsBuildFullPath(projectPath);
             // A cycle or a second solution entry must not repeat the same evaluation. Different
             // global properties still need their own evaluation (including each target framework).
             var key = projectPath + "\0" + string.Join('\0', globals.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase)
                 .Select(p => p.Key.ToUpperInvariant() + "=" + p.Value));
-            if (!evaluations.Add(key)) return 0;
-            evaluatedProjects.Add(projectPath);
+            if (!evaluations.TryAdd(key, 0)) return;
+            evaluatedProjects.TryAdd(projectPath, 0);
             var started = Stopwatch.GetTimestamp();
             Project? project;
             fileSystem.Owner = Display(repo, projectPath);
@@ -215,18 +220,20 @@ internal static class SolutionAudit
             try
             {
                 errors.ThrowIfAny(projectPath);
-                inputs.Check(project, refusals);
+                var projectRefusals = new SortedSet<string>(StringComparer.Ordinal);
+                inputs.Check(project, projectRefusals);
                 var checkedInputs = Stopwatch.GetTimestamp();
                 var items = project.AllEvaluatedItems.Select(item => (Item: item, Path: item.GetMetadataValue("FullPath"))).ToArray();
                 snapshot.Add(project, globals, items);
                 foreach (var (item, itemPath) in items)
                 {
                     var fullPath = SkippablePath(repo, realRepo, itemPath,
-                        Path.Combine(project.DirectoryPath, item.EvaluatedInclude), fileSystem.ResolvePath);
+                        Path.Combine(project.DirectoryPath, item.EvaluatedInclude), realPath);
                     if (fullPath is null) continue;
                     var definedIn = item.Xml?.ContainingProject?.FullPath ?? project.FullPath;
-                    refusals.Add($"refused: {Display(repo, definedIn)} {item.ItemType} {fullPath}");
+                    projectRefusals.Add($"refused: {Display(repo, definedIn)} {item.ItemType} {fullPath}");
                 }
+                foreach (var refusal in projectRefusals) refusals.TryAdd(refusal, 0);
 
                 // A multi-targeting outer evaluation hides items conditioned on one framework.
                 var frameworks = project.GetPropertyValue("TargetFramework").Length == 0
@@ -249,9 +256,8 @@ internal static class SolutionAudit
                     timings.WriteLine(FormattableString.Invariant(
                         $"project-timing: pass={pass} load_ms={Stopwatch.GetElapsedTime(started, loaded).TotalMilliseconds:F1} policy_ms={Stopwatch.GetElapsedTime(loaded, checkedInputs).TotalMilliseconds:F1} rows_ms={Stopwatch.GetElapsedTime(checkedInputs, finished).TotalMilliseconds:F1} path={Display(repo, projectPath)}"));
                 }
-                var count = 1;
                 foreach (var framework in frameworks.Distinct(StringComparer.OrdinalIgnoreCase))
-                    count += Evaluate(projectPath, new(globals, StringComparer.OrdinalIgnoreCase) { ["TargetFramework"] = framework });
+                    Evaluate(projectPath, new(globals, StringComparer.OrdinalIgnoreCase) { ["TargetFramework"] = framework });
                 foreach (var reference in references)
                 {
                     if (!string.IsNullOrEmpty(reference.Path))
@@ -259,24 +265,23 @@ internal static class SolutionAudit
                         var full = MsBuildFullPath(reference.Path);
                         if (!memberConfiguration.ContainsKey(full))
                         {
-                            outsideSolution.Add("outside-solution: " + Display(repo, full)
+                            outsideSolution.TryAdd("outside-solution: " + Display(repo, full)
                                 + " configuration=" + (reference.Globals.ContainsKey("Configuration") ? "kept" : "unset")
-                                + " platform=" + (reference.Globals.ContainsKey("Platform") ? "kept" : "unset"));
+                                + " platform=" + (reference.Globals.ContainsKey("Platform") ? "kept" : "unset"), 0);
                         }
                         else if (reference.Explicit)
                         {
                             // The outside-solution line is absent for a member. This line is the
                             // configuration actually handed to that member, so a solution mapping
                             // can be told from explicit metadata. Absent when the reference sets none.
-                            explicitMemberConfiguration.Add("member-configuration: " + Display(repo, full)
+                            explicitMemberConfiguration.TryAdd("member-configuration: " + Display(repo, full)
                                 + " configuration=" + (reference.Globals.TryGetValue("Configuration", out var assignedConfiguration) ? assignedConfiguration : "unset")
-                                + " platform=" + (reference.Globals.TryGetValue("Platform", out var assignedPlatform) ? assignedPlatform : "unset"));
+                                + " platform=" + (reference.Globals.TryGetValue("Platform", out var assignedPlatform) ? assignedPlatform : "unset"), 0);
                         }
                     }
 
-                    count += Evaluate(reference.Path, reference.Globals);
+                    Evaluate(reference.Path, reference.Globals);
                 }
-                return count;
             }
             finally
             {
@@ -284,24 +289,24 @@ internal static class SolutionAudit
             }
         }
 
-        if (evaluated == 0)
+        if (evaluations.IsEmpty)
             return Program.Fail($"{solution} names no MSBuild project");
 
         // Keep established item/import/glob diagnostics stable when those checks already deny.
         // The recording verdict remains independently decisive for otherwise-approved graphs.
-        if (refusals.Count == 0)
-            foreach (var refusal in fileSystem.Refusals) refusals.Add(refusal);
+        if (refusals.IsEmpty)
+            foreach (var refusal in fileSystem.Refusals) refusals.TryAdd(refusal, 0);
 
-        foreach (var line in outsideSolution)
+        foreach (var line in outsideSolution.Keys.Order(StringComparer.Ordinal))
             output.WriteLine(line);
-        foreach (var line in explicitMemberConfiguration)
+        foreach (var line in explicitMemberConfiguration.Keys.Order(StringComparer.Ordinal))
             output.WriteLine(line);
-        foreach (var path in inputs.TrackedProjects.Where(path => !evaluatedProjects.Contains(path)).Order(StringComparer.Ordinal))
+        foreach (var path in inputs.TrackedProjects.Where(path => !evaluatedProjects.ContainsKey(path)).Order(StringComparer.Ordinal))
             output.WriteLine($"not-built: {Display(repo, path)}");
 
-        if (refusals.Count > 0)
+        if (!refusals.IsEmpty)
         {
-            foreach (var refusal in refusals)
+            foreach (var refusal in refusals.Keys.Order(StringComparer.Ordinal))
                 output.WriteLine(refusal);
             return Program.Refused;
         }
@@ -401,7 +406,7 @@ internal static class SolutionAudit
         var normalised = Path.TrimEndingDirectorySeparator(Path.GetFullPath(fullPath));
         return Skippable(repo, normalised, repo)
                ?? Skippable(realRepo, real(normalised), repo)
-               ?? Skippable(realRepo, real(rawPath), repo);
+               ?? (rawPath == normalised ? null : Skippable(realRepo, real(rawPath), repo));
     }
 
     private static string? Skippable(string root, string path, string display)
