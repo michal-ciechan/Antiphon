@@ -239,6 +239,7 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
     private sealed record TaskBatch(Dictionary<Guid, int> Roots, List<TaskNote> Notes);
     private sealed record TaskNote(Guid Root, Guid Id);
 
+    private sealed record TaskReference(Guid OwnerId, Guid TargetId);
     private sealed record TaskTreeReference(Guid Owner, Guid Target);
 
     private async Task<TaskBatch> SelectTaskTreesAsync(List<Guid> batch, DateTime cutoff,
@@ -251,22 +252,11 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
         // A target can go only with all of its still-present owners. Include owners
         // across page boundaries so a cursor boundary cannot strand a chain or cycle.
         var incoming = references.ToLookup(edge => edge.Target, edge => edge.Owner);
-        var candidates = ReachableRoots(batch, incoming);
-        var linked = batch.Any(root => incoming[root].Any());
-        if (previewed is null && linked)
-        {
-            // Repeatable read makes a concurrent change to a known owner after the
-            // graph read abort this batch. Take its row locks before testing eligibility.
-            await db.Database.SqlQuery<Guid>($"""
-                SELECT "Id" AS "Value" FROM "AgentTasks"
-                WHERE "RootTaskId" = ANY({candidates.ToArray()})
-                ORDER BY "Id" FOR NO KEY UPDATE
-                """).ToListAsync(ct);
-        }
+        if (!batch.Any(root => incoming[root].Any()))
+            return await EligibleTaskTreesAsync(batch, cutoff, outboundTaskIds, ct);
 
+        var candidates = ReachableRoots(batch, incoming);
         var eligible = await EligibleTaskTreesAsync(candidates.ToList(), cutoff, outboundTaskIds, ct);
-        if (!linked)
-            return eligible;
 
         // Only independently retained roots seed protection. Walking with a visited set
         // keeps an unrooted cycle collectible and propagates protection through rooted cycles.
@@ -292,56 +282,80 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
         return seen;
     }
 
-    private Task<List<TaskTreeReference>> ReadTaskTreeReferencesAsync(CancellationToken ct) =>
-        db.Database.SqlQuery<TaskTreeReference>($"""
-            WITH task_refs AS (
-                SELECT owner."Id", ref.id
-                FROM "AgentTasks" owner
-                CROSS JOIN LATERAL (VALUES
-                    (owner."FollowUpOfTaskId"),
-                    (owner."RepairSourceTaskId"),
-                    (owner."ReviewSubjectTaskId"),
-                    (owner."VerificationSubjectTaskId"),
-                    (owner."WorktreeBaseTaskId"),
-                    (owner."RequestedWorktreeBaseTaskId"),
-                    (CASE WHEN pg_input_is_valid(owner."WorktreeBasePreviewJson", 'jsonb')
-                        THEN CASE WHEN pg_input_is_valid(owner."WorktreeBasePreviewJson"::jsonb -> 'decision' ->> 'SourceTaskId', 'uuid')
-                            THEN (owner."WorktreeBasePreviewJson"::jsonb -> 'decision' ->> 'SourceTaskId')::uuid END END),
-                    (CASE WHEN pg_input_is_valid(owner."VerificationAdmissionJson", 'jsonb')
-                        THEN CASE WHEN pg_input_is_valid(owner."VerificationAdmissionJson"::jsonb ->> 'subjectTaskId', 'uuid')
-                            THEN (owner."VerificationAdmissionJson"::jsonb ->> 'subjectTaskId')::uuid END END)
-                ) ref(id)
-                WHERE ref.id IS NOT NULL
-                UNION ALL
-                SELECT "TaskId", "SelectedBaseTaskId" FROM "TaskRefWorkspaceBindings"
-                WHERE "SelectedBaseTaskId" IS NOT NULL
-                UNION ALL
-                SELECT "TaskId", "RecoverySourceTaskId" FROM "AgentTaskLandRequests"
-                WHERE "RecoverySourceTaskId" IS NOT NULL
-                UNION ALL
-                SELECT "TaskId", "HoldingTaskId" FROM "AgentTaskLandRequests"
-                WHERE "IsPending" AND "HoldingTaskId" IS NOT NULL
-                UNION ALL
-                SELECT "TaskId", "RecoverySourceTaskId" FROM "AgentTaskLandings"
-                WHERE "RecoverySourceTaskId" IS NOT NULL
-                UNION ALL
-                SELECT "PredecessorTaskId", "ChildTaskId" FROM "PipelineHandoffActions"
-                WHERE "ChildTaskId" IS NOT NULL
-                UNION ALL
-                SELECT note."TaskId",
-                    CASE WHEN pg_input_is_valid(snapshot.facts ->> 'subjectTaskId', 'uuid')
-                        THEN (snapshot.facts ->> 'subjectTaskId')::uuid END
-                FROM "AgentTaskLandNotifications" note
-                CROSS JOIN LATERAL (SELECT CASE WHEN pg_input_is_valid(note."CompletionSnapshotJson", 'jsonb')
-                    THEN note."CompletionSnapshotJson"::jsonb END AS facts) snapshot
-                WHERE note."CompletionSnapshotJson" IS NOT NULL
-            )
-            SELECT DISTINCT owner."RootTaskId" AS "Owner", target."RootTaskId" AS "Target"
-            FROM task_refs ref("OwnerId", "TargetId")
-            JOIN "AgentTasks" owner ON owner."Id" = ref."OwnerId"
-            JOIN "AgentTasks" target ON target."Id" = ref."TargetId"
-            WHERE owner."RootTaskId" <> target."RootTaskId"
+    private async Task<List<TaskTreeReference>> ReadTaskTreeReferencesAsync(CancellationToken ct)
+    {
+        // Project the references once. Resolving roots in a separate keyed read avoids
+        // PostgreSQL replaying this scan inside a join, especially before auto-analyze.
+        var references = await db.Database.SqlQuery<TaskReference>($"""
+            SELECT owner."Id" AS "OwnerId", ref.id AS "TargetId"
+            FROM "AgentTasks" owner
+            CROSS JOIN LATERAL (VALUES
+                (owner."FollowUpOfTaskId"),
+                (owner."RepairSourceTaskId"),
+                (owner."ReviewSubjectTaskId"),
+                (owner."VerificationSubjectTaskId"),
+                (owner."WorktreeBaseTaskId"),
+                (owner."RequestedWorktreeBaseTaskId"),
+                (CASE WHEN pg_input_is_valid(owner."WorktreeBasePreviewJson", 'jsonb')
+                    THEN CASE WHEN pg_input_is_valid(owner."WorktreeBasePreviewJson"::jsonb -> 'decision' ->> 'SourceTaskId', 'uuid')
+                        THEN (owner."WorktreeBasePreviewJson"::jsonb -> 'decision' ->> 'SourceTaskId')::uuid END END),
+                (CASE WHEN pg_input_is_valid(owner."VerificationAdmissionJson", 'jsonb')
+                    THEN CASE WHEN pg_input_is_valid(owner."VerificationAdmissionJson"::jsonb ->> 'subjectTaskId', 'uuid')
+                        THEN (owner."VerificationAdmissionJson"::jsonb ->> 'subjectTaskId')::uuid END END)
+            ) ref(id)
+            WHERE ref.id IS NOT NULL
+                AND (COALESCE(owner."FollowUpOfTaskId", owner."RepairSourceTaskId", owner."ReviewSubjectTaskId",
+                    owner."VerificationSubjectTaskId", owner."WorktreeBaseTaskId", owner."RequestedWorktreeBaseTaskId") IS NOT NULL
+                    OR owner."WorktreeBasePreviewJson" IS NOT NULL OR owner."VerificationAdmissionJson" IS NOT NULL)
+            UNION ALL
+            SELECT "TaskId", "SelectedBaseTaskId" FROM "TaskRefWorkspaceBindings"
+            WHERE "SelectedBaseTaskId" IS NOT NULL
+            UNION ALL
+            SELECT "TaskId", "RecoverySourceTaskId" FROM "AgentTaskLandRequests"
+            WHERE "RecoverySourceTaskId" IS NOT NULL
+            UNION ALL
+            SELECT "TaskId", "HoldingTaskId" FROM "AgentTaskLandRequests"
+            WHERE "IsPending" AND "HoldingTaskId" IS NOT NULL
+            UNION ALL
+            SELECT "TaskId", "RecoverySourceTaskId" FROM "AgentTaskLandings"
+            WHERE "RecoverySourceTaskId" IS NOT NULL
+            UNION ALL
+            SELECT "PredecessorTaskId", "ChildTaskId" FROM "PipelineHandoffActions"
+            WHERE "ChildTaskId" IS NOT NULL
+            UNION ALL
+            SELECT outcome."StageTaskId", outcome."SubjectTaskId"
+            FROM "StageOutcomes" outcome
+            WHERE outcome."StageTaskId" IS NOT NULL AND outcome."SubjectTaskId" IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM "StageOutcomes" successor WHERE successor."SupersedesId" = outcome."Id")
+            UNION ALL
+            SELECT correction."SubjectTaskId", correction."ReviewTaskId"
+            FROM "ReviewEvidenceCorrections" correction
+            WHERE correction."SuccessorOutcomeId" IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM "StageOutcomes" successor
+                    WHERE successor."SupersedesId" = correction."SuccessorOutcomeId")
+            UNION ALL
+            SELECT note."TaskId",
+                CASE WHEN pg_input_is_valid(subject.id, 'uuid') THEN subject.id::uuid END
+            FROM "AgentTaskLandNotifications" note
+            CROSS JOIN LATERAL (SELECT CASE WHEN pg_input_is_valid(note."CompletionSnapshotJson", 'jsonb')
+                THEN note."CompletionSnapshotJson"::jsonb ->> 'subjectTaskId' END AS id) subject
+            WHERE pg_input_is_valid(subject.id, 'uuid')
             """).ToListAsync(ct);
+        if (references.Count == 0)
+            return [];
+
+        var ids = references.SelectMany(edge => new[] { edge.OwnerId, edge.TargetId }).Distinct().ToArray();
+        var roots = await db.AgentTasks.AsNoTracking().Where(task => ids.Contains(task.Id))
+            .Select(task => new { task.Id, task.RootTaskId }).ToDictionaryAsync(task => task.Id, task => task.RootTaskId, ct);
+        var result = new List<TaskTreeReference>();
+        foreach (var edge in references)
+        {
+            if (roots.TryGetValue(edge.OwnerId, out var owner) && roots.TryGetValue(edge.TargetId, out var target)
+                && owner != target)
+                result.Add(new(owner, target));
+        }
+        return result;
+    }
 
     private static readonly LandNotificationState[] FinishedNotes =
         [LandNotificationState.Confirmed, LandNotificationState.LegacyUnverified, LandNotificationState.NotRequired, LandNotificationState.Canceled];
@@ -424,6 +438,8 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
     public async Task<(int Trees, int Rows)> DeleteTaskTreesAsync(List<Guid> batch, DateTime cutoff,
         HashSet<Guid> outboundTaskIds, CancellationToken ct)
     {
+        // A co-deleted owner that reopens after the reference snapshot causes a
+        // serialization failure at its DELETE. The existing batch retry chooses again.
         await using var tx = await work.BeginAsync(ct, IsolationLevel.RepeatableRead, joinExisting: false);
         var selection = await SelectTaskTreesAsync(batch, cutoff, outboundTaskIds, previewed: null, ct);
         var eligibleRootIds = selection.Roots.Keys.ToList();
