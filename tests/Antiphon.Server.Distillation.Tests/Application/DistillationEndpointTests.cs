@@ -47,7 +47,7 @@ public class DistillationEndpointTests
         if (_taskIds.Count > 0)
         {
             await db.OutputDistillations.Where(d => _taskIds.Contains(d.TaskId)).ExecuteDeleteAsync();
-            await db.AgentTaskEvents.Where(e => _taskIds.Contains(e.AgentTaskId)).ExecuteDeleteAsync();
+            await db.DeleteTaskEventsAsync(_taskIds);
         }
         if (_queuedIds.Count > 0)
             await db.SessionQueuedMessages.Where(m => _queuedIds.Contains(m.Id)).ExecuteDeleteAsync();

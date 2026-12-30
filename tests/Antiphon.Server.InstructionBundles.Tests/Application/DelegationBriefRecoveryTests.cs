@@ -272,7 +272,7 @@ public class DelegationBriefRecoveryTests
         {
             await using (var db = Db())
             {
-                await db.AgentTaskEvents.Where(e => e.AgentTaskId == Task.Id).ExecuteDeleteAsync();
+                await db.DeleteTaskEventsAsync([Task.Id]);
                 await db.AgentTasks.Where(t => t.Id == Task.Id).ExecuteDeleteAsync();
                 await db.AgentIncidents.Where(i => i.AgentId == Task.AgentId).ExecuteDeleteAsync();
                 await db.Alerts.Where(a => a.AgentId == Task.AgentId).ExecuteDeleteAsync();

@@ -2734,7 +2734,7 @@ public partial class AgentTaskDeliveryWatchdogTests
         await using var db = CreateContext();
         await db.SessionQueuedMessages.Where(m => m.AgentSessionId == task.AgentSessionId).ExecuteDeleteAsync();
         await db.TranscriptEntries.Where(t => t.AgentSessionId == task.AgentSessionId).ExecuteDeleteAsync();
-        await db.AgentTaskEvents.Where(e => e.AgentTaskId == task.Id).ExecuteDeleteAsync();
+        await db.DeleteTaskEventsAsync([task.Id]);
         await db.AgentTasks.Where(t => t.Id == task.Id).ExecuteDeleteAsync();
         if (task.AgentSessionId is Guid sessionId)
             await db.AgentSessions.Where(s => s.Id == sessionId).ExecuteDeleteAsync();

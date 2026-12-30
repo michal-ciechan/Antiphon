@@ -491,7 +491,7 @@ public class PolicyRefreshServiceTests
         finally
         {
             await using var cleanup = CreateContext();
-            await cleanup.AgentTaskEvents.Where(e => e.AgentTaskId == taskId).ExecuteDeleteAsync();
+            await cleanup.DeleteTaskEventsAsync([taskId]);
             await cleanup.AgentTasks.Where(t => t.Id == taskId).ExecuteDeleteAsync();
         }
     }

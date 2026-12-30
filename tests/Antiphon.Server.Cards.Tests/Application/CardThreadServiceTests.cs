@@ -384,7 +384,7 @@ public class CardThreadServiceTests
         public async ValueTask DisposeAsync()
         {
             await using var db = CreateContext();
-            await db.AgentTaskEvents.Where(e => _tasks.Contains(e.AgentTaskId)).ExecuteDeleteAsync();
+            await db.DeleteTaskEventsAsync(_tasks);
             await db.AgentTasks.Where(t => _tasks.Contains(t.Id)).ExecuteDeleteAsync();
             await db.Cards.Where(c => c.Id == _cardId)
                 .ExecuteUpdateAsync(s => s.SetProperty(c => c.CurrentWorktreeId, (Guid?)null));

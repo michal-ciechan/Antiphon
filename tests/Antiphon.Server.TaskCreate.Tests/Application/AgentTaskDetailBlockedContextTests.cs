@@ -316,7 +316,7 @@ public class AgentTaskDetailBlockedContextTests
     private static async Task DeleteAsync(params Guid[] ids)
     {
         await using var db = CreateContext();
-        await db.AgentTaskEvents.Where(e => ids.Contains(e.AgentTaskId)).ExecuteDeleteAsync();
+        await db.DeleteTaskEventsAsync(ids);
         await db.AgentTasks.Where(t => ids.Contains(t.Id)).ExecuteDeleteAsync();
     }
 

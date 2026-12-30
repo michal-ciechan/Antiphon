@@ -147,7 +147,7 @@ public class ModelAvailabilityCreateTests
         {
             if (createdId != Guid.Empty)
             {
-                await db.AgentTaskEvents.Where(e => e.AgentTaskId == createdId).ExecuteDeleteAsync();
+                await db.DeleteTaskEventsAsync([createdId]);
                 await db.AgentTasks.Where(t => t.Id == createdId).ExecuteDeleteAsync();
             }
             await db.ModelAvailabilityHolds.Where(h => h.Id == holdId).ExecuteDeleteAsync();
@@ -179,7 +179,7 @@ public class ModelAvailabilityCreateTests
         {
             if (createdId != Guid.Empty)
             {
-                await db.AgentTaskEvents.Where(e => e.AgentTaskId == createdId).ExecuteDeleteAsync();
+                await db.DeleteTaskEventsAsync([createdId]);
                 await db.AgentTasks.Where(t => t.Id == createdId).ExecuteDeleteAsync();
             }
             await db.ModelAvailabilityHolds.Where(h => h.Id == holdId).ExecuteDeleteAsync();
@@ -211,7 +211,7 @@ public class ModelAvailabilityCreateTests
         {
             if (createdId != Guid.Empty)
             {
-                await db.AgentTaskEvents.Where(e => e.AgentTaskId == createdId).ExecuteDeleteAsync();
+                await db.DeleteTaskEventsAsync([createdId]);
                 await db.AgentTasks.Where(t => t.Id == createdId).ExecuteDeleteAsync();
             }
             await db.ModelAvailabilityHolds.Where(h => h.Id == holdId).ExecuteDeleteAsync();
@@ -251,7 +251,7 @@ public class ModelAvailabilityCreateTests
         {
             if (createdId != Guid.Empty)
             {
-                await db.AgentTaskEvents.Where(e => e.AgentTaskId == createdId).ExecuteDeleteAsync();
+                await db.DeleteTaskEventsAsync([createdId]);
                 await db.AgentTasks.Where(t => t.Id == createdId).ExecuteDeleteAsync();
             }
             await db.ModelAvailabilityHolds.Where(h => h.Id == holdId).ExecuteDeleteAsync();

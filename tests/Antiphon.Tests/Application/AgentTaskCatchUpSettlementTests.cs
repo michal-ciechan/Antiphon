@@ -315,7 +315,7 @@ public class AgentTaskCatchUpSettlementTests
             foreach (var provider in _providers)
                 await provider.DisposeAsync();
             await using var db = CreateContext();
-            await db.AgentTaskEvents.Where(e => _tasks.Contains(e.AgentTaskId)).ExecuteDeleteAsync();
+            await db.DeleteTaskEventsAsync(_tasks);
             await db.SessionRuntimeActions.Where(a => _sessions.Contains(a.AgentSessionId)).ExecuteDeleteAsync();
             await db.TranscriptEntries.Where(e => _sessions.Contains(e.AgentSessionId)).ExecuteDeleteAsync();
             await db.SessionQueuedMessages.Where(m => _sessions.Contains(m.AgentSessionId)).ExecuteDeleteAsync();

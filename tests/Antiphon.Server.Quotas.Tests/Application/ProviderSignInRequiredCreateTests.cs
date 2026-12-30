@@ -81,7 +81,7 @@ public class ProviderSignInRequiredCreateTests
 
         await using var verify = CreateContext();
         (await verify.AgentTasks.SingleAsync(t => t.Id == created.Id)).Status.ShouldBe(AgentTaskStatus.Queued);
-        await verify.AgentTaskEvents.Where(e => e.AgentTaskId == created.Id).ExecuteDeleteAsync();
+        await verify.DeleteTaskEventsAsync([created.Id]);
         await verify.AgentTasks.Where(t => t.Id == created.Id).ExecuteDeleteAsync();
     }
 

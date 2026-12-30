@@ -364,7 +364,7 @@ public class AgentTaskCallerResolutionTests
     private static async Task DeleteTaskAsync(Guid taskId)
     {
         await using var db = CreateContext();
-        await db.AgentTaskEvents.Where(e => e.AgentTaskId == taskId).ExecuteDeleteAsync();
+        await db.DeleteTaskEventsAsync([taskId]);
         await db.AgentTasks.Where(t => t.Id == taskId).ExecuteDeleteAsync();
     }
 

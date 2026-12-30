@@ -590,7 +590,7 @@ public class AgentSessionInterruptedLaunchResumeTests
                     .Select(t => t.Id)
                     .ToListAsync();
                 if (taskIds.Count > 0)
-                    await db.AgentTaskEvents.Where(e => taskIds.Contains(e.AgentTaskId)).ExecuteDeleteAsync();
+                    await db.DeleteTaskEventsAsync(taskIds);
                 await db.AgentTasks.Where(t => t.AgentSessionId == SessionId).ExecuteDeleteAsync();
                 await db.SessionQueuedMessages.Where(m => m.AgentSessionId == SessionId).ExecuteDeleteAsync();
                 await db.TranscriptEntries.Where(t => t.AgentSessionId == SessionId).ExecuteDeleteAsync();
