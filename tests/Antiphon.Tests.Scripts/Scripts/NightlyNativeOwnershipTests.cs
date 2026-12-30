@@ -26,6 +26,17 @@ namespace Antiphon.Tests.Scripts;
 [ParallelLimiter<ProcessSpawnLimit>]
 public sealed class NightlyNativeOwnershipTests
 {
+    /// <summary>The native cases run on Windows only. This one checks the build of their fixture on every platform.</summary>
+    [Test]
+    public void OwnedChild_has_the_files_that_start_it()
+    {
+        var dll = TestHelperOutput.PathOf("OwnedChild");
+        Path.GetFileNameWithoutExtension(dll).ShouldBe("OwnedChild");
+        File.Exists(Path.ChangeExtension(dll, ".runtimeconfig.json")).ShouldBeTrue(dll);
+        File.Exists(Path.ChangeExtension(dll, ".deps.json")).ShouldBeTrue(dll);
+        Path.GetRelativePath(AppContext.BaseDirectory, dll).ShouldStartWith("..", customMessage: "not below this output");
+    }
+
     [Test]
     public void Idle_capture_identifies_the_live_root_of_a_populated_job()
     {

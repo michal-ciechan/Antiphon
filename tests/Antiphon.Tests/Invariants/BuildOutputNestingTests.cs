@@ -38,14 +38,9 @@ public sealed class BuildOutputNestingTests
             .ShouldBeEmpty("helpers run from their own output folders; TestHelpers.targets removes the old copies");
     }
 
+    // The programs this project builds. A program that only another project starts is checked there.
     [Test]
-    [Arguments("OwnedChild", "OwnedChild")]
-    [Arguments("Antiphon.CustodyTestChild", "Antiphon.CustodyTestChild")]
-    [Arguments("Antiphon.ScriptHarnessHost", "Antiphon.ScriptHarnessHost")]
     [Arguments("Antiphon.ChannelOutbound.Probe", "Antiphon.ChannelOutbound.Probe")]
-    [Arguments("Antiphon.HostLoad.Probe", "Antiphon.HostLoad.Probe")]
-    [Arguments("Antiphon.Checkpoints.FilterHost", "Antiphon.Checkpoints.FilterHost")]
-    [Arguments("Antiphon.LandGraphAudit", "Antiphon.LandGraphAudit")]
     [Arguments("Antiphon.TestTiming.Probe", "Antiphon.TestTiming.Probe")]
     [Arguments("Antiphon.FakeClaude", "fakeclaude")]
     [Arguments("Antiphon.FakeGrok", "fakegrok")]

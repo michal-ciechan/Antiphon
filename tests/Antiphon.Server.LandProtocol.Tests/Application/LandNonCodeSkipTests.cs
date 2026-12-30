@@ -1720,12 +1720,15 @@ public sealed class LandNonCodeSkipTests
     private const string RealTestProjectPath = "tests/Antiphon.Tests/Antiphon.Tests.csproj";
     private const string StagedHelpersPath = "tests/Shared/StagedHelpers.targets";
 
-    // Until 2026-12-25 the real project staged its helper programs through this item and this shared target. The audit
-    // still classifies both, and these shapes keep testing it, so the scratch tree carries them itself.
+    // Until 2026-12-25 the real project staged its helper programs through this item and this shared target, and until
+    // 2026-12-30 it built the audit tool through this reference, which Antiphon.Tests.Release still has
+    // (LandGraphAuditProjectInstanceTests). The audit classifies all three, and these shapes keep testing it, so the
+    // scratch tree carries them itself.
     private const string RetiredStagedHelperItems = """
           <ItemGroup>
             <StagedHelper Include="$(MSBuildThisFileDirectory)..\..\src\Antiphon.FakeGrok\Antiphon.FakeGrok.csproj" Folder="fakegrok" Glob="**\*" />
             <StagedHelper Include="$(MSBuildThisFileDirectory)..\..\tools\Antiphon.LandGraphAudit\Antiphon.LandGraphAudit.csproj" Folder="land-graph-audit" Glob="**\*" HelperTargetFramework="net10.0" />
+            <ProjectReference Include="..\..\tools\Antiphon.LandGraphAudit\Antiphon.LandGraphAudit.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
           </ItemGroup>
           <Import Project="../Shared/StagedHelpers.targets" />
         </Project>
@@ -1766,7 +1769,8 @@ public sealed class LandNonCodeSkipTests
     private static async Task<Dictionary<string, string>> BuildRealTestProjectTreeAsync()
     {
         var repo = DockerStackDocuments.RepoRoot;
-        var real = await File.ReadAllTextAsync(Path.Combine(repo, RealTestProjectPath.Replace('/', Path.DirectorySeparatorChar)));
+        var real = (await File.ReadAllTextAsync(Path.Combine(repo, RealTestProjectPath.Replace('/', Path.DirectorySeparatorChar))))
+            .Replace("</Project>", RetiredStagedHelperItems, StringComparison.Ordinal);
         var files = new Dictionary<string, string>
         {
             ["Directory.Build.props"] = await File.ReadAllTextAsync(Path.Combine(repo, "Directory.Build.props")),
@@ -1790,7 +1794,7 @@ public sealed class LandNonCodeSkipTests
             }
             files[string.Join('/', stack)] = """<Project Sdk="Microsoft.NET.Sdk"></Project>""";
         }
-        files[RealTestProjectPath] = real.Replace("</Project>", RetiredStagedHelperItems, StringComparison.Ordinal);
+        files[RealTestProjectPath] = real;
         return files;
     }
 

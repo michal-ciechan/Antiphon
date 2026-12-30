@@ -32,8 +32,7 @@ public sealed class LandGraphAuditProjectInstanceTests
         lineEnd.ShouldBeGreaterThan(0);
         block[(lineEnd + 1)..].TrimStart().ShouldStartWith("EndProject");
 
-        foreach (var project in new[] { "tests/Antiphon.Tests/Antiphon.Tests.csproj", "tests/Antiphon.Tests.Release/Antiphon.Tests.Release.csproj" })
-            Reference_selects_no_framework(project);
+        Reference_selects_no_framework("tests/Antiphon.Tests.Release/Antiphon.Tests.Release.csproj");
     }
 
     private static void Reference_selects_no_framework(string project)

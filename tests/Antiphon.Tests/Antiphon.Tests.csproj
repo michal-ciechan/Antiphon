@@ -21,10 +21,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="Antiphon.DerivedImpactIndex" />
-  </ItemGroup>
-
-  <ItemGroup>
     <PackageReference Include="Markdig" Version="0.41.3" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.5.0" />
     <PackageReference Include="System.IO.Abstractions.TestingHelpers" Version="22.1.0" />
@@ -85,10 +81,8 @@
        (AntiphonTestsProjectReferenceGuardTests). -->
   <ItemGroup>
     <ProjectReference Include="..\..\server\Antiphon.Server.csproj" Aliases="global,server" />
-    <ProjectReference Include="..\..\scripts\fixtures\nightly\owned-child\OwnedChild.csproj" ReferenceOutputAssembly="false" />
-    <!-- The built CLI (antiphon-scripts), for AntiphonCliLauncherTests (ANTIPHON_SCRIPTS_DLL); it runs from its own output folder. -->
+    <!-- The built CLI (antiphon-scripts), for CallerWakeTests; it runs from its own output folder. -->
     <ProjectReference Include="..\..\scripts\lib\Antiphon.Scripts\Antiphon.Scripts.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <ProjectReference Include="..\..\scripts\regenerate-derived-impact-index\Antiphon.DerivedImpactIndex.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\..\src\Antiphon.Resilience\Antiphon.Resilience.csproj" />
     <!-- The nightly core, called in-process (plain C# types only: PowerShell is not loaded here). -->
     <ProjectReference Include="..\..\scripts\lib\Antiphon.Nightly\Antiphon.Nightly.csproj" />
@@ -97,8 +91,6 @@
     <!-- The cached CLI launcher (N0, unit 57), called in-process: the identity, the cache, the publish and the launch check. -->
     <ProjectReference Include="..\..\scripts\lib\Antiphon.CliLauncher\Antiphon.CliLauncher.csproj" />
     <ProjectReference Include="..\..\src\Antiphon.HostCleanup\Antiphon.HostCleanup.csproj" />
-    <ProjectReference Include="..\Antiphon.CustodyTestChild\Antiphon.CustodyTestChild.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="..\Antiphon.ScriptHarnessHost\Antiphon.ScriptHarnessHost.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Antiphon.ChannelOutbound.Probe\Antiphon.ChannelOutbound.Probe.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\src\Antiphon.SessionRunner\Antiphon.SessionRunner.csproj" />
     <ProjectReference Include="..\..\src\Antiphon.FakeLlmApi\Antiphon.FakeLlmApi.csproj" />
@@ -114,17 +106,7 @@
          for Invariants/TestLaneCategoryGuardTests. The unit tests of the rules are in tests/Antiphon.Analyzers.Tests. -->
     <ProjectReference Include="..\..\src\Antiphon.Analyzers\Antiphon.Analyzers.csproj" OutputItemType="Analyzer" />
     <Compile Include="..\Antiphon.IO.ReadThrough.Tests\ReadThroughFileSystemTests.cs" Link="IO\ReadThroughFileSystemTests.cs" />
-    <ProjectReference Include="..\Antiphon.Checkpoints.LifecycleHost\Antiphon.Checkpoints.LifecycleHost.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="..\Antiphon.Checkpoints.FilterHost\Antiphon.Checkpoints.FilterHost.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="..\Antiphon.Checkpoints.RepeatHost\Antiphon.Checkpoints.RepeatHost.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="..\Antiphon.Checkpoints.GitFixture\Antiphon.Checkpoints.GitFixture.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\Antiphon.TestTiming.Probe\Antiphon.TestTiming.Probe.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="..\Antiphon.HostLoad.Probe\Antiphon.HostLoad.Probe.csproj" ReferenceOutputAssembly="false" />
-    <!-- CARD-1483: net10.0 is this tool's own framework (the SDK MSBuild runtime). It is
-         single-targeted, so skipping the test project's framework leaves that framework in
-         place. SetTargetFramework would be a second global-property set beside the solution. -->
-    <ProjectReference Include="..\..\tools\Antiphon.LandGraphAudit\Antiphon.LandGraphAudit.csproj" ReferenceOutputAssembly="false" Private="false"
-                      SkipGetTargetFrameworkProperties="true" />
     <ProjectReference Include="..\..\tools\Antiphon.LandGraphAudit.Core\Antiphon.LandGraphAudit.Core.csproj" />
     <ProjectReference Include="..\..\src\Antiphon.Messaging.Client.Testing\Antiphon.Messaging.Client.Testing.csproj" />
     <ProjectReference Include="..\..\src\Antiphon.Messaging.Gateway\Antiphon.Messaging.Gateway.csproj" />

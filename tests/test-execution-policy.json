@@ -3786,7 +3786,6 @@
     {
       "reason": "Explicit child host launched and reconciled by main script/checkpoint tests.",
       "consumers": [
-        "tests/Antiphon.Tests/Antiphon.Tests.csproj",
         "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
         "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj",
         "tests/Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj"
@@ -3797,7 +3796,6 @@
     {
       "reason": "Explicit child host launched and reconciled by main script/checkpoint tests.",
       "consumers": [
-        "tests/Antiphon.Tests/Antiphon.Tests.csproj",
         "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj",
         "tests/Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj"
       ],
@@ -3807,7 +3805,6 @@
     {
       "reason": "Explicit child host launched and reconciled by main script/checkpoint tests.",
       "consumers": [
-        "tests/Antiphon.Tests/Antiphon.Tests.csproj",
         "tests/Antiphon.Tests.Scripts/Antiphon.Tests.Scripts.csproj",
         "tests/Antiphon.Tests.Checkpoints/Antiphon.Tests.Checkpoints.csproj",
         "tests/Antiphon.Tests.Checkpoints.Contracts/Antiphon.Tests.Checkpoints.Contracts.csproj"
