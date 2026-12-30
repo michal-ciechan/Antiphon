@@ -62,6 +62,7 @@ public static class Program
         string? repo = null;
         string? solution = null;
         string? canaryRecord = null;
+        var projectTimings = false;
         var probe = false;
         for (var i = 0; i < args.Length; i++)
         {
@@ -71,6 +72,7 @@ public static class Program
                 case "--solution" when i + 1 < args.Length: solution = args[++i]; break;
                 case "--api-probe": probe = true; break;
                 case "--canary-record" when i + 1 < args.Length: canaryRecord = args[++i]; break;
+                case "--project-timings": projectTimings = true; break;
                 default: return Fail($"unknown or incomplete argument '{args[i]}'");
             }
         }
@@ -83,9 +85,11 @@ public static class Program
 
         using var watchdog = new Timer(_ =>
         {
-            CanaryRepository.DeleteActive();
-            Console.Out.WriteLine($"evaluation-failed: the audit exceeded {ToolTimeout.TotalSeconds:0} s");
+            Console.Out.WriteLine(FormattableString.Invariant(
+                $"{PhaseClock.TimeoutPrefix}the audit exceeded {ToolTimeout.TotalSeconds:0} s"));
             Console.Out.Flush();
+            CanaryRepository.CancelCopy();
+            CanaryRepository.DeleteActive();
             Environment.Exit(EvaluationFailed);
         }, null, ToolTimeout, Timeout.InfiniteTimeSpan);
 
@@ -132,7 +136,7 @@ public static class Program
                 return probed;
             }
 
-            return Evaluation.Audit(repo, solution!, instance.MSBuildPath, Console.Out);
+            return Evaluation.Audit(repo, solution!, instance.MSBuildPath, Console.Out, projectTimings);
         }
         catch (Exception ex)
         {
@@ -198,6 +202,7 @@ public static class Program
         var check = false;
         var update = false;
         var landRefresh = false;
+        var projectTimings = false;
         var budget = 0;
         int? parent = null;
         for (var i = 1; i < args.Length; i++)
@@ -220,6 +225,7 @@ public static class Program
                 case "--check": check = true; break;
                 case "--update": update = true; break;
                 case "--land-refresh": landRefresh = true; break;
+                case "--project-timings": projectTimings = true; break;
                 default:
                     Console.Error.WriteLine($"audit refused: unknown or incomplete argument '{args[i]}'");
                     return LandGraphAuditGate.Refused;
@@ -233,7 +239,7 @@ public static class Program
         }
 
         if (parent is int parentId) EndWithParent(parentId);
-        return LandGraphAuditGate.Run(new LandGraphAuditGate.Options(repo, check, update, landRefresh, toolPath, budget, head),
+        return LandGraphAuditGate.Run(new LandGraphAuditGate.Options(repo, check, update, landRefresh, toolPath, budget, head, projectTimings),
             Console.Out, Console.Error);
     }
 
@@ -370,6 +376,6 @@ internal static class Evaluation
     public static int Probe(string sdkVersion, TextWriter output) => ApiProbe.Run(sdkVersion, output);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static int Audit(string repo, string solution, string sdkDirectory, TextWriter output) =>
-        SolutionAudit.Run(repo, solution, sdkDirectory, output);
+    public static int Audit(string repo, string solution, string sdkDirectory, TextWriter output, bool projectTimings) =>
+        SolutionAudit.Run(repo, solution, sdkDirectory, output, projectTimings);
 }

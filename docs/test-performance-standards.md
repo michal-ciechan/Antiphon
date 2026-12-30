@@ -209,6 +209,19 @@ duration already includes its children. In one Windows trace, 547 git calls took
 12. Does the executed filter select just the intended classes and cases, including parameter
     rows and any matches introduced by wildcards?
 
+For CARD-2897, the phase and recorded cleanup cases start zero child processes on
+either OS. They use a fake time provider, a held worker and one private directory
+with a nested read-only file. The existing command witness uses a recording
+launcher. The real evaluator and CLI cases retain their existing Git fixtures,
+process limit and integration timeouts. The held-worker case needs no sleep or
+load condition. The copy keeps an independent byte for every ordinary file but
+prepares each destination parent once. Each pass shares path and import checks
+within its own filesystem view. Both passes share same-path parsed MSBuild XML
+and retain separate evaluations and graph proofs. The checkpoint filters select
+the changed methods for red and the named classes for Final. Each group shares
+one build per test project. Native Windows still owes the copy and read-only
+deletion witnesses.
+
 For CARD-2295, the Linux publication witness uses one private socket-fixture root and
 starts the actual fake launcher and one short-lived leaf. The success path starts
 one `mv` for exact-target publication and removes the old `dirname` child. The
