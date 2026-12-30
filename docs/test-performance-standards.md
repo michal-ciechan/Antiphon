@@ -249,16 +249,16 @@ sets age and the reopen interceptor commits through a second context at
 transaction admission. No case sleeps or replays a session. The small cases use
 at most five task rows and assert preview counts and the exact surviving IDs.
 
-The task pass reads one reference projection per page and visits each relevant
+The task pass reads one reference projection per transaction and visits each relevant
 root and edge once per traversal. Preview tracks the roots it already counted
 so a cross-page chain is counted once. A keyed lookup resolves roots only for
 projected references. The eligibility query checks each member in the current
 root set once. Only candidate unbound Review reports reach the evidence parser.
 PostgreSQL rejects a co-delete after concurrent changes
-to a selected row. Unlinked pages use the existing delete batch. An incoming dependency
-closure can extend a page to keep removal atomic. The load cases seed 20,000
+to a selected row. An incoming dependency closure can extend a discovery
+page to keep removal atomic. The load cases seed 20,000
 rows set-wise and time four real sweeps, including a finished-note dataset with
-1,000 cross-tree references. The limits are 30 seconds total and 200 ms for
+1,000 cross-tree references. The original limits were 30 seconds total and 200 ms for
 each of the 200 transactions. The existing serial fixture shares database
 capacity with adjacent retention cases. The four-case red filter and the
 named Final classes use a native build per project on each proved SHA. All
@@ -274,6 +274,29 @@ and 29.1 seconds for task deletion. The isolated 100-task rollback probe
 showed 2,000 foreign-key trigger calls taking most of the delete. Retention
 keeps the constraints and transaction isolation. It now reads roots in
 index order and reuses member IDs and depths for the note lookup and delete.
+
+On 6aa3274e58 the four sweeps took 28.865 and 34.038 seconds with maxima
+of 683.51 and 301.86 ms. For CARD-2896 the orchestrator replaced these timing
+targets with work and lock checks. CP-24 reproduced 100 tasks and 2,000 checks
+per commit. Fifty roots plus a child and an incoming owner expose the page
+boundary. A 51-member tree plus one neighbor tests indivisible work. The 20,000
+rows expose planner choices and four sweeps of cursor progress. Partial
+indexes restrict the owner and snapshot projections. Each additional group
+walk stops after 51 distinct roots. The graph is read again after a commit
+because owners can reopen. Dense references can still make total sweep work
+grow quadratically as both the projection and number of transactions grow.
+
+The database reports a waiting writer through pg_blocking_pids. Its completion
+signals that a write succeeded after the first commit. No sleep or new limiter
+is needed. Count task deletes and FK checks by backend counter differences at
+transaction boundaries, and inspect the actual first-page execution plans.
+The 60-second cancellation guard covers each four-sweep run and its final
+checks. On 74afb80521 the runs took 43.055 and 51.172 seconds, with 400 commits
+each, p95 145.32 and 181.49 ms and maxima 243.37 and 270.01 ms. These are two
+Linux observations, not a cross-host p95. CP-2 ran the five intended classes
+with 134 passing cases including all four CP-24 methods and all four arguments
+of the reference test. Each project uses one native build for its combined
+filter. The migration adds the downgrade and model selections in the plan.
 
 CARD-2883 adds zero child starts per case in setup, execution or cleanup on
 either OS. The existing shared database fixture isolates seeded rows by schema.
