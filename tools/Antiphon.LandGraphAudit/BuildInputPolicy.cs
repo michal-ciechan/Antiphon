@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using Microsoft.Build.Construction;
 using Microsoft.Build.Evaluation;
 using Microsoft.Build.Globbing;
@@ -201,30 +200,4 @@ internal sealed class BuildInputPolicy
 
     private string Display(string path) => Path.GetRelativePath(_repo, path).Replace(Path.DirectorySeparatorChar, '/');
 
-    internal static string[] TrackedFiles(string repo, bool includeUntracked = false)
-    {
-        var start = new ProcessStartInfo("git")
-        {
-            WorkingDirectory = repo, UseShellExecute = false,
-            RedirectStandardOutput = true, RedirectStandardError = true,
-        };
-        foreach (var arg in new[] { "ls-files", "--cached", "-z" }) start.ArgumentList.Add(arg);
-        if (includeUntracked)
-        {
-            start.ArgumentList.Add("--others");
-            start.ArgumentList.Add("--exclude-standard");
-        }
-        using var process = Process.Start(start)!;
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(10_000))
-        {
-            process.Kill(entireProcessTree: true);
-            process.WaitForExit();
-            throw new InvalidOperationException("git tracked-file inventory timed out");
-        }
-        if (process.ExitCode != 0)
-            throw new InvalidOperationException($"git tracked-file inventory failed: {stderr.GetAwaiter().GetResult()}");
-        return stdout.GetAwaiter().GetResult().Split('\0', StringSplitOptions.RemoveEmptyEntries);
-    }
 }

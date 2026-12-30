@@ -33,7 +33,7 @@ internal sealed class CanaryRepository : IDisposable
     private static string? ActiveRoot;
     private static volatile bool Cancelled;
 
-    public static CanaryRepository Create(string repo)
+    public static CanaryRepository Create(string repo, string[] tracked)
     {
         Cancelled = false;
         var copy = new CanaryRepository(repo);
@@ -42,7 +42,7 @@ internal sealed class CanaryRepository : IDisposable
         try
         {
             Directory.CreateDirectory(copy.Root);
-            var tracked = BuildInputPolicy.TrackedFiles(repo, includeUntracked: true);
+            var untracked = TargetPins.ListFiles(repo, untracked: true);
             // Ignored Markdown is still skippable input. Do not follow directory links while
             // enumerating; their tracked link entries are copied separately and rebased below.
             var documentation = new List<string>();
@@ -52,7 +52,7 @@ internal sealed class CanaryRepository : IDisposable
                          { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false }))
                     if (file.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
                         documentation.Add(Path.GetRelativePath(repo, file));
-            var files = CanaryEntries.Build(tracked, documentation, Path.DirectorySeparatorChar);
+            var files = CanaryEntries.Build(tracked.Concat(untracked), documentation, Path.DirectorySeparatorChar);
             // A case-insensitive file system resolves another spelling to the same copied file.
             copy._copied = OperatingSystem.IsWindows() ? new HashSet<string>(files, StringComparer.OrdinalIgnoreCase) : files;
             var rewriteOrdinarySource = CopyRaceRewrite(repo);
@@ -79,7 +79,7 @@ internal sealed class CanaryRepository : IDisposable
                     PrepareParent(entry.Destination);
                 Parallel.ForEach(ordinary, new ParallelOptions
                 {
-                    MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount)
+                    MaxDegreeOfParallelism = SolutionAudit.WorkerLimit
                 }, entry =>
                 {
                     if (Cancelled) throw new IOException("canary copy cancelled");

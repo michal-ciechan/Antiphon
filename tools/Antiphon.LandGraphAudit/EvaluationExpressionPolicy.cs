@@ -60,9 +60,9 @@ internal static class EvaluationExpressionPolicy
         @"\A\s*\[\s*System\.IO\.(File|Directory|FileInfo|DirectoryInfo)\s*\]",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    public static void Check(string repo, ISet<string> refusals)
+    public static void Check(IEnumerable<(string Relative, XmlDocument Document)> definitions, ISet<string> refusals)
     {
-        foreach (var (relative, document) in TargetPins.DefinitionDocuments(repo))
+        foreach (var (relative, document) in definitions)
             Visit(document.DocumentElement!, relative, refusals);
     }
 
