@@ -2503,6 +2503,34 @@ Without a price: AgentTaskAgentKindTests, AgentTaskAssignmentEndpointTests, Agen
 | Antiphon.Tests.Application.TaskSessionOwnershipTests | Antiphon.Tests | Antiphon.Server.TaskCreate.Tests |
 
 
+### Clean-up of the project file of Antiphon.Tests
+
+No class moves. Read on ad0e42c871 on 2026-12-30: for each entry, the compiled files that name one of its types, followed from the test classes and the hooks. Nothing of this is built or run yet.
+
+| Kind | What goes | Where it is used |
+|---|---|---|
+| Helper programs | OwnedChild, CustodyTestChild, ScriptHarnessHost, HostLoad.Probe, Checkpoints.LifecycleHost, Checkpoints.FilterHost, Checkpoints.RepeatHost, Checkpoints.GitFixture, DerivedImpactIndex, LandGraphAudit | in the projects whose tests start them |
+| Libraries | LandGraphAudit.Core, CliLauncher | Antiphon.Tests.Release, Antiphon.Tests.Scripts |
+| Packages | OpenTelemetry.Exporter.InMemory, OpenTelemetry.Exporter.OpenTelemetryProtocol, System.Security.Cryptography.ProtectedData | Resilience, Support.Core, OperatorCli |
+| Helper files | 17 linked files, and 17 files of this project that only other projects compile | their files stay where they are |
+
+**The rows of BuildOutputNestingTests.** Six of the eleven programs go. The row of a program goes with it if a test starts that program on Windows and on Linux in a project that builds it.
+
+| Program | Test that starts it on both systems |
+|---|---|
+| CustodyTestChild | LandingGitTests (C1076) in Antiphon.Server.Git.Tests |
+| ScriptHarnessHost | NightlyHostTests in Antiphon.Tests.Scripts |
+| HostLoad.Probe | C1514HostLoadHistoryTests in Antiphon.Server.HostLoad.Tests |
+| Checkpoints.FilterHost | TestSelectionExecutionTests in Antiphon.Tests.Scripts |
+| LandGraphAudit | LandGraphEvaluationTests in Antiphon.Tests.Release |
+| OwnedChild | none on Linux. Its row is a test of NightlyNativeOwnershipTests in Antiphon.Tests.Scripts now |
+
+**The 29 mirror cases stay.** TimeoutAuditTests (7), WriteBehindFileSystemTests (10) and ReadThroughFileSystemTests (12) are compiled here from the test projects of their libraries. Those three projects are child projects in the execution policy: no suite runs them, and Antiphon.Tests is the place where the cases run in a nightly or an rc. So the libraries TimeoutAudit, IO.WriteBehind and IO.ReadThrough stay referenced too.
+
+**Files that looked doubtful.** ExpectedDurationAttribute and ExpectedDurationRoster are used by ExpectedDurationSyncTests, which is in Antiphon.Tests.Invariants and reads its own assembly. PlatformTaxonomy stays compiled, as in the other test projects, so that a class here can carry its attributes. Its embedded copy had no reader and goes.
+
+Card1151Pending, Card1156Pending and DatabaseCollection have no user at all. They stay for now, because the first two throw a skip and are counted by the skip ceilings.
+
 ### Groups 4 and 5 — the cut and the order
 
 Read on 90d314836b and on master 31f53d8078 of 2026-12-28. The commits are those of seven days on master that touched a test file of the area; the first number leaves out the split itself, generated files and commits that touch more than 30 test files.
