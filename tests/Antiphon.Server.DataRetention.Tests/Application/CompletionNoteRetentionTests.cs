@@ -97,6 +97,34 @@ public sealed class CompletionNoteRetentionTests
     }
 
     [Test]
+    public async Task A_shared_spill_stays_readable_for_a_surviving_note()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var caller = Caller(db);
+        var old = Add(db, caller, LandNotificationState.Confirmed);
+        var waiting = Add(db, caller, LandNotificationState.AwaitingReceipt);
+        var file = Path.GetTempFileName();
+        try
+        {
+            const string body = "two reports";
+            await File.WriteAllTextAsync(file, body);
+            var digest = TaskCompletionNotification.Sha256(body);
+            old.CompletionDeliveryJson = waiting.CompletionDeliveryJson = TaskCompletionNotification.SerializeDelivery(
+                new(TaskCompletionNotification.SnapshotVersion, "spill", body, file, TaskCompletionNotification.Sha256(file),
+                    [old.QueueMessageId!.Value, waiting.QueueMessageId!.Value], file, digest, Now.AddDays(-181)));
+            await db.SaveChangesAsync();
+            (await Service(db).PruneTasksAsync(default)).ShouldBe(1);
+            (await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync()).Id.ShouldBe(waiting.Id);
+            (await File.ReadAllTextAsync(file)).ShouldBe(body);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Test]
     public async Task Failed_commit_rolls_back_message_note_event_and_task_together()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
@@ -162,6 +190,14 @@ public sealed class CompletionNoteRetentionTests
         var watch = new BatchWatch();
         await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(options).AddInterceptors(watch).Options);
         var service = Service(db);
+        if (withNotes)
+        {
+            var preview = await service.PreviewTasksAsync(default);
+            preview.Rows.ShouldBe(5_000);
+            preview.Batches.ShouldBe(50);
+            preview.ScanComplete.ShouldBeFalse();
+            watch.Milliseconds.ShouldBeEmpty();
+        }
         var elapsed = Stopwatch.StartNew();
         for (var sweep = 1; sweep <= 4; sweep++)
         {
