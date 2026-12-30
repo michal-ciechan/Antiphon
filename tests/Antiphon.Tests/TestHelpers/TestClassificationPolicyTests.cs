@@ -458,6 +458,22 @@ public sealed class TestClassificationPolicyTests
         File.WriteAllText(Path.Combine(fresh, "live.txt"), "fresh\n");
         File.WriteAllText(Path.Combine(nearMiss, "live.txt"), "near\n");
         File.WriteAllText(Path.Combine(unrelated, "o.txt"), "other\n");
+        // Only this child can run the assembly sweep without deleting another test's live roots.
+        if (OperatingSystem.IsWindows())
+        {
+            var blocked = OwnedTempRoot.CreateOwned();
+            using (File.Create(Path.Combine(blocked, "held.dll")))
+            {
+                var failure = Should.Throw<IOException>(() => OwnedTempRoot.Release(blocked));
+                failure.Message.ShouldContain(nameof(C487_probe_release_leaves_fresh_foreign_siblings));
+                failure.Message.ShouldContain(blocked);
+                var abandoned = OwnedTempRoot.CreateOwned();
+                OwnedTempRoot.ReleaseAll();
+                Directory.Exists(abandoned).ShouldBeFalse();
+                Directory.Exists(blocked).ShouldBeTrue();
+            }
+            OwnedTempRoot.Release(blocked);
+        }
         OwnedTempRoot.ReleaseAll();
         AssertFreshForeignSiblings(scratch);
     }
