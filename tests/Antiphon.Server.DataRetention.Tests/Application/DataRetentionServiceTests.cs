@@ -1189,6 +1189,41 @@ public class DataRetentionServiceTests
     }
 
     [Test]
+    public async Task C2896_Default_sweep_and_direct_prune_keep_a_200_day_old_task()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var id = Guid.NewGuid();
+        var stale = DaysAgo(200);
+        db.AgentTasks.Add(TerminalTask(id, "retention hold", stale.AddHours(-1)));
+        db.SubscriptionQuotaObservations.Add(new SubscriptionQuotaObservation
+        {
+            BindingId = id, Generation = 1, SlotAt = stale, ObservedAt = stale,
+            Provider = AgentKind.Codex, Bucket = "codex",
+        });
+        await db.SaveChangesAsync();
+
+        var service = CreateService(db);
+        var preview = await service.PreviewTasksAsync(default);
+        var result = await service.RunOnceAsync(default);
+        var pruned = await service.PruneTasksAsync(default);
+
+        (await db.AgentTasks.AnyAsync(t => t.Id == id)).ShouldBeTrue();
+        (await db.SubscriptionQuotaObservations.AnyAsync(o => o.BindingId == id)).ShouldBeFalse();
+        result.Passes!.Single(p => p.Pass == "Tasks").Status.ShouldBe(DataRetentionPassStatus.Skipped);
+        result.Tasks.ShouldBe(0);
+        result.TaskPrune.ShouldBeNull();
+        preview.Batches.ShouldBe(0);
+        preview.Rows.ShouldBe(0);
+        pruned.ShouldBe(0);
+
+        var enabled = CreateService(db, new RetentionSettings { TaskRetentionDays = 180 });
+        (await enabled.PreviewTasksAsync(default)).Rows.ShouldBe(1);
+        (await enabled.PruneTasksAsync(default)).ShouldBe(1);
+        (await db.AgentTasks.AnyAsync(t => t.Id == id)).ShouldBeFalse();
+    }
+
+    [Test]
     public async Task A_fully_terminal_stale_tree_loses_every_row_and_its_events()
     {
         var marker = NewMarker();
