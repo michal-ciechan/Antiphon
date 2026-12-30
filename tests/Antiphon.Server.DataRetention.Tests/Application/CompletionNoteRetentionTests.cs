@@ -110,9 +110,10 @@ public sealed class CompletionNoteRetentionTests
             const string body = "two reports";
             await File.WriteAllTextAsync(file, body);
             var digest = TaskCompletionNotification.Sha256(body);
-            old.CompletionDeliveryJson = waiting.CompletionDeliveryJson = TaskCompletionNotification.SerializeDelivery(
-                new(TaskCompletionNotification.SnapshotVersion, "spill", body, file, TaskCompletionNotification.Sha256(file),
-                    [old.QueueMessageId!.Value, waiting.QueueMessageId!.Value], file, digest, Now.AddDays(-181)));
+            foreach (var note in new[] { old, waiting })
+                note.CompletionDeliveryJson = TaskCompletionNotification.SerializeDelivery(
+                    new(TaskCompletionNotification.SnapshotVersion, "spill", body, file, TaskCompletionNotification.Sha256(file),
+                        [note.QueueMessageId!.Value], file, digest, Now.AddDays(-181)));
             await db.SaveChangesAsync();
             (await Service(db).PruneTasksAsync(default)).ShouldBe(1);
             (await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync()).Id.ShouldBe(waiting.Id);
@@ -207,6 +208,7 @@ public sealed class CompletionNoteRetentionTests
         }
         Console.WriteLine($"CARD-2892 withNotes={withNotes}, 20000 rows in {elapsed.ElapsedMilliseconds} ms, 200 transactions, " +
             $"p95 {watch.Milliseconds.Order().ElementAt(189):F2} ms, max {watch.Milliseconds.Max():F2} ms");
+        watch.WriterBlockingLocks.ShouldBe(0);
         (await db.AgentTasks.AnyAsync()).ShouldBeFalse();
         (await db.AgentTaskEvents.AnyAsync()).ShouldBeFalse();
     }
@@ -214,6 +216,7 @@ public sealed class CompletionNoteRetentionTests
     private sealed class BatchWatch : DbTransactionInterceptor
     {
         private long _start;
+        public int? WriterBlockingLocks { get; private set; }
         public List<double> Milliseconds { get; } = [];
 
         public override ValueTask<DbTransaction> TransactionStartedAsync(DbConnection connection,
@@ -221,6 +224,23 @@ public sealed class CompletionNoteRetentionTests
         {
             _start = Stopwatch.GetTimestamp();
             return ValueTask.FromResult(result);
+        }
+
+        // Inspect the first delete at commit, when all of its table locks are still held.
+        public override async ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction,
+            TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+        {
+            if (WriterBlockingLocks is null)
+            {
+                await using var command = transaction.Connection!.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = """
+                    SELECT count(*)::int FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'relation'
+                    AND mode IN ('ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock')
+                    """;
+                WriterBlockingLocks = (int)(await command.ExecuteScalarAsync(cancellationToken))!;
+            }
+            return result;
         }
 
         public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
