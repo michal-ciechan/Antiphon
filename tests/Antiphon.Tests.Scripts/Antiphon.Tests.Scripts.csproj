@@ -68,7 +68,6 @@
     <Compile Include="../Antiphon.Tests/Scripts/DerivedImpactIndexBuilder.cs" Link="Scripts/DerivedImpactIndexBuilder.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/LiveLaneFixtures.cs" Link="Scripts/LiveLaneFixtures.cs" />
     <Compile Include="../Antiphon.Tests/Scripts/LiveLaneS22Fixtures.cs" Link="Scripts/LiveLaneS22Fixtures.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/C545World.cs" Link="TestHelpers/C545World.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs" Link="TestHelpers/GitProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolation.cs" Link="TestHelpers/LibGit2ConfigIsolation.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" Link="TestHelpers/LibGit2ConfigIsolationAssemblyHook.cs" />

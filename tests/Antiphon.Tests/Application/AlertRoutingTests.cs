@@ -194,7 +194,7 @@ public class AlertRoutingTests
         {
             clock.Advance(TimeSpan.FromSeconds(15));
             var sample = HostStatsFixture.Sample(at: clock.GetUtcNow());
-            var runner = new WorkspaceDiskAlertIntakeTests.PollRunner
+            var runner = new DiskAlertPollRunner
             {
                 Sample = sample with { Current = sample.Current! with { Disks = [new("/work", freeGiB << 30, 200L << 30)] } },
             };
@@ -202,7 +202,7 @@ public class AlertRoutingTests
             var cache = new HostStatsCache(settings.Value, clock);
             var pressure = new WorkspaceDiskPressure(cache, Options.Create(new WorkspaceDiskAlarmSettings
             {
-                Runners = new() { [WorkspaceDiskAlertIntakeTests.PollRunner.Id] = "/work" },
+                Runners = new() { [DiskAlertPollRunner.Id] = "/work" },
             }), clock);
             using var poller = new HostStatsPollService(runner, cache, new HostStatsFixture.EmptyCounters(),
                 services.GetRequiredService<IEventBus>(), settings, clock, NullLogger<HostStatsPollService>.Instance,

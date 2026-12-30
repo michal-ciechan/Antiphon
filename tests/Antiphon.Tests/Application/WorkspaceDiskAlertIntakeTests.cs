@@ -711,7 +711,7 @@ public sealed class WorkspaceDiskAlertIntakeTests
 
     private sealed class IntakeWorld : IAsyncDisposable
     {
-        private readonly PollRunner _runner = new();
+        private readonly DiskAlertPollRunner _runner = new();
         private readonly DbContextOptions<AppDbContext> _dbOptions;
         public CancellationToken Ct { get; }
         public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 9, 26, 12, 0, 0, TimeSpan.Zero));
@@ -726,7 +726,7 @@ public sealed class WorkspaceDiskAlertIntakeTests
         public BrokerProducer Producer { get; } = new();
         public TransactionFault Fault { get; } = new();
         public ConnectionFault ConnectionFault { get; } = new();
-        public string RunnerId => PollRunner.Id;
+        public string RunnerId => DiskAlertPollRunner.Id;
 
         public IntakeWorld(string connectionString, CancellationToken ct)
         {
@@ -869,28 +869,6 @@ public sealed class WorkspaceDiskAlertIntakeTests
         public Task StampRecoveredAsync(Guid[] ids, DateTime routedAt, CancellationToken ct) =>
             db.Alerts.Where(alert => ids.Contains(alert.Id) && alert.RoutedAt == null)
                 .ExecuteUpdateAsync(update => update.SetProperty(alert => alert.RoutedAt, routedAt), ct);
-    }
-
-    internal sealed class PollRunner : ISessionRunnerDirectory, IRunnerHostPollClient
-    {
-        public const string Id = "disk-alert-runner";
-        public RunnerHostStatsDto? Sample { get; set; }
-        public IReadOnlyList<string> KnownRunnerIds => [Id];
-        public IRunnerHostPollClient? TryResolveForPolling(string? runnerId) => runnerId == Id ? this : null;
-        public Task<RunnerDescriptor?> DescribeForPollingAsync(string? runnerId, CancellationToken ct) =>
-            Task.FromResult<RunnerDescriptor?>(new(Id, Id, null, Sample?.At, Available: true,
-                DispatchEligible: true, Stale: false, Capacity: 1, Capabilities: null));
-        public Task<RunnerHostPollResult<RunnerHostStatsDto>> PollHostStatsAsync(CancellationToken ct) =>
-            Task.FromResult(new RunnerHostPollResult<RunnerHostStatsDto>(RunnerHostPollStatus.Received, Sample));
-
-        public ISessionRunnerClient Local => throw new NotSupportedException();
-        public ISessionRunnerClient Resolve(string? runnerId) => throw new NotSupportedException();
-        public Task<SessionRunnerOwner?> GetOwnerAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
-        public Task<SessionRunnerBinding> GetBindingAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
-        public Task<RunnerInventory> GetInventoryAsync(string? runnerId, CancellationToken ct) => throw new NotSupportedException();
-        public Guid? GetLiveStoreId(string? runnerId) => throw new NotSupportedException();
-        public Task<RunnerHostPollResult<HostLoadHistoryPage>> PollHostHistoryAsync(string? after, CancellationToken ct) =>
-            throw new NotSupportedException();
     }
 
     private sealed class ConnectionFault : DbConnectionInterceptor
