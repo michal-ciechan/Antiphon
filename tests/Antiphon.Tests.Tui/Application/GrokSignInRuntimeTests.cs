@@ -210,13 +210,43 @@ public class GrokSignInRuntimeTests
             await using var cleanup = CreateContext();
             await cleanup.SessionQueuedMessages.Where(m => m.AgentSessionId == parentSessionId)
                 .ExecuteDeleteAsync();
-            await cleanup.AgentTaskEvents.Where(e => e.AgentTaskId == taskId).ExecuteDeleteAsync();
+            await DeleteEventsAsync(cleanup, taskId);
             await cleanup.AgentTasks.Where(t => t.Id == taskId).ExecuteDeleteAsync();
             await cleanup.AgentIncidents.Where(i =>
                 i.Kind == AgentIncidentKind.ProviderSignInRequired
                 && i.FailureReason == GrokSignInIncident.EpisodeKey(grokHome.Path))
                 .ExecuteDeleteAsync();
         }
+    }
+
+    private static Task DeleteEventsAsync(AppDbContext db, Guid taskId) =>
+        db.AgentTaskEvents.Where(e => e.AgentTaskId == taskId).ExecuteDeleteAsync();
+
+    [Test]
+    public async Task Cleanup_removes_the_completion_notification_only_for_the_owned_event()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = schema.CreateDbContext();
+        var owned = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var now = DateTime.UtcNow;
+        foreach (var id in new[] { owned, other })
+        {
+            var source = Guid.NewGuid();
+            db.AgentTasks.Add(new AgentTask { Id = id, RootTaskId = id, Status = AgentTaskStatus.Failed, CreatedAt = now });
+            db.AgentTaskEvents.Add(new AgentTaskEvent { Id = source, AgentTaskId = id, Type = AgentTaskEventType.Failed, At = now });
+            db.AgentTaskLandNotifications.Add(new AgentTaskLandNotification
+            {
+                Id = Guid.NewGuid(), TaskId = id, SourceEventId = source, Kind = LandNotificationKind.TaskCompletion,
+                CreatedAt = now, NextAttemptAt = now,
+            });
+        }
+        await db.SaveChangesAsync();
+
+        await DeleteEventsAsync(db, owned);
+
+        (await db.AgentTaskLandNotifications.Select(n => n.TaskId).ToListAsync()).ShouldBe([other]);
+        (await db.AgentTaskEvents.Select(e => e.AgentTaskId).ToListAsync()).ShouldBe([other]);
     }
 
     [Test]
