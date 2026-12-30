@@ -40,6 +40,7 @@ The new clock and cleanup cases use private in-process fixtures with zero Git, d
 | CP-12 | repair-red | tests/Antiphon.Tests.Release | late-callback | `/*/*/LandGraphEvaluationTests/C2897_LateTimerCannotApproveOverduePass` | V-1 | One overdue approval before repair | 1 | 1 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-13 | final | tests/Antiphon.Server.WorktreeCleanup.Tests | custody-impact | `/*/*/(RepositoryChildAdmissionTests*)\|(RepositoryChildRecoveryTests*)\|(WorktreeResidueRecoveryTests*)/*` | R-1 | All three custody helper consumers pass | 3 | 4 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-14 | supervisor-red | tests/Antiphon.Tests.Release | late-output | `/*/*/LandGraphEvaluationTests/C2897_SupervisorTimeoutDiscardsLateApproval` | V-2 | Late success leaks into a timed-out gate before repair | 1 | 1 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-15 | final | CP-5 | platform-marker | `/*/*/PlatformSkipGuardTests/*` | R-2 | Raw skip counts reflect the native Windows gate in CP-4 | 1 | 1 | true | TUNIT_DISABLE_JSON_REPORT=true |
 
 ## Mutation handoff
 
