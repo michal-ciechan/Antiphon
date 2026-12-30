@@ -233,19 +233,21 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
             """).ToListAsync(ct);
     }
 
-    public async Task<(int Trees, int Rows)> PreviewTaskTreesAsync(List<Guid> batch, DateTime cutoff,
+    public async Task<(int Trees, int Rows, bool More)> PreviewTaskTreesAsync(List<Guid> batch, DateTime cutoff,
         HashSet<Guid> outboundTaskIds, HashSet<Guid> previewed, CancellationToken ct)
     {
-        var selection = await SelectTaskTreesAsync(batch, cutoff, outboundTaskIds, previewed, ct);
+        var selection = await SelectTaskTreesAsync(batch.Except(previewed).ToList(), cutoff, outboundTaskIds, previewed, ct);
         previewed.UnionWith(selection.Roots.Keys);
-        return (selection.Roots.Count, selection.Roots.Values.Sum(members => members.Length));
+        return (selection.Roots.Count, selection.Roots.Values.Sum(members => members.Length), selection.More);
     }
 
-    private sealed record TaskBatch(Dictionary<Guid, TaskMember[]> Roots, List<TaskNote> Notes);
+    private const int MaxTasksPerTransaction = 50;
+    private sealed record TaskBatch(Dictionary<Guid, TaskMember[]> Roots, List<TaskNote> Notes, bool More = false);
     private sealed record TaskMember(Guid Root, Guid Id, int Depth);
     private sealed record TaskNote(Guid Root, Guid Id);
 
     private sealed record TaskReference(Guid OwnerId, Guid TargetId);
+    private sealed record TaskIdentity(Guid Id, Guid RootTaskId, Guid? CardId, WorkspaceMode Workspace);
     private sealed record TaskTreeReference(Guid Owner, Guid Target);
 
     private async Task<TaskBatch> SelectTaskTreesAsync(List<Guid> batch, DateTime cutoff,
@@ -258,9 +260,6 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
         // A target can go only with all of its still-present owners. Include owners
         // across page boundaries so a cursor boundary cannot strand a chain or cycle.
         var incoming = references.ToLookup(edge => edge.Target, edge => edge.Owner);
-        if (!batch.Any(root => incoming[root].Any()))
-            return await EligibleTaskTreesAsync(batch, cutoff, outboundTaskIds, ct);
-
         var candidates = ReachableRoots(batch, incoming);
         var eligible = await EligibleTaskTreesAsync(candidates.ToList(), cutoff, outboundTaskIds, ct);
 
@@ -269,13 +268,39 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
         var outgoing = references.Where(edge => candidates.Contains(edge.Target))
             .ToLookup(edge => edge.Owner, edge => edge.Target);
         var kept = ReachableRoots(candidates.Except(eligible.Roots.Keys), outgoing);
-        var selected = ReachableRoots(batch.Where(root => !kept.Contains(root)), incoming);
+        // Count members, not roots. Admit each target with all its remaining owners or
+        // leave it intact. A tree or cycle larger than the cap cannot be split safely.
+        var selected = new HashSet<Guid>();
+        var remaining = MaxTasksPerTransaction;
+        var more = false;
+        foreach (var root in batch)
+        {
+            if (kept.Contains(root) || selected.Contains(root))
+                continue;
+            if (remaining == 0)
+            {
+                more = true;
+                break;
+            }
+            // Even one member per root cannot fit past this point.
+            var group = ReachableRoots([root], incoming, MaxTasksPerTransaction);
+            group.ExceptWith(selected);
+            var size = group.Sum(id => eligible.Roots[id].Length);
+            if (size > remaining)
+            {
+                more = true;
+                continue;
+            }
+            selected.UnionWith(group);
+            remaining -= size;
+        }
         return new(
             eligible.Roots.Where(tree => selected.Contains(tree.Key)).ToDictionary(),
-            eligible.Notes.Where(note => selected.Contains(note.Root)).ToList());
+            eligible.Notes.Where(note => selected.Contains(note.Root)).ToList(),
+            more && selected.Count > 0);
     }
 
-    private static HashSet<Guid> ReachableRoots(IEnumerable<Guid> starts, ILookup<Guid, Guid> edges)
+    private static HashSet<Guid> ReachableRoots(IEnumerable<Guid> starts, ILookup<Guid, Guid> edges, int limit = int.MaxValue)
     {
         var seen = starts.ToHashSet();
         var pending = new Queue<Guid>(seen);
@@ -283,7 +308,10 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
         {
             foreach (var next in edges[root])
                 if (seen.Add(next))
+                {
+                    if (seen.Count > limit) return seen;
                     pending.Enqueue(next);
+                }
         }
         return seen;
     }
@@ -310,8 +338,9 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
                         THEN (owner."VerificationAdmissionJson"::jsonb ->> 'subjectTaskId')::uuid END END)
             ) ref(id)
             WHERE ref.id IS NOT NULL
-                AND (COALESCE(owner."FollowUpOfTaskId", owner."RepairSourceTaskId", owner."ReviewSubjectTaskId",
-                    owner."VerificationSubjectTaskId", owner."WorktreeBaseTaskId", owner."RequestedWorktreeBaseTaskId") IS NOT NULL
+                AND (owner."FollowUpOfTaskId" IS NOT NULL OR owner."RepairSourceTaskId" IS NOT NULL
+                    OR owner."ReviewSubjectTaskId" IS NOT NULL OR owner."VerificationSubjectTaskId" IS NOT NULL
+                    OR owner."WorktreeBaseTaskId" IS NOT NULL OR owner."RequestedWorktreeBaseTaskId" IS NOT NULL
                     OR owner."WorktreeBasePreviewJson" IS NOT NULL OR owner."VerificationAdmissionJson" IS NOT NULL)
             UNION ALL
             SELECT "TaskId", "SelectedBaseTaskId" FROM "TaskRefWorkspaceBindings"
@@ -353,9 +382,15 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
 
         var ids = references.Concat(reports.Select(report => report.Reference))
             .SelectMany(edge => new[] { edge.OwnerId, edge.TargetId }).Distinct().ToArray();
-        var roots = await db.AgentTasks.AsNoTracking().Where(task => ids.Contains(task.Id))
-            .Select(task => new { task.Id, task.RootTaskId, task.CardId, task.Workspace })
-            .ToDictionaryAsync(task => task.Id, ct);
+        // Keep a primary-key lookup per distinct endpoint. A large ANY array
+        // makes PostgreSQL scan every task even for sparse references.
+        var roots = await db.Database.SqlQuery<TaskIdentity>($"""
+            SELECT task.* FROM unnest({ids}) AS endpoint(id)
+            CROSS JOIN LATERAL (
+                SELECT "Id", "RootTaskId", "CardId", "Workspace" FROM "AgentTasks"
+                WHERE "Id" = endpoint.id LIMIT 1
+            ) task
+            """).ToDictionaryAsync(task => task.Id, ct);
         foreach (var report in reports)
         {
             if (roots.TryGetValue(report.Reference.TargetId, out var subject)
@@ -479,7 +514,7 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
             .Select(n => new TaskNote(rootByTask[n.TaskId], n.Id)).ToList());
     }
 
-    public async Task<(int Trees, int Rows)> DeleteTaskTreesAsync(List<Guid> batch, DateTime cutoff,
+    public async Task<(int Trees, int Rows, bool More)> DeleteTaskTreesAsync(List<Guid> batch, DateTime cutoff,
         HashSet<Guid> outboundTaskIds, CancellationToken ct)
     {
         // A co-deleted owner that reopens after the reference snapshot causes a
@@ -487,7 +522,7 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
         await using var tx = await work.BeginAsync(ct, IsolationLevel.RepeatableRead, joinExisting: false);
         var selection = await SelectTaskTreesAsync(batch, cutoff, outboundTaskIds, previewed: null, ct);
         if (selection.Roots.Count == 0)
-            return (0, 0);
+            return (0, 0, false);
 
         // Children-first so Restrict on ParentTaskId never fires. One transaction so a
         // mid-loop failure cannot leave a half-deleted tree.
@@ -544,7 +579,7 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
             throw new InvalidOperationException("A task tree reopened during its deletion.");
 
         await tx.CommitAsync(ct);
-        return (selection.Roots.Count, removed);
+        return (selection.Roots.Count, removed, selection.More);
     }
 
     public Task<int> RetainConfirmedPublicationIdentitiesAsync(CancellationToken ct)

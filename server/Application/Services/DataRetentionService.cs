@@ -515,8 +515,8 @@ public sealed class DataRetentionService
     /// CARD-1654. The whole-table eligibility query outgrew the 30 s Npgsql default command
     /// timeout on the desktop, and its failure aborted the sweep. Candidate roots are now taken
     /// <see cref="RetentionSettings.TaskPruneBatchSize"/> at a time in RootTaskId order, and each
-    /// batch checks eligibility and incoming task references, then deletes the eligible trees in its
-    /// own transaction with the batch command timeout. Referencing trees can join a batch across
+    /// batch can take several transactions. Each checks eligibility and incoming references
+    /// with the batch command timeout. Referencing trees can join a batch across
     /// a cursor boundary so that all owners of a deleted tree go with it. At most <see cref="RetentionSettings.TaskPruneMaxBatchesPerSweep"/>
     /// batches run per sweep; the shared cursor resumes there next sweep.
     /// CARD-1658: the outbound-task-id protection is loaded for every batch attempt, so a task that
@@ -564,31 +564,35 @@ public sealed class DataRetentionService
                 tally.Batches++;
                 tally.CandidateRoots += batch.Count;
                 var started = Stopwatch.GetTimestamp();
-                for (var attempt = 1; ; attempt++)
+                var failures = 0;
+                while (true)
                 {
                     // Not a range fault: a protection load failure (a malformed descriptor) ends the pass.
                     var outboundTaskIds = await LoadOutboundTaskIdsAsync(ct);
                     try
                     {
-                        var (trees, rows) = previewed is not null
+                        var (trees, rows, more) = previewed is not null
                             ? await _store.PreviewTaskTreesAsync(batch, cutoff, outboundTaskIds, previewed, ct)
                             : await _store.DeleteTaskTreesAsync(batch, cutoff, outboundTaskIds, ct);
                         tally.Trees += trees;
                         tally.Rows += rows;
-                        break;
+                        if (!preview && rows > 0)
+                            await Task.Yield();
+                        if (!more)
+                            break;
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                     {
                         _work.Discard();
                         tally.FailedAttempts++;
                         lastFailure = ex;
-                        if (attempt < TaskBatchAttempts)
+                        if (++failures < TaskBatchAttempts)
                             continue;
                         tally.SkippedRanges++;
                         skipped = ex;
                         _logger.LogWarning(
                             "Data retention task prune skipped a failing root range after {Attempts} attempt(s): {ExceptionType}",
-                            attempt, ExceptionTypeChain(ex));
+                            failures, ExceptionTypeChain(ex));
                         break;
                     }
                 }

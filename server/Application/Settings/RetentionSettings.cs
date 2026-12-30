@@ -38,7 +38,7 @@ public sealed class RetentionSettings
 
     /// <summary>
     /// CARD-1654. Candidate task-tree roots examined per prune batch, in RootTaskId order. Each
-    /// batch is its own eligibility query and delete transaction. Nonpositive uses 100.
+    /// page can take several bounded delete transactions. Nonpositive uses 100.
     /// </summary>
     public int TaskPruneBatchSize { get; set; } = 100;
 
