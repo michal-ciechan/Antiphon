@@ -848,6 +848,32 @@ native analyzer build across its rows, including the policy and worktree rows.
 The compiled census requires its project graph. The class filters and fresh
 TRX give membership, argument counts and timings. Windows costs remain provisional.
 
+**CARD-2894.** The remote script scheduling repair adds zero child starts per
+case. Text guards run in process. Portable shell cases start Bash directly on
+Linux or use one WSL launch per invocation. Native host fixtures start Bash
+and use a child shell to create the executable Docker shim. Their models call
+jq, Git, Node and filesystem utilities, with counts set by the scenario.
+The C957 loop control starts no shells. Observe and receipt each start two
+to exercise the scratch mutant and restored bytes. Windows retains the
+one-slot limiter, WSL private jobs and the existing launch budget.
+
+CP-1 measured 511 cases in 39m 36s on Linux. The 463 stdin Bash invocations
+accounted for 946 case-seconds. Direct process sampling captured at least
+1,249 more shell seconds. The 361 isolated model cases took 2,175 case-seconds
+with peak concurrency one. Pristine source and extracted blocks are cached
+within the run. The shell contracts still need real Bash, private fixture
+roots, directly seeded files, and fresh state where the assertions exercise
+changes to that state. The change adds no scans, repeated reads, polling,
+deadlines or shared fixture state.
+
+TUnit's explicit limiter takes precedence until registration clears it.
+Linux clears it only for opted-in models and uses the existing up-to-six
+worker limit there. Signal cases and shared-path replays retain the strict
+lane. CP-2 selects one parameterized method to observe overlap. CP-3 runs
+the exact class and compares all expanded TRX names with CP-1. CP-4 reuses
+the analyzer-enabled build for the stack lane guard. The policy and platform
+guards share the main test build.
+
 ### Review
 
 1. Does tracing one case through setup, product code and cleanup support the claimed start
