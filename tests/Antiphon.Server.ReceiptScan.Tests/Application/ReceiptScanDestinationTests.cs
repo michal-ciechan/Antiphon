@@ -74,6 +74,9 @@ public sealed class ReceiptScanDestinationTests
         var (note, row) = Positive();
         var expectedText = Body;
         var expected = false;
+        if (flip.StartsWith("baseline-null-start-known", StringComparison.Ordinal)) // CARD-2887
+            (row.LastDeliveryBaselineSequence, row.LastDeliveryStartedAt, note.ContentDigest, row.ContentDigest) =
+                (null, DestinationStartedAt, "digest-2887", "digest-2887");
         switch (flip)
         {
             case "positive-held": note.Kind = LandNotificationKind.Held; expected = true; break;
@@ -99,12 +102,9 @@ public sealed class ReceiptScanDestinationTests
             case "status-canceled": row.Status = QueuedMessageStatus.Canceled; break;
             case "attempts-zero": row.DeliveryAttempts = 0; break;
             case "baseline-null": row.LastDeliveryBaselineSequence = null; break;
-            case "baseline-null-start-known": // CARD-2887
-                (row.LastDeliveryBaselineSequence, row.LastDeliveryStartedAt) = (null, DestinationStartedAt); expected = true; break;
-            case "baseline-null-start-known-other-digest":
-                (row.LastDeliveryBaselineSequence, row.LastDeliveryStartedAt, row.ContentDigest) = (null, DestinationStartedAt, "another"); break;
-            case "baseline-null-start-known-back-pointer-null":
-                (row.LastDeliveryBaselineSequence, row.LastDeliveryStartedAt, row.SourceLandNotificationId) = (null, DestinationStartedAt, null); break;
+            case "baseline-null-start-known": expected = true; break;
+            case "baseline-null-start-known-other-digest": row.ContentDigest = "another"; break;
+            case "baseline-null-start-known-back-pointer-null": row.SourceLandNotificationId = null; break;
             case "baseline-negative": row.LastDeliveryBaselineSequence = -1; break;
             case "remote-spill-body": row.RemoteSpillBody = "spilled"; break;
             case "body-one-char": row.Body = Body + "."; break;
