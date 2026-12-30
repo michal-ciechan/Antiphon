@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -30,27 +31,41 @@ public class C1514SamplerTickCpuTests
     }
 
     /// <summary>
-    /// A 60 ms spin must be charged 15..90 ms. Load-robust: a thread clock counts only while the thread is
-    /// scheduled, so descheduling can lower the charge but never raise it; the floor still holds with the
-    /// spinning thread descheduled for three quarters of the window. The ceiling is 1.5x the wall, room for
-    /// a counter that scales with core frequency. A cycles-per-ms rate off by x10 charges at most 6 ms and
-    /// one off by /10 charges at least 150 ms once the thread ran 15 ms, so both fail.
+    /// Use the OS's independent, coarser thread accounting (/proc or GetThreadTimes) to size the work.
+    /// Preemption stretches the spin without consuming its budget. A tenfold conversion error in either
+    /// direction must fail even when wall time is much larger than CPU time.
     /// </summary>
     [Test]
-    public void ThreadCpuCountsWorkTheThreadDoes()
+    public void ThreadCpuCountsWorkTheThreadDoes(CancellationToken ct)
     {
         // Discard one reading: on Windows the first use calibrates (three 2 ms spins). The window below
         // measures only the spin, never the calibration.
         HostStatsSamplerService.ThreadCpuMilliseconds().ShouldNotBeNull("a thread CPU clock exists on Linux and Windows");
+        using var process = Process.GetCurrentProcess();
+        var id = OperatingSystem.IsWindows() ? GetCurrentThreadId() : GetTid();
+        var thread = process.Threads.Cast<ProcessThread>().Single(t => t.Id == id);
+        var before = thread.TotalProcessorTime;
         var start = HostStatsSamplerService.ThreadCpuMilliseconds().ShouldNotBeNull();
         var wall = Stopwatch.StartNew();
-        var spin = 0L;
-        while (wall.ElapsedMilliseconds < 60) spin++;
+        TimeSpan cpu;
+        do
+        {
+            ct.ThrowIfCancellationRequested();
+            Thread.SpinWait(10_000);
+            cpu = thread.TotalProcessorTime - before;
+        } while (cpu.TotalMilliseconds < 60);
         var used = HostStatsSamplerService.ThreadCpuMilliseconds().ShouldNotBeNull() - start;
         var wallMs = wall.Elapsed.TotalMilliseconds;
-        used.ShouldBeGreaterThan(15d, $"spin={spin} wallMs={wallMs:F1}");
-        used.ShouldBeLessThanOrEqualTo(wallMs * 1.5d, $"spin={spin} wallMs={wallMs:F1}");
+        var detail = $"threadMs={cpu.TotalMilliseconds:F1} wallMs={wallMs:F1}";
+        used.ShouldBeGreaterThan(15d, detail);
+        used.ShouldBeLessThanOrEqualTo(Math.Min(wallMs, cpu.TotalMilliseconds) * 1.5d, detail);
     }
+
+    [DllImport("kernel32")]
+    private static extern int GetCurrentThreadId();
+
+    [DllImport("libc", EntryPoint = "gettid")]
+    private static extern int GetTid();
 
     /// <summary>A reader that advances 3 cycles per Stopwatch tick while scheduled calibrates to that rate.</summary>
     [Test]
