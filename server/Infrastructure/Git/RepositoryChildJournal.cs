@@ -1,9 +1,11 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Antiphon.Build;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.SessionRunner;
+using Microsoft.Win32.SafeHandles;
 
 namespace Antiphon.Server.Infrastructure.Git;
 
@@ -84,9 +86,24 @@ internal sealed class RepositoryChildJournal : IDisposable
     public async Task<long?> StartedAsync(Process child, CancellationToken ct)
     {
         long? startTicks = TryStartTicks(child, out var ticks) ? ticks : null;
+        if (OperatingSystem.IsWindows() && _record.Purpose == IndexPurpose && startTicks.HasValue)
+        {
+            // The gate is still waiting for approval. Give only that process an
+            // inheritable copy, never other children launched by this server.
+            // The returned handle belongs to the gate and closes at its exit.
+            const uint sameAccess = 2;
+            using var server = Process.GetCurrentProcess();
+            if (!DuplicateHandle(server.SafeHandle, ((FileStream)_entryLock).SafeFileHandle,
+                    child.SafeHandle, out _, 0, true, sameAccess))
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        }
         await StartedAsync(child.Id, startTicks, ct);
         return startTicks;
     }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool DuplicateHandle(SafeProcessHandle sourceProcess, SafeFileHandle source,
+        SafeProcessHandle targetProcess, out nint target, uint access, bool inherit, uint options);
 
     /// <summary>Records the child, or with no start identity records its already-exited root.</summary>
     internal async Task StartedAsync(int processId, long? startTicks, CancellationToken ct)
@@ -425,8 +442,13 @@ internal sealed class RepositoryChildJournal : IDisposable
             {
                 return false;
             }
-            // On Linux the lock is inherited. A surviving holder keeps the fence and the temp.
-            if (RepositoryChildLock.Read(path) != ChildLockState.Free) return false;
+            // Windows can signal the gate before its kill-on-close job finishes.
+            // The SDK tree inherits the lock. Any survivor or unknown keeps the fence.
+            var state = RepositoryChildLock.Read(path);
+            if (OperatingSystem.IsWindows() && state == ChildLockState.Held)
+                SpinWait.SpinUntil(() => (state = RepositoryChildLock.Read(path)) != ChildLockState.Held,
+                    OwnedProcessTree.ReapBoundMilliseconds);
+            if (state != ChildLockState.Free) return false;
             if (TempPath is not null && TempOwner is not null && LeaseTempDirectory.TryStat(TempPath, out var id))
                 LeaseTempDirectory.BestEffortRemove(TempPath, TempOwner, id);
             return true;
