@@ -15,6 +15,7 @@ internal sealed class ListedInventoryRunner : ISessionRunnerClient
     public int Lists { get; private set; }
     public int Starts { get; private set; }
     public int Kills { get; private set; }
+    public int GenerationStops { get; private set; }
     public int Releases { get; private set; }
     public int CompactionStops { get; private set; }
     public int Inputs { get; private set; }

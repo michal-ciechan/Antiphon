@@ -7,6 +7,7 @@ using Antiphon.Server.Domain.Agents;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
 
@@ -63,6 +64,29 @@ public sealed class RoutingSessionRunnerClientForwardingTests
         }
 
         wrong.ShouldBeEmpty();
+    }
+
+    /// <summary>CARD-2877: a client that does not implement the stop does not compile.</summary>
+    [Test]
+    public async Task A_client_that_forgets_a_generation_stop_does_not_compile()
+    {
+        var gone = new[]
+        {
+            nameof(ISessionRunnerClient.KillGenerationAsync),
+            nameof(ISessionRunnerClient.GetTaskTranscriptRangesAsync),
+            nameof(ISessionRunnerClient.ReadTaskTranscriptRangeAsync),
+            nameof(ISessionRunnerClient.CheckHerdrPlacementAsync),
+        };
+        var members = typeof(ISessionRunnerClient).GetInterfaces().Prepend(typeof(ISessionRunnerClient))
+            .SelectMany(type => type.GetMethods(BindingFlags.Instance | BindingFlags.Public))
+            .Where(method => gone.Contains(method.Name))
+            .ToArray();
+        members.Select(method => method.Name).Distinct().Order().ShouldBe(gone.Order());
+        members.ShouldAllBe(method => method.IsAbstract);
+
+        var runner = new ListedInventoryRunner();
+        await runner.KillGenerationAsync(Guid.NewGuid(), DateTime.UtcNow, CancellationToken.None);
+        runner.GenerationStops.ShouldBe(1);
     }
 
     /// <summary>A remote runner's own report decides, and no report is no evidence.</summary>
