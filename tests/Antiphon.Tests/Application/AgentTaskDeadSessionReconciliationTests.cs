@@ -70,6 +70,7 @@ public class AgentTaskDeadSessionReconciliationTests
             "THE SWEEP NEVER KILLS — the session is dead by evidence, and if that evidence were "
             + "wrong a kill would be the CARD-0056 disaster");
         harness.Runner.Killed.ShouldBeEmpty("and not through the runner client either");
+        harness.Runner.GenerationStops.ShouldBeEmpty("and not through the runner client either");
 
         (await scenario.ParentNoteBodiesAsync())
             .ShouldContain(
@@ -452,6 +453,7 @@ public class AgentTaskDeadSessionReconciliationTests
         harness.Stopper.Killed.ShouldBeEmpty(
             "THE SWEEP NEVER KILLS — failing the task is enough; a kill would be CARD-0056");
         harness.Runner.Killed.ShouldBeEmpty("and not through the runner client either");
+        harness.Runner.GenerationStops.ShouldBeEmpty("and not through the runner client either");
         (await scenario.ParentNoteBodiesAsync())
             .ShouldBeEmpty("ReplyTo=None already suppresses a completion note");
 
@@ -476,6 +478,8 @@ public class AgentTaskDeadSessionReconciliationTests
         settled.Status.ShouldBe(AgentTaskStatus.Succeeded);
         settled.ReportEvidence.ShouldBe(AgentTaskReportEvidence.Marked);
         harness.Runner.Killed.ShouldBeEmpty(
+            "the sweep never kills through the runner; settlement may retire an already-stopped pool delegate");
+        harness.Runner.GenerationStops.ShouldBeEmpty(
             "the sweep never kills through the runner; settlement may retire an already-stopped pool delegate");
 
         var notes = await scenario.ParentNoteBodiesAsync();
@@ -625,6 +629,7 @@ public class AgentTaskDeadSessionReconciliationTests
         recovered.Result.ShouldContain(sha);
         harness.Stopper.Killed.ShouldBeEmpty("recovery never kills — CARD-0056, and this sweep already must not");
         harness.Runner.Killed.ShouldBeEmpty();
+        harness.Runner.GenerationStops.ShouldBeEmpty();
 
         await using var verify = CreateContext();
         (await verify.AgentIncidents.AnyAsync(
@@ -679,6 +684,7 @@ public class AgentTaskDeadSessionReconciliationTests
             failed.FailureReason.ShouldContain("carries the brief and no report");
             harness.Stopper.Killed.ShouldBeEmpty();
             harness.Runner.Killed.ShouldBeEmpty();
+            harness.Runner.GenerationStops.ShouldBeEmpty();
 
             await using var verify = CreateContext();
             (await verify.AgentIncidents.AnyAsync(
@@ -777,6 +783,7 @@ public class AgentTaskDeadSessionReconciliationTests
         (await scenario.ParentNoteBodiesAsync()).ShouldBeEmpty();
         harness.Stopper.Killed.ShouldBeEmpty();
         harness.Runner.Killed.ShouldBeEmpty();
+        harness.Runner.GenerationStops.ShouldBeEmpty();
 
         harness.Clock.Advance(TimeSpan.FromMinutes(720));
         await harness.Dispatcher.FailDeadSessionTasksAsync(CancellationToken.None);
@@ -814,6 +821,7 @@ public class AgentTaskDeadSessionReconciliationTests
             .ShouldContain(b => b.Contains("git=commit-recovery-abandoned:") && b.Contains(digest));
         harness.Stopper.Killed.ShouldBeEmpty();
         harness.Runner.Killed.ShouldBeEmpty();
+        harness.Runner.GenerationStops.ShouldBeEmpty();
         (await verify.Agents.AnyAsync(a => a.Id == task.AgentId)).ShouldBeFalse();
     }
 
@@ -1265,6 +1273,7 @@ public class AgentTaskDeadSessionReconciliationTests
         public HashSet<Guid> Gone { get; } = [];
         public Exception? ListError { get; set; }
         public List<Guid> Killed { get; } = [];
+        public List<Guid> GenerationStops { get; } = [];
         public int InputsSent { get; private set; }
 
         public async Task<IReadOnlyList<SessionRunnerSessionDto>> ListAsync(CancellationToken ct)
@@ -1330,7 +1339,22 @@ public class AgentTaskDeadSessionReconciliationTests
 
         public IAsyncEnumerable<SessionRunnerEvent> StreamEventsAsync(CancellationToken ct) =>
             throw new NotSupportedException();
-    }
+    
+        public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct)
+        {
+            GenerationStops.Add(sessionId);
+            throw new NotSupportedException("nothing in this sweep may kill a session");
+        }
+
+        public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<RunnerTaskConversation>>([]);
+
+        public Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(Guid sessionId, RunnerTranscriptRangeRequest request, CancellationToken ct) =>
+            Task.FromResult<RunnerTranscriptRangePage?>(null);
+
+        public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
+            Task.FromResult(new HerdrPlacementCheckResult("create"));
+}
 
     private static AppDbContext CreateContext() => new(TestDbFixture.CreateDbContextOptions());
 }

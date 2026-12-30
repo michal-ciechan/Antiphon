@@ -631,7 +631,9 @@ public class AgentTaskCheckSweepTests
         (await verify.AgentSessions.SingleAsync(s => s.Id == seed.DelegateSessionId))
             .Status.ShouldBe(SessionStatus.Running, "and its session may not be stopped or restarted");
         harness.Runner.Writes.ShouldBeEmpty(
-            "no input, resize, buffer clear or kill may reach the runner during a check");
+            "no input, resize, buffer clear, kill, or generation stop may reach the runner during a check");
+        harness.Runner.GenerationStops.ShouldBe(0,
+            "no input, resize, buffer clear, kill, or generation stop may reach the runner during a check");
 
         // The one thing that DID happen: the caller heard about it.
         (await harness.NotesToCallerAsync(seed.CallerSessionId)).Count.ShouldBe(1);
@@ -801,7 +803,8 @@ public class AgentTaskCheckSweepTests
         var stored = await verify.SessionQueuedMessages.SingleAsync(m => m.Id == noteId);
         stored.Status.ShouldBe(QueuedMessageStatus.Canceled);
         stored.DeliveryAttempts.ShouldBe(1, "the last look cancels instead of re-typing");
-        harness.Runner.Writes.ShouldBeEmpty("no write while the canceled check may stand in the composer");
+        harness.Runner.Writes.ShouldBeEmpty("no write, including a generation stop, while the canceled check may stand in the composer");
+        harness.Runner.GenerationStops.ShouldBe(0, "no write, including a generation stop, while the canceled check may stand in the composer");
         events.PublishedEvents.Where(e => e.EventName == "SessionQueueChanged")
             .Select(e => e.Payload).OfType<SessionQueueDto>()
             .ShouldContain(queue => queue.SessionId == seed.CallerSessionId
@@ -1665,6 +1668,7 @@ public class AgentTaskCheckSweepTests
     private sealed class RecordingRunnerClient : ISessionRunnerClient
     {
         public List<string> Writes { get; } = [];
+        public int GenerationStops { get; private set; }
         public SessionRunnerSnapshotDto? Snapshot { get; set; }
 
         public Task<SessionRunnerSessionDto> StartAsync(Guid sessionId, AgentLaunchSpec spec, CancellationToken ct)
@@ -1726,5 +1730,21 @@ public class AgentTaskCheckSweepTests
             await Task.CompletedTask;
             yield break;
         }
-    }
+    
+        public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct)
+        {
+            GenerationStops++;
+            Writes.Add($"kill-generation:{sessionId}");
+            throw new NotSupportedException("a check never kills a session");
+        }
+
+        public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<RunnerTaskConversation>>([]);
+
+        public Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(Guid sessionId, RunnerTranscriptRangeRequest request, CancellationToken ct) =>
+            Task.FromResult<RunnerTranscriptRangePage?>(null);
+
+        public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
+            Task.FromResult(new HerdrPlacementCheckResult("create"));
+}
 }

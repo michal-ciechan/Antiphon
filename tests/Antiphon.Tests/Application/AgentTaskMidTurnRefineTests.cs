@@ -437,6 +437,7 @@ public sealed class AgentTaskMidTurnRefineTests
         summary.Status.ShouldBe(AgentTaskStatus.Working);
         fx.Runner.ConditionalCalls.Count.ShouldBe(1);
         fx.Runner.KillCalls.ShouldBe(0);
+        fx.Runner.GenerationStopCalls.ShouldBe(0);
         AssertNoKillOrBareEscape(fx.Runner);
 
         await using var verify = CreateContext();
@@ -545,6 +546,7 @@ public sealed class AgentTaskMidTurnRefineTests
                 else
                     TypedOnce(fx, row.Body);
                 fx.Runner.KillCalls.ShouldBe(0);
+                fx.Runner.GenerationStopCalls.ShouldBe(0);
             }
         }
 
@@ -595,6 +597,7 @@ public sealed class AgentTaskMidTurnRefineTests
             MidTurnInterruptPolicy.ReadRefinementDelivered(after.DeliveryVerdict).ShouldBe("delivered");
             TypedOnce(fx, after.Body);
             fx.Runner.KillCalls.ShouldBe(0);
+            fx.Runner.GenerationStopCalls.ShouldBe(0);
             (await verify.AgentTasks.SingleAsync(t => t.Id == fx.Task.Id)).Status.ShouldBe(AgentTaskStatus.Working);
             (await verify.AgentTaskEvents.CountAsync(e => e.AgentTaskId == fx.Task.Id
                 && (e.Type == AgentTaskEventType.Completed || e.Type == AgentTaskEventType.Failed)))
@@ -628,6 +631,7 @@ public sealed class AgentTaskMidTurnRefineTests
             else
                 TypedOnce(fx, after.Body);
             fx.Runner.KillCalls.ShouldBe(0);
+            fx.Runner.GenerationStopCalls.ShouldBe(0);
         }
 
         foreach (var raw in fx.Runner.RawInputs)
@@ -659,6 +663,7 @@ public sealed class AgentTaskMidTurnRefineTests
             MidTurnInterruptPolicy.ReadRefinementDelivered(after.DeliveryVerdict).ShouldBe("delivered");
             TypedOnce(complete.Fx, after.Body);
             complete.Fx.Runner.KillCalls.ShouldBe(0);
+            complete.Fx.Runner.GenerationStopCalls.ShouldBe(0);
             (await verify.AgentTasks.SingleAsync(t => t.Id == complete.Fx.Task.Id)).Status.ShouldBe(AgentTaskStatus.Working);
             (await verify.AgentTaskEvents.CountAsync(e => e.AgentTaskId == complete.Fx.Task.Id
                 && (e.Type == AgentTaskEventType.Completed || e.Type == AgentTaskEventType.Failed)))
@@ -679,6 +684,7 @@ public sealed class AgentTaskMidTurnRefineTests
         MidTurnInterruptPolicy.ReadRefinementDelivered(headRow.DeliveryVerdict).ShouldBe("pending");
         TypedOnce(head.Fx, headRow.Body);
         head.Fx.Runner.KillCalls.ShouldBe(0);
+        head.Fx.Runner.GenerationStopCalls.ShouldBe(0);
     }
 
     /// <summary>
@@ -866,6 +872,7 @@ public sealed class AgentTaskMidTurnRefineTests
             && (e.Type == AgentTaskEventType.Completed || e.Type == AgentTaskEventType.Failed)))
             .ShouldBe(0, arm);
         fx.Runner.KillCalls.ShouldBe(0, arm);
+        fx.Runner.GenerationStopCalls.ShouldBe(0, arm);
         AssertNoKillOrBareEscape(fx.Runner);
 
         if (arm == "complete-prompt")
@@ -904,6 +911,7 @@ public sealed class AgentTaskMidTurnRefineTests
         MidTurnInterruptPolicy.ReadRefinementDelivered(delivered.DeliveryVerdict).ShouldBe("delivered", arm);
         TypedOnce(fx, body);
         fx.Runner.KillCalls.ShouldBe(0, arm);
+        fx.Runner.GenerationStopCalls.ShouldBe(0, arm);
         AssertNoKillOrBareEscape(fx.Runner);
     }
 
@@ -963,6 +971,7 @@ public sealed class AgentTaskMidTurnRefineTests
     private static void AssertNoKillOrBareEscape(RecordingInterruptRunner runner)
     {
         runner.KillCalls.ShouldBe(0);
+        runner.GenerationStopCalls.ShouldBe(0);
         foreach (var raw in runner.RawInputs)
         {
             raw.Input.ShouldNotBe("\x03");

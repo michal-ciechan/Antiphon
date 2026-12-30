@@ -546,7 +546,16 @@ internal static class CodexStartupDeliveryWorker
             await _client.DisposeAsync();
             _gate.Dispose();
         }
-    }
+    
+        public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<RunnerTaskConversation>>([]);
+
+        public Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(Guid sessionId, RunnerTranscriptRangeRequest request, CancellationToken ct) =>
+            Task.FromResult<RunnerTranscriptRangePage?>(null);
+
+        public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
+            Task.FromResult(new HerdrPlacementCheckResult("create"));
+}
 
     private sealed record PipeRequest(string Op, Guid SessionId, string? Payload);
     private sealed record PipeResponse(bool Ok, string? Error, string? Payload);

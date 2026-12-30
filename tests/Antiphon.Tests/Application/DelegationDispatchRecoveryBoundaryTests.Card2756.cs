@@ -155,6 +155,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         await AssertSingleSubmissionAsync(world, adapter, seed);
         if (alreadyQueued) (await db.SessionQueuedMessages.SingleAsync()).Id.ShouldBe(brief.Id);
         runner.Kills.ShouldBe(0);
+        runner.GenerationStops.ShouldBe(0);
         runner.Starts.ShouldBe(0);
     }
 
@@ -199,6 +200,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         await world.ResumeAsync(seed);
 
         runner.Kills.ShouldBe(0);
+        runner.GenerationStops.ShouldBe(0);
         runner.Starts.ShouldBe(0);
         if (scenario != "idle")
         {

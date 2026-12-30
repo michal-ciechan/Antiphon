@@ -62,6 +62,7 @@ public class Card1619ExitConsumerTests
         failed.FailureReason.ShouldContain(clause);
         failed.FailureReason.ShouldNotContain("exited on its own");
         h.Runner.Killed.ShouldBeEmpty();
+        h.Runner.GenerationStops.ShouldBeEmpty();
         // The accepted snapshot must classify exactly like the live native envelope.
         await using var reconciled = await Card1619ConsumerFixture.Scenario.CreateAsync();
         await reconciled.AddTaskAsync(AgentTaskStatus.Working, SessionStatus.Running,
@@ -101,6 +102,7 @@ public class Card1619ExitConsumerTests
         row.Status.ShouldBe(AgentTaskStatus.Succeeded);
         row.ReportEvidence.ShouldBe(AgentTaskReportEvidence.Marked);
         h.Runner.Killed.ShouldBeEmpty();
+        h.Runner.GenerationStops.ShouldBeEmpty();
     }
 
     [Test]

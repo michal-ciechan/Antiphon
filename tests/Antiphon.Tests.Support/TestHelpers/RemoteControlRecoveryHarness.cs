@@ -442,4 +442,13 @@ internal sealed class ScriptedRcRunner : ISessionRunnerClient
     private SessionRunnerSessionDto SessionDto(Guid sessionId) =>
         new(sessionId, Pid, AcceptedStartedAt, "Running", null, AgentExitReason.Unknown,
             LastSequence, AcceptedStartedAt: AcceptedStartedAt, TranscriptBound: true);
+
+    public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<RunnerTaskConversation>>([]);
+
+    public Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(Guid sessionId, RunnerTranscriptRangeRequest request, CancellationToken ct) =>
+        Task.FromResult<RunnerTranscriptRangePage?>(null);
+
+    public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
+        Task.FromResult(new HerdrPlacementCheckResult("create"));
 }

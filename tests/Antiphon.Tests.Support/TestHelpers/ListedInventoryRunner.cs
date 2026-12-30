@@ -90,6 +90,14 @@ internal sealed class ListedInventoryRunner : ISessionRunnerClient
         return Task.FromResult(Session(sessionId, "Exited"));
     }
 
+    public Task<RunnerKillGenerationResult> KillGenerationAsync(
+        Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct)
+    {
+        GenerationStops++;
+        return Task.FromResult(new RunnerKillGenerationResult(
+            sessionId, false, KillGenerationOutcomes.Missing, null));
+    }
+
     public Task<SessionRunnerSessionDto> ReleaseSlotAsync(Guid sessionId, string reason, CancellationToken ct)
     {
         Releases++;
@@ -115,4 +123,13 @@ internal sealed class ListedInventoryRunner : ISessionRunnerClient
     private static SessionRunnerSessionDto Session(Guid sessionId, string status) =>
         new(sessionId, Pid: 1, StartedAt: DateTime.UtcNow, Status: status, ExitCode: null,
             ExitReason: AgentExitReason.Unknown, LastSequence: 0);
+
+    public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<RunnerTaskConversation>>([]);
+
+    public Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(Guid sessionId, RunnerTranscriptRangeRequest request, CancellationToken ct) =>
+        Task.FromResult<RunnerTranscriptRangePage?>(null);
+
+    public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
+        Task.FromResult(new HerdrPlacementCheckResult("create"));
 }

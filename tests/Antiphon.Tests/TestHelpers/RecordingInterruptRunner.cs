@@ -31,6 +31,7 @@ internal sealed class RecordingInterruptRunner : ISessionRunnerClient
     public List<(Guid SessionId, RunnerConditionalInputRequest Request)> ConditionalCalls { get; } = [];
     public List<(Guid SessionId, string Input)> RawInputs { get; } = [];
     public int KillCalls { get; private set; }
+    public int GenerationStopCalls { get; private set; }
 
     public Task<RunnerCapabilitiesDto?> GetCapabilitiesAsync(CancellationToken ct)
     {
@@ -132,6 +133,13 @@ internal sealed class RecordingInterruptRunner : ISessionRunnerClient
         return Task.FromResult(SessionDto(sessionId) with { Status = "Exited", ExitCode = 0 });
     }
 
+    public Task<RunnerKillGenerationResult> KillGenerationAsync(
+        Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct)
+    {
+        GenerationStopCalls++;
+        return Task.FromResult(new RunnerKillGenerationResult(sessionId, false, KillGenerationOutcomes.Missing, null));
+    }
+
     public IAsyncEnumerable<SessionRunnerEvent> StreamEventsAsync(CancellationToken ct) => Empty(ct);
 
     private static async IAsyncEnumerable<SessionRunnerEvent> Empty(
@@ -144,4 +152,13 @@ internal sealed class RecordingInterruptRunner : ISessionRunnerClient
     private SessionRunnerSessionDto SessionDto(Guid sessionId) =>
         new(sessionId, null, AcceptedStartedAt ?? default, SessionStatusText, null, AgentExitReason.Unknown,
             LastSequence, AcceptedStartedAt: AcceptedStartedAt, TranscriptBound: true);
+
+    public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<RunnerTaskConversation>>([]);
+
+    public Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(Guid sessionId, RunnerTranscriptRangeRequest request, CancellationToken ct) =>
+        Task.FromResult<RunnerTranscriptRangePage?>(null);
+
+    public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
+        Task.FromResult(new HerdrPlacementCheckResult("create"));
 }

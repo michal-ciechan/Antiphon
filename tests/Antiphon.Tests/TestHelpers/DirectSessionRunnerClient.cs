@@ -577,4 +577,10 @@ internal sealed class DirectSessionRunnerClient : ISessionRunnerClient, IAsyncDi
         Enum.TryParse<AgentExitReason>(reason, ignoreCase: true, out var parsed)
             ? parsed
             : AgentExitReason.Unknown;
+
+    public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<RunnerTaskConversation>>([]);
+
+    public Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(Guid sessionId, RunnerTranscriptRangeRequest request, CancellationToken ct) =>
+        Task.FromResult<RunnerTranscriptRangePage?>(null);
 }

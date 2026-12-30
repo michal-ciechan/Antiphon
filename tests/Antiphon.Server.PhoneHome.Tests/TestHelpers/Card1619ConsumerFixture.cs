@@ -419,6 +419,7 @@ internal static class Card1619ConsumerFixture
         public HashSet<Guid> Gone { get; } = [];
         public Exception? ListError { get; set; }
         public List<Guid> Killed { get; } = [];
+        public List<Guid> GenerationStops { get; } = [];
         public int InputsSent { get; private set; }
 
         public async Task<IReadOnlyList<SessionRunnerSessionDto>> ListAsync(CancellationToken ct)
@@ -448,6 +449,21 @@ internal static class Card1619ConsumerFixture
             Killed.Add(sessionId);
             throw new NotSupportedException("nothing in this sweep may kill a session");
         }
+
+        public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct)
+        {
+            GenerationStops.Add(sessionId);
+            throw new NotSupportedException("nothing in this sweep may kill a session");
+        }
+
+        public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<RunnerTaskConversation>>([]);
+
+        public Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(Guid sessionId, RunnerTranscriptRangeRequest request, CancellationToken ct) =>
+            Task.FromResult<RunnerTranscriptRangePage?>(null);
+
+        public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
+            Task.FromResult(new HerdrPlacementCheckResult("create"));
 
         public Task<SessionRunnerSessionDto> StartAsync(Guid sessionId, AgentLaunchSpec spec, CancellationToken ct) =>
             throw new NotSupportedException();

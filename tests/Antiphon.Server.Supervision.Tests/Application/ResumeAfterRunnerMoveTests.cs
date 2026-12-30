@@ -654,7 +654,16 @@ public sealed partial class ResumeAfterRunnerMoveTests
 
             private static SessionRunnerSessionDto Ended(Guid sessionId) =>
                 new(sessionId, 1, DateTime.UtcNow, "Exited", 0, AgentExitReason.ProcessExited, 0);
-        }
+        
+            public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
+                Task.FromResult<IReadOnlyList<RunnerTaskConversation>>([]);
+
+            public Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(Guid sessionId, RunnerTranscriptRangeRequest request, CancellationToken ct) =>
+                Task.FromResult<RunnerTranscriptRangePage?>(null);
+
+            public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
+                Task.FromResult(new HerdrPlacementCheckResult("create"));
+}
 
         private sealed class RoutedAdapterFactory(ISessionRunnerClient router, ConcurrentQueue<string?> runners) : IAgentProtocolAdapterFactory
         {

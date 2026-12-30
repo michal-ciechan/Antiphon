@@ -382,6 +382,7 @@ internal sealed class LandReceiptScanHarness : IAsyncDisposable
         public string? CommittedUuid { get; set; }
         public Func<Guid, IReadOnlyList<SessionRunnerTranscriptEvent>>? NextEntries { get; set; }
         public int KillCalls;
+        public int GenerationStopCalls;
 
         public int Pulls(Guid session) => _pulls.GetValueOrDefault(session);
         public int TotalPulls => _pulls.Values.Sum();
@@ -410,6 +411,12 @@ internal sealed class LandReceiptScanHarness : IAsyncDisposable
             throw new NotSupportedException("receipt reconciliation must never kill");
         }
 
+        public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct)
+        {
+            Interlocked.Increment(ref GenerationStopCalls);
+            throw new NotSupportedException("receipt reconciliation must never kill");
+        }
+
         public Task<SessionRunnerSessionDto> StartAsync(Guid sessionId, AgentLaunchSpec spec, CancellationToken ct) => throw new NotSupportedException();
         public Task<SessionRunnerSessionDto> GetAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
         public Task<SessionRunnerBufferDto> GetBufferAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
@@ -418,7 +425,16 @@ internal sealed class LandReceiptScanHarness : IAsyncDisposable
         public Task ClearLiveBufferAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
         public Task ResizeAsync(Guid sessionId, int cols, int rows, CancellationToken ct) => throw new NotSupportedException();
         public IAsyncEnumerable<SessionRunnerEvent> StreamEventsAsync(CancellationToken ct) => throw new NotSupportedException();
-    }
+    
+        public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<RunnerTaskConversation>>([]);
+
+        public Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(Guid sessionId, RunnerTranscriptRangeRequest request, CancellationToken ct) =>
+            Task.FromResult<RunnerTranscriptRangePage?>(null);
+
+        public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
+            Task.FromResult(new HerdrPlacementCheckResult("create"));
+}
 
     /// <summary>While armed, any transcript insert fails before it commits (a retained persist failure).</summary>
     internal sealed class ArmedTranscriptSaveFault : SaveChangesInterceptor

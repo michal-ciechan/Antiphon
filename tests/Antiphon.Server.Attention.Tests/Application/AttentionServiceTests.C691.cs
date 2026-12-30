@@ -56,6 +56,7 @@ public partial class AttentionServiceTests
             w.Db.ChangeTracker.Entries().Where(e => e.State is EntityState.Added
                 or EntityState.Modified or EntityState.Deleted).ShouldBeEmpty();
             w.Runner.KillCalls.ShouldBe(0);
+            w.Runner.GenerationStopCalls.ShouldBe(0);
             w.Runner.InputCalls.ShouldBe(0);
             w.Runner.StartCalls.ShouldBe(0);
             Unowned(feed, b.Id).ShouldBeEmpty();

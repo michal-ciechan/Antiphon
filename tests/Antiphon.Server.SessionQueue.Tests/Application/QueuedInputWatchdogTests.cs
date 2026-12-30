@@ -166,6 +166,7 @@ public class QueuedInputWatchdogTests
         (await scenario.SilencesAsync()).ShouldBe(2);
         runner.Inputs.ShouldBe(0);
         runner.Kills.ShouldBe(0);
+        runner.GenerationStops.ShouldBe(0);
         runner.Starts.ShouldBe(0);
         runner.Releases.ShouldBe(0);
         runner.CompactionStops.ShouldBe(0);

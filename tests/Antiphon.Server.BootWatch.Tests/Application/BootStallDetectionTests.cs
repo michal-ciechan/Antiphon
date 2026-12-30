@@ -727,6 +727,7 @@ public class BootStallDetectionTests
                 task.FailureReason.ShouldStartWith("Boot prompt was never delivered");
                 world.Stopper.Killed.ShouldBe([world.SessionId], "a real idle delivery failure keeps the existing cleanup");
                 world.Runner.Kills.ShouldBe(0, "the cleanup kill goes through the stopper, not the runner directly");
+                world.Runner.GenerationStops.ShouldBe(0, "the cleanup kill goes through the stopper, not the runner directly");
                 world.Runner.Starts.ShouldBe(0);
                 (await world.SessionAsync()).FailureReason.ShouldNotBeNull().ShouldStartWith("Killed by the delivery watchdog");
                 break;

@@ -43,6 +43,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             adapter.KillCount.ShouldBe(0, cut);
             runner.Starts.ShouldBe(0, cut);
             runner.Kills.ShouldBe(0, cut);
+            runner.GenerationStops.ShouldBe(0, cut);
             await using (var db = world.Read())
             {
                 (await db.AgentSessions.SingleAsync(s => s.Id == seeded.SessionId)).Status
@@ -92,6 +93,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
 
             adapter.KillCount.ShouldBe(0, cut);
             runner.Kills.ShouldBe(0, cut);
+            runner.GenerationStops.ShouldBe(0, cut);
             runner.Starts.ShouldBe(0, cut);
             await using (var mid = world.Read())
             {
@@ -116,6 +118,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             prompts.Count.ShouldBe(1, cut);
             PromptSubmissionMatch.IsCompleteIn(briefs[0].Body, prompts[0]).ShouldBeTrue(cut);
             runner.Kills.ShouldBe(0, cut);
+            runner.GenerationStops.ShouldBe(0, cut);
             adapter.KillCount.ShouldBe(0, cut);
             return;
         }
@@ -129,6 +132,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             await Should.ThrowAsync<OperationCanceledException>(() => world.ResumeAsync(seeded, cts.Token));
             adapter.KillCount.ShouldBe(0, cut);
             runner.Kills.ShouldBe(0, cut);
+            runner.GenerationStops.ShouldBe(0, cut);
             runner.Starts.ShouldBe(0, cut);
             await using var mid = world.Read();
             var row = (await mid.SessionQueuedMessages.Where(m => m.ExecutionTaskId == seeded.TaskId).ToListAsync())
@@ -159,6 +163,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
             t.AgentSessionId == seeded.SessionId && t.Kind == TranscriptKinds.UserPrompt)).ShouldBe(1, cut);
         again.KillCount.ShouldBe(0, cut);
         secondRunner.Kills.ShouldBe(0, cut);
+        secondRunner.GenerationStops.ShouldBe(0, cut);
         secondRunner.Starts.ShouldBe(0, cut);
     }
 
@@ -200,6 +205,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         PromptSubmissionMatch.IsCompleteIn(briefs[0].Body, prompts[0]).ShouldBeTrue("V-15");
         runner.Starts.ShouldBe(0, "V-15");
         runner.Kills.ShouldBe(0, "V-15");
+        runner.GenerationStops.ShouldBe(0, "V-15");
         adapter.KillCount.ShouldBe(0, "V-15");
         adapter.StartedAcceptedGeneration.ShouldBeNull("V-15");
         world.Stopper.Killed.ShouldBeEmpty("V-15");
@@ -510,6 +516,7 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         adapter.StartedAcceptedGeneration.ShouldBeNull(shape);
         runner.Starts.ShouldBe(0, shape);
         runner.Kills.ShouldBe(0, shape);
+        runner.GenerationStops.ShouldBe(0, shape);
         dispatch.Stopper.Killed.ShouldBeEmpty(shape);
         await using var verify = dispatch.Read();
         var task = await verify.AgentTasks.SingleAsync(t => t.Id == seeded.TaskId);
