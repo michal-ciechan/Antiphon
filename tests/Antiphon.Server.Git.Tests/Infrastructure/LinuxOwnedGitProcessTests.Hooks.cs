@@ -123,6 +123,82 @@ public sealed partial class LinuxOwnedGitProcessTests
         }
     }
 
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    [NotInParallel] // Other concurrent spawns inherit the lock whose last close we assert.
+    [Timeout(45_000)]
+    [NativeLinuxOnly("Linux decides from the environment whether a pipe holder belongs to Git.")]
+    public async Task Cancelled_worktree_is_rolled_back_only_after_its_fence_is_gone(bool stranger, CancellationToken ct)
+    {
+        using var repo = await ScratchGitRepo.CreateSeededWithOriginAsync("c2858-rollback", "README.md", "seed");
+        using var safety = DescendantLeakScope.Create();
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var ready = Path.Combine(repo.Path, ".git", "holder.pid");
+        var token = DescendantLeakScope.Variable + "=" + safety.Token;
+        // The stranger has lost Git's marker. The other holder keeps it but hides its environment,
+        // so nobody can say whose it is. Both keep the redirected output open after Git exits.
+        var holder = stranger
+            ? "env -i " + token + " sleep 45"
+            : token + " perl -e 'syscall(157, 4, 0, 0, 0, 0); sleep 45'";
+        await ScratchGitRepo.WriteExecutableHookAsync(Path.Combine(repo.Path, ".git", "hooks", "post-checkout"),
+            "#!/bin/sh\n" + holder + " &\necho $! > '" + ready + ".tmp'\nsleep 0.3\nmv '" + ready + ".tmp' '" + ready + "'\nexit 0\n");
+
+        var settings = Options.Create(new GitSettings { WorktreeBasePath = repo.WorktreeRoot });
+        var root = new TaskCompletionSource<Process>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var manager = new WorktreeManager(settings, TimeProvider.System, NullLogger<WorktreeManager>.Instance)
+        {
+            StartProcess = start =>
+            {
+                var process = Process.Start(start);
+                if (process is not null && start.ArgumentList.Take(2).SequenceEqual(["worktree", "add"])) root.TrySetResult(process);
+                return process;
+            },
+        };
+        const string branch = "feat/card-task-deadbeef";
+        var path = Path.Combine(repo.WorktreeRoot, "card-task-deadbeef");
+        var children = Path.Combine(repo.Path, ".git", "antiphon", "children");
+        var creation = manager.CreateAsync(repo.Path, "task-deadbeef", "HEAD", cancel.Token);
+        try
+        {
+            await (await root.Task.WaitAsync(ct)).WaitForExitAsync(ct);
+            var pid = int.Parse(await File.ReadAllTextAsync(ready, ct), CultureInfo.InvariantCulture);
+            creation.IsCompleted.ShouldBeFalse("only the holder still has the redirected pipe");
+            cancel.Cancel();
+            await Should.ThrowAsync<OperationCanceledException>(() => creation);
+            OwnedProcessContainmentFixture.IsAlive(pid).ShouldBeTrue("neither holder is proven to be Git's own");
+
+            var branches = await new LandingGit().RunAsync(repo.Path, ["branch", "--list", branch], ct);
+            if (stranger)
+            {
+                Directory.GetFiles(children).ShouldBeEmpty("a stranger's pipe does not fence the repository");
+                Directory.Exists(path).ShouldBeFalse("without a fence nobody else would undo this creation");
+                branches.Output.ShouldBeEmpty();
+                return;
+            }
+            Directory.GetFiles(children).Length.ShouldBe(1);
+            Directory.Exists(path).ShouldBeTrue("a possible writer is still alive");
+            branches.Output.ShouldContain(branch);
+            await using (var fenced = await new RepositoryMutationLease(new LandingGit()).TryAcquireAsync(repo.Path, ct))
+                fenced.ShouldBeNull();
+
+            // Its hidden environment also hides it from the leak scope.
+            using var child = Process.GetProcessById(pid);
+            child.Kill();
+            await child.WaitForExitAsync(ct);
+            var again = await new WorktreeManager(settings, TimeProvider.System, NullLogger<WorktreeManager>.Instance)
+                .CreateAsync(repo.Path, "task-deadbeef", "HEAD", branch, ct);
+            again.Reattached.ShouldBeTrue("the next creation of the same task finishes the one that was left");
+            Directory.GetFiles(children).ShouldBeEmpty();
+        }
+        finally
+        {
+            cancel.Cancel();
+            safety.KillAll();
+            try { await creation; } catch (OperationCanceledException) { }
+        }
+    }
+
     // A member was seen and then became unreadable before it could be signalled.
     private sealed class UnconfirmedGit(string ready) : LandingGit
     {
