@@ -1,4 +1,5 @@
 using System.Text;
+using System.Diagnostics;
 
 namespace Antiphon.LandGraphAudit;
 
@@ -33,7 +34,7 @@ internal sealed class CanaryRepository : IDisposable
     private static string? ActiveRoot;
     private static volatile bool Cancelled;
 
-    public static CanaryRepository Create(string repo, string[] tracked)
+    public static CanaryRepository Create(string repo, string[] tracked, TextWriter? timings)
     {
         Cancelled = false;
         var copy = new CanaryRepository(repo);
@@ -41,6 +42,7 @@ internal sealed class CanaryRepository : IDisposable
         Publish(copy.Root);
         try
         {
+            var started = Stopwatch.GetTimestamp();
             Directory.CreateDirectory(copy.Root);
             var untracked = TargetPins.ListFiles(repo, untracked: true);
             // Ignored Markdown is still skippable input. Do not follow directory links while
@@ -58,6 +60,26 @@ internal sealed class CanaryRepository : IDisposable
             var rewriteOrdinarySource = CopyRaceRewrite(repo);
 
             var rootPrefix = copy.Root + Path.DirectorySeparatorChar;
+            var options = new ParallelOptions { MaxDegreeOfParallelism = SolutionAudit.WorkerLimit };
+            var paths = files.Where(path => !path.Equals("README.md", StringComparison.OrdinalIgnoreCase))
+                .Order(StringComparer.Ordinal).ToArray();
+            var inventoried = Stopwatch.GetTimestamp();
+            var entries = new CopyEntry[paths.Length];
+            Parallel.For(0, paths.Length, options, i =>
+            {
+                if (Cancelled) throw new IOException("canary copy cancelled");
+                var relative = paths[i];
+                var source = Path.Combine(repo, relative);
+                var destination = Path.GetFullPath(Path.Combine(copy.Root, relative));
+                if (!destination.StartsWith(rootPrefix, StringComparison.Ordinal))
+                    throw new IOException("canary path outside repository: " + relative);
+                var skippable = relative.Replace('\\', '/').StartsWith("docs/", StringComparison.OrdinalIgnoreCase)
+                                && relative.EndsWith(".md", StringComparison.OrdinalIgnoreCase);
+                var target = !skippable && (File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0
+                    ? new FileInfo(source).LinkTarget : null;
+                entries[i] = new CopyEntry(source, destination, skippable, target);
+            });
+            var classified = Stopwatch.GetTimestamp();
             var prepared = new HashSet<string>(StringComparer.Ordinal);
             void PrepareParent(string destination)
             {
@@ -69,7 +91,7 @@ internal sealed class CanaryRepository : IDisposable
                 Directory.CreateDirectory(parent);
             }
 
-            var ordinary = new List<(string Source, string Destination, bool Skippable)>();
+            var ordinary = new List<CopyEntry>();
             void CopyOrdinary()
             {
                 // This batch only creates new leaves. Prepare each parent once before workers
@@ -77,10 +99,7 @@ internal sealed class CanaryRepository : IDisposable
                 // cannot be replaced by our link creations. Outside writes are unsupported.
                 foreach (var entry in ordinary)
                     PrepareParent(entry.Destination);
-                Parallel.ForEach(ordinary, new ParallelOptions
-                {
-                    MaxDegreeOfParallelism = SolutionAudit.WorkerLimit
-                }, entry =>
+                Parallel.ForEach(ordinary, options, entry =>
                 {
                     if (Cancelled) throw new IOException("canary copy cancelled");
                     if (entry.Skippable) { WriteCanary(entry.Destination); return; }
@@ -93,19 +112,11 @@ internal sealed class CanaryRepository : IDisposable
                 ordinary.Clear();
             }
 
-            foreach (var relative in files.Order(StringComparer.Ordinal))
+            foreach (var entry in entries)
             {
                 if (Cancelled) throw new IOException("canary copy cancelled");
-                if (relative.Equals("README.md", StringComparison.OrdinalIgnoreCase)) continue;
-                var source = Path.Combine(repo, relative);
-                var destination = Path.GetFullPath(Path.Combine(copy.Root, relative));
-                if (!destination.StartsWith(rootPrefix, StringComparison.Ordinal))
-                    throw new IOException("canary path outside repository: " + relative);
-                var skippable = relative.Replace('\\', '/').StartsWith("docs/", StringComparison.OrdinalIgnoreCase)
-                                && relative.EndsWith(".md", StringComparison.OrdinalIgnoreCase);
-                var target = !skippable && (File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0
-                    ? new FileInfo(source).LinkTarget : null;
-                if (target is null) { ordinary.Add((source, destination, skippable)); continue; }
+                var (source, destination, _, target) = entry;
+                if (target is null) { ordinary.Add(entry); continue; }
                 CopyOrdinary();
                 PrepareParent(destination);
                 if (Path.IsPathRooted(target) && (target == repo || target.StartsWith(repo + Path.DirectorySeparatorChar, StringComparison.Ordinal)))
@@ -120,10 +131,14 @@ internal sealed class CanaryRepository : IDisposable
                 PrepareParent(added);
                 WriteCanary(added);
             }
+            timings?.WriteLine(FormattableString.Invariant(
+                $"copy-timing: entries={entries.Length} inventory_ms={Stopwatch.GetElapsedTime(started, inventoried).TotalMilliseconds:F1} classify_ms={Stopwatch.GetElapsedTime(inventoried, classified).TotalMilliseconds:F1} write_ms={Stopwatch.GetElapsedTime(classified).TotalMilliseconds:F1}"));
             return copy;
         }
         catch { copy.Dispose(); throw; }
     }
+
+    private readonly record struct CopyEntry(string Source, string Destination, bool Skippable, string? LinkTarget);
 
     /// <summary>
     /// True only for a git-ignored repository file: an existing ordinary file inside the repository,
