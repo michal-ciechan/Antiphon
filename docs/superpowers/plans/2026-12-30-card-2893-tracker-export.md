@@ -12,7 +12,9 @@ Base `8664a49c23e7130746303f47baae7f581daf6d09`. The invariant is one GitHub iss
 - R-1 covers YAML activation, existing orphan markers, linked-issue state and comments, and the read-only tick.
 - R-2 covers the named policy and contract guards, layering, the persistence model and the derived impact index.
 
-The claim is a permanent audit row with the card GUID as its primary key. The audit retention pass clears old full content and preserves the row. The export commits its claim before the remote POST. A later complete run uses the active issue list and, when an eligible card still has a claim and lacks a link, one bounded all-states listing for the board. A missing marker leaves the card held for recovery. Existing board-level serialization handles the two sync endpoints.
+Review amendment: the claim is released 15 minutes after the attempt when the recovery listing finds no marker, and the page limit of that listing no longer blocks the board (GitHub lists the newest issues first). Without this a refused POST, or a stop before it, held the card for ever.
+
+The claim is an audit row with the card GUID as its primary key. The audit retention pass clears old full content and preserves the row. The export commits its claim before the remote POST. A later complete run uses the active issue list and, when an eligible card still has a claim and lacks a link, one bounded all-states listing for the board. A missing marker leaves the card held for 15 minutes. Existing board-level serialization handles the two sync endpoints.
 
 The red scope is one named method with two arguments. Final uses the exact filters below. No class has unbounded impact. Build estimates include native incremental output reuse and exclude slot admission. Use one analyzer-enabled build of the TrackerSync project at the end.
 
