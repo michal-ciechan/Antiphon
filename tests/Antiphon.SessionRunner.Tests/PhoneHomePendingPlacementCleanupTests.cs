@@ -13,12 +13,12 @@ namespace Antiphon.SessionRunner.Tests;
 [NativeLinuxOnly("Real runner admission for Linux cgroup placement requires Linux.")]
 public sealed class PhoneHomePendingPlacementCleanupTests
 {
-    [Test]
-    public async Task Failed_placement_removes_the_session_and_unblocks_the_next_launch()
+    // One deadlock guard for both launches. The provider signals control the ordering.
+    [Test, Timeout(15_000)]
+    public async Task Failed_placement_removes_the_session_and_unblocks_the_next_launch(CancellationToken ct)
     {
         const string placementFailure = "verification_custody_start_failed";
         const string nextProviderReached = "test_next_launch_reached_provider";
-        var wait = TimeSpan.FromSeconds(5);
         var root = ShortSocketRoot.Create("c2084");
         try
         {
@@ -71,7 +71,7 @@ public sealed class PhoneHomePendingPlacementCleanupTests
             Task<PhoneHomeFrame> nextReply;
             try
             {
-                await entered.Task.WaitAsync(wait);
+                await entered.Task.WaitAsync(ct);
                 runtime.List().ShouldContain(session => session.SessionId == sessionId);
                 nextReply = DispatchAsync(next);
                 nextReply.IsCompleted.ShouldBeFalse("the next Launch must wait for the failed placement to unwind");
@@ -79,19 +79,14 @@ public sealed class PhoneHomePendingPlacementCleanupTests
             finally
             {
                 refusePlacement.SetResult();
-                var failure = await first.WaitAsync(wait);
+                var failure = await first.WaitAsync(ct);
                 failure.Kind.ShouldBe(PhoneHomeFrameKind.Error);
                 failure.ErrorCode.ShouldBe(placementFailure);
             }
 
             runtime.List().ShouldNotContain(session => session.SessionId == sessionId,
                 "failed placement leaked its session table entry");
-            PhoneHomeFrame admitted;
-            try { admitted = await nextReply.WaitAsync(wait); }
-            catch (TimeoutException ex)
-            {
-                throw new TimeoutException("Failed placement leaked its pending reservation and blocked the next Launch.", ex);
-            }
+            var admitted = await nextReply.WaitAsync(ct);
             admitted.Kind.ShouldBe(PhoneHomeFrameKind.Error);
             // Only the provider hook can return this code, after capacity and generation admission.
             admitted.ErrorCode.ShouldBe(nextProviderReached, "the next Launch must reach the provider with capacity one");
