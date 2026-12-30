@@ -24475,9 +24475,9 @@
     },
     {
       "path": "src/Antiphon.SessionRunner.Contracts/PromptSubmissionMatch.cs",
-      "classes": 73,
+      "classes": 74,
       "reason": "cap",
-      "owed": 48,
+      "owed": 49,
       "first": [
         "StandingBootQueueWitnessTests",
         "StandingResumeReceiptReadinessTests",
@@ -24534,6 +24534,7 @@
         "SessionRuntimeActionRoutingTests",
         "StandingBootQueueWitnessTests",
         "StandingResumeReceiptReadinessTests",
+        "TranscriptNormalizerTests",
         "TranscriptPromptSpanUnitTests",
         "WorktreeLandingCleanupRetryTests",
         "WorktreeRetirementRaceTests"
@@ -45529,6 +45530,7 @@
         "C2837ParkedTextTests",
         "GrokDelegateEndToEndTests",
         "MidTurnInterruptPolicyTests",
+        "SessionMessageQueueDeliveryVerificationTests",
         "SessionQueueAbandonTests"
       ]
     },
@@ -66889,6 +66891,12 @@
     },
     {
       "path": "tests/Antiphon.Server.SessionQueue.Tests/Application/SessionMessageQueueDeliveryVerificationTests.C561.cs",
+      "classes": [
+        "DeliveryFailurePageTests"
+      ]
+    },
+    {
+      "path": "tests/Antiphon.Server.SessionQueue.Tests/Application/SessionMessageQueueDeliveryVerificationTests.ClaudePaste.cs",
       "classes": [
         "DeliveryFailurePageTests"
       ]
