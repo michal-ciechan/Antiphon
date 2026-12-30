@@ -563,8 +563,11 @@ public sealed partial class ReleaseImpactEnvelopeTests
             .ShouldBeTrue("explicit P2 admission case roster");
     }
 
+    // CARD-2069: group 138 measured 360 Git starts for these 21 receipt cases. The old 6 s Linux
+    // guard expired at 6.631 s on loaded 30a. Share the provisional Windows hang guard
+    // across hosts while collecting the next 20 samples. The roster checks every refusal.
     [Test]
-    [P2MatrixTimeout(6_000)]
+    [Timeout(90_000)]
     public void ReceiptBindingsRefuse(CancellationToken cancellationToken) =>
         CheckAdmission(cancellationToken, AdmissionCases.Receipt, nameof(ReceiptBindingsRefuse));
 
