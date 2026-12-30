@@ -100,13 +100,13 @@ public sealed partial class SubscriptionUsageMonitorService
             newestSample = await store.NewestSampleAtAsync(sessionIds, ct);
         }
 
-        var live = (await _runtime.ListSweepCandidatesAsync(includeUnknownRemote: false, ct)).Candidates.ToHashSet();
+        var sweep = await _runtime.ListSweepCandidatesAsync(includeUnknownRemote: false, ct);
         var now = UtcNow();
         var cooldown = TimeSpan.FromMinutes(Math.Max(1, _settings.MinPollIntervalMinutes));
         var candidates = new List<(Guid Id, AgentKind Kind)>();
         foreach (var (sessionId, kind) in sessions)
         {
-            if (!live.Contains(sessionId))
+            if (!sweep.IsConfirmedLive(sessionId))
             {
                 _logger.LogDebug("Subscription usage sweep skipped session {SessionId}: liveness unconfirmed", sessionId);
                 continue;
