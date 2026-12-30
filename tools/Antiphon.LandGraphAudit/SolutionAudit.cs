@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Build.Construction;
 using Microsoft.Build.Definition;
 using Microsoft.Build.Evaluation;
@@ -42,6 +43,8 @@ internal static class SolutionAudit
         }
 
         var tracked = BuildInputPolicy.TrackedFiles(repo);
+        var timings = Environment.GetEnvironmentVariable("ANTIPHON_LAND_GRAPH_PROJECT_TIMINGS") == "1"
+            ? output : null;
         output.WriteLine($"timing: {solution} scan elapsed {scanClock.Elapsed.TotalSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} s (no phase budget)");
         output.Flush();
         try
@@ -56,7 +59,7 @@ internal static class SolutionAudit
                 {
                     artifacts = Path.Combine(Path.GetTempPath(), "antiphon-landgraph-artifacts-" + Guid.NewGuid().ToString("N"));
                     baseline = new EvaluationSnapshot(repo, repo);
-                    return RunPass(repo, solution, sdkDirectory, output, tracked, artifacts, baseline);
+                    return RunPass(repo, solution, sdkDirectory, output, tracked, artifacts, baseline, timings, 1);
                 },
                 copy: () =>
                 {
@@ -72,7 +75,7 @@ internal static class SolutionAudit
                     var changed = new EvaluationSnapshot(canary.Root, repo);
                     try
                     {
-                        var second = RunPass(canary.Root, solution, sdkDirectory, diagnostics, tracked, artifacts, changed);
+                        var second = RunPass(canary.Root, solution, sdkDirectory, diagnostics, tracked, artifacts, changed, timings, 2);
                         if (second != Program.Approved)
                         {
                             output.WriteLine($"refused: differential canary evaluation refused: {Program.OneLine(diagnostics.ToString())}");
@@ -115,7 +118,7 @@ internal static class SolutionAudit
     }
 
     private static int RunPass(string repo, string solution, string sdkDirectory, TextWriter output,
-        string[] tracked, string scratch, EvaluationSnapshot snapshot)
+        string[] tracked, string scratch, EvaluationSnapshot snapshot, TextWriter? timings, int pass)
     {
         var solutionPath = Path.GetFullPath(Path.Combine(repo, solution));
         var parsed = SolutionFile.Parse(solutionPath);
@@ -189,6 +192,7 @@ internal static class SolutionAudit
                 .Select(p => p.Key.ToUpperInvariant() + "=" + p.Value));
             if (!evaluations.Add(key)) return 0;
             evaluatedProjects.Add(projectPath);
+            var started = Stopwatch.GetTimestamp();
             Project? project;
             fileSystem.Owner = Display(repo, projectPath);
             try
@@ -203,10 +207,12 @@ internal static class SolutionAudit
                 });
             }
             finally { fileSystem.Owner = null; }
+            var loaded = Stopwatch.GetTimestamp();
             try
             {
                 errors.ThrowIfAny(projectPath);
                 inputs.Check(project, refusals);
+                var checkedInputs = Stopwatch.GetTimestamp();
                 snapshot.Add(project, globals);
                 foreach (var item in project.AllEvaluatedItems)
                 {
@@ -232,6 +238,12 @@ internal static class SolutionAudit
                     .ToArray();
                 collection.UnloadProject(project);
                 project = null;
+                if (timings is not null)
+                {
+                    var finished = Stopwatch.GetTimestamp();
+                    timings.WriteLine(FormattableString.Invariant(
+                        $"project-timing: pass={pass} load_ms={Stopwatch.GetElapsedTime(started, loaded).TotalMilliseconds:F1} policy_ms={Stopwatch.GetElapsedTime(loaded, checkedInputs).TotalMilliseconds:F1} rows_ms={Stopwatch.GetElapsedTime(checkedInputs, finished).TotalMilliseconds:F1} path={Display(repo, projectPath)}"));
+                }
                 var count = 1;
                 foreach (var framework in frameworks.Distinct(StringComparer.OrdinalIgnoreCase))
                     count += Evaluate(projectPath, new(globals, StringComparer.OrdinalIgnoreCase) { ["TargetFramework"] = framework });
