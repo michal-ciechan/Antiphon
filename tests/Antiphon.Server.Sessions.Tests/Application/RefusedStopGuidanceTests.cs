@@ -39,24 +39,53 @@ public class RefusedStopGuidanceTests
     private const string ConfirmStop =
         "Antiphon could not confirm the stop. Check the runner is connected, and retry.";
 
-    private static string RemoteMismatch(string runnerId) =>
-        "The process has no matching start time for this session. To avoid closing someone else's work, close only that process, then restart the "
-        + runnerId + " session runner, then retry.";
+    private static readonly Guid TextSession = Guid.Parse("6f2cbdd8-0445-4c0f-8e29-83f81ec56bd5");
 
-    private static string RemoteDelete(string runnerId) =>
-        "If the " + runnerId + " runner is too old to tell this session's process from another, restart the "
-        + runnerId + " session runner, then retry. If the process has no matching start time, close only that process, then restart the "
-        + runnerId + " session runner, then retry. Otherwise check the runner is connected, and retry.";
+    private const string EarlierReason = "the build host was full";
+
+    private static string RemoteMismatch(string runnerId, Guid sessionId) =>
+        "The process has no matching start time for this session. Check that the process belongs to this session. Only the operator, as the account the server runs under, can run scripts/antiphon runner-slots release --runner-id "
+        + runnerId + " --session-id " + sessionId.ToString("D")
+        + " --reason \"start time does not match\", then retry in a few minutes.";
+
+    private static string RemoteDelete(string runnerId, Guid sessionId) =>
+        "Check that the process belongs to this session. If it is alive under another start time, or has exited, only the operator, as the account the server runs under, runs scripts/antiphon runner-slots release --runner-id "
+        + runnerId + " --session-id " + sessionId.ToString("D")
+        + " --reason \"release this session\", then retries in a few minutes. If the runner is offline, check it is connected, then retry.";
 
     [Before(Test)]
     public void Texts_stay_short_and_plain()
     {
-        foreach (var text in new[] { DesktopMismatch, DesktopLegacy, DesktopDelete, ConfirmStop, RemoteMismatch("server2"), RemoteDelete("server2") })
+        foreach (var text in new[]
+        {
+            DesktopMismatch, DesktopLegacy, DesktopDelete, ConfirmStop,
+            RemoteMismatch("server2", TextSession), RemoteDelete("server2", TextSession),
+        })
         {
             Words(text).ShouldBeLessThan(60, text);
             text.Contains("generation", StringComparison.OrdinalIgnoreCase).ShouldBeFalse(text);
             text.Contains("cannot restore", StringComparison.Ordinal).ShouldBeFalse(text);
         }
+
+        var mismatch = RemoteMismatch("server2", TextSession);
+        var delete = RemoteDelete("server2", TextSession);
+        var release = "scripts/antiphon runner-slots release --runner-id server2 --session-id " + TextSession.ToString("D");
+        foreach (var text in new[] { mismatch, delete })
+        {
+            text.Contains("restart", StringComparison.OrdinalIgnoreCase).ShouldBeFalse(text);
+            text.Contains("too old", StringComparison.OrdinalIgnoreCase).ShouldBeFalse(text);
+            text.ShouldContain(release);
+            text.ShouldContain("account the server runs under");
+        }
+
+        mismatch.ShouldContain("no matching start time");
+        var offline = delete.Split("If the runner is offline", 2);
+        offline.Length.ShouldBe(2);
+        offline[0].ShouldContain("another start time");
+        offline[0].ShouldContain("has exited");
+        offline[0].ShouldContain("runner-slots release");
+        offline[1].ShouldNotContain("runner-slots");
+        offline[1].ShouldContain("connected");
     }
 
     [Test]
@@ -139,9 +168,10 @@ public class RefusedStopGuidanceTests
         var blocked = await Should.ThrowAsync<ConflictException>(() => agents.DeleteAsync(agentId, CancellationToken.None));
 
         blocked.Code.ShouldBe("agent_delete_session_live");
-        blocked.Message.ShouldContain(RemoteDelete("server2"));
+        blocked.Message.ShouldContain(RemoteDelete("server2", sessionId));
         blocked.Message.ShouldNotContain("main checkout");
-        blocked.Message.ShouldNotContain("scripts/antiphon");
+        blocked.Message.ShouldNotContain("too old");
+        blocked.Message.Contains("restart", StringComparison.OrdinalIgnoreCase).ShouldBeFalse(blocked.Message);
     }
 
     [Test]
@@ -166,7 +196,7 @@ public class RefusedStopGuidanceTests
 
         var refused = await ReadSessionAsync(schema, sessionId);
         refused.Status.ShouldBe(SessionStatus.Stopping);
-        refused.FailureReason.ShouldBe(RemoteMismatch("server2"));
+        refused.FailureReason.ShouldBe(RemoteMismatch("server2", sessionId));
     }
 
     [Test]
@@ -200,8 +230,93 @@ public class RefusedStopGuidanceTests
         runner.KillGenerationCalls.ShouldBe([(sessionId, started)]);
     }
 
-    private static SessionRunnerSessionDto Listed(Guid sessionId, DateTime started, string status, DateTime? accepted) =>
-        new(sessionId, 4242, started, status, status == "Exited" ? 0 : null, AgentExitReason.Unknown, 1,
+    [Test]
+    [Arguments("reconcile", 0)]
+    [Arguments("reconcile", 137)]
+    [Arguments("exit", 0)]
+    [Arguments("exit", 137)]
+    public async Task A_later_stop_replaces_the_refusal_with_the_real_exit(string path, int code)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var sessionId = Guid.NewGuid();
+        var closed = await CloseStoppingAsync(schema, sessionId, RemoteMismatch("server2", sessionId), path, code);
+
+        closed.ExitCode.ShouldBe(code);
+        if (code == 0)
+        {
+            closed.Status.ShouldBe(SessionStatus.Stopped);
+            closed.FailureReason.ShouldBeNull();
+        }
+        else
+        {
+            closed.Status.ShouldBe(SessionStatus.Failed);
+            var reason = closed.FailureReason.ShouldNotBeNull();
+            reason.ShouldContain("code 137");
+            reason.ShouldNotContain("runner-slots");
+            reason.ShouldNotContain("belongs to this session");
+        }
+    }
+
+    [Test]
+    [Arguments("reconcile", 0)]
+    [Arguments("reconcile", 137)]
+    [Arguments("exit", 0)]
+    [Arguments("exit", 137)]
+    public async Task A_real_earlier_reason_survives_the_stop(string path, int code)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var closed = await CloseStoppingAsync(schema, Guid.NewGuid(), EarlierReason, path, code);
+
+        closed.ExitCode.ShouldBe(code);
+        closed.Status.ShouldBe(code == 0 ? SessionStatus.Stopped : SessionStatus.Failed);
+        closed.FailureReason.ShouldBe(EarlierReason);
+    }
+
+    private static async Task<AgentSession> CloseStoppingAsync(
+        IsolatedTestSchema schema, Guid sessionId, string reason, string path, int code)
+    {
+        var started = SessionGeneration.Normalize(new DateTime(2026, 12, 29, 15, 0, 0, DateTimeKind.Utc));
+        await using (var db = schema.CreateDbContext())
+        {
+            var row = SessionRow(sessionId, started, SessionStatus.Stopping);
+            row.FailureReason = reason;
+            row.TerminationSource = SessionTerminationSource.OperatorRequest;
+            db.AgentSessions.Add(row);
+            await db.SaveChangesAsync();
+        }
+
+        if (path == "exit")
+        {
+            var clock = new FakeTimeProvider();
+            clock.SetUtcNow(started.AddHours(1));
+            await using var provider = BuildProvider(schema.ConnectionString, new StopAlerts());
+            await using var db = schema.CreateDbContext();
+            var (_, runtime) = BuildSessions(db, provider, new SessionReconciliationFixture.FakeRunnerClient(), clock);
+            var disposition = await runtime.ObserveExitAsync(
+                new SessionRunnerExitedEvent(sessionId, code, AgentExitReason.ProcessExited, 0, started),
+                CancellationToken.None);
+            disposition.ShouldBe(SessionExitDisposition.Applied, path);
+        }
+        else
+        {
+            var clock = new FakeTimeProvider();
+            clock.SetUtcNow(started.AddHours(1));
+            var runner = new SessionReconciliationFixture.FakeRunnerClient
+            {
+                Sessions = [Listed(sessionId, started, "Exited", started, code)],
+            };
+            await using var scan = schema.CreateDbContext();
+            var closed = await SessionReconciliationFixture.BuildService(scan, runner, new MockEventBus(), time: clock)
+                .ScanAsync(CancellationToken.None);
+            closed.ShouldBeGreaterThan(0, path);
+        }
+
+        return await ReadSessionAsync(schema, sessionId);
+    }
+
+    private static SessionRunnerSessionDto Listed(
+        Guid sessionId, DateTime started, string status, DateTime? accepted, int? exitCode = null) =>
+        new(sessionId, 4242, started, status, exitCode ?? (status == "Exited" ? 0 : null), AgentExitReason.Unknown, 1,
             AcceptedStartedAt: accepted);
 
     private static async Task SeedDesktopAsync(
