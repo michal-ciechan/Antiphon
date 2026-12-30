@@ -145,22 +145,18 @@ public sealed partial class WorktreeManager : IWorktreeManager
         // unreturned creation at this exact original commit, never a mature/reused checkout.
         await SaveMetadataAsync(intent, ct);
 
+        // Re-attach the existing branch without replacing commits from the previous attempt.
+        string[] add = branchExistedBefore
+            ? ["worktree", "add", worktreePath, branch]
+            : ["worktree", "add", "-b", branch, worktreePath, baseRef];
+        var canRollback = !branchExistedBefore;
         try
         {
-            if (branchExistedBefore)
-            {
-                // Re-attach the existing branch (CARD-0220): whatever a previous attempt committed
-                // is preserved. Same rule as DelegationWorktreeService's adopt arm.
-                await RunGitAsync(repoFullPath, ["worktree", "add", worktreePath, branch], ct);
-            }
-            else
-            {
-                await RunGitAsync(repoFullPath, ["worktree", "add", "-b", branch, worktreePath, baseRef], ct);
-            }
+            await RunGitAsync(repoFullPath, add, ct, onUnconfirmedChild: () => canRollback = false);
         }
         catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException or TimeoutException)
         {
-            if (!branchExistedBefore) await RollbackCreationAsync(intent);
+            if (canRollback) await RollbackCreationAsync(intent);
             throw;
         }
 
@@ -1474,7 +1470,8 @@ public sealed partial class WorktreeManager : IWorktreeManager
         string? gitDirectory = null,
         string? workTree = null,
         string? input = null,
-        string? indexFile = null)
+        string? indexFile = null,
+        Action? onUnconfirmedChild = null)
     {
         // Verb (and the worktree subcommand) only: arguments carry paths and branch names.
         using var span = ServerGitProcess.Span("worktree", arguments, "git " + (arguments.Count == 0 ? ""
@@ -1529,7 +1526,7 @@ public sealed partial class WorktreeManager : IWorktreeManager
         void LogChild(string line) => _logger.LogDebug("Worktree Git {Line}", line);
         using var owned = OperatingSystem.IsLinux() ? OwnedChildMarker.Create(LogChild) : null;
         if (!mutating) owned?.Apply(psi);
-        using var journal = mutating ? await RepositoryChildJournal.BeginGitAsync(workingDirectory, null, psi, owned, ct) : null;
+        var journal = mutating ? await RepositoryChildJournal.BeginGitAsync(workingDirectory, null, psi, owned, ct) : null;
         Process process;
         try
         {
@@ -1537,59 +1534,74 @@ public sealed partial class WorktreeManager : IWorktreeManager
         }
         catch (Exception ex) when (journal is not null)
         {
-            journal.StartFailed(ex);
+            if (!journal.StartFailed(ex)) onUnconfirmedChild?.Invoke();
             throw;
         }
-        using var processLifetime = process;
-        owned?.Attach(process, LogChild);
-
-        var stdoutTask = process.StandardOutput.ReadToEndAsync(cts.Token);
-        var stderrTask = process.StandardError.ReadToEndAsync(cts.Token);
-        string stdout, stderr;
-
+        var handedOff = false;
+        var joined = false;
+        GitCommandResult result;
         try
         {
-            if (journal is not null) await journal.StartedAsync(process, ct);
-            if (input is not null)
+            owned?.Attach(process, LogChild);
+            var stdout = process.StandardOutput.ReadToEndAsync();
+            var stderr = process.StandardError.ReadToEndAsync();
+            var streams = Task.WhenAll(stdout, stderr);
+            try
             {
-                // A git that ends early closes its end; its exit code then says why.
+                if (journal is not null) await journal.StartedAsync(process, ct);
+                if (input is not null)
+                {
+                    // A git that ends early closes its end; its exit code then says why.
+                    try
+                    {
+                        await process.StandardInput.WriteAsync(input.AsMemory(), cts.Token);
+                        process.StandardInput.Close();
+                    }
+                    catch (IOException) { }
+                }
+                await process.WaitForExitAsync(cts.Token);
+                // Cancel the wait, not the reads. Cleanup must still distinguish pipe EOF
+                // from a hook that kept the write end after Git exited.
+                await streams.WaitAsync(cts.Token);
+            }
+            catch (Exception ex)
+            {
+                var drained = false;
                 try
                 {
-                    await process.StandardInput.WriteAsync(input.AsMemory(), cts.Token);
-                    process.StandardInput.Close();
+                    handedOff = await new LandingGit().ReleaseChildAsync(process, owned, journal, null, [streams], LogChild);
+                    drained = !handedOff;
                 }
-                catch (IOException) { }
+                catch (Exception cleanup)
+                {
+                    LogChild("repository_child_join_failed " + cleanup.GetType().Name);
+                }
+                if (drained)
+                {
+                    journal?.StreamsClosed();
+                    joined = true;
+                }
+                _cardFiles?.NoteServerGit(workingDirectory, arguments);
+                if (ex is OperationCanceledException && !ct.IsCancellationRequested)
+                    throw new GitCommandTimeoutException(
+                        $"git {string.Join(" ", arguments)} timed out after {budget.TotalSeconds:0}s in {workingDirectory}");
+                throw;
             }
-            await process.WaitForExitAsync(cts.Token);
-            stdout = await stdoutTask;
-            stderr = await stderrTask;
-        }
-        catch (Exception ex)
-        {
-            if (owned is not null)
-            {
-                var members = await owned.TerminateLinuxMembersAsync(process, LogChild);
-                if (members.State == OwnedGitMembershipState.Empty && process.HasExited)
-                    journal?.Exited(process);
-                // Otherwise Dispose closes just this process's copy of the inherited lock.
-            }
-            else
-            {
-                try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
-                catch when (ex is OperationCanceledException) { /* best-effort cleanup */ }
-                await process.WaitForExitAsync(CancellationToken.None);
-                journal?.Exited(process);
-            }
-            _cardFiles?.NoteServerGit(workingDirectory, arguments);
-            if (ex is OperationCanceledException && !ct.IsCancellationRequested)
-                throw new GitCommandTimeoutException(
-                    $"git {string.Join(" ", arguments)} timed out after {budget.TotalSeconds:0}s in {workingDirectory}");
-            throw;
-        }
 
-        journal?.Exited(process);
-        _cardFiles?.NoteServerGit(workingDirectory, arguments);
-        var result = new GitCommandResult(process.ExitCode, stdout, stderr);
+            journal?.StreamsClosed();
+            joined = true;
+            _cardFiles?.NoteServerGit(workingDirectory, arguments);
+            result = new GitCommandResult(process.ExitCode, await stdout, await stderr);
+        }
+        finally
+        {
+            if (!handedOff)
+            {
+                journal?.Dispose();
+                process.Dispose();
+            }
+            if (!joined && journal is not null) onUnconfirmedChild?.Invoke();
+        }
 
         if (throwOnError && result.ExitCode != 0)
         {

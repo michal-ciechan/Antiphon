@@ -518,6 +518,32 @@ root. There is no repeated Git scan per child or per file. Final builds each nam
 project once with analyzers and reuses the main build for its Git and policy rows.
 The original custody filter selected four methods, including both stop arguments.
 
+#### CARD-2858 owned child join
+
+The [CARD-2858 checkpoint plan](superpowers/plans/2026-12-30-card-2858-owned-child-join.md)
+uses the real verifier observer and a single short shell process per fast-exit argument.
+A private scratch repository comes from the shared template. Common-directory resolution
+can add one Git launch before its cached answer serves the next lease. Allow roughly
+2.4 seconds of Windows launch time for one shell and the three Git launcher processes.
+The two pre-fix Linux arguments took 0.59 seconds together, excluding the build and slot wait.
+
+Each worktree argument copies the same seeded template, writes one short hook and adds
+one real worktree. The hook starts one shell and one compiled pipe holder. Allow up to
+20 Git commands in setup, creation and rollback on the CLI fallback, or about 37 seconds
+of Windows launch time including the hook and holder. The one-time cold template build
+adds its own Git setup and local seed push. The two existing Linux cleanup paths took
+4.37 seconds together on the pre-fix test slice. No new case uses a database, runs a
+compiler payload, or walks more than its single worktree registration in fixtures.
+
+The tests wait on the child handle, the holder's pipe handshake and the journal deletion
+event. A fake clock expires the existing Git deadline. They keep admission and verdict
+assertions on the real lease and verifier. Teardown joins the fixture holder without a
+helper CLI. The existing one-wide process limiter and the nonparallel worktree cases
+keep other test spawns out of the inherited lock. The release path shares one join with
+LandingGit and adds no Git query or repeated identity sample. Final reuses one checkpoint
+build per project and runs one analyzer build of the two changed test projects. The
+selected filters name the touched classes, affected callers and required guards.
+
 The Review repair keeps the six starts in the completed index case. Its payload
 adds four environment reads per invocation to the observation it already writes.
 The verifier witness adds one dotnet payload and one Git common-directory lookup

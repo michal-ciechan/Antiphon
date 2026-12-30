@@ -2366,7 +2366,7 @@ public sealed class AgentTaskLandService
         var stderr = process.StandardError.ReadToEndAsync();
         try
         {
-            if (observer is not null) await observer.StartedAsync(process.Id, process.StartTime.ToUniversalTime().Ticks, ct);
+            if (observer is not null) await observer.StartedAsync(process, ct);
             await process.WaitForExitAsync(ct);
         }
         catch
@@ -2374,11 +2374,11 @@ public sealed class AgentTaskLandService
             if (!process.HasExited) process.Kill(entireProcessTree: true);
             await process.WaitForExitAsync(CancellationToken.None);
             await Task.WhenAll(stdout, stderr);
-            if (observer is not null) await observer.ExitedAsync(CancellationToken.None);
+            if (observer is not null) await observer.ExitedAsync(process, CancellationToken.None);
             throw;
         }
         await Task.WhenAll(stdout, stderr);
-        if (observer is not null) await observer.ExitedAsync(CancellationToken.None);
+        if (observer is not null) await observer.ExitedAsync(process, CancellationToken.None);
         try { observer?.Completed(); } catch (Exception) { /* Secondary observation only. */ }
         return new ProcessResult(process.ExitCode == 0, await stdout, await stderr) { ExitCode = process.ExitCode };
     }

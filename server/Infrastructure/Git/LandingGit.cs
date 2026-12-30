@@ -531,7 +531,7 @@ public class LandingGit : ILandingGit
                 var drained = false;
                 try
                 {
-                    handedOff = await ReleaseChildAsync(process, owned, journal, null, output, error);
+                    handedOff = await ReleaseChildAsync(process, owned, journal, null, [output, error]);
                     drained = !handedOff;
                 }
                 catch
@@ -584,27 +584,28 @@ public class LandingGit : ILandingGit
     /// <see cref="KillDrainGrace"/>. A holder that carries <paramref name="owned"/> keeps the record.
     /// When <paramref name="owned"/> proves no such holder is alive, the pipe is held by a stranger
     /// and the record is removed now (<c>pipe_open_unowned</c>); the handle still waits for EOF.</summary>
-    private async Task<bool> ReleaseChildAsync(Process process, OwnedChildMarker? owned, RepositoryChildJournal? journal,
-        IDisposable? keepUntilClosed, params Task[] streams)
+    internal async Task<bool> ReleaseChildAsync(Process process, OwnedChildMarker? owned, RepositoryChildJournal? journal,
+        IDisposable? keepUntilClosed, Task[] streams, Action<string>? log = null)
     {
+        var write = log ?? WriteChildLog;
         var linux = owned?.UsesLinuxCensus == true;
         var report = OwnedProcessTree.TreeKillReport.None;
         if (linux)
         {
-            var members = await owned!.TerminateLinuxMembersAsync(process, WriteChildLog);
+            var members = await owned!.TerminateLinuxMembersAsync(process, write);
             if (members.State != OwnedGitMembershipState.Empty)
             {
                 // EOF proves nothing about a survivor that closed its outputs. Drop our
                 // lock copy and leave the durable entry for inherited-lock recovery.
-                var pendingPipe = members.Survivors == 0 && !StreamsCompleted(streams) && RootExited(process);
+                var pendingPipe = members.Survivors == 0 && !StreamsDrained(streams) && RootExited(process);
                 journal?.Dispose();
-                WriteChildLog(DecisionLine("repository_child_journal_handoff", process, report,
-                    StreamsCompleted(streams), pendingPipe ? "pipe_open" : "join_unconfirmed"));
+                write(DecisionLine("repository_child_journal_handoff", process, report,
+                    StreamsDrained(streams), pendingPipe ? "pipe_open" : "join_unconfirmed"));
                 ObserveAbandoned(streams, () =>
                 {
                     try
                     {
-                        if (pendingPipe) journal?.StreamsClosedIfUnlocked();
+                        if (pendingPipe && StreamsDrained(streams)) journal?.StreamsClosedIfUnlocked();
                     }
                     finally
                     {
@@ -617,7 +618,7 @@ public class LandingGit : ILandingGit
         else
         {
             report = TryKillTree(process);
-            owned?.TerminateMembers(SafePid(process), WriteChildLog);
+            owned?.TerminateMembers(SafePid(process), write);
         }
         var drained = false;
         using (var grace = new CancellationTokenSource(KillDrainGrace))
@@ -646,7 +647,7 @@ public class LandingGit : ILandingGit
 
                 if (RootExited(process) && (linux || HoldersGone(report)))
                 {
-                    if (streams.Length == 0 || StreamsCompleted(streams))
+                    if (streams.Length == 0 || StreamsDrained(streams))
                         drained = true;
                     else
                     {
@@ -665,10 +666,10 @@ public class LandingGit : ILandingGit
             }
         }
 
-        var pipeDrained = streams.Length == 0 || StreamsCompleted(streams);
+        var pipeDrained = streams.Length == 0 || StreamsDrained(streams);
         if (drained && RootExited(process))
         {
-            WriteChildLog(DecisionLine("repository_child_journal_release", process, report, pipeDrained, "removed"));
+            write(DecisionLine("repository_child_journal_release", process, report, pipeDrained, "removed"));
             return false;
         }
 
@@ -700,7 +701,7 @@ public class LandingGit : ILandingGit
             }
             if (removed)
             {
-                WriteChildLog(DecisionLine("repository_child_journal_release", process, report, pipeDrained, "pipe_open_unowned"));
+                write(DecisionLine("repository_child_journal_release", process, report, pipeDrained, "pipe_open_unowned"));
                 ObserveAbandoned(streams, () => DisposeAbandoned(process, retained));
                 return true;
             }
@@ -708,13 +709,17 @@ public class LandingGit : ILandingGit
 
         var reason = !RootExited(process) ? "root_alive" : !HoldersGone(report) ? "live_holder"
             : ownedAlive == true ? "owned_holder" : "pipe_open";
-        WriteChildLog(DecisionLine("repository_child_journal_handoff", process, report, pipeDrained, reason));
+        write(DecisionLine("repository_child_journal_handoff", process, report, pipeDrained, reason));
         ObserveAbandoned(streams, () =>
         {
             var waitForRoot = false;
             try
             {
-                if (closeJournal is null) return;
+                if (closeJournal is null || !StreamsDrained(streams))
+                {
+                    journal?.Dispose();
+                    return;
+                }
                 if (RootExited(process))
                 {
                     closeJournal();
@@ -761,10 +766,10 @@ public class LandingGit : ILandingGit
     private static bool HoldersGone(OwnedProcessTree.TreeKillReport report) =>
         report.ReapWaited && report.StillAlive == 0 && report.FollowStillAlive == 0;
 
-    private static bool StreamsCompleted(Task[] streams)
+    private static bool StreamsDrained(Task[] streams)
     {
         foreach (var stream in streams)
-            if (!stream.IsCompleted) return false;
+            if (!stream.IsCompletedSuccessfully) return false;
         return true;
     }
 
@@ -1560,7 +1565,7 @@ public class LandingGit : ILandingGit
                 var drained = false;
                 try
                 {
-                    handedOff = await ReleaseChildAsync(child, owned, journal, output, copy, error);
+                    handedOff = await ReleaseChildAsync(child, owned, journal, output, [copy, error]);
                     drained = !handedOff;
                 }
                 catch

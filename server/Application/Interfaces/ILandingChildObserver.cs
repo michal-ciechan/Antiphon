@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace Antiphon.Server.Application.Interfaces;
 
 /// <summary>Durable process-start intent and identity for a verifier's owned children.</summary>
@@ -5,8 +7,9 @@ public interface ILandingChildObserver
 {
     Task BeforeStartAsync(CancellationToken ct);
     void StartFailed(Exception error) { }
-    Task StartedAsync(int processId, long startTicks, CancellationToken ct);
-    Task ExitedAsync(CancellationToken ct);
+    Task StartedAsync(Process child, CancellationToken ct);
+    /// <summary>The exact child has exited and both redirected streams reached EOF.</summary>
+    Task ExitedAsync(Process child, CancellationToken ct);
     void Completed() { }
 
     /// <summary>CARD-0589: a <c>BUILD SLOT ...</c> line about the verifier's host build slot.</summary>
