@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Antiphon.Server.Application.Services;
@@ -43,7 +44,7 @@ public sealed class AgentTaskLandVerifierTests
             var result = await verifier.VerifyAsync(repo.Path, null, output, ct);
             result.Passed.ShouldBe(exitCode == 0);
             if (exitCode != 0) result.FailureStep.ShouldBe("build");
-            await using var next = await new RepositoryMutationLease(new LandingGit()).TryAcquireAsync(repo.Path, ct);
+            await using var next = await new RepositoryMutationLease(RepositoryGit()).TryAcquireAsync(repo.Path, ct);
             next.ShouldNotBeNull("the completed build and drained streams must not fence the next landing");
         });
     }
@@ -160,7 +161,7 @@ public sealed class AgentTaskLandVerifierTests
         result.Passed.ShouldBe(expected, result.Description);
         fixture.ResultsDirectories().Except(earlierResults).ShouldHaveSingleItem("each run reports into a new folder, never an earlier case's");
         fixture.AssertBuiltOnce();
-        var common = await new Antiphon.Server.Infrastructure.Git.LandingGit().CommonDirectoryAsync(fixture.Path, CancellationToken.None);
+        var common = await RepositoryGit().CommonDirectoryAsync(fixture.Path, CancellationToken.None);
         Directory.EnumerateFiles(Path.Combine(common, "antiphon", "children")).ShouldBeEmpty("both real verifier children must be acknowledged exited");
         File.Exists(fixture.Marker).ShouldBe(expected);
         if (expected) result.Description.ShouldContain("tests 1/1");
@@ -169,6 +170,8 @@ public sealed class AgentTaskLandVerifierTests
         Directory.Exists(Path.Combine(fixture.Path, "obj")).ShouldBeFalse();
         Directory.Exists(Path.Combine(fixture.Project, "obj")).ShouldBeFalse();
     }
+
+    private static ILandingGit RepositoryGit() => new LandingGit();
 
     private static readonly Lazy<RealVerifierFixture> RealVerifier = new(() => new RealVerifierFixture());
 

@@ -23716,12 +23716,12 @@
       "reason": "cap",
       "owed": 69,
       "first": [
-        "DispatchBaseNotificationTests",
         "LandNonCodeSkipTests",
         "LibGit2VsGitInspectionTests",
         "PhoneHomeLaunchTransportTests",
         "WorktreeManagerFilterChildTests",
         "AgentTaskLandRemoteSourceRetentionDTests",
+        "AgentTaskLandVerifierTests",
         "AgentTaskReplyIntegrationTests",
         "InProcessGitRepositoryContractTests"
       ],
@@ -23738,6 +23738,7 @@
         "AgentTaskLandRemovalMatrixTests",
         "AgentTaskLandSweepTests",
         "AgentTaskLandTargetRaceTests",
+        "AgentTaskLandVerifierTests",
         "AgentTaskReplyIntegrationTests",
         "C0824DesktopLegacyReleasePolicyTests",
         "C0824DesktopLegacyReleaseSwitchTests",
@@ -23752,7 +23753,6 @@
         "CodexSubscriptionUsageProbeTests",
         "DelegateScriptWorktreeBaseTests",
         "DerivedImpactIndexTests",
-        "DispatchBaseNotificationTests",
         "DispatchPreparationTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "DockerStackDocumentationTests",
@@ -57069,7 +57069,6 @@
     {
       "path": "server/Infrastructure/Git/LandingGit.cs",
       "classes": [
-        "AgentTaskLandVerifierTests",
         "AgentTaskWorktreeBaseCreateTests",
         "AgentTaskWorktreeBaseResolverTests",
         "AgentTaskWorktreeBaseSyncDebtTests",
@@ -57077,6 +57076,7 @@
         "CardReviewServiceIntegrationTests",
         "DefaultRunnerPinTests",
         "DelegationWorktreeTests",
+        "DispatchBaseNotificationTests",
         "DispatchSiblingInspectionTests",
         "GatedCommitServiceTests",
         "LandingGitProcessSavingTests",
