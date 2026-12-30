@@ -88,8 +88,6 @@
     <ProjectReference Include="..\..\scripts\lib\Antiphon.Nightly\Antiphon.Nightly.csproj" />
     <!-- The live lane's isolated project (W2 slice S21), called in-process: the run, the outcome and the input pin. -->
     <ProjectReference Include="..\..\scripts\lib\Antiphon.LiveLane\Antiphon.LiveLane.csproj" />
-    <!-- The cached CLI launcher (N0, unit 57), called in-process: the identity, the cache, the publish and the launch check. -->
-    <ProjectReference Include="..\..\scripts\lib\Antiphon.CliLauncher\Antiphon.CliLauncher.csproj" />
     <ProjectReference Include="..\..\src\Antiphon.HostCleanup\Antiphon.HostCleanup.csproj" />
     <ProjectReference Include="..\Antiphon.ChannelOutbound.Probe\Antiphon.ChannelOutbound.Probe.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\src\Antiphon.SessionRunner\Antiphon.SessionRunner.csproj" />
@@ -107,7 +105,6 @@
     <ProjectReference Include="..\..\src\Antiphon.Analyzers\Antiphon.Analyzers.csproj" OutputItemType="Analyzer" />
     <Compile Include="..\Antiphon.IO.ReadThrough.Tests\ReadThroughFileSystemTests.cs" Link="IO\ReadThroughFileSystemTests.cs" />
     <ProjectReference Include="..\Antiphon.TestTiming.Probe\Antiphon.TestTiming.Probe.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="..\..\tools\Antiphon.LandGraphAudit.Core\Antiphon.LandGraphAudit.Core.csproj" />
     <ProjectReference Include="..\..\src\Antiphon.Messaging.Client.Testing\Antiphon.Messaging.Client.Testing.csproj" />
     <ProjectReference Include="..\..\src\Antiphon.Messaging.Gateway\Antiphon.Messaging.Gateway.csproj" />
     <ProjectReference Include="..\..\src\Antiphon.Messaging.Slack\Antiphon.Messaging.Slack.csproj" />
@@ -197,7 +194,6 @@
     <Compile Include="../../scripts/lib/Antiphon.Scripts/LiveLaneInputCensusReader.cs" Link="Scripts/LiveLaneInputCensusReader.cs" />
     <!-- The CLI's git and rc project graph seams for the live lane's fingerprint and status (W2 slice S22); the CLI binds the same. -->
     <Compile Include="../../scripts/lib/Antiphon.Scripts/LiveLaneNightlySources.cs" Link="Scripts/LiveLaneNightlySources.cs" />
-    <Compile Include="../../tools/Antiphon.LandGraphAudit/ReleaseCompilerInputs.cs" Link="Scripts/ReleaseCompilerInputs.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Antiphon.Tests.Support/Antiphon.Tests.Support.csproj" />
