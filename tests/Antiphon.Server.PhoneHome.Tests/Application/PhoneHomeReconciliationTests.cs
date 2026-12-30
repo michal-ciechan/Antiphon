@@ -1,4 +1,5 @@
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
@@ -171,6 +172,34 @@ public class PhoneHomeReconciliationTests
         var rows = await db.AgentSessions.AsNoTracking().ToListAsync();
         rows.Where(s => s.RunnerId == "east").ShouldAllBe(s => s.Status == SessionStatus.Running && s.EndedAt == null);
         rows.Single(s => s.Id == west.Id).Status.ShouldBe(fault == "stop" ? SessionStatus.Running : SessionStatus.Failed);
+    }
+
+    /// <summary>A remote runner reports a fault of its own as runner_internal_error, which arrives here as a conflict.</summary>
+    [Test]
+    public async Task C2890_One_remote_session_that_fails_inside_its_runner_does_not_end_the_pass()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var ids = new List<Guid>();
+        for (var i = 0; i < 4; i++)
+            ids.Add((await SeedAsync(db, "east", SessionStatus.Running)).Id);
+        var bad = ids.Min();
+        var directory = new InventoryDirectory(new RunnerInventory.Available([]))
+        {
+            KnownRunnerIds = ["east"],
+            Local = new FakeSessionRunnerClient
+            {
+                GetOverride = (id, _) => throw (id == bad
+                    ? new ConflictException("InvalidOperationException: broken", PhoneHomeProblemTypes.RunnerInternalError)
+                    : new KeyNotFoundException()),
+            },
+        };
+
+        (await Build(db, directory).ScanAsync(default)).ShouldBe(3);
+
+        var rows = await db.AgentSessions.AsNoTracking().ToListAsync();
+        rows.Single(s => s.Id == bad).Status.ShouldBe(SessionStatus.Running, "a fault is no proof of absence");
+        rows.Where(s => s.Id != bad).ShouldAllBe(s => s.Status == SessionStatus.Failed);
     }
 
     private sealed class SilentHandler : HttpMessageHandler
