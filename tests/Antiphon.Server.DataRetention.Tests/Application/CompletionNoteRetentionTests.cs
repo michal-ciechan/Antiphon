@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
+using Npgsql;
 using Shouldly;
 using TUnit.Core;
 
@@ -360,6 +361,54 @@ public sealed class CompletionNoteRetentionTests
     }
 
     [Test]
+    public async Task The_delete_limit_counts_tree_members_and_incoming_owners()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        await using var seed = new AppDbContext(options);
+        var roots = Enumerable.Range(0, 51).Select(_ => TaskRow(seed, 181)).OrderBy(t => t.Id).ToArray();
+        // A full page of 50 roots needs one child and an owner beyond the cursor.
+        var child = TaskRow(seed, 181);
+        child.RootTaskId = roots[0].Id;
+        child.ParentTaskId = roots[0].Id;
+        child.Depth = 1;
+        roots[^1].ReviewSubjectTaskId = child.Id;
+        await seed.SaveChangesAsync();
+
+        var watch = new BatchWatch();
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(options)
+            .AddInterceptors(watch).Options);
+        var service = Service(db, new RetentionSettings { TaskPruneBatchSize = 50, TaskPruneMaxBatchesPerSweep = 1 });
+        (await service.PreviewTasksAsync(default)).Rows.ShouldBe(52);
+        (await service.PruneTasksAsync(default)).ShouldBe(52);
+        (await db.AgentTasks.AnyAsync()).ShouldBeFalse();
+        watch.Rows.Sum().ShouldBe(52);
+        watch.Rows.Max().ShouldBeLessThanOrEqualTo(50);
+    }
+
+    [Test]
+    public async Task An_indivisible_tree_over_the_limit_stays_whole_without_blocking_its_neighbor()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
+        var parent = TaskRow(db, 181);
+        for (var i = 0; i < 50; i++)
+        {
+            var child = TaskRow(db, 181);
+            child.RootTaskId = parent.Id;
+            child.ParentTaskId = parent.Id;
+            child.Depth = 1;
+        }
+        TaskRow(db, 181);
+        await db.SaveChangesAsync();
+
+        var service = Service(db);
+        (await service.PreviewTasksAsync(default)).Rows.ShouldBe(1);
+        (await service.PruneTasksAsync(default)).ShouldBe(1);
+        (await db.AgentTasks.CountAsync(t => t.RootTaskId == parent.Id)).ShouldBe(51);
+    }
+
+    [Test]
     public Task Twenty_thousand_finished_notes_are_pruned_in_bounded_transactions() => MeasureAsync(withNotes: true);
 
     [Test]
@@ -418,16 +467,13 @@ public sealed class CompletionNoteRetentionTests
             }
         }
 
-        var watch = new BatchWatch();
-        var commands = new Dictionary<string, TimeSpan>();
+        await using var writer = new NpgsqlConnection(schema.ConnectionString);
+        await writer.OpenAsync();
+        var watch = new BatchWatch(writer);
         await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(options)
             .AddInterceptors(watch)
-            .LogTo((id, _) => id == RelationalEventId.CommandExecuted, data =>
-            {
-                var command = (CommandExecutedEventData)data;
-                var sql = command.Command.CommandText;
-                commands[sql] = commands.GetValueOrDefault(sql) + command.Duration;
-            }).Options);
+            .LogTo((id, _) => id == RelationalEventId.CommandExecuted, data => watch.Record((CommandExecutedEventData)data))
+            .Options);
         var service = Service(db);
         if (withNotes)
         {
@@ -437,60 +483,156 @@ public sealed class CompletionNoteRetentionTests
             preview.ScanComplete.ShouldBeFalse();
             watch.Milliseconds.ShouldBeEmpty();
         }
-        commands.Clear();
+
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var ct = deadline.Token;
+        watch.Measuring = true;
         var elapsed = Stopwatch.StartNew();
         for (var sweep = 1; sweep <= 4; sweep++)
         {
-            (await service.PruneTasksAsync(default)).ShouldBe(5_000);
-            watch.Milliseconds.Count.ShouldBe(sweep * 50);
-            (await db.AgentTaskLandNotifications.CountAsync()).ShouldBe(withNotes ? 20_000 - sweep * 5_000 : 0);
+            (await service.PruneTasksAsync(ct)).ShouldBe(5_000);
+            (await db.AgentTaskLandNotifications.CountAsync(ct)).ShouldBe(withNotes ? 20_000 - sweep * 5_000 : 0);
+            Console.WriteLine($"CARD-2896 notes={withNotes} sweep={sweep} elapsed={elapsed.ElapsedMilliseconds} ms, " +
+                $"transactions={watch.Rows.Count}, max tasks={watch.Rows.Max()}, SQL={watch.Statements.Max()}, " +
+                $"FK={watch.Checks.Max()}, plans={watch.Plans}, scans={string.Join(", ", watch.Scans)}");
+            watch.Rows.Max().ShouldBeLessThanOrEqualTo(50);
+            watch.Statements.Max().ShouldBeLessThanOrEqualTo(10);
+            watch.Checks.Max().ShouldBeLessThanOrEqualTo(1_000);
+            watch.Milliseconds.Count.ShouldBe(sweep * 100);
         }
-        Console.WriteLine($"CARD-2896 withNotesAndReferences={withNotes}, 20000 rows in {elapsed.ElapsedMilliseconds} ms, 200 transactions, " +
-            $"p95 {watch.Milliseconds.Order().ElementAt(189):F2} ms, max {watch.Milliseconds.Max():F2} ms");
-        foreach (var (sql, time) in commands.OrderByDescending(pair => pair.Value).Take(6))
-            Console.WriteLine($"Sweep SQL {time.TotalMilliseconds:F0} ms  {sql[..Math.Min(sql.Length, 80)]}");
-        elapsed.Elapsed.ShouldBeLessThanOrEqualTo(TimeSpan.FromSeconds(30));
-        watch.Milliseconds.Max().ShouldBeLessThanOrEqualTo(200);
+        Console.WriteLine($"CARD-2896 withNotesAndReferences={withNotes}, 20000 rows in {elapsed.ElapsedMilliseconds} ms, " +
+            $"{watch.Rows.Count} transactions, p95 {watch.Milliseconds.Order().ElementAt(379):F2} ms, max {watch.Milliseconds.Max():F2} ms");
         watch.WriterBlockingLocks.ShouldBe(0);
-        (await db.AgentTasks.AnyAsync()).ShouldBeFalse();
-        (await db.AgentTaskEvents.AnyAsync()).ShouldBeFalse();
+        watch.WriterPassedAfter.ShouldBe(1);
+        (await db.AgentTasks.AnyAsync(ct)).ShouldBeFalse();
+        (await db.AgentTaskEvents.AnyAsync(ct)).ShouldBeFalse();
+        (await db.AgentTaskLandNotifications.AnyAsync(ct)).ShouldBeFalse();
+        watch.Rows.Sum().ShouldBe(20_000);
+        watch.Checks.Sum().ShouldBe(400_000);
+        watch.Statements.Min().ShouldBeGreaterThan(0);
+        watch.Plans.ShouldBeGreaterThanOrEqualTo(watch.Statements.First());
+        watch.Scans.ShouldBeEmpty();
     }
 
-    private sealed class BatchWatch : DbTransactionInterceptor
+    private sealed class BatchWatch(NpgsqlConnection? writer = null) : DbTransactionInterceptor
     {
         private long _start;
+        private int _statements;
+        private readonly List<NpgsqlCommand> _sample = [];
+        private Task<int>? _write;
+        public bool Measuring { get; set; }
         public int? WriterBlockingLocks { get; private set; }
+        public int? WriterPassedAfter { get; private set; }
         public List<double> Milliseconds { get; } = [];
+        public List<int> Rows { get; } = [];
+        public List<int> Statements { get; } = [];
+        public List<int> Checks { get; } = [];
+        public int Plans { get; private set; }
+        public List<string> Scans { get; } = [];
+
+        public void Record(CommandExecutedEventData data)
+        {
+            if (!Measuring) return;
+            if (data.Command.Transaction is not null)
+                _statements += data.Command.CommandText.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length;
+            if (Rows.Count == 0)
+                _sample.Add(((NpgsqlCommand)data.Command).Clone());
+        }
 
         public override ValueTask<DbTransaction> TransactionStartedAsync(DbConnection connection,
             TransactionEndEventData eventData, DbTransaction result, CancellationToken cancellationToken = default)
         {
             _start = Stopwatch.GetTimestamp();
+            _statements = 0;
             return ValueTask.FromResult(result);
         }
 
-        // Inspect the first delete at commit, when all of its table locks are still held.
         public override async ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction,
             TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
         {
-            if (WriterBlockingLocks is null)
+            // Count actual deletes including cascades. Each enabled row-level FK DELETE
+            // trigger fires once per deleted row of its table, including the event rows.
+            await using var command = transaction.Connection!.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                SELECT pg_stat_get_xact_tuples_deleted('"AgentTasks"'::regclass)::int,
+                       sum(pg_stat_get_xact_tuples_deleted(t.tgrelid))::int
+                FROM pg_trigger t JOIN pg_constraint c ON c.oid = t.tgconstraint
+                WHERE c.contype = 'f' AND t.tgenabled IN ('O','A') AND (t.tgtype & 9) = 9
+                """;
+            await using (var counts = await command.ExecuteReaderAsync(cancellationToken))
             {
-                await using var command = transaction.Connection!.CreateCommand();
-                command.Transaction = transaction;
-                command.CommandText = """
-                    SELECT count(*)::int FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'relation'
-                    AND mode IN ('ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock')
-                    """;
-                WriterBlockingLocks = (int)(await command.ExecuteScalarAsync(cancellationToken))!;
+                await counts.ReadAsync(cancellationToken);
+                Rows.Add(counts.GetInt32(0));
+                Checks.Add(counts.GetInt32(1));
+                Statements.Add(_statements);
+            }
+            if (writer is null || Rows.Count != 1) return result;
+
+            command.CommandText = """
+                SELECT count(*)::int FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'relation'
+                AND mode IN ('ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock')
+                """;
+            WriterBlockingLocks = (int)(await command.ExecuteScalarAsync(cancellationToken))!;
+            // Explain the real discovery and transaction commands, with their original
+            // parameters, while the backlog is full. EXPLAIN alone never repeats a write.
+            foreach (var sample in _sample)
+            {
+                await using var plan = sample;
+                plan.Connection = (NpgsqlConnection)transaction.Connection;
+                plan.Transaction = (NpgsqlTransaction)transaction;
+                plan.CommandText = "EXPLAIN " + plan.CommandText;
+                await using var reader = await plan.ExecuteReaderAsync(cancellationToken);
+                while (await reader.ReadAsync(cancellationToken))
+                {
+                    var line = reader.GetString(0);
+                    if (line.Contains("Seq Scan on \"AgentTasks\"", StringComparison.Ordinal)
+                        || line.Contains("Seq Scan on \"AgentTaskEvents\"", StringComparison.Ordinal)
+                        || line.Contains("Seq Scan on \"AgentTaskLandNotifications\"", StringComparison.Ordinal))
+                        Scans.Add(line.Trim());
+                }
+                Plans++;
+            }
+            _sample.Clear();
+
+            // Queue another writer behind this transaction's RowExclusiveLock. Wait
+            // for PostgreSQL to confirm the blocker before allowing the commit.
+            _write = WriteAsync(writer, cancellationToken);
+            command.CommandText = $"SELECT pg_backend_pid() = ANY(pg_blocking_pids({writer.ProcessID}))";
+            while (!Equals(await command.ExecuteScalarAsync(cancellationToken), true))
+            {
+                if (_write.IsCompleted)
+                    throw new InvalidOperationException($"Writer finished without waiting ({await _write} rows).");
+                await Task.Yield();
             }
             return result;
         }
 
-        public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
+        private static async Task<int> WriteAsync(NpgsqlConnection connection, CancellationToken ct)
+        {
+            await using var tx = await connection.BeginTransactionAsync(ct);
+            await using var command = connection.CreateCommand();
+            command.Transaction = tx;
+            command.CommandText = """
+                LOCK TABLE "AgentTasks" IN SHARE ROW EXCLUSIVE MODE;
+                UPDATE "AgentTasks" SET "Title" = 'writer passed'
+                WHERE "Id" = (SELECT "Id" FROM "AgentTasks" ORDER BY "Id" DESC LIMIT 1)
+                """;
+            var updated = await command.ExecuteNonQueryAsync(ct);
+            await tx.CommitAsync(ct);
+            return updated;
+        }
+
+        public override async Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
             CancellationToken cancellationToken = default)
         {
             Milliseconds.Add(Stopwatch.GetElapsedTime(_start).TotalMilliseconds);
-            return Task.CompletedTask;
+            if (_write is not null)
+            {
+                (await _write).ShouldBe(1);
+                WriterPassedAfter = Milliseconds.Count;
+                _write = null;
+            }
         }
     }
 
