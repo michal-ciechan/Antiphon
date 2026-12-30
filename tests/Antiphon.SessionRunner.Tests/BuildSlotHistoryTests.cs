@@ -192,9 +192,10 @@ public sealed class BuildSlotHistoryTests
         var empty = new BuildSlotDiskActivity("", clock, UnexpectedRead);
         absent.Read().ShouldBe(((string?)null, (double?)null));
         empty.Read().ShouldBe(((string?)null, (double?)null));
+        new BuildSlotDiskActivity(null, clock, UnexpectedRead, hostDevice: "").Read().ShouldBe(((string?)null, (double?)null));
 
         long busyMs = 2_000;
-        var activity = new BuildSlotDiskActivity("/work", clock, path => path switch
+        IEnumerable<string> Counters(string path) => path switch
         {
             "/proc/self/mountinfo" => ["31 19 253:0 /host-work /work ro - ext4 /dev/dm-0 rw"],
             "/proc/diskstats" =>
@@ -203,14 +204,20 @@ public sealed class BuildSlotHistoryTests
                 "253 0 dm-0 1 2 3 4 5 6 7 8 9 " + busyMs.ToString(CultureInfo.InvariantCulture) + " 11"
             ],
             _ => throw new ArgumentException(path),
-        });
+        };
+        var activity = new BuildSlotDiskActivity("/work", clock, Counters);
+        var broker = new BuildSlotDiskActivity(null, clock,
+            path => path == "/proc/diskstats" ? Counters(path) : UnexpectedRead(path), hostDevice: "253:0");
         activity.Read().ShouldBe(("dm-0", (double?)null));
+        broker.Read().ShouldBe(("dm-0", (double?)null));
         clock.Advance(TimeSpan.FromMinutes(1));
         busyMs += 18_000;
         activity.Read().ShouldBe(("dm-0", (double?)30));
+        broker.Read().ShouldBe(("dm-0", (double?)30));
         clock.Advance(TimeSpan.FromMinutes(1));
         busyMs = 1;
         activity.Read().ShouldBe(("dm-0", (double?)null));
+        broker.Read().ShouldBe(("dm-0", (double?)null));
     }
 
     private static Task<BuildSlotTestHost> OpenAsync(FakeTimeProvider time, BuildSlotBrokerTests.FakeMemory? memory = null)
@@ -224,6 +231,7 @@ public sealed class BuildSlotHistoryTests
             ["SessionRunner:BuildSlots:HistoryEnabled"] = "true",
         };
         settings.ContainsKey("SessionRunner:BuildSlots:HistoryDiskMount").ShouldBeFalse();
+        settings.ContainsKey("SessionRunner:BuildSlots:HistoryDiskDevice").ShouldBeFalse();
         return BuildSlotTestHost.StartAsync(settings, liveness,
             memory ?? new BuildSlotBrokerTests.FakeMemory { AvailableBytes = 64L * 1024 * 1024 * 1024 }, time);
     }
