@@ -161,12 +161,15 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
                 OrchestratorInstructionsPaths.FromCurrentProcess(),
                 settings.OrchestratorInstructions.Path);
             var expected = FileText(row.Version, row.Revision, row.Body);
+            var restored = false;
             try
             {
-                if (File.Exists(matchedPath)
-                    && string.Equals(File.ReadAllText(matchedPath, Utf8), expected, StringComparison.Ordinal))
-                    return version;
-                WriteAtomically(matchedPath, expected);
+                if (!File.Exists(matchedPath)
+                    || !string.Equals(File.ReadAllText(matchedPath, Utf8), expected, StringComparison.Ordinal))
+                {
+                    WriteAtomically(matchedPath, expected);
+                    restored = true;
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -175,7 +178,17 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
                 return row.Version;
             }
 
-            LogDiskRestored(matchedPath);
+            if (restored)
+                LogDiskRestored(matchedPath);
+
+            // A seat skipped as idle when this version was written gets its note once it is active again.
+            if (Deserialize(row.SnapshotJson) is { } current)
+            {
+                await QueueNoticesAsync(provider, Deserialize(row.PreviousSnapshotJson), current, previousVersion: null,
+                    version, matchedPath, settings.ApiBaseUrl.TrimEnd('/') + "/api/orchestrator-instructions", ct)
+                    .ConfigureAwait(false);
+            }
+
             return version;
         }
 
@@ -247,13 +260,15 @@ public sealed class OrchestratorInstructionsService : IOrchestratorInstructionsS
         var settings = services.GetRequiredService<IOptions<DelegationSettings>>().Value;
         var queue = services.GetRequiredService<SessionMessageQueueService>();
         var now = services.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
+        var activeWithin = settings.OrchestratorInstructions.NotifyActiveWithinMinutes;
         var population = await LoadPopulationAsync(store, ct).ConfigureAwait(false);
         var chosen = OrchestratorInstructionsRecipients.Select(
             population.Agents,
             population.Sessions,
             population.Tasks,
             version,
-            settings.OrchestratorInstructions.Notify);
+            settings.OrchestratorInstructions.Notify,
+            activeSince: activeWithin > 0 ? now.AddMinutes(-activeWithin) : null);
         if (chosen.Count == 0)
             return;
 

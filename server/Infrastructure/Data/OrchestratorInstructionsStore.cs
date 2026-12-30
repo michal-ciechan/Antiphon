@@ -42,17 +42,38 @@ public sealed class OrchestratorInstructionsStore(AppDbContext db) : IOrchestrat
             .Select(task => new OrchestratorInstructionsTask(task.Kind, task.Status, task.AgentSessionId))
             .ToListAsync(ct);
 
-    public Task<List<OrchestratorInstructionsSession>> ListSessionsAsync(Guid[] sessionIds, CancellationToken ct) =>
-        db.AgentSessions.AsNoTracking()
+    public async Task<List<OrchestratorInstructionsSession>> ListSessionsAsync(Guid[] sessionIds, CancellationToken ct)
+    {
+        var rows = await db.AgentSessions.AsNoTracking()
             .Where(session => sessionIds.Contains(session.Id))
-            .Select(session => new OrchestratorInstructionsSession(
+            .Select(session => new
+            {
                 session.Id,
                 session.StandingAgentId,
                 session.Status,
                 session.SessionBackend,
                 session.CardId,
-                session.OrchestratorInstructionsVersion))
+                session.OrchestratorInstructionsVersion,
+                session.StartedAt,
+                session.LaunchResumedAt,
+                LastTranscriptAt = db.TranscriptEntries
+                    .Where(entry => entry.AgentSessionId == session.Id)
+                    .Max(entry => (DateTime?)entry.CreatedAt),
+            })
             .ToListAsync(ct);
+        return rows.Select(row => new OrchestratorInstructionsSession(
+                row.Id,
+                row.StandingAgentId,
+                row.Status,
+                row.SessionBackend,
+                row.CardId,
+                row.OrchestratorInstructionsVersion,
+                Latest(Latest(row.StartedAt, row.LaunchResumedAt), row.LastTranscriptAt)))
+            .ToList();
+    }
+
+    private static DateTime Latest(DateTime first, DateTime? second) =>
+        second is { } value && value > first ? value : first;
 
     public Task<List<AgentSession>> ListTrackedSessionsAsync(IReadOnlyList<Guid> sessionIds, CancellationToken ct) =>
         db.AgentSessions.Where(session => sessionIds.Contains(session.Id)).ToListAsync(ct);

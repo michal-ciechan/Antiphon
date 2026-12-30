@@ -6,7 +6,8 @@ namespace Antiphon.Server.Application.Services;
 /// <summary>
 /// Standing orchestrators plus orchestrator task sessions. Workers, specialists, Herdr panes,
 /// card sessions, and sessions already at the new version are out. <see cref="PolicyRefreshMode"/>
-/// null means Auto.
+/// null means Auto. With <c>activeSince</c>, a session last active before it is out too: it is idle,
+/// its prompt cache has expired, and a later sweep notifies it once it is active again.
 /// </summary>
 public static class OrchestratorInstructionsRecipients
 {
@@ -15,7 +16,8 @@ public static class OrchestratorInstructionsRecipients
         IReadOnlyList<OrchestratorInstructionsSession> sessions,
         IReadOnlyList<OrchestratorInstructionsTask> tasks,
         string? currentVersion,
-        OrchestratorInstructionsNotify notify)
+        OrchestratorInstructionsNotify notify,
+        DateTime? activeSince = null)
     {
         if (notify == OrchestratorInstructionsNotify.Off)
             return [];
@@ -37,7 +39,7 @@ public static class OrchestratorInstructionsRecipients
                     continue;
                 if (!bySession.TryGetValue(sessionId, out var session))
                     continue;
-                if (!Accept(session, byAgent, currentVersion))
+                if (!Accept(session, byAgent, currentVersion, activeSince))
                     continue;
                 if (seen.Add(session.Id))
                     chosen.Add(session.Id);
@@ -56,7 +58,7 @@ public static class OrchestratorInstructionsRecipients
                     continue;
                 if (!bySession.TryGetValue(sessionId, out var session))
                     continue;
-                if (!Accept(session, byAgent, currentVersion))
+                if (!Accept(session, byAgent, currentVersion, activeSince))
                     continue;
                 if (seen.Add(session.Id))
                     chosen.Add(session.Id);
@@ -69,7 +71,8 @@ public static class OrchestratorInstructionsRecipients
     private static bool Accept(
         OrchestratorInstructionsSession session,
         IReadOnlyDictionary<Guid, OrchestratorInstructionsAgent> agents,
-        string? currentVersion)
+        string? currentVersion,
+        DateTime? activeSince)
     {
         if (session.Status != SessionStatus.Running)
             return false;
@@ -83,6 +86,8 @@ public static class OrchestratorInstructionsRecipients
             return false;
         if (!string.IsNullOrEmpty(currentVersion)
             && string.Equals(session.InstructionsVersion, currentVersion, StringComparison.Ordinal))
+            return false;
+        if (activeSince is { } since && (session.LastActiveAt is not { } active || active < since))
             return false;
         return true;
     }

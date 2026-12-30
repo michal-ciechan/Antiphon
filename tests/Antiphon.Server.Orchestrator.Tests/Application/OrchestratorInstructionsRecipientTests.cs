@@ -84,6 +84,45 @@ public sealed class OrchestratorInstructionsRecipientTests
         chosen.ShouldBeEmpty();
     }
 
+    [Test]
+    public void A_session_idle_past_the_active_window_is_out_and_an_active_one_is_in()
+    {
+        var since = new DateTime(2026, 12, 30, 12, 0, 0, DateTimeKind.Utc);
+        var active = Guid.NewGuid();
+        var idle = Guid.NewGuid();
+        var unknown = Guid.NewGuid();
+        var activeAgent = Guid.NewGuid();
+        var idleAgent = Guid.NewGuid();
+        var unknownAgent = Guid.NewGuid();
+        var agents = new[] { Agent(activeAgent, active), Agent(idleAgent, idle), Agent(unknownAgent, unknown) };
+        var sessions = new[]
+        {
+            Session(active, activeAgent) with { LastActiveAt = since },
+            Session(idle, idleAgent) with { LastActiveAt = since.AddDays(-3) },
+            Session(unknown, unknownAgent),
+        };
+
+        OrchestratorInstructionsRecipients.Select(agents, sessions, [], "abcdef12", OrchestratorInstructionsNotify.All, since)
+            .ShouldBe([active]);
+        OrchestratorInstructionsRecipients.Select(agents, sessions, [], "abcdef12", OrchestratorInstructionsNotify.All)
+            .ShouldBe([active, idle, unknown], "without a window every recipient is in, as before");
+    }
+
+    [Test]
+    public void An_idle_orchestrator_task_session_is_out_too()
+    {
+        var since = new DateTime(2026, 12, 30, 12, 0, 0, DateTimeKind.Utc);
+        var session = Guid.NewGuid();
+        var chosen = OrchestratorInstructionsRecipients.Select(
+            [],
+            [Session(session, null) with { LastActiveAt = since.AddMinutes(-1) }],
+            [new OrchestratorInstructionsTask(AgentTaskKind.Orchestrator, AgentTaskStatus.Working, session)],
+            "abcdef12",
+            OrchestratorInstructionsNotify.All,
+            since);
+        chosen.ShouldBeEmpty();
+    }
+
     private static OrchestratorInstructionsAgent Agent(Guid id, Guid sessionId) => new(
         id,
         CarriesOrchestratorBundle: true,

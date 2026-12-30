@@ -4,6 +4,7 @@ using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
+using Antiphon.SessionRunner.Contracts;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Shouldly;
@@ -41,6 +42,10 @@ public sealed class Phase9OrchestratorInstructionsStoreTests
             Id = Guid.NewGuid(), AgentSessionId = sessionId, Origin = QueuedMessageOrigin.System, Status = status,
             NoteHeader = header, Body = "b", CreatedAt = At,
         };
+        db.TranscriptEntries.AddRange(
+            new TranscriptEntry { Id = Guid.NewGuid(), AgentSessionId = running.Id, Sequence = 1, Kind = TranscriptKinds.UserPrompt, CreatedAt = At.AddMinutes(5) },
+            new TranscriptEntry { Id = Guid.NewGuid(), AgentSessionId = running.Id, Sequence = 2, Kind = TranscriptKinds.TurnEnd, CreatedAt = At.AddMinutes(7) },
+            new TranscriptEntry { Id = Guid.NewGuid(), AgentSessionId = other.Id, Sequence = 1, Kind = TranscriptKinds.TurnEnd, CreatedAt = At.AddHours(1) });
         var pending = Message(running.Id, QueuedMessageStatus.Pending, IOrchestratorInstructionsStore.NoteHeader);
         db.SessionQueuedMessages.AddRange(pending,
             Message(running.Id, QueuedMessageStatus.Sent, IOrchestratorInstructionsStore.NoteHeader),
@@ -61,8 +66,12 @@ public sealed class Phase9OrchestratorInstructionsStoreTests
             new OrchestratorInstructionsTask(AgentTaskKind.Orchestrator, AgentTaskStatus.Working, other.Id),
         ]);
         (await store.ListSessionsAsync([running.Id], default)).ShouldBe([
-            new OrchestratorInstructionsSession(running.Id, running.StandingAgentId, SessionStatus.Running, running.SessionBackend, null, "v1"),
-        ]);
+            new OrchestratorInstructionsSession(running.Id, running.StandingAgentId, SessionStatus.Running, running.SessionBackend, null, "v1",
+                At.AddMinutes(7)),
+        ], "last activity is its own newest transcript row, not another session's");
+        await db.TranscriptEntries.Where(entry => entry.AgentSessionId == running.Id).ExecuteDeleteAsync();
+        (await store.ListSessionsAsync([running.Id], default)).ShouldHaveSingleItem().LastActiveAt
+            .ShouldBe(running.StartedAt, "with no transcript the start counts");
         (await store.FindAgentIdBySessionTextAsync(running.Id.ToString("D"), default)).ShouldBe(orchestrator.Id);
         (await store.FindAgentIdBySessionTextAsync(Guid.NewGuid().ToString("D"), default)).ShouldBeNull();
         db.ChangeTracker.Entries().ShouldBeEmpty();

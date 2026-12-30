@@ -14,14 +14,18 @@ public sealed record OrchestratorInstructionsAgent(
     Guid? PersistentSessionId,
     PolicyRefreshMode? PolicyRefreshMode);
 
-/// <summary>One session row. <paramref name="InstructionsVersion"/> null means the column was never stamped.</summary>
+/// <summary>
+/// One session row. <paramref name="InstructionsVersion"/> null means the column was never stamped.
+/// <paramref name="LastActiveAt"/> is the newest of its transcript rows, start and resume (null: unknown).
+/// </summary>
 public sealed record OrchestratorInstructionsSession(
     Guid Id,
     Guid? AgentId,
     SessionStatus Status,
     SessionBackend Backend,
     Guid? CardId,
-    string? InstructionsVersion);
+    string? InstructionsVersion,
+    DateTime? LastActiveAt = null);
 
 /// <summary>One task row that may name a session.</summary>
 public sealed record OrchestratorInstructionsTask(

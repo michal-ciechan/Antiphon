@@ -541,6 +541,47 @@ public class OrchestratorInstructionsRefreshTests
         (await SessionVersionAsync(h)).ShouldBe(row.Version);
     }
 
+    /// <summary>
+    /// A standing seat idle past NotifyActiveWithinMinutes has an expired prompt cache: a note would make it re-read its
+    /// whole conversation uncached for nothing. It gets no note while idle, then exactly one on the sweep after it is
+    /// active again.
+    /// </summary>
+    [Test]
+    public async Task An_idle_standing_orchestrator_gets_no_notice_until_it_is_active_again()
+    {
+        await using var h = await CreateHarnessAsync();
+        await AttachBundleAsync(h);
+        await using (var db = NewDb(h))
+        {
+            await db.AgentSessions.Where(session => session.Id == h.SessionId)
+                .ExecuteUpdateAsync(u => u
+                    .SetProperty(session => session.StartedAt, h.Now.AddDays(-2))
+                    .SetProperty(session => session.LaunchResumedAt, (DateTime?)null));
+        }
+
+        // The fake's accepted dialog generation is the session's start; keep it in step with the moved start.
+        await h.Adapter.EnableClaudeDialogObservationAsync(h.ConnectionString, h.SessionId);
+
+        await Instructions(h).ReconcileNowAsync("startup");
+        var row = await ReadStateAsync(h);
+        File.Exists(row.WrittenPath).ShouldBeTrue();
+        h.Adapter.SubmittedBodies.ShouldBeEmpty("an idle seat is not woken for a settings change");
+        (await SessionVersionAsync(h)).ShouldBeNull();
+        await Instructions(h).ReconcileNowAsync("sweep");
+        h.Adapter.SubmittedBodies.ShouldBeEmpty("still idle");
+
+        // The seat takes a turn (someone messaged it) and goes idle again.
+        await h.MarkWorkingAsync();
+        await h.MarkIdleAsync(stopReason: "end_turn");
+        await Instructions(h).ReconcileNowAsync("sweep");
+        h.Adapter.SubmittedBodies.Count.ShouldBe(1);
+        h.Adapter.SubmittedBodies[0].ShouldContain(row.WrittenPath);
+        (await SessionVersionAsync(h)).ShouldBe(row.Version);
+
+        await Instructions(h).ReconcileNowAsync("sweep");
+        h.Adapter.SubmittedBodies.Count.ShouldBe(1, "one note per version, however many sweeps see the seat active");
+    }
+
     [Test]
     public async Task An_unchanged_write_neither_rewrites_nor_notifies()
     {
