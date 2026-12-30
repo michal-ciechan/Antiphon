@@ -209,16 +209,26 @@ duration already includes its children. In one Windows trace, 547 git calls took
 12. Does the executed filter select just the intended classes and cases, including parameter
     rows and any matches introduced by wildcards?
 
-CARD-2860 changes package pins. The existing telemetry and YAML witnesses check the
-scrape route and metric, exporter switches, recorded telemetry and parsing outcomes.
-`ObservabilityCompositionTests`, `SafeYamlTests` and `RepoCommandsFileTests` start
-zero children per case on Linux or Windows. They use in-process hosting or inline
-fixtures. The change adds zero fixture setup, polling, repeated scans or locks, and
-uses the same assertions and limiters. The impact rules also select existing
-process, database and repository fixtures. Each selected project shares one build
-for its filter. The project filters and their estimated costs are in the
-[CARD-2860 checkpoint selection](superpowers/plans/2026-12-30-card-2860-dependency-verification.md).
-One analyzer-enabled solution build checks the rest of the dependency graph.
+CARD-2860 retains the existing telemetry, OIDC, SQLite and YAML fixtures.
+The twelve new cases start zero children on Linux and Windows. They use
+short strings with one nested value or empty collection and call the real
+readers. Only eval suite validation needs two tiny input files in a private
+folder. The workflow uses in-memory tables and a fake file store. Each case
+owns its state and can run independently. No host, database, polling, clock,
+process limiter, repeated query or global lock is added. Assertions cover
+parsed values, validation problems and the retained active version. The
+guard scans events once before materialization. Eval validation reuses
+that guard for the unknown-field walk. No per-level rescan is needed.
+
+The six focused filters executed exactly twelve cases at 178a2d24ed27.
+They took 5 to 648 ms each on Linux including both argument rows at each
+of the two parameterized entry points. There is no Windows timing sample.
+The separate AppHost model probe uses one PowerShell driver and one
+dotnet child per version, outside the test cases. The
+[CARD-2860 selection](superpowers/plans/2026-12-30-card-2860-dependency-verification.md)
+shares a native build per project and source in each run. Existing process
+and database suites keep their limiters. One analyzer-enabled solution build
+covers the full graph. The earlier 52m17s serial batch needs R1 follow-up.
 
 For CARD-2295, the Linux publication witness uses one private socket-fixture root and
 starts the actual fake launcher and one short-lived leaf. The success path starts
