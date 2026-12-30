@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -57,8 +56,6 @@ public sealed class BuildSlotHistoryTests
         rows[3].GetProperty("atUtc").GetDateTimeOffset().ShouldBe(Start.AddSeconds(36));
         rows[3].GetProperty("heldSeconds").GetDouble().ShouldBe(20);
         var startupSample = json.RootElement.GetProperty("samples").EnumerateArray().First();
-        startupSample.GetProperty("diskDevice").ValueKind.ShouldBe(JsonValueKind.Null);
-        startupSample.GetProperty("diskBusyPercent").ValueKind.ShouldBe(JsonValueKind.Null);
         startupSample.GetProperty("cpuPercent").ValueKind.ShouldBe(JsonValueKind.Null);
         if (OperatingSystem.IsLinux())
         {
@@ -184,40 +181,20 @@ public sealed class BuildSlotHistoryTests
     }
 
     [Test]
-    public void Disk_busy_uses_the_work_device_and_elapsed_time()
+    public async Task Shared_broker_samples_host_load_with_the_existing_compose_settings()
     {
-        var clock = new FakeTimeProvider(Start);
-        static IEnumerable<string> UnexpectedRead(string path) => throw new InvalidOperationException(path);
-        var absent = new BuildSlotDiskActivity(null, clock, UnexpectedRead);
-        var empty = new BuildSlotDiskActivity("", clock, UnexpectedRead);
-        absent.Read().ShouldBe(((string?)null, (double?)null));
-        empty.Read().ShouldBe(((string?)null, (double?)null));
-        new BuildSlotDiskActivity(null, clock, UnexpectedRead, hostDevice: "").Read().ShouldBe(((string?)null, (double?)null));
-
-        long busyMs = 2_000;
-        IEnumerable<string> Counters(string path) => path switch
+        await using var host = await BuildSlotTestHost.StartAsync(new()
         {
-            "/proc/self/mountinfo" => ["31 19 253:0 /host-work /work ro - ext4 /dev/dm-0 rw"],
-            "/proc/diskstats" =>
-            [
-                "8 0 sda 1 2 3 4 5 6 7 8 9 9999999 11",
-                "253 0 dm-0 1 2 3 4 5 6 7 8 9 " + busyMs.ToString(CultureInfo.InvariantCulture) + " 11"
-            ],
-            _ => throw new ArgumentException(path),
-        };
-        var activity = new BuildSlotDiskActivity("/work", clock, Counters);
-        var broker = new BuildSlotDiskActivity(null, clock,
-            path => path == "/proc/diskstats" ? Counters(path) : UnexpectedRead(path), hostDevice: "253:0");
-        activity.Read().ShouldBe(("dm-0", (double?)null));
-        broker.Read().ShouldBe(("dm-0", (double?)null));
-        clock.Advance(TimeSpan.FromMinutes(1));
-        busyMs += 18_000;
-        activity.Read().ShouldBe(("dm-0", (double?)30));
-        broker.Read().ShouldBe(("dm-0", (double?)30));
-        clock.Advance(TimeSpan.FromMinutes(1));
-        busyMs = 1;
-        activity.Read().ShouldBe(("dm-0", (double?)null));
-        broker.Read().ShouldBe(("dm-0", (double?)null));
+            ["SessionRunner:BuildSlotsOnly"] = "true",
+            ["SessionRunner:BuildSlots:HolderLiveness"] = "renew",
+        }, time: new FakeTimeProvider(Start));
+        using var response = await host.Http.GetAsync(Window);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var sample = json.RootElement.GetProperty("samples").EnumerateArray().Single();
+        sample.EnumerateObject().Select(p => p.Name).ShouldBe(
+            ["atUtc", "load1", "cpuPercent", "memoryAvailableMiB"], ignoreOrder: true);
+        sample.GetProperty("atUtc").GetDateTimeOffset().ShouldBe(Start);
     }
 
     private static Task<BuildSlotTestHost> OpenAsync(FakeTimeProvider time, BuildSlotBrokerTests.FakeMemory? memory = null)

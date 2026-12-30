@@ -380,7 +380,7 @@ public sealed class BuildSlotScriptTests
         (w.Timeline().Count(line => line.StartsWith("CMD ", StringComparison.Ordinal) || line.StartsWith("SLOT DELETE ", StringComparison.Ordinal)),
                 w.Timeline().Count(line => line.StartsWith("SLOT POST ", StringComparison.Ordinal)) >= 2)
             .ShouldBe((0, true), "C589 WrapperTimeout runs nothing and releases nothing");
-        (w.LineCount("^BUILD SLOT waiting label=late position=1 occupied=2/2 elapsed=0m$") >= 1, w.LineCount("^BUILD SLOT timeout after 1s position=1$"))
+        (w.LineCount("^BUILD SLOT waiting label=other position=1 occupied=2/2 elapsed=0m$") >= 1, w.LineCount("^BUILD SLOT timeout after 1s position=1$"))
             .ShouldBe((true, 1), "C589 WrapperTimeout prints the waiting and timeout lines");
         w.LineCount("^BUILD SLOT waiting ").ShouldBe(1, "the same reason prints once a minute, not on every answer");
 
@@ -388,7 +388,7 @@ public sealed class BuildSlotScriptTests
         using var floor = new SlotWorld("memory_floor");
         floor.Variables["C589_SLOT_WAIT_SECONDS"] = "2";
         floor.Run("--label", "floor", "--", "dotnet", "build").ShouldBe(4);
-        floor.LineCount("^BUILD SLOT waiting label=floor reason=memory_floor available=1000MB floor=6144MB position=1 elapsed=0m$").ShouldBe(1);
+        floor.LineCount("^BUILD SLOT waiting label=other reason=memory_floor available=1000MB floor=6144MB position=1 elapsed=0m$").ShouldBe(1);
         floor.LineCount("^BUILD SLOT timeout after 2s position=1$").ShouldBe(1);
         floor.Clock.GetUtcNow().ShouldBeGreaterThanOrEqualTo(NightlyFixture.DefaultNow.AddSeconds(2));
         floor.Clock.GetUtcNow().ShouldBeLessThan(NightlyFixture.DefaultNow.AddSeconds(3), "the 250 ms floor of the broker's retry hint");
