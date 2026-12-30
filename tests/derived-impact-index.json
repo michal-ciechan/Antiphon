@@ -29879,9 +29879,9 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 865,
+      "classes": 866,
       "reason": "cap",
-      "owed": 840,
+      "owed": 841,
       "first": [
         "PhoneHomeStrandedQueueTests",
         "AgentTaskCardBindingTests",
@@ -29954,6 +29954,7 @@
         "AgentTaskProjectScopeTests",
         "AgentTaskRefineTests",
         "AgentTaskReplyIntegrationTests",
+        "AgentTaskReplyOverlayTests",
         "AgentTaskReuseEnqueueTests",
         "AgentTaskReviewEvidenceTests",
         "AgentTaskScopeOverlapCreateTests",
