@@ -225,7 +225,17 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
             .OrderBy(r => r).Take(batchSize).ToListAsync(ct);
     }
 
-    public async Task<(int Trees, int Rows)> DeleteTaskTreesAsync(List<Guid> batch, DateTime cutoff, HashSet<Guid> outboundTaskIds, CancellationToken ct)
+    public async Task<(int Trees, int Rows)> PreviewTaskTreesAsync(List<Guid> batch, DateTime cutoff,
+        HashSet<Guid> outboundTaskIds, CancellationToken ct)
+    {
+        var trees = await EligibleTaskTreesAsync(batch, cutoff, outboundTaskIds, ct);
+        return (trees.Count, trees.Sum(t => t.Rows));
+    }
+
+    private sealed record TaskTree(Guid RootTaskId, int Rows);
+
+    private async Task<List<TaskTree>> EligibleTaskTreesAsync(List<Guid> batch, DateTime cutoff,
+        HashSet<Guid> outboundTaskIds, CancellationToken ct)
     {
         var unresolvedRecovery = CheckCompactionRecoveryStates.Unresolved;
         var supervision = UnresolvedSupervision(db);
@@ -237,7 +247,7 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
                 && t.Status != AgentTaskStatus.Canceled)
             .Select(t => t.RootTaskId);
 
-        var eligibleRootIds = await db.AgentTasks
+        return await db.AgentTasks
             .Where(t => batch.Contains(t.RootTaskId)
                 && !liveRootIds.Contains(t.RootTaskId)
                 && !supervision.Any(n => db.AgentTasks.Any(member => member.RootTaskId == t.RootTaskId && member.Id == n.TaskId))
@@ -266,9 +276,15 @@ public sealed class DataRetentionStore(AppDbContext db, IUnitOfWork work) : IDat
                         member.RootTaskId == t.RootTaskId && member.Id == p.InterpretationTaskId)))
             .GroupBy(t => t.RootTaskId)
             .Where(g => g.Max(t => t.CompletedAt ?? t.CreatedAt) < cutoff)
-            .Select(g => g.Key)
+            .Select(g => new TaskTree(g.Key, g.Count()))
             .ToListAsync(ct);
+    }
 
+    public async Task<(int Trees, int Rows)> DeleteTaskTreesAsync(List<Guid> batch, DateTime cutoff,
+        HashSet<Guid> outboundTaskIds, CancellationToken ct)
+    {
+        var trees = await EligibleTaskTreesAsync(batch, cutoff, outboundTaskIds, ct);
+        var eligibleRootIds = trees.Select(t => t.RootTaskId).ToList();
         if (eligibleRootIds.Count == 0)
             return (0, 0);
 

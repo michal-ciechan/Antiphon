@@ -88,7 +88,7 @@ public sealed class DataRetentionService
             () => PruneResolvedModalEpisodesAsync(ct), ct);
         var taskTally = new TaskPruneTally();
         await RunPassAsync(passes, "Tasks", _settings.TaskRetentionDays > 0,
-            () => PruneTaskBatchesAsync(taskTally, ct), ct);
+            () => PruneTaskBatchesAsync(taskTally, _taskCursor, preview: false, ct), ct);
         // CARD-1658: the passes after Tasks run as bounded batches and report their progress.
         var usageTally = new RowBatchTally();
         await RunPassAsync(passes, "SubscriptionUsageSamples", _settings.SubscriptionUsageRetentionDays > 0,
@@ -500,7 +500,16 @@ public sealed class DataRetentionService
     /// CARD-1654: the scan is batched. See <see cref="PruneTaskBatchesAsync"/>.
     /// </summary>
     public async Task<int> PruneTasksAsync(CancellationToken ct) =>
-        await PruneTaskBatchesAsync(new TaskPruneTally(), ct);
+        await PruneTaskBatchesAsync(new TaskPruneTally(), _taskCursor, preview: false, ct);
+
+    /// <summary>Count the next task sweep without advancing its shared cursor or reserving any trees.</summary>
+    public async Task<DataRetentionTaskPruneProgress> PreviewTasksAsync(CancellationToken ct)
+    {
+        var cursor = new DataRetentionTaskCursor { After = _taskCursor.After };
+        var tally = new TaskPruneTally();
+        await PruneTaskBatchesAsync(tally, cursor, preview: true, ct);
+        return tally.Snapshot(cursor.After);
+    }
 
     /// <summary>
     /// CARD-1654. The whole-table eligibility query outgrew the 30 s Npgsql default command
@@ -525,7 +534,8 @@ public sealed class DataRetentionService
     /// Without it a sweep in which every batch times out ran every batch up to the cap three times
     /// (about 2.5 hours at the defaults).
     /// </summary>
-    private async Task<int> PruneTaskBatchesAsync(TaskPruneTally tally, CancellationToken ct)
+    private async Task<int> PruneTaskBatchesAsync(TaskPruneTally tally, DataRetentionTaskCursor cursor,
+        bool preview, CancellationToken ct)
     {
         if (_settings.TaskRetentionDays <= 0)
             return 0;
@@ -543,10 +553,10 @@ public sealed class DataRetentionService
         {
             while (tally.Batches < maxBatches)
             {
-                var batch = await _store.ReadTaskRootsAsync(cutoff, _taskCursor.After, batchSize, ct);
+                var batch = await _store.ReadTaskRootsAsync(cutoff, cursor.After, batchSize, ct);
                 if (batch.Count == 0)
                 {
-                    _taskCursor.After = null;
+                    cursor.After = null;
                     tally.ScanComplete = true;
                     break;
                 }
@@ -560,7 +570,9 @@ public sealed class DataRetentionService
                     var outboundTaskIds = await LoadOutboundTaskIdsAsync(ct);
                     try
                     {
-                        var (trees, rows) = await _store.DeleteTaskTreesAsync(batch, cutoff, outboundTaskIds, ct);
+                        var (trees, rows) = preview
+                            ? await _store.PreviewTaskTreesAsync(batch, cutoff, outboundTaskIds, ct)
+                            : await _store.DeleteTaskTreesAsync(batch, cutoff, outboundTaskIds, ct);
                         tally.Trees += trees;
                         tally.Rows += rows;
                         break;
@@ -595,18 +607,18 @@ public sealed class DataRetentionService
 
                 if (batch.Count < batchSize)
                 {
-                    _taskCursor.After = null;
+                    cursor.After = null;
                     tally.ScanComplete = true;
                     break;
                 }
 
-                _taskCursor.After = batch[^1];
+                cursor.After = batch[^1];
                 if (budgetSpent)
                     break;
             }
         }
 
-        if (tally.Rows > 0 || !tally.ScanComplete)
+        if (!preview && (tally.Rows > 0 || !tally.ScanComplete))
         {
             _logger.LogInformation(
                 "Pruned {Count} task row(s) in {Trees} tree(s) past retention over {Batches} batch(es); scan complete {ScanComplete}; skipped range(s) {SkippedRanges}; batch ms {BatchMilliseconds}",
