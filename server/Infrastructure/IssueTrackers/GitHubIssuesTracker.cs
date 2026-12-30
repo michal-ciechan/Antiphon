@@ -30,7 +30,13 @@ public sealed partial class GitHubIssuesTracker : IBidirectionalIssueTracker, IG
         _resilience = resilience;
     }
 
+    /// <summary>CARD-2882: pages of <c>per_page=100</c> followed for one state. The next link, not a short page, ends the list.</summary>
+    public const int MaxIssueListPages = 10;
+
     public TrackerKind Kind => TrackerKind.GitHubIssues;
+
+    /// <inheritdoc cref="IIssueTracker.ListLimitNotice"/>
+    public string? ListLimitNotice { get; private set; }
 
     public Task<IReadOnlyList<TrackedIssue>> FetchCandidatesAsync(
         IssueTrackerConfig config,

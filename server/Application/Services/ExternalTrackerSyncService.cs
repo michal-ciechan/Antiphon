@@ -26,6 +26,9 @@ public sealed partial class ExternalTrackerSyncService
     // decision on this side of the sync, and a history that attributed it to a person would lie.
     private const string TrackerActor = "external-tracker";
 
+    /// <summary>CARD-2882: linked issues read by number in one run, after the list. The rest stay as they are.</summary>
+    internal const int MaxLinkedReadsPerRun = 50;
+
     // Queue removals accumulated while reconciling boards; published after SyncAsync's save.
     private readonly List<AgentQueueRemoval> _pendingQueueRemovals = [];
     // CARD-0738. Terminal landings accumulated beside the queue removals and settled after the save.

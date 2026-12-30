@@ -6,6 +6,12 @@ public interface IIssueTracker
 {
     TrackerKind Kind { get; }
 
+    /// <summary>
+    /// CARD-2882: set when the issue list stopped at its page cap and a later page was still offered.
+    /// Null when the list that was returned is the whole active set. Absence is then not evidence.
+    /// </summary>
+    string? ListLimitNotice => null;
+
     Task<IReadOnlyList<TrackedIssue>> FetchCandidatesAsync(IssueTrackerConfig config, CancellationToken ct);
 
     Task<IReadOnlyList<TrackedIssue>> FetchByStatesAsync(
@@ -41,6 +47,9 @@ public sealed class SeenIssues
 
     /// <summary>The ids of the linked issues that were read one by one and are closed.</summary>
     public HashSet<string> Closed { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>CARD-2882: sentences the sync result shows, such as a page cap or a linked-issue cap.</summary>
+    public List<string> Notices { get; } = [];
 }
 
 public sealed record IssueTrackerConfig(

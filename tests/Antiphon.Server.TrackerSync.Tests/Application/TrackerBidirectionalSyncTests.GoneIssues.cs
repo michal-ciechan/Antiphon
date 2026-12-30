@@ -20,6 +20,7 @@ public partial class TrackerBidirectionalSyncTests
     [Test]
     [Arguments(HttpStatusCode.NotFound)]
     [Arguments(HttpStatusCode.Gone)]
+    [Arguments(HttpStatusCode.MovedPermanently)]
     public async Task A_gone_issue_is_named_and_the_others_still_close(HttpStatusCode answer)
     {
         await using var world = await GoneWorld.CreateAsync(1, 2, 3);
@@ -185,6 +186,12 @@ public partial class TrackerBidirectionalSyncTests
         public List<string> Requests { get; } = [];
         /// <summary>Open issues the list of open issues leaves out, as it does with those after the first 100.</summary>
         public HashSet<int> NotListed { get; } = [];
+        /// <summary>CARD-2882: pull requests placed ahead of the open issues, so a linked issue can sit on a later page.</summary>
+        public int PullRequestPad { get; set; }
+        /// <summary>CARD-2882: this page of the open list answers 502. Later pages are still linked.</summary>
+        public int FailListPage { get; set; }
+        /// <summary>CARD-2882: every page offers another, so the reader is the one that stops.</summary>
+        public bool RepeatNext { get; set; }
         /// <summary>How many of the next lists of open issues fail.</summary>
         public int ListingFailures { get; set; }
         /// <summary>What GitHub answers to every write; null: it does as asked.</summary>
@@ -277,12 +284,12 @@ public partial class TrackerBidirectionalSyncTests
 
         public static HttpResponseMessage Status(HttpStatusCode code) => new(code) { Content = new StringContent("{}") };
 
-        public static HttpResponseMessage Issue(int number, string state, string repository = "acme/app") =>
-            Json(Payload(number, state, repository));
+        public static HttpResponseMessage Issue(int number, string state, string repository = "acme/app", string? title = null) =>
+            Json(Payload(number, state, repository, title));
 
-        private static object Payload(int number, string state, string repository) => new
+        private static object Payload(int number, string state, string repository, string? title = null) => new
         {
-            number, title = $"Issue {number}", body = "", state,
+            number, title = title ?? $"Issue {number}", body = "", state,
             labels = new[] { new { name = "status:backlog" } },
             html_url = $"https://github.test/{repository}/issues/{number}",
             repository_url = $"https://api.github.test/repos/{repository}",
@@ -326,6 +333,9 @@ public partial class TrackerBidirectionalSyncTests
                 return Status(HttpStatusCode.BadGateway);
             }
 
+            if (PullRequestPad > 0 || FailListPage > 0 || RepeatNext)
+                return await PagedListAsync(request, ct);
+
             var open = new List<JsonElement>();
             foreach (var issue in Issues.Where(i => !NotListed.Contains(i.Key)).Select(i => i.Value).Select(answer => { try { return answer(); } catch (TaskCanceledException) { return Status(HttpStatusCode.OK); } })
                 .Where(r => r.IsSuccessStatusCode))
@@ -337,6 +347,67 @@ public partial class TrackerBidirectionalSyncTests
             }
 
             return Json(open);
+        }
+
+        private async Task<HttpResponseMessage> PagedListAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var page = ListPage(request);
+            if (FailListPage == page)
+                return Status(HttpStatusCode.BadGateway);
+            if (RepeatNext)
+                return WithNext(request, page, Json(new[] { PullRequest(page) }));
+
+            var items = new List<JsonElement>();
+            for (var i = 0; i < PullRequestPad; i++)
+                items.Add(PullRequest(i + 1));
+            foreach (var issue in Issues.Where(i => !NotListed.Contains(i.Key)))
+            {
+                HttpResponseMessage answer;
+                try { answer = issue.Value(); }
+                catch (TaskCanceledException) { answer = Status(HttpStatusCode.OK); }
+                if (!answer.IsSuccessStatusCode)
+                    continue;
+                var element = JsonSerializer.Deserialize<JsonElement>(await answer.Content.ReadAsStringAsync(ct));
+                if (element.TryGetProperty("state", out var state) && state.GetString() == "open"
+                    && element.TryGetProperty("repository_url", out var repository)
+                    && repository.GetString()!.EndsWith("/" + Repository, StringComparison.Ordinal)
+                    && !element.TryGetProperty("pull_request", out _))
+                    items.Add(element.Clone());
+            }
+
+            const int size = 100;
+            var slice = items.Skip((page - 1) * size).Take(size).ToArray();
+            var message = Json(slice);
+            if ((page - 1) * size + slice.Length < items.Count || FailListPage > page)
+                WithNext(request, page, message);
+            return message;
+        }
+
+        private static HttpResponseMessage WithNext(HttpRequestMessage request, int page, HttpResponseMessage message)
+        {
+            message.Headers.TryAddWithoutValidation("Link", $"<{NextListUrl(request, page + 1)}>; rel=\"next\"");
+            return message;
+        }
+
+        private static int ListPage(HttpRequestMessage request)
+        {
+            var raw = System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["page"];
+            return int.TryParse(raw, out var page) && page > 0 ? page : 1;
+        }
+
+        private static string NextListUrl(HttpRequestMessage request, int page)
+        {
+            var uri = request.RequestUri!;
+            var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
+            query["page"] = page.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return new UriBuilder(uri) { Query = query.ToString() }.Uri.AbsoluteUri;
+        }
+
+        private static JsonElement PullRequest(int number)
+        {
+            using var doc = JsonDocument.Parse(
+                $$"""{"number":{{number}},"title":"PR {{number}}","state":"open","pull_request":{},"labels":[]}""");
+            return doc.RootElement.Clone();
         }
 
         private async Task<HttpResponseMessage> DoAsync(HttpRequestMessage request, string path, CancellationToken ct)

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Domain.Enums;
@@ -357,6 +358,158 @@ public class IssueTrackerAdapterTests
         var query = Uri.UnescapeDataString(handler.Requests.Single().RequestUri!.Query);
         query.ShouldContain("project = ANT");
         query.ShouldContain("status in (\"In Progress\")");
+    }
+
+    /// <summary>CARD-2882: 49 open issues fit on the one page a run already reads, so the list is still one call.</summary>
+    [Test]
+    public async Task GitHubIssuesTracker_reads_forty_nine_issues_in_the_same_single_call()
+    {
+        var handler = new PagedIssueHandler(_ => Page(Issues(1, 49), next: null));
+        var tracker = new GitHubIssuesTracker(new HttpClient(handler));
+
+        var issues = await tracker.FetchByStatesAsync(GitHubConfig(), ["open"], CancellationToken.None);
+
+        issues.Count.ShouldBe(49);
+        issues[0].ExternalKey.ShouldBe("#1");
+        issues[^1].ExternalKey.ShouldBe("#49");
+        handler.Requests.Count.ShouldBe(1);
+        handler.Requests[0].RequestUri!.ToString()
+            .ShouldBe("https://github.test/api/v3/repos/acme/app/issues?state=open&per_page=100");
+        tracker.ListLimitNotice.ShouldBeNull();
+    }
+
+    /// <summary>CARD-2882: three pages, 250 rows, 30 of them pull requests. The issues on the later pages are the list.</summary>
+    [Test]
+    public async Task GitHubIssuesTracker_reads_every_page_and_leaves_pull_requests_out()
+    {
+        var handler = new PagedIssueHandler(page =>
+        {
+            var start = (page - 1) * 100 + 1;
+            var count = page == 3 ? 50 : 100;
+            // 8, 16, …, 240 are the thirty pull requests. 248 stays an issue, so the list is 220.
+            return Page(Rows(start, count, pullRequest: number => number % 8 == 0 && number <= 240), next: page < 3 ? page + 1 : null);
+        });
+        var tracker = new GitHubIssuesTracker(new HttpClient(handler));
+
+        var issues = await tracker.FetchByStatesAsync(GitHubConfig(), ["open"], CancellationToken.None);
+
+        issues.Count.ShouldBe(220);
+        issues.Select(issue => int.Parse(issue.ExternalKey[1..])).ShouldBe(
+            Enumerable.Range(1, 250).Where(number => number % 8 != 0 || number > 240));
+        handler.Requests.Count.ShouldBe(3);
+        handler.Requests[2].RequestUri!.Query.ShouldContain("page=3");
+        tracker.ListLimitNotice.ShouldBeNull();
+    }
+
+    /// <summary>CARD-2882: the cap is told, and the page after it is not requested.</summary>
+    [Test]
+    public async Task GitHubIssuesTracker_stops_at_the_page_limit_and_says_so()
+    {
+        var handler = new PagedIssueHandler(page => Page(Issues(page, 1), next: page + 1));
+        var tracker = new GitHubIssuesTracker(new HttpClient(handler));
+
+        var issues = await tracker.FetchByStatesAsync(GitHubConfig(), ["open"], CancellationToken.None);
+
+        issues.Count.ShouldBe(GitHubIssuesTracker.MaxIssueListPages);
+        handler.Requests.Count.ShouldBe(GitHubIssuesTracker.MaxIssueListPages);
+        tracker.ListLimitNotice.ShouldNotBeNull();
+        tracker.ListLimitNotice.ShouldContain($"limit of {GitHubIssuesTracker.MaxIssueListPages} pages");
+        tracker.ListLimitNotice.ShouldContain("not treated as gone");
+    }
+
+    /// <summary>CARD-2882: a later page that fails is an incomplete list, not a short one.</summary>
+    [Test]
+    [Arguments("502")]
+    [Arguments("429")]
+    [Arguments("403")]
+    [Arguments("timeout")]
+    public async Task GitHubIssuesTracker_a_failed_later_page_does_not_shorten_the_list(string failure)
+    {
+        var handler = new PagedIssueHandler(page => page == 1
+            ? Page(Issues(1, 1), next: 2)
+            : FailedPage(failure));
+        var tracker = new GitHubIssuesTracker(new HttpClient(handler));
+
+        var error = await Should.ThrowAsync<IssueListIncompleteException>(
+            () => tracker.FetchByStatesAsync(GitHubConfig(), ["open"], CancellationToken.None));
+
+        error.Message.ShouldContain("page 2");
+        error.Message.ShouldContain("incomplete");
+        handler.Requests.Count.ShouldBe(2);
+        if (failure == "timeout")
+            error.Message.ShouldContain("timed out");
+        else if (failure == "403")
+            error.Message.ShouldContain("rate limit");
+        else
+            error.Message.ShouldContain(failure);
+    }
+
+    private static IssueTrackerConfig GitHubConfig() => NewConfig(TrackerKind.GitHubIssues) with
+    {
+        BaseUrl = "https://github.test/api/v3",
+        Repository = "acme/app",
+        ActiveStates = ["open"],
+    };
+
+    private static string Issues(int start, int count) => Rows(start, count, _ => false);
+
+    private static string Rows(int start, int count, Func<int, bool> pullRequest)
+    {
+        var rows = new StringBuilder("[");
+        for (var number = start; number < start + count; number++)
+        {
+            if (number > start)
+                rows.Append(',');
+            rows.Append("{\"number\":").Append(number)
+                .Append(",\"title\":\"Issue ").Append(number)
+                .Append("\",\"state\":\"open\",\"labels\":[]");
+            if (pullRequest(number))
+                rows.Append(",\"pull_request\":{}");
+            rows.Append('}');
+        }
+
+        return rows.Append(']').ToString();
+    }
+
+    private static HttpResponseMessage Page(string json, int? next)
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = Json(json) };
+        if (next is int page)
+        {
+            response.Headers.TryAddWithoutValidation(
+                "Link",
+                $"<https://github.test/api/v3/repos/acme/app/issues?state=open&per_page=100&page={page}>; rel=\"next\"");
+        }
+
+        return response;
+    }
+
+    private static HttpResponseMessage FailedPage(string failure)
+    {
+        if (failure == "timeout")
+            throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout of 100 seconds elapsing.");
+
+        var status = (HttpStatusCode)int.Parse(failure);
+        var response = new HttpResponseMessage(status)
+        {
+            Content = new StringContent(failure == "403" ? "API rate limit exceeded" : "{}"),
+        };
+        if (failure == "403")
+            response.Headers.TryAddWithoutValidation("x-ratelimit-remaining", "0");
+        return response;
+    }
+
+    private sealed class PagedIssueHandler(Func<int, HttpResponseMessage> page) : HttpMessageHandler
+    {
+        public List<HttpRequestMessage> Requests { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests.Add(request);
+            var raw = System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["page"];
+            var number = int.TryParse(raw, out var parsed) && parsed > 0 ? parsed : 1;
+            return Task.FromResult(page(number));
+        }
     }
 
     private static IssueTrackerConfig NewConfig(TrackerKind kind) =>
