@@ -7949,9 +7949,9 @@
     },
     {
       "path": "server/Application/Services/DelegationReportFormatter.cs",
-      "classes": 201,
+      "classes": 202,
       "reason": "cap",
-      "owed": 176,
+      "owed": 177,
       "first": [
         "PostLandMutationWorktreeTests",
         "ClosingReportNudgeLifecycleTests",
@@ -8035,6 +8035,7 @@
         "CodexDelegateDispatchTests",
         "CommitOnSettlePolicyTests",
         "CompletionHeaderOverlapTests",
+        "CompletionNoteRetentionTests",
         "CompletionWarningDeliveryTests",
         "ContinuationSettlementTests",
         "DefaultRunnerRerouteTests",
@@ -13965,9 +13966,9 @@
     },
     {
       "path": "server/Domain/Entities/Board.cs",
-      "classes": 164,
+      "classes": 165,
       "reason": "cap",
-      "owed": 139,
+      "owed": 140,
       "first": [
         "TrackerSyncNotifierTests",
         "AgentTaskCardBindingTests",
@@ -14039,6 +14040,7 @@
         "ChannelOutboundTrailingRecoveryTests",
         "CheckpointSourceApprovalTests",
         "ClosedCardSweepTests",
+        "CompletionNoteRetentionTests",
         "DecisionCardNotifierTests",
         "DefaultRunnerPinTests",
         "DelegateCheckProbeTests",
@@ -14122,9 +14124,9 @@
     },
     {
       "path": "server/Domain/Entities/BoardColumn.cs",
-      "classes": 123,
+      "classes": 124,
       "reason": "cap",
-      "owed": 98,
+      "owed": 99,
       "first": [
         "AgentTaskCardBindingTests",
         "AgentTaskCheckInterpreterTests",
@@ -14174,6 +14176,7 @@
         "CardWorktreeMirrorBindingTests",
         "CheckpointSourceApprovalTests",
         "ClosedCardSweepTests",
+        "CompletionNoteRetentionTests",
         "DecisionCardNotifierTests",
         "DefaultRunnerPinTests",
         "DelegateCheckProbeTests",
@@ -14238,9 +14241,9 @@
     },
     {
       "path": "server/Domain/Entities/Card.cs",
-      "classes": 161,
+      "classes": 162,
       "reason": "cap",
-      "owed": 136,
+      "owed": 137,
       "first": [
         "CardTaskSettlementTests",
         "CardTaskSettlementUnitTests",
@@ -14306,6 +14309,7 @@
         "CheckpointSourceApprovalTests",
         "ClosedCardSweepTests",
         "CommandScheduleTests",
+        "CompletionNoteRetentionTests",
         "ComplexityDispatcherTests",
         "ComplexityWallRerouteTests",
         "DecisionCardNotifierTests",
@@ -15011,23 +15015,24 @@
     },
     {
       "path": "server/Domain/Entities/StageOutcome.cs",
-      "classes": 56,
+      "classes": 57,
       "reason": "cap",
-      "owed": 31,
+      "owed": 32,
       "first": [
+        "C1081BlockedCeilingTests",
         "C2531HeldSyncDebtTests",
         "LandEvidenceWarningDeliveryTests",
         "LandReplacementApprovalTests",
         "PostLandMutationWorkflowTests",
         "RepairSourceRecoveryLandingTests",
         "ReviewEvidenceRecoveryTests",
-        "SettlementSyncDebtLandingTests",
-        "SettlementSyncRecoveryTests"
+        "SettlementSyncDebtLandingTests"
       ],
       "owedClasses": [
         "AgentTaskLandAdoptionTests",
         "AgentTaskLandStageOutcomeTests",
         "BlockedTaskParkDeliveryTests",
+        "C1081BlockedCeilingTests",
         "C2531HeldSyncDebtTests",
         "EntityScalarSnapshotConsumerGuardTests",
         "InterimVerificationPolicyTests",
@@ -15669,14 +15674,14 @@
       "reason": "cap",
       "owed": 973,
       "first": [
+        "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
         "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
         "CapacityLockOrderTests",
-        "ChannelOutboundDispatchIntegrationTests",
-        "CompletionNoteRetentionTests"
+        "ChannelOutboundDispatchIntegrationTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -15979,7 +15984,6 @@
         "CommitRecoveryObligationsLoaderTests",
         "CompactionRecoveryTests",
         "CompletionNoteDurableSweepTests",
-        "CompletionNoteRetentionTests",
         "ComplexityAttentionTests",
         "ComplexityChainRaceTests",
         "ComplexityChainRoleTests",
@@ -16555,6 +16559,7 @@
         "SessionMessageQueueDeliveryVerificationTests",
         "SessionMessageQueueInterruptedAttemptTests",
         "SessionMessageQueuePhoneHomeDropTests",
+        "SessionMessageQueuePtyIntegrationTests",
         "SessionMessageQueueServiceTests",
         "SessionMessageQueueSpillTests",
         "SessionMessageQueueSupervisionTests",
@@ -16780,14 +16785,14 @@
       "reason": "cap",
       "owed": 971,
       "first": [
+        "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
         "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
         "CapacityLockOrderTests",
-        "ChannelOutboundDispatchIntegrationTests",
-        "CompletionNoteRetentionTests"
+        "ChannelOutboundDispatchIntegrationTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -17089,7 +17094,6 @@
         "CommitRecoveryObligationsLoaderTests",
         "CompactionRecoveryTests",
         "CompletionNoteDurableSweepTests",
-        "CompletionNoteRetentionTests",
         "ComplexityAttentionTests",
         "ComplexityChainRaceTests",
         "ComplexityChainRoleTests",
@@ -17664,6 +17668,7 @@
         "SessionMessageQueueDeliveryVerificationTests",
         "SessionMessageQueueInterruptedAttemptTests",
         "SessionMessageQueuePhoneHomeDropTests",
+        "SessionMessageQueuePtyIntegrationTests",
         "SessionMessageQueueServiceTests",
         "SessionMessageQueueSpillTests",
         "SessionMessageQueueSupervisionTests",
@@ -17781,14 +17786,14 @@
       "reason": "cap",
       "owed": 971,
       "first": [
+        "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
         "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
         "CapacityLockOrderTests",
-        "ChannelOutboundDispatchIntegrationTests",
-        "CompletionNoteRetentionTests"
+        "ChannelOutboundDispatchIntegrationTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -18090,7 +18095,6 @@
         "CommitRecoveryObligationsLoaderTests",
         "CompactionRecoveryTests",
         "CompletionNoteDurableSweepTests",
-        "CompletionNoteRetentionTests",
         "ComplexityAttentionTests",
         "ComplexityChainRaceTests",
         "ComplexityChainRoleTests",
@@ -18665,6 +18669,7 @@
         "SessionMessageQueueDeliveryVerificationTests",
         "SessionMessageQueueInterruptedAttemptTests",
         "SessionMessageQueuePhoneHomeDropTests",
+        "SessionMessageQueuePtyIntegrationTests",
         "SessionMessageQueueServiceTests",
         "SessionMessageQueueSpillTests",
         "SessionMessageQueueSupervisionTests",
@@ -19237,14 +19242,14 @@
       "reason": "cap",
       "owed": 973,
       "first": [
+        "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
         "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
         "CapacityLockOrderTests",
-        "ChannelOutboundDispatchIntegrationTests",
-        "CompletionNoteRetentionTests"
+        "ChannelOutboundDispatchIntegrationTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -19547,7 +19552,6 @@
         "CommitRecoveryObligationsLoaderTests",
         "CompactionRecoveryTests",
         "CompletionNoteDurableSweepTests",
-        "CompletionNoteRetentionTests",
         "ComplexityAttentionTests",
         "ComplexityChainRaceTests",
         "ComplexityChainRoleTests",
@@ -20123,6 +20127,7 @@
         "SessionMessageQueueDeliveryVerificationTests",
         "SessionMessageQueueInterruptedAttemptTests",
         "SessionMessageQueuePhoneHomeDropTests",
+        "SessionMessageQueuePtyIntegrationTests",
         "SessionMessageQueueServiceTests",
         "SessionMessageQueueSpillTests",
         "SessionMessageQueueSupervisionTests",
@@ -20275,14 +20280,14 @@
       "reason": "cap",
       "owed": 972,
       "first": [
+        "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
         "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
         "CapacityLockOrderTests",
-        "ChannelOutboundDispatchIntegrationTests",
-        "CompletionNoteRetentionTests"
+        "ChannelOutboundDispatchIntegrationTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -20584,7 +20589,6 @@
         "CommitRecoveryObligationsLoaderTests",
         "CompactionRecoveryTests",
         "CompletionNoteDurableSweepTests",
-        "CompletionNoteRetentionTests",
         "ComplexityAttentionTests",
         "ComplexityChainRaceTests",
         "ComplexityChainRoleTests",
@@ -21160,6 +21164,7 @@
         "SessionMessageQueueDeliveryVerificationTests",
         "SessionMessageQueueInterruptedAttemptTests",
         "SessionMessageQueuePhoneHomeDropTests",
+        "SessionMessageQueuePtyIntegrationTests",
         "SessionMessageQueueServiceTests",
         "SessionMessageQueueSpillTests",
         "SessionMessageQueueSupervisionTests",
@@ -21265,14 +21270,14 @@
       "reason": "cap",
       "owed": 971,
       "first": [
+        "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
         "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
         "CapacityLockOrderTests",
-        "ChannelOutboundDispatchIntegrationTests",
-        "CompletionNoteRetentionTests"
+        "ChannelOutboundDispatchIntegrationTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -21574,7 +21579,6 @@
         "CommitRecoveryObligationsLoaderTests",
         "CompactionRecoveryTests",
         "CompletionNoteDurableSweepTests",
-        "CompletionNoteRetentionTests",
         "ComplexityAttentionTests",
         "ComplexityChainRaceTests",
         "ComplexityChainRoleTests",
@@ -22149,6 +22153,7 @@
         "SessionMessageQueueDeliveryVerificationTests",
         "SessionMessageQueueInterruptedAttemptTests",
         "SessionMessageQueuePhoneHomeDropTests",
+        "SessionMessageQueuePtyIntegrationTests",
         "SessionMessageQueueServiceTests",
         "SessionMessageQueueSpillTests",
         "SessionMessageQueueSupervisionTests",
@@ -22676,14 +22681,14 @@
       "reason": "cap",
       "owed": 971,
       "first": [
+        "SessionMessageQueuePtyIntegrationTests",
         "AgentSessionCancelledTurnTests",
         "DelegationCapabilityTests",
         "PhoneHomeDeferredKillTests",
         "ReviewOutboxSchemaTests",
         "RolePolicyToolBundleDispatchTests",
         "CapacityLockOrderTests",
-        "ChannelOutboundDispatchIntegrationTests",
-        "CompletionNoteRetentionTests"
+        "ChannelOutboundDispatchIntegrationTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -22985,7 +22990,6 @@
         "CommitRecoveryObligationsLoaderTests",
         "CompactionRecoveryTests",
         "CompletionNoteDurableSweepTests",
-        "CompletionNoteRetentionTests",
         "ComplexityAttentionTests",
         "ComplexityChainRaceTests",
         "ComplexityChainRoleTests",
@@ -23560,6 +23564,7 @@
         "SessionMessageQueueDeliveryVerificationTests",
         "SessionMessageQueueInterruptedAttemptTests",
         "SessionMessageQueuePhoneHomeDropTests",
+        "SessionMessageQueuePtyIntegrationTests",
         "SessionMessageQueueServiceTests",
         "SessionMessageQueueSpillTests",
         "SessionMessageQueueSupervisionTests",
@@ -52173,11 +52178,11 @@
         "BlockedTaskNotifierTests",
         "C0824RefOnlyIdentityTests",
         "C0824RefOnlyLandingTests",
-        "C1081BlockedCeilingTests",
         "C2441UnboundReviewAttentionTests",
         "C2667ReviewPublicationTests",
         "CardCompletionAcceptanceUnitTests",
         "CheckpointSourceApprovalTests",
+        "CompletionNoteRetentionTests",
         "InterimVerificationAdmissionUnitTests",
         "InterimVerificationLandGuardTests",
         "Phase9LandApprovalStoreTests",
@@ -53698,6 +53703,7 @@
         "ChannelBridgeTests",
         "ChannelOutboundDeliveryTests",
         "ChannelOutboundRecoveryTests",
+        "CompletionNoteRetentionTests",
         "DataRetentionServiceTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "DispatchBaseNotificationTests",
@@ -53711,7 +53717,6 @@
         "RunnerSlotEndpointTests",
         "SeatOccupancySamplerPostgresTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
-        "SessionMessageQueuePtyIntegrationTests",
         "SpecialistExecutionIdentityTests",
         "TaskPlatformDispatchTests",
         "WorktreeDefaultCallerTests"
@@ -53964,6 +53969,7 @@
         "ChannelBridgeTests",
         "ChannelOutboundDeliveryTests",
         "ChannelOutboundRecoveryTests",
+        "CompletionNoteRetentionTests",
         "DataRetentionServiceTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "DispatchBaseNotificationTests",
@@ -53977,7 +53983,6 @@
         "RunnerSlotEndpointTests",
         "SeatOccupancySamplerPostgresTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
-        "SessionMessageQueuePtyIntegrationTests",
         "SpecialistExecutionIdentityTests",
         "TaskPlatformDispatchTests",
         "WorktreeDefaultCallerTests"
@@ -54432,6 +54437,7 @@
         "ChannelBridgeTests",
         "ChannelOutboundDeliveryTests",
         "ChannelOutboundRecoveryTests",
+        "CompletionNoteRetentionTests",
         "DataRetentionServiceTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "DispatchBaseNotificationTests",
@@ -54445,7 +54451,6 @@
         "RunnerSlotEndpointTests",
         "SeatOccupancySamplerPostgresTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
-        "SessionMessageQueuePtyIntegrationTests",
         "SpecialistExecutionIdentityTests",
         "TaskPlatformDispatchTests",
         "WorktreeDefaultCallerTests"
@@ -54900,6 +54905,7 @@
         "ChannelBridgeTests",
         "ChannelOutboundDeliveryTests",
         "ChannelOutboundRecoveryTests",
+        "CompletionNoteRetentionTests",
         "DataRetentionServiceTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "DispatchBaseNotificationTests",
@@ -54913,7 +54919,6 @@
         "RunnerSlotEndpointTests",
         "SeatOccupancySamplerPostgresTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
-        "SessionMessageQueuePtyIntegrationTests",
         "SpecialistExecutionIdentityTests",
         "TaskPlatformDispatchTests",
         "WorktreeDefaultCallerTests"
@@ -55536,6 +55541,7 @@
         "ChannelBridgeTests",
         "ChannelOutboundDeliveryTests",
         "ChannelOutboundRecoveryTests",
+        "CompletionNoteRetentionTests",
         "DataRetentionServiceTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "DispatchBaseNotificationTests",
@@ -55549,7 +55555,6 @@
         "RunnerSlotEndpointTests",
         "SeatOccupancySamplerPostgresTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
-        "SessionMessageQueuePtyIntegrationTests",
         "SpecialistExecutionIdentityTests",
         "TaskPlatformDispatchTests",
         "WorktreeDefaultCallerTests"
@@ -55818,6 +55823,7 @@
         "ChannelBridgeTests",
         "ChannelOutboundDeliveryTests",
         "ChannelOutboundRecoveryTests",
+        "CompletionNoteRetentionTests",
         "DataRetentionServiceTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "DispatchBaseNotificationTests",
@@ -55831,7 +55837,6 @@
         "RunnerSlotEndpointTests",
         "SeatOccupancySamplerPostgresTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
-        "SessionMessageQueuePtyIntegrationTests",
         "SpecialistExecutionIdentityTests",
         "TaskPlatformDispatchTests",
         "WorktreeDefaultCallerTests"
@@ -56344,6 +56349,7 @@
         "ChannelBridgeTests",
         "ChannelOutboundDeliveryTests",
         "ChannelOutboundRecoveryTests",
+        "CompletionNoteRetentionTests",
         "DataRetentionServiceTests",
         "DelegationDispatchRecoveryBoundaryTests",
         "DispatchBaseNotificationTests",
@@ -56357,7 +56363,6 @@
         "RunnerSlotEndpointTests",
         "SeatOccupancySamplerPostgresTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
-        "SessionMessageQueuePtyIntegrationTests",
         "SpecialistExecutionIdentityTests",
         "TaskPlatformDispatchTests",
         "WorktreeDefaultCallerTests"
