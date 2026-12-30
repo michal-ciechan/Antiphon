@@ -32,6 +32,9 @@ Use project groups to share builds. See the CARD-2888 Code entry in
 Keep phase, admission and TRX durations under the run ID. Estimates remain provisional.
 Review measured 10m for CP-9 and 11m56s for CP-15. Split the stack rows from the
 other projects and retain existing deadlines. The earlier 31m54s run needs timing Debug.
+Run 20261230-203823-87d7 reached the 15-minute limit on both combined fixture
+rows. CP-21 and CP-25 through CP-28 partition the original CP-21. CP-22 and
+CP-29 through CP-35 partition CP-22. Keep the 15-minute cap on every part.
 
 ### Checkpoints
 
@@ -57,7 +60,18 @@ other projects and retain existing deadlines. The earlier 31m54s run needs timin
 | CP-18 | final | `tests/Antiphon.E2E` | client-page | `/*/*/ClientPageTests/*` | Client page slot requests | Green | 1 | 2 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-19 | final | `tests/Antiphon.Tests` | main-history | `/*/*/WindowsUnitPlatformAdmissionInvariantTests/(C1210_Roster_closure_matches_source_gates*)` | native-linux-gate-roster impact row | Green | 1 | 1 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-20 | final | `tests/Antiphon.Tests.Scripts` | scripts-history | `/*/*/(BuildSlotLauncherTests*)\|(LinuxBuildSlotPhaseTests*)\|(C0824BranchDeletionRecycleAuditTests*)\|(Server2RollingDeployTests*)\|(Server2RollingDriverTests*)\|(Server2RollingStubTests*)/*` | Launcher, phase, recycle audit and rollout wrapper | Green | 6 | 4 | true | TUNIT_DISABLE_JSON_REPORT=true |
-| CP-21 | final | `tests/Antiphon.ServerStack.Tests` | stack-history | `/*/*/(C1008HostFixtureSetupInsertionTests*)\|(C1008PlatformContractTests*)\|(C1364BoundLandWaitProofTests*)\|(RetiredTempContainerHostInvariantTests*)\|(RetiredTempContainerHostTests*)\|(RetiredTempContainerScriptTests*)\|(RollingProductionMountInvariantTests*)\|(RollingProductionMountTests*)\|(RollingVolumeRecycleCensusChurnTests*)\|(RollingVolumeRecycleScriptTests*)\|(Server2RollingWitnessTests*)\|(ServerStackScriptLaneTests*)/*` | Recycle and rollout contracts | Green | 12 | 5 | true | TUNIT_DISABLE_JSON_REPORT=true |
-| CP-22 | final | `tests/Antiphon.ServerStack.Tests` | stack-history | `/*/*/(VolumeRetirementApplyGateTests*)\|(VolumeRetirementContentTests*)\|(VolumeRetirementReceiptTests*)\|(VolumeRetirementWrapperTests*)/*` | Retirement callers of the recycle fixture | Green | 4 | 5 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-21 | final | `tests/Antiphon.ServerStack.Tests` | stack-history | `/*/*/(C1008HostFixtureSetupInsertionTests*)\|(C1008PlatformContractTests*)\|(RetiredTempContainerHostInvariantTests*)\|(RetiredTempContainerScriptTests*)\|(RollingProductionMountInvariantTests*)\|(RollingProductionMountTests*)\|(RollingVolumeRecycleCensusChurnTests*)\|(Server2RollingWitnessTests*)\|(ServerStackScriptLaneTests*)/*` | Rollout and recycle contracts | Green | 9 | 5 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-22 | final | `tests/Antiphon.ServerStack.Tests` | stack-history | `/*/*/VolumeRetirementContentTests/*` | Retirement content | Green | 51 | 5 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-23 | final | `tests/Antiphon.Tests` | main-history | `/*/*/(HostJqPrerequisiteScriptTests*)/*` | Host preflight fixture | Green | 1 | 2 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-24 | final | `tests/Antiphon.ServerStack.Tests` | stack-history | `/*/*/(VolumeRetirementDockerTests*)/*` | Shared real Docker fixture | Green | 1 | 5 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-25 | final | `tests/Antiphon.ServerStack.Tests` | stack-history | `/*/*/C1364BoundLandWaitProofTests/*` | Bound land wait | Green | 9 | 5 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-26 | final | `tests/Antiphon.ServerStack.Tests` | stack-history | `/*/*/RollingVolumeRecycleScriptTests/*` | Recycle scripts | Green | 35 | 5 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-27 | final | `tests/Antiphon.ServerStack.Tests` | stack-history | `/*/*/RetiredTempContainerHostTests/C994_*` | Retired temp host | Green | 19 | 5 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-28 | final | `tests/Antiphon.ServerStack.Tests` | stack-history | `/*/*/RetiredTempContainerHostTests/(C1609_*)\|(C1105_*)` | Host image generations | Green | 3 | 5 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-29 | final | `tests/Antiphon.ServerStack.Tests` | stack-history | `/*/*/(VolumeRetirementApplyGateTests*)\|(VolumeRetirementWrapperTests*)/*` | Apply and wrapper | Green | 22 | 5 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-30 | final | `tests/Antiphon.ServerStack.Tests` | stack-history | `/*/*/VolumeRetirementReceiptTests/(Preview_*)\|(Receipt_*)\|(Proof_*)\|(Volume_*)\|(Freshness_*)\|(Legacy_*)` | Receipt binding | Green | 6 | 5 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-31 | final | `tests/Antiphon.ServerStack.Tests` | stack-history | `/*/*/VolumeRetirementReceiptTests/(Manual_*)\|(Changed_*)\|(Every_*)` | Manual and live checks | Green | 4 | 5 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-32 | final | `tests/Antiphon.ServerStack.Tests` | stack-history | `/*/*/VolumeRetirementReceiptTests/Journal_intents_and_partial_resume_are_exact` | Journal cuts | Green | 1 | 5 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-33 | final | `tests/Antiphon.ServerStack.Tests` | stack-history | `/*/*/VolumeRetirementReceiptTests/(Journal_intents_and_partial_resume_are_exact_*)\|(Lock_*)\|(Ready_*)` | Journal resume and publication | Green | 4 | 5 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-34 | final | `tests/Antiphon.ServerStack.Tests` | stack-history | `/*/*/VolumeRetirementReceiptTests/(Large_*)\|(Late_*)\|(Failed_*)\|(One_*)\|(Control_*)` | Control and effect fences | Green | 5 | 5 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-35 | final | `tests/Antiphon.ServerStack.Tests` | stack-history | `/*/*/VolumeRetirementReceiptTests/(Sigkill_*)\|(Resume_*)\|(Missing_*)\|(C2614_*)\|(C2783_*)` | Crash and resume receipts | Green | 10 | 5 | true | TUNIT_DISABLE_JSON_REPORT=true |
