@@ -581,6 +581,16 @@ shares a native build per project and source in each run. Existing process
 and database suites keep their limiters. One analyzer-enabled solution build
 covers the full graph. The earlier 52m17s serial batch needs R1 follow-up.
 
+The CARD-2860 alias repair adds four flow cases and two reader cases. Each
+starts zero processes on either OS and owns its input and result. The flow
+uses 124 or 125 wrappers around one alias to reach depths 128 and 129. The
+reader uses five or six expanded nodes with smaller caller limits. No file,
+host, clock, wait, shared setup or limiter is needed. The guard uses its
+existing dictionary lookup. The success case walks the parsed path once.
+CP-40 and CP-42 selected all six alongside six existing cases. Before repair
+the new cases took 64 to 209 ms each on Linux, including three failures.
+There is no Windows sample. CP-14 and CP-19 cover the full classes at Final.
+
 #### CARD-2023 landing index regeneration
 
 The [custody cases](superpowers/plans/2026-12-29-card-2023-index-custody.md) replace SDK work
