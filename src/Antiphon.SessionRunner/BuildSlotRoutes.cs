@@ -1,3 +1,4 @@
+using System.Globalization;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -23,6 +24,11 @@ public static class BuildSlotRoutes
         services.TryAddSingleton<IHostMemoryProbe, SystemHostMemoryProbe>();
         services.TryAddSingleton<BuildSlotBroker>();
         services.AddHostedService<BuildSlotSweepService>();
+        if (configuration.GetValue<bool>(BuildSlotSettings.SectionName + ":HistoryEnabled"))
+        {
+            services.AddSingleton<BuildSlotHistory>();
+            services.AddHostedService<BuildSlotHostHistorySampler>();
+        }
         return services;
     }
 
@@ -78,7 +84,23 @@ public static class BuildSlotRoutes
                 time.GetUtcNow(), "known", "Lease", listing.Occupied, listing.Budget, listing.Waiters.Count));
         });
         app.MapGet("/build-slots/metrics", (BuildSlotBroker broker) => Results.Ok(broker.Metrics()));
+        if (app.ServiceProvider.GetService<BuildSlotHistory>() is { } history)
+            app.MapGet("/build-slots/history", (string? from, string? to, TimeProvider time) =>
+                ReadHistory(history, from, to, time.GetUtcNow()));
         return app;
+    }
+
+    private static IResult ReadHistory(BuildSlotHistory history, string? from, string? to, DateTimeOffset now)
+    {
+        if (from is null && to is null)
+            return Results.Ok(history.Read(now.AddHours(-1), now, now));
+        const DateTimeStyles utc = DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal;
+        if (!DateTimeOffset.TryParse(from, CultureInfo.InvariantCulture, utc, out var start)
+            || !DateTimeOffset.TryParse(to, CultureInfo.InvariantCulture, utc, out var end)
+            || end <= start || end - start > BuildSlotHistory.Window)
+            return Problem(StatusCodes.Status400BadRequest, "build_slot_history_window",
+                "Supply both from and to as ISO 8601 timestamps and a positive window of at most seven days.");
+        return Results.Ok(history.Read(start, end, now));
     }
 
     private static IResult Problem(int status, string type, string? detail, Dictionary<string, object?>? extensions = null) =>

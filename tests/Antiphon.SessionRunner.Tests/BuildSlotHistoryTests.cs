@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Antiphon.SessionRunner;
 using Antiphon.SessionRunner.Contracts;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -51,6 +52,15 @@ public sealed class BuildSlotHistoryTests
         rows[1].GetProperty("waitSeconds").GetDouble().ShouldBe(15);
         rows[2].GetProperty("atUtc").GetDateTimeOffset().ShouldBe(Start.AddSeconds(36));
         rows[2].GetProperty("heldSeconds").GetDouble().ShouldBe(20);
+        var startupSample = json.RootElement.GetProperty("samples").EnumerateArray().First();
+        startupSample.GetProperty("diskDevice").ValueKind.ShouldBe(JsonValueKind.Null);
+        startupSample.GetProperty("diskBusyPercent").ValueKind.ShouldBe(JsonValueKind.Null);
+        startupSample.GetProperty("cpuPercent").ValueKind.ShouldBe(JsonValueKind.Null);
+        if (OperatingSystem.IsLinux())
+        {
+            startupSample.GetProperty("load1").GetDouble().ShouldBeGreaterThanOrEqualTo(0);
+            startupSample.GetProperty("memoryAvailableMiB").GetInt64().ShouldBeGreaterThan(0);
+        }
     }
 
     [Test]
@@ -74,16 +84,43 @@ public sealed class BuildSlotHistoryTests
         json.RootElement.GetProperty("retainedFromUtc").GetDateTimeOffset().ShouldBe(Start.AddSeconds(1));
     }
 
+    [Test]
+    public void Disk_busy_uses_the_work_device_and_elapsed_time()
+    {
+        var clock = new FakeTimeProvider(Start);
+        long busyMs = 2_000;
+        var activity = new BuildSlotDiskActivity("/work", clock, path => path switch
+        {
+            "/proc/self/mountinfo" => ["31 19 253:0 /host-work /work ro - ext4 /dev/dm-0 rw"],
+            "/proc/diskstats" =>
+            [
+                "8 0 sda 1 2 3 4 5 6 7 8 9 9999999 11",
+                FormattableString.Invariant($"253 0 dm-0 1 2 3 4 5 6 7 8 9 {busyMs} 11")
+            ],
+            _ => throw new ArgumentException(path),
+        });
+        activity.Read().ShouldBe(("dm-0", (double?)null));
+        clock.Advance(TimeSpan.FromMinutes(1));
+        busyMs += 18_000;
+        activity.Read().ShouldBe(("dm-0", (double?)30));
+        clock.Advance(TimeSpan.FromMinutes(1));
+        busyMs = 1;
+        activity.Read().ShouldBe(("dm-0", (double?)null));
+    }
+
     private static Task<BuildSlotTestHost> OpenAsync(FakeTimeProvider time)
     {
         var liveness = new BuildSlotBrokerTests.FakeLiveness();
         liveness.Start(101, Start.UtcDateTime);
         liveness.Start(102, Start.UtcDateTime);
-        return BuildSlotTestHost.StartAsync(new()
+        var settings = new Dictionary<string, string?>
         {
             ["SessionRunner:BuildSlots:MaxConcurrent"] = "1",
             ["SessionRunner:BuildSlots:HistoryEnabled"] = "true",
-        }, liveness, time: time);
+        };
+        settings.ContainsKey("SessionRunner:BuildSlots:HistoryDiskMount").ShouldBeFalse();
+        return BuildSlotTestHost.StartAsync(settings, liveness,
+            new BuildSlotBrokerTests.FakeMemory { AvailableBytes = 64L * 1024 * 1024 * 1024 }, time);
     }
 
     private static BuildSlotRequest Request(int pid, string label) => new(pid, Start.UtcDateTime, label);
