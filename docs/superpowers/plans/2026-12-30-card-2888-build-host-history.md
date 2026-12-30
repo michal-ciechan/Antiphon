@@ -1,6 +1,7 @@
 # CARD-2888 point 1 — Build slots and host load history
 
-Code owner `69c86f7d`. Base `4c2f6cad3cac300eaaa44d09e1a0b83adca90b47`.
+Original Code owner `69c86f7d` on `4c2f6cad3cac300eaaa44d09e1a0b83adca90b47`.
+Continuation `15eebb08` replays the content on `4db2552b61b1b24bb22e17c99c2aea83c265fa0f`.
 
 Observe admission transitions on the shared broker and sample the physical host once a minute.
 History must report exactly one logical request across polls, the actual grant and release or reap,
@@ -20,6 +21,12 @@ mount. Cover the native disk counter choice and nullable first delta.
 
 The first Final guard run used checkpoint owner redirection. Its CP-5.tests receipt covers CP-5 below, and its CP-5.tests.checkpoints receipt covers CP-14. CP-6 and CP-7 were redirected to the now explicit Checkpoints project.
 
+The continuation runs the full caller classes in CP-6 through CP-8. Check their TRX for
+`C2103_broker_and_custody_telemetry_gaps_are_explicit`,
+`C1616_admission_timeout_publishes_readable_nonexecuted_receipt` and
+`ShadowProjectionCannotChangeAdmission`, respectively. Run serially, then build
+`Antiphon.sln` incrementally with analyzers enabled.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial | Environment |
@@ -29,9 +36,9 @@ The first Final guard run used checkpoint owner redirection. Its CP-5.tests rece
 | CP-3 | final | `tests/Antiphon.SessionRunner.Tests` | runner-history | `/*/*/(BuildSlotBrokerTests*)\|(BuildSlotEndpointTests*)\|(BuildSlotEndToEndTests*)\|(BuildSlotMaxHoldTests*)\|(BuildSlotMetricsTests*)\|(BuildSlotSettingsTests*)\|(C1514HostLoadAuthorityTests*)\|(HostStatsProbeParseTests*)\|(ProcessSpawnLimitTests*)/*` | Admission and adjacent authority | Green | 8 | 4 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-4 | final | `tests/Antiphon.Tests.Scripts` | scripts-history | `/*/*/(BuildSlotScriptTests*)\|(LinuxTestsRunTests*)\|(CliEntryTests*)\|(CliLauncherTests*)/*` | Real broker callers and CLI wrapper | Green | 2 | 4 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-5 | final | `tests/Antiphon.Tests` | main-history | `/*/*/(DockerStackContractTests*)\|(TestClassificationPolicyTests*)\|(TestClassificationGuardTests*)\|(SlowTestRegistryMergeTests*)\|(SlowTestTripwireTests*)\|(NativeLinuxPolicyWitnessTests*)\|(TestLaneCategoryGuardTests*)\|(MechanicalPcContractTests*)\|(TaskPlatformGuidanceTests*)\|(C1729LayeringGuardTests*)\|(PlanCheckpointClassSelectionGuardTests*)\|(ProcessSpawnLimitTests*)/*` | Compose and policy guards | Green | 12 | 6 | true | TUNIT_DISABLE_JSON_REPORT=true |
-| CP-6 | final | `tests/Antiphon.Tests.Checkpoints` | checkpoint-history | `/*/*/RunSchedulerTests/C2103_broker_and_custody_telemetry_gaps_are_explicit` | Broker-backed scheduler | Green | 1 | 1 | true | TUNIT_DISABLE_JSON_REPORT=true |
-| CP-7 | final | `tests/Antiphon.Tests.Checkpoints` | checkpoint-history | `/*/*/CheckpointAdmissionContractTests/C1616_admission_timeout_publishes_readable_nonexecuted_receipt` | Broker-backed admission timeout | Green | 1 | 1 | true | TUNIT_DISABLE_JSON_REPORT=true |
-| CP-8 | final | `tests/Antiphon.Server.HostLoad.Tests` | server-history | `/*/*/C1514HostLoadApiTests/ShadowProjectionCannotChangeAdmission` | Server consumer of the broker | Green | 1 | 2 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-6 | final | `tests/Antiphon.Tests.Checkpoints` | checkpoint-history | `/*/*/RunSchedulerTests/*` | Broker-backed scheduler | Green | 34 | 1 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-7 | final | `tests/Antiphon.Tests.Checkpoints` | checkpoint-history | `/*/*/CheckpointAdmissionContractTests/*` | Broker-backed admission timeout | Green | 6 | 1 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-8 | final | `tests/Antiphon.Server.HostLoad.Tests` | server-history | `/*/*/C1514HostLoadApiTests/*` | Server consumer of the broker | Green | 4 | 2 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-9 | final | `tests/Antiphon.ServerStack.Tests` | stack-history | `/*/*/RemoteScriptContractTests/*` | runner-compose-remote-scripts impact row | Green | 1 | 3 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-10 | final | `tests/Antiphon.Tests.Invariants` | index-history | `/*/*/(DerivedImpactIndexInvariantTests*)\|(TestFixtureCleanupGuardTests*)/*` | Generated index | Green | 3 | 2 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-11 | final | `tests/Antiphon.OperatorCli.Tests` | operator-history | `/*/*/OperatorCliIsolationTests/*` | Bound the CLI fixture to local resources | Green | 4 | 1 | true | TUNIT_DISABLE_JSON_REPORT=true |

@@ -216,9 +216,12 @@ startup). It reads one loopback response. The fixtures create the queue and
 counter inputs directly. Fake time drives the queue and expiry and the CLI
 fixture waits on process exit. There is no database, repository, fixture build,
 sleep or global lock in the new cases. The ordinary red runs measured 1.48 s for
-the two broker cases and 0.43 s for the CLI case. The exact case rows share the
-verified native project builds with their affected caller rows. History reads
-take one snapshot and group the rows in one pass per stream before ordering.
+the two broker cases and 0.43 s for the CLI case. The replay on 4db2552b61
+measured 1.06 s and 0.30 s respectively. Only the CLI case needs the project’s
+process limiter. Its wire assertions cover the GET, escaped fields and blanks.
+The extra host-only minute distinguishes a missing join from a carried value.
+The exact class rows share verified native builds with their affected callers.
+History reads take one snapshot. The CLI groups each stream once before ordering.
 
 For CARD-2295, the Linux publication witness uses one private socket-fixture root and
 starts the actual fake launcher and one short-lived leaf. The success path starts
