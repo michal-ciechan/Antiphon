@@ -2556,6 +2556,80 @@ None of the five has a price.
 | Antiphon.Tests.Review.ReviewGateAskIdentityTests | Antiphon.Tests | Antiphon.Server.ReviewWeb.Tests |
 | Antiphon.Tests.Review.ReviewGateAskRecipientTests | Antiphon.Tests | Antiphon.Server.ReviewWeb.Tests |
 
+### Group 5b, second part — Worktrees, git and the host clean-up
+
+26 classes with 229 methods and 375 cases leave Antiphon.Tests: the 24 of the inventory of 2026-12-30, and two checks that name one of them as a type. Nothing of this is built or run yet.
+
+| New project | Classes | Methods | Cases | Seconds | What it takes |
+|---|---:|---:|---:|---:|---|
+| Antiphon.Server.WorktreeCleanup.Tests | 15 | 107 | 163 | 278 | what needs the server: the temp sweep, worktree roots and listings, card clean-up recovery, retirement leases, scratch checkouts, the host clean-up jobs |
+| Antiphon.Server.Git.Tests | 8 | 58 | 84 | 11 | what needs no server: the server git process, index locks, ignore previews, the no-follow delete, lock diagnostics, the child lock |
+| Antiphon.Server.RunnerSettlement.Tests | 2 | 55 | 119 | no price | C1677RetentionServerTests, and the half of C0824TransportLimiterTests that checks it |
+| Antiphon.HostCleanup.Tests | 1 | 9 | 9 | no price | HostCleanupCheckpointReceiptTests |
+
+The assembly census builds all four projects already, so the four classes with a row in the CARD-2082 roster can go.
+
+**Against the first assignment.** Antiphon.Server.Git.Tests may not reference the server, and ServerGitAssemblyTests checks that. So GitWorkspaceRepositoryProbeTests, RepoToplevelFidelityTests and WorkspaceInfoGitIntegrationTests are in WorktreeCleanup. Five classes of the host clean-up need the server or its core, and most of them a database, so they are there too.
+
+**C1677RetentionServerTests** first went to WorktreeCleanup. RunnerSettlement has the unit tests of the same service, the slot transport world and the workspace rig lane, so nothing has to be linked there, and the class shares its lane with C0824WorkspaceSlotServerTests again.
+
+**C0824TransportLimiterTests is one class again.** Group 3a had split it. The four method rows for the retention rig joined the other five, and the check of the lanes, which was in both halves, runs once for both classes. That is one case less. The class has only the category Unit, as the half in RunnerSettlement had. With RepositoryInvariant every Merge batch would build that project too.
+
+**A check that came along.** NativeWindowsFixtureGateTests creates a WorktreeLockDiagnosticsWindowsTests. ExpectedPlatformSkipRosterInvariantTests stays and names WorktreeNoFollowDeleteTests as text.
+
+**Shared files.** The slot transport world and the workspace rig lane belong to Antiphon.Server.RunnerSettlement.Tests now, and nothing links them any more. WorktreeLockChild belongs to the git project, and Antiphon.Tests.Tui links it. WorktreeCleanup becomes a friend of Antiphon.SessionRunner.Abstractions.
+
+**A Merge batch has one row more.** HostCleanupCheckpointReceiptTests is one of its fixed classes. The row builds a small project without a server.
+
+**The selection set of the git project** listed 14 covering tests that had stayed in Antiphon.Tests. They are in the project itself now, so the set has no members of its own.
+
+**The longest lane.** WorktreeCleanup took 15 minutes 22 seconds for 887 cases on the laptop, four tests at a time. The new classes add 278 recorded seconds plus 10 classes without a price; an estimate for the whole is 17 to 19 minutes. RunnerSettlement took 14 to 16 minutes for 670 cases, and an estimate with the 114 new ones is 16 to 19. Git took 3 minutes and stays below 5. Apart from the category above, no limiter, key, marker or category changes.
+
+Without a price: C0824TransportLimiterTests, C1677RetentionServerTests, C1677TempSweepServerTests, C2244WorktreeRootResolutionTests, GitIgnorePreviewTests, GitWorkspaceRepositoryProbeTests, HostCleanupCheckpointReceiptTests, HostCleanupReceiptTests, HostCleanupWorktreeInventoryTests, NativeWindowsFixtureGateTests, RepoToplevelFidelityTests, RepositoryChildLockTests, RetirementLeaseTests, ScratchCheckoutTests, ServerGitProcessTests, WorktreeListParsingTests, WorktreeLockDiagnosticsWindowsTests, WorktreeNoFollowDeleteTests, WorktreeNoFollowDeleteUnixTests, WorktreeTreeListingTests.
+
+| Class | Old project | New project |
+|---|---|---|
+| Antiphon.Tests.Application.C1677RetentionServerTests | Antiphon.Tests | Antiphon.Server.RunnerSettlement.Tests |
+| Antiphon.Tests.Application.C1677TempSweepServerTests | Antiphon.Tests | Antiphon.Server.WorktreeCleanup.Tests |
+| Antiphon.Tests.Application.C2244WorktreeRootResolutionTests | Antiphon.Tests | Antiphon.Server.WorktreeCleanup.Tests |
+| Antiphon.Tests.Application.CardWorktreeCleanupRecoveryTests | Antiphon.Tests | Antiphon.Server.WorktreeCleanup.Tests |
+| Antiphon.Tests.Application.GitIgnorePreviewTests | Antiphon.Tests | Antiphon.Server.Git.Tests |
+| Antiphon.Tests.Application.GitIndexLockPathTests | Antiphon.Tests | Antiphon.Server.Git.Tests |
+| Antiphon.Tests.Application.GitWorkspaceRepositoryProbeTests | Antiphon.Tests | Antiphon.Server.WorktreeCleanup.Tests |
+| Antiphon.Tests.Application.HostCleanupMaintenanceTests | Antiphon.Tests | Antiphon.Server.WorktreeCleanup.Tests |
+| Antiphon.Tests.Application.HostCleanupOrchestrationTests | Antiphon.Tests | Antiphon.Server.WorktreeCleanup.Tests |
+| Antiphon.Tests.Application.HostCleanupReceiptTests | Antiphon.Tests | Antiphon.Server.WorktreeCleanup.Tests |
+| Antiphon.Tests.Application.HostCleanupReportTests | Antiphon.Tests | Antiphon.Server.WorktreeCleanup.Tests |
+| Antiphon.Tests.Application.HostCleanupWorktreeInventoryTests | Antiphon.Tests | Antiphon.Server.WorktreeCleanup.Tests |
+| Antiphon.Tests.Application.RepoToplevelFidelityTests | Antiphon.Tests | Antiphon.Server.WorktreeCleanup.Tests |
+| Antiphon.Tests.Application.RetirementLeaseTests | Antiphon.Tests | Antiphon.Server.WorktreeCleanup.Tests |
+| Antiphon.Tests.Application.WorkspaceInfoGitIntegrationTests | Antiphon.Tests | Antiphon.Server.WorktreeCleanup.Tests |
+| Antiphon.Tests.Application.WorktreeListParsingTests | Antiphon.Tests | Antiphon.Server.WorktreeCleanup.Tests |
+| Antiphon.Tests.Infrastructure.HostCleanupCheckpointReceiptTests | Antiphon.Tests | Antiphon.HostCleanup.Tests |
+| Antiphon.Tests.Infrastructure.RepositoryChildLockTests | Antiphon.Tests | Antiphon.Server.Git.Tests |
+| Antiphon.Tests.Infrastructure.ScratchCheckoutTests | Antiphon.Tests | Antiphon.Server.WorktreeCleanup.Tests |
+| Antiphon.Tests.Infrastructure.ServerGitProcessTests | Antiphon.Tests | Antiphon.Server.Git.Tests |
+| Antiphon.Tests.Infrastructure.WorktreeLockDiagnosticsWindowsTests | Antiphon.Tests | Antiphon.Server.Git.Tests |
+| Antiphon.Tests.Infrastructure.WorktreeNoFollowDeleteTests | Antiphon.Tests | Antiphon.Server.Git.Tests |
+| Antiphon.Tests.Infrastructure.WorktreeNoFollowDeleteUnixTests | Antiphon.Tests | Antiphon.Server.Git.Tests |
+| Antiphon.Tests.Infrastructure.WorktreeTreeListingTests | Antiphon.Tests | Antiphon.Server.WorktreeCleanup.Tests |
+| Antiphon.Tests.Invariants.C0824TransportLimiterTests | Antiphon.Tests | Antiphon.Server.RunnerSettlement.Tests, as Antiphon.Tests.Application.C0824TransportLimiterTests |
+| Antiphon.Tests.Invariants.NativeWindowsFixtureGateTests | Antiphon.Tests | Antiphon.Server.Git.Tests |
+
+### What stays in Antiphon.Tests — the decision of 2026-12-30
+
+After group 5b only batch 4f still leaves, when CARD-2865 is on master. The other batches of the cut stay. The numbers are from the inventory on 21b20ccbd1: 652 of the 1,099 code commits of three days selected a class of Antiphon.Tests.
+
+| What stays | Classes | Cases | Why |
+|---|---:|---:|---|
+| 4e, the recovery boundary and the dispatcher core | 23 | 853 | Without them 622 of the 652 commits still select Antiphon.Tests, because the same edits select the reply classes and the documentation rules. The boundary class has a roster row, so the census, and with it every Merge, would build one more project |
+| The rest of 5b | 74 | 754 | Cheap tests for 15 projects, and no reference of Antiphon.Tests goes with them. 12 of the classes have a roster row for a project that the census does not build |
+| The live canaries | 23 | 87 | Nearly all are skipped in normal runs, and only two commits selected nothing else. The live lane catalogue and its input pin name them with this assembly |
+
+What is tied to this assembly, the repository rules and the tests of the test kit stay as described in the next section.
+
+Three things would change the decision: a wish to isolate the recovery boundary, which had 34 commits in three days; one more project in the census for another reason; or other work on the live lane catalogue.
+
 ### Groups 4 and 5 — the cut and the order
 
 Read on 90d314836b and on master 31f53d8078 of 2026-12-28. The commits are those of seven days on master that touched a test file of the area; the first number leaves out the split itself, generated files and commits that touch more than 30 test files.
@@ -2589,10 +2663,12 @@ Five linked mirror classes have no file here and are not in the table.
 | 4 | 5c | Operator commands and the docker stack against the server, as far as the CARD-2082 roster lets them go. Prepared on refactor/split-group5c-scripts | 16 | 192 | 94 | 12 | 14 |
 | 5 | 4b | Channels, distillation and the outbound transport. Prepared on refactor/split-group4b-channels | 28 | 482 | 2,868 | 15 | 19 |
 | 6 | 4d | Task create, list, capability, pricing. Prepared on refactor/split-group4d-task-create | 42 | 552 | 521 | 23 | 20 |
-| 7 | 5b | Hosting, retention, disk and the small areas, into 18 existing projects; can go in calm pieces | 100 | 1,109 | 520 | 84 | 61 |
-| 8 | 4f | Replies and settlement | 32 | 747 | 1,622 | 18 | 40 |
-| 9 | 4e | The dispatcher core and the recovery boundary | 23 | 847 | 3,605 | 17 | 48 |
-| last | live | The live canaries, one commit with their catalogue | 23 | 92 | 7 | 22 | 1 |
+| 7 | 5b | The last users of the gateway and the chat adapters. Prepared on refactor/split-group5b-freeing | 5 | 28 | - | 5 | - |
+| 8 | 5b | Worktrees, git and the host clean-up. Prepared on refactor/split-group5b-worktrees | 26 | 375 | 289 | 20 | 10 |
+| 9 | 4f | Replies and settlement, after CARD-2865 | 32 | 747 | 1,622 | 18 | 40 |
+| stays | 4e | The dispatcher core and the recovery boundary | 23 | 847 | 3,605 | 17 | 48 |
+| stays | live | The live canaries | 23 | 92 | 7 | 22 | 1 |
+| stays | 5b | The other classes of hosting, retention, disk and the small areas | 74 | 754 | - | - | - |
 
 The replies and the dispatcher were changed 40 and 48 times in the last week. They need a short freeze. Batches after 5a should wait until the builds of groups 2 and 3 have shown what the text checks miss.
 
@@ -2626,21 +2702,21 @@ The replies and the dispatcher were changed 40 and 48 times in the last week. Th
 - 8 classes (99 cases) start this assembly again as a child or a worker: CheckCompactionCrashTests, CheckCompactionFixtureTests, CheckCompactionWorkerLifetimeTests, CheckNoteDeliveryHandoffTests, TestDbFixtureLazyInitializationInvariantTests, TestDbFixtureLazyInitializationTests, TestDbFixtureLifecycleTests, TestDbRuntimeWarmupTests. The database fixture checks need one worker, and that is the check compaction.
 - 10 classes (115 cases) are run again by the CARD-1210 audit, which starts this assembly with a fixed filter: ChannelOutboundStorageTests, CodexRootExecContractInvariantTests, CodexRootExecContractTests, GitMinimumVersionGuardTests, GrokSha256PinTests, HostJqPrerequisiteScriptTests, JqRunnerImageContractInvariantTests, JqRunnerImageContractTests, WindowsUnitPlatformAdmissionInvariantTests, WindowsUnitPlatformAdmissionTests. They could follow if the audit could start another assembly.
 
-38 more (256 cases) can go but gain nothing. They are repository rules, and most of them need a server type or name a type of this assembly. Antiphon.Tests.Invariants references no server and stays quick that way, so Antiphon.Tests is the right home for them: AreaMapContractTests, BootStallDocumentationTests, BuildOutputNestingTests, C0824TransportLimiterTests, C1729LayeringGuardTests, ChannelOutboundContractTests, CheckpointManifestDocumentationTests, D2AdvisoryDocumentationTests, EfLambdaClockGuardTests, ExpectationWatchdogJobInvariantTests, ExpectedPlatformSkipRosterInvariantTests, ExpectedPlatformSkipRosterTests, InstructionFileStampInvariantTests, LandDeliveryWaitRoutingTests, LandNonCodeSkipInvariantTests, LiveLaneExecutableInvariantTests, LiveLaneFingerprintInvariantTests, LiveLaneIsolationInvariantTests, MechanicalPcContractTests, NativeLinuxPolicyWitnessMutationTests, NativeWindowsFixtureGateTests, OrchestratorBundleOwnershipTests, PhoneHomeCompletedCardTransportInvariantTests, PlanCheckpointClassSelectionGuardTests, PostLandMutationContractTests, PostLandRetrospectiveContractTests, ProductionRunnerGuardTests, ProductionRunnerIsolationTests, ProviderEndpointDocumentationTests, RunnerBranchContractDocumentationTests, RunnerDefaultGuidanceTests, ScopedVerificationInstructionTests, SequentialOverrideWordingTests, SessionRunnerAbsenceEvidenceDocumentationTests, SiblingInspectionDeadlineWitnessTests, SmokeTests, StandingBootDocumentationTests, TaskPlatformGuidanceTests.
+36 more (246 cases) can go but gain nothing. They are repository rules, and most of them need a server type or name a type of this assembly. Antiphon.Tests.Invariants references no server and stays quick that way, so Antiphon.Tests is the right home for them: AreaMapContractTests, BootStallDocumentationTests, BuildOutputNestingTests, C1729LayeringGuardTests, ChannelOutboundContractTests, CheckpointManifestDocumentationTests, D2AdvisoryDocumentationTests, EfLambdaClockGuardTests, ExpectationWatchdogJobInvariantTests, ExpectedPlatformSkipRosterInvariantTests, ExpectedPlatformSkipRosterTests, InstructionFileStampInvariantTests, LandDeliveryWaitRoutingTests, LandNonCodeSkipInvariantTests, LiveLaneExecutableInvariantTests, LiveLaneFingerprintInvariantTests, LiveLaneIsolationInvariantTests, MechanicalPcContractTests, NativeLinuxPolicyWitnessMutationTests, OrchestratorBundleOwnershipTests, PhoneHomeCompletedCardTransportInvariantTests, PlanCheckpointClassSelectionGuardTests, PostLandMutationContractTests, PostLandRetrospectiveContractTests, ProductionRunnerGuardTests, ProductionRunnerIsolationTests, ProviderEndpointDocumentationTests, RunnerBranchContractDocumentationTests, RunnerDefaultGuidanceTests, ScopedVerificationInstructionTests, SequentialOverrideWordingTests, SessionRunnerAbsenceEvidenceDocumentationTests, SiblingInspectionDeadlineWitnessTests, SmokeTests, StandingBootDocumentationTests, TaskPlatformGuidanceTests.
 
 24 classes (164 cases) are tests of the test kit that need the database or the server: C2622OutputWriterTests, DelegationTestServicesTests, DirectoryLinkFixtureWindowsTests, EntityScalarSnapshotConsumerGuardTests, EntityScalarSnapshotTests, GitTreeTemplateTests, InMemoryTransactionsTests, LandingFixtureGitInProcessTests, LiveFixtureTextTests, LoadTimeoutBoundWitnessTests, LocalStoreTests, OwnedTempLeakTests, PairedOverheadStatisticsTests, PtyBackendEnvGuardTests, QueueTestClockGuardTests, ReportBudgetWorkspacePortabilityTests, TestDbBakedImageLifecycleTests, TestDbClonePoolTests, TestDbFixtureSchemaCacheLifecycleTests, TestMigrationFingerprintTests, TestSchemaSnapshotTests, TestTimingChokePointTests, TestTimingOperationLabelTests, TestTimingRecorderRedactionTests. They could become a project of their own at the end.
 
-So Antiphon.Tests can shrink to about 63 classes with 678 cases, and to 25 with 422 if the rules move too.
+So Antiphon.Tests could shrink to about 63 classes with 678 cases, and to 25 with 422 if the rules moved too. The decision of 2026-12-30 above stops earlier.
 
-### After group 4d — Map of what Antiphon.Tests still holds
+### After group 5b — Map of what Antiphon.Tests still holds
 
-286 classes with about 2,618 methods and 4,029 cases. The total is a new count. The rows are the count after group 1 without the classes that left since, so they do not add up to it exactly. The column "Names no server type" of the rows that lost classes in group 3 was not counted again and is empty there. MatrixChildReceiptTests, which left with group 2, is still in the row of its old area. It takes the larger of two counts, the source text and the last discovery, because a data source can run code. Seconds are the sum of the last recorded class costs, and only a third of the classes have one. Heat counts the commits since 2026-12-12, without the split commits and without commits that touch more than 30 files: quiet is below 8, warm below 20, hot from 20. It matters less now, because the landings are short and the other sessions pause for them.
+255 classes with about 2,369 methods and 3,635 cases. The total is a new count. The rows are the count after group 1 without the classes that left since, so they do not add up to it exactly. The column "Names no server type" of the rows that lost classes in groups 3 and 5b was not counted again and is empty there. MatrixChildReceiptTests, which left with group 2, is still in the row of its old area. It takes the larger of two counts, the source text and the last discovery, because a data source can run code. Seconds are the sum of the last recorded class costs, and only a third of the classes have one. Heat counts the commits since 2026-12-12, without the split commits and without commits that touch more than 30 files: quiet is below 8, warm below 20, hot from 20. It matters less now, because the landings are short and the other sessions pause for them.
 
 | Group | Area | Classes | Methods | Cases | Names no server type | Seconds | Heat |
 |---|---|---:|---:|---:|---:|---:|---|
 | 1 | **Without the server** | done | | | | | |
-| 2 | **Landing, what is left** | 11 | 73 | 131 | | | |
-| | Classes that wait for another group | 11 | 73 | 131 | | | |
+| 2 | **Landing, what is left** | 6 | 33 | 75 | | | |
+| | Classes that wait for another group | 6 | 33 | 75 | | | |
 | 3 | **Sessions and runners** | 29 | 134 | 162 |  | 131 |  |
 | | Session runtime | 2 | 9 | 9 |  | - | hot |
 | | Grok, Codex and Claude | 22 | 73 | 75 |  | 7 | hot |
@@ -2653,13 +2729,13 @@ So Antiphon.Tests can shrink to about 63 classes with 678 cases, and to 25 with 
 | | Task create and list | 1 | 11 | 11 | 0 | - | hot |
 | | Channels and distillation | 1 | 21 | 33 | | - | quiet |
 | | Parking and task ceilings | 2 | 27 | 27 | 0 | 201 | quiet |
-| 5 | **The rest** | 185 | 1435 | 1988 |  | 914 |  |
-| | Platform and hosting | 48 | 363 | 475 | 4 | 91 | hot |
-| | Review evidence | 17 | 64 | 143 |  | - | warm |
+| 5 | **The rest** | 162 | 1247 | 1663 |  | 802 |  |
+| | Platform and hosting | 40 | 308 | 374 |  | 68 | hot |
+| | Review evidence | 15 | 59 | 138 |  | - | warm |
 | | Test infrastructure | 37 | 253 | 384 |  | 637 | hot |
 | | Server2 and Docker scripts | 9 | 229 | 262 | | 20 | quiet |
-| | Retention and disk | 18 | 197 | 318 | 9 | 98 | warm |
-| | Repository guards | 41 | 228 | 303 | | 11 | hot |
+| | Retention and disk | 7 | 74 | 121 |  | 9 | warm |
+| | Repository guards | 39 | 223 | 281 | | 11 | hot |
 | | Operator CLI | 1 | 8 | 10 | | 19 | quiet |
 | | Nightly, rc and release | 5 | 29 | 28 | | 8 | warm |
 | | Desktop scripts | 2 | 8 | 8 | | - | quiet |
