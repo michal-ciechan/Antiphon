@@ -8,6 +8,7 @@ namespace Antiphon.DockerStack.Fixture;
 public sealed class RecordingRunnerClient : ISessionRunnerClient
 {
     public List<(Guid SessionId, string Input)> Inputs { get; } = new();
+    public List<(Guid SessionId, DateTime Generation)> GenerationStops { get; } = new();
     public List<SessionRunnerEvent> Events { get; } = new();
     public SessionRunnerTranscriptDto Transcript { get; set; } =
         new(Guid.Empty, Array.Empty<SessionRunnerTranscriptEvent>(), 0);
@@ -57,8 +58,11 @@ public sealed class RecordingRunnerClient : ISessionRunnerClient
     private static SessionRunnerSessionDto Session(Guid sessionId) =>
         new(sessionId, null, DateTime.UnixEpoch, "Running", null, AgentExitReason.Unknown, 0);
 
-    public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct) =>
-        Task.FromResult(new RunnerKillGenerationResult(sessionId, false, KillGenerationOutcomes.Missing, null));
+    public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct)
+    {
+        GenerationStops.Add((sessionId, expectedAcceptedStartedAt));
+        return Task.FromResult(new RunnerKillGenerationResult(sessionId, true, KillGenerationOutcomes.Killed, expectedAcceptedStartedAt));
+    }
 
     public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<RunnerTaskConversation>>([]);

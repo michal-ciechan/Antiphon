@@ -22,6 +22,18 @@ public sealed class DockerDeliveryBarrierTests
         inner.Inputs.ShouldBe([(foreign, "hello")]);
     }
 
+    /// <summary>CARD-2877: the decorator stands before the real client, so it may not answer Missing itself.</summary>
+    [Test]
+    public async Task Generation_stop_reaches_the_real_client()
+    {
+        var session = Guid.NewGuid();
+        var inner = new RecordingRunnerClient();
+        var client = new OrdinaryDeliveryRunnerClient(inner, new DeliveryGate());
+        var stopped = await client.KillGenerationAsync(session, DateTime.UnixEpoch, CancellationToken.None);
+        inner.GenerationStops.ShouldBe([(session, DateTime.UnixEpoch)]);
+        stopped.Killed.ShouldBeTrue();
+    }
+
     [Test]
     public async Task Target_sse_receipt_waits_for_release()
     {
