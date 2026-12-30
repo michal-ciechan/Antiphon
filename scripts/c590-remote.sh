@@ -1026,6 +1026,7 @@ compose_temp() {
 
 # The shared broker survives volume recycling. Pass only the Linux device number.
 build_slots_work_device() {
+    require_lane host
     local path data
     if ! path="$(docker volume inspect -f '{{.Mountpoint}}' "${HOST_PROJECT}_work")"; then
         # First deploy or just recycled. The runner's plain local volume is created under volumes/.
@@ -1033,7 +1034,11 @@ build_slots_work_device() {
         [ -n "$data" ] || return 1
         path="$data/volumes"
     fi
-    sudo -n stat -c '%Hd:%Ld' -- "$path"
+    # Read the host mount table without traversing Docker's private directories.
+    [ -n "$path" ] || return 1
+    findmnt --list --json --output TARGET,MAJ:MIN | jq -er --arg path "$path/" '
+        [.filesystems[] | (.target | rtrimstr("/") + "/") as $mount | select($path | startswith($mount))]
+        | max_by(.target | length) | .["maj:min"] // empty'
 }
 
 ensure_build_slots_broker() {

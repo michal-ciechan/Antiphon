@@ -7418,14 +7418,6 @@ public sealed class RemoteScriptContractTests
                 [ "$1" = -n ] && shift
                 printf '%s %s\n' "$1" "${*: -1}" >> "$root/elevated"
                 if [ "$1" = df ]; then printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\ndocker 30000000 1 29999999 1%% /docker\n'; return 0; fi
-                if [ "$1" = stat ] && [ "$3" = '%Hd:%Ld' ]; then
-                    case "${@: -1}" in
-                        "$root/docker/volumes/main_work/_data") echo 253:3 ;;
-                        "$root/docker/volumes") echo 253:4 ;;
-                        *) return 1 ;;
-                    esac
-                    return 0
-                fi
                 if [ "$1" = stat ]; then echo 1654:1654:700; return 0; fi
                 if [ "$1" = install ]; then mkdir -p -- "${@: -1}"; return 0; fi
                 PRIVILEGED=1 "$@"
@@ -7470,8 +7462,18 @@ public sealed class RemoteScriptContractTests
             Block(remote, "c1609_temp_retirement_clearable") + "\n" +
             WorkspaceSlotsReader(remote) +
             Block(remote, "case_deploy_temp_runner") + "\n" + """
+            findmnt() {
+                cat <<EOF
+            {"filesystems":[
+                {"target":"/","maj:min":"8:1"},
+                {"target":"$root/docker/volumes/main_work","maj:min":"253:3"},
+                {"target":"$root/docker/volumes","maj:min":"253:4"},
+                {"target":"$root/docker/volumes/main_work/_dat","maj:min":"253:5"}]}
+            EOF
+            }
             printf 'WORK_DEVICE=%s\n' "$(build_slots_work_device)"
             printf 'RECYCLED_DEVICE=%s\n' "$(RECYCLED=yes build_slots_work_device)"
+            unset -f findmnt
             ( c849_observe_volume "$C849_PACKAGES" nuget-packages 10737418240 ) > "$root/observe" 2>&1
             printf 'OBSERVE_EXIT=%s\n' "$?"
             cat "$root/observe"
