@@ -41,9 +41,12 @@ public sealed class CompletionNoteRetentionTests
             Id = Guid.NewGuid(), PredecessorTaskId = receipt.TaskId, SettlementEventId = receipt.SourceEventId,
             NotificationId = receipt.Id, QueueId = receipt.QueueMessageId, CreatedAt = Now, Actor = "caller",
         });
+        // The queue gave this one up itself. Attention still shows it, because its caller never got the report.
+        var lost = Add(db, session, LandNotificationState.Canceled);
+        db.SessionQueuedMessages.Local.Single(m => m.Id == lost.QueueMessageId).DeliveryVerdict = DeliveryVerdict.SpillBodyMissing;
         var kept = new[]
         {
-            parent, receipt,
+            parent, receipt, lost,
             Add(db, session, LandNotificationState.AwaitingReceipt, parent: parent),
             Add(db, session, LandNotificationState.Queued),
             Add(db, session, LandNotificationState.RetryPending),
@@ -58,7 +61,7 @@ public sealed class CompletionNoteRetentionTests
         var preview = await service.PreviewTasksAsync(default);
         preview.Trees.ShouldBe(4);
         preview.Rows.ShouldBe(5);
-        (await db.AgentTaskLandNotifications.CountAsync()).ShouldBe(13);
+        (await db.AgentTaskLandNotifications.CountAsync()).ShouldBe(14);
         (await service.PruneTasksAsync(default)).ShouldBe(5);
         (await service.PreviewTasksAsync(default)).Rows.ShouldBe(0);
         (await service.PruneTasksAsync(default)).ShouldBe(0);
@@ -94,6 +97,55 @@ public sealed class CompletionNoteRetentionTests
         (await service.PruneTasksAsync(default)).ShouldBe(1);
         (await db.AgentTaskLandNotifications.AnyAsync(n => n.Id == note.Id)).ShouldBeFalse();
         (await db.SessionQueuedMessages.AnyAsync()).ShouldBeFalse();
+    }
+
+    [Test]
+    [Arguments("note")]
+    [Arguments("task")]
+    public async Task A_tree_that_reopens_between_choice_and_deletion_stays_whole(string reopened)
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        await using var db = new AppDbContext(options);
+        var caller = Caller(db);
+        var root = Add(db, caller, LandNotificationState.LegacyUnverified);
+        Add(db, caller, LandNotificationState.Confirmed, parent: root);
+        await db.SaveChangesAsync();
+
+        var reopen = new BeforeDeletes(async () =>
+        {
+            await using var other = new AppDbContext(options);
+            var changed = reopened == "note"
+                ? await other.AgentTaskLandNotifications.Where(n => n.Id == root.Id)
+                    .ExecuteUpdateAsync(n => n.SetProperty(x => x.State, LandNotificationState.AwaitingReceipt))
+                : await other.AgentTasks.Where(t => t.Id == root.TaskId)
+                    .ExecuteUpdateAsync(t => t.SetProperty(x => x.Status, AgentTaskStatus.Queued));
+            changed.ShouldBe(1);
+        });
+        await using var prune = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(options).AddInterceptors(reopen).Options);
+        (await Service(prune).PruneTasksAsync(default)).ShouldBe(0);
+
+        reopen.Ran.ShouldBeTrue();
+        (await db.AgentTasks.CountAsync()).ShouldBe(2);
+        (await db.AgentTaskEvents.CountAsync()).ShouldBe(2);
+        (await db.AgentTaskLandNotifications.CountAsync()).ShouldBe(2);
+        (await db.SessionQueuedMessages.CountAsync()).ShouldBe(2);
+    }
+
+    private sealed class BeforeDeletes(Func<Task> change) : DbTransactionInterceptor
+    {
+        public bool Ran { get; private set; }
+
+        public override async ValueTask<DbTransaction> TransactionStartedAsync(DbConnection connection,
+            TransactionEndEventData eventData, DbTransaction result, CancellationToken cancellationToken = default)
+        {
+            if (!Ran)
+            {
+                Ran = true;
+                await change();
+            }
+            return result;
+        }
     }
 
     [Test]

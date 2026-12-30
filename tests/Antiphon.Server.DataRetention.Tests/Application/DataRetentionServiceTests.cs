@@ -2641,6 +2641,36 @@ public class DataRetentionServiceTests
     }
 
     /// <summary>
+    /// CARD-2892. The confirmed publication stays for ever as the tombstone of its note and keeps its recovery.
+    /// That recovery must not stop the deletion of the others.
+    /// </summary>
+    [Test]
+    public async Task A_recovery_that_a_publication_still_names_does_not_stop_the_deletion_of_the_others()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        var publication = await SeedInterpreterPublicationAsync(options, Guid.NewGuid(), null, DaysAgo(200), confirmed: true);
+        await using var db = new AppDbContext(options);
+        var named = await db.CheckCompactionRecoveries.SingleAsync();
+        named.State = CheckCompactionRecoveryState.Recovered;
+        db.CheckCompactionRecoveries.Add(new CheckCompactionRecovery
+        {
+            Id = Guid.NewGuid(), PhysicalAgentId = named.PhysicalAgentId, SessionId = Guid.NewGuid(),
+            AcceptedStartedAt = named.AcceptedStartedAt, BoundaryIdentity = "unnamed", BoundaryCreatedAt = named.DetectedAt,
+            ContinuationCreatedAt = named.DetectedAt, ConfiguredThresholdMinutes = 10, DetectedAt = named.DetectedAt,
+            State = CheckCompactionRecoveryState.Recovered,
+        });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var result = await CreateService(db).RunOnceAsync(CancellationToken.None);
+
+        result.Passes!.Single(p => p.Pass == "CheckCompactionRecoveries").Status.ShouldBe(DataRetentionPassStatus.Completed);
+        (await db.CheckCompactionRecoveries.SingleAsync()).Id.ShouldBe(named.Id);
+        (await db.LegacyCheckNotePublications.SingleAsync()).Id.ShouldBe(publication.PublicationId);
+    }
+
+    /// <summary>
     /// CARD-0079 PC-212. Confirmed publication identity survives retention and blocks a second note.
     /// </summary>
     [Test]
