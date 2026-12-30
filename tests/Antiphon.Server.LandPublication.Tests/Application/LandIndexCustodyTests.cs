@@ -46,13 +46,25 @@ public sealed class LandIndexCustodyTests
         try
         {
             crash.Process.Kill(entireProcessTree: false);
-            await crash.Process.WaitForExitAsync(budget.Token);
+            if (OperatingSystem.IsWindows())
+            {
+                // WaitForExitAsync can see the exit code before Windows releases the
+                // worker's handles. Busy startup deliberately defers the whole join.
+                crash.Process.WaitForExit(OwnedProcessTree.ReapBoundMilliseconds).ShouldBeTrue();
+                var entry = entries.Single();
+                SpinWait.SpinUntil(() => RepositoryChildLock.Read(entry) == ChildLockState.Free,
+                    OwnedProcessTree.ReapBoundMilliseconds).ShouldBeTrue("crash worker still holds the child lock");
+            }
+            else
+                await crash.Process.WaitForExitAsync(budget.Token);
             Alive(child).ShouldBeTrue();
             Alive(leaf).ShouldBeTrue();
-            var leases = new RepositoryMutationLease(fixture.Git);
+            var log = new ListLogger<RepositoryMutationLease>();
+            var leases = new RepositoryMutationLease(fixture.Git, logger: log);
             await leases.RecoverAtStartupAsync([repo], budget.Token);
-            Alive(child).ShouldBeFalse("restart left the index driver running");
-            Alive(leaf).ShouldBeFalse("restart left the index driver's child running");
+            var details = string.Join(", ", log.Entries.Select(e => e.Message));
+            Alive(child).ShouldBeFalse($"restart left the index driver running ({details})");
+            Alive(leaf).ShouldBeFalse($"restart left the index driver's child running ({details})");
             root.ShouldNotBeNull();
             Alive(root).ShouldBeFalse();
             operation.ChildOperation.ShouldNotBeNull().ShouldContain("index");
