@@ -27451,9 +27451,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 875,
+      "classes": 876,
       "reason": "cap",
-      "owed": 850,
+      "owed": 851,
       "first": [
         "C2440WorkspacePoolVisibilityTests",
         "DelegationWorktreeTests",
