@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.FileSystemGlobbing;
+using Antiphon.Server.Application.Services;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 
@@ -42,8 +43,7 @@ public static partial class FlowParser
         YamlMappingNode? root;
         try
         {
-            var stream = new YamlStream();
-            stream.Load(new StringReader(text));
+            var stream = SafeYaml.Load(text);
             root = stream.Documents.Count == 0 ? null : stream.Documents[0].RootNode as YamlMappingNode;
         }
         catch (YamlException ex)

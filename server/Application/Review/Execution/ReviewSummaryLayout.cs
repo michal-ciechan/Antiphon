@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using Antiphon.Server.Application.Review.Workflows;
+using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 
 namespace Antiphon.Server.Application.Review.Execution;
@@ -85,8 +86,7 @@ internal static partial class ReviewSummaryLayout
         System.Text.Json.Nodes.JsonNode? tree;
         try
         {
-            var yaml = new YamlDotNet.RepresentationModel.YamlStream();
-            yaml.Load(new StringReader(text));
+            var yaml = SafeYaml.Load(text);
             tree = yaml.Documents.Count == 0 ? null : ReviewPolicyLayering.FromYaml(yaml.Documents[0].RootNode);
         }
         catch (YamlDotNet.Core.YamlException ex)

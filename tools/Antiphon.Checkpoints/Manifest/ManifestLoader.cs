@@ -1,4 +1,5 @@
 using Antiphon.HostCleanup.Checkpoints;
+using Antiphon.Yaml;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -21,8 +22,7 @@ public static class ManifestLoader
         CheckpointManifest manifest;
         try
         {
-            var stream = new YamlDotNet.RepresentationModel.YamlStream();
-            stream.Load(new StringReader(yaml));
+            var stream = BoundedYaml.Load(yaml);
             ValidateConditionalReferences(stream);
             if (stream.Documents.FirstOrDefault()?.RootNode is YamlDotNet.RepresentationModel.YamlMappingNode root
                 && root.Children.TryGetValue(new YamlDotNet.RepresentationModel.YamlScalarNode("timeouts"), out var timeouts)
