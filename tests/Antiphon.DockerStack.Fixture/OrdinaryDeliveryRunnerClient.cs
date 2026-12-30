@@ -140,14 +140,14 @@ public sealed class OrdinaryDeliveryRunnerClient : ISessionRunnerClient
     public Task<SessionRunnerSessionDto> KillAsync(Guid sessionId, CancellationToken ct) => _inner.KillAsync(sessionId, ct);
 
     public Task<RunnerKillGenerationResult> KillGenerationAsync(Guid sessionId, DateTime expectedAcceptedStartedAt, CancellationToken ct) =>
-        Task.FromResult(new RunnerKillGenerationResult(sessionId, false, KillGenerationOutcomes.Missing, null));
+        _inner.KillGenerationAsync(sessionId, expectedAcceptedStartedAt, ct);
 
     public Task<IReadOnlyList<RunnerTaskConversation>> GetTaskTranscriptRangesAsync(Guid sessionId, Guid taskId, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<RunnerTaskConversation>>([]);
+        _inner.GetTaskTranscriptRangesAsync(sessionId, taskId, ct);
 
     public Task<RunnerTranscriptRangePage?> ReadTaskTranscriptRangeAsync(Guid sessionId, RunnerTranscriptRangeRequest request, CancellationToken ct) =>
-        Task.FromResult<RunnerTranscriptRangePage?>(null);
+        _inner.ReadTaskTranscriptRangeAsync(sessionId, request, ct);
 
     public Task<HerdrPlacementCheckResult> CheckHerdrPlacementAsync(HerdrPlacementCheckRequest request, CancellationToken ct) =>
-        Task.FromResult(new HerdrPlacementCheckResult("create"));
+        _inner.CheckHerdrPlacementAsync(request, ct);
 }
