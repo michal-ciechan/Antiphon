@@ -444,6 +444,48 @@ public class IssueTrackerAdapterTests
             error.Message.ShouldContain(failure);
     }
 
+    /// <summary>CARD-2882: the token belongs to the configured server. A next link that leaves it gets no request at all.</summary>
+    [Test]
+    [Arguments("https://elsewhere.test/api/v3/repos/acme/app/issues?page=2")]
+    [Arguments("//elsewhere.test/api/v3/repos/acme/app/issues?page=2")]
+    [Arguments("http://github.test/api/v3/repos/acme/app/issues?page=2")]
+    [Arguments("https://github.test:8443/api/v3/repos/acme/app/issues?page=2")]
+    public async Task GitHubIssuesTracker_sends_no_request_to_a_next_page_on_another_server(string link)
+    {
+        var handler = new PagedIssueHandler(page =>
+        {
+            var response = Page(Issues(page, 1), next: null);
+            if (page == 1)
+                response.Headers.TryAddWithoutValidation("Link", $"<{link}>; rel=\"next\"");
+            return response;
+        });
+        var tracker = new GitHubIssuesTracker(new HttpClient(handler));
+
+        var error = await Should.ThrowAsync<IssueListIncompleteException>(() => tracker.FetchByStatesAsync(
+            GitHubConfig() with { ResolvedToken = "token-for-github-test" }, ["open"], CancellationToken.None));
+
+        error.Message.ShouldContain("page 2");
+        error.Message.ShouldContain("another server");
+        var request = handler.Requests.ShouldHaveSingleItem();
+        request.RequestUri!.GetLeftPart(UriPartial.Authority).ShouldBe("https://github.test");
+        request.Headers.Authorization!.Parameter.ShouldBe("token-for-github-test");
+    }
+
+    /// <summary>CARD-2882: a new issue between two requests moves the last one of a page to the next page. The readers of the
+    /// list key it by issue, so a second copy would fail the whole board.</summary>
+    [Test]
+    public async Task GitHubIssuesTracker_lists_an_issue_once_when_it_moves_to_the_next_page()
+    {
+        var handler = new PagedIssueHandler(page => page == 1
+            ? Page(Issues(1, 3), next: 2)
+            : Page(Issues(3, 3), next: null));
+        var tracker = new GitHubIssuesTracker(new HttpClient(handler));
+
+        var issues = await tracker.FetchByStatesAsync(GitHubConfig(), ["open"], CancellationToken.None);
+
+        issues.Select(issue => issue.ExternalKey).ShouldBe(["#1", "#2", "#3", "#4", "#5"]);
+    }
+
     private static IssueTrackerConfig GitHubConfig() => NewConfig(TrackerKind.GitHubIssues) with
     {
         BaseUrl = "https://github.test/api/v3",

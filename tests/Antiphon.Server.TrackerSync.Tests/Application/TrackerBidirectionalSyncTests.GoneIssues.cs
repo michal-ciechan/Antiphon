@@ -190,6 +190,8 @@ public partial class TrackerBidirectionalSyncTests
         public int PullRequestPad { get; set; }
         /// <summary>CARD-2882: this page of the open list answers 502. Later pages are still linked.</summary>
         public int FailListPage { get; set; }
+        /// <summary>How many times <see cref="FailListPage"/> fails before it answers.</summary>
+        public int FailListPageTimes { get; set; } = int.MaxValue;
         /// <summary>CARD-2882: every page offers another, so the reader is the one that stops.</summary>
         public bool RepeatNext { get; set; }
         /// <summary>How many of the next lists of open issues fail.</summary>
@@ -352,7 +354,7 @@ public partial class TrackerBidirectionalSyncTests
         private async Task<HttpResponseMessage> PagedListAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var page = ListPage(request);
-            if (FailListPage == page)
+            if (FailListPage == page && FailListPageTimes-- > 0)
                 return Status(HttpStatusCode.BadGateway);
             if (RepeatNext)
                 return WithNext(request, page, Json(new[] { PullRequest(page) }));
