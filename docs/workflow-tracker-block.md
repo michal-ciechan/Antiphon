@@ -136,8 +136,11 @@ for the pause. The next complete sync can export eligible cards.
 Before sending a create request, the server records an attempt for the card.
 If it cannot save the resulting link, the next complete sync looks for the
 existing card GUID marker in the issue body. Recovery can also find closed
-issues. A matching issue is linked to the card. An unconfirmed attempt is held
-when GitHub cannot establish the match, and the sync result names the hold.
+issues. A matching issue is linked to the card. Without a match the card waits,
+and the sync result names it. The first sync more than 15 minutes after the
+attempt sends a new create request when a full read still finds no marker. So a
+refused request, or a server stop before it, never holds a card for ever. An
+issue whose marker somebody removed before it was linked is not found again.
 
 ## Comment identity and echoes (CARD-0436)
 

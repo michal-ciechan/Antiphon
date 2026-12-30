@@ -39,8 +39,14 @@ public interface ITrackerBidirectionalSyncStore
     /// <summary>Cards whose GitHub create request may already have been sent.</summary>
     Task<HashSet<Guid>> ReadIssueCreationAttemptsAsync(Guid[] cardIds, CancellationToken ct);
 
-    /// <summary>Stages a unique, permanent claim for the card. Commit it before sending a create request.</summary>
+    /// <summary>Stages the card's only claim. Commit it before sending a create request.</summary>
     void AddIssueCreationAttempt(Card card, DateTime utcNow);
+
+    /// <summary>
+    /// Deletes the card's claim if it is older than <paramref name="before"/>. False when it is not, or when another server
+    /// released it first: that one may be creating the issue now.
+    /// </summary>
+    Task<bool> ReleaseIssueCreationAttemptAsync(Guid cardId, DateTime before, CancellationToken ct);
 
     /// <summary>The other cards queued for <paramref name="agentId"/>, tracked, for compacting the queue after a card leaves it.</summary>
     Task<List<Card>> ReadOtherQueuedCardsAsync(Guid agentId, Guid cardId, CancellationToken ct);

@@ -67,6 +67,11 @@ public sealed class TrackerBidirectionalSyncStore(AppDbContext db) : ITrackerBid
             CreatedAt = utcNow
         });
 
+    public async Task<bool> ReleaseIssueCreationAttemptAsync(Guid cardId, DateTime before, CancellationToken ct) =>
+        await db.AuditRecords
+            .Where(a => a.Id == cardId && a.EventType == AuditEventType.TrackerIssueCreationAttempt && a.CreatedAt < before)
+            .ExecuteDeleteAsync(ct) == 1;
+
     public Task<List<Card>> ReadOtherQueuedCardsAsync(Guid agentId, Guid cardId, CancellationToken ct) =>
         OrchestratorStore.ReadOtherQueuedCardsAsync(db, agentId, cardId, ct);
 }

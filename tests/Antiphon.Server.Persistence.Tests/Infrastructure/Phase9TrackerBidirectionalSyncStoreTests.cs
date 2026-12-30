@@ -35,6 +35,29 @@ public sealed class Phase9TrackerBidirectionalSyncStoreTests
     }
 
     [Test]
+    public async Task Only_one_server_can_release_an_old_attempt_and_never_the_new_one_after_it()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        await using var first = new AppDbContext(options);
+        await using var other = new AppDbContext(options);
+        var card = Seed(first, TrackerKind.GitHubIssues).Card;
+        var store = new TrackerBidirectionalSyncStore(first);
+        store.AddIssueCreationAttempt(card, card.CreatedAt);
+        await first.SaveChangesAsync();
+        first.ChangeTracker.Clear();
+        var limit = card.CreatedAt.AddMinutes(1);
+
+        (await store.ReleaseIssueCreationAttemptAsync(card.Id, card.CreatedAt, default)).ShouldBeFalse("the attempt is too new");
+        (await store.ReleaseIssueCreationAttemptAsync(card.Id, limit, default)).ShouldBeTrue();
+        store.AddIssueCreationAttempt(card, limit);
+        await first.SaveChangesAsync();
+
+        (await new TrackerBidirectionalSyncStore(other).ReleaseIssueCreationAttemptAsync(card.Id, limit, default)).ShouldBeFalse();
+        (await store.ReadIssueCreationAttemptsAsync([card.Id], default)).ShouldBe([card.Id]);
+    }
+
+    [Test]
     public async Task Tracked_boards_skip_Internal_and_load_their_cards_with_refs_columns_and_revisions()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();

@@ -27,6 +27,12 @@ public sealed class TrackerBidirectionalSyncService
     private readonly TimeProvider _timeProvider;
     private readonly TrackerCardStatePushService _cardStatePush;
 
+    /// <summary>
+    /// CARD-2893: how long an attempt without an issue holds its card. Far longer than a create request can run and than
+    /// GitHub needs to list a new issue; after it a complete list without the marker means that no issue was created.
+    /// </summary>
+    internal static readonly TimeSpan IssueCreationWait = TimeSpan.FromMinutes(15);
+
     private const string TrackerActor = TrackerCardStatePushService.TrackerActor;
 
     internal static bool IsRunning(Guid boardId) => RunningBoards.ContainsKey(boardId);
@@ -741,9 +747,12 @@ public sealed class TrackerBidirectionalSyncService
                 skips.Add($"{card.Identifier}: Several GitHub issues carry this card's marker. Issue creation skipped.");
                 continue;
             }
-            if (attempted.Contains(card.Id))
+            // utcNow was read before the lists: what is older than the wait here had its request long before them.
+            if (attempted.Contains(card.Id)
+                && !await _store.ReleaseIssueCreationAttemptAsync(card.Id, utcNow - IssueCreationWait, ct))
             {
-                skips.Add($"{card.Identifier}: An earlier GitHub issue creation is unconfirmed. No matching issue marker was found.");
+                skips.Add($"{card.Identifier}: An earlier GitHub issue creation is unconfirmed. No matching issue marker was found. "
+                    + $"A sync tries again {IssueCreationWait.TotalMinutes:0} minutes after that attempt.");
                 continue;
             }
 
@@ -756,7 +765,7 @@ public sealed class TrackerBidirectionalSyncService
 
             var body = TrackerSyncMarkers.AppendCardMarkerFooter(
                 card.Description, card.Id, card.Identifier, boardLink: null);
-            _store.AddIssueCreationAttempt(card, utcNow);
+            _store.AddIssueCreationAttempt(card, _timeProvider.GetUtcNow().UtcDateTime);
             await _unitOfWork.SaveAsync(ct);
 
             TrackedIssue created;
@@ -766,7 +775,7 @@ public sealed class TrackerBidirectionalSyncService
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
-                skips.Add($"{card.Identifier}: GitHub issue creation could not be confirmed.");
+                skips.Add($"{card.Identifier}: GitHub issue creation could not be confirmed. {ex.Message}");
                 if (ex is OperationCanceledException)
                     throw;
 
@@ -806,11 +815,11 @@ public sealed class TrackerBidirectionalSyncService
             return ex is IssueListIncompleteException ? ex.Message : "GitHub issue creation recovery list failed.";
         }
 
-        var listFailure = tracker.ListLimitNotice;
+        // GitHub lists the newest issues first, so the page limit leaves out only issues far older than the attempt.
         var pending = attempted.ToDictionary(id => id, id => cardsById[id]);
         if (StageMarkedLinks(issues, pending, linkedIssueIds, ambiguousCards, config.Kind, utcNow))
             await _unitOfWork.SaveAsync(ct);
-        return listFailure;
+        return null;
     }
 
     private bool StageMarkedLinks(
