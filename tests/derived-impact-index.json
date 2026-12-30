@@ -35944,6 +35944,12 @@
       ]
     },
     {
+      "path": "server/Application/Exceptions/IssueListIncompleteException.cs",
+      "classes": [
+        "IssueTrackerAdapterTests"
+      ]
+    },
+    {
       "path": "server/Application/Exceptions/MaskedNotFoundException.cs",
       "classes": [
         "ReviewDeckTests",
