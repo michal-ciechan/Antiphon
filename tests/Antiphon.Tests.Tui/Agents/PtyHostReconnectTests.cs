@@ -559,7 +559,7 @@ public sealed class PtyHostReconnectTests
 
         await agent.UntilAsync(() => agent.Runner.Runtime.SweepVanishedSessions(new Dead()).Count > 0, "a host that owes the exit is given up");
         (await agent.SingleExitAsync()).ExitReason.ShouldBe("ProcessVanished");
-        agent.SignalHost("KILL"); // The agent lives here, so the host does not end by itself.
+        // The sweep also requests host shutdown. It can finish before the collector sees the exit.
         await agent.ShouldBeGoneAsync();
     }
 
