@@ -4,7 +4,7 @@ Brief-scoped fix (no separate Plan stage). `GitIndexLock.CensusGitProcesses` lis
 host and recorded a process that exited before its start time was read as `(pid, null)`;
 `HasHolder` counts a null start as a holder, so a short-lived git anywhere on the host could make a
 stale index lock read as held (`LandingGit.InspectIndexLockAsync`, found by CARD-1421 as a 1-in-3
-red of `AgentTaskLandIndexLockTests.C688_...(main-checkout)`).
+red of `AgentTaskLandIndexLockControlledTests.C688_...(main-checkout)`).
 
 ## Change
 

@@ -108,17 +108,18 @@ public sealed class LandNonCodeSkipTests
         await using var h = await CreateAsync();
         using var graph = LandVerificationBuildGraph.UseManifestText(await FixtureGraphAsync(h));
         await ChangeAsync(h, skip ? "server/Feature.cs" : "docs/note.md", "changed\n");
-        var asked = 0;
+        var asked = new List<string>();
         h.Fixture.Git.BeforeCommand = (_, args) =>
         {
             if (args[0] != "diff-tree" || !args.Contains("--raw")) return Task.FromResult<LandingGitResult?>(null);
-            asked++;
+            asked.Add(string.Join(' ', args));
             return Task.FromResult<LandingGitResult?>(Answered(skip
                 ? Raw("000000", "100644", NoBlob, UpdatedDocs, "A", "docs/new.md")
                 : Raw("000000", "100644", NoBlob, BuildInput, "A", "server/Bundles/new.md")));
         };
         await LandAndAssertAsync(h, build: !skip, policy: skip ? null : "diff-requires-build");
-        asked.ShouldBe(1, "a whole land asks the policy once");
+        var op = (await h.OperationAsync())!;
+        asked.ShouldBe([string.Join(' ', PolicyDiff(op.TargetBeforeSha!, op.RebasedSourceSha!))], "a whole land asks the policy once, about the commits it lands");
     }
 
     [Test]

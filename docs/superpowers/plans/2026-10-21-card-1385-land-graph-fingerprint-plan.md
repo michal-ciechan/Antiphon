@@ -73,10 +73,10 @@ Run `-Update` only after the csproj item exists, and commit the rewritten manife
 
 | ID | Behaviour | Witness | Red lever |
 |---|---|---|---|
-| V-1 | A script commit already on master does not defeat a docs-only skip. | `C1385_UnrelatedScriptChangeStillSkips` | Broad `Includes` hashes the new `.ps1`, so the skip assertion fails. S1 is this red. S2 makes the same method green: zero verifier calls, `VerificationSkipReason=non-code`, stage outcome Skipped / detail `non-code`, command contains `Skipped(non-code)`. |
+| V-1 | A script commit already on master does not defeat a docs-only skip. | `C1385_UnrelatedScriptChangeStillSkips` | Broad `Includes` hashes the new `.ps1`, so the skip assertion fails. S1 is this red. S2 makes the same method green. It asks only the policy: the answer is a skip with the reason `non-code` and the audited graph. V-3 has what a land records after a skip. |
 | V-2 | The compiled manifest, the C# selector, and the script agree. | `C1385_RegistryMatchesNarrowGraph` | Change one manifest hex digit, or change `Includes` without `-Update`. The test fails. Added with S2, green on that commit. |
 | V-3 | A docs-only land still records `Skipped(non-code)`. | `C1380_DocsOnlyRebasedLandRecordsNonCodeSkip` | Already red on this master because the seeded broad graph misses the constant. Green after S2. |
-| V-4 | A definition-file change on master still builds. | `C1380_TargetGraphDriftAndNewProjectsBuild` (both arguments) | Pushing a changed or new project still yields `unrecognized-build-graph` and one verifier call. Stays green. |
+| V-4 | A definition-file change on master still builds. | `C1380_TargetGraphDriftAndNewProjectsBuild`, `C1380_TargetGraphDriftAndNewProjectsBuild_InAKnownProject` | A new project on the target yields `unrecognized-build-graph` and one verifier call in a whole land. For a changed project only the policy is asked, with the same reason. Stays green. |
 
 No whole-Unit run. Do not retarget `OnlyDocumentation` cases (`C1380_NonAllowlistedInputsBuild`, mode/rename, force/filter/rc, malformed git). They stay as they are because those branches are untouched. One new test that only compares a constant to itself is a stub; V-2 is not that test.
 
@@ -85,9 +85,10 @@ No whole-Unit run. Do not retarget `OnlyDocumentation` cases (`C1380_NonAllowlis
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes |
 |---|---|---|---|---|---|---|---:|---:|
 | CP-1 | S1 | `tests/Antiphon.Tests -> bin-c1385-red/` | unrelated-script-red | `/*/*/LandNonCodeSkipTests/(C1385_UnrelatedScriptChangeStillSkips*)` | V-1 | exactly 1 executed, 1 failed | 1 | 10 |
-| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c1385/` | narrow-graph-green | `/*/*/(LandNonCodeSkipTests*)\|(LandNonCodeSkipInvariantTests*)/(C1380_AlreadyPresentDoesNotPromiseANewBuildEvenWhenForced*)\|(C1380_CSharpChangeBuilds*)\|(C1380_DocsOnlyRebasedLandRecordsNonCodeSkip*)\|(C1380_FailedBuildRefusesPublication*)\|(C1380_NonAllowlistedInputsBuild*)\|(C1380_OverridesAndReleaseTargetsBuild*)\|(C1380_RegularDocumentationChangesSkip*)\|(C1380_RenameBothNamesAndFileModesAreChecked*)\|(C1380_TargetContainedCodeIsExcludedFromTheActualRebasedDiff*)\|(C1380_TargetGraphDriftAndNewProjectsBuild*)\|(C1380_UnknownRepositoryBuilds*)\|(C1380_UnreadableOrMalformedGitCannotSkip*)\|(C1385_RegistryMatchesNarrowGraph*)\|(C1385_UnrelatedScriptChangeStillSkips*)` | V-1 V-2 V-3 V-4 | exactly 44 executed, 0 failed/skipped | 44 | 30 |
+| CP-2 | S2 | `tests/Antiphon.Tests -> bin-c1385/` | narrow-graph-green | `/*/*/LandNonCodeSkipInvariantTests/(C1385_RegistryMatchesNarrowGraph*)` | V-2 | exactly 1 executed, 0 failed/skipped | 1 | 3 |
+| CP-2-landprotocol | S2 | `tests/Antiphon.Server.LandProtocol.Tests -> bin-c1385-landprotocol/` | narrow-graph-green-landprotocol | `/*/*/LandNonCodeSkipTests/(C1380_AlreadyPresentDoesNotPromiseANewBuildEvenWhenForced*)\|(C1380_CSharpChangeBuilds*)\|(C1380_DocsOnlyRebasedLandRecordsNonCodeSkip*)\|(C1380_FailedBuildRefusesPublication*)\|(C1380_NonAllowlistedInputsBuild*)\|(C1380_OverridesAndReleaseTargetsBuild*)\|(C1380_RegularDocumentationChangesSkip*)\|(C1380_RenameBothNamesAndFileModesAreChecked*)\|(C1380_TargetContainedCodeIsExcludedFromTheActualRebasedDiff*)\|(C1380_TargetGraphDriftAndNewProjectsBuild*)\|(C1380_UnknownRepositoryBuilds*)\|(C1380_UnreadableOrMalformedGitCannotSkip*)\|(C1385_UnrelatedScriptChangeStillSkips*)` | V-1 V-3 V-4 | exactly 43 executed, 0 failed/skipped | 43 | 30 |
 
-Dispatch merged the original CP-2..CP-5 rows, plus the existing 42 `LandNonCodeSkipTests` cases, into CP-2. Each method has a trailing wildcard so parameterized cases are selected. CP-1 stays the red witness.
+Dispatch merged the original CP-2..CP-5 rows, plus the existing 42 `LandNonCodeSkipTests` cases, into CP-2. The cases are in Antiphon.Server.LandProtocol.Tests now, so CP-2-landprotocol runs them and CP-2 keeps the registry check. Each method has a trailing wildcard so parameterized cases are selected. CP-1 stays the red witness.
 
 ### Cost
 
