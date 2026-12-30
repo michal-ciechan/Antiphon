@@ -4,12 +4,30 @@ internal static class StartupHook
 {
     public static void Initialize()
     {
-        if (OperatingSystem.IsWindows()
-            && Environment.GetEnvironmentVariable("ANTIPHON_TEST_EVALUATOR_GATE") is { } gate
-            && Environment.GetCommandLineArgs().Contains("--canary-record"))
+        if (!Environment.GetCommandLineArgs().Contains("--canary-record")) return;
+        if (Environment.GetEnvironmentVariable("ANTIPHON_TEST_HOLD_PASS2") == "1")
+            Console.SetOut(new Pass2Writer(Console.Out));
+        if (OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("ANTIPHON_TEST_EVALUATOR_GATE") is { } gate)
         {
             using var release = EventWaitHandle.OpenExisting(gate);
             release.WaitOne();
+        }
+    }
+
+    // The parent keeps stdin open until it kills this evaluator. A lost parent releases the wait.
+    private sealed class Pass2Writer(TextWriter output) : TextWriter
+    {
+        public override System.Text.Encoding Encoding => output.Encoding;
+        public override void Flush() => output.Flush();
+        public override void Write(char value) => output.Write(value);
+
+        public override void WriteLine(string? value)
+        {
+            output.WriteLine(value);
+            if (value != "phase=pass2") return;
+            output.WriteLine("held=pass2");
+            output.Flush();
+            Console.ReadLine();
         }
     }
 }

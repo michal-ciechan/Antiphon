@@ -415,10 +415,13 @@ public sealed partial class LandGraphEvaluationTests
             var psi = new ProcessStartInfo("dotnet")
             {
                 WorkingDirectory = moved,
+                RedirectStandardInput = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
             };
+            psi.Environment["DOTNET_STARTUP_HOOKS"] = TestHelperOutput.PathOf("Antiphon.CustodyTestChild");
+            psi.Environment["ANTIPHON_TEST_HOLD_PASS2"] = "1";
             psi.ArgumentList.Add(ToolDll());
             psi.ArgumentList.Add("--canary-record");
             psi.ArgumentList.Add(record);
@@ -429,22 +432,32 @@ public sealed partial class LandGraphEvaluationTests
             using var process = Process.Start(psi)!;
             var stderr = process.StandardError.ReadToEndAsync();
             string? canary = null;
-            var enteredPass2 = false;
-            using var sawPass2 = new CancellationTokenSource(TimeSpan.FromSeconds(180));
-            while (await process.StandardOutput.ReadLineAsync(sawPass2.Token) is { } line)
+            try
             {
-                if (line.StartsWith("canary=", StringComparison.Ordinal)) canary = line["canary=".Length..].Trim();
-                if (line == "phase=pass2") { enteredPass2 = true; break; }
+                var held = false;
+                using var sawPass2 = new CancellationTokenSource(TimeSpan.FromSeconds(180));
+                while (await process.StandardOutput.ReadLineAsync(sawPass2.Token) is { } line)
+                {
+                    if (line.StartsWith("canary=", StringComparison.Ordinal)) canary = line["canary=".Length..].Trim();
+                    if (line == "held=pass2") { held = true; break; }
+                }
+                held.ShouldBeTrue("the evaluator must be held in pass 2");
+                canary.ShouldNotBeNull();
+                (await File.ReadAllTextAsync(record)).ShouldBe(canary);
+                Directory.Exists(canary).ShouldBeTrue(canary);
+                process.HasExited.ShouldBeFalse();
             }
-            enteredPass2.ShouldBeTrue("the kill must happen after pass 2 has started");
-            canary.ShouldNotBeNull();
-            Directory.Exists(canary).ShouldBeTrue(canary);
-            process.Kill(entireProcessTree: true);
-            await process.WaitForExitAsync();
-            try { await stderr; } catch (Exception) { }
+            finally
+            {
+                if (!process.HasExited) process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync();
+                await stderr;
+            }
+            process.ExitCode.ShouldNotBe(0);
             Directory.Exists(canary).ShouldBeTrue("SIGKILL leaves the canary for the script");
-            var cleanup = await RemoveRecordedCanaryAsync(null, canary!, moved);
-            cleanup.ExitCode.ShouldBe(0, cleanup.Text);
+            using var errors = new StringWriter();
+            LandGraphCanaryRemoval.Remove(record, moved, errors);
+            errors.ToString().ShouldBeEmpty();
             Directory.Exists(canary).ShouldBeFalse(canary);
             Directory.GetFileSystemEntries(parent).OrderBy(path => path, StringComparer.Ordinal).ToArray().ShouldBe(before);
         }
