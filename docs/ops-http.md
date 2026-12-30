@@ -1446,6 +1446,53 @@ one request and fails closed with `operator_token_unavailable:` before any
 request. Otherwise use `POST /api/agent-tasks/{id}/cancel`. A hold is never
 killed or parked automatically.
 
+## Build slots and host load history (CARD-2888)
+
+From a session with the shared broker's `ANTIPHON_BUILD_SLOTS_URL`, run:
+
+```sh
+scripts/antiphon build-slot-history
+scripts/antiphon build-slot-history --from 2026-12-30T06:00:00Z --to 2026-12-30T07:00:00Z --csv
+```
+
+The command issues one GET to `$ANTIPHON_BUILD_SLOTS_URL/history`. Omit both
+timestamps for the last hour, or give a half-open UTC window of up to seven days.
+The default table shows slot events and matching host metrics by UTC minute.
+CSV includes full request and lease IDs, precise event timestamps and the join
+minute. Minutes with a host sample and no slot event get their own row. Blank
+fields indicate unavailable readings. The receipt time for an abandoned waiter
+is when the broker detected silence. Its wait runs through its last poll.
+Release and reap rows include elapsed hold time. The requested row starts at
+the first valid acquire. Further polls and retries of held leases add no rows.
+Use the request ID to follow the lifecycle across minutes. The CSV output stays
+on stdout and retention and overflow notices go to stderr.
+
+Host readings use one sample per minute. CPU busy and disk busy are deltas
+since the preceding sample. Memory is available MiB and load is the one-minute
+load average. Disk busy is the fraction of elapsed time with I/O on the Linux
+block device backing the configured `/work` mount. The broker reads mount
+identity and disk counters through procfs. The first delta and unreadable
+counters remain blank. I/O from every workload on that device contributes.
+
+Collection starts when the shared broker runs the new image and Compose
+configuration. The broker holds up to seven days in memory, capped at 98,304
+slot events and 10,081 host samples. Old records age out on the minute tick.
+An event overflow evicts the oldest event and flags affected queries. At 3,500
+leases/day the estimate is about 2–4 MiB/day of records with ordinary labels,
+including 1,440 host readings. Labels in the history are capped at 160 characters,
+which keeps the retained records below roughly 45 MiB even at capacity. There
+are zero disk writes for this history. Recreating the broker discards its history.
+The CLI prints the broker start and earliest retained time. There is no backfill.
+
+On the older shared broker a 405 with `Allow: DELETE` on a diagnostic suffix
+means that image lacks the GET route. Use the [shared broker rollout window](docker-stack.md#shared-build-slot-broker-probe)
+for broker activation. The joined read needs the updated CLI and broker only.
+The standing runner collector and server history have their own activation and
+retention. For the server route, `binding-unknown` indicates that no single
+effective runner binding resolved at read time. The server returns it before
+looking up samples. The binding and ingest procedure is in the
+[host-load activation plan](superpowers/plans/2026-11-16-card-1893-activation-plan.md).
+
 ## Host load telemetry (CARD-1514 S1)
 
 `scripts\antiphon.cmd host-load --json` reads the live global runner

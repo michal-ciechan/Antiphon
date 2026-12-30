@@ -263,6 +263,7 @@ namespace Antiphon.Scripts
             // within the wait, 1 when the command cannot be resolved or started, 130 when interrupted. measure-linux-shared-compiler:
             // 0 accepted, 1 refused or not accepted. Usage is 2 for each.
             [BuildSlotCommands.BuildSlotName] = BuildSlotCommands.RunBuildSlot,
+            [BuildSlotHistoryCommand.Name] = BuildSlotHistoryCommand.Run,
             [BuildSlotCommands.MeasureLinuxSharedCompiler] = BuildSlotCommands.RunMeasureLinuxSharedCompiler,
             [ServerTestsCommand.Name] = BuildSlotCommands.RunServerTests,
             // test-linux (CARD-2810): 0 green, 1 red, 2 refused or usage, 3 it did not run completely, 5 green only after second tries.
@@ -470,7 +471,7 @@ namespace Antiphon.Scripts
                 + " | " + OperatorCommands.Usage + " | " + CleanupCommands.Usage + " | " + SessionReaperCommands.Usage
                 + " | " + RecoverRepositoryChildrenCommand.Usage + " | " + BoardCommands.Usage + " | " + AgentHelperCommands.Usage + " | " + RoutingWorkspaceCommands.Usage
                 + " | " + RunnerDaemonCommands.Usage + " | " + ClientCommands.Usage + " | " + VerificationToolCommands.Usage + " | " + BuildSlotCommands.Usage
-                + " | " + ServerTestsCommand.Usage + " | " + LinuxTestsCommand.Usage + " | " + CheckpointsCommand.Usage
+                + " | " + BuildSlotHistoryCommand.Usage + " | " + ServerTestsCommand.Usage + " | " + LinuxTestsCommand.Usage + " | " + CheckpointsCommand.Usage
                 + " | " + AppHostCommands.Usage + " | " + PhoneHomeCommands.Usage + " | " + DevStackCommands.Usage + " | " + ReviewEngineCommands.Usage
                 + " | " + InfrastructureToolCommands.Usage + " | " + DockerVerifierCommands.Usage + " | " + RetirementCommands.Usage + " | " + DeployCommands.Usage
                 + " | " + Server2RepositoryMirrorsCommand.Usage + " | " + PostgresSnapshotCommands.Usage
