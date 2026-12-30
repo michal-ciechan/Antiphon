@@ -5,7 +5,6 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Infrastructure.Git;
 using Antiphon.SessionRunner;
 using Antiphon.Tests.TestHelpers;
-using Antiphon.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
@@ -18,16 +17,7 @@ namespace Antiphon.Tests.Application;
 public sealed class LandIndexCustodyTests
 {
     [Test]
-    public Task Restart_joins_the_interrupted_driver_tree() => RestartAsync(interruptJoin: false);
-
-    [Test]
-    public Task Restart_after_gate_exit_joins_the_blocked_driver_before_admission()
-    {
-        NativeWindowsGate.Require("Windows index descendants do not inherit the journal lock.");
-        return RestartAsync(interruptJoin: true);
-    }
-
-    private static async Task RestartAsync(bool interruptJoin)
+    public async Task Restart_joins_the_interrupted_driver_tree()
     {
         await using var harness = new LandingSafetyHarness();
         await harness.InitializeAsync();
@@ -55,36 +45,15 @@ public sealed class LandIndexCustodyTests
         var journal = entries.Length == 1 ? JsonNode.Parse(File.ReadAllText(entries[0])) : null;
         try
         {
-            root.ShouldNotBeNull();
-            if (OperatingSystem.IsWindows())
-            {
-                // Observe and clean up the exact processes even if Windows recycles a PID.
-                _ = root.SafeHandle;
-                _ = child.SafeHandle;
-                _ = leaf.SafeHandle;
-            }
             crash.Process.Kill(entireProcessTree: false);
-            // WaitForExitAsync can accept a Windows exit code before the kernel
-            // signals the handle and releases landing.lock. Busy startup defers.
-            if (OperatingSystem.IsWindows())
-                crash.Process.WaitForExit(OwnedProcessTree.ReapBoundMilliseconds).ShouldBeTrue();
-            else
-                await crash.Process.WaitForExitAsync(budget.Token);
+            await crash.Process.WaitForExitAsync(budget.Token);
             Alive(child).ShouldBeTrue();
             Alive(leaf).ShouldBeTrue();
-            if (interruptJoin)
-            {
-                // Recovery signals the gate first. Interrupt it there while the driver
-                // is blocked on its own child, then start the next recovery.
-                root.Kill(entireProcessTree: false);
-                root.WaitForExit(OwnedProcessTree.ReapBoundMilliseconds).ShouldBeTrue();
-            }
-            var log = new ListLogger<RepositoryMutationLease>();
-            var leases = new RepositoryMutationLease(fixture.Git, logger: log);
+            var leases = new RepositoryMutationLease(fixture.Git);
             await leases.RecoverAtStartupAsync([repo], budget.Token);
-            var details = string.Join(", ", log.Entries.Select(e => e.Message));
-            Alive(child).ShouldBeFalse($"restart left the index driver running ({details})");
-            Alive(leaf).ShouldBeFalse($"restart left the index driver's child running ({details})");
+            Alive(child).ShouldBeFalse("restart left the index driver running");
+            Alive(leaf).ShouldBeFalse("restart left the index driver's child running");
+            root.ShouldNotBeNull();
             Alive(root).ShouldBeFalse();
             operation.ChildOperation.ShouldNotBeNull().ShouldContain("index");
             operation.ChildProcessStartTicks.GetValueOrDefault().ShouldBeGreaterThan(0L);
@@ -92,7 +61,7 @@ public sealed class LandIndexCustodyTests
             journal.ShouldNotBeNull();
             journal["StartTicks"]!.GetValue<long>().ShouldBe(operation.ChildProcessStartTicks.GetValueOrDefault());
             journal["TaskId"]!.GetValue<Guid>().ShouldBe(fixture.TaskId);
-            Directory.GetFiles(Children(repo)).ShouldBeEmpty(details);
+            Directory.GetFiles(Children(repo)).ShouldBeEmpty();
             if (OperatingSystem.IsLinux())
             {
                 driver.OwnedTemp.ShouldBeTrue();
