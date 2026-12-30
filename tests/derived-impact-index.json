@@ -66003,6 +66003,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.Git.Tests/Infrastructure/WorktreeManagerFilterChildTests.PipeHolder.cs",
+      "classes": [
+        "ServerGitProcessSpawnLimitTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Git.Tests/Infrastructure/WorktreeManagerStartRefLocalOnlyTests.cs",
       "classes": [
         "ServerGitProcessSpawnLimitTests"
