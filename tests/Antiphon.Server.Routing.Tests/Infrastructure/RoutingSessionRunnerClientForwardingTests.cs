@@ -82,11 +82,19 @@ public sealed class RoutingSessionRunnerClientForwardingTests
             .Where(method => gone.Contains(method.Name))
             .ToArray();
         members.Select(method => method.Name).Distinct().Order().ShouldBe(gone.Order());
-        members.ShouldAllBe(method => method.IsAbstract);
+
+        // A default interface method is callable only through the interface. The concrete double
+        // has no method of its own, so the call answers Missing and the counter stays at zero.
+        var unseen = new List<string>();
+        foreach (var method in members.Where(method => !method.IsAbstract))
+            unseen.Add($"{method.DeclaringType?.Name}.{method.Name} still has a default");
 
         var runner = new ListedInventoryRunner();
-        await runner.KillGenerationAsync(Guid.NewGuid(), DateTime.UtcNow, CancellationToken.None);
-        runner.GenerationStops.ShouldBe(1);
+        await ((ISessionRunnerClient)runner).KillGenerationAsync(
+            Guid.NewGuid(), DateTime.UtcNow, CancellationToken.None);
+        if (runner.GenerationStops != 1)
+            unseen.Add($"generation stop counted {runner.GenerationStops}");
+        unseen.ShouldBeEmpty();
     }
 
     /// <summary>A remote runner's own report decides, and no report is no evidence.</summary>
