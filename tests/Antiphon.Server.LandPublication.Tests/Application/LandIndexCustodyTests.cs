@@ -74,13 +74,13 @@ public sealed class LandIndexCustodyTests
                 root.Kill(entireProcessTree: false);
                 await root.WaitForExitAsync(budget.Token);
             }
-            var leases = new RepositoryMutationLease(fixture.Git);
+            var log = new ListLogger<RepositoryMutationLease>();
+            var leases = new RepositoryMutationLease(fixture.Git, logger: log);
             await leases.RecoverAtStartupAsync([repo], budget.Token);
-            if (!interruptJoin)
-            {
-                Alive(child).ShouldBeFalse($"restart left the index driver running (gate exited={root.HasExited}, journals={Directory.GetFiles(Children(repo)).Length})");
-                Alive(leaf).ShouldBeFalse("restart left the index driver's child running");
-            }
+            var details = $"gate exited={root.HasExited}, journals={Directory.GetFiles(Children(repo)).Length}, "
+                + $"lock={RepositoryChildLock.Read(entries.Single())}, log={string.Join(", ", log.Entries.Select(e => e.Message))}";
+            Alive(child).ShouldBeFalse($"restart left the index driver running ({details})");
+            Alive(leaf).ShouldBeFalse($"restart left the index driver's child running ({details})");
             Alive(root).ShouldBeFalse();
             operation.ChildOperation.ShouldNotBeNull().ShouldContain("index");
             operation.ChildProcessStartTicks.GetValueOrDefault().ShouldBeGreaterThan(0L);
@@ -88,7 +88,7 @@ public sealed class LandIndexCustodyTests
             journal.ShouldNotBeNull();
             journal["StartTicks"]!.GetValue<long>().ShouldBe(operation.ChildProcessStartTicks.GetValueOrDefault());
             journal["TaskId"]!.GetValue<Guid>().ShouldBe(fixture.TaskId);
-            Directory.GetFiles(Children(repo)).ShouldBeEmpty();
+            Directory.GetFiles(Children(repo)).ShouldBeEmpty(details);
             if (OperatingSystem.IsLinux())
             {
                 driver.OwnedTemp.ShouldBeTrue();
