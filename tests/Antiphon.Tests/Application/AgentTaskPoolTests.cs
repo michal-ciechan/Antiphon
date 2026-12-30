@@ -33,11 +33,26 @@ namespace Antiphon.Tests.Application;
 /// the new task, because a live process's environment cannot change), unrelated work gets a focused
 /// /compact BEFORE its brief, a busy pinned agent is waited for (delivering mid-task would corrupt
 /// both correlations), and the janitor keeps "warm Claudes" a bounded trade, not a leak.
+///
+/// A tick and the pool sweeps read every row of the database, so each case has a database of its own
+/// (<see cref="CaseDatabase"/>, or a schema it opens itself). a_tick_serves_its_task_beside_the_rows_of_other_work puts the
+/// rows of other work there on purpose.
 /// </summary>
 [Category("Integration")]
-[NotInParallel]
 public class AgentTaskPoolTests
 {
+    private CaseDatabase? _database;
+
+    [Before(Test)]
+    public void OpenDatabase() => _database = CaseDatabase.Open();
+
+    [After(Test)]
+    public async Task CloseDatabaseAsync()
+    {
+        if (_database is not null)
+            await _database.DisposeAsync();
+    }
+
     [Test]
     public async Task a_dispatched_pool_delegate_remains_boardless_after_agent_board_backfill()
     {
@@ -84,9 +99,7 @@ public class AgentTaskPoolTests
 
         var result = await dispatcher.TickAsync(CancellationToken.None);
 
-        // >= 1: the shared fixture DB can carry stale queued tasks from other suites; the tick
-        // legitimately dispatches those too. Everything below is scoped to THIS task.
-        result.Dispatched.ShouldBeGreaterThanOrEqualTo(1);
+        result.Dispatched.ShouldBe(1);
         await using var verify = CreateContext();
         var dispatched = await verify.AgentTasks.SingleAsync(t => t.Id == task.Id);
         dispatched.Status.ShouldBe(AgentTaskStatus.Dispatched);
@@ -102,6 +115,41 @@ public class AgentTaskPoolTests
         brief.ShouldContain(
             m => m.Body.Contains(DelegationReportFormatter.TaskMarker(task.Id)),
             "the brief rides the queue into the existing session");
+    }
+
+    /// <summary>
+    /// The other cases have the database to themselves. A live board does not: here another project has a running task, an idle
+    /// warm agent and a queued task, all older than ours. One tick serves both queues, each task on the agent of its own
+    /// project and directory, and leaves the running task alone.
+    /// </summary>
+    [Test]
+    public async Task a_tick_serves_its_task_beside_the_rows_of_other_work()
+    {
+        using var workspace = new TempWorkspace();
+        using var foreign = new TempWorkspace();
+        using var busy = new TempWorkspace();
+        var (dispatcher, stopper, _) = CreateHarness();
+        var foreignProject = await SeedProjectAsync();
+        var (busyAgent, busySession, busyTask) = await SeedDispatchedPoolTaskAsync(
+            busy.Path, WorkspaceMode.Shared, worktreePath: null, dispatchedMinutesAgo: 0);
+        var (foreignAgent, foreignSession) = await SeedWarmAgentAsync(
+            foreign.Path, AgentModelLevel.Medium, idleMinutes: 3, projectId: foreignProject);
+        var foreignTask = await SeedQueuedTaskAsync(foreign.Path, AgentModelLevel.Medium, projectId: foreignProject);
+        var (agentId, sessionId) = await SeedWarmAgentAsync(workspace.Path, AgentModelLevel.Medium, idleMinutes: 3);
+        var task = await SeedQueuedTaskAsync(workspace.Path, AgentModelLevel.Medium);
+
+        var result = await dispatcher.TickAsync(CancellationToken.None);
+
+        (result.Dispatched, result.Failures).ShouldBe((2, 0));
+        await using var verify = CreateContext();
+        var rows = await verify.AgentTasks.AsNoTracking().ToDictionaryAsync(row => row.Id);
+        (rows[task.Id].Status, rows[task.Id].AgentId, rows[task.Id].AgentSessionId)
+            .ShouldBe((AgentTaskStatus.Dispatched, agentId, sessionId), "ours, on the warm agent of its directory");
+        (rows[foreignTask.Id].Status, rows[foreignTask.Id].AgentId, rows[foreignTask.Id].AgentSessionId)
+            .ShouldBe((AgentTaskStatus.Dispatched, foreignAgent, foreignSession), "the foreign task, on the agent of its project");
+        (rows[busyTask].Status, rows[busyTask].AgentId, rows[busyTask].AgentSessionId)
+            .ShouldBe((AgentTaskStatus.Dispatched, busyAgent, busySession), "the running task is untouched");
+        stopper.Killed.ShouldBeEmpty();
     }
 
     [Test]
@@ -304,6 +352,9 @@ public class AgentTaskPoolTests
                 OwnerHandler = handler,
                 OwnerClock = () => time,
                 OwnerUncertaintyBudget = TimeSpan.FromSeconds(6),
+                // The handler decides when a read times out, not the product's three seconds for one read on a busy host. The
+                // six seconds for all reads together stay on the real clock too.
+                OwnerDeadline = (_, ct) => CancellationTokenSource.CreateLinkedTokenSource(ct),
                 Delay = (span, ct) => { ct.ThrowIfCancellationRequested(); time += span; return Task.CompletedTask; },
                 SourceCapture = _ => CheckpointFixtures.CleanSource(),
                 SourceBranch = "warm-handoff",
@@ -429,6 +480,9 @@ public class AgentTaskPoolTests
             EnvironmentLookup = EnvironmentValue,
             OwnerHandler = handler,
             SourceCapture = _ => CheckpointFixtures.CleanSource(),
+            // Without these texts the run starts dotnet --version and reads the checkout.
+            HostSnapshotText = "fixture",
+            GitSnapshotText = "fixture",
             Driver = driver,
             Slots = new CheckpointTool.BuildSlotClient(slots, "http://slots.test/build-slots", pid: holder.Id,
                 processStartUtc: holder.StartTime.ToUniversalTime().ToString("O"),
@@ -443,7 +497,7 @@ public class AgentTaskPoolTests
         });
         try
         {
-            (await Task.WhenAny(entered.Task, execute).WaitAsync(TimeSpan.FromSeconds(5)))
+            (await HangGuard.ForAsync(Task.WhenAny(entered.Task, execute), "the row driver to start"))
                 .ShouldBe(entered.Task, "the granted slot must reach the row driver before requeue");
             slots.LiveCount.ShouldBe(1);
             await using (var scope = provider.CreateAsyncScope())
@@ -458,10 +512,10 @@ public class AgentTaskPoolTests
             }
 
             poll.TrySetResult();
-            await endpointDenied.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            (await Task.WhenAny(canceled.Task, retryDelay.Task).WaitAsync(TimeSpan.FromSeconds(5)))
+            await HangGuard.ForAsync(endpointDenied.Task, "the endpoint to refuse the revoked credential");
+            (await HangGuard.ForAsync(Task.WhenAny(canceled.Task, retryDelay.Task), "the driver to be canceled"))
                 .ShouldBe(canceled.Task, "the revoked credential must cancel the active driver immediately");
-            (await execute.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBe(CheckpointTool.ExitCodes.OwnerReplaced);
+            (await HangGuard.ForAsync(execute, "the revoked run to end")).ShouldBe(CheckpointTool.ExitCodes.OwnerReplaced);
             slots.LiveCount.ShouldBe(0);
             var state = new CheckpointTool.RunStateStore().TryRead(Path.Combine(run, "state.json")).ShouldNotBeNull();
             state.ExitCode.ShouldBe(CheckpointTool.ExitCodes.OwnerReplaced);
@@ -473,7 +527,7 @@ public class AgentTaskPoolTests
         {
             AgentTaskService.RawTokens.TryRemove(task.Id, out _);
             await abort.CancelAsync();
-            await execute.WaitAsync(TimeSpan.FromSeconds(5));
+            await HangGuard.ForAsync(execute, "the aborted run to end");
         }
     }
 
@@ -1157,6 +1211,9 @@ public class AgentTaskPoolTests
                 OwnerHandler = handler,
                 OwnerClock = () => time,
                 OwnerUncertaintyBudget = TimeSpan.FromSeconds(6),
+                // The handler decides when a read times out, not the product's three seconds for one read on a busy host. The
+                // six seconds for all reads together stay on the real clock too.
+                OwnerDeadline = (_, ct) => CancellationTokenSource.CreateLinkedTokenSource(ct),
                 Delay = (span, ct) => { ct.ThrowIfCancellationRequested(); time += span; return Task.CompletedTask; },
                 SourceCapture = _ => CheckpointFixtures.CleanSource(),
                 SourceBranch = "standing-placement",
@@ -1468,9 +1525,7 @@ public class AgentTaskPoolTests
             worktreePath, idleMinutes: 10, withIncident: true);
         await SeedProvedIdleAsync(sessionId);
 
-        // Offset clock is in the graph (CARD-0222). A large Advance would move the cutoff into
-        // the future and retire other suites' just-idled rows in the shared fixture DB; the
-        // row itself is already older than PoolIdleRetireMinutes (5).
+        // Offset clock is in the graph (CARD-0222). The row itself is already older than PoolIdleRetireMinutes (5).
         clock.Advance(TimeSpan.FromSeconds(1));
         var retired = await dispatcher.RetireIdleWarmAgentsAsync(CancellationToken.None);
 
@@ -1725,9 +1780,7 @@ public class AgentTaskPoolTests
 
     // ---- CARD-0691 D-1: the pool-release sweep ----------------------------------------------
     //
-    // Each test owns an isolated schema: the sweep walks every pool delegate in the database, and
-    // these rows (Running, no pool state, a live session, a long-settled task) must neither be
-    // acted on by other suites' ticks nor let this sweep act on theirs.
+    // The sweep walks every pool delegate in the database: Running, no pool state, a live session, a long-settled task.
 
     [Test]
     public async Task the_release_sweep_pools_a_running_shared_delegate_whose_task_settled_failed()
@@ -2316,13 +2369,14 @@ public class AgentTaskPoolTests
             List<RecordingLogEntry>? logs = null, Action<IServiceCollection>? configureServices = null)
     {
         // CARD-0691 D-3: kills end the session like the real stopper, so a retired row can go.
-        var stopper = new RecordingSessionStopper { StopsSessionsIn = connectionString ?? TestDbFixture.ConnectionString };
+        connectionString ??= CaseDatabase.ConnectionString;
+        var stopper = new RecordingSessionStopper { StopsSessionsIn = connectionString };
         var services = new ServiceCollection();
         services.AddLogging();
         if (logs is not null)
             services.AddSingleton<Microsoft.Extensions.Logging.ILogger<AgentTaskDispatcher>>(
                 new RecordingLogger<AgentTaskDispatcher>(logs));
-        services.AddDbContext<AppDbContext>(o => o.UseNpgsql(connectionString ?? TestDbFixture.ConnectionString));
+        services.AddDbContext<AppDbContext>(o => o.UseNpgsql(connectionString));
         services.AddSingleton<IEventBus, MockEventBus>();
         services.AddSingleton(timeProvider ?? TimeProvider.System);
         services.AddSingleton(Options.Create(new SupervisionSettings()));
@@ -2332,8 +2386,7 @@ public class AgentTaskPoolTests
             PoolReservedForCallerMinutes = 2,
             PoolIdleRetireMinutes = 5,
             PoolMaxIdlePerDirectory = 3,
-            // The fixture database is shared across suites; leftover Dispatched/Working rows from
-            // other tests must never eat this harness's dispatch budget.
+            // No case here is about the dispatch budget.
             MaxConcurrentTasks = 512,
         }));
         // A resolvable definition so the spawn path works when the pool declines a task.
@@ -2512,7 +2565,7 @@ public class AgentTaskPoolTests
     }
 
     private static async Task<(Guid AgentId, Guid SessionId, Guid TaskId)> SeedDispatchedPoolTaskAsync(
-        string directory, WorkspaceMode workspace, string? worktreePath)
+        string directory, WorkspaceMode workspace, string? worktreePath, int dispatchedMinutesAgo = 11)
     {
         var sessionId = Guid.NewGuid();
         var agentId = Guid.NewGuid();
@@ -2565,8 +2618,8 @@ public class AgentTaskPoolTests
             AgentName = agentName,
             AgentSessionId = sessionId,
             Status = AgentTaskStatus.Dispatched,
-            CreatedAt = now.AddMinutes(-11),
-            DispatchedAt = now.AddMinutes(-11),
+            CreatedAt = now.AddMinutes(-dispatchedMinutesAgo),
+            DispatchedAt = now.AddMinutes(-dispatchedMinutesAgo),
         });
         await db.SaveChangesAsync();
         return (agentId, sessionId, taskId);
@@ -2891,7 +2944,7 @@ public class AgentTaskPoolTests
     }
 
     private static AppDbContext CreateContext(string? connectionString = null) =>
-        new(TestDbFixture.CreateDbContextOptions(connectionString));
+        new(TestDbFixture.CreateDbContextOptions(connectionString ?? CaseDatabase.ConnectionString));
 
     private static AgentService CreateAgentService(AppDbContext db) => new(
         new AgentStore(db),
