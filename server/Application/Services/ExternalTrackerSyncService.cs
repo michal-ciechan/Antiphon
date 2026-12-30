@@ -107,15 +107,18 @@ public sealed partial class ExternalTrackerSyncService
                 issues = await cache.FetchCandidatesAsync(tracker, config, ct);
                 if (tracker.ListLimitNotice is { Length: > 0 } limit)
                 {
-                    seen?.Notices.Add(limit);
+                    if (seen is not null)
+                        seen.IncompleteCandidateList = limit;
                     _logger.LogWarning("Tracker sync for board {BoardId}: {Notice}", board.Id, limit);
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 _logger.LogWarning(ex, "Tracker sync failed for board {BoardId}", board.Id);
-                if (ex is IssueListIncompleteException)
-                    seen?.Notices.Add(ex.Message);
+                if (seen is not null)
+                    seen.IncompleteCandidateList = ex is IssueListIncompleteException
+                        ? ex.Message
+                        : "Issue list failed.";
                 continue;
             }
 

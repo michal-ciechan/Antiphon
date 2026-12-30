@@ -193,6 +193,7 @@ public partial class TrackerBidirectionalSyncTests
         public int FailListPage { get; set; }
         /// <summary>How many times <see cref="FailListPage"/> fails before it answers.</summary>
         public int FailListPageTimes { get; set; } = int.MaxValue;
+        public int CompleteListsBeforeFailure { get; set; }
         /// <summary>CARD-2882: every page offers another, so the reader is the one that stops.</summary>
         public bool RepeatNext { get; set; }
         /// <summary>How many of the next lists of open issues fail.</summary>
@@ -330,16 +331,17 @@ public partial class TrackerBidirectionalSyncTests
                 return Json(Array.Empty<object>());
             if (path.Split("/issues/") is [_, var number])
                 return Issues[int.Parse(number)]();
-            if (path.Contains("state=all"))
+            var allStates = path.Contains("state=all", StringComparison.Ordinal);
+            if (allStates && (Confirm is not null || !ExportEnabled))
                 return Confirm?.Invoke() ?? Json(new[] { Payload(99, "open", Repository) });
 
-            if (ListingFailures > 0)
+            if (!allStates && ListingFailures > 0)
             {
                 ListingFailures--;
                 return Status(HttpStatusCode.BadGateway);
             }
 
-            if (PullRequestPad > 0 || FailListPage > 0 || RepeatNext)
+            if (!allStates && (PullRequestPad > 0 || FailListPage > 0 || RepeatNext))
                 return await PagedListAsync(request, ct);
 
             var open = new List<JsonElement>();
@@ -347,7 +349,7 @@ public partial class TrackerBidirectionalSyncTests
                 .Where(r => r.IsSuccessStatusCode))
             {
                 var element = JsonSerializer.Deserialize<JsonElement>(await issue.Content.ReadAsStringAsync(ct));
-                if (element.TryGetProperty("state", out var state) && state.GetString() == "open"
+                if (element.TryGetProperty("state", out var state) && (allStates || state.GetString() == "open")
                     && element.GetProperty("repository_url").GetString()!.EndsWith("/" + Repository))
                     open.Add(element);
             }
@@ -358,7 +360,7 @@ public partial class TrackerBidirectionalSyncTests
         private async Task<HttpResponseMessage> PagedListAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var page = ListPage(request);
-            if (FailListPage == page && FailListPageTimes-- > 0)
+            if (FailListPage == page && CompleteListsBeforeFailure-- <= 0 && FailListPageTimes-- > 0)
                 return Status(HttpStatusCode.BadGateway);
             if (RepeatNext)
                 return WithNext(request, page, Json(new[] { PullRequest(page) }));

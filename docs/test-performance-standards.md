@@ -225,6 +225,24 @@ The rollout check reads the completed fixture in process. Residue checks use WMI
 with a five-second observation window and 250 ms between samples, with no new
 CLI starts or per-case setup. The legacy batch case still tests the stock npm shim.
 
+For CARD-2893, the changed cases start zero child processes in setup, execution
+and cleanup on either OS, so they add zero Windows launch cost. They share the
+existing PostgreSQL template, clone once per direct case and share one TestServer
+across the HTTP cases. Direct seeds need one board, one eligible card and at most
+two context scopes for the claim race. The fake handler supplies the existing page
+cap without creating hundreds of issues. A save interceptor, recorded HTTP
+outcomes and a request gate replace crash replay and sleeps. Assertions check the
+saved claim, remote issue count, resulting link and HTTP outcome.
+
+The normal run keeps the existing two active listings and adds one staged read of
+claims for the export candidates. A board with an unresolved claim shares one
+bounded all-states listing across its pending cards. Marker matching indexes the
+cards and makes one pass over each listing. Direct cases own their clones and
+fake HTTP state. The endpoint cases share a host and run serially under their
+existing class guard. The selection needs one build per project at each proved
+SHA, with incremental reuse across SHAs. The two-case red filter and the named
+Final class filters keep execution to the regression and its affected callers.
+
 CARD-2883 adds zero child starts per case in setup, execution or cleanup on
 either OS. The existing shared database fixture isolates seeded rows by schema.
 Other cases use in-process stores, HTTP handlers and a scripted WebSocket.

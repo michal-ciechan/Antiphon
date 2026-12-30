@@ -26,4 +26,5 @@ public enum AuditEventType
     BootPromptDelivery = 18,
     QueueDeliveryPendingReport = 19,
     QueueDelivery = 20,
+    TrackerIssueCreationAttempt = 21,
 }

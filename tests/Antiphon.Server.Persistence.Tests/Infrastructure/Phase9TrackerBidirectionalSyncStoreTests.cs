@@ -3,6 +3,7 @@ using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Shouldly;
 using TUnit.Core;
 
@@ -11,6 +12,28 @@ namespace Antiphon.Tests.Infrastructure;
 [Category("Integration")]
 public sealed class Phase9TrackerBidirectionalSyncStoreTests
 {
+    [Test]
+    public async Task Only_one_context_can_commit_an_issue_creation_attempt_for_a_card()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var options = TestDbFixture.CreateDbContextOptions(schema.ConnectionString);
+        await using var first = new AppDbContext(options);
+        await using var other = new AppDbContext(options);
+        var card = Seed(first, TrackerKind.GitHubIssues).Card;
+        await first.SaveChangesAsync();
+
+        var winner = new TrackerBidirectionalSyncStore(first);
+        var loser = new TrackerBidirectionalSyncStore(other);
+        winner.AddIssueCreationAttempt(card, card.CreatedAt);
+        loser.AddIssueCreationAttempt(card, card.CreatedAt);
+        (await loser.ReadIssueCreationAttemptsAsync([card.Id], default)).ShouldBeEmpty();
+
+        await first.SaveChangesAsync();
+        var conflict = await Should.ThrowAsync<DbUpdateException>(() => other.SaveChangesAsync());
+        conflict.InnerException.ShouldBeOfType<PostgresException>().SqlState.ShouldBe(PostgresErrorCodes.UniqueViolation);
+        (await winner.ReadIssueCreationAttemptsAsync([card.Id], default)).ShouldBe([card.Id]);
+    }
+
     [Test]
     public async Task Tracked_boards_skip_Internal_and_load_their_cards_with_refs_columns_and_revisions()
     {

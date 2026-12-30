@@ -60,6 +60,8 @@ public class TrackerSyncEndpointTests
         var cardIds = await db.Cards.Where(c => boardIds.Contains(c.BoardId)).Select(c => c.Id).ToListAsync();
         await db.CardComments.Where(c => cardIds.Contains(c.CardId)).ExecuteDeleteAsync();
         await db.CardRevisions.Where(r => cardIds.Contains(r.CardId)).ExecuteDeleteAsync();
+        await db.AuditRecords.Where(r => r.EventType == AuditEventType.TrackerIssueCreationAttempt
+            && cardIds.Contains(r.Id)).ExecuteDeleteAsync();
         await db.ExternalIssueRefs.Where(r => cardIds.Contains(r.CardId)).ExecuteDeleteAsync();
         await db.Cards.Where(c => boardIds.Contains(c.BoardId)).ExecuteDeleteAsync();
         await db.BoardWorkflowDefinitions.Where(d => boardIds.Contains(d.BoardId)).ExecuteDeleteAsync();
@@ -91,32 +93,41 @@ public class TrackerSyncEndpointTests
     }
 
     [Test]
-    public async Task Concurrent_requests_at_same_board_only_one_runs_sync_other_gets_409()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Concurrent_requests_for_one_board_create_one_issue(bool globalFirst)
     {
-        var board = await SeedBoardAsync(TrackerKind.GitHubIssues);
+        var board = await SeedBoardAsync(TrackerKind.GitHubIssues, export: true);
         _factory.Tracker.ArmGate();
         using var client = _factory.CreateClient();
 
-        var first = client.PostAsync($"/api/boards/{board.Id}/tracker/sync", content: null);
-        await _factory.Tracker.WaitUntilEnteredAsync(TimeSpan.FromSeconds(10));
+        var boardUrl = $"/api/boards/{board.Id}/tracker/sync";
+        var first = client.PostAsync(globalFirst ? "/api/tracker-sync/run" : boardUrl, content: null);
+        try
+        {
+            await _factory.Tracker.WaitUntilEnteredAsync(TimeSpan.FromSeconds(10));
+            using var second = await client.PostAsync(boardUrl, content: null);
+            second.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            (await second.Content.ReadAsStringAsync()).ShouldContain("Sync already running");
+            _factory.Tracker.SyncEntries.ShouldBe(1);
+            _factory.Tracker.CreateIssueCalls.ShouldBe(0);
+        }
+        finally
+        {
+            _factory.Tracker.ReleaseGate();
+            await first;
+        }
 
-        var second = await client.PostAsync($"/api/boards/{board.Id}/tracker/sync", content: null);
-        second.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        var secondBody = await second.Content.ReadAsStringAsync();
-        secondBody.ShouldContain("Sync already running");
-
-        // While the first request holds the per-board lock, only one adapter entry exists.
-        _factory.Tracker.SyncEntries.ShouldBe(1);
-
-        _factory.Tracker.ReleaseGate();
-        var firstResponse = await first;
+        using var firstResponse = await first;
         firstResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
         var summary = (await firstResponse.Content.ReadFromJsonAsync<TrackerSyncRunResult>(Json))!;
-        summary.Boards.Count.ShouldBe(1);
+        summary.Boards.ShouldHaveSingleItem().Creates.ShouldBe(1);
         summary.ConcurrentRunSkipped.ShouldBeFalse();
+        _factory.Tracker.CreateIssueCalls.ShouldBe(1);
 
-        // The 409 never acquired the board lock, so it never entered the adapter.
-        _factory.Tracker.FetchCandidatesCalls.ShouldBeGreaterThanOrEqualTo(1);
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        (await db.ExternalIssueRefs.SingleAsync(r => r.Card.BoardId == board.Id)).ExternalId.ShouldBe("acme/app#1");
     }
 
     [Test]
@@ -243,7 +254,7 @@ public class TrackerSyncEndpointTests
     }
 
     private async Task<Board> SeedBoardAsync(
-        TrackerKind kind, string? notifyChannel = null, bool linkIssue = false)
+        TrackerKind kind, string? notifyChannel = null, bool linkIssue = false, bool export = false)
     {
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -300,6 +311,8 @@ public class TrackerSyncEndpointTests
                 "  repository: acme/app",
                 "  active_states: [open]"
             };
+            if (export)
+                lines.Add("  sync_out_create: true");
             if (notifyChannel is not null)
                 lines.Add($"  notify_channel: {notifyChannel}");
             lines.Add("---");
@@ -322,7 +335,7 @@ public class TrackerSyncEndpointTests
         db.Projects.Add(project);
         await db.SaveChangesAsync();
 
-        if (linkIssue)
+        if (linkIssue || export)
         {
             // A tracked issue for the inbound comment to attach to — the only way a run through
             // the gating adapter produces a real change.
@@ -342,20 +355,23 @@ public class TrackerSyncEndpointTests
                 UpdatedAt = now
             };
             db.Cards.Add(card);
-            db.ExternalIssueRefs.Add(new ExternalIssueRef
+            if (linkIssue)
             {
-                Id = Guid.NewGuid(),
-                CardId = card.Id,
-                TrackerKind = TrackerKind.GitHubIssues,
-                ExternalId = "acme/app#1",
-                ExternalKey = "#1",
-                Url = "https://github.test/acme/app/issues/1",
-                RawPayloadJson = "{}",
-                LastSyncedAt = now,
-                Origin = ExternalIssueOrigin.ExternalImport,
-                LastKnownExternalState = "open",
-                LastRevisionSynced = 0
-            });
+                db.ExternalIssueRefs.Add(new ExternalIssueRef
+                {
+                    Id = Guid.NewGuid(),
+                    CardId = card.Id,
+                    TrackerKind = TrackerKind.GitHubIssues,
+                    ExternalId = "acme/app#1",
+                    ExternalKey = "#1",
+                    Url = "https://github.test/acme/app/issues/1",
+                    RawPayloadJson = "{}",
+                    LastSyncedAt = now,
+                    Origin = ExternalIssueOrigin.ExternalImport,
+                    LastKnownExternalState = "open",
+                    LastRevisionSynced = 0
+                });
+            }
             await db.SaveChangesAsync();
         }
 
@@ -418,10 +434,12 @@ public sealed class GatingBidirectionalTracker(TrackerKind kind) : IBidirectiona
     private TaskCompletionSource? _entered;
     private TaskCompletionSource? _release;
     private int _syncEntries;
+    private int _createIssueCalls;
 
     public TrackerKind Kind { get; } = kind;
     public int FetchCandidatesCalls { get; private set; }
     public int SyncEntries => Volatile.Read(ref _syncEntries);
+    public int CreateIssueCalls => Volatile.Read(ref _createIssueCalls);
     public ConcurrentBag<(string ExternalId, string Body)> PostCommentCalls { get; } = [];
 
     public void ArmGate()
@@ -443,6 +461,7 @@ public sealed class GatingBidirectionalTracker(TrackerKind kind) : IBidirectiona
         }
 
         Interlocked.Exchange(ref _syncEntries, 0);
+        Interlocked.Exchange(ref _createIssueCalls, 0);
         FetchCandidatesCalls = 0;
         PostCommentCalls.Clear();
         CommentsSince = [];
@@ -469,7 +488,8 @@ public sealed class GatingBidirectionalTracker(TrackerKind kind) : IBidirectiona
 
     private async Task EnterGateAsync(CancellationToken ct)
     {
-        Interlocked.Increment(ref _syncEntries);
+        if (Interlocked.Increment(ref _syncEntries) != 1)
+            return;
         TaskCompletionSource? entered;
         TaskCompletionSource? release;
         lock (_gateLock)
@@ -536,10 +556,13 @@ public sealed class GatingBidirectionalTracker(TrackerKind kind) : IBidirectiona
         Task.CompletedTask;
 
     public Task<TrackedIssue> CreateIssueAsync(
-        IssueTrackerConfig config, string title, string body, IReadOnlyList<string> labels, CancellationToken ct) =>
-        Task.FromResult(new TrackedIssue(
+        IssueTrackerConfig config, string title, string body, IReadOnlyList<string> labels, CancellationToken ct)
+    {
+        Interlocked.Increment(ref _createIssueCalls);
+        return Task.FromResult(new TrackedIssue(
             "acme/app#1", "#1", title, body, "open", 0, labels, [],
             "https://github.test/acme/app/issues/1", "{}"));
+    }
 
     public Task UpdateIssueContentAsync(
         IssueTrackerConfig config, string externalId, string title, string body, CancellationToken ct) =>

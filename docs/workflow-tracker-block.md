@@ -127,6 +127,18 @@ Work on {{ issue.identifier }}.
   exception, never a failed sync, because the writes have already committed. A per-board
   `error` is not a change and is never announced; `github-sync` exits 1 for it instead.
 
+## GitHub export recovery (CARD-2893)
+
+On boards with `sync_out_create: true`, an incomplete issue listing pauses new
+GitHub issue creation for that board for one sync. The result includes one notice
+for the pause. The next complete sync can export eligible cards.
+
+Before sending a create request, the server records an attempt for the card.
+If it cannot save the resulting link, the next complete sync looks for the
+existing card GUID marker in the issue body. Recovery can also find closed
+issues. A matching issue is linked to the card. An unconfirmed attempt is held
+when GitHub cannot establish the match, and the sync result names the hold.
+
 ## Comment identity and echoes (CARD-0436)
 
 Discussion markers identify stored CardComments and repair their external ID/URL links on

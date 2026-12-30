@@ -77,6 +77,7 @@ public sealed class TrackerBidirectionalSyncService
             }
 
             var stored = new List<TrackerSyncChange>();
+            var skips = new List<string>();
             try
             {
                 // A failed board took the tracked state of the others with it: read this one again.
@@ -84,7 +85,7 @@ public sealed class TrackerBidirectionalSyncService
                     ? (await _store.LoadTrackedBoardsAsync(listed.Id, ct)).SingleOrDefault()
                     : listed;
                 if (board is not null)
-                    results.Add(await SyncBoardAsync(board, now, stored, ct));
+                    results.Add(await SyncBoardAsync(board, now, stored, skips, ct));
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
@@ -93,7 +94,7 @@ public sealed class TrackerBidirectionalSyncService
                 // after it was reported as failed, and a row that cannot be saved must not fail the next board too.
                 _unitOfWork.Discard();
                 forgotten = true;
-                results.Add(FailedBoard(listed, stored, ex.Message));
+                results.Add(FailedBoard(listed, stored, skips, ex.Message));
             }
             finally
             {
@@ -108,7 +109,8 @@ public sealed class TrackerBidirectionalSyncService
     /// CARD-2870: what was saved or sent before the board failed stays so, and the next run does not find it again. Only
     /// this result can announce it.
     /// </summary>
-    private static TrackerSyncBoardResult FailedBoard(Board board, List<TrackerSyncChange> stored, string error)
+    private static TrackerSyncBoardResult FailedBoard(
+        Board board, List<TrackerSyncChange> stored, List<string> skips, string error)
     {
         int Count(TrackerSyncChangeKind kind) => stored.Count(c => c.Kind == kind);
         return new TrackerSyncBoardResult(
@@ -118,7 +120,7 @@ public sealed class TrackerBidirectionalSyncService
             LabelsChanged: Count(TrackerSyncChangeKind.LabelsChanged),
             StateChanges: Count(TrackerSyncChangeKind.ClosedOnGitHub) + Count(TrackerSyncChangeKind.ReopenedOnGitHub),
             Creates: Count(TrackerSyncChangeKind.Created),
-            Skips: [], Error: error)
+            Skips: skips, Error: error)
         {
             ExternalReopens = Count(TrackerSyncChangeKind.ReopenedFromGitHub),
             StatusAdvances = Count(TrackerSyncChangeKind.MovedFromGitHub),
@@ -129,9 +131,8 @@ public sealed class TrackerBidirectionalSyncService
     /// <param name="stored">CARD-0171: itemised record of what this run changed on this board (a notification is
     /// addressed per board). An entry is added only once it is saved or public, so it holds when the board fails.</param>
     private async Task<TrackerSyncBoardResult> SyncBoardAsync(
-        Board board, DateTime utcNow, List<TrackerSyncChange> stored, CancellationToken ct)
+        Board board, DateTime utcNow, List<TrackerSyncChange> stored, List<string> skips, CancellationToken ct)
     {
-        var skips = new List<string>();
         if (!IssueTrackerConfigParser.TryParse(board, out var config, out var error) || config is null)
         {
             skips.Add(error ?? "tracker config unavailable");
@@ -174,22 +175,21 @@ public sealed class TrackerBidirectionalSyncService
 
         // Fresh issues list for create orphan pre-check + label/state current
         IReadOnlyList<TrackedIssue> pulledIssues = [];
+        var listFailure = seen.IncompleteCandidateList;
         try
         {
             pulledIssues = await bi.FetchCandidatesAsync(config, ct);
+            listFailure ??= bi.ListLimitNotice;
         }
-        catch (IssueListIncompleteException ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Issue re-fetch for board {BoardId} failed during bidirectional push", board.Id);
-            // The first read of this run may have stopped at the same place.
-            if (!skips.Contains(ex.Message))
-                skips.Add(ex.Message);
+            listFailure ??= ex is IssueListIncompleteException ? ex.Message : "Issue re-fetch failed.";
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogWarning(ex, "Issue re-fetch for board {BoardId} failed during bidirectional push", board.Id);
-            skips.Add("issue re-fetch failed");
-        }
+
+        var exportEnabled = IsSyncOutCreateEnabled(config);
+        if (listFailure is not null)
+            skips.Add(exportEnabled ? $"{listFailure} GitHub issue creation skipped for this run." : listFailure);
 
         // IN reopen arm (cursor-proven external reopen of a terminal card)
         var pulled = new List<TrackerSyncChange>();
@@ -224,8 +224,9 @@ public sealed class TrackerBidirectionalSyncService
             board, bi, config, refsByExternalId, pulledIssues, seen.Closed, utcNow, stored, skips, refused, ct);
 
         // (4) creates
-        var creates = await CreateMissingIssuesAsync(
-            board, bi, config, refsByExternalId, pulledIssues, utcNow, stored, ct);
+        var creates = exportEnabled
+            ? await CreateMissingIssuesAsync(board, bi, config, pulledIssues, listFailure is not null, utcNow, stored, skips, ct)
+            : 0;
 
         await _unitOfWork.SaveAsync(ct);
         await _eventBus.PublishToAllAsync("BoardChanged", new { boardId = board.Id }, ct);
@@ -687,73 +688,67 @@ public sealed class TrackerBidirectionalSyncService
         Board board,
         IBidirectionalIssueTracker tracker,
         IssueTrackerConfig config,
-        IReadOnlyDictionary<string, ExternalIssueRef> refsByExternalId,
         IReadOnlyList<TrackedIssue> pulledIssues,
+        bool incompleteList,
         DateTime utcNow,
         List<TrackerSyncChange> changes,
+        List<string> skips,
         CancellationToken ct)
     {
-        if (!IsSyncOutCreateEnabled(config))
-            return 0;
-
         var watermark = ResolveExportWatermark(board, config);
         if (watermark is null)
             return 0;
 
-        // Orphan pre-check: GH issues with card markers but no ref
-        var relinked = new List<TrackerSyncChange>();
-        foreach (var issue in pulledIssues)
-        {
-            if (refsByExternalId.ContainsKey(issue.ExternalId))
-                continue;
-            if (!TrackerSyncMarkers.TryReadCardMarker(issue.Description, out var markedCardId))
-                continue;
-
-            var card = board.Cards.FirstOrDefault(c => c.Id == markedCardId);
-            if (card is null || card.ExternalIssueRef is not null)
-                continue;
-
-            var linked = new ExternalIssueRef
-            {
-                Id = Guid.NewGuid(),
-                CardId = card.Id,
-                TrackerKind = config.Kind,
-                ExternalId = issue.ExternalId,
-                ExternalKey = issue.ExternalKey,
-                Url = issue.Url,
-                RawPayloadJson = string.IsNullOrWhiteSpace(issue.RawPayloadJson) ? "{}" : issue.RawPayloadJson,
-                LastSyncedAt = utcNow,
-                Origin = ExternalIssueOrigin.AntiphonExport,
-                LastKnownExternalState = issue.State,
-                LastRevisionSynced = card.RevisionCount,
-                LastOutboundSyncedAt = utcNow,
-                Card = card
-            };
-            card.ExternalIssueRef = linked;
-            _store.AddExternalIssueRef(linked);
-            // Linked, not duplicated. Counted in `creates`, so it must contribute a change too: Changes.Count > 0 stays
-            // equivalent to the counter sum.
-            relinked.Add(Change(TrackerSyncChangeKind.Created, linked));
-        }
-
+        var cardsById = board.Cards.ToDictionary(c => c.Id);
+        var linkedIssueIds = board.Cards.Where(c => c.ExternalIssueRef is not null)
+            .Select(c => c.ExternalIssueRef!.ExternalId).ToHashSet(StringComparer.Ordinal);
+        var ambiguousCards = new HashSet<Guid>();
+        var relinked = StageMarkedLinks(pulledIssues, cardsById, linkedIssueIds, ambiguousCards, config.Kind, utcNow);
         if (relinked.Count > 0)
             await _unitOfWork.SaveAsync(ct);
         changes.AddRange(relinked);
         var creates = relinked.Count;
+        if (incompleteList)
+            return creates;
 
-        var linkedIds = board.Cards
-            .Where(c => c.ExternalIssueRef is not null)
-            .Select(c => c.Id)
-            .ToHashSet();
+        var candidates = board.Cards.Where(c => c.ArchivedAt is null
+                && !c.BoardColumn.IsTerminal
+                && c.Status is not (CardStatus.Done or CardStatus.Canceled)
+                && c.ExternalIssueRef is null
+                && c.CreatedAt >= watermark.Value)
+            .ToArray();
+        if (candidates.Length == 0)
+            return creates;
 
-        foreach (var card in board.Cards
-                     .Where(c => c.ArchivedAt is null
-                                 && !c.BoardColumn.IsTerminal
-                                 && c.Status is not (CardStatus.Done or CardStatus.Canceled)
-                                 && !linkedIds.Contains(c.Id)
-                                 && c.ExternalIssueRef is null
-                                 && c.CreatedAt >= watermark.Value))
+        var attempted = await _store.ReadIssueCreationAttemptsAsync(candidates.Select(c => c.Id).ToArray(), ct);
+        if (attempted.Count > 0)
         {
+            var (recovered, failure) = await RecoverIssueCreationsAsync(
+                tracker, config, cardsById, linkedIssueIds, attempted, ambiguousCards, utcNow, ct);
+            changes.AddRange(recovered);
+            creates += recovered.Count;
+            if (failure is not null)
+            {
+                skips.Add($"{failure} GitHub issue creation skipped for this run.");
+                return creates;
+            }
+        }
+
+        foreach (var card in candidates)
+        {
+            if (card.ExternalIssueRef is not null)
+                continue;
+            if (ambiguousCards.Contains(card.Id))
+            {
+                skips.Add($"{card.Identifier}: Several GitHub issues carry this card's marker. Issue creation skipped.");
+                continue;
+            }
+            if (attempted.Contains(card.Id))
+            {
+                skips.Add($"{card.Identifier}: An earlier GitHub issue creation is unconfirmed. No matching issue marker was found.");
+                continue;
+            }
+
             var labels = BoardService.ParseLabels(card.LabelsJson)
                 .Where(l => !CardDiagnosisLabels.IsDiagnosisLabel(l))
                 .ToList();
@@ -763,36 +758,22 @@ public sealed class TrackerBidirectionalSyncService
 
             var body = TrackerSyncMarkers.AppendCardMarkerFooter(
                 card.Description, card.Id, card.Identifier, boardLink: null);
+            _store.AddIssueCreationAttempt(card, utcNow);
             await _unitOfWork.SaveAsync(ct);
+
             TrackedIssue created;
             try
             {
                 created = await tracker.CreateIssueAsync(config, card.Title, body, labels, ct);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 _logger.LogWarning(ex, "Create issue failed for card {CardId}", card.Id);
+                skips.Add($"{card.Identifier}: GitHub issue creation could not be confirmed.");
                 continue;
             }
 
-            var issueRef = new ExternalIssueRef
-            {
-                Id = Guid.NewGuid(),
-                CardId = card.Id,
-                TrackerKind = config.Kind,
-                ExternalId = created.ExternalId,
-                ExternalKey = created.ExternalKey,
-                Url = created.Url,
-                RawPayloadJson = string.IsNullOrWhiteSpace(created.RawPayloadJson) ? "{}" : created.RawPayloadJson,
-                LastSyncedAt = utcNow,
-                Origin = ExternalIssueOrigin.AntiphonExport,
-                LastKnownExternalState = "open",
-                LastRevisionSynced = card.RevisionCount,
-                LastOutboundSyncedAt = utcNow,
-                Card = card
-            };
-            card.ExternalIssueRef = issueRef;
-            _store.AddExternalIssueRef(issueRef);
+            var issueRef = StageExportLink(card, created, config.Kind, utcNow);
             // The issue is public: its link is saved before the next call can fail (CARD-2866).
             await _unitOfWork.SaveAsync(CancellationToken.None);
             creates++;
@@ -800,6 +781,98 @@ public sealed class TrackerBidirectionalSyncService
         }
 
         return creates;
+    }
+
+    private async Task<(List<TrackerSyncChange> Links, string? Failure)> RecoverIssueCreationsAsync(
+        IBidirectionalIssueTracker tracker,
+        IssueTrackerConfig config,
+        IReadOnlyDictionary<Guid, Card> cardsById,
+        HashSet<string> linkedIssueIds,
+        HashSet<Guid> attempted,
+        HashSet<Guid> ambiguousCards,
+        DateTime utcNow,
+        CancellationToken ct)
+    {
+        IReadOnlyList<TrackedIssue> issues;
+        try
+        {
+            // An issue can be closed between the POST and the next sync, outside the board's active states.
+            issues = await tracker.FetchByStatesAsync(config, ["all"], ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "GitHub issue creation recovery list failed");
+            return ([], ex is IssueListIncompleteException ? ex.Message : "GitHub issue creation recovery list failed.");
+        }
+
+        var listFailure = tracker.ListLimitNotice;
+        var pending = attempted.ToDictionary(id => id, id => cardsById[id]);
+        var links = StageMarkedLinks(issues, pending, linkedIssueIds, ambiguousCards, config.Kind, utcNow);
+        if (links.Count > 0)
+            await _unitOfWork.SaveAsync(ct);
+        return (links, listFailure);
+    }
+
+    private List<TrackerSyncChange> StageMarkedLinks(
+        IReadOnlyList<TrackedIssue> issues,
+        IReadOnlyDictionary<Guid, Card> cards,
+        HashSet<string> linkedIssueIds,
+        HashSet<Guid> ambiguousCards,
+        TrackerKind kind,
+        DateTime utcNow)
+    {
+        var matches = new Dictionary<Guid, TrackedIssue?>();
+        foreach (var issue in issues)
+        {
+            if (linkedIssueIds.Contains(issue.ExternalId)
+                || !TrackerSyncMarkers.TryReadCardMarker(issue.Description, out var cardId)
+                || !cards.TryGetValue(cardId, out var card)
+                || card.ExternalIssueRef is not null)
+                continue;
+
+            // Conflicting markers cannot establish which issue to link.
+            if (!matches.TryAdd(cardId, issue) && matches[cardId]?.ExternalId != issue.ExternalId)
+                matches[cardId] = null;
+        }
+
+        var links = new List<TrackerSyncChange>();
+        foreach (var (cardId, issue) in matches)
+        {
+            if (issue is null)
+            {
+                ambiguousCards.Add(cardId);
+                continue;
+            }
+
+            linkedIssueIds.Add(issue.ExternalId);
+            var issueRef = StageExportLink(cards[cardId], issue, kind, utcNow);
+            links.Add(Change(TrackerSyncChangeKind.Created, issueRef));
+        }
+
+        return links;
+    }
+
+    private ExternalIssueRef StageExportLink(Card card, TrackedIssue issue, TrackerKind kind, DateTime utcNow)
+    {
+        var linked = new ExternalIssueRef
+        {
+            Id = Guid.NewGuid(),
+            CardId = card.Id,
+            TrackerKind = kind,
+            ExternalId = issue.ExternalId,
+            ExternalKey = issue.ExternalKey,
+            Url = issue.Url,
+            RawPayloadJson = string.IsNullOrWhiteSpace(issue.RawPayloadJson) ? "{}" : issue.RawPayloadJson,
+            LastSyncedAt = utcNow,
+            Origin = ExternalIssueOrigin.AntiphonExport,
+            LastKnownExternalState = issue.State,
+            LastRevisionSynced = card.RevisionCount,
+            LastOutboundSyncedAt = utcNow,
+            Card = card
+        };
+        card.ExternalIssueRef = linked;
+        _store.AddExternalIssueRef(linked);
+        return linked;
     }
 
     private static bool IsSyncOutCreateEnabled(IssueTrackerConfig config) =>

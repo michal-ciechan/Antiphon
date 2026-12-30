@@ -51,6 +51,22 @@ public sealed class TrackerBidirectionalSyncStore(AppDbContext db) : ITrackerBid
 
     public void AddExternalIssueRef(ExternalIssueRef issueRef) => db.ExternalIssueRefs.Add(issueRef);
 
+    public Task<HashSet<Guid>> ReadIssueCreationAttemptsAsync(Guid[] cardIds, CancellationToken ct) =>
+        db.AuditRecords
+            .Where(a => a.EventType == AuditEventType.TrackerIssueCreationAttempt && cardIds.Contains(a.Id))
+            .Select(a => a.Id)
+            .ToHashSetAsync(ct);
+
+    public void AddIssueCreationAttempt(Card card, DateTime utcNow) =>
+        db.AuditRecords.Add(new AuditRecord
+        {
+            // The card ID is the claim's primary key, so only one writer can commit it.
+            Id = card.Id,
+            EventType = AuditEventType.TrackerIssueCreationAttempt,
+            Summary = $"GitHub issue creation attempted for {card.Identifier}",
+            CreatedAt = utcNow
+        });
+
     public Task<List<Card>> ReadOtherQueuedCardsAsync(Guid agentId, Guid cardId, CancellationToken ct) =>
         OrchestratorStore.ReadOtherQueuedCardsAsync(db, agentId, cardId, ct);
 }
