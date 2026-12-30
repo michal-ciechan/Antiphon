@@ -17,7 +17,8 @@ public sealed class RetentionSettings
 
     public int SessionRetentionDays { get; set; } = 90;
 
-    public int TaskRetentionDays { get; set; } = 180;
+    /// <summary>CARD-2896. Keep task deletion off (0) until pruning can protect tasks still in use.</summary>
+    public int TaskRetentionDays { get; set; } = 0;
 
     /// <summary>
     /// Append-only subscription-usage samples (CARD-0143). Independent of session liveness —

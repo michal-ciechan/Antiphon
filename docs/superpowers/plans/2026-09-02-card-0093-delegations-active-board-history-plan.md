@@ -168,7 +168,7 @@ Line numbers as of `d8477506`.
 | Every terminal task sits in *Done* forever | Every terminal task from the last 7 days: 314 live | Decision 2 |
 | "50+ tasks a day" | ~40 / day over the last week (320 / 7); 113 in the last 24 h | Sixty-minute grace ⇒ ≤ ~5 chips typical |
 | Check-role tasks are hidden by default | Still true (`ListAsync` `Role != Check` unless `includeChecks`) | Untouched |
-| CARD-0044 retention is the wrong tool | Still true: `TaskRetentionDays` 180 is disk cleanup | Untouched |
+| CARD-0044 retention is the wrong tool | Disk cleanup is off by default (`TaskRetentionDays = 0`) until CARD-2896 protects tasks still in use | Untouched |
 | CARD-0092 should share the "running" signal | CARD-0092's plan landed today; joins through `AgentTask.Status` | Decision 5 |
 | Board story seeds the board's query | `DelegationsBoard.stories.tsx:39` seeds `agentTaskKeys.list()` (key `…,null,null`); the board reads `agentTaskKeys.list(false,{since:'default'})` (key `…,'default',null`) and `agentTaskKeys.summary()` is unseeded | **Pre-existing since `856372b2`, by key inspection: the `Board` story fetches live and shows a loader.** S2 fixes the seed; `docs/ui-screenshots/delegations-board--board.png` dates from 2026-08-07 |
 | `TaskTree` empty text | "No delegated tasks yet. Start one with New task…" (`TaskTree.tsx:29-32`) | Wrong once the board is active-only and 812 runs exist; S1 splits it |

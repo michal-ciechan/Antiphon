@@ -1046,3 +1046,16 @@ coverage; apply measured proposals through an ordinary reviewed change.
 ### CARD-2886, CARD-2884 and CARD-2887
 
 R11 for the new queue cases. No per-case CLI children on Linux or Windows, so the Windows process-start allowance is zero. The bridge uses the existing shared PostgreSQL template and clones one schema per case. A private inbox and in-process adapter let the cases overlap without a process limiter or shared queue lock. Seed the refunded row and the interrupted Sent state directly. Only the Fresh case needs an actual standing start. Two messages expose the batch fault. The 540-character suffixes cross the byte ceiling only together. The blocked disk uses handoff signals around one real filesystem deadline, set to one second in the test, without a sleep or poll. The assertions inspect bytes, attempts, sequences, attention and durable receipt outcomes. There are no Git calls or repeated file probes in the fixture before the outcome changes. The batch query reads the one wire in queue order once per note, so settling N notes can process N squared member texts. Delegation's character budget bounds each batch. The two direct rows share their project builds with caller rows on the same source. Compare the exact red methods and green class selections, including their argument rows, in the checkpoint TRX.
+
+### CARD-2896 task deletion hold
+
+The six new cases start zero CLI children on either OS (zero Windows launch allowance).
+They use the existing assembly's shared PostgreSQL template and serial bridge fixture.
+Only the deletion witness needs an isolated schema. It directly seeds one eligible task and
+one expired quota observation, then checks the same task with a positive override. Each
+query observes a new decision or a changed state. The seed is well beyond the cutoff.
+No timer tick, sleep, polling, process limiter or per-item scan is needed. The other cases
+read each shipped file once or exercise settings and hosted startup in process with the
+timer disabled. The focused pre-fix row took 4.18 seconds of test time, including 3.97
+seconds for the database case. Reuse the final retention build across the focused rerun
+and the direct classes. Inspect the two file arguments and both startup arguments in TRX.

@@ -108,7 +108,7 @@ NULL)`.
 
 - **`RetentionSettings`** (new, bound to `"Retention"` in `Program.cs`, next to
   `SupervisionSettings`/`AlertsSettings` at `Program.cs:130`): `TranscriptRetentionDays = 7`,
-  `QueuedMessageRetentionDays = 30`, `SessionRetentionDays = 90`, `TaskRetentionDays = 180`,
+  `QueuedMessageRetentionDays = 30`, `SessionRetentionDays = 90`, `TaskRetentionDays = 0`,
   `SweepHours = 6`. Convention: a value `<= 0` disables that table's pass (an explicit off-switch,
   unlike the audit knob's silent deadness the card complains about).
 - **`DataRetentionService`** (scoped, `TimeProvider`-injected like `AgentSupervisorService`): one
@@ -143,15 +143,14 @@ session view and the check-in `CallerIsListeningAsync` probe of the parent sessi
 
 Delete a session row when: terminal status; `LastSeenAt < now − SessionRetentionDays` (90); not any
 agent's `PersistentSessionId`; and **no surviving `AgentTask` references it** via `AgentSessionId`
-*or* `ParentSessionId`. The last exclusion makes the windows self-sequencing: a session outlives
-its tasks' 180d window automatically, then becomes eligible on a later sweep — no cross-table date
-arithmetic. (A handful of tasks already reference no existing session today, from pre-retention
+*or* `ParentSessionId`. A session stays while any such task survives, including while task
+deletion is disabled. (A handful of tasks already reference no existing session today, from pre-retention
 manual deletions, and the UI survives it — but new danglings should not be manufactured.)
 
-## 5. Slice 3 — AgentTasks (180d, whole trees only)
+## 5. Slice 3 — AgentTasks (off by default, whole trees only)
 
-The task tree is the durable delegation ledger (goal, verdict, report path, stamped cost) — the
-card is right that it deserves a longer window: **180 days**, configurable. Rules:
+CARD-2896 supersedes the original 180-day default. Keep `Retention:TaskRetentionDays` at **0**
+until pruning protects tasks still in use. A positive override enables the following rules.
 
 - A tree qualifies only when **every** task sharing its `RootTaskId` is terminal
   (`Succeeded/Failed/Canceled` — never `Queued/Dispatched/Working/Blocked`) and the tree's newest
@@ -162,8 +161,7 @@ card is right that it deserves a longer window: **180 days**, configurable. Rule
 - Delete children-first (order by `Depth` descending, or per-tree in one transaction) so Restrict
   never fires. `AgentTaskEvents` cascade (`:1308`).
 - Cost reporting: each task row carries its own stamped `CostUsd`/token totals (rolled up at settle
-  time), so any dashboard summing history simply loses visibility past 180d — stated trade, and the
-  knob is per-table if half a year is ever too short.
+  time). Deleting a tree removes those totals from dashboards that sum task history.
 
 ## 6. Slice 4 — the audit knob that only looks wired
 
