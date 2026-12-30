@@ -1,6 +1,7 @@
 using System.Net.WebSockets;
 using System.Text.Json;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Entities;
@@ -202,6 +203,77 @@ public sealed class PhoneHomeCatchUpTests
         (await RowsAsync()).ShouldBeEmpty();
     }
 
+    [Test]
+    public async Task A_session_that_ended_during_the_outage_is_read_before_dispatch_opens()
+    {
+        // Reconciliation closes such a row from the List alone once the runner is eligible, and the dead-session
+        // sweep then fails the task without another read, because the end is proven.
+        await using var world = await World.CreateAsync();
+        await using var peer = await world.Host.ConnectPeerAsync();
+        var history = world.Seed(peer, 3, ended: true);
+        var late = world.Seed(peer, 1, ended: true, closed: false).Single();
+        await world.Db.SaveChangesAsync();
+        peer.SilentWhen(f => f.Operation == PhoneHomeOperation.Transcript && Requested(f) == history[0]);
+
+        (await world.Pump.RunCycleAsync(world.Stop.Token)).ShouldBeTrue();
+        (await world.RowsAsync(late)).ShouldBe([Key(late, 1)], "its last records must be stored before anyone may judge it");
+        (await world.RowsAsync(history[1])).ShouldBeEmpty("closed history still waits behind eligibility");
+    }
+
+    [Test]
+    public async Task Screen_output_of_a_replayed_session_is_complete_while_history_still_runs()
+    {
+        // Agent mentions exist only in this output, so what is dropped here is never routed.
+        await using var world = await World.CreateAsync();
+        await using var peer = await world.Host.ConnectPeerAsync();
+        var live = await world.Host.WaitLiveAsync();
+        var history = world.Seed(peer, 1, ended: true);
+        var working = world.Seed(peer, 1).Single();
+        await world.Db.SaveChangesAsync();
+        peer.SilentWhen(f => f.Operation == PhoneHomeOperation.Transcript && Requested(f) == history[0]);
+        (await world.Pump.RunCycleAsync(world.Stop.Token)).ShouldBeTrue();
+
+        for (var i = 1; i <= 300; i++) await OutputAsync(peer, working, i);
+        await UntilAsync(() => live.ReceivedEvents == 300 && live.PendingEvents == 0, "the burst is observed");
+        world.OutputDeltas(working).ShouldBe(300);
+        var accounting = live.AccountingSnapshot();
+        accounting.ReleasedEvents.ShouldBe(accounting.ReceivedEvents);
+        accounting.ReleasedPayloadBytes.ShouldBe(accounting.ReceivedPayloadBytes);
+    }
+
+    [Test]
+    public async Task A_lease_that_lapses_as_recovery_is_published_does_not_strand_history()
+    {
+        var reader = new StatusReader();
+        await using var world = await World.CreateAsync(reader);
+        await using var peer = await world.Host.ConnectPeerAsync();
+        var live = await world.Host.WaitLiveAsync();
+        var history = world.Seed(peer, 1, ended: true).Single();
+        var working = world.Seed(peer, 1).Single();
+        await world.Db.SaveChangesAsync();
+        peer.ReplyAsync = frame =>
+        {
+            if (frame.Operation == PhoneHomeOperation.Transcript && Requested(frame) == working)
+                world.Clock.Advance(TimeSpan.FromSeconds(91));
+            return Task.FromResult<PhoneHomeFrame?>(null);
+        };
+        reader.Changed = () => world.Host.Directory.Status(world.Host.AllowedRunnerId);
+
+        await world.Pump.RunCycleAsync(world.Stop.Token);
+        live.DispatchEligible.ShouldBeFalse("the lease ran out before the first reader looked");
+        await peer.EmitTranscriptAsync(Entry(history, 2), peer.Epoch);
+        await UntilAsync(async () => (await world.RowsAsync(history)).Length == 2 && live.PendingEvents == 0,
+            "history is read and its held events are released");
+        await peer.EmitAsync(new(PhoneHomeFrameKind.Heartbeat, peer.Epoch, Guid.Empty));
+        await UntilAsync(async () => await world.Pump.RunCycleAsync(world.Stop.Token), "the renewed lease recovers");
+    }
+
+    private sealed class StatusReader : IRunnerEligibilityObserver
+    {
+        public Action? Changed { get; set; }
+        void IRunnerEligibilityObserver.Changed(string runnerId) => Changed?.Invoke();
+    }
+
     private static Guid Requested(PhoneHomeFrame f) => f.Payload!.Value.GetProperty("sessionId").GetGuid();
     private static string Key(Guid id, int n) => $"{id:N}-{n}";
     private static RunnerTranscriptEvent Entry(Guid id, int n) =>
@@ -221,20 +293,20 @@ public sealed class PhoneHomeCatchUpTests
         public DateTime Generation { get; } = SessionGeneration.Normalize(DateTime.UtcNow);
         public CancellationTokenSource Stop { get; } = new();
 
-        public static async Task<World> CreateAsync()
+        public static async Task<World> CreateAsync(IRunnerEligibilityObserver? observer = null)
         {
             var w = new World();
             w._schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             var connection = w._schema.ConnectionString;
             w.Db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connection));
-            w.Host = await PhoneHomeTestHost.StartAsync(w.Clock, connectionString: connection);
+            w.Host = await PhoneHomeTestHost.StartAsync(w.Clock, connectionString: connection, observer: observer);
             w._runtime = await BridgeQueueHarness.CreateAsync(new() { ConnectionString = connection });
             w.Pump = new(w.Host.Directory, Options.Create(new PhoneHomeRunnerSettings { Enabled = true }),
                 w._runtime.Provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<PhoneHomeRecoveryPump>.Instance);
             return w;
         }
 
-        public Guid[] Seed(PhoneHomeScriptedPeer peer, int count, bool ended = false)
+        public Guid[] Seed(PhoneHomeScriptedPeer peer, int count, bool ended = false, bool closed = true)
         {
             var ids = Enumerable.Range(0, count).Select(_ => Guid.NewGuid()).ToArray();
             foreach (var id in ids)
@@ -242,7 +314,7 @@ public sealed class PhoneHomeCatchUpTests
                 Db.AgentSessions.Add(new AgentSession
                 {
                     Id = id, DefinitionName = "grok", AgentKind = AgentKind.Grok, Cwd = "/work", Cols = 80, Rows = 24,
-                    Status = ended ? SessionStatus.Stopped : SessionStatus.Running, CreatedAt = Generation,
+                    Status = ended && closed ? SessionStatus.Stopped : SessionStatus.Running, CreatedAt = Generation,
                     StartedAt = Generation, LastSeenAt = Generation, RunnerId = Host.AllowedRunnerId,
                     RunnerStoreId = Host.StoreId, RunnerCwd = "/work"
                 });
@@ -254,6 +326,9 @@ public sealed class PhoneHomeCatchUpTests
 
         public Task<string?[]> RowsAsync(Guid id) => Db.TranscriptEntries.Where(t => t.AgentSessionId == id)
             .OrderBy(t => t.Sequence).Select(t => t.Uuid).ToArrayAsync();
+
+        public int OutputDeltas(Guid id) => _runtime.EventBus.PublishedEvents
+            .Count(e => e.EventName == "AgentTextDelta" && e.Group == AgentSessionGroups.Session(id));
 
         public async ValueTask DisposeAsync()
         {
