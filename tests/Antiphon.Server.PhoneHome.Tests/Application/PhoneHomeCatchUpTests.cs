@@ -63,8 +63,10 @@ public sealed class PhoneHomeCatchUpTests
         };
 
         await world.Pump.RunCycleAsync(world.Stop.Token);
-        await UntilAsync(() => !live.SocketOpen || peer.RequestCount(PhoneHomeOperation.Transcript) == 306,
-            "the history pass completes or the connection breaks");
+        // Every update of a replayed session is observed, so the bound is for progress, not for the whole pass.
+        for (var read = 51; read <= 306; read += 51)
+            await UntilAsync(() => !live.SocketOpen || peer.RequestCount(PhoneHomeOperation.Transcript) >= read,
+                $"the history pass reaches request {read} or the connection breaks");
         var elapsed = world.Clock.GetUtcNow() - start;
         live.SocketOpen.ShouldBeTrue($"cut after {elapsed.TotalSeconds}s, {live.ReceivedEvents} admitted, ready={ready}");
         live.OverflowAt.ShouldBeNull();
@@ -265,7 +267,8 @@ public sealed class PhoneHomeCatchUpTests
         await UntilAsync(async () => (await world.RowsAsync(history)).Length == 2 && live.PendingEvents == 0,
             "history is read and its held events are released");
         await peer.EmitAsync(new(PhoneHomeFrameKind.Heartbeat, peer.Epoch, Guid.Empty));
-        await UntilAsync(async () => await world.Pump.RunCycleAsync(world.Stop.Token), "the renewed lease recovers");
+        await UntilAsync(async () => live.DispatchEligible || await world.Pump.RunCycleAsync(world.Stop.Token),
+            "the renewed lease recovers");
     }
 
     private sealed class StatusReader : IRunnerEligibilityObserver

@@ -97,6 +97,9 @@ public interface IAgentSessionRuntimeStore
 
     Task<SessionMentionLivenessRow?> ReadMentionLivenessAsync(Guid sessionId, CancellationToken ct);
 
+    /// <summary>Which of these sessions no row has closed yet (Starting, Running or Stopping). Untracked.</summary>
+    Task<HashSet<Guid>> ListOpenAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct);
+
     Task<Agent?> FindAgentByPersistentSessionTrackedAsync(string persistentSessionId, CancellationToken ct);
 
     Task ReloadAgentAsync(Agent agent, CancellationToken ct);

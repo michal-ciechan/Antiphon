@@ -2730,12 +2730,16 @@ travels across ingress, per-session queues and active workers; an idempotent lea
 releases it once. Closed-group unread cleanup releases memory without inventing
 observation credit. CARD-2891 allows the server to consume redundant SessionOutput
 at ingress during initial recovery, crediting both count and bytes. At most one
-screen delta per session waits, and pressure leaves headroom for durable frames.
-The screen snapshot restores paints, but transient deltas can be missed.
+screen delta waits for a session that is not replayed yet, and pressure leaves
+headroom for durable frames. The screen snapshot restores paints, but those
+transient deltas can be missed. A replayed session keeps all its output, because
+agent mentions exist only there.
 
 After the successful List, each listed session waits for its own bounded replay
-before its FIFO becomes ready. Held keys occupy no workers. Active sessions go
-first and establish dispatch eligibility. Changed exits, interrupted history and
+before its FIFO becomes ready. Held keys occupy no workers. Active sessions, and
+ended ones whose database row is still open, go first and establish dispatch
+eligibility: reconciliation and the dead-session sweep judge such a row from then
+on without another read. Changed exits, interrupted history and
 unverified reads follow alongside live observation within the remaining budget.
 The existing failure and timeout rules still count failed or unverified reads.
 Across connections the pump remembers persisted TerminalComplete proof only for

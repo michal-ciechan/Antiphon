@@ -248,9 +248,11 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
         {
             if (plan.History.Count == 0) live.EndCatchUp();
             _directory.MarkRecovered(live);
-            if (!live.DispatchEligible) return false;
+            // Its own token ends it with the connection. A lease that lapsed meanwhile recovers
+            // with a List only, so the held sessions would otherwise wait for good.
             if (plan.History.Count > 0)
                 cycle.History = RecoverHistoryAsync(live, cycle, plan, ct);
+            if (!live.DispatchEligible) return false;
         }
         EnqueueSlotReconcile(live);
         return true;
@@ -495,12 +497,44 @@ public sealed class PhoneHomeRecoveryPump : BackgroundService
             live.HoldSession(id);
         }
 
+        // Once the runner is eligible, reconciliation closes a row from the List alone, and a proven
+        // end lets the dead-session sweep fail its task without another read. So a session that
+        // ended while nobody listened is read first, like the running ones.
+        SessionRunnerSessionDto[] history = [.. changed, .. pending, .. unproved];
+        var open = await ListOpenAsync(live, history, budget);
+        active.AddRange(history.Where(s => open.Contains(s.SessionId)));
+
         cycle.Recovered = live;
         StartPump(live, cycle, stopping);
         await ReplayAsync(live, state, cycle, active, budget, stopping);
-        changed.AddRange(pending);
-        changed.AddRange(unproved);
-        return new(changed, started);
+        return new(history.Where(s => !open.Contains(s.SessionId)).ToList(), started);
+    }
+
+    // Unknown counts as open: a failed read costs eligibility some time, never a record.
+    private async Task<HashSet<Guid>> ListOpenAsync(IPhoneHomeRecoveryConnection live,
+        IReadOnlyCollection<SessionRunnerSessionDto> ended, Budget budget)
+    {
+        if (ended.Count == 0) return [];
+        var ids = ended.Select(s => s.SessionId).ToArray();
+        SetStep(StateFor(live), Steps.Owner);
+        using var step = new Budget(budget.Token, _settings.CatchUpSessionTimeoutSeconds, live.Clock);
+        try
+        {
+            return await BoundedAsync(ReadAsync(step.Token), step.Token);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Phone-home catch-up could not read which ended sessions of runner {RunnerId} are "
+                + "still open; all {Count} are read before dispatch", live.RunnerId, ids.Length);
+            return [.. ids];
+        }
+
+        // The read owns its scope: an abandoned one must not lose its connection while it still runs.
+        async Task<HashSet<Guid>> ReadAsync(CancellationToken ct)
+        {
+            await using var scope = _scopes.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<IAgentSessionRuntimeStore>().ListOpenAsync(ids, ct);
+        }
     }
 
     // History runs beside the observers. It shares their epoch and only the unused
