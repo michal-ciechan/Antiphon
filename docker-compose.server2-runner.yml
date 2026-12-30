@@ -197,14 +197,7 @@ services:
       SessionRunner__BuildSlots__RenewGraceSeconds: "90"
       SessionRunner__BuildSlots__RenewEverySeconds: "20"
       SessionRunner__BuildSlots__HistoryEnabled: "true"
-      SessionRunner__BuildSlots__HistoryDiskMount: /work
-    volumes:
-      - type: volume
-        source: work
-        target: /work
-        read_only: true
-        volume:
-          nocopy: true
+      SessionRunner__BuildSlots__HistoryDiskDevice: "${BUILD_SLOTS_WORK_DEVICE:-}"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/build-slots"]
       interval: 10s

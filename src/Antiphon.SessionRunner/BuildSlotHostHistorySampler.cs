@@ -7,7 +7,8 @@ internal sealed class BuildSlotHostHistorySampler(
     BuildSlotHistory history, IOptions<BuildSlotSettings> settings, TimeProvider time) : BackgroundService
 {
     private readonly IHostStatsProbe _host = new SystemHostStatsProbe(new());
-    private readonly BuildSlotDiskActivity _disk = new(settings.Value.HistoryDiskMount, time);
+    private readonly BuildSlotDiskActivity _disk = new(settings.Value.HistoryDiskMount, time,
+        hostDevice: settings.Value.HistoryDiskDevice);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -24,7 +25,8 @@ internal sealed class BuildSlotHostHistorySampler(
 }
 
 /// <summary>Linux I/O milliseconds for the block device backing the configured mount.</summary>
-internal sealed class BuildSlotDiskActivity(string? mount, TimeProvider time, Func<string, IEnumerable<string>>? read = null)
+internal sealed class BuildSlotDiskActivity(string? mount, TimeProvider time, Func<string, IEnumerable<string>>? read = null,
+    string? hostDevice = null)
 {
     private readonly Func<string, IEnumerable<string>> _read = read ?? File.ReadLines;
     private (string Device, long BusyMs, long Tick)? _previous;
@@ -45,13 +47,13 @@ internal sealed class BuildSlotDiskActivity(string? mount, TimeProvider time, Fu
 
     private (string Device, long BusyMs, long Tick)? ReadCounter()
     {
-        if (string.IsNullOrWhiteSpace(mount))
-            return null;
         try
         {
-            var deviceId = _read("/proc/self/mountinfo")
-                .Select(SplitFields).FirstOrDefault(fields => fields.Length >= 5 && fields[4] == mount)?[2];
-            if (deviceId is null)
+            var deviceId = hostDevice;
+            if (string.IsNullOrWhiteSpace(deviceId) && !string.IsNullOrWhiteSpace(mount))
+                deviceId = _read("/proc/self/mountinfo")
+                    .Select(SplitFields).FirstOrDefault(fields => fields.Length >= 5 && fields[4] == mount)?[2];
+            if (string.IsNullOrWhiteSpace(deviceId))
                 return null;
 
             foreach (var line in _read("/proc/diskstats"))
