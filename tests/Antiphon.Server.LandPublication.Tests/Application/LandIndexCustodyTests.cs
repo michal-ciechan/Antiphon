@@ -5,6 +5,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Infrastructure.Git;
 using Antiphon.SessionRunner;
 using Antiphon.Tests.TestHelpers;
+using Antiphon.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using TUnit.Core;
@@ -17,7 +18,16 @@ namespace Antiphon.Tests.Application;
 public sealed class LandIndexCustodyTests
 {
     [Test]
-    public async Task Restart_joins_the_interrupted_driver_tree()
+    public Task Restart_joins_the_interrupted_driver_tree() => RestartAsync(interruptJoin: false);
+
+    [Test]
+    public Task Restart_after_gate_exit_joins_the_blocked_driver_before_admission()
+    {
+        NativeWindowsGate.Require("Windows index descendants do not inherit the journal lock.");
+        return RestartAsync(interruptJoin: true);
+    }
+
+    private static async Task RestartAsync(bool interruptJoin)
     {
         await using var harness = new LandingSafetyHarness();
         await harness.InitializeAsync();
@@ -45,6 +55,16 @@ public sealed class LandIndexCustodyTests
         var journal = entries.Length == 1 ? JsonNode.Parse(File.ReadAllText(entries[0])) : null;
         try
         {
+            root.ShouldNotBeNull();
+            driver.JournalPid.ShouldBe(operation.ChildProcessId);
+            if (OperatingSystem.IsWindows())
+            {
+                // Keep the exact processes for both the assertions and cleanup.
+                _ = root.SafeHandle;
+                _ = child.SafeHandle;
+                _ = leaf.SafeHandle;
+                root.StartTime.ToUniversalTime().Ticks.ShouldBe(operation.ChildProcessStartTicks.GetValueOrDefault());
+            }
             crash.Process.Kill(entireProcessTree: false);
             if (OperatingSystem.IsWindows())
             {
@@ -59,21 +79,26 @@ public sealed class LandIndexCustodyTests
                 await crash.Process.WaitForExitAsync(budget.Token);
             Alive(child).ShouldBeTrue();
             Alive(leaf).ShouldBeTrue();
+            if (interruptJoin)
+            {
+                // Interrupt recovery after its first signal, while the driver is
+                // blocked on its child. The next server sees only a dead gate.
+                root.Kill(entireProcessTree: false);
+                root.WaitForExit(OwnedProcessTree.ReapBoundMilliseconds).ShouldBeTrue();
+            }
             var log = new ListLogger<RepositoryMutationLease>();
             var leases = new RepositoryMutationLease(fixture.Git, logger: log);
             await leases.RecoverAtStartupAsync([repo], budget.Token);
             var details = string.Join(", ", log.Entries.Select(e => e.Message));
-            Alive(child).ShouldBeFalse($"restart left the index driver running ({details})");
-            Alive(leaf).ShouldBeFalse($"restart left the index driver's child running ({details})");
-            root.ShouldNotBeNull();
+            var driverAliveAtReturn = Alive(child);
+            var leafAliveAtReturn = Alive(leaf);
             Alive(root).ShouldBeFalse();
             operation.ChildOperation.ShouldNotBeNull().ShouldContain("index");
             operation.ChildProcessStartTicks.GetValueOrDefault().ShouldBeGreaterThan(0L);
-            driver.JournalPid.ShouldBe(operation.ChildProcessId);
             journal.ShouldNotBeNull();
             journal["StartTicks"]!.GetValue<long>().ShouldBe(operation.ChildProcessStartTicks.GetValueOrDefault());
             journal["TaskId"]!.GetValue<Guid>().ShouldBe(fixture.TaskId);
-            Directory.GetFiles(Children(repo)).ShouldBeEmpty();
+            Directory.GetFiles(Children(repo)).ShouldBeEmpty(details);
             if (OperatingSystem.IsLinux())
             {
                 driver.OwnedTemp.ShouldBeTrue();
@@ -81,6 +106,8 @@ public sealed class LandIndexCustodyTests
             }
             await using var acquired = await leases.TryAcquireAsync(repo, budget.Token);
             acquired.ShouldNotBeNull();
+            driverAliveAtReturn.ShouldBeFalse($"restart left the index driver running and admitted a writer ({details})");
+            leafAliveAtReturn.ShouldBeFalse($"restart left the driver's child running and admitted a writer ({details})");
         }
         finally
         {
