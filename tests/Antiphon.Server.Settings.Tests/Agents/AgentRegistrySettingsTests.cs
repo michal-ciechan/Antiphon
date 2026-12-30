@@ -5,6 +5,7 @@ using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Agents.Pty;
+using Antiphon.TestSupport;
 
 namespace Antiphon.Tests.Agents;
 
@@ -88,8 +89,7 @@ public class AgentRegistrySettingsTests
         // The assertion the binding tests structurally cannot make, and the one that was false for
         // months. Skipped rather than failed where Codex simply is not installed — the definition is
         // still correct there; it is "names something nobody has" that this is guarding against.
-        if (!OperatingSystem.IsWindows())
-            throw new TUnit.Core.Exceptions.SkipTestException("The npm shim layout is Windows-specific");
+        NativeWindowsGate.Require("The npm shim layout is Windows-specific");
 
         var codex = ShippedCodexDefinition(Path.Combine(SettingsCheckout.Root(), "server", "appsettings.json"));
         var resolved = AgentExecutableResolver.Default.TryResolve(codex.Exe);
