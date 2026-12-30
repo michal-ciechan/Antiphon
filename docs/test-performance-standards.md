@@ -251,8 +251,9 @@ at most five task rows and assert preview counts and the exact surviving IDs.
 
 The task pass reads one reference projection per page and visits each relevant
 root and edge once per traversal. Preview tracks the roots it already counted
-so a cross-page chain is counted once. Execution locks linked rows in task ID
-order. Unlinked pages use the existing delete batch. An incoming dependency
+so a cross-page chain is counted once. A keyed lookup resolves roots only for
+projected references. PostgreSQL rejects a co-delete after concurrent changes
+to a selected row. Unlinked pages use the existing delete batch. An incoming dependency
 closure can extend a page to keep removal atomic. The load cases seed 20,000
 rows set-wise and time four real sweeps, including a finished-note dataset with
 1,000 cross-tree references. The limits are 30 seconds total and 200 ms for
