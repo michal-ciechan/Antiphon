@@ -22,7 +22,7 @@ public sealed class WorktreeRetirementDeliveryE2ETests
     public async Task C459_AdmittedWorkspaceInputReachesRecipient(string producer)
     {
         await using var f = new LandDeliveryFixture();
-        await f.InitializeAsync(busy: producer == "busy-then-released");
+        await StartDeliveryFixtureAsync(() => f.InitializeAsync(busy: producer == "busy-then-released"));
         if (producer == "claim-first")
         {
             using var scope = CreateScope(f);
@@ -56,6 +56,23 @@ public sealed class WorktreeRetirementDeliveryE2ETests
         var note = await f.ReceiptAsync();
         await f.AssertRemoteAsync();
         await f.AssertOnePromptAsync(note);
+    }
+
+    private static async Task StartDeliveryFixtureAsync(Func<Task> initialize)
+    {
+        // The isolated runner inherits this at startup. Keep its lease and CPU cap for
+        // Owned.csproj, but don't make delivery depend on free desktop memory.
+        const string floor = "SessionRunner__BuildSlots__MinAvailableMemoryMb";
+        var previous = Environment.GetEnvironmentVariable(floor);
+        try
+        {
+            Environment.SetEnvironmentVariable(floor, "0");
+            await initialize();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(floor, previous);
+        }
     }
 
     [Test]
