@@ -9,20 +9,22 @@ namespace Antiphon.Tests.Application;
 public sealed partial class LandGraphEvaluationTests
 {
     [Test]
-    public void PerPassClocksApproveWhenEachPassUsesSeventyPercent()
+    public void PerPassClocksApproveWhenEachPassUsesItsWholeBudget()
     {
         var clock = new ManualPhaseClock();
         var output = new StringWriter();
         var pass = TimeSpan.FromSeconds(10);
         var timeouts = 0;
-        var code = AuditPhases.Run("Antiphon.sln", output, clock, pass, pass,
-            () => { clock.Advance(TimeSpan.FromSeconds(7)); return 0; },
-            () => { clock.Advance(TimeSpan.FromSeconds(7)); return 0; },
-            () => { clock.Advance(TimeSpan.FromSeconds(7)); return 0; },
+        var copy = TimeSpan.FromSeconds(5);
+        var code = AuditPhases.Run("Antiphon.sln", output, clock, pass, copy,
+            () => { clock.Advance(pass); return 0; },
+            () => { clock.Advance(copy); return 0; },
+            () => { clock.Advance(pass); return 0; },
             () => timeouts++);
         code.ShouldBe(0);
         timeouts.ShouldBe(0);
         ApprovedLines(output).ShouldBe(1);
+        output.ToString().ShouldContain("pass 2 elapsed 10.0 s of 10 s");
     }
 
     [Test]
@@ -43,7 +45,7 @@ public sealed partial class LandGraphEvaluationTests
     {
         var observed = RunTimedPhases(pass1: TimeSpan.FromMilliseconds(11_400), copy: TimeSpan.FromSeconds(1), pass2: TimeSpan.FromSeconds(1));
         observed.Code.ShouldBe(2);
-        observed.Text.ShouldContain("evaluation-failed: evaluating Antiphon.sln pass 1 exceeded 10 s (elapsed 11.4 s)", Case.Sensitive);
+        observed.Text.Trim().ShouldBe("could not evaluate (time), graph not judged: evaluating Antiphon.sln pass 1 exceeded 10 s (elapsed 11.4 s)");
         observed.Text.ShouldNotContain("approved", Case.Sensitive);
     }
 
