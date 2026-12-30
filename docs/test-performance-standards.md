@@ -261,25 +261,6 @@ Its recording launcher starts no process. CP-15 checks the decreased raw skip
 counts with the existing checkout scan and shares CP-5's build. This marker
 repair changes no native assertion. The Linux receipt still owes Windows.
 
-CARD-2888. The broker and history cases start no children. They seed the
-queue directly and advance a fake clock. Each loopback host owns its queue,
-clock and history. The existing broker process check adds one GET. The log
-case needs one released lease, one long lease and one silent waiter. Ring
-wrap takes capacity plus one writes. No case builds a fixture or uses a DB.
-Each export starts one staged dotnet process. The invalid holder adds one
-warm CLI invocation (a shell and dotnet, roughly 1.2 s on Windows) and no
-command child on success. The existing paired wrappers still run pwsh, the
-CLI and one helper per holder. Exit and queue state signal completion.
-The red case used a 0.2 s unreachable grace and took 1.92 s on Linux. It
-asserts refusal count and child absence independently of elapsed time.
-The private fixtures share no lock. Only child cases need their project’s
-process limiter. Label mapping does no IO. The CLI groups each stream once.
-The Docker cases share a seed and render the broker in their Compose model.
-Compare TRX membership to each row and reuse one build per project per run.
-Historical Linux samples include 1.48 s for the original broker pair, 0.43 s
-for CSV and 282 s for the first repair red run. The second took 421 s with
-four builds, including 69 s of admission. No deadline changes.
-
 For CARD-2295, the Linux publication witness uses one private socket-fixture root and
 starts the actual fake launcher and one short-lived leaf. The success path starts
 one `mv` for exact-target publication and removes the old `dirname` child. The
@@ -313,6 +294,21 @@ fake HTTP state. The endpoint cases share a host and run serially under their
 existing class guard. The selection needs one build per project at each proved
 SHA, with incremental reuse across SHAs. The two-case red filter and the named
 Final class filters keep execution to the regression and its affected callers.
+
+CARD-2888 uses private, in-process queues and fake clocks with no database,
+build, global lock or child. Two leases and a silent waiter exercise the logs.
+One extra write forces ring wrap. A broker process check adds only a GET.
+Each table or CSV export starts one staged dotnet child (about 0.6 s on
+Windows), groups each stream once and checks a host-only minute and a gap.
+The invalid holder runs a shell and dotnet (about 1.2 s on Windows). It checks
+one refusal, exit 2 and zero command children. Red took 1.92 s on Linux with
+0.2 s unreachable grace. The paired wrappers still run pwsh, the CLI and a
+helper per holder. Exit and queue state signal completion. Child cases retain
+local limiters. Docker cases share the seed and Compose render.
+Linux broker pair and CSV timings were 1.48 s and 0.43 s, then 1.06 s and
+0.30 s on replay. Four-build red runs took 282 s and 421 s (69 s admission
+in the latter). Splitting two 15-minute timeouts kept each deadline and one
+build per project per run. TRX covered 22 host and 30 receipt cases exactly.
 
 CARD-2883 adds zero child starts per case in setup, execution or cleanup on
 either OS. The existing shared database fixture isolates seeded rows by schema.
