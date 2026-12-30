@@ -252,7 +252,9 @@ at most five task rows and assert preview counts and the exact surviving IDs.
 The task pass reads one reference projection per page and visits each relevant
 root and edge once per traversal. Preview tracks the roots it already counted
 so a cross-page chain is counted once. A keyed lookup resolves roots only for
-projected references. PostgreSQL rejects a co-delete after concurrent changes
+projected references. The eligibility query checks each member in the current
+root set once. Only candidate unbound Review reports reach the evidence parser.
+PostgreSQL rejects a co-delete after concurrent changes
 to a selected row. Unlinked pages use the existing delete batch. An incoming dependency
 closure can extend a page to keep removal atomic. The load cases seed 20,000
 rows set-wise and time four real sweeps, including a finished-note dataset with
