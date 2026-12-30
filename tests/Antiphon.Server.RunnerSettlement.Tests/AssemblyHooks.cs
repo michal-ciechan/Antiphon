@@ -15,8 +15,8 @@ internal static partial class AssemblyHooks
     [Before(Assembly, Order = 1)]
     public static Task InitializeAsync(AssemblyHookContext context)
     {
-        // Check each limiter in the assembly that owns it. C0824TransportLimiterTests checks the slot rigs, whose methods
-        // carry one of two lanes.
+        // Check each limiter in the assembly that owns it. C0824TransportLimiterTests checks the slot and retention
+        // rigs, whose methods carry one of two lanes.
         RequireLimiter<ProcessSpawnLimit>(typeof(C0824RefOnlyCleanupTests), typeof(C0824RefOnlyConsumerTests), typeof(C0824RefOnlyContinuationTests),
             typeof(C0824RefOnlyLandingTests), typeof(C0824RefOnlyNativeTests), typeof(C0824RefOnlyPreparationTests), typeof(C0824RefOnlyProducerLifecycleTests),
             typeof(C0824RefOnlyProvisionTests), typeof(C0824RefOnlySyncTests), typeof(C0824TransportGitTests),

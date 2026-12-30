@@ -1698,7 +1698,7 @@
           "until": "2027-03-09"
         },
         {
-          "suite": "antiphon",
+          "suite": "server-runner-settlement",
           "class": "C1677RetentionServerTests",
           "methods": [
             "Busy_runner_retain_is_serialised",

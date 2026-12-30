@@ -502,7 +502,7 @@
     {
       "id": "workspace-slot-role-gate",
       "globs": [
-        "tests/Antiphon.Tests/Application/C0824SlotTransportWorld.cs"
+        "tests/Antiphon.Server.RunnerSettlement.Tests/Application/C0824SlotTransportWorld.cs"
       ],
       "classes": [
         "C0824WorkspaceSlotRoleGateTests"

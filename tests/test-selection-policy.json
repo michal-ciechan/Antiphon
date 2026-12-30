@@ -2097,6 +2097,7 @@
         "tests/Antiphon.Server.PhoneHome.Tests/Application/PhoneHomeMirrorJoinTests.cs",
         "tests/Antiphon.Server.RunnerSettlement.Tests/Application/C0824TransportGitTests.cs",
         "tests/Antiphon.Server.RunnerSettlement.Tests/Application/C0824WorkspaceSlotServerTests.cs",
+        "tests/Antiphon.Server.RunnerSettlement.Tests/Application/C1677RetentionServerTests.cs",
         "tests/Antiphon.Server.RunnerSettlement.Tests/Application/C2549TerminalLeaseReleaseTests.cs",
         "tests/Antiphon.Server.RunnerSettlement.Tests/Application/Card1619ExitConsumerTests.cs",
         "tests/Antiphon.Server.WorktreeCleanup.Tests/Application/C1677TempSweepServerTests.cs",

@@ -27,10 +27,8 @@
     <Compile Include="../Antiphon.Tests/TestHelpers/ClassTeardownTrackerHooks.cs" Link="TestHelpers/ClassTeardownTrackerHooks.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ProcessSpawnLimit.cs" Link="TestHelpers/ProcessSpawnLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/GitProcessSpawnLimit.cs" Link="TestHelpers/GitProcessSpawnLimit.cs" />
-    <Compile Include="../Antiphon.Tests/TestHelpers/WorkspaceRigConcurrencyLimit.cs" Link="TestHelpers/WorkspaceRigConcurrencyLimit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/ParkGit.cs" Link="TestHelpers/ParkGit.cs" />
     <Compile Include="../Antiphon.Tests/TestHelpers/TaskParkPublicationKit.cs" Link="TestHelpers/TaskParkPublicationKit.cs" />
-    <Compile Include="../Antiphon.Tests/Application/C0824SlotTransportWorld.cs" Link="Application/C0824SlotTransportWorld.cs" />
     <Compile Include="../Antiphon.Server.TaskParking.Tests/Application/RunnerSeatReleaseFixture.cs" Link="Application/RunnerSeatReleaseFixture.cs" />
     <Compile Include="../Antiphon.Server.TaskParking.Tests/Application/BlockedTaskParkReleaseFixture.cs" Link="Application/BlockedTaskParkReleaseFixture.cs" />
     <Compile Include="../Antiphon.Server.PhoneHome.Tests/TestHelpers/Card1619ConsumerFixture.cs" Link="TestHelpers/Card1619ConsumerFixture.cs" />
