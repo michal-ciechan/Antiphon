@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Antiphon.LandGraphAudit;
 using Antiphon.Server.Application.Dtos;
+using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
 using Antiphon.Server.Application.Settings;
 using Antiphon.Server.Domain;
@@ -76,6 +77,7 @@ public sealed class LandNonCodeSkipTests
         op.RebasedSourceSha.ShouldNotBe(op.OriginalSourceSha);
         op.VerificationPassed.ShouldBeFalse();
         op.VerificationSkipReason.ShouldBe("non-code");
+        op.VerificationCommand.ShouldNotBeNull().ShouldContain("graph=" + LandVerificationBuildGraph.Fingerprint);
         op.Publication.ShouldBe(LandPublicationOutcome.Landed);
         await using var db = h.CreateContext();
         var row = await db.StageOutcomes.SingleAsync(o => o.SubjectTaskId == h.Fixture.TaskId && o.Stage == OrchestrationStage.Verify);
@@ -91,7 +93,32 @@ public sealed class LandNonCodeSkipTests
     {
         await using var h = await CreateAsync();
         await ChangeAsync(h, "server/Feature.cs", "public class Feature {}");
-        await LandAndAssertAsync(h, build: true);
+        await LandAndAssertAsync(h, build: true, policy: "diff-requires-build");
+        var op = (await h.OperationAsync())!;
+        op.RebasedSourceSha.ShouldBe(op.OriginalSourceSha, "an unchanged base lands the source itself, and it still builds");
+    }
+
+    // The land takes the policy's answer, whatever really changed: a skip answer about a code change skips, and a build
+    // answer about a documentation change builds. The answers are the recorded ones of the policy tests below.
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task C1380_LandFollowsThePolicyAnswer(bool skip)
+    {
+        await using var h = await CreateAsync();
+        using var graph = LandVerificationBuildGraph.UseManifestText(await FixtureGraphAsync(h));
+        await ChangeAsync(h, skip ? "server/Feature.cs" : "docs/note.md", "changed\n");
+        var asked = 0;
+        h.Fixture.Git.BeforeCommand = (_, args) =>
+        {
+            if (args[0] != "diff-tree" || !args.Contains("--raw")) return Task.FromResult<LandingGitResult?>(null);
+            asked++;
+            return Task.FromResult<LandingGitResult?>(Answered(skip
+                ? Raw("000000", "100644", NoBlob, UpdatedDocs, "A", "docs/new.md")
+                : Raw("000000", "100644", NoBlob, BuildInput, "A", "server/Bundles/new.md")));
+        };
+        await LandAndAssertAsync(h, build: !skip, policy: skip ? null : "diff-requires-build");
+        asked.ShouldBe(1, "a whole land asks the policy once");
     }
 
     [Test]
@@ -138,9 +165,27 @@ public sealed class LandNonCodeSkipTests
     [Arguments("scripts/new.ps1")]
     public async Task C1380_NonAllowlistedInputsBuild(string path)
     {
-        await using var h = await CreateAsync();
-        await ChangeAsync(h, path, "changed build input");
-        await LandAndAssertAsync(h, build: true);
+        // The same recorded answers skip for a documentation path, so only the path decides.
+        (await DecideRecordedAsync(Answered(Raw("000000", "100644", NoBlob, BuildInput, "A", "docs/new.md")))).Reason.ShouldBe("non-code");
+        var decision = await DecideRecordedAsync(Answered(Raw("000000", "100644", NoBlob, BuildInput, "A", path)));
+        decision.Skip.ShouldBeFalse(path);
+        decision.Reason.ShouldBe("diff-requires-build", path);
+    }
+
+    // Real git writes for these paths exactly what the cases above answer.
+    [Test]
+    public async Task C1380_NonAllowlistedAnswersAreWhatGitWrites()
+    {
+        var paths = typeof(LandNonCodeSkipTests).GetMethod(nameof(C1380_NonAllowlistedInputsBuild))!
+            .GetCustomAttributes(typeof(ArgumentsAttribute), inherit: false).Cast<ArgumentsAttribute>()
+            .Select(row => (string)row.Values[0]!).Order(StringComparer.Ordinal).ToArray();
+        paths.Length.ShouldBe(17);
+        await using var repo = await Ft2Repo.CreateAsync();
+        var target = await repo.HeadAsync();
+        foreach (var path in paths) await repo.WriteAsync(path, "changed build input");
+        await repo.CommitAllAsync("build inputs");
+        await AssertRealAnswerAsync(repo, target,
+            string.Concat(paths.Select(path => Raw("000000", "100644", NoBlob, BuildInput, "A", path))), skip: false);
     }
 
     [Test]
@@ -152,27 +197,30 @@ public sealed class LandNonCodeSkipTests
     [Arguments("empty")]
     public async Task C1380_RegularDocumentationChangesSkip(string variant)
     {
-        await using var h = await CreateAsync();
+        await using var repo = await Ft2Repo.CreateAsync();
         if (variant is "edit" or "delete" or "rename")
-        {
-            await h.Fixture.PushIndependentAsync("existing-doc", "docs/existing.md", "original documentation\n");
-            await h.Fixture.RequiredAsync(h.Fixture.Source, "fetch", "origin", "master");
-            await h.Fixture.RequiredAsync(h.Fixture.Source, "rebase", "FETCH_HEAD");
-        }
+            await repo.CommitFileAsync("docs/existing.md", "original documentation\n", "existing-doc");
+        var target = await repo.HeadAsync();
         switch (variant)
         {
-            case "delete": File.Delete(Path.Combine(h.Fixture.Source, "docs/existing.md")); break;
-            case "rename":
-                await h.Fixture.RequiredAsync(h.Fixture.Source, "mv", "docs/existing.md", "docs/renamed.md"); break;
+            case "delete": await GitAsync(repo.Root, "rm", "--quiet", "--", "docs/existing.md"); break;
+            case "rename": await GitAsync(repo.Root, "mv", "docs/existing.md", "docs/renamed.md"); break;
             case "empty": break;
             default:
-                var path = variant == "README" ? "README.md" : variant == "edit" ? "docs/existing.md" : "docs/new.md";
-                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(h.Fixture.Source, path))!);
-                await File.WriteAllTextAsync(Path.Combine(h.Fixture.Source, path), "updated documentation\n");
+                await repo.WriteAsync(variant == "README" ? "README.md" : variant == "edit" ? "docs/existing.md" : "docs/new.md",
+                    "updated documentation\n");
                 break;
         }
-        await CommitAsync(h);
-        await LandAndAssertAsync(h, build: false);
+        await repo.CommitAllAsync("candidate change");
+        await AssertRealAnswerAsync(repo, target, variant switch
+        {
+            "edit" => Raw("100644", "100644", OriginalDocs, UpdatedDocs, "M", "docs/existing.md"),
+            "delete" => Raw("100644", "000000", OriginalDocs, NoBlob, "D", "docs/existing.md"),
+            "rename" => Raw("100644", "100644", OriginalDocs, OriginalDocs, "R100", "docs/existing.md", "docs/renamed.md"),
+            "README" => Raw("000000", "100644", NoBlob, UpdatedDocs, "A", "README.md"),
+            "empty" => "",
+            _ => Raw("000000", "100644", NoBlob, UpdatedDocs, "A", "docs/new.md"),
+        }, skip: true);
     }
 
     [Test]
@@ -182,30 +230,35 @@ public sealed class LandNonCodeSkipTests
     [Arguments("mode")]
     public async Task C1380_RenameBothNamesAndFileModesAreChecked(string variant)
     {
-        await using var h = await CreateAsync();
+        await using var repo = await Ft2Repo.CreateAsync();
         var original = variant == "into-docs" ? "feature.txt" : "docs/existing.md";
-        await h.Fixture.PushIndependentAsync("existing-file", original, "unchanged content\n");
-        await h.Fixture.RequiredAsync(h.Fixture.Source, "fetch", "origin", "master");
-        await h.Fixture.RequiredAsync(h.Fixture.Source, "rebase", "FETCH_HEAD");
-        Directory.CreateDirectory(Path.Combine(h.Fixture.Source, "docs"));
+        await repo.CommitFileAsync(original, "unchanged content\n", "existing-file");
+        var target = await repo.HeadAsync();
+        Directory.CreateDirectory(Path.Combine(repo.Root, "docs"));
         if (variant == "into-docs")
-            await h.Fixture.RequiredAsync(h.Fixture.Source, "mv", original, "docs/renamed.md");
+            await GitAsync(repo.Root, "mv", original, "docs/renamed.md");
         else if (variant == "out-of-docs")
-            await h.Fixture.RequiredAsync(h.Fixture.Source, "mv", original, "feature.txt");
+            await GitAsync(repo.Root, "mv", original, "feature.txt");
         else if (variant == "symlink")
         {
-            var path = Path.Combine(h.Fixture.Source, original);
-            File.Delete(path);
-            File.CreateSymbolicLink(path, "../keep.txt");
+            // The link is made in the index: a Windows account may not be allowed to create one on disk.
+            var link = await GitHashObjectAsync(repo.Root, "../keep.txt");
+            await GitAsync(repo.Root, "update-index", "--cacheinfo", "120000," + link + "," + original);
         }
         else
         {
             // core.fileMode=false keeps the checkout portable while the committed mode is explicit.
-            await h.Fixture.RequiredAsync(h.Fixture.Source, "config", "core.fileMode", "false");
-            GitIndexModes.SetExecutable(h.Fixture.Source, true, original);
+            await GitAsync(repo.Root, "config", "core.fileMode", "false");
+            GitIndexModes.SetExecutable(repo.Root, true, original);
         }
-        await CommitAsync(h);
-        await LandAndAssertAsync(h, build: true);
+        await GitAsync(repo.Root, "commit", "-m", "candidate change");
+        await AssertRealAnswerAsync(repo, target, variant switch
+        {
+            "into-docs" => Raw("100644", "100644", UnchangedContent, UnchangedContent, "R100", "feature.txt", "docs/renamed.md"),
+            "out-of-docs" => Raw("100644", "100644", UnchangedContent, UnchangedContent, "R100", "docs/existing.md", "feature.txt"),
+            "symlink" => Raw("100644", "120000", UnchangedContent, LinkTarget, "T", "docs/existing.md"),
+            _ => Raw("100644", "100755", UnchangedContent, UnchangedContent, "M", "docs/existing.md"),
+        }, skip: false);
     }
 
     [Test]
@@ -215,6 +268,8 @@ public sealed class LandNonCodeSkipTests
     public async Task C1380_OverridesAndReleaseTargetsBuild(string variant)
     {
         await using var h = await CreateAsync(force: variant == "force");
+        // Without the override this documentation change would skip.
+        using var graph = LandVerificationBuildGraph.UseManifestText(await FixtureGraphAsync(h));
         var target = "refs/heads/master";
         if (variant == "rc")
         {
@@ -224,35 +279,50 @@ public sealed class LandNonCodeSkipTests
             await h.SetRoleAsync(AgentTaskRole.Code, target);
         }
         await h.AddDocsOnlySourceAsync();
-        await LandAndAssertAsync(h, build: true, filter: variant == "filter" ? "/*/*/Selected/*" : null, target: target);
+        await LandAndAssertAsync(h, build: true, filter: variant == "filter" ? "/*/*/Selected/*" : null, target: target,
+            policy: variant switch { "force" => "forced-build", "filter" => "selected-tests", _ => "target-requires-build" });
         if (variant == "filter") h.Verifier.Invocations.Single().Filter.ShouldBe("/*/*/Selected/*");
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task C1380_TargetGraphDriftAndNewProjectsBuild(bool newProject)
+    public async Task C1380_TargetGraphDriftAndNewProjectsBuild()
     {
         await using var h = await CreateAsync();
+        // The audited graph is the one before the target got the new project.
+        using var graph = LandVerificationBuildGraph.UseManifestText(await FixtureGraphAsync(h));
         await h.AddDocsOnlySourceAsync();
-        var path = newProject ? "server/extra.csproj" : "server/Antiphon.Server.csproj";
-        await h.Fixture.PushIndependentAsync("graph-drift", path,
-            "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><EmbeddedResource Include=\"../docs/**/*.md\" /></ItemGroup></Project>");
+        await h.Fixture.PushIndependentAsync("graph-drift", "server/extra.csproj", DocsEmbeddingProject);
         // The drifted tree's own manifest is present and well formed, and it does not describe that tree.
         await h.Fixture.PushIndependentAsync("stale-target-manifest", ManifestPath,
             new string('A', 64) + "\n1\n");
-        await LandAndAssertAsync(h, build: true);
-        (await h.OperationAsync())!.VerificationCommand.ShouldNotBeNull().ShouldContain("unrecognized-build-graph");
+        await LandAndAssertAsync(h, build: true, policy: "unrecognized-build-graph");
     }
+
+    [Test]
+    public async Task C1380_TargetGraphDriftAndNewProjectsBuild_InAKnownProject()
+    {
+        await using var repo = await Ft2Repo.CreateAsync();
+        var audited = await repo.ManifestAsync();
+        await repo.CommitFileAsync("App.csproj", DocsEmbeddingProject, "graph-drift");
+        await repo.CommitFileAsync(ManifestPath, new string('A', 64) + "\n1\n", "stale-target-manifest");
+        await AssertDocumentationBuildsAsync(repo, audited);
+    }
+
+    private const string DocsEmbeddingProject =
+        "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><EmbeddedResource Include=\"../docs/**/*.md\" /></ItemGroup></Project>";
 
     [Test]
     public async Task C1380_UnknownRepositoryBuilds()
     {
-        await using var h = new LandingSafetyHarness();
-        await h.InitializeAsync();
-        await h.AddDocsOnlySourceAsync();
-        await LandAndAssertAsync(h, build: true);
-        (await h.OperationAsync())!.VerificationCommand.ShouldNotBeNull().ShouldContain("unrecognized-build-graph");
+        // The manifest of this server describes its own repository, not a repository it does not know.
+        LandVerificationBuildGraph.AuditedCount.ShouldNotBeNull();
+        await using var repo = await Ft2Repo.CreateAsync();
+        var target = await repo.HeadAsync();
+        await repo.CommitFileAsync("docs/note.md", "docs\n", "docs");
+        var decision = await new LandVerificationPolicy(RepositoryGit()).DecideAsync(repo.Root, "refs/heads/master",
+            target, await repo.HeadAsync(), null, false, CancellationToken.None);
+        decision.Skip.ShouldBeFalse(decision.Reason);
+        decision.Reason.ShouldBe("unrecognized-build-graph");
     }
 
     [Test]
@@ -262,41 +332,42 @@ public sealed class LandNonCodeSkipTests
     [Arguments("graph-failed")]
     public async Task C1380_UnreadableOrMalformedGitCannotSkip(string variant)
     {
-        await using var h = await CreateAsync();
-        await h.AddDocsOnlySourceAsync();
-        var intercepted = false;
-        h.Fixture.Git.BeforeCommand = (_, args) =>
+        var docs = Raw("000000", "100644", NoBlob, UpdatedDocs, "A", "docs/new.md");
+        (await DecideRecordedAsync(Answered(docs))).Reason.ShouldBe("non-code", "the unspoilt answers skip");
+        var decision = variant switch
         {
-            if (args[0] == (variant == "graph-failed" ? "ls-tree" : "diff-tree"))
-            {
-                intercepted = true;
-                return Task.FromResult<LandingGitResult?>(variant switch
-                {
-                    "truncated" => new(0, ":000000 100644 " + new string('0', 40) + " " + new string('a', 40) + " A\0docs/new.md", ""),
-                    "malformed" => new(0, "invalid\0docs/new.md\0", ""),
-                    _ => new(1, "", "unreadable")
-                });
-            }
-            return Task.FromResult<LandingGitResult?>(null);
+            "failed" => await DecideRecordedAsync(Unreadable),
+            "truncated" => await DecideRecordedAsync(Answered(docs[..^1])),
+            "malformed" => await DecideRecordedAsync(Answered("invalid" + docs[docs.IndexOf('\0')..])),
+            _ => await DecideRecordedAsync(Answered(docs), Unreadable),
         };
-        await LandAndAssertAsync(h, build: true);
-        intercepted.ShouldBeTrue();
+        decision.Skip.ShouldBeFalse(variant);
+        decision.Reason.ShouldBe(variant == "graph-failed" ? "unrecognized-build-graph" : "diff-requires-build", variant);
     }
 
+    // Real git answers both reads of a commit it does not have with the recorded failure.
     [Test]
-    public async Task C1380_UnchangedBaseStillBuildsCode()
+    public async Task C1380_AnUnknownCommitCannotSkip()
     {
-        await using var h = await CreateAsync();
-        await ChangeAsync(h, "Feature.cs", "public class Feature {}");
-        await LandAndAssertAsync(h, build: true);
-        var op = (await h.OperationAsync())!;
-        op.RebasedSourceSha.ShouldBe(op.OriginalSourceSha);
+        await using var repo = await Ft2Repo.CreateAsync();
+        var target = await repo.HeadAsync();
+        var git = RepositoryGit();
+        foreach (var read in new[] { PolicyDiff(target, AskedCandidate), PolicyTree(AskedCandidate) })
+        {
+            var answer = await git.RunAsync(repo.Root, read, CancellationToken.None);
+            (answer.ExitCode, answer.Output, answer.Diagnostic).ShouldBe((Unreadable.ExitCode, Unreadable.Output, Unreadable.Diagnostic), read[0]);
+        }
+        var decision = await new LandVerificationPolicy(git).DecideAsync(repo.Root, "refs/heads/master", target, AskedCandidate,
+            null, false, CancellationToken.None);
+        decision.Skip.ShouldBeFalse();
+        decision.Reason.ShouldBe("diff-requires-build");
     }
 
     [Test]
     public async Task C1380_TargetContainedCodeIsExcludedFromTheActualRebasedDiff()
     {
         await using var h = await CreateAsync();
+        using var graph = LandVerificationBuildGraph.UseManifestText(await FixtureGraphAsync(h));
         await ChangeAsync(h, "Feature.cs", "public class Feature {}");
         var code = (await h.Fixture.RequiredAsync(h.Fixture.Source, "rev-parse", "HEAD")).Trim();
         await h.AddDocsOnlySourceAsync();
@@ -311,14 +382,15 @@ public sealed class LandNonCodeSkipTests
     [Test]
     public async Task C1385_UnrelatedScriptChangeStillSkips()
     {
-        await using var h = await CreateAsync();
-        await h.AddDocsOnlySourceAsync();
-        await h.Fixture.PushIndependentAsync("unrelated-script", "scripts/unrelated-card-1385.ps1", "# unrelated script\n");
-        await LandAndAssertAsync(h, build: false);
-        var command = (await h.OperationAsync())!.VerificationCommand;
-        command.ShouldNotBeNull();
-        command.ShouldContain("Skipped(non-code)");
-        command.ShouldContain("graph=" + LandVerificationBuildGraph.Fingerprint);
+        await using var repo = await Ft2Repo.CreateAsync();
+        var audited = await repo.ManifestAsync();
+        await repo.CommitFileAsync("scripts/unrelated-card-1385.ps1", "# unrelated script\n", "unrelated-script");
+        var target = await repo.HeadAsync();
+        await repo.CommitFileAsync("docs/note.md", "docs\n", "docs");
+        var decision = await repo.DecideAsync(target, audited);
+        decision.Skip.ShouldBeTrue(decision.Reason);
+        decision.Reason.ShouldBe("non-code");
+        decision.Graph.ShouldBe(audited.Split('\n')[0]);
     }
 
     [Test]
@@ -2639,12 +2711,10 @@ public sealed class LandNonCodeSkipTests
         graph.Includes("server/Antiphon.Server.csproj.user.bak").ShouldBeFalse();
 
         // A tracked .user file already on the target drifts the digest, so a docs-only land builds.
-        await using var h = await CreateAsync();
-        await h.AddDocsOnlySourceAsync();
-        await h.Fixture.PushIndependentAsync("user-file", "server/Antiphon.Server.csproj.user",
-            "<Project><ItemGroup><EmbeddedResource Include=\"../docs/**/*.md\" /></ItemGroup></Project>");
-        await LandAndAssertAsync(h, build: true);
-        (await h.OperationAsync())!.VerificationCommand.ShouldNotBeNull().ShouldContain("unrecognized-build-graph");
+        await using var repo = await Ft2Repo.CreateAsync();
+        var audited = await repo.ManifestAsync();
+        await repo.CommitFileAsync("server/Antiphon.Server.csproj.user", DocsEmbeddingProject, "user-file");
+        await AssertDocumentationBuildsAsync(repo, audited);
     }
 
     [Test]
@@ -2697,11 +2767,8 @@ public sealed class LandNonCodeSkipTests
     [Test]
     public async Task C1390_MalformedManifestForcesTheBuild()
     {
-        await using var h = await CreateAsync();
-        await h.AddDocsOnlySourceAsync();
-        using (LandVerificationBuildGraph.UseManifestText("not-a-digest\n1\n"))
-            await LandAndAssertAsync(h, build: true);
-        (await h.OperationAsync())!.VerificationCommand.ShouldNotBeNull().ShouldContain("unrecognized-build-graph");
+        await using var repo = await Ft2Repo.CreateAsync();
+        await AssertDocumentationBuildsAsync(repo, embedded: "not-a-digest\n1\n");
     }
 
     [Test]
@@ -2756,7 +2823,8 @@ public sealed class LandNonCodeSkipTests
     public async Task C_FT2_CurrentTargetManifestSkipsWhenEmbeddedDiffers()
     {
         await using var h = await CreateAsync();
-        var raw = await h.Fixture.RequiredAsync(h.Fixture.Repository, "ls-tree", "-r", "-z", "HEAD");
+        await h.Fixture.PushIndependentAsync("project", "App.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n");
+        var raw = await h.Fixture.RequiredAsync(h.Fixture.Remote, "ls-tree", "-r", "-z", h.Fixture.TargetRef);
         SelectGraph(raw, out var selected).ShouldBeTrue();
         var manifest = LandVerificationBuildGraph.FingerprintOf(selected) + "\n"
             + selected.Count.ToString(CultureInfo.InvariantCulture) + "\n";
@@ -2893,9 +2961,7 @@ public sealed class LandNonCodeSkipTests
             Options.Create(new LandingSettings { ForceVerificationBuild = force }));
         try
         {
-            h.Fixture.TemplateSource = GraphTemplateAsync;
             await h.InitializeAsync();
-            if (!h.Fixture.FromTemplate) await SeedGraphAsync(h);
             return h;
         }
         catch { await h.DisposeAsync(); throw; }
@@ -2915,8 +2981,18 @@ public sealed class LandNonCodeSkipTests
         await h.Fixture.RequiredAsync(h.Fixture.Source, "commit", "--allow-empty", "-m", "candidate change");
     }
 
+    // The manifest text that audits the build graph the task's source has now.
+    private static async Task<string> FixtureGraphAsync(LandingSafetyHarness h)
+    {
+        SelectGraph(await h.Fixture.RequiredAsync(h.Fixture.Source, "ls-tree", "-r", "-z", "HEAD"), out var selected).ShouldBeTrue();
+        return Manifest(selected);
+    }
+
+    private static string Manifest(IReadOnlyList<string> selected) => LandVerificationBuildGraph.FingerprintOf(selected) + "\n"
+        + selected.Count.ToString(CultureInfo.InvariantCulture) + "\n";
+
     private static async Task LandAndAssertAsync(LandingSafetyHarness h, bool build, string? filter = null,
-        string target = "refs/heads/master")
+        string target = "refs/heads/master", string? policy = null)
     {
         await h.RequestAsync(filter);
         await h.RunQueuedAsync(filter);
@@ -2927,6 +3003,7 @@ public sealed class LandNonCodeSkipTests
         op.VerificationPassed.ShouldBe(build);
         if (build) op.VerificationSkipReason.ShouldBeNull();
         else op.VerificationSkipReason.ShouldBe("non-code");
+        if (policy is not null) op.VerificationCommand.ShouldNotBeNull().ShouldContain("; policy=" + policy);
         (await h.Fixture.RequiredAsync(h.Fixture.Remote, "rev-parse", target)).Trim().ShouldBe(op.RebasedSourceSha);
         await using var db = h.CreateContext();
         var verify = await db.StageOutcomes.SingleAsync(o => o.SubjectTaskId == h.Fixture.TaskId && o.Stage == OrchestrationStage.Verify);
@@ -2945,35 +3022,78 @@ public sealed class LandNonCodeSkipTests
         await fixture.RequiredAsync(fixture.Source, "rebase", "master");
     }
 
-    // The default landing fixture with the real graph already seeded, built once per process (and cached on
-    // disk per test build, git version and real HEAD tree, which the copied graph comes from). Every landing
-    // test here starts from that same tree, so each clones it instead of seeding (~1.2 s of git per test).
-    private static Task<GitTreeTemplate> GraphTemplateAsync() =>
-        GitTreeTemplate.BuildOnceAsync("landing-git-fixture-graph", ["task"], async (root, tokens) =>
-        {
-            var builder = new LandingGitFixture(root, Guid.ParseExact(tokens["task"], "N"));
-            await builder.BuildAsync();
-            // The graph push carries more than receive.unpackLimit (100) objects, so the remote would keep a
-            // pack, and a template with a pack makes every clone rewrite objects with libgit2 (~0.5 s). Keep
-            // them loose while seeding; the setting is removed again, so clones hold the fixture's own config.
-            await builder.RequiredAsync(builder.Remote, "config", "receive.unpackLimit", "100000");
-            await SeedGraphAsync(builder);
-            await builder.RequiredAsync(builder.Remote, "config", "--unset", "receive.unpackLimit");
-            return new() { ["seed"] = builder.SeedSha };
-        }, cacheVersion: LandingGitFixture.TemplateCacheVersion + "|" + SeederVersion + "|" + RealHeadTree.Value);
+    // What the policy reads, as git 2.56 wrote it on 2026-12-30: diff-tree --raw -z rows (a rename has two paths), the
+    // ls-tree of a repository with one project, and the failure of a read of an unknown commit. The object ids are the
+    // contents' own, so the real-git cases compare whole answers.
+    private const string BuildInput = "d766e0c6a8e3cdc8c8ef69ec9c3621eec2d6ff44"; // "changed build input"
+    private const string OriginalDocs = "80a9835394a658fd0971e03713d5aaa700f322a7"; // "original documentation\n"
+    private const string UpdatedDocs = "f512e4f6e5082a1d046257255e4cf952b8d5ccf5"; // "updated documentation\n"
+    private const string UnchangedContent = "e3b6e0d2871b93d73208a7f626ffd98d03e6c1b3"; // "unchanged content\n"
+    private const string LinkTarget = "efc2dafa30c417ac1bb31276152083c6e7a63eea"; // "../keep.txt"
+    private const string ProjectRow = "100644 blob e6c35ecaf56ec7bff6dd2c02bab3703a1f8f5978\tApp.csproj"; // Ft2Repo's project
+    private static readonly string NoBlob = new('0', 40);
+    private static readonly string AskedTarget = new('1', 40);
+    private static readonly string AskedCandidate = new('2', 40);
+    private static readonly LandingGitResult Unreadable = new(128, "", "git_exit_128");
 
-    // The seeding code is in this assembly and the fixture is in the support library, so a change to either rebuilds.
-    private static string SeederVersion => typeof(LandNonCodeSkipTests).Assembly.ManifestModule.ModuleVersionId.ToString("N");
+    private static LandingGitResult Answered(string output) => new(0, output, "");
 
-    private static readonly Lazy<string> RealHeadTree = new(() =>
+    private static string Raw(string oldMode, string newMode, string oldBlob, string newBlob, string status, params string[] paths) =>
+        $":{oldMode} {newMode} {oldBlob} {newBlob} {status}\0" + string.Concat(paths.Select(path => path + "\0"));
+
+    private static string[] PolicyDiff(string target, string candidate) =>
+        ["diff-tree", "--no-commit-id", "--raw", "-r", "-z", "--no-abbrev", "--no-ext-diff", "--no-textconv", "--find-renames",
+            target, candidate, "--"];
+
+    private static string[] PolicyTree(string commit) => ["ls-tree", "-r", "-z", commit];
+
+    /// <summary>
+    /// Asks the policy as a land does, on recorded answers and with the recorded tree audited. A read that was not
+    /// recorded, or has other arguments, throws, and the policy then answers policy-read-failed.
+    /// </summary>
+    private static async Task<LandVerificationPolicy.Decision> DecideRecordedAsync(LandingGitResult diff, LandingGitResult? tree = null)
     {
-        var start = GitStart(DockerStackDocuments.RepoRoot, "rev-parse", "HEAD^{tree}");
-        using var process = Process.Start(start)!;
-        var tree = process.StandardOutput.ReadToEnd().Trim();
-        process.WaitForExit();
-        process.ExitCode.ShouldBe(0);
-        return tree;
-    });
+        using var graph = LandVerificationBuildGraph.UseManifestText(Manifest([ProjectRow]));
+        var git = new ScriptedGit(args => string.Join(' ', args) switch
+        {
+            var read when read == string.Join(' ', PolicyDiff(AskedTarget, AskedCandidate)) => diff,
+            var read when read == string.Join(' ', PolicyTree(AskedCandidate)) => tree ?? Answered(ProjectRow + "\0"),
+            var read when read == string.Join(' ', PolicyTree(AskedTarget)) => Answered(ProjectRow + "\0"),
+            var read when read == "show --no-textconv " + AskedTarget + ":" + ManifestPath => Unreadable,
+            var read => throw new InvalidOperationException("not recorded: " + read),
+        });
+        return await new LandVerificationPolicy(git).DecideAsync("repo", "refs/heads/master", AskedTarget, AskedCandidate, null, false,
+            CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Real git writes the recorded answer, the server's git reader gives the policy the same bytes, and the policy
+    /// decides alike on the real repository and on the recording.
+    /// </summary>
+    private static async Task AssertRealAnswerAsync(Ft2Repo repo, string target, string recorded, bool skip)
+    {
+        var candidate = await repo.HeadAsync();
+        (await GitOutAsync(repo.Root, PolicyDiff(target, candidate))).ShouldBe(recorded, "git itself");
+        var git = new RecordingGit();
+        var real = await repo.DecideAsync(target, await repo.ManifestAsync(), git);
+        git.Answers.First(answer => answer.Arguments[0] == "diff-tree").Output.ShouldBe(recorded, "the server's git reader");
+        var replayed = await DecideRecordedAsync(Answered(recorded));
+        foreach (var decision in new[] { real, replayed })
+        {
+            decision.Skip.ShouldBe(skip, decision.Reason);
+            decision.Reason.ShouldBe(skip ? "non-code" : "diff-requires-build");
+        }
+    }
+
+    /// <summary>A documentation change on top of the repository's target builds, because no manifest covers its graph.</summary>
+    private static async Task AssertDocumentationBuildsAsync(Ft2Repo repo, string embedded)
+    {
+        var target = await repo.HeadAsync();
+        await repo.CommitFileAsync("docs/note.md", "docs\n", "docs");
+        var decision = await repo.DecideAsync(target, embedded);
+        decision.Skip.ShouldBeFalse(decision.Reason);
+        decision.Reason.ShouldBe("unrecognized-build-graph");
+    }
 
     private static async Task CopyGraphAsync(LandingGitFixture fixture, string root)
     {
@@ -3291,12 +3411,28 @@ public sealed class LandNonCodeSkipTests
         && !path.Any(char.IsControl) && !path.Contains('\uFFFD')
         && path.Split('/').All(component => component is not ("" or "." or ".."));
 
-    private sealed class ScriptedGit(Func<IReadOnlyList<string>, LandingGitResult> answer) : LandingGit
+    private static ILandingGit RepositoryGit() => new LandingGit();
+
+    private class PolicyGit : LandingGit;
+
+    private sealed class ScriptedGit(Func<IReadOnlyList<string>, LandingGitResult> answer) : PolicyGit
     {
         public override Task<LandingGitResult> RunAsync(string repository, IReadOnlyList<string> arguments, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
             return Task.FromResult(answer(arguments));
+        }
+    }
+
+    private sealed class RecordingGit : PolicyGit
+    {
+        public List<(string[] Arguments, string Output)> Answers { get; } = [];
+
+        public override async Task<LandingGitResult> RunAsync(string repository, IReadOnlyList<string> arguments, CancellationToken ct)
+        {
+            var answer = await base.RunAsync(repository, arguments, ct);
+            Answers.Add((arguments.ToArray(), answer.Output));
+            return answer;
         }
     }
 
@@ -3322,11 +3458,29 @@ public sealed class LandNonCodeSkipTests
 
         public async Task CommitFileAsync(string path, string content, string message)
         {
+            await WriteAsync(path, content);
+            await GitAsync(_root, "add", "--", path);
+            await GitAsync(_root, "commit", "-m", message);
+        }
+
+        public async Task WriteAsync(string path, string content)
+        {
             var full = Path.Combine(_root, path.Replace('/', Path.DirectorySeparatorChar));
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
             await File.WriteAllTextAsync(full, content);
-            await GitAsync(_root, "add", "--", path);
-            await GitAsync(_root, "commit", "-m", message);
+        }
+
+        public async Task CommitAllAsync(string message)
+        {
+            await GitAsync(_root, "add", "--all");
+            await GitAsync(_root, "commit", "--allow-empty", "-m", message);
+        }
+
+        /// <summary>The manifest text that audits the graph of HEAD.</summary>
+        public async Task<string> ManifestAsync()
+        {
+            var (digest, count) = await GraphAsync();
+            return digest + "\n" + count.ToString(CultureInfo.InvariantCulture) + "\n";
         }
 
         public async Task<string> HeadAsync() => (await GitOutAsync(_root, "rev-parse", "HEAD")).Trim();
@@ -3338,10 +3492,10 @@ public sealed class LandNonCodeSkipTests
             return (LandVerificationBuildGraph.FingerprintOf(selected), selected.Count);
         }
 
-        public async Task<LandVerificationPolicy.Decision> DecideAsync(string target, string embedded)
+        public async Task<LandVerificationPolicy.Decision> DecideAsync(string target, string embedded, ILandingGit? git = null)
         {
             using var scope = LandVerificationBuildGraph.UseManifestText(embedded);
-            return await new LandVerificationPolicy(new LandingGit()).DecideAsync(
+            return await new LandVerificationPolicy(git ?? RepositoryGit()).DecideAsync(
                 _root, "refs/heads/master", target, await HeadAsync(), null, false, CancellationToken.None);
         }
 
