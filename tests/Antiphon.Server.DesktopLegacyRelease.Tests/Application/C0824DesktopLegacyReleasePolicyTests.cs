@@ -1210,13 +1210,11 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
                 runs.Add((await w.TickAsync()).RunId);
                 break;
             case "concurrent":
-                var both = await OverlapDuringScanAsync(w, a);
-                foreach (var tick in both)
-                {
-                    runs.Add(tick.RunId);
-                    foreach (var row in await w.RowsAsync(tick.RunId))
-                        Console.WriteLine($"{(row.TaskId == a.Id ? "A" : "B")} {row.Outcome} {row.ReasonCode}");
-                }
+                var both = await OverlapTicksAsync(w, a, duringScan: false);
+                runs.AddRange(both.Select(t => t.RunId));
+                // Both saw A before it was filed. The first reused the second's release under contention.
+                (await w.RowAsync(both[0].RunId, a)).ReasonCode.ShouldBe("repository_lease_required");
+                (await w.RowAsync(both[1].RunId, a)).ReasonCode.ShouldBe("removed");
                 break;
             default:
                 var swept = false;
@@ -1253,39 +1251,91 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
             (await w.RowsAsync(run)).ShouldNotContain(r => r.ReasonCode == "release_conflict" || r.ReasonCode == "cleanup_command_slot_spent");
     }
 
-    private static async Task<DesktopLegacyReleasePolicyService.TickResult[]> OverlapDuringScanAsync(
-        DesktopLegacyWorld w, DesktopLegacyWorld.Handle a)
+    [Test]
+    public async Task Concurrent_ticks_that_both_defer_the_same_tree_retire_it_on_the_next_tick()
     {
-        // Hold the first tick in A's unlocked scan. The second tick sees A's active command
-        // and moves on to B. Keep B's lease until the first tick has tried both trees.
-        var scanning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var previous = w.Fixture.Git.AfterCommand;
-        w.Fixture.Git.AfterCommand = async (directory, args, result) =>
+        await using var w = await DesktopLegacyWorld.CreateAsync();
+        var a = await w.AddTaskAsync(ageHours: 60);
+        var b = await w.AddTaskAsync(ageHours: 55);
+        var origin = await w.OriginRefsAsync();
+        var before = await w.SnapshotAsync(a.Path);
+
+        var both = await OverlapTicksAsync(w, a, duringScan: true);
+
+        // The second tick respects A's active command. The first cannot reacquire while B owns the lease.
+        var release = (await w.ReleasesAsync(a)).Single();
+        foreach (var tick in both)
         {
-            if (previous is not null) await previous(directory, args, result);
-            if (!LandingGit.PathsEqual(directory, a.Path) || !args.Contains("--stage")) return;
-            if ((await w.ReleasesAsync(a)).SingleOrDefault()?.CommandIntentId is null) return;
-            w.Fixture.Git.AfterCommand = previous;
-            scanning.SetResult();
-            await resume.Task;
-        };
-        var first = w.TickAsync();
-        await Task.WhenAny(first, scanning.Task);
-        scanning.Task.IsCompleted.ShouldBeTrue("A reached the unlocked scan");
-        var holdingB = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var row = await w.RowAsync(tick.RunId, a);
+            (row.Outcome, row.ReasonCode, row.RetirementId).ShouldBe(("Deferred", "repository_lease_required", release.Id));
+        }
+        (await w.SnapshotAsync(a.Path)).ShouldBe(before);
+        (await w.RetryCursorAsync(a)).ShouldBeNull();
+        var yielded = (await w.AttemptsAsync(a)).Single();
+        yielded.CommandIntentId.ShouldNotBeNull();
+        yielded.Residue.ShouldBe("retirement_yielded_to_waiter");
+        await w.AssertRetiredAsync(b, origin);
+
+        // A yielded before moving anything. The next tick opens one fresh attempt on the same release.
+        var next = await w.TickAsync();
+        var removed = await w.RowAsync(next.RunId, a);
+        (removed.ReasonCode, removed.RetirementId).ShouldBe(("removed", release.Id));
+        await w.AssertRetiredAsync(a, origin);
+        var attempts = await w.AttemptsAsync(a);
+        attempts.Count.ShouldBe(2);
+        attempts[0].Id.ShouldBe(yielded.Id);
+        attempts[1].CommandIntentId.ShouldNotBeNull();
+        attempts[1].CommandIntentId.ShouldNotBe(yielded.CommandIntentId);
+        (await w.AttemptsAsync(b)).ShouldHaveSingleItem();
+    }
+
+    private static async Task<DesktopLegacyReleasePolicyService.TickResult[]> OverlapTicksAsync(
+        DesktopLegacyWorld w, DesktopLegacyWorld.Handle a, bool duringScan)
+    {
+        await using var scope = w.Host.Services.CreateAsyncScope();
+        var firstPolicy = scope.ServiceProvider.GetRequiredService<DesktopLegacyReleasePolicyService>();
+        var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task PauseAsync()
+        {
+            paused.SetResult();
+            return resume.Task;
+        }
+        if (duringScan)
+        {
+            var previous = w.Fixture.Git.AfterCommand;
+            w.Fixture.Git.AfterCommand = async (directory, args, result) =>
+            {
+                if (previous is not null) await previous(directory, args, result);
+                if (!LandingGit.PathsEqual(directory, a.Path) || !args.Contains("--stage")) return;
+                // The eligibility check also lists the index, before the command exists.
+                if ((await w.ReleasesAsync(a)).SingleOrDefault()?.CommandIntentId is null) return;
+                w.Fixture.Git.AfterCommand = previous;
+                await PauseAsync();
+            };
+        }
+        else
+            firstPolicy.DesktopBoundaryAsync = (stage, id, _) =>
+                stage == "before:legacy-action" && id == a.Id ? PauseAsync() : Task.CompletedTask;
+
+        var first = firstPolicy.RunTickAsync(default);
+        await Task.WhenAny(first, paused.Task);
+        if (first.IsCompleted) await first;
+        paused.Task.IsCompleted.ShouldBeTrue("the first tick reached A");
+
+        // Keep the second tick's lease (A when filing, B during A's scan) until the first tick finishes.
         w.Host.RetirementCut.Cut = "intent-after";
         w.Host.RetirementCut.Pause = () =>
         {
             w.Host.RetirementCut.Pause = null;
-            holdingB.SetResult();
+            resume.SetResult();
             return first;
         };
         var second = w.TickAsync();
-        await Task.WhenAny(second, holdingB.Task);
-        resume.SetResult();
+        await Task.WhenAny(second, resume.Task);
+        var missedCut = resume.TrySetResult(); // Always release and join the first tick if the second failed early.
         var both = await Task.WhenAll(first, second);
-        holdingB.Task.IsCompleted.ShouldBeTrue("the other tick held B's lease");
+        missedCut.ShouldBeFalse("the second tick reached command intent under the lease");
         return both;
     }
 
