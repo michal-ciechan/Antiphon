@@ -869,7 +869,11 @@ deadlines or shared fixture state.
 TUnit's explicit limiter takes precedence until registration clears it.
 Linux clears it only for opted-in models and uses the existing up-to-six
 worker limit there. Signal cases and shared-path replays retain the strict
-lane. CP-2 selects one parameterized method to observe overlap. CP-3 runs
+lane. With six model workers the first candidate ran in 10m 16s. A 269-second
+recycle case began about 346 seconds into the run and finished last. The
+five late native cases that took over 90 seconds now enter the queue first.
+They use the same workers and fixtures. CP-2 selects one parameterized
+method to observe overlap. CP-3 runs
 the exact class and compares all expanded TRX names with CP-1. CP-4 reuses
 the analyzer-enabled build for the stack lane guard. The policy and platform
 guards share the main test build.

@@ -11,6 +11,7 @@ using Antiphon.Tests.Infrastructure;
 using Antiphon.Tests.TestHelpers;
 using Shouldly;
 using TUnit.Core;
+using TUnit.Core.Enums;
 using TUnit.Core.Interfaces;
 using SkipTestException = TUnit.Core.Exceptions.SkipTestException;
 using Antiphon.TestSupport;
@@ -2172,9 +2173,11 @@ public sealed class RemoteScriptContractTests
         retired.Removed.ShouldBeEmpty();
     }
 
+    // CARD-2894: start the long native matrices early enough to overlap the rest of the class.
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
     [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
+    [ExecutionPriority(Priority.High)]
     public async Task C1008_Recycle_exact_default_volumes()
     {
         C1008HostFixture.RequireNativeLinux();
@@ -2248,6 +2251,7 @@ public sealed class RemoteScriptContractTests
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
     [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
+    [ExecutionPriority(Priority.High)]
     public async Task C1008_Recycle_refuses_references_and_unknown_census()
     {
         C1008HostFixture.RequireNativeLinux();
@@ -2447,6 +2451,7 @@ public sealed class RemoteScriptContractTests
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
     [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
+    [ExecutionPriority(Priority.High)]
     public async Task C1008_Recycle_refuses_unpublished_and_dirty_work()
     {
         C1008HostFixture.RequireNativeLinux();
@@ -2472,6 +2477,7 @@ public sealed class RemoteScriptContractTests
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
     [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
+    [ExecutionPriority(Priority.High)]
     public async Task C1008_Recycle_refuses_uninspectable_git()
     {
         C1008HostFixture.RequireNativeLinux();
@@ -2938,6 +2944,7 @@ public sealed class RemoteScriptContractTests
     [NativeLinuxOnly("CARD-1050: C1008 host contracts require native Linux (bash, flock and POSIX filesystem semantics); Windows PowerShell wrapper contracts run separately.")]
     [Test]
     [ParallelLimiter<ProcessSpawnLimit>, LinuxRemoteScript]
+    [ExecutionPriority(Priority.High)]
     public async Task C1105_Git_audit_volume_scale()
     {
         C1008HostFixture.RequireNativeLinux();
