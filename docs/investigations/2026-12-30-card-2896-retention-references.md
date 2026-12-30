@@ -1,6 +1,6 @@
 # CARD-2896 persisted references without a foreign key
 
-Verification is parked. The [checkpoint plan](../superpowers/plans/2026-12-30-card-2896-task-retention.md) records the remaining acceptance scope. The retention decisions below describe the implementation awaiting Final verification.
+The [checkpoint plan](../superpowers/plans/2026-12-30-card-2896-task-retention.md) records the acceptance scope for this inventory.
 
 The inventory covers application-managed references to task rows, server session rows, and outbox or queue notes, including structured identities inside text and snapshots. I compared the EF model properties and foreign keys with the writers and readers. Provider-native message IDs, runner process/conversation IDs, and incidental IDs in operator text are different identities. "Missing" below describes rows already absent or a reader outside the protection condition.
 

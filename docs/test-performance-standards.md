@@ -261,8 +261,11 @@ rows set-wise and time four real sweeps, including a finished-note dataset with
 1,000 cross-tree references. The limits are 30 seconds total and 200 ms for
 each of the 200 transactions. The existing serial fixture shares database
 capacity with adjacent retention cases. The four-case red filter and the
-named Final classes use one native build per project and one final analyzer
-build of the retention project.
+named Final classes use a native build per project on each proved SHA. All
+three pre-fix selections failed at their intended assertions on the replay.
+The assembly limits test concurrency to one. The retained cases share the
+project build with both load cases. The final incremental solution build
+enables analyzers and includes the retention project.
 
 CARD-2883 adds zero child starts per case in setup, execution or cleanup on
 either OS. The existing shared database fixture isolates seeded rows by schema.
