@@ -6,12 +6,12 @@ namespace Antiphon.SessionRunner;
 public sealed class BuildSlotHistory(TimeProvider time)
 {
     internal static readonly TimeSpan Window = TimeSpan.FromDays(7);
-    private const int EventCapacity = 96 * 1024;
+    internal const int EventCapacity = 96 * 1024;
     private const int SampleCapacity = 7 * 24 * 60 + 1;
     private const int LabelLength = 160;
 
     private readonly DateTimeOffset _startedAt = time.GetUtcNow();
-    private readonly object _gate = new();
+    internal readonly object ReaderGate = new();
     private readonly Queue<BuildSlotHistoryEvent> _events = new();
     private readonly Queue<BuildSlotHostMinute> _samples = new();
     private DateTimeOffset? _lastEvictedEvent;
@@ -27,7 +27,7 @@ public sealed class BuildSlotHistory(TimeProvider time)
     {
         if (entry.Label.Length > LabelLength)
             entry = entry with { Label = entry.Label[..LabelLength] };
-        lock (_gate)
+        lock (ReaderGate)
         {
             _events.Enqueue(entry);
             if (_events.Count > EventCapacity)
@@ -38,7 +38,7 @@ public sealed class BuildSlotHistory(TimeProvider time)
     internal void Sample(BuildSlotHostMinute sample)
     {
         var after = sample.AtUtc - Window;
-        lock (_gate)
+        lock (ReaderGate)
         {
             while (_events.TryPeek(out var entry) && entry.AtUtc < after)
                 _events.Dequeue();
@@ -58,7 +58,7 @@ public sealed class BuildSlotHistory(TimeProvider time)
         BuildSlotHistoryEvent[] events;
         BuildSlotHostMinute[] samples;
         bool truncated;
-        lock (_gate)
+        lock (ReaderGate)
         {
             events = _events.ToArray();
             samples = _samples.ToArray();

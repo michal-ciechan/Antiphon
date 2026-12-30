@@ -133,10 +133,10 @@ internal sealed class C1008HostFixture : IDisposable
     {
         var mounts = new JsonArray();
         var hostConfig = new JsonObject { ["Tmpfs"] = new JsonObject(), ["Mounts"] = new JsonArray() };
-        if (service is "state-init" or "session-runner")
+        if (service is "state-init" or "session-runner" or "build-slots")
         {
             var model = Docker["models"]![previousGeneration ? project + "@" + PreviousSha12 : project]!;
-            foreach (var m in model["services"]![service]!["volumes"]!.AsArray())
+            foreach (var m in model["services"]![service]!["volumes"]?.AsArray() ?? new JsonArray())
             {
                 var volume = m!["type"]!.GetValue<string>() == "volume";
                 var name = volume ? model["volumes"]![m["source"]!.GetValue<string>()]!["name"]!.GetValue<string>() : null;

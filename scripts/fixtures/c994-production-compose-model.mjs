@@ -46,7 +46,7 @@ function renderCompose(root, project, files, projectDirectory) {
   fs.writeFileSync(envFile,Object.entries(env).map(([k,v])=>k+'='+v).join('\n')+'\n');
   const args=['compose','--env-file',envFile,'-p',project,'--project-directory',projectDirectory];
   for (const file of files) args.push('-f', file);
-  args.push('config','--format','json');
+  args.push('--profile','broker','config','--format','json');
   const model=JSON.parse(cp.execFileSync('docker',args,{encoding:'utf8',timeout:30000,
     env:{...process.env,...env}}));
   return {model,paths,environment:env,signature:mountSignature(model)};

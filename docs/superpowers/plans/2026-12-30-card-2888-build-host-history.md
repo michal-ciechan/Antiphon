@@ -27,6 +27,11 @@ The continuation runs the full caller classes in CP-6 through CP-8. Check their 
 `ShadowProjectionCannotChangeAdmission`, respectively. Run serially, then build
 `Antiphon.sln` incrementally with analyzers enabled.
 
+For the round-one repairs, first run CP-1 and CP-2 plus the affected methods in CP-4
+(`Command_arguments_never_become_the_default_slot_label` and `The_endpoint_and_the_request_name_the_host_and_the_holder`),
+CP-9 (`C1008_Recycle_exact_default_volumes`) and CP-15 (`C1008_Real_docker_comparison`).
+The full rows below include these witnesses after repair.
+
 ### Checkpoints
 
 | CP | After | Build | Group | Filter | Covers | Expect | Min | EstimatedMinutes | Serial | Environment |
@@ -45,3 +50,5 @@ The continuation runs the full caller classes in CP-6 through CP-8. Check their 
 | CP-12 | final | `tests/Antiphon.Tests.AssemblyCensus` | census-history | `/*/*/CheckpointLaneCensusTests/*` | spawn-limit-rosters impact row | Green | 1 | 5 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-13 | final | `tests/Antiphon.Agents.Pty.Tests` | pty-history | `/*/*/ProcessSpawnLimitTests/*` | spawn-limit-rosters impact row | Green | 1 | 2 | true | TUNIT_DISABLE_JSON_REPORT=true |
 | CP-14 | final | `tests/Antiphon.Tests.Checkpoints` | checkpoint-history | `/*/*/(CheckpointSlotContractTests*)\|(CheckpointSlotExecutorTests*)/*` | Checkpoint broker transport and executor | Green | 2 | 3 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-15 | final | `tests/Antiphon.ServerStack.Tests` | stack-history | `/*/*/(RollingVolumeRecycleDockerTests*)\|(RetiredTempContainerDockerTests*)/*` | Main and temp recycle with the deployed broker profile | Green | 6 | 6 | true | TUNIT_DISABLE_JSON_REPORT=true |
+| CP-16 | final | `tests/Antiphon.Tests.Scripts` | scripts-history | `/*/*/(LiveLaneRunnerTests*)\|(NightlyCoreGoldenTests*)/*` | nightly-live-lane impact row | Green | 2 | 2 | true | TUNIT_DISABLE_JSON_REPORT=true |
