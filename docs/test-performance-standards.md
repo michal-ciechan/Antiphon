@@ -290,6 +290,27 @@ selection uses the watchdog class and the exact cleanup method. Final uses
 one analyzer-enabled build per named project and shares the invariant
 project's build between the fixture and snapshot-source guards.
 
+**CARD-2889.** The captured replay reads six lines (9,610 bytes). Each adoption
+case writes one private line and refreshes the same probe after changing only
+the input log. The parser scans the enclosing lines once. The channel, specialist
+and verdict checks use in-memory state. These cases start zero children on
+either OS. The queue cases seed rows directly in the existing bridge fixture
+and advance the queue clock with SkippingTimeProvider. The moved-file cases
+reuse the land fixture and its isolated database clones. Each test host that
+needs PostgreSQL shares its baked database and clone pool. No per-case Git,
+shell, database server, build, broker or real model is needed.
+
+The busy terminal contract uses one FakeClaude child through PtyAgentRunner
+(about 0.6 seconds of start cost on Windows, plus ConPTY hosting). It retains
+the assembly process limiter, waits for the echo and transcript write and
+uses the existing 50 ms gap between bursts. The Linux red case took 0.94 s.
+The 11 queue cases took 12.38 s inside a 63.42 s host. The 33 pointer cases
+took 48.82 s inside an 84.52 s host. Group the expanded arguments and adjacent
+classes by project, sharing one build and host per green row. Only the queue
+fixture's existing shared state and the terminal fixture need serialization.
+The receipt checks assert persisted outcomes and typed bodies. Doubling the
+prompt size adds linear work. No extra snapshot, subprocess or timeout change.
+
 The [CARD-1973, CARD-1952 and CARD-1966 regressions](superpowers/plans/2026-12-29-old-cards-f-repairs.md)
 add no per-case Git, Docker CLI or .NET child. The PostgreSQL witness reuses the
 assembly's single test server. Each of three switch forms opens the original and
