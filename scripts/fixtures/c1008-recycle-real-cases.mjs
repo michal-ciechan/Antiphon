@@ -481,7 +481,7 @@ async function main(){
   }else if(kase==='deploy-temp-runner'){
     code=inherit('docker',['compose','-p',cfg.temp,'-f',cfg.root+'/'+cfg.temp+'.json','up','-d'],env);
     await post(cfg.originUrl+'/fixture/register',JSON.stringify({available:true,dispatchEligible:true,acceptingNewWork:true,buildVersion:cfg.source}));
-  }else if(kase==='runner-cache-seed'||kase==='verify-runner-caches')return 0;
+  }else if(kase==='deploy-temp-runner-settings'||kase==='runner-cache-seed'||kase==='verify-runner-caches')return 0;
   else return 2;
   if(m.evidenceRoot===undefined||m.evidenceRoot===null||m.evidenceRoot===''){process.stderr.write("Cannot bind argument to parameter 'Path' because it is null.\\n");return 1;}
   const dest=path.join(String(m.evidenceRoot),kase);fs.mkdirSync(dest,{recursive:true});
