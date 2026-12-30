@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 using Antiphon.Server.Application.Services;
@@ -52,12 +53,12 @@ public sealed class GitWorkspaceRepositoryProbeTests
             var missing = Path.Combine(directory.FullName, "missing");
             var child = directory.CreateSubdirectory("plain");
             var active = new AsyncLocal<bool>();
-            var throws = 0;
+            var throws = new ConcurrentQueue<(Exception Error, StackTrace Stack)>();
             void Count(object? sender, FirstChanceExceptionEventArgs args)
             {
                 if (active.Value && args.Exception is LibGit2Sharp.RepositoryNotFoundException
                     or Win32Exception or FileNotFoundException or DirectoryNotFoundException)
-                    Interlocked.Increment(ref throws);
+                    throws.Enqueue((args.Exception, new StackTrace(skipFrames: 1)));
             }
 
             AppDomain.CurrentDomain.FirstChanceException += Count;
@@ -81,7 +82,8 @@ public sealed class GitWorkspaceRepositoryProbeTests
                 active.Value = false;
                 AppDomain.CurrentDomain.FirstChanceException -= Count;
             }
-            throws.ShouldBe(0);
+            throws.Count.ShouldBe(0, string.Join(Environment.NewLine, throws.Select(item =>
+                $"{item.Error.GetType().FullName}: {item.Error.Message}{Environment.NewLine}{item.Stack}")));
         }
         finally { ReadOnlyDirectory.Delete(directory.FullName); }
     }
