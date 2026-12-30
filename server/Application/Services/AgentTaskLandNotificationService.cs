@@ -358,14 +358,13 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
             }
             else if (row.Body != note.Body)
             {
-                if (OwnedSpillPointer.Is(row))
+                if (OwnedSpillPointer.Is(row) || FailurePointer(note, row))
                 {
                     // The file lies with the session the row was typed to, and that must be the session scanned below:
                     // the note's own, or the one a new conversation of the standing agent carried the row to.
                     // Its folder is read only when the row no longer holds the text.
                     var leads = (row.AgentSessionId == deliveredTo || ReceiptScanTarget.FollowsQueueDestination(note, row, row.Body))
-                        && await OwnedSpillPointer.LeadsToAsync(row, note.Body, note.ContentDigest,
-                            row.RemoteSpillBody is null ? await store.SessionFolderByIdAsync(row.AgentSessionId, ct) : null, ct);
+                        && await PointerContentAsync(note, row, ct) == OwnedSpillPointer.FileContent.Same;
                     if (!leads)
                     {
                         note.LastErrorCode = "queue_pointer_content_mismatch";
@@ -615,7 +614,7 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
         if (target is not Guid session || session == Guid.Empty) return false;
         var tolerance = (supervision?.Value ?? new SupervisionSettings()).DeliveryVerification.UnobservableBaselineConfirmClockToleranceSeconds;
         var expected = new HashSet<string>(StringComparer.Ordinal) { note.Body, row.Body };
-        var ownPointer = row.Body != note.Body && OwnedSpillPointer.Is(row);
+        var ownPointer = row.Body != note.Body && (OwnedSpillPointer.Is(row) || FailurePointer(note, row));
         if (TaskCompletionNotification.TryReadDelivery(note.CompletionDeliveryJson) is { } rendering)
         {
             expected.Add(rendering.WireText);
@@ -625,11 +624,57 @@ public sealed class AgentTaskLandNotificationService(ILandNotificationStore stor
         {
             if (await store.FindReceiptAsync(session, note, row, text, tolerance, ct) is null) continue;
             if (!ownPointer || text != row.Body) return true;
-            var folder = row.RemoteSpillBody is null ? await store.SessionFolderByIdAsync(row.AgentSessionId, ct) : null;
-            if (await OwnedSpillPointer.FindContentAsync(row, note.Body, note.ContentDigest, folder, ct)
+            if (row.AgentSessionId == session && await PointerContentAsync(note, row, ct)
                 is OwnedSpillPointer.FileContent.Same or OwnedSpillPointer.FileContent.Unknown) return true;
         }
         return false;
+    }
+
+    private static bool FailurePointer(AgentTaskLandNotification note, SessionQueuedMessage row) =>
+        note.Kind == LandNotificationKind.DeliveryFailure
+        && row.Body.Contains(TypedBodySpill.PointerHeadline, StringComparison.Ordinal);
+
+    // CARD-2884. Old and new servers stamp all members with the same attempt and
+    // wire. Rebuild the exact ordered file from the keyed notes, without parsing
+    // delimiters in user text. The path may belong to any one of those members.
+    private async Task<OwnedSpillPointer.FileContent> PointerContentAsync(
+        AgentTaskLandNotification note, SessionQueuedMessage row, CancellationToken ct)
+    {
+        var owner = row;
+        var body = note.Body;
+        var digest = note.ContentDigest;
+        if (FailurePointer(note, row))
+        {
+            var members = await store.ListSpillMembersAsync(row.AgentSessionId, row.Body, ct);
+            var texts = new List<string>(members.Count);
+            SpillNoteMember? file = null;
+            var found = false;
+            foreach (var member in members)
+            {
+                var queue = member.Row;
+                var source = member.Note;
+                if (source is null || !IsCompletionNoteKind(source.Kind)
+                    || queue.SourceTaskId != source.TaskId || queue.ContentDigest != source.ContentDigest
+                    || source.QueueMessageId is Guid id && id != queue.Id
+                    || queue.Origin != QueuedMessageOrigin.Delegation || queue.DeliveryAttempts <= 0
+                    || queue.Status != QueuedMessageStatus.Sent || !ChannelPromptCorrelation.SameDeliveredBatch(row, queue))
+                    return OwnedSpillPointer.FileContent.Different;
+                if (queue.Id == row.Id && source.Id == note.Id && source.Body == note.Body) found = true;
+                if (OwnedSpillPointer.Is(queue))
+                {
+                    if (file is not null) return OwnedSpillPointer.FileContent.Different;
+                    file = member;
+                }
+                var frozen = TaskCompletionNotification.TryReadDelivery(source.CompletionDeliveryJson);
+                texts.Add(frozen?.LogicalNote ?? source.Body);
+            }
+            if (!found || file is null) return OwnedSpillPointer.FileContent.Different;
+            owner = file.Row;
+            digest = file.Note!.ContentDigest;
+            body = ChannelPromptFormat.FormatBatch(texts.Take(texts.Count - 1).ToList(), texts[^1]);
+        }
+        var folder = owner.RemoteSpillBody is null ? await store.SessionFolderByIdAsync(owner.AgentSessionId, ct) : null;
+        return await OwnedSpillPointer.FindContentAsync(owner, body, digest, folder, ct);
     }
 
     /// <summary>

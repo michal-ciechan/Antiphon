@@ -96,6 +96,7 @@ internal static class LandNotificationDestinationAssertions
         public Task<Guid> RootTaskIdByIdAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
         public Task<SessionQueuedMessage> MessageByIdAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
         public Task<SessionQueuedMessage?> MessageOrDefaultByIdAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
+        public Task<List<SpillNoteMember>> ListSpillMembersAsync(Guid session, string wire, CancellationToken ct) => throw new NotSupportedException();
         public Task StampCompletionAsync(Guid taskId, string digest, DateTime at, CancellationToken ct) => throw new NotSupportedException();
         public Task<AgentTaskStatus?> TaskStatusAsync(Guid taskId, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool?> RequestPendingAsync(Guid requestId, CancellationToken ct) => throw new NotSupportedException();

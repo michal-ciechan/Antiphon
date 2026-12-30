@@ -90,6 +90,14 @@ public sealed class LandNotificationStore(AppDbContext db) : ILandNotificationSt
     public Task<SessionQueuedMessage?> MessageOrDefaultByIdAsync(Guid id, CancellationToken ct) =>
         LandNotificationReconcileQueries.MessageOrDefaultById(db, id, ct);
 
+    public Task<List<SpillNoteMember>> ListSpillMembersAsync(Guid session, string wire, CancellationToken ct) =>
+        (from row in db.SessionQueuedMessages.AsNoTracking()
+         where row.AgentSessionId == session && row.Body == wire
+         join note in db.AgentTaskLandNotifications.AsNoTracking() on row.SourceLandNotificationId equals note.Id into sources
+         from source in sources.DefaultIfEmpty()
+         orderby row.Sequence
+         select new SpillNoteMember(row, source)).ToListAsync(ct);
+
     public Task StampCompletionAsync(Guid taskId, string digest, DateTime at, CancellationToken ct) =>
         StampCompletionAsync(db, taskId, digest, at, ct);
 
