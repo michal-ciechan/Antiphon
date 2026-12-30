@@ -17,19 +17,22 @@ using Antiphon.TestSupport;
 
 namespace Antiphon.Tests.Scripts;
 
-// Only opt in models with per-case temporary roots, file-backed Docker/HTTP or local
-// Git, child-only environments, and no port or checkout writes. RunWindowsShell gives
-// each WSL call its own stdin, log and job, so the same isolated models can overlap
-// there. Signal tests and replays into a shared absolute path stay on the strict lane.
+// Only opt in Linux models with per-case temporary roots, file-backed Docker/HTTP or
+// local Git, child-only environments, and no port or checkout writes. WSL, signal
+// tests and replays into a shared absolute path use the strict lane.
 [AttributeUsage(AttributeTargets.Method)]
 internal sealed class LinuxRemoteScriptAttribute : Attribute, ITestRegisteredEventReceiver
 {
-    public int Order => int.MaxValue; // Select the Linux limiter after the portable default.
+    public int Order => int.MaxValue; // Run after registration of the explicit limiter.
 
     public ValueTask OnTestRegistered(TestRegisteredContext context)
     {
-        if (OperatingSystem.IsLinux() || OperatingSystem.IsWindows())
+        if (OperatingSystem.IsLinux())
+        {
+            // TUnit gives an explicit ParallelLimiter priority until it is cleared.
+            context.ClearParallelLimiter();
             context.SetParallelLimiter(ModelLimit);
+        }
         return ValueTask.CompletedTask;
     }
 
