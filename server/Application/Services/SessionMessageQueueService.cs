@@ -365,30 +365,66 @@ public sealed partial class SessionMessageQueueService
         _remoteSpills.Stage(sessionId, cwd, new PhoneHomeInputSpill(relative, body, row.Id));
     }
 
-    // A synchronous open, compare or rename can outlive cancellation. Keep the worker
-    // independent of the store and session lock. A stalled folder gets at most one worker.
-    private readonly ConcurrentDictionary<string, byte> _writingInbox = new(StringComparer.Ordinal);
+    // A synchronous open, compare or rename cannot be canceled, so the session's lock waits only so long for the disk.
+    // The write itself goes on and finishes: it is the only one in its folder, so it cannot replace a newer file, and
+    // the next pass finds its file. A write that was thrown away would stop a message on every disk that is slow.
+    internal TimeSpan InboxWriteWait { get; set; } = TimeSpan.FromSeconds(5);
+
+    private sealed class InboxWrite
+    {
+        public TaskCompletionSource Ended { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public volatile bool Late;
+    }
+
+    private readonly ConcurrentDictionary<string, InboxWrite> _writingInbox = new(StringComparer.Ordinal);
 
     private async Task<bool> WriteInboxAsync(string path, string text, Guid sessionId, Guid messageId, CancellationToken ct)
     {
         var folder = Path.GetDirectoryName(path)!;
-        if (!_writingInbox.TryAdd(folder, 0)) return false;
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var token = deadline.Token;
-        var worker = Task.Run(async () =>
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        var mine = new InboxWrite();
+        InboxWrite current;
+        // Sessions share folders. Only a write that is late already says something about the disk.
+        while ((current = _writingInbox.GetOrAdd(folder, mine)) != mine)
+            if (current.Late || !await EndsInTimeAsync(current.Ended.Task)) return Late();
+        return await EndsInTimeAsync(Task.Run(WriteAsync, CancellationToken.None)) || Late();
+
+        async Task<bool> EndsInTimeAsync(Task work)
+        {
+            var left = InboxWriteWait - System.Diagnostics.Stopwatch.GetElapsedTime(started);
+            try
+            {
+                await work.WaitAsync(left > TimeSpan.Zero ? left : TimeSpan.Zero, ct);
+                return true;
+            }
+            catch (TimeoutException)
+            {
+                return false;
+            }
+        }
+
+        // Nothing else may wake an idle session, so the end of the write does.
+        bool Late()
+        {
+            if (current == mine) mine.Late = true; // A write of another session has its own time.
+            _ = current.Ended.Task.ContinueWith(
+                _ => _completionNotes?.Recovery.ScheduleFlush(sessionId, DateTime.MinValue), TaskScheduler.Default);
+            _logger.LogWarning("Inbox write deadline reached for session {SessionId}, message {MessageId}", sessionId, messageId);
+            return false;
+        }
+
+        async Task WriteAsync()
         {
             try
             {
                 if (OwnedSpillPointer.Compare(path, text) == OwnedSpillPointer.FileContent.Same) return;
                 if (_boundary is not null)
-                    await _boundary.ReachedAsync("inbox-before-write", sessionId, messageId, token);
-                if (token.IsCancellationRequested) return;
+                    await _boundary.ReachedAsync("inbox-before-write", sessionId, messageId, CancellationToken.None);
                 Directory.CreateDirectory(folder);
                 var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 try
                 {
-                    await File.WriteAllTextAsync(temporary, text, token);
-                    token.ThrowIfCancellationRequested();
+                    await File.WriteAllTextAsync(temporary, text, CancellationToken.None);
                     File.Move(temporary, path, overwrite: true);
                 }
                 catch
@@ -397,30 +433,24 @@ public sealed partial class SessionMessageQueueService
                     throw;
                 }
                 if (_boundary is not null)
-                    await _boundary.ReachedAsync("inbox-after-write", sessionId, messageId, token);
+                    await _boundary.ReachedAsync("inbox-after-write", sessionId, messageId, CancellationToken.None);
+            }
+            catch (Exception ex) when (mine.Late)
+            {
+                _logger.LogWarning(ex, "The late inbox write for message {MessageId} failed; the next pass writes again", messageId);
             }
             finally
             {
                 _writingInbox.TryRemove(folder, out _);
+                mine.Ended.SetResult();
                 if (_boundary is not null)
                     await _boundary.ReachedAsync("inbox-write-ended", sessionId, messageId, CancellationToken.None);
             }
-        }, CancellationToken.None);
-        try
-        {
-            await worker.WaitAsync(TimeSpan.FromSeconds(1), ct);
-            return true;
-        }
-        catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)
-        {
-            deadline.Cancel();
-            ct.ThrowIfCancellationRequested();
-            _logger.LogWarning("Inbox write deadline reached for session {SessionId}, message {MessageId}", sessionId, messageId);
-            return false;
         }
     }
 
-    private sealed class InboxWriteTimeout() : ConflictException(ISessionMessageQueueStore.InboxFileUnwritable);
+    private sealed class InboxWriteTimeout(string? queued = null)
+        : ConflictException(ISessionMessageQueueStore.InboxFileUnwritable + queued);
 
     /// <summary>
     /// CARD-2880: a row that already was a pointer can come from another conversation, whose folder (or runner) has the
@@ -531,7 +561,7 @@ public sealed partial class SessionMessageQueueService
         {
             await store.ChargeDurableWithholdAsync(owner.AgentSessionId, ISessionMessageQueueStore.InboxFileUnwritable,
                 UtcNow(), ct, [owner.Id]);
-            throw;
+            throw new InboxWriteTimeout(" yet. The message stays in the queue and goes out when it is. Do not send it again.");
         }
     }
 
@@ -2163,7 +2193,6 @@ public sealed partial class SessionMessageQueueService
                 throw new ConflictException("The message's text could not be written to the session's inbox folder; nothing was typed.");
             }
             message.Body = sendNowBody;
-            baseline = LandNoteBaseline(baseline, session, message, sendNowBody);
             if (await CancelExpiredBriefsAsync(store, [message], ct))
                 return await BuildQueueDtoAsync(store, sessionId, MaxAttempts, ct);
             await using var claim = firstCompletion ? await store.BeginOrJoinAsync(ct) : null;
@@ -3367,7 +3396,7 @@ public sealed partial class SessionMessageQueueService
                 if (IsCodexPointer(rulesSession.AgentKind, m)) break;
                 if (shared && m.Body != head.Body) break;
                 if (!shared && head.Origin == QueuedMessageOrigin.Delegation
-                    && (OwnedSpillPointer.Is(head) && OwnedSpillPointer.Is(m)
+                    && (run.Any(OwnedSpillPointer.Is) && OwnedSpillPointer.Is(m) // One input carries one file.
                         || m.Body.Contains(TypedBodySpill.PointerHeadline, StringComparison.Ordinal)
                             && !OwnedSpillPointer.Is(m))) break;
                 // A shared channel spill is already one immutable delivery. Retyping a retry
@@ -3561,7 +3590,7 @@ public sealed partial class SessionMessageQueueService
         // attempt happened, and the baseline is what the next attempt's late-confirm reads. A crash
         // between here and the write costs one attempt, which is the safe direction to be wrong in.
         var now = UtcNow();
-        var baseline = LandNoteBaseline(await CaptureTranscriptBaselineAsync(store, sessionId, ct), rulesSession, head, body);
+        var baseline = await CaptureTranscriptBaselineAsync(store, sessionId, ct);
         if (await CancelExpiredBriefsAsync(store, run, ct)) return FlushResult.Nothing;
         var freeze = committedWire is null && completionRows.Count > 0;
         await using var claim = freeze || firstCompletion ? await store.BeginOrJoinAsync(ct) : null;
@@ -5024,15 +5053,6 @@ public sealed partial class SessionMessageQueueService
     /// </summary>
     private readonly record struct TranscriptBaseline(
         bool Observable, long MaxSequence, DateTime? Generation = null, DateTime? CapturedAt = null);
-
-    // CARD-2887. A new standing conversation has no entries yet. Its first
-    // inline land note must use sequence zero for both confirmation and the
-    // carried receipt scan. An owned pointer keeps its distinct time floor.
-    private static TranscriptBaseline LandNoteBaseline(TranscriptBaseline baseline, AgentSession session,
-        SessionQueuedMessage row, string wire) =>
-        !baseline.Observable && session.StandingAgentId != null && row.SourceLandNotificationId is Guid id
-            && row.ConversationKey == $"land:{id:N}" && !IsOwnedSpillPointer(wire, row.Id)
-            ? baseline with { Observable = true } : baseline;
 
     private async Task<TranscriptBaseline> CaptureTranscriptBaselineAsync(Guid sessionId, CancellationToken ct)
     {

@@ -309,7 +309,7 @@ public sealed class AgentTaskLandReceiptPointerTests
     }
 
     [Test]
-    public async Task C2887_Short_note_has_a_sequence_floor_after_Fresh()
+    public async Task C2887_Short_note_is_confirmed_after_Fresh()
     {
         await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
         var connection = schema.ConnectionString;
@@ -335,7 +335,7 @@ public sealed class AgentTaskLandReceiptPointerTests
         await h.Queue.FlushSessionAsync(successor, CancellationToken.None);
         var row = await db.SessionQueuedMessages.SingleAsync(m => m.SourceLandNotificationId == note.Id);
         (row.AgentSessionId, row.Body, row.DeliveryAttempts).ShouldBe((successor, note.Body, 1));
-        row.LastDeliveryBaselineSequence.ShouldBe(0L);
+        row.LastDeliveryBaselineSequence.ShouldBeNull("an empty conversation has no sequence yet");
         var prompt = await db.TranscriptEntries.SingleAsync(t => t.AgentSessionId == successor && t.Kind == TranscriptKinds.UserPrompt);
         var after = await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == note.Id);
         (after.State, after.ParentSessionId, after.ConfirmingPromptSequence).ShouldBe((LandNotificationState.Confirmed, h.SessionId, prompt.Sequence));
