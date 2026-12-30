@@ -53,7 +53,7 @@ internal static class SessionStopGuidance
 
     /// <summary>
     /// A stored refusal is advice about a stop that did not happen. A later close replaces it.
-    /// A reason written before that advice, including "kill not delivered", stays.
+    /// Any other reason, including "kill not delivered", is not a refusal. A failed exit event replaces it too.
     /// Sentences from before this repair still match, so an in-flight row clears too.
     /// </summary>
     internal static bool IsRefusal(string? reason)
