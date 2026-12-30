@@ -25,8 +25,8 @@ namespace Antiphon.Tests.Application;
 /// <summary>
 /// CARD-0044 slices 1-4: transcript deletion is per-session all-or-nothing, settled queue rows
 /// are pruned independently of session liveness, terminal AgentSession rows past 90d are
-/// deleted when nothing still names them, AgentTask trees past 180d are deleted whole or
-/// not at all, and audit FullContent is archived past <c>AuditSettings.RetentionDays</c>. The
+/// deleted when nothing still names them. With task pruning enabled, stale trees are deleted whole or
+/// not at all. Audit FullContent is archived past <c>AuditSettings.RetentionDays</c>. The
 /// sweep is global, so this class is
 /// <see cref="NotInParallelAttribute"/> with no group key (serialise against everything, not just
 /// itself) and every assertion is scoped to ids this test created.
@@ -1244,7 +1244,7 @@ public class DataRetentionServiceTests
             var childEvent = await SeedTaskEventAsync(childId, stale.AddHours(3));
 
             await using var db = CreateContext();
-            var removed = await CreateService(db).PruneTasksAsync(CancellationToken.None);
+            var removed = await CreateTaskPruningService(db).PruneTasksAsync(CancellationToken.None);
             removed.ShouldBeGreaterThanOrEqualTo(3);
 
             (await TaskExistsAsync(rootId)).ShouldBeFalse();
@@ -1275,7 +1275,7 @@ public class DataRetentionServiceTests
                 AgentTaskStatus.Working, stale, completedAt: null);
 
             await using var db = CreateContext();
-            await CreateService(db).PruneTasksAsync(CancellationToken.None);
+            await CreateTaskPruningService(db).PruneTasksAsync(CancellationToken.None);
 
             (await TaskExistsAsync(rootId)).ShouldBeTrue("a partial tree delete is forbidden");
             (await TaskExistsAsync(childId)).ShouldBeTrue();
@@ -1300,7 +1300,7 @@ public class DataRetentionServiceTests
                 AgentTaskStatus.Succeeded, DaysAgo(2), DaysAgo(1));
 
             await using var db = CreateContext();
-            await CreateService(db).PruneTasksAsync(CancellationToken.None);
+            await CreateTaskPruningService(db).PruneTasksAsync(CancellationToken.None);
 
             (await TaskExistsAsync(rootId)).ShouldBeTrue("a stale leaf of a fresh tree survives");
             (await TaskExistsAsync(childId)).ShouldBeTrue();
@@ -1356,7 +1356,7 @@ public class DataRetentionServiceTests
             .AddInterceptors(fault).Options))
         {
             var audit = new AuditSettings { RetentionDays = 14 };
-            result = await new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(new RetentionSettings()), Options.Create(audit),
+            result = await new DataRetentionService(new DataRetentionStore(db, new EfUnitOfWork(db)), new EfUnitOfWork(db), Options.Create(new RetentionSettings { TaskRetentionDays = 180 }), Options.Create(audit),
                 TimeProvider.System, logger, new AuditService(new AuditStore(db), new EfUnitOfWork(db), new EfSetBasedWriter(db), Options.Create(audit)))
                 .RunOnceAsync(CancellationToken.None);
         }
@@ -1420,7 +1420,7 @@ public class DataRetentionServiceTests
         var recorder = new C1654CommandRecorder();
         var settings = new RetentionSettings
         {
-            TaskPruneBatchSize = 3, TaskPruneBatchCommandTimeoutSeconds = 45, TaskPruneMaxBatchesPerSweep = 10,
+            TaskRetentionDays = 180, TaskPruneBatchSize = 3, TaskPruneBatchCommandTimeoutSeconds = 45, TaskPruneMaxBatchesPerSweep = 10,
         };
         DataRetentionSweepResult result;
         await using (var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(plain)
@@ -1466,7 +1466,7 @@ public class DataRetentionServiceTests
             await seed.SaveChangesAsync();
         }
 
-        var settings = new RetentionSettings { TaskPruneBatchSize = 2, TaskPruneMaxBatchesPerSweep = 2 };
+        var settings = new RetentionSettings { TaskRetentionDays = 180, TaskPruneBatchSize = 2, TaskPruneMaxBatchesPerSweep = 2 };
         var cursor = new DataRetentionTaskCursor();
         async Task<DataRetentionSweepResult> SweepAsync()
         {
@@ -1530,13 +1530,13 @@ public class DataRetentionServiceTests
         {
             if (path == "PruneTasks")
             {
-                (await CreateService(db).PruneTasksAsync(CancellationToken.None)).ShouldBe(3);
+                (await CreateTaskPruningService(db).PruneTasksAsync(CancellationToken.None)).ShouldBe(3);
             }
             else
             {
                 var result = await CreateService(db, new RetentionSettings
                 {
-                    TaskPruneBatchSize = 1, RowPruneBatchSize = 1,
+                    TaskRetentionDays = 180, TaskPruneBatchSize = 1, RowPruneBatchSize = 1,
                 }).RunOnceAsync(CancellationToken.None);
                 result.Tasks.ShouldBe(3);
                 result.TaskPrune.ShouldNotBeNull();
@@ -1597,7 +1597,7 @@ public class DataRetentionServiceTests
         var protect = new C1658ProtectAfterFirstCommit(plain, session, roots[3]);
         await using (var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(plain)
             .AddInterceptors(protect).Options))
-            await CreateService(db, new RetentionSettings { TaskPruneBatchSize = 2, TaskPruneMaxBatchesPerSweep = 10 })
+            await CreateService(db, new RetentionSettings { TaskRetentionDays = 180, TaskPruneBatchSize = 2, TaskPruneMaxBatchesPerSweep = 10 })
                 .PruneTasksAsync(CancellationToken.None);
 
         protect.Commits.ShouldBeGreaterThanOrEqualTo(2, "both batches must have deleted a tree");
@@ -1628,7 +1628,7 @@ public class DataRetentionServiceTests
 
         var fault = new C1658PoisonBatch(roots[2]);
         var logger = new C768CaptureLogger();
-        var settings = new RetentionSettings { TaskPruneBatchSize = 2, TaskPruneMaxBatchesPerSweep = 10 };
+        var settings = new RetentionSettings { TaskRetentionDays = 180, TaskPruneBatchSize = 2, TaskPruneMaxBatchesPerSweep = 10 };
         DataRetentionSweepResult result;
         await using (var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(plain)
             .AddInterceptors(fault).Options))
@@ -1826,7 +1826,7 @@ public class DataRetentionServiceTests
 
         var fault = new C1654PruneTimeout();
         var logger = new C768CaptureLogger();
-        var settings = new RetentionSettings { TaskPruneBatchSize = 2, TaskPruneMaxBatchesPerSweep = 10 };
+        var settings = new RetentionSettings { TaskRetentionDays = 180, TaskPruneBatchSize = 2, TaskPruneMaxBatchesPerSweep = 10 };
         DataRetentionSweepResult result;
         await using (var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(plain)
             .AddInterceptors(fault).Options))
@@ -1880,7 +1880,7 @@ public class DataRetentionServiceTests
         var fault = new C1654PruneTimeout();
         var settings = new RetentionSettings
         {
-            TaskPruneBatchSize = 2, TaskPruneMaxBatchesPerSweep = 10, TaskPruneMaxFailedAttemptsPerSweep = budget,
+            TaskRetentionDays = 180, TaskPruneBatchSize = 2, TaskPruneMaxBatchesPerSweep = 10, TaskPruneMaxFailedAttemptsPerSweep = budget,
         };
         DataRetentionSweepResult result;
         await using (var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(plain)
@@ -1923,7 +1923,7 @@ public class DataRetentionServiceTests
         var logger = new C768CaptureLogger();
         var settings = new RetentionSettings
         {
-            TaskPruneBatchSize = 2, TaskPruneMaxBatchesPerSweep = 10, TaskPruneMaxFailedAttemptsPerSweep = 4,
+            TaskRetentionDays = 180, TaskPruneBatchSize = 2, TaskPruneMaxBatchesPerSweep = 10, TaskPruneMaxFailedAttemptsPerSweep = 4,
         };
         DataRetentionSweepResult result;
         await using (var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(plain)
@@ -1966,7 +1966,7 @@ public class DataRetentionServiceTests
         }
 
         var fault = new C1673FailTwiceThenSucceed();
-        var settings = new RetentionSettings { TaskPruneBatchSize = 2, TaskPruneMaxBatchesPerSweep = 10 };
+        var settings = new RetentionSettings { TaskRetentionDays = 180, TaskPruneBatchSize = 2, TaskPruneMaxBatchesPerSweep = 10 };
         DataRetentionSweepResult result;
         await using (var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(plain)
             .AddInterceptors(fault).Options))
@@ -2322,7 +2322,7 @@ public class DataRetentionServiceTests
 
             await using var db = CreateContext();
             Exception? caught = null;
-            try { await CreateService(db).PruneTasksAsync(CancellationToken.None); }
+            try { await CreateTaskPruningService(db).PruneTasksAsync(CancellationToken.None); }
             catch (Exception ex) { caught = ex; }
 
             caught.ShouldBeNull();
@@ -2365,7 +2365,7 @@ public class DataRetentionServiceTests
 
             await using var db = CreateContext();
             Exception? caught = null;
-            try { await CreateService(db).PruneTasksAsync(CancellationToken.None); }
+            try { await CreateTaskPruningService(db).PruneTasksAsync(CancellationToken.None); }
             catch (Exception ex) { caught = ex; }
 
             caught.ShouldBeNull();
@@ -2601,7 +2601,7 @@ public class DataRetentionServiceTests
         Exception? caught = null;
         await using (var db = new AppDbContext(options))
         {
-            try { await CreateService(db).PruneTasksAsync(CancellationToken.None); }
+            try { await CreateTaskPruningService(db).PruneTasksAsync(CancellationToken.None); }
             catch (Exception ex) { caught = ex; }
         }
 
@@ -2733,7 +2733,7 @@ public class DataRetentionServiceTests
         }
 
         await using (var db = new AppDbContext(options))
-            await CreateService(db).RunOnceAsync(CancellationToken.None);
+            await CreateTaskPruningService(db).RunOnceAsync(CancellationToken.None);
 
         await using var replay = new AppDbContext(options);
         var subject = await replay.AgentTasks.SingleAsync(t => t.Id == seeded.CheckedTaskId);
@@ -2826,7 +2826,7 @@ public class DataRetentionServiceTests
         async Task PruneAsync()
         {
             await using var db = new AppDbContext(options);
-            var service = CreateService(db);
+            var service = CreateTaskPruningService(db);
             if (arm.EndsWith("transcript", StringComparison.Ordinal)) await service.PruneTranscriptsAsync(CancellationToken.None);
             else if (arm.EndsWith("session", StringComparison.Ordinal)) await service.PruneSessionsAsync(CancellationToken.None);
             else if (arm == "queue") await service.PruneQueuedMessagesAsync(CancellationToken.None);
@@ -3497,6 +3497,9 @@ public class DataRetentionServiceTests
         }
     }
 
+    private static DataRetentionService CreateTaskPruningService(AppDbContext db) =>
+        CreateService(db, new RetentionSettings { TaskRetentionDays = 180 });
+
     private static DataRetentionService CreateService(
         AppDbContext db,
         RetentionSettings? settings = null,
@@ -3621,7 +3624,7 @@ public class DataRetentionServiceTests
             }
 
             await using var prune = CreateContext();
-            await CreateService(prune).PruneTasksAsync(CancellationToken.None);
+            await CreateTaskPruningService(prune).PruneTasksAsync(CancellationToken.None);
             var retainedTask = await TaskExistsAsync(taskId);
             retainedTask.ShouldBeTrue();
             (await TaskExistsAsync(other)).ShouldBeFalse();
@@ -3667,7 +3670,7 @@ public class DataRetentionServiceTests
             }
 
             await using var prune = CreateContext();
-            await CreateService(prune).PruneTasksAsync(CancellationToken.None);
+            await CreateTaskPruningService(prune).PruneTasksAsync(CancellationToken.None);
             (await TaskExistsAsync(taskId)).ShouldBeFalse();
         }
         finally

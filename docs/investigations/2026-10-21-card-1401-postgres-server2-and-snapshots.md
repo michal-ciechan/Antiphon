@@ -44,7 +44,7 @@ This session could not run `docker stats` or `psql` against the desktop containe
 | 2026-10-08, three instantaneous samples | Container CPU | 26.5%, 42.9%, 6.0% (`docs/investigations/2026-10-08-card-1121-receipt-scan-sample.md`) |
 | 2026-10-08, 72.6 s | Receipt scans | 180 calls, 223,965 rows, 11,963 ms execution. Means 80.7 ms (two-kind) and 45.1 ms (one-kind). About 3,080 Text rows/s |
 
-Transcript retention default is 7 days (`server/Application/Settings/RetentionSettings.cs:14`). That caps transcript growth if the sweep is running. It does not cap every table (tasks 180 days, sessions 90, queued messages 30). Current disk size, current CPU, and the biggest tables today are a desktop follow-up.
+Transcript retention default is 7 days (`server/Application/Settings/RetentionSettings.cs:14`). That caps transcript growth if the sweep is running. Sessions default to 90 days and queued messages to 30. CARD-2896 sets `TaskRetentionDays` to 0 until pruning protects tasks still in use, so task history can grow indefinitely. Current disk size, current CPU, and the biggest tables today are a desktop follow-up.
 
 On 2026-09-25 `shared_preload_libraries` was empty and `pg_stat_statements` was not installed, despite the compose command that now requests it. Whether the live container was recreated after that compose change is unmeasured.
 
