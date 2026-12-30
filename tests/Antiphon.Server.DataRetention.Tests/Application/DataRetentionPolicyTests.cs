@@ -49,6 +49,8 @@ public sealed class DataRetentionPolicyTests
         using var host = new DataRetentionHostedService(services.GetRequiredService<IServiceScopeFactory>(),
             Options.Create(settings), logger);
         await host.StartAsync(default);
+        // With the timer disabled, ExecuteAsync returns after logging. StopAsync can cancel it before it starts.
+        await host.ExecuteTask!;
         await host.StopAsync(default);
 
         var warnings = logger.Entries.Where(e => e.Level == LogLevel.Warning).ToList();
