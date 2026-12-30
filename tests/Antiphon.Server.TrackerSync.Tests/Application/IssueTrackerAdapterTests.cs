@@ -465,7 +465,7 @@ public class IssueTrackerAdapterTests
             GitHubConfig() with { ResolvedToken = "token-for-github-test" }, ["open"], CancellationToken.None));
 
         error.Message.ShouldContain("page 2");
-        error.Message.ShouldContain("another server");
+        error.Message.ShouldContain("on another server");
         var request = handler.Requests.ShouldHaveSingleItem();
         request.RequestUri!.GetLeftPart(UriPartial.Authority).ShouldBe("https://github.test");
         request.Headers.Authorization!.Parameter.ShouldBe("token-for-github-test");

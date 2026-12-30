@@ -51,6 +51,8 @@ public sealed partial class GitHubIssuesTracker : IBidirectionalIssueTracker, IG
         ListLimitNotice = null;
         var repository = RequireRepository(config);
         var issues = new List<TrackedIssue>();
+        // An issue that moves to a later page while the pages are read is offered twice.
+        var listed = new HashSet<string>(StringComparer.Ordinal);
         var budget = ReadBudget();
         var pagesRead = 0;
         foreach (var state in states.Count == 0 ? ["open"] : states)
@@ -67,7 +69,7 @@ public sealed partial class GitHubIssuesTracker : IBidirectionalIssueTracker, IG
                 }
                 catch (Exception ex) when (pagesRead > 0 && IsIncompleteList(ex, ct))
                 {
-                    throw IncompleteList(page, ex);
+                    throw IncompleteList(page, ListStopReason(ex), ex);
                 }
 
                 using (response)
@@ -80,7 +82,7 @@ public sealed partial class GitHubIssuesTracker : IBidirectionalIssueTracker, IG
                     }
                     catch (Exception ex) when (pagesRead > 0 && IsIncompleteList(ex, ct))
                     {
-                        throw IncompleteList(page, ex);
+                        throw IncompleteList(page, ListStopReason(ex), ex);
                     }
 
                     using (doc)
@@ -90,7 +92,9 @@ public sealed partial class GitHubIssuesTracker : IBidirectionalIssueTracker, IG
                             if (issue.TryGetProperty("pull_request", out _))
                                 continue;
 
-                            issues.Add(ParseIssue(repository, issue));
+                            var parsed = ParseIssue(repository, issue);
+                            if (listed.Add(parsed.ExternalId))
+                                issues.Add(parsed);
                         }
                     }
 
@@ -101,6 +105,10 @@ public sealed partial class GitHubIssuesTracker : IBidirectionalIssueTracker, IG
                         ListLimitNotice =
                             $"GitHub issue list reached its limit of {MaxIssueListPages} pages. Later issues were not read, and issues that were not listed were not treated as gone.";
                         next = null;
+                    }
+                    else if (following is not null && !IsOnTracker(config, following))
+                    {
+                        throw IncompleteList(page + 1, "its address is on another server");
                     }
                     else
                     {
@@ -447,8 +455,7 @@ public sealed partial class GitHubIssuesTracker : IBidirectionalIssueTracker, IG
         string? operation = null,
         ResilienceBudget? budget = null)
     {
-        var baseUri = new Uri(config.BaseUrl.TrimEnd('/') + "/");
-        using var request = new HttpRequestMessage(method, new Uri(baseUri, path));
+        using var request = new HttpRequestMessage(method, new Uri(BaseUri(config), path));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("Antiphon", "1.0"));
         if (ResolveToken(config) is { Length: > 0 } token)
@@ -522,9 +529,19 @@ public sealed partial class GitHubIssuesTracker : IBidirectionalIssueTracker, IG
         ex is JsonException or HttpRequestException
         || (ex is OperationCanceledException && !ct.IsCancellationRequested);
 
-    private static IssueListIncompleteException IncompleteList(int page, Exception ex) =>
+    /// <summary>Every request carries the token, which belongs to the configured server only.</summary>
+    private static bool IsOnTracker(IssueTrackerConfig config, string url)
+    {
+        var baseUri = BaseUri(config);
+        return Uri.TryCreate(baseUri, url, out var target)
+            && target.GetLeftPart(UriPartial.Authority) == baseUri.GetLeftPart(UriPartial.Authority);
+    }
+
+    private static Uri BaseUri(IssueTrackerConfig config) => new(config.BaseUrl.TrimEnd('/') + "/");
+
+    private static IssueListIncompleteException IncompleteList(int page, string reason, Exception? ex = null) =>
         new(
-            $"GitHub issue list stopped on page {page}: {ListStopReason(ex)}. This run is incomplete, so issues that were not listed were left as they are.",
+            $"GitHub issue list stopped on page {page}: {reason}. This run is incomplete, so issues that were not listed were left as they are.",
             ex);
 
     private static string ListStopReason(Exception ex) => ex switch

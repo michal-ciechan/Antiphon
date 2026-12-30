@@ -1,3 +1,4 @@
+using Antiphon.Server.Application.Exceptions;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
@@ -113,6 +114,8 @@ public sealed partial class ExternalTrackerSyncService
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogWarning(ex, "Tracker sync failed for board {BoardId}", board.Id);
+                if (ex is IssueListIncompleteException)
+                    seen?.Notices.Add(ex.Message);
                 continue;
             }
 
@@ -619,18 +622,23 @@ public sealed partial class ExternalTrackerSyncService
         var deferred = false;
         if (config.Kind == TrackerKind.GitHubIssues && staleRefs.Count > MaxLinkedReadsPerRun)
         {
+            // What is closed on both sides comes last: a read finds nothing to do there, and a board collects hundreds of them.
             reading = staleRefs
-                .OrderBy(issueRef => issueRef.LastSyncedAt)
+                .OrderBy(IsFinished)
+                .ThenBy(issueRef => issueRef.LastSyncedAt)
                 .ThenBy(issueRef => issueRef.ExternalId, StringComparer.Ordinal)
                 .Take(MaxLinkedReadsPerRun)
                 .ToList();
             deferred = true;
-            var left = staleRefs.Count - reading.Count;
-            var notice = left == 1
-                ? $"GitHub linked-issue reads stopped at {MaxLinkedReadsPerRun} this run. 1 linked issue was not read and was left as it is."
-                : $"GitHub linked-issue reads stopped at {MaxLinkedReadsPerRun} this run. {left} linked issues were not read and were left as they are.";
-            seen?.Notices.Add(notice);
-            _logger.LogWarning("Tracker sync for board {BoardId}: {Notice}", board.Id, notice);
+            var left = staleRefs.Except(reading).Count(issueRef => !IsFinished(issueRef));
+            if (left > 0)
+            {
+                var notice = left == 1
+                    ? $"GitHub linked-issue reads stopped at {MaxLinkedReadsPerRun} this run. 1 linked issue was not read and was left as it is."
+                    : $"GitHub linked-issue reads stopped at {MaxLinkedReadsPerRun} this run. {left} linked issues were not read and were left as they are.";
+                seen?.Notices.Add(notice);
+                _logger.LogWarning("Tracker sync for board {BoardId}: {Notice}", board.Id, notice);
+            }
         }
 
         TrackedIssueLookup lookup;

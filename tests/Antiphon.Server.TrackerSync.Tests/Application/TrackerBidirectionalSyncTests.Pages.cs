@@ -37,7 +37,7 @@ public partial class TrackerBidirectionalSyncTests
         var result = await world.SyncAsync();
 
         result.Error.ShouldBeNull();
-        result.Skips.ShouldContain(skip => skip.Contains("incomplete", StringComparison.Ordinal) && skip.Contains("502", StringComparison.Ordinal));
+        result.Skips.ShouldHaveSingleItem().ShouldBe("GitHub issue list stopped on page 2: 502. This run is incomplete, so issues that were not listed were left as they are.");
         (await world.CardsAsync()).ShouldBe([(1, CardStatus.Backlog, "open")]);
         (await world.TitleAsync(1)).ShouldBe(title);
     }

@@ -181,7 +181,9 @@ public sealed class TrackerBidirectionalSyncService
         catch (IssueListIncompleteException ex)
         {
             _logger.LogWarning(ex, "Issue re-fetch for board {BoardId} failed during bidirectional push", board.Id);
-            skips.Add(ex.Message);
+            // The first read of this run may have stopped at the same place.
+            if (!skips.Contains(ex.Message))
+                skips.Add(ex.Message);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
