@@ -128,8 +128,11 @@ internal static class RemoteWorkspacePreparerFixture
         /// </summary>
         private async Task WaitUntilAdvanceCanFireInFlightAsync(TimeSpan by)
         {
+            var started = DateTime.UtcNow;
             while (Live.InFlight > 0)
             {
+                if (DateTime.UtcNow - started > LostFrameBound)
+                    throw new TimeoutException($"{Live.InFlight} request(s) in flight, and no timer of a whole request budget to advance by {by}.");
                 var budgets = InFlightBudgets();
                 if (budgets.Count == 0)
                 {
@@ -211,13 +214,13 @@ internal static class RemoteWorkspacePreparerFixture
         /// <summary>
         /// Waits until the request frame is there. A caller that has not awaited its tick passes the
         /// tick so a missing frame can name it. On a cold process under load the first request took
-        /// up to 6.8 s (Debug c4b4ad81); the wait is the frame, not a clock.
+        /// up to 6.8 s (Debug c4b4ad81); <see cref="LostFrameBound"/> only ends the wait for a lost frame.
         /// </summary>
         public async Task<PhoneHomeFrame> WaitForRequestsAsync(PhoneHomeOperation operation, int count,
             TimeSpan? within = null, Task? tick = null)
         {
             var started = DateTime.UtcNow;
-            var deadline = within is { } bound ? started + bound : DateTime.MaxValue;
+            var deadline = started + (within ?? LostFrameBound);
             while (DateTime.UtcNow < deadline)
             {
                 if (Peer.RequestCount(operation) >= count)

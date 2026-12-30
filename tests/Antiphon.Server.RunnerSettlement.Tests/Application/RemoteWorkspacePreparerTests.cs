@@ -32,6 +32,7 @@ namespace Antiphon.Tests.Application;
 /// a real phone-home connection on a fake clock, so a silent mirror is advanced, never slept.
 /// </summary>
 [Category("Integration")]
+[Timeout(300_000)] // Names a test whose tick never returns. The whole class takes about a minute.
 public sealed class RemoteWorkspacePreparerTests
 {
     private static readonly TimeSpan MirrorBudget =
@@ -714,7 +715,8 @@ public sealed class RemoteWorkspacePreparerTests
             Guid firstPusher = Guid.Empty;
             var firstWaiters = 0;
             string? last = null;
-            while (true)
+            var deadline = DateTime.UtcNow + rig.LostFrameBound;
+            while (DateTime.UtcNow < deadline)
             {
                 var rows = ids.Select(id => (id, progress: rig.Preparer.Progress(id))).ToArray();
                 last = Describe(rows, git);
@@ -738,7 +740,8 @@ public sealed class RemoteWorkspacePreparerTests
             git.HoldFirstPush.TrySetResult();
             Guid secondPusher = Guid.Empty;
             RemotePrepProgress? stillWaiting = null;
-            while (true)
+            deadline = DateTime.UtcNow + rig.LostFrameBound;
+            while (DateTime.UtcNow < deadline)
             {
                 var rows = ids.Select(id => (id, progress: rig.Preparer.Progress(id))).ToArray();
                 last = Describe(rows, git);
