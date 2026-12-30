@@ -944,6 +944,8 @@ public sealed class SessionReconciliationService
         _herdr.RecordExitEvidence(session, runnerSession.ExitReason);
         if (!SessionExitEvidence.Apply(session, runnerSession.ExitCode, runnerSession.ExitSignal, runnerSession.ExitStopIntent))
             _logger.LogWarning("Conflicting exit snapshot for session {SessionId}; retaining first evidence", session.Id);
+        if (session.Status == SessionStatus.Stopping && SessionStopGuidance.IsRefusal(session.FailureReason))
+            session.FailureReason = null;
         session.Status = SessionExitPolicy.IsCleanStop(session.ExitCode, session.ExitSignal,
             runnerSession.ExitReason, session.TerminationSource) ? SessionStatus.Stopped : SessionStatus.Failed;
         if (session.Status == SessionStatus.Failed && string.IsNullOrEmpty(session.FailureReason))
