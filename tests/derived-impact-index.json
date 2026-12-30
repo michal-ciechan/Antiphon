@@ -27615,9 +27615,9 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support/TestHelpers/LandReceiptScanHarness.cs",
-      "classes": 878,
+      "classes": 879,
       "reason": "cap",
-      "owed": 853,
+      "owed": 854,
       "first": [
         "C2440WorkspacePoolVisibilityTests",
         "DelegationWorktreeTests",
@@ -27733,6 +27733,7 @@
         "BootReplyWatchdogTests",
         "BootWedgeRelaunchParityTests",
         "BuildSlotBrokerTests",
+        "BuildSlotHistoryTests",
         "C0747LandReceiptReplayTests",
         "C0824DesktopLegacyReleasePolicyTests",
         "C0824DesktopLegacyReleaseSwitchTests",
@@ -61489,6 +61490,12 @@
       ]
     },
     {
+      "path": "src/Antiphon.SessionRunner.Contracts/BuildSlotHistoryContracts.cs",
+      "classes": [
+        "BuildSlotHistoryTests"
+      ]
+    },
+    {
       "path": "src/Antiphon.SessionRunner.Contracts/CodexCliVersion.cs",
       "classes": [
         "AgentProtocolAdapterFactoryTests",
@@ -62558,6 +62565,7 @@
       "path": "src/Antiphon.SessionRunner/BuildSlotBroker.cs",
       "classes": [
         "BuildSlotBrokerTests",
+        "BuildSlotHistoryTests",
         "BuildSlotMaxHoldTests",
         "BuildSlotMetricsTests",
         "BuildSlotScriptTests",
@@ -62566,6 +62574,12 @@
         "C1514HostLoadAuthorityTests",
         "ClientPageTests",
         "LinuxTestsRunTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner/BuildSlotHistory.cs",
+      "classes": [
+        "BuildSlotHistoryTests"
       ]
     },
     {
@@ -62584,6 +62598,7 @@
       "path": "src/Antiphon.SessionRunner/BuildSlotSettings.cs",
       "classes": [
         "BuildSlotBrokerTests",
+        "BuildSlotHistoryTests",
         "BuildSlotSettingsTests",
         "C1514HostLoadApiTests",
         "LinuxTestsRunTests"
