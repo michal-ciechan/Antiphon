@@ -15,8 +15,8 @@ public sealed partial class ReleaseImpactEnvelopeTests
     // See the group 138 why-missed note for Linux calibration and the provisional Windows budget. macOS is provisional
     // too: the 5-6 s Linux rows measured 5.2-7.0 s on an Apple Silicon Mac (alone and in the full Unit lane), so it gets
     // about twice that p95 rather than the Linux number.
-    internal sealed class P2MatrixTimeoutAttribute(int linuxMilliseconds, int windowsMilliseconds = 90_000, int macOSMilliseconds = 15_000)
-        : TimeoutAttribute(OperatingSystem.IsWindows() ? windowsMilliseconds
+    internal sealed class P2MatrixTimeoutAttribute(int linuxMilliseconds, int macOSMilliseconds = 15_000)
+        : TimeoutAttribute(OperatingSystem.IsWindows() ? 90_000
             : OperatingSystem.IsMacOS() ? Math.Max(macOSMilliseconds, linuxMilliseconds) : linuxMilliseconds);
 
     private sealed class P2MatrixTiming(string method, CancellationToken cancellationToken) : IDisposable
@@ -563,9 +563,10 @@ public sealed partial class ReleaseImpactEnvelopeTests
             .ShouldBeTrue("explicit P2 admission case roster");
     }
 
-    // CARD-2069: group 138 measured 360 Git starts for these 21 receipt cases. The old 6 s Linux
-    // guard expired at 6.631 s on loaded 30a. Share the provisional Windows hang guard
-    // across hosts while collecting the next 20 samples. The roster checks every refusal.
+    // CARD-2069: group 138 measured 360 Git starts for these 21 receipt cases. On loaded 30a
+    // the old Linux guards expired at 6.631 s (receipt), 6.24 s (contract) and 5.12 s (graph).
+    // Use the provisional Windows hang guards for those matrices while collecting the next
+    // 20 samples. The rosters check every refusal independently of elapsed time.
     [Test]
     [Timeout(90_000)]
     public void ReceiptBindingsRefuse(CancellationToken cancellationToken) =>
@@ -577,7 +578,7 @@ public sealed partial class ReleaseImpactEnvelopeTests
         CheckAdmission(cancellationToken, AdmissionCases.Origin, nameof(OriginBindingsRefuse));
 
     [Test]
-    [P2MatrixTimeout(6_000, windowsMilliseconds: 30_000)]
+    [Timeout(30_000)]
     public void GlobalContractChangesRefuse(CancellationToken cancellationToken)
     {
         using var timing = new P2MatrixTiming(nameof(GlobalContractChangesRefuse), cancellationToken);
@@ -667,7 +668,7 @@ public sealed partial class ReleaseImpactEnvelopeTests
     private enum BindingCases { Graph, Trust, ProjectPaths }
 
     [Test]
-    [P2MatrixTimeout(5_000)]
+    [Timeout(90_000)]
     public void GraphAndTrustBindingsRefuse(CancellationToken cancellationToken) =>
         CheckGraphAndTrustBindings(cancellationToken, BindingCases.Graph);
 
