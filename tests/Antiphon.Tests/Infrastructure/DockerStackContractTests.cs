@@ -372,8 +372,6 @@ public sealed class DockerStackContractTests
         broker.ShouldContain("user: \"1654:1654\"");
         broker.ShouldContain("SessionRunner__BuildSlotsOnly: \"true\"");
         broker.ShouldContain("SessionRunner__BuildSlots__HolderLiveness: renew");
-        broker.ShouldContain("SessionRunner__BuildSlots__HistoryEnabled: \"true\"");
-        broker.ShouldContain("SessionRunner__BuildSlots__HistoryDiskDevice: \"${BUILD_SLOTS_WORK_DEVICE:-}\"");
         broker.ShouldNotContain("volumes:");
         broker.ShouldContain("http://127.0.0.1:8080/build-slots");
         broker.ShouldNotContain("privileged: true");
@@ -931,7 +929,6 @@ public sealed class DockerStackContractTests
             "SessionRunner__BuildSlots__MaxCpuCount", "SessionRunner__BuildSlots__MinAvailableMemoryMb",
             "SessionRunner__BuildSlots__HolderLiveness", "SessionRunner__BuildSlots__RenewGraceSeconds",
             "SessionRunner__BuildSlots__RenewEverySeconds",
-            "SessionRunner__BuildSlots__HistoryEnabled", "SessionRunner__BuildSlots__HistoryDiskDevice",
         ], ignoreOrder: true);
         broker.ShouldNotContain("SessionRunner__HostStats__");
     }
