@@ -13730,18 +13730,18 @@
     },
     {
       "path": "server/Domain/Entities/AgentTaskLandNotification.cs",
-      "classes": 67,
+      "classes": 68,
       "reason": "cap",
-      "owed": 42,
+      "owed": 43,
       "first": [
         "CheckCompactionCrashTests",
         "CheckCompactionReceiptTests",
         "CheckNoteDeliveryHandoffTests",
         "CheckNoteDeliveryHandoffWorkerTests",
+        "GrokSignInRuntimeTests",
         "Phase9MergeHelperOutcomeStoreTests",
         "Phase9ParkAndLandNotificationStoreTests",
-        "Phase9PublicationAndDistillationStoreTests",
-        "Phase9RemoteSpillCourierStoreTests"
+        "Phase9PublicationAndDistillationStoreTests"
       ],
       "owedClasses": [
         "AgentTaskLandHeldNotificationTests",
@@ -13763,6 +13763,7 @@
         "CheckNoteDeliveryHandoffWorkerTests",
         "DispatchBaseWarningIntentUnitTests",
         "EntityScalarSnapshotTests",
+        "GrokSignInRuntimeTests",
         "LandEvidenceWarningDeliveryTests",
         "LegacyCheckNotePublicationUnitTests",
         "MergeHelperOutcomeUnitTests",
