@@ -55,16 +55,16 @@ internal sealed class LandVerificationWindowHarness : IAsyncDisposable
         Action<int> capture) : ILandingChildObserver
     {
         public Task BeforeStartAsync(CancellationToken ct) => inner.BeforeStartAsync(ct);
-        public async Task StartedAsync(int pid, long ticks, CancellationToken ct)
+        public async Task StartedAsync(Process child, CancellationToken ct)
         {
-            await inner.StartedAsync(pid, ticks, ct);
-            capture(pid);
+            await inner.StartedAsync(child, ct);
+            capture(child.Id);
             started.TrySetResult();
         }
-        public async Task ExitedAsync(CancellationToken ct)
+        public async Task ExitedAsync(Process child, CancellationToken ct)
         {
             if (allowJoin is not null) await allowJoin.WaitAsync(ct);
-            await inner.ExitedAsync(ct);
+            await inner.ExitedAsync(child, ct);
         }
         public void Line(string line) => inner.Line(line);
         public void Completed() => inner.Completed();

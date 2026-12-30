@@ -18,14 +18,15 @@ public sealed class LandingVerifier(ILogger<LandingVerifier>? logger = null, IBu
     internal AgentTaskLandService.LandProcessRunner? RunProcess { get; init; }
     public async Task<LandingVerification> VerifyAsync(string worktree, string? filter, CancellationToken ct)
     {
-        var result = await AgentTaskLandService.VerifyWithObserverAsync(worktree, filter, new Observer(worktree, logger, null, null), ct, buildSlots, RunProcess);
+        using var observer = new Observer(worktree, logger, null, null);
+        var result = await AgentTaskLandService.VerifyWithObserverAsync(worktree, filter, observer, ct, buildSlots, RunProcess);
         return Reported(result);
     }
 
     public async Task<LandingVerification> VerifyAsync(string worktree, string? filter,
         LandingVerificationCorrelation correlation, CancellationToken ct)
     {
-        var observer = new Observer(worktree, logger, correlation, waits);
+        using var observer = new Observer(worktree, logger, correlation, waits);
         try
         {
             var generation = correlation.CommonDirectory is { } common
@@ -95,16 +96,16 @@ public sealed class LandingVerifier(ILogger<LandingVerifier>? logger = null, IBu
             journal.StartFailed(error);
         }
 
-        public async Task StartedAsync(int processId, long startTicks, CancellationToken ct)
+        public async Task StartedAsync(Process child, CancellationToken ct)
         {
-            await _journal!.StartedAsync(processId, startTicks, ct);
-            if (record is not null) await record(processId, startTicks, ct);
+            if (await _journal!.StartedAsync(child, ct) is not long startTicks) return;
+            if (record is not null) await record(child.Id, startTicks, ct);
             ct.ThrowIfCancellationRequested();
-            using var input = _gate!.StandardInput;
+            using var input = child.StandardInput;
             input.BaseStream.WriteByte(1);
         }
 
-        public async Task ExitedAsync(CancellationToken ct)
+        public async Task ExitedAsync(Process child, CancellationToken ct)
         {
             _gate = null;
             if (record is not null) await record(null, null, ct);
@@ -118,7 +119,7 @@ public sealed class LandingVerifier(ILogger<LandingVerifier>? logger = null, IBu
     }
 
     private sealed class Observer(string repository, ILogger<LandingVerifier>? logger, LandingVerificationCorrelation? correlation,
-        LandVerificationWaits? waits) : ILandingChildObserver
+        LandVerificationWaits? waits) : ILandingChildObserver, IDisposable
     {
         private RepositoryChildJournal? _journal;
         private int? _processId;
@@ -126,12 +127,17 @@ public sealed class LandingVerifier(ILogger<LandingVerifier>? logger = null, IBu
         public async Task BeforeStartAsync(CancellationToken ct) => _journal = await RepositoryChildJournal.BeginAsync(repository,
             correlation?.WindowId is Guid window ? new(correlation.TaskId, "land-verifier", window) : null, ct);
         public void StartFailed(Exception error) => _journal!.StartFailed(error);
-        public async Task StartedAsync(int processId, long startTicks, CancellationToken ct)
+        public async Task StartedAsync(Process child, CancellationToken ct)
         {
-            await _journal!.StartedAsync(processId, startTicks, ct);
-            _processId = processId; _startTicks = startTicks;
+            _startTicks = await _journal!.StartedAsync(child, ct);
+            _processId = child.Id;
         }
-        public Task ExitedAsync(CancellationToken ct) => _journal!.ExitedAsync(ct);
+        public Task ExitedAsync(Process child, CancellationToken ct)
+        {
+            _journal!.Exited(child);
+            return Task.CompletedTask;
+        }
+        public void Dispose() => _journal?.Dispose();
         public void Line(string line)
         {
             try { logger?.LogInformation("Landing verifier task {TaskId} operation {OperationId} request {RequestId}: {BuildSlotLine}",

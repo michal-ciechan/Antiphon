@@ -78,8 +78,12 @@ internal sealed class RepositoryChildJournal : IDisposable
         }
     }
 
-    public Task StartedAsync(Process child, CancellationToken ct)
-        => StartedAsync(child.Id, TryStartTicks(child, out var startTicks) ? startTicks : null, ct);
+    public async Task<long?> StartedAsync(Process child, CancellationToken ct)
+    {
+        long? startTicks = TryStartTicks(child, out var ticks) ? ticks : null;
+        await StartedAsync(child.Id, startTicks, ct);
+        return startTicks;
+    }
 
     /// <summary>Records the child, or with no start identity records its already-exited root.</summary>
     internal async Task StartedAsync(int processId, long? startTicks, CancellationToken ct)
@@ -93,7 +97,7 @@ internal sealed class RepositoryChildJournal : IDisposable
         // identity with it) before we read it. Its own handle has exited, so record it as
         // completed rather than failing the command. The file still fences admission until
         // Exited removes it after the streams drain, exactly as a started record does.
-        _record = _record with { ProcessId = processId, Completed = true };
+        _record = _record with { ProcessId = processId, StartTicks = null, KernelIdentity = null, Completed = true };
         await SaveAsync(ct);
     }
 
@@ -125,7 +129,7 @@ internal sealed class RepositoryChildJournal : IDisposable
     {
         _record = _record with
         {
-            ProcessId = processId, StartTicks = startTicks,
+            ProcessId = processId, StartTicks = startTicks, Completed = false,
             KernelIdentity = LinuxProcessIdentity.TryRead(processId)?.ToJournalIdentity()
         };
         await SaveAsync(ct);
@@ -152,10 +156,12 @@ internal sealed class RepositoryChildJournal : IDisposable
     /// <summary>Process.Start definitely created no child (LandingGit.CreatedNoChild), so none needs fencing.</summary>
     public void NotStarted() => Remove();
 
-    internal void StartFailed(Exception error)
+    internal bool StartFailed(Exception error)
     {
-        if (LandingGit.CreatedNoChild(error)) NotStarted();
+        var noChild = LandingGit.CreatedNoChild(error);
+        if (noChild) NotStarted();
         else Dispose(); // The child may exist. Keep the fence and close only the parent's handle.
+        return noChild;
     }
 
     public async Task ExitedAsync(CancellationToken ct)

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Antiphon.Server.Application.Dtos;
 using Antiphon.Server.Application.Interfaces;
 using Antiphon.Server.Application.Services;
@@ -491,8 +492,8 @@ public sealed class LandVerificationBuildSlotTests
     {
         public List<string> Lines { get; } = [];
         public Task BeforeStartAsync(CancellationToken ct) => Task.CompletedTask;
-        public Task StartedAsync(int processId, long startTicks, CancellationToken ct) => Task.CompletedTask;
-        public Task ExitedAsync(CancellationToken ct) => Task.CompletedTask;
+        public Task StartedAsync(Process child, CancellationToken ct) => Task.CompletedTask;
+        public Task ExitedAsync(Process child, CancellationToken ct) => Task.CompletedTask;
         public void Line(string line) => Lines.Add(line);
     }
 }
