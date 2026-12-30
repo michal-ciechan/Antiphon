@@ -1462,8 +1462,8 @@ CSV includes full request and lease IDs, precise event timestamps and the join
 minute. Minutes with a host sample and no slot event get their own row. Blank
 fields indicate unavailable readings. The receipt time for an abandoned waiter
 is when the broker detected silence. Its wait runs through its last poll.
-Release and reap rows include elapsed hold time. The requested row starts at
-the first valid acquire. Further polls and retries of held leases add no rows.
+Release and reap rows include elapsed hold time. The requested row starts when
+the acquire enters the broker's queue. Further polls and retries of held leases add no rows.
 Use the request ID to follow the lifecycle across minutes. The CSV output stays
 on stdout and retention and overflow notices go to stderr.
 

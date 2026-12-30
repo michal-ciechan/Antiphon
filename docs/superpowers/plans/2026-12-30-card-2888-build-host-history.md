@@ -16,7 +16,7 @@ mount. Cover the native disk counter choice and nullable first delta.
 - **V-3/R-3** Witness native load and disk sampling on Linux, and check omitted disk configuration.
 - **PC-1** Count each poll as a request. Expect the lifecycle sequence assertion to reject it.
 - **PC-2** Attach the preceding minute to an event. Expect the CSV metric/blank assertions to reject it.
-- **PC-3** Substitute iowait for block-device busy. Expect the disk-counter witness to reject it.
+- **PC-3** Read the sector counter in place of the I/O milliseconds column. Expect the disk-counter witness to reject it.
 
 ### Checkpoints
 
