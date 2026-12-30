@@ -477,6 +477,9 @@ async function main(){
     for(const line of lines(census.stdout))process.stdout.write(line.split('"'+cfg.temp+'_').join('"antiphon-runner-temp_')+'\\n');
     // Read manifests carry no evidenceRoot. Propagate the real census and its exit.
     return code;
+  }else if(kase==='deploy-temp-runner-settings'){
+    // The unmodified case dispatcher selects the read-only settings check via C590_CASE.
+    code=inherit('bash',[cfg.cleanupScript],env);
   }else if(kase==='deploy-temp-runner'){
     code=inherit('docker',['compose','-p',cfg.temp,'-f',cfg.root+'/'+cfg.temp+'.json','up','-d'],env);
     await post(cfg.originUrl+'/fixture/register',JSON.stringify({available:true,dispatchEligible:true,acceptingNewWork:true,buildVersion:cfg.source}));
