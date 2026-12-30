@@ -28,14 +28,14 @@ public sealed class DelegatePruneInboxCommandTests
         (call.Method, call.Path, call.Headers["X-Antiphon-Task-Token"]).ShouldBe(("POST", $"/api/sessions/{Session}/messages/prune", "task-token"));
         call.Headers.ShouldNotContainKey("X-Antiphon-Operator-Token");
         JsonDocument.Parse(call.Body!).RootElement.GetRawText().ShouldBe("""{"olderThanHours":24,"include":["Ui"]}""");
-        run.Output.Replace("\r\n", "\n").ShouldBe($"""
+        run.Output.ShouldBe($"""
             3 stale note(s) never typed into session {Session}, older than 24 h, from 2026-12-14T08:00:00Z to 2026-12-27T08:00:00Z:
               Check: 2 (1to7d 1, 7to30d 1)
               System: 1 (1to7d 1)
               stay: Channel 4, attempted 1
             Nothing was canceled. To cancel exactly these, repeat the command with: --confirm 63.7.abc --reason "why"
 
-            """);
+            """.ReplaceLineEndings());
     }
 
     [Test]
