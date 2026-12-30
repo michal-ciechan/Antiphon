@@ -256,6 +256,34 @@ build per project per checkpoint group, with exact class or method selections
 and TRX inspection. The wider caller inventory is split by project and the
 large dispatcher class by method family to bound the cost of a failed row.
 
+The [CARD-1852 Linux hook cases](superpowers/plans/2026-12-29-card-1852-linux-hook-custody.md)
+use private copies of the Git template. A landing case needs one commit and the hook
+shell, intermediate shell, orphan sleep and PID publication by mv. The hook execs a
+bounded sleep unless the case requires Git to exit first. Common-directory resolution
+can add one Git process. The unconfirmed case calls the recovery reader twice to
+check preview and execute. The card case adds one seed and runs the six mutation
+guard commands, two index reads, add, diff and commit. Worktree creation adds a
+seed, the real add and variable discovery and rollback calls. Shared-helper cases
+use one exec in place and one private sleeper. Fake UID and PID cases start no
+children. The Linux-only cases add no Windows starts. The three changed C1076
+shell fixtures keep their original setup and budget. The timeout case no longer
+needs two recovery calls after a successful join.
+
+The hook writes one PID and waits independently of host speed. A 10 ms readiness
+poll sees exec, signal state or Git exit before cancellation. The 25 ms cleanup
+poll observes real process changes within the existing two-second grace. Only
+in-process identity tests can substitute scripted reads. The assertions cover
+process lifetime, cancellation, journals and lock release. The census reads procfs
+once per pass and revalidates only candidates because exec, UID and PID can change.
+There is no nested process-table walk for each member. The assembly's single
+process slot contains the real hooks and their rescue. Isolate the hook method
+and the unreadable later holder from concurrent starts in the test host. Every
+such start can inherit the same child lock and interfere with last-close assertions.
+The unchanged Git-only roster still owns C1076.
+The red hook arguments took 1.09 to 6.82 seconds on Linux in 20261229-164712-6719.
+These provisional samples include fixture teardown. The final class filters reuse
+one analyzer build per project. Inspect the parameter rows separately in fresh TRX.
+
 The CARD-1852 repair uses the same single process lane and isolates each native
 case from competing spawns. CP-10 on two CPUs started 150 Git readers on one
 template copy. They block on stdin until one cancellation. No per-reader seed,

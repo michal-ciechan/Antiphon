@@ -390,9 +390,9 @@
     },
     {
       "path": ".gitattributes",
-      "classes": 108,
+      "classes": 109,
       "reason": "cap",
-      "owed": 83,
+      "owed": 84,
       "first": [
         "C0824RefOnlyConsumerTests",
         "LibGit2VsGitInspectionTests",
@@ -456,6 +456,7 @@
         "LibGit2VsGitInspectionTests",
         "LibGit2VsGitJunctionTests",
         "LibGit2VsGitWorktreeListTests",
+        "LinuxOwnedGitProcessTests",
         "PhoneHomeLaunchTransportTests",
         "PhoneHomeTaskDispatchProjectionTests",
         "PipelineSpeedIntegrationTests",
@@ -491,9 +492,9 @@
     },
     {
       "path": ".gitignore",
-      "classes": 193,
+      "classes": 194,
       "reason": "cap",
-      "owed": 168,
+      "owed": 169,
       "first": [
         "DelegationWorktreeTests",
         "LibGit2VsGitInspectionTests",
@@ -623,6 +624,7 @@
         "LibGit2VsGitInspectionTests",
         "LibGit2VsGitJunctionTests",
         "LibGit2VsGitWorktreeListTests",
+        "LinuxOwnedGitProcessTests",
         "MatrixChildReceiptTests",
         "NamedSlotColdResetTests",
         "NightlyCoreGoldenTests",
@@ -11754,18 +11756,18 @@
     },
     {
       "path": "server/Application/Settings/GitSettings.cs",
-      "classes": 146,
+      "classes": 147,
       "reason": "cap",
-      "owed": 121,
+      "owed": 122,
       "first": [
         "InProcessGitCommandsTests",
+        "LinuxOwnedGitProcessTests",
         "WorktreeDefaultCallerTests",
         "WorktreeResidueRecoveryTests",
         "WorktreeRetirementRaceTests",
         "AdvisoryChangePolicyTests",
         "AgentReportStoreBudgetTests",
-        "AgentSessionServiceIntegrationTests",
-        "AgentTaskCheckInterpreterTests"
+        "AgentSessionServiceIntegrationTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -11839,6 +11841,7 @@
         "LandingGitTests",
         "LaunchEnvLayersIntegrationTests",
         "LaunchHandoffDeadlineTests",
+        "LinuxOwnedGitProcessTests",
         "MutationDispatchTests",
         "OutputDistillationDispatchTests",
         "PhoneHomeLaunchTransportTests",
@@ -23623,18 +23626,18 @@
     },
     {
       "path": "server/Infrastructure/Git/LandingGit.cs",
-      "classes": 92,
+      "classes": 93,
       "reason": "cap",
-      "owed": 67,
+      "owed": 68,
       "first": [
+        "LandNonCodeSkipTests",
         "LibGit2VsGitInspectionTests",
         "PhoneHomeLaunchTransportTests",
         "AgentTaskLandRemoteSourceRetentionDTests",
         "AgentTaskLandVerifierTests",
         "AgentTaskReplyIntegrationTests",
         "InProcessGitRepositoryContractTests",
-        "LandConflictResolverSpawnTests",
-        "PhoneHomeTaskDispatchProjectionTests"
+        "LandConflictResolverSpawnTests"
       ],
       "owedClasses": [
         "AgentControlServiceIntegrationTests",
@@ -23675,6 +23678,7 @@
         "InboxConversationMigrationTests",
         "LandConflictResolverSpawnTests",
         "LandMergeBranchWitnessTests",
+        "LandNonCodeSkipTests",
         "LandWorkspaceTests",
         "LandingIdentityControlTests",
         "LandingRegistrationFreshnessTests",
@@ -23730,10 +23734,11 @@
     },
     {
       "path": "server/Infrastructure/Git/WorktreeManager.Discovery.cs",
-      "classes": 30,
+      "classes": 31,
       "reason": "cap",
-      "owed": 5,
+      "owed": 6,
       "first": [
+        "DelegateBranchNameTests",
         "DelegationTestServicesTests",
         "ExternalTrackerSyncIdentifierTests",
         "PostLandMutationWorktreeTests",
@@ -23741,6 +23746,7 @@
         "RepositoryAnalyzerTableGuardTests"
       ],
       "owedClasses": [
+        "DelegateBranchNameTests",
         "DelegationTestServicesTests",
         "ExternalTrackerSyncIdentifierTests",
         "GitProbeBoundaryAnalyzerTests",
@@ -23750,10 +23756,11 @@
     },
     {
       "path": "server/Infrastructure/Git/WorktreeManager.MissingDirectory.cs",
-      "classes": 30,
+      "classes": 31,
       "reason": "cap",
-      "owed": 5,
+      "owed": 6,
       "first": [
+        "DelegateBranchNameTests",
         "DelegationTestServicesTests",
         "ExternalTrackerSyncIdentifierTests",
         "PostLandMutationWorktreeTests",
@@ -23761,6 +23768,7 @@
         "RepositoryAnalyzerTableGuardTests"
       ],
       "owedClasses": [
+        "DelegateBranchNameTests",
         "DelegationTestServicesTests",
         "ExternalTrackerSyncIdentifierTests",
         "GitProbeBoundaryAnalyzerTests",
@@ -23770,10 +23778,11 @@
     },
     {
       "path": "server/Infrastructure/Git/WorktreeManager.UnclaimedCreation.cs",
-      "classes": 30,
+      "classes": 31,
       "reason": "cap",
-      "owed": 5,
+      "owed": 6,
       "first": [
+        "DelegateBranchNameTests",
         "DelegationTestServicesTests",
         "ExternalTrackerSyncIdentifierTests",
         "PostLandMutationWorktreeTests",
@@ -23781,6 +23790,7 @@
         "RepositoryAnalyzerTableGuardTests"
       ],
       "owedClasses": [
+        "DelegateBranchNameTests",
         "DelegationTestServicesTests",
         "ExternalTrackerSyncIdentifierTests",
         "GitProbeBoundaryAnalyzerTests",
@@ -23790,10 +23800,11 @@
     },
     {
       "path": "server/Infrastructure/Git/WorktreeManager.cs",
-      "classes": 32,
+      "classes": 33,
       "reason": "cap",
-      "owed": 7,
+      "owed": 8,
       "first": [
+        "DelegateBranchNameTests",
         "DelegationTestServicesTests",
         "ExternalTrackerSyncIdentifierTests",
         "PostLandMutationWorktreeTests",
@@ -23803,6 +23814,7 @@
         "ServerGitProcessTests"
       ],
       "owedClasses": [
+        "DelegateBranchNameTests",
         "DelegationTestServicesTests",
         "ExternalTrackerSyncIdentifierTests",
         "GitProbeBoundaryAnalyzerTests",
@@ -26431,22 +26443,23 @@
     },
     {
       "path": "tests/Antiphon.Tests.Support.Core/TestHelpers/ScratchGitRepo.cs",
-      "classes": 98,
+      "classes": 99,
       "reason": "cap",
-      "owed": 73,
+      "owed": 74,
       "first": [
+        "AgentTaskDeliveryWatchdogTests",
         "CardFileGitFailureAcceptanceTests",
         "DispatcherSiblingInspectionSchedulingTests",
         "GitTreeTemplateTests",
         "RepositoryMutationLeaseOwnerTests",
         "TaskProgressGitFidelityTests",
         "RepositoryMutationLeaseTests",
-        "WorktreeDefaultCallerTests",
-        "AgentTaskDeadSessionReconciliationTests"
+        "WorktreeDefaultCallerTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
         "AgentTaskDeadSessionReconciliationTests",
+        "AgentTaskDeliveryWatchdogTests",
         "AgentTaskDispatchFailureTests",
         "AgentTaskLandIndexLockTests",
         "AgentTaskLandVerifierTests",
@@ -27888,6 +27901,7 @@
         "LaunchHandoffDeadlineTests",
         "LeaseTurnScenarioTests",
         "LegacyCheckNotePublicationTests",
+        "LinuxOwnedGitProcessTests",
         "LinuxRunnerCustodyLifecycleTests",
         "MarkdownPdfRendererTests",
         "MasterCiAttentionTests",
@@ -29817,10 +29831,11 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/LiveFixtureText.cs",
-      "classes": 31,
+      "classes": 32,
       "reason": "cap",
-      "owed": 6,
+      "owed": 7,
       "first": [
+        "GrokRulesCompactionAcceptanceTests",
         "GrokSignInRuntimeTests",
         "HostJqPrerequisiteScriptTests",
         "NightlyNativeOwnershipTests",
@@ -29829,6 +29844,7 @@
         "VolumeRetirementReceiptTests"
       ],
       "owedClasses": [
+        "GrokRulesCompactionAcceptanceTests",
         "GrokSignInRuntimeTests",
         "HostJqPrerequisiteScriptTests",
         "NightlyNativeOwnershipTests",
@@ -33936,6 +33952,7 @@
         "GitWorkspaceRepositoryProbeTests",
         "GitWorkspaceServiceIndexLockTests",
         "GitWorkspaceServiceTimeoutTests",
+        "LinuxOwnedGitProcessTests",
         "ProjectReadinessBatchTests",
         "WorkspaceInfoGitIntegrationTests",
         "WorktreeDefaultCallerTests"
@@ -56773,6 +56790,7 @@
         "CardTaskFileServiceTests",
         "GitWorkspaceRepositoryProbeTests",
         "ImpactedClassesSelectorTests",
+        "LinuxOwnedGitProcessTests",
         "ServerGitProcessTests",
         "WorktreeDefaultCallerTests"
       ]
@@ -56867,11 +56885,11 @@
         "DispatchBaseNotificationTests",
         "DispatchSiblingInspectionTests",
         "GatedCommitServiceTests",
-        "LandNonCodeSkipTests",
         "LandingGitProcessSavingTests",
         "LandingGitTests",
         "LandingSourceFreshnessTests",
         "LandingSourceOptionalLockTests",
+        "LinuxOwnedGitProcessTests",
         "RepositoryChildJournalInspectorTests",
         "RepositoryChildRecoveryTests",
         "RepositoryFenceObserverTests",
@@ -57090,12 +57108,12 @@
         "AgentTaskLandBoundaryTests",
         "AgentTaskLandRequestTests",
         "AgentTaskLandSweepTests",
-        "DelegateBranchNameTests",
         "DelegationWorktreeTests",
         "DispatchPreparationTests",
         "GitWorkspaceRepositoryProbeTests",
         "InProcessGitCommandsTests",
         "LandWorkspaceTests",
+        "LinuxOwnedGitProcessTests",
         "RepositoryMutationLeaseTests",
         "SessionTerminationSourcePersistenceTests",
         "UnclaimedWorktreeCreationTests",
@@ -57120,12 +57138,12 @@
         "AgentTaskLandBoundaryTests",
         "AgentTaskLandRequestTests",
         "AgentTaskLandSweepTests",
-        "DelegateBranchNameTests",
         "DelegationWorktreeTests",
         "DispatchPreparationTests",
         "GitWorkspaceRepositoryProbeTests",
         "InProcessGitCommandsTests",
         "LandWorkspaceTests",
+        "LinuxOwnedGitProcessTests",
         "RepositoryMutationLeaseTests",
         "SessionTerminationSourcePersistenceTests",
         "UnclaimedWorktreeCreationTests",
@@ -57150,12 +57168,12 @@
         "AgentTaskLandBoundaryTests",
         "AgentTaskLandRequestTests",
         "AgentTaskLandSweepTests",
-        "DelegateBranchNameTests",
         "DelegationWorktreeTests",
         "DispatchPreparationTests",
         "GitWorkspaceRepositoryProbeTests",
         "InProcessGitCommandsTests",
         "LandWorkspaceTests",
+        "LinuxOwnedGitProcessTests",
         "RepositoryMutationLeaseTests",
         "SessionTerminationSourcePersistenceTests",
         "UnclaimedWorktreeCreationTests",
@@ -57180,12 +57198,12 @@
         "AgentTaskLandBoundaryTests",
         "AgentTaskLandRequestTests",
         "AgentTaskLandSweepTests",
-        "DelegateBranchNameTests",
         "DelegationWorktreeTests",
         "DispatchPreparationTests",
         "GitWorkspaceRepositoryProbeTests",
         "InProcessGitCommandsTests",
         "LandWorkspaceTests",
+        "LinuxOwnedGitProcessTests",
         "RepositoryMutationLeaseTests",
         "SessionTerminationSourcePersistenceTests",
         "UnclaimedWorktreeCreationTests",
@@ -61706,6 +61724,7 @@
       "path": "src/Antiphon.SessionRunner.Contracts/RepositoryChildLock.cs",
       "classes": [
         "AgentTaskLandRemoteSourceRetentionDTests",
+        "LinuxOwnedGitProcessTests",
         "RepositoryChildLockTests",
         "RepositoryChildRecoveryCommandTests",
         "RepositoryChildRecoveryTests",
@@ -65781,6 +65800,12 @@
       ]
     },
     {
+      "path": "tests/Antiphon.Server.Git.Tests/Infrastructure/LinuxOwnedGitProcessTests.Hooks.cs",
+      "classes": [
+        "ServerGitProcessSpawnLimitTests"
+      ]
+    },
+    {
       "path": "tests/Antiphon.Server.Git.Tests/Infrastructure/LinuxOwnedGitProcessTests.cs",
       "classes": [
         "ServerGitProcessSpawnLimitTests"
@@ -67645,6 +67670,7 @@
       "path": "tests/Antiphon.Server.WorktreeCleanup.Tests/TestHelpers/RepositoryChildJournalReader.cs",
       "classes": [
         "LandingGitTests",
+        "LinuxOwnedGitProcessTests",
         "RepositoryMaintenanceTests",
         "RepositoryMutationLeaseInvariantTests",
         "RepositoryMutationLeaseTests"
@@ -67666,7 +67692,7 @@
     {
       "path": "tests/Antiphon.Server.WorktreeCleanup.Tests/TestHelpers/RepositoryRecoveryCommand.cs",
       "classes": [
-        "LandingGitTests",
+        "LinuxOwnedGitProcessTests",
         "RepositoryChildAdmissionTests",
         "RepositoryChildJournalInspectorTests",
         "RepositoryChildRecoveryTests",
@@ -69360,7 +69386,6 @@
       "path": "tests/Antiphon.Tests.Support.Core/TestHelpers/ScratchGitRepo.cs",
       "classes": [
         "AgentTaskCommitEndpointTests",
-        "AgentTaskDeliveryWatchdogTests",
         "AgentTaskDispatchBaseGuardTests",
         "AgentTaskLandStageOutcomeTests",
         "AgentTaskReplyIntegrationTests",
@@ -69378,6 +69403,7 @@
         "LandMergeBranchWitnessTests",
         "LandVerificationLeaseWindowTests",
         "LandingGitTests",
+        "LinuxOwnedGitProcessTests",
         "RepairSourceDispatchTests",
         "RepositoryChildJournalInspectorTests",
         "RepositoryChildRecoveryTests",
@@ -74449,11 +74475,11 @@
         "FakeGrokContractTests",
         "GrokDelegateEndToEndTests",
         "GrokRulesAutoCompactionCalibrationTests",
-        "GrokRulesCompactionAcceptanceTests",
         "GrokRulesHerdrAcceptanceTests",
         "GrokRulesLiveMappedDispatchTests",
         "HerdrAlwaysOnChannelParityTests",
         "LinuxCgroupCustodyTests",
+        "LinuxOwnedGitProcessTests",
         "LinuxRunnerCustodyLifecycleTests",
         "LiveFixtureFileSharingTests",
         "LiveFixtureTextTests",
