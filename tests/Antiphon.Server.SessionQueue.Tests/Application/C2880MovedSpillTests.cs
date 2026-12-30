@@ -222,6 +222,7 @@ public sealed class C2880MovedSpillTests
 
     private sealed class BlockWrite(string point) : LandDeliveryBoundary
     {
+        public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Left { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int Calls { get; private set; }
@@ -230,6 +231,7 @@ public sealed class C2880MovedSpillTests
             if (boundary == "inbox-write-ended") Left.TrySetResult();
             if (boundary != point) return;
             Calls++;
+            Reached.TrySetResult();
             await Release.Task;
         }
     }
@@ -270,6 +272,69 @@ public sealed class C2880MovedSpillTests
         (await File.ReadAllTextAsync(w.FileOf(row))).ShouldBe(Text);
     }
 
+    /// <summary>A disk that needs longer than the deadline is not a disk that is gone: the file gets finished, and the queue is woken for it.</summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task C2886_A_slow_disk_only_delays_a_message(bool pointer)
+    {
+        var block = new BlockWrite("inbox-before-write");
+        var wakes = new CompletionNoteFlushQueue();
+        await using var w = await World.CreateAsync(boundary: block, wakes: wakes);
+        var row = pointer ? await w.AddPointerAsync(1, QueuedMessageOrigin.Ui) : await w.AddAsync(1, QueuedMessageOrigin.Ui, Text, null);
+        await w.H.Queue.FlushSessionAsync(w.H.SessionId, CancellationToken.None);
+        w.H.Adapter.SubmittedBodies.ShouldBeEmpty();
+        wakes.Recovery.Take(DateTime.MaxValue).Sessions.ShouldBeEmpty("nothing to do while the disk does not answer");
+
+        block.Release.TrySetResult();
+        await block.Left.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        File.Exists(w.FileOf(row)).ShouldBeTrue("the late write is not thrown away, or a slow disk stops the message for ever");
+        (await File.ReadAllTextAsync(w.FileOf(row))).ShouldBe(Text);
+        await wakes.Recovery.WaitAsync(DateTime.UtcNow.AddSeconds(30), TimeProvider.System, CancellationToken.None);
+        wakes.Recovery.Take(DateTime.MaxValue).Sessions.ShouldBe([w.H.SessionId]);
+        await w.H.Queue.FlushSessionAsync(w.H.SessionId, CancellationToken.None);
+        w.H.Adapter.SubmittedBodies.ShouldHaveSingleItem().ShouldContain(TypedBodySpill.InboxRelativePath(row.Id.ToString("D")));
+        block.Calls.ShouldBe(1);
+    }
+
+    /// <summary>Two sessions often have one folder. A write of the other one is not a disk that hangs.</summary>
+    [Test]
+    public async Task C2886_Messages_for_one_folder_wait_for_each_other()
+    {
+        var block = new BlockWrite("inbox-before-write");
+        await using var w = await World.CreateAsync(boundary: block);
+        Task<string> Spill(Guid id) => w.H.Queue.SpillQueueBodyAsync(
+            w.H.SessionId, Text, id.ToString("D"), null, store: null, CancellationToken.None);
+        var (one, two) = (Guid.NewGuid(), Guid.NewGuid());
+        var first = Spill(one);
+        await block.Reached.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var second = Spill(two);
+
+        (await Task.WhenAny(second, Task.Delay(300))).ShouldNotBe(second);
+        block.Release.TrySetResult();
+
+        (await second).ShouldContain(TypedBodySpill.InboxRelativePath(two.ToString("D")));
+        (await first).ShouldContain(TypedBodySpill.InboxRelativePath(one.ToString("D")));
+    }
+
+    /// <summary>A runner gets one file with one input, so a typed text may name only one.</summary>
+    [Test]
+    public async Task C2886_A_typed_batch_names_at_most_one_file()
+    {
+        await using var w = await World.CreateAsync("/runner/only/c2886");
+        var plain = await w.AddAsync(1, QueuedMessageOrigin.Delegation, "a short report before them", null);
+        var one = await w.AddPointerAsync(2, QueuedMessageOrigin.Delegation);
+        var two = await w.AddPointerAsync(3, QueuedMessageOrigin.Delegation);
+
+        for (var i = 0; i < 3; i++) await w.H.Queue.FlushSessionAsync(w.H.SessionId, CancellationToken.None);
+
+        var typed = w.H.Adapter.SubmittedBodies;
+        typed.Count(b => b.Contains(plain.Body)).ShouldBe(1);
+        foreach (var row in new[] { one, two }) typed.Count(b => b.Contains(row.RemoteSpillRelativePath!)).ShouldBe(1);
+        typed.ShouldAllBe(b => !(b.Contains(one.RemoteSpillRelativePath!) && b.Contains(two.RemoteSpillRelativePath!)));
+    }
+
     private sealed class World(IsolatedTestSchema schema, BridgeQueueHarness h, string folder) : IAsyncDisposable
     {
         public BridgeQueueHarness H => h;
@@ -277,7 +342,8 @@ public sealed class C2880MovedSpillTests
         public string FileOf(SessionQueuedMessage row) => TypedBodySpill.InboxAbsolutePath(folder, row.Id.ToString("D"));
         private AppDbContext Db() => new(TestDbFixture.CreateDbContextOptions(schema.ConnectionString));
 
-        public static async Task<World> CreateAsync(string? runnerCwd = null, LandDeliveryBoundary? boundary = null)
+        public static async Task<World> CreateAsync(string? runnerCwd = null, LandDeliveryBoundary? boundary = null,
+            CompletionNoteFlushQueue? wakes = null)
         {
             var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
             var h = await ClaudeDialogFixture.CreateBridgeAsync(new()
@@ -286,6 +352,7 @@ public sealed class C2880MovedSpillTests
                 {
                     s.AddSingleton<RemoteSpillCourier>();
                     if (boundary is not null) s.AddSingleton(boundary);
+                    if (wakes is not null) s.AddSingleton(wakes);
                 },
             });
             var w = new World(schema, h, Directory.CreateDirectory(Path.Combine(h.TempRoot, "new-folder")).FullName);

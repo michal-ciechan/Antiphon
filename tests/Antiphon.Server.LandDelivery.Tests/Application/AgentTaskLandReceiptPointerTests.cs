@@ -3,6 +3,7 @@ using Antiphon.Server.Domain.Entities;
 using Antiphon.Server.Domain.Enums;
 using Antiphon.Server.Infrastructure.Data;
 using Antiphon.SessionRunner.Contracts;
+using Antiphon.Tests.Agents;
 using Antiphon.Tests.TestHelpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -338,6 +339,44 @@ public sealed class AgentTaskLandReceiptPointerTests
         var prompt = await db.TranscriptEntries.SingleAsync(t => t.AgentSessionId == successor && t.Kind == TranscriptKinds.UserPrompt);
         var after = await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == note.Id);
         (after.State, after.ParentSessionId, after.ConfirmingPromptSequence).ShouldBe((LandNotificationState.Confirmed, h.SessionId, prompt.Sequence));
+    }
+
+    /// <summary>
+    /// The first message of a new conversation, with no record in time: the terminal took it, so it is not typed again and
+    /// the conversation is not ended. The receipt follows with the record.
+    /// </summary>
+    [Test]
+    public async Task C2887_A_late_record_after_Fresh_does_not_type_the_note_twice()
+    {
+        await using var schema = await TestDbFixture.CreateIsolatedSchemaAsync();
+        var connection = schema.ConnectionString;
+        await using var h = await SystemPromptLaunchWorld.CreateHarnessAsync(true, new()
+        {
+            ConnectionString = connection, PreserveDatabaseOnDispose = true,
+        });
+        await using var db = new AppDbContext(TestDbFixture.CreateDbContextOptions(connection));
+        var note = await SeedAsync(db, h.SessionId, detail: "short land outcome");
+        await ReconcileAsync(connection, h, note.Id);
+        await db.AgentSessions.Where(s => s.Id == h.SessionId).ExecuteUpdateAsync(u => u
+            .SetProperty(s => s.Status, SessionStatus.Stopped).SetProperty(s => s.StandingAgentId, h.AgentId));
+        FakeAgentProtocolAdapter? terminal = null;
+        SystemPromptLaunchWorld.Factory(h).ConfigureNext.Enqueue(adapter => (terminal = adapter).OnSubmitted = _ => Task.CompletedTask);
+        var successor = Guid.Parse((await SystemPromptLaunchWorld.StartAsync(h, fresh: true)).PersistentSessionId!);
+
+        await h.Queue.FlushSessionAsync(successor, CancellationToken.None);
+        await h.Queue.FlushSessionAsync(successor, CancellationToken.None);
+
+        var row = await db.SessionQueuedMessages.AsNoTracking().SingleAsync(m => m.SourceLandNotificationId == note.Id);
+        terminal.ShouldNotBeNull().SubmittedBodies.Count(b => b == note.Body).ShouldBe(1);
+        (row.Status, row.DeliveryVerdict, row.DeliveryAttempts).ShouldBe((QueuedMessageStatus.Sent, DeliveryVerdict.Delivered, 1));
+        terminal.KillGenerationCalls.ShouldBeEmpty();
+        (await db.AgentSessions.AsNoTracking().SingleAsync(s => s.Id == successor)).Status.ShouldBe(SessionStatus.Running);
+
+        await ReconcileAsync(connection, h, note.Id);
+        (await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == note.Id)).State.ShouldBe(LandNotificationState.AwaitingReceipt);
+        await BridgeQueueHarness.InsertEntryAsync(successor, TranscriptKinds.UserPrompt, note.Body, timestamp: DateTime.UtcNow, connectionString: connection);
+        await ReconcileAsync(connection, h, note.Id);
+        (await db.AgentTaskLandNotifications.AsNoTracking().SingleAsync(n => n.Id == note.Id)).State.ShouldBe(LandNotificationState.Confirmed);
     }
 
     private static async Task ReconcileAsync(string connection, BridgeQueueHarness h, Guid id)
