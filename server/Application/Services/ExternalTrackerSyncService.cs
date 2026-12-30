@@ -116,9 +116,11 @@ public sealed partial class ExternalTrackerSyncService
             {
                 _logger.LogWarning(ex, "Tracker sync failed for board {BoardId}", board.Id);
                 if (seen is not null)
-                    seen.IncompleteCandidateList = ex is IssueListIncompleteException
-                        ? ex.Message
-                        : "Issue list failed.";
+                {
+                    seen.CandidateListFailed = true;
+                    if (ex is IssueListIncompleteException)
+                        seen.IncompleteCandidateList = ex.Message;
+                }
                 continue;
             }
 
