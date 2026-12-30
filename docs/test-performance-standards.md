@@ -214,7 +214,7 @@ either OS. They use a fake time provider, a held worker and one private director
 with a nested read-only file. The existing command witness uses a recording
 launcher. The real evaluator and CLI cases retain their existing Git fixtures,
 process limit and integration timeouts. The two-project probe case starts one
-evaluator and its two Git inventories using an in-process fixture seed. The held
+evaluator and one Git inventory before refusal using an in-process fixture seed. The held
 worker uses a signal and fake time. The copy keeps independent bytes for ordinary files and
 prepares each destination parent once. Each pass shares path and import checks
 within its own filesystem view, with at most six project workers. The pin and
@@ -223,6 +223,34 @@ share same-path parsed MSBuild XML and retain separate graph proofs. The checkpo
 the changed methods for red and the named classes for Final. Each group shares
 one build per test project. Native Windows still owes the copy and read-only
 deletion witnesses.
+
+The CARD-2897 repair advances one fake clock through two exact deadlines and a
+400 ms overrun before the delayed callback. It adds no child or real wait.
+The kill case seeds one SDK project with LibGit2Sharp. Its one evaluator and
+two Git inventories cost about 4.2 s in Windows starts (one dotnet and six Git
+processes). The startup hook signals on stdout and blocks on redirected input.
+The parent kills and joins the child, then uses the published record directly.
+No polling or second record is needed. The two-project refusal costs about
+2.4 s in Windows starts. These estimates exclude SDK discovery inside dotnet.
+
+The existing CLI timeout cases each use a real update (ten Git calls including
+the inventories, three dotnet invocations) and a check up to the held evaluator
+(seven Git calls, gate, SDK query and evaluator). The Linux shims answer the SDK
+query and hold the evaluator by a pipe or a sleep child. The Windows gate uses
+an event, with about 34 s for starts across both launches. Each refresh failure
+argument still seeds and changes its own history to prove pin restoration and
+unchanged HEAD. That costs 23 Git calls including five from the refresh and
+about 41 s for Windows starts per argument. The recording launcher replaces
+the tool for those fixture steps. There is no extra teardown child.
+
+The Release process limiter admits one such case at a time, including the
+in-process clock methods in the same partial class. Each has private state.
+The two independent evaluations and the worker link check retain their existing
+reads. No repair loops rescan the tree per entry. Only final CP-13 adds a project
+build for the custody helper impact. CP-3 includes the repair methods and the
+original clock and cleanup cases. CP-4 includes the refresh arguments. CP-11
+shares the policy build. Review 29b42891 measured 7m24s for CP-6 against its
+provisional four minutes. The repair keeps all deadlines.
 
 For CARD-2295, the Linux publication witness uses one private socket-fixture root and
 starts the actual fake launcher and one short-lived leaf. The success path starts
