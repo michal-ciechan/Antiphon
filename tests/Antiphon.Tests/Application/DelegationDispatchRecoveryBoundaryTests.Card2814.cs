@@ -44,6 +44,51 @@ public partial class DelegationDispatchRecoveryBoundaryTests
         }
     }
 
+    /// <summary>
+    /// "Still starting" and a later "cannot read its last records" are different notes for the same start.
+    /// The second is sent once. A repeat of either note is not.
+    /// </summary>
+    [Test]
+    public async Task C2890_Unread_records_after_still_starting_is_sent_once()
+    {
+        await using var world = await OwnerWorld.OpenAsync();
+        var task = await world.SeedAsync(null, null, session: SessionStatus.Starting, deliveryAttempts: 1);
+        world.Runner.ThrowOnList = new HttpRequestException("connection refused");
+
+        await world.TickAsync();
+        var starting = await world.NotesAsync(task);
+        starting.Count.ShouldBe(1);
+        starting[0].ShouldContain("still starting");
+
+        world.Runner.ThrowOnList = null;
+        world.Runner.ReadTranscript = _ => NoRecords(world, "throws");
+        await world.EditSessionAsync(task, row =>
+        {
+            row.Status = SessionStatus.Failed;
+            row.FailureReason = Unknown;
+            row.EndedAt = world.Clock.GetUtcNow().UtcDateTime;
+        });
+        world.OwnerLists(null, Listed(task.SessionId, "Exited", task.StartedAt, null, task.StartedAt));
+
+        // A hold clears the grace stamp, so the ten minutes are checked only on a later sweep that is past grace again.
+        await world.SweepAsync();
+        world.Clock.Advance(PastGrace);
+        await world.SweepAsync();
+        world.Clock.Advance(PastGrace);
+        await world.SweepAsync();
+        world.Clock.Advance(TimeSpan.FromMinutes(10));
+        await world.SweepAsync();
+
+        var notes = await world.NotesAsync(task);
+        notes.Count.ShouldBe(2, string.Join(" | ", notes));
+        notes.ShouldContain(note => note.Contains("cannot read its last records", StringComparison.Ordinal));
+        world.Clock.Advance(PastGrace);
+        await world.SweepAsync();
+        world.Clock.Advance(PastGrace);
+        await world.SweepAsync();
+        (await world.NotesAsync(task)).Count.ShouldBe(2);
+    }
+
     /// <summary>The delivery watchdog and the sweep report the same start only once.</summary>
     [Test]
     public async Task C2814_The_sweep_does_not_repeat_the_note_of_the_watchdog()
