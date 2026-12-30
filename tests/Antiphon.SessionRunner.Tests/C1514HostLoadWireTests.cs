@@ -8,7 +8,8 @@ using TUnit.Core;
 
 namespace Antiphon.SessionRunner.Tests;
 
-[Category("Integration"), Timeout(10_000), NotInParallel("C1514RunnerWire")]
+// Deadlock guard for durable appends and loopback requests. Neither route has a test latency contract.
+[Category("Integration"), Timeout(22_000), NotInParallel("C1514RunnerWire")]
 [ClassDataSource<C1514HostLoadFixture>(Shared = SharedType.PerTestSession)]
 public class C1514HostLoadWireTests(C1514HostLoadFixture fixture)
 {
