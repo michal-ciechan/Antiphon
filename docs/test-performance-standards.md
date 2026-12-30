@@ -243,6 +243,24 @@ existing class guard. The selection needs one build per project at each proved
 SHA, with incremental reuse across SHAs. The two-case red filter and the named
 Final class filters keep execution to the regression and its affected callers.
 
+CARD-2896 adds zero child starts per case on Linux or Windows. The retention
+assembly shares PostgreSQL startup and each case owns its schema. A fixed clock
+sets age and the reopen interceptor commits through a second context at
+transaction admission. No case sleeps or replays a session. The small cases use
+at most five task rows and assert preview counts and the exact surviving IDs.
+
+The task pass reads one reference projection per page and visits each relevant
+root and edge once per traversal. Preview tracks the roots it already counted
+so a cross-page chain is counted once. Execution locks linked rows in task ID
+order. Unlinked pages use the existing delete batch. An incoming dependency
+closure can extend a page to keep removal atomic. The load cases seed 20,000
+rows set-wise and time four real sweeps, including a finished-note dataset with
+1,000 cross-tree references. The limits are 30 seconds total and 200 ms for
+each of the 200 transactions. The existing serial fixture shares database
+capacity with adjacent retention cases. The four-case red filter and the
+named Final classes use one native build per project and one final analyzer
+build of the retention project.
+
 CARD-2883 adds zero child starts per case in setup, execution or cleanup on
 either OS. The existing shared database fixture isolates seeded rows by schema.
 Other cases use in-process stores, HTTP handlers and a scripted WebSocket.

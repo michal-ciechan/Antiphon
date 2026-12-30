@@ -64,7 +64,9 @@ public sealed class CompletionNoteRetentionTests
         await using var prune = new AppDbContext(shape == "reopened"
             ? new DbContextOptionsBuilder<AppDbContext>(options).AddInterceptors(reopen).Options
             : options);
-        var service = Service(prune);
+        var service = Service(prune, shape is "chain" or "circle"
+            ? new RetentionSettings { TaskPruneBatchSize = 1 }
+            : null);
         (await service.PreviewTasksAsync(default)).Rows.ShouldBe(shape == "reopened" ? 2 : removable.Count);
         var removed = await service.PruneTasksAsync(default);
 
@@ -307,7 +309,23 @@ public sealed class CompletionNoteRetentionTests
                     WHERE n."Id" = {note.Id};
                 """);
             (await seed.AgentTaskLandNotifications.CountAsync()).ShouldBe(20_000);
-            if (!withNotes) (await seed.AgentTaskLandNotifications.ExecuteDeleteAsync()).ShouldBe(20_000);
+            if (withNotes)
+            {
+                // Each scan page contains five source/owner pairs with distinct roots.
+                (await seed.Database.ExecuteSqlRawAsync("""
+                    WITH ordered AS (
+                        SELECT "Id", lag("Id") OVER (ORDER BY "Id") AS previous,
+                            row_number() OVER (ORDER BY "Id") AS position
+                        FROM "AgentTasks"
+                    )
+                    UPDATE "AgentTasks" task SET "RepairSourceTaskId" = ordered.previous
+                    FROM ordered WHERE task."Id" = ordered."Id" AND ordered.position % 20 = 0
+                    """)).ShouldBe(1_000);
+            }
+            else
+            {
+                (await seed.AgentTaskLandNotifications.ExecuteDeleteAsync()).ShouldBe(20_000);
+            }
         }
 
         var watch = new BatchWatch();
@@ -328,8 +346,10 @@ public sealed class CompletionNoteRetentionTests
             watch.Milliseconds.Count.ShouldBe(sweep * 50);
             (await db.AgentTaskLandNotifications.CountAsync()).ShouldBe(withNotes ? 20_000 - sweep * 5_000 : 0);
         }
-        Console.WriteLine($"CARD-2892 withNotes={withNotes}, 20000 rows in {elapsed.ElapsedMilliseconds} ms, 200 transactions, " +
+        Console.WriteLine($"CARD-2896 withNotesAndReferences={withNotes}, 20000 rows in {elapsed.ElapsedMilliseconds} ms, 200 transactions, " +
             $"p95 {watch.Milliseconds.Order().ElementAt(189):F2} ms, max {watch.Milliseconds.Max():F2} ms");
+        elapsed.Elapsed.ShouldBeLessThanOrEqualTo(TimeSpan.FromSeconds(30));
+        watch.Milliseconds.Max().ShouldBeLessThanOrEqualTo(200);
         watch.WriterBlockingLocks.ShouldBe(0);
         (await db.AgentTasks.AnyAsync()).ShouldBeFalse();
         (await db.AgentTaskEvents.AnyAsync()).ShouldBeFalse();
@@ -436,11 +456,11 @@ public sealed class CompletionNoteRetentionTests
         return note;
     }
 
-    private static DataRetentionService Service(AppDbContext db)
+    private static DataRetentionService Service(AppDbContext db, RetentionSettings? settings = null)
     {
         var work = new EfUnitOfWork(db);
         var audit = Options.Create(new AuditSettings());
-        return new DataRetentionService(new DataRetentionStore(db, work), work, Options.Create(new RetentionSettings()),
+        return new DataRetentionService(new DataRetentionStore(db, work), work, Options.Create(settings ?? new RetentionSettings()),
             audit, new FakeTimeProvider(Now), NullLogger<DataRetentionService>.Instance,
             new AuditService(new AuditStore(db), work, new EfSetBasedWriter(db), audit));
     }
