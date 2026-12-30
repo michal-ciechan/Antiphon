@@ -37,13 +37,15 @@ public sealed class BuildSlotBroker
     private readonly List<Lease> _leases = [];
     private readonly List<Waiter> _waiters = [];
     private readonly BuildSlotMetricsRecorder _metrics;
+    private readonly BuildSlotHistory? _history;
 
     public BuildSlotBroker(
         IOptions<BuildSlotSettings> settings,
         IProcessLivenessProbe liveness,
         IHostMemoryProbe memory,
         TimeProvider time,
-        ILogger<BuildSlotBroker> logger)
+        ILogger<BuildSlotBroker> logger,
+        BuildSlotHistory? history = null)
     {
         _settings = settings.Value;
         _liveness = liveness;
@@ -51,6 +53,7 @@ public sealed class BuildSlotBroker
         _time = time;
         _logger = logger;
         _metrics = new BuildSlotMetricsRecorder(UtcNow);
+        _history = history;
     }
 
     /// <summary>True only for a grant; <paramref name="outcome"/> says what to tell the wrapper.</summary>
@@ -95,7 +98,7 @@ public sealed class BuildSlotBroker
             var waiter = _waiters.FirstOrDefault(w => w.Pid == request.Pid && w.ProcessStartUtc == start.Value);
             if (waiter is null)
             {
-                waiter = new Waiter(request.Pid, start.Value, label, now);
+                waiter = new Waiter(request.Pid, start.Value, label, now, _history?.Requested(now, label) ?? Guid.Empty);
                 _waiters.Add(waiter);
             }
             waiter.LastSeenUtc = now;
@@ -119,9 +122,10 @@ public sealed class BuildSlotBroker
 
             _waiters.Remove(waiter);
             var lease = new Lease(Guid.NewGuid(), request.Pid, start.Value, label, request.SessionId, request.TaskId,
-                now, now.AddMinutes(_settings.LeaseTtlMinutes)) { LastRenewedAtUtc = now };
+                now, now.AddMinutes(_settings.LeaseTtlMinutes), waiter.RequestId) { LastRenewedAtUtc = now };
             _leases.Add(lease);
             _metrics.Granted(now, now - waiter.SinceUtc);
+            _history?.Record(new(now, "granted", waiter.RequestId, lease.Id, label, WaitSeconds: (now - waiter.SinceUtc).TotalSeconds));
             _logger.LogInformation(
                 "Build slot lease {LeaseId} granted to {Label} (pid {Pid}, session {SessionId}, task {TaskId}) after {WaitedSeconds:0}s; {Occupied}/{Budget} occupied",
                 lease.Id, label, request.Pid, request.SessionId, request.TaskId, (now - waiter.SinceUtc).TotalSeconds,
@@ -142,6 +146,7 @@ public sealed class BuildSlotBroker
             var now = UtcNow;
             _leases.Remove(lease);
             _metrics.Released(now, now - lease.GrantedAtUtc);
+            _history?.Record(new(now, "released", lease.RequestId, lease.Id, lease.Label, HeldSeconds: (now - lease.GrantedAtUtc).TotalSeconds));
             _logger.LogInformation("Build slot lease {LeaseId} released by {Label} (pid {Pid}) after {HeldSeconds:0}s",
                 lease.Id, lease.Label, lease.Pid, (now - lease.GrantedAtUtc).TotalSeconds);
             return true;
@@ -222,6 +227,7 @@ public sealed class BuildSlotBroker
             _leases.Remove(lease);
             reaped++;
             _metrics.Reaped(now, now - lease.GrantedAtUtc);
+            _history?.Record(new(now, "reaped", lease.RequestId, lease.Id, lease.Label, HeldSeconds: (now - lease.GrantedAtUtc).TotalSeconds));
             _logger.LogWarning("Build slot lease {LeaseId} held by {Label} (pid {Pid}) reaped: {Reason}; held {HeldSeconds:0}s",
                 lease.Id, lease.Label, lease.Pid, reason, (now - lease.GrantedAtUtc).TotalSeconds);
         }
@@ -231,6 +237,8 @@ public sealed class BuildSlotBroker
         {
             _waiters.Remove(waiter);
             _metrics.WaiterDropped(now);
+            _history?.Record(new(now, "abandoned", waiter.RequestId, null, waiter.Label,
+                WaitSeconds: (waiter.LastSeenUtc - waiter.SinceUtc).TotalSeconds));
             _logger.LogInformation("Build slot waiter {Label} (pid {Pid}) dropped: silent for {SilentSeconds:0}s",
                 waiter.Label, waiter.Pid, (now - waiter.LastSeenUtc).TotalSeconds);
         }
@@ -255,18 +263,19 @@ public sealed class BuildSlotBroker
     private DateTime UtcNow => _time.GetUtcNow().UtcDateTime;
 
     private sealed record Lease(Guid Id, int Pid, DateTime ProcessStartUtc, string Label, string? SessionId, string? TaskId,
-        DateTime GrantedAtUtc, DateTime ExpiresAtUtc)
+        DateTime GrantedAtUtc, DateTime ExpiresAtUtc, Guid RequestId)
     {
         public DateTime LastRenewedAtUtc { get; set; }
         public bool KeptPastTtl { get; set; }
     }
 
-    private sealed class Waiter(int pid, DateTime processStartUtc, string label, DateTime sinceUtc)
+    private sealed class Waiter(int pid, DateTime processStartUtc, string label, DateTime sinceUtc, Guid requestId)
     {
         public int Pid { get; } = pid;
         public DateTime ProcessStartUtc { get; } = processStartUtc;
         public string Label { get; } = label;
         public DateTime SinceUtc { get; } = sinceUtc;
+        public Guid RequestId { get; } = requestId;
         public DateTime LastSeenUtc { get; set; } = sinceUtc;
     }
 }
