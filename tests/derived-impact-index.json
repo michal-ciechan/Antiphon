@@ -32425,7 +32425,9 @@
     {
       "path": "scripts/antiphon.cmd",
       "classes": [
+        "BuildSlotEndToEndTests",
         "CustomBuildOutputGuardTests",
+        "ProcessSpawnLimitTests",
         "RepoCommandsFileTests"
       ]
     },
@@ -61492,6 +61494,7 @@
     {
       "path": "src/Antiphon.SessionRunner.Contracts/BuildSlotHistoryContracts.cs",
       "classes": [
+        "BuildSlotEndToEndTests",
         "BuildSlotHistoryTests"
       ]
     },
@@ -62578,12 +62581,6 @@
     },
     {
       "path": "src/Antiphon.SessionRunner/BuildSlotHistory.cs",
-      "classes": [
-        "BuildSlotHistoryTests"
-      ]
-    },
-    {
-      "path": "src/Antiphon.SessionRunner/BuildSlotHostHistorySampler.cs",
       "classes": [
         "BuildSlotHistoryTests"
       ]
