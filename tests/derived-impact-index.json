@@ -30976,18 +30976,18 @@
     },
     {
       "path": "tests/Shared/TestHelperOutput.cs",
-      "classes": 64,
+      "classes": 65,
       "reason": "cap",
-      "owed": 39,
+      "owed": 40,
       "first": [
+        "CodexContractTests",
         "CodexProviderEndpointProjectionTests",
         "DelegationBriefCeilingPtyTests",
         "DerivedImpactIndexTests",
         "DesktopSlotProvisionTests",
         "FakeGrokContractTests",
         "FakeVsRealClipParityTests",
-        "FileUseCaptureTests",
-        "GrokDelegateDispatchTests"
+        "FileUseCaptureTests"
       ],
       "owedClasses": [
         "Card1277PtyHostFixtureTests",
@@ -30995,6 +30995,7 @@
         "CheckpointRepeatHostTests",
         "CheckpointTempLifecycleTests",
         "CheckpointTerminalReceiptTests",
+        "CodexContractTests",
         "CodexProviderEndpointProjectionTests",
         "DelegationBriefCeilingPtyTests",
         "DerivedImpactIndexTests",
@@ -61478,6 +61479,7 @@
         "BuildSlotBrokerTests",
         "BuildSlotEndToEndTests",
         "BuildSlotEndpointTests",
+        "BuildSlotHistoryTests",
         "BuildSlotMaxHoldTests",
         "BuildSlotMetricsTests",
         "C1514HostLoadAuthorityTests",
@@ -62564,6 +62566,12 @@
         "C1514HostLoadAuthorityTests",
         "ClientPageTests",
         "LinuxTestsRunTests"
+      ]
+    },
+    {
+      "path": "src/Antiphon.SessionRunner/BuildSlotHostHistorySampler.cs",
+      "classes": [
+        "BuildSlotHistoryTests"
       ]
     },
     {
@@ -68095,6 +68103,7 @@
       "path": "tests/Antiphon.SessionRunner.Tests/BuildSlotBrokerTests.cs",
       "classes": [
         "BuildSlotEndpointTests",
+        "BuildSlotHistoryTests",
         "BuildSlotMaxHoldTests",
         "BuildSlotMetricsTests"
       ]
@@ -68110,6 +68119,7 @@
       "classes": [
         "BuildSlotEndToEndTests",
         "BuildSlotEndpointTests",
+        "BuildSlotHistoryTests",
         "BuildSlotMetricsTests"
       ]
     },
@@ -70005,6 +70015,7 @@
       "path": "tests/Antiphon.Tests.Support.Scripts/Scripts/Nightly/LoopbackHttpStub.cs",
       "classes": [
         "AntiphonCliLauncherTests",
+        "BuildSlotHistoryCommandTests",
         "CapabilityScriptTests",
         "NightlyHealthTests",
         "NightlyReportTests",
@@ -75661,6 +75672,7 @@
       "classes": [
         "AntiphonCliLauncherTests",
         "BuildOutputNestingTests",
+        "BuildSlotHistoryCommandTests",
         "BuildSlotLauncherTests",
         "BuildSlotScriptTests",
         "C1022TypedInputTests",
@@ -75674,7 +75686,6 @@
         "CheckpointReceiptSafetyTests",
         "CheckpointReceiptStallBudgetTests",
         "ClaudeVerifiedDeliveryTests",
-        "CodexContractTests",
         "FakeClaudeContractTests",
         "GrokDelegateEndToEndTests",
         "HerdrAlwaysOnChannelParityTests",
