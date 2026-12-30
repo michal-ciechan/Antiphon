@@ -17,9 +17,11 @@ public sealed class BuildSlotHistoryCommandTests
         var (output, error) = await ExportAsync(csv: true);
         var rows = output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
         rows.Length.ShouldBe(4);
+        rows[0].ShouldBe("minute_utc,at_utc,event,request_id,lease_id,label,wait_s,held_s,load1,cpu_pct,mem_available_mib");
+        rows[1].ShouldEndWith(",99,98,97");
         rows[1].ShouldStartWith("2026-12-30T07:00:");
-        rows[2].ShouldContain("granted,91000000-0000-0000-0000-000000000001,92000000-0000-0000-0000-000000000001,other,7.5,,8,60,1024,41,\"dm, \"\"A\"\"\"");
-        rows[3].ShouldEndWith(",build,,64,,,,,");
+        rows[2].ShouldEndWith("\"granted, \"\"A\"\"\",91000000-0000-0000-0000-000000000001,92000000-0000-0000-0000-000000000001,other,7.5,,8,60,1024");
+        rows[3].ShouldEndWith(",build,,64,,,");
         output.ShouldNotContain("private-argument");
         error.ShouldContain("dropped events: 17");
     }
@@ -29,6 +31,8 @@ public sealed class BuildSlotHistoryCommandTests
     {
         var (output, error) = await ExportAsync(csv: false);
         output.ShouldNotContain("private-argument");
+        output.ShouldNotContain("Disk");
+        output.ShouldNotContain("Device");
         output.ShouldContain("other");
         output.ShouldContain("build");
         error.ShouldContain("dropped events: 17");
@@ -39,11 +43,11 @@ public sealed class BuildSlotHistoryCommandTests
         using var broker = LoopbackHttpStub.Start(("/build-slots/history", """
             {"startedAtUtc":"2026-12-30T07:00:00Z","retainedFromUtc":"2026-12-30T07:00:00Z","eventsTruncated":true,"droppedEvents":17,
              "events":[
-                 {"atUtc":"2026-12-30T07:01:05Z","kind":"granted","requestId":"91000000-0000-0000-0000-000000000001","leaseId":"92000000-0000-0000-0000-000000000001","label":"tool private-argument","waitSeconds":7.5},
+                 {"atUtc":"2026-12-30T07:01:05Z","kind":"granted, \"A\"","requestId":"91000000-0000-0000-0000-000000000001","leaseId":"92000000-0000-0000-0000-000000000001","label":"tool private-argument","waitSeconds":7.5},
                  {"atUtc":"2026-12-30T07:02:09Z","kind":"released","requestId":"91000000-0000-0000-0000-000000000001","leaseId":"92000000-0000-0000-0000-000000000001","label":"build","heldSeconds":64}],
              "samples":[
-                 {"atUtc":"2026-12-30T07:00:58Z","load1":99,"cpuPercent":98,"memoryAvailableMiB":97,"diskBusyPercent":96},
-                 {"atUtc":"2026-12-30T07:01:10Z","load1":8,"cpuPercent":60,"memoryAvailableMiB":1024,"diskBusyPercent":41,"diskDevice":"dm, \"A\""}]}
+                 {"atUtc":"2026-12-30T07:00:58Z","load1":99,"cpuPercent":98,"memoryAvailableMiB":97},
+                 {"atUtc":"2026-12-30T07:01:10Z","load1":8,"cpuPercent":60,"memoryAvailableMiB":1024}]}
             """));
         var command = new ProcessStartInfo("dotnet")
         {

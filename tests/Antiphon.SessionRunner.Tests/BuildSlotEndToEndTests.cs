@@ -98,20 +98,42 @@ public sealed class BuildSlotEndToEndTests
 
         await using var a = Wrapper.Start(host, dir, "a", marks, holdSeconds: 5);
         await WaitUntilAsync(() => host.Broker.List().Leases.Any(l => l.Label == "a"), "a holds the only slot", a);
-        await using var b = Wrapper.Start(host, dir, "b", marks, holdSeconds: 1);
+        await using var b = Wrapper.Start(host, dir, "build:private-project", marks, holdSeconds: 1);
 
         (await a.ExitAsync()).ShouldBe(0, a.Output);
         (await b.ExitAsync()).ShouldBe(0, b.Output);
 
         a.Output.ShouldContain("BUILD SLOT granted");
         a.Output.ShouldContain("BUILD SLOT released");
-        b.Output.ShouldContain("BUILD SLOT waiting label=b position=1 occupied=1/1");
+        b.Output.ShouldNotContain("private-project");
+        b.Output.ShouldContain("BUILD SLOT waiting label=build position=1 occupied=1/1");
         b.Output.ShouldContain("BUILD SLOT granted");
         var text = await LiveFixtureText.ReadAsync(marks);
         var m = Marks(text);
-        m.Keys.ShouldBe(["a start", "a end", "b start", "b end"], ignoreOrder: true);
-        m["a end"].ShouldBeLessThanOrEqualTo(m["b start"], "the two holds must not overlap:\n" + text);
+        m.Keys.ShouldBe(["a start", "a end", "build:private-project start", "build:private-project end"], ignoreOrder: true);
+        m["a end"].ShouldBeLessThanOrEqualTo(m["build:private-project start"], "the two holds must not overlap:\n" + text);
         host.Broker.List().Occupied.ShouldBe(0);
+    }
+
+    [Test]
+    public async Task Invalid_holder_is_refused_once_without_running_the_command()
+    {
+        await using var host = await BuildSlotTestHost.StartAsync(new()
+        {
+            ["SessionRunner:BuildSlotsOnly"] = "true",
+            ["SessionRunner:BuildSlots:HistoryEnabled"] = "true",
+        });
+        using var dir = new TempDir();
+        var marks = Path.Combine(dir.Path, "marks.txt");
+        await using var wrapper = Wrapper.Start(host, dir, "invalid-private", marks, 0, invalidHolder: true);
+        var exit = await wrapper.ExitAsync();
+        var history = await host.Http.GetFromJsonAsync<BuildSlotHistoryPage>("build-slots/history");
+        history!.Events.Select(e => e.Kind).ShouldBe(["invalid"]);
+        exit.ShouldBe(2, wrapper.Output);
+        wrapper.Output.ShouldContain("HTTP 400");
+        wrapper.Output.ShouldNotContain("invalid-private");
+        wrapper.Output.ShouldNotContain("BUILD SLOT unleased");
+        File.Exists(marks).ShouldBeFalse("an invalid request cannot start the child");
     }
 
     [Test]
@@ -195,7 +217,7 @@ public sealed class BuildSlotEndToEndTests
         public DateTime ProcessStartUtc => _process.StartTime.ToUniversalTime();
         public bool HasExited => _process.HasExited;
 
-        public static Wrapper Start(BuildSlotTestHost host, TempDir dir, string label, string marks, int holdSeconds)
+        public static Wrapper Start(BuildSlotTestHost host, TempDir dir, string label, string marks, int holdSeconds, bool invalidHolder = false)
         {
             var hold = Path.Combine(dir.Path, "hold.ps1");
             if (!File.Exists(hold))
@@ -212,16 +234,30 @@ public sealed class BuildSlotEndToEndTests
                 RedirectStandardError = true,
                 WorkingDirectory = RepoRoot,
             };
-            foreach (var arg in new[]
-                     {
-                         "-NoProfile", "-NonInteractive", "-File", Path.Combine(RepoRoot, "scripts", "build-slot.ps1"),
-                         "-Label", label, "-SlotWaitMinutes", "2", "--",
-                         hold, "-Seconds", holdSeconds.ToString(), "-File", marks, "-Name", label,
-                     })
+            // build-slot.ps1 always supplies its own live PID. Use the CLI entry to name a missing holder.
+            if (invalidHolder)
+            {
+                info.FileName = OperatingSystem.IsWindows() ? "cmd.exe" : Path.Combine(RepoRoot, "scripts", "antiphon");
+                if (OperatingSystem.IsWindows())
+                    foreach (var arg in new[] { "/d", "/c", @"scripts\antiphon.cmd" })
+                        info.ArgumentList.Add(arg);
+                foreach (var arg in new[] { "build-slot", "--label", label, "--holder-pid", "2100000000" })
+                    info.ArgumentList.Add(arg);
+            }
+            else
+            {
+                foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-File", Path.Combine(RepoRoot, "scripts", "build-slot.ps1"),
+                             "-Label", label, "-SlotWaitMinutes", "2" })
+                    info.ArgumentList.Add(arg);
+            }
+            foreach (var arg in new[] { "--", hold, "-Seconds", holdSeconds.ToString(), "-File", marks, "-Name", label })
                 info.ArgumentList.Add(arg);
             info.Environment["ANTIPHON_BUILD_SLOTS_URL"] = host.SlotsUrl;
             foreach (var seam in new[] { "C589_SLOT_SHIM", "C589_SLOT_SCRIPT", "C589_SLOT_WAIT_SECONDS", "C589_SLOT_RETRY_MS", "C589_SLOT_GRACE_SECONDS", "C589_COMMAND_SHIM" })
                 info.Environment.Remove(seam);
+
+            if (invalidHolder)
+                info.Environment["C589_SLOT_GRACE_SECONDS"] = "0.2";
 
             var process = new Process { StartInfo = info };
             var wrapper = new Wrapper(process);

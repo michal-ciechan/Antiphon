@@ -111,7 +111,7 @@ public sealed class BuildSlotBrokerTests
 
         next.Occupied.ShouldBe(1);
         f.Broker.List().Leases.Select(l => l.Pid).ShouldBe([102]);
-        f.Messages.ShouldContain(m => m.Contains("dies") && m.Contains("reaped"));
+        f.Messages.ShouldContain(m => m.Contains("held by other (pid 101)") && m.Contains("reaped"));
     }
 
     [Test]
@@ -151,7 +151,7 @@ public sealed class BuildSlotBrokerTests
         f.Time.Advance(TimeSpan.FromMinutes(1));
         f.Granted(f.Request(102, "next")).Occupied.ShouldBe(1);
         f.Broker.List().Leases.Select(l => l.Label).ShouldBe(["next"]);
-        f.Messages.ShouldContain(m => m.Contains("long") && m.Contains("ttl"));
+        f.Messages.ShouldContain(m => m.Contains("held by other (pid 101)") && m.Contains("ttl"));
     }
 
     [Test]
@@ -249,13 +249,13 @@ public sealed class BuildSlotBrokerTests
             l => l.Label.ShouldBe("qualification"),
             l => l.HolderAlive.ShouldBeTrue());
         f.Busy(f.Request(102, "next")).Occupied.ShouldBe(1);
-        f.Messages.Count(m => m.Contains("qualification") && m.Contains("kept past its ttl")).ShouldBe(1);
+        f.Messages.Count(m => m.Contains("held by other (pid 101)") && m.Contains("kept past its ttl")).ShouldBe(1);
 
         // Once the holder exits, the next sweep reaps the lease and the waiter is admitted.
         f.Liveness.Kill(101);
         f.Granted(f.Request(102, "next")).Occupied.ShouldBe(1);
         f.Broker.List().Leases.Select(l => l.Label).ShouldBe(["next"]);
-        f.Messages.ShouldContain(m => m.Contains("qualification") && m.Contains("reaped"));
+        f.Messages.ShouldContain(m => m.Contains("held by other (pid 101)") && m.Contains("reaped"));
     }
 
     // CARD-0851 V-2: a holder found dead at the first sweep past the TTL is reaped then, as before.
@@ -290,7 +290,7 @@ public sealed class BuildSlotBrokerTests
         f.Time.Advance(TimeSpan.FromMinutes(1));
         f.Broker.Sweep().ShouldBe(1);
         f.Broker.List().Leases.ShouldBeEmpty();
-        f.Messages.ShouldContain(m => m.Contains("recycled") && m.Contains("ttl"));
+        f.Messages.ShouldContain(m => m.Contains("held by other (pid 101)") && m.Contains("ttl"));
 
         var g = new Fixture(maxConcurrent: 1, ttlMinutes: 90);
         g.Granted(g.Request(101, "same"));
@@ -318,7 +318,29 @@ public sealed class BuildSlotBrokerTests
         f.Time.Advance(TimeSpan.FromMinutes(1));
         f.Broker.Sweep().ShouldBe(1);
         f.Broker.Renew(grant.LeaseId!.Value).ShouldBeFalse();
-        f.Messages.ShouldContain(m => m.Contains("remote") && m.Contains("ttl"));
+        f.Messages.ShouldContain(m => m.Contains("held by other (pid 101)") && m.Contains("ttl"));
+    }
+
+    [Test]
+    public void Broker_logs_only_categories_for_legacy_labels_through_release_expiry_and_reap()
+    {
+        var f = new Fixture(maxConcurrent: 1, ttlMinutes: 1);
+        var grant = f.Granted(f.Request(101, "tool private-argument"));
+        f.Broker.Release(grant.LeaseId!.Value).ShouldBeTrue();
+        f.Granted(f.Request(102, "build:private-project"));
+        f.Busy(f.Request(103, "CP-1@private-project"));
+        f.Time.Advance(TimeSpan.FromSeconds(61));
+        f.Broker.Sweep();
+        f.Liveness.Kill(102);
+        f.Broker.Sweep().ShouldBe(1);
+
+        f.Messages.ShouldNotContain(m => m.Contains("private"));
+        f.Messages.ShouldContain(m => m.Contains("granted to other (pid 101,"));
+        f.Messages.ShouldContain(m => m.Contains("released by other (pid 101)"));
+        f.Messages.ShouldContain(m => m.Contains("granted to build (pid 102,"));
+        f.Messages.ShouldContain(m => m.Contains("held by build (pid 102) kept past"));
+        f.Messages.ShouldContain(m => m.Contains("held by build (pid 102) reaped"));
+        f.Messages.ShouldContain(m => m.Contains("waiter checkpoint row (pid 103) dropped"));
     }
 
     internal sealed class Fixture
