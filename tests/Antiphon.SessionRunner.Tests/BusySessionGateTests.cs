@@ -61,16 +61,18 @@ public class BusySessionGateTests
         var dispatcher = Dispatcher(world);
         var id = Session(operation, world);
         var gate = world.Runtime.LaunchGateForTest(id);
-        await gate.WaitAsync(Wait);
+        gate.Wait(0).ShouldBeTrue();
         Task<PhoneHomeFrame> asked;
         try
         {
+            // This dispatcher has no other work. Its first incomplete await is the held session gate.
             asked = dispatcher.DispatchAsync(Frame(operation, Payload(operation, world, id)()), CancellationToken.None);
-            await Task.Delay(300);
+            asked.IsCompleted.ShouldBeFalse("the operation must wait instead of refusing the busy session");
         }
         finally { gate.Release(); }
 
-        Answer(await asked.WaitAsync(Wait)).ShouldBe(answer);
+        // Only a deadlock guard. Once admitted, the operation can still be queued or flushing files.
+        Answer(await asked.WaitAsync(TimeSpan.FromSeconds(12))).ShouldBe(answer);
     }
 
     /// <summary>A launch reads all reservations, and one that is only half written looks like a damaged store.</summary>
