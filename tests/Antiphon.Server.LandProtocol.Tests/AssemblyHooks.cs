@@ -29,7 +29,7 @@ internal static partial class AssemblyHooks
         // CARD-1439: these classes only use the controlled harness, start no process and must not wait in a process lane.
         RequireNoLimiter(typeof(AgentTaskLandAdmissionControlledTests), typeof(AgentTaskLandConcurrencyControlledTests),
             typeof(AgentTaskLandSourceFreshnessTests), typeof(AgentTaskLandBoundaryControlledTests));
-        // Its two cases build real repositories. The other 92 cases of the class start no process and do not wait.
+        // Its two cases build real repositories. The other cases of the class start no process and do not wait.
         RequireMethodLimiter<GitProcessSpawnLimit>(typeof(AgentTaskLandApprovalRecoveryTests),
             nameof(AgentTaskLandApprovalRecoveryTests.C494_GuardsAreScopedToTheirOwnOperation));
         return WebTestAssemblyBootstrap.InitializeAsync(context);

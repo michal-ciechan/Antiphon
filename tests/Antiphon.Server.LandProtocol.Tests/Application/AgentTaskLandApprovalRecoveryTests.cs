@@ -37,9 +37,6 @@ public sealed class AgentTaskLandApprovalRecoveryTests
     }
 
     [Test]
-    public async Task C488_UncertainSourceChildRetained() => await C488_StandingJournalBlocksSourceAdvance();
-
-    [Test]
     public async Task C488_ObservedCommitGatesAdvance()
     {
         await using var h = new LandingProtocolHarness();
@@ -408,9 +405,6 @@ public sealed class AgentTaskLandApprovalRecoveryTests
     }
 
     [Test]
-    public async Task C488_VerifiedResumeKeepsOriginalApproval() => await C488_OriginalApprovalNeverAdoptsHead();
-
-    [Test]
     public async Task C488_ChangedSourceNeedsNewApproval()
     {
         await using var h = new LandingProtocolHarness();
@@ -425,24 +419,6 @@ public sealed class AgentTaskLandApprovalRecoveryTests
         await using var db = h.CreateContext();
         (await db.AgentTaskLandRequests.SingleAsync(r => r.Id == queued.RequestId)).ExpectedSourceSha.ShouldBe(first);
     }
-
-    [Test]
-    public async Task C488_DerivationRetryIsExplicit() => await C488_PreparationInputIsWitnessedP();
-
-    [Test]
-    public async Task C488_DerivationOriginalMatches() => await C488_PreparationInputIsWitnessedP();
-
-    [Test]
-    public async Task C488_DerivationRequiresWitnessedRebase() => await C488_PreparationInputIsWitnessedP();
-
-    [Test]
-    public async Task C488_DerivationRequiresExactCurrentP() => await C488_PreparationInputIsWitnessedP();
-
-    [Test]
-    public async Task C488_DerivationAncestryUsesOriginal() => await C488_PreparationInputIsWitnessedP();
-
-    [Test]
-    public async Task C488_DerivationLineagePersists() => await C488_PreparationInputIsWitnessedP();
 
     [Test]
     public async Task C488_DerivationNeverSourceFastForwards()
@@ -509,9 +485,6 @@ public sealed class AgentTaskLandApprovalRecoveryTests
         terminal.Detail.ShouldContain("legacy_review_binding_required");
         (await observer.AgentTaskLandings.CountAsync(o => o.TaskId == h.Git.TaskId)).ShouldBe(0);
     }
-
-    [Test]
-    public async Task C488_LegacyQueuedApprovalRequired() => await C488_LegacyAutomaticMutationRefuses();
 
     [Test]
     public async Task C488_LegacyUnpublishedRecoveryRefusesMovedRemote()
@@ -833,15 +806,6 @@ public sealed class AgentTaskLandApprovalRecoveryTests
             () => h.RequestAsync(expectedSourceSha: new string('c', 40)));
         error.Code.ShouldBe("land_request_identity_conflict");
     }
-
-    [Test]
-    public async Task C488_LegacyLateBindingIdentityValid() => await C488_LegacyLateBindingOriginalExact();
-
-    [Test]
-    public async Task C488_LegacyLateBindingIsOneTime() => await C488_LegacyLateBindingOriginalExact();
-
-    [Test]
-    public async Task C488_LegacyLateBindingNeverFastForwardsP() => await C488_LegacyLateBindingOriginalExact();
 
     [Test]
     public async Task C488_ResumeRequestOperationLinkMatches()
@@ -1580,71 +1544,5 @@ public sealed class AgentTaskLandApprovalRecoveryTests
         after.Id.ShouldBe(op.Id);
         after.Publication.ShouldBe(LandPublicationOutcome.Landed);
         after.VerifiedSourceSha.ShouldBe(op.VerifiedSourceSha);
-    }
-
-    [Test]
-    public async Task C488_SourceCheckpointCrashMatrix()
-    {
-        await C488_ObservedCommitGatesAdvance();
-        await C488_ResolvedCommitGatesOperation();
-        await C488_OperationCommitGatesPreparation();
-    }
-
-    [Test]
-    public async Task C488_SourceAdvanceWorkerDeathMatrix()
-    {
-        await C488_CleanLRetriesSavedAdvance();
-        await C488_CleanEAcknowledgesIntent();
-        await C488_UnrecordedFastForwardRefuses();
-        await C488_ThirdShaRecoveryRefuses();
-    }
-
-    [Test]
-    public async Task C488_SourceAdvanceResumeMatrix()
-    {
-        await C488_RecoveryDestinationImmutable();
-        await C488_StandingJournalBlocksSourceAdvance();
-    }
-
-    [Test]
-    public async Task C488_ReplacementAndSupersessionMatrix()
-    {
-        await C488_ReplacementFailureKeepsPredecessor();
-        await C488_ConflictSupersessionAtomic();
-        await C488_AutomaticReplacementRefuses();
-        await C488_TargetIntentPreventsReplacement();
-        await C488_VerifiedRetryRequiresSourceResolution();
-    }
-
-    [Test]
-    public async Task C488_RebasedInputLineageMatrix()
-    {
-        await C488_PreparationInputIsWitnessedP();
-        await C488_DerivationNeverSourceFastForwards();
-        await C488_DerivationAlwaysReverifies();
-    }
-
-    [Test]
-    public async Task C488_VerifiedResumeMatrix()
-    {
-        await C488_OriginalApprovalNeverAdoptsHead();
-        await C488_OriginalPinMatchesApproval();
-        await C488_PreparedPinMatchesPayload();
-    }
-
-    [Test]
-    public async Task C488_LegacyRecoveryMatrix()
-    {
-        await C488_LegacyAutomaticMutationRefuses();
-        await C488_LegacyLateBindingOriginalExact();
-        await C488_LegacyUnpublishedRecoveryRefusesMovedRemote();
-    }
-
-    [Test]
-    public async Task C488_PublicationReconciliationMatrix()
-    {
-        await C488_PublishedPayloadSurvivesSourceMovement("remote-only", false);
-        await C488_PublicationNeedsTargetContainment();
-        await C488_NotificationFailureCannotUndoPublication();
     }
 }
