@@ -40,21 +40,47 @@ internal static class SessionStopGuidance
     internal const string UnconfirmedStop =
         "Antiphon could not confirm the stop. Check the runner is connected, and retry.";
 
-    internal static string Delete(string? runnerId) =>
+    internal static string Delete(string? runnerId, Guid sessionId) =>
         IsDesktop(runnerId)
             ? "If the desktop runner is too old to tell this session's process from another, " + DesktopRestart
               + " If the process has no matching start time, close only that process, then " + DesktopRestart
               + " Otherwise check the runner is connected, and retry."
-            : RemoteDelete(runnerId!);
+            : RemoteDelete(runnerId!, sessionId);
 
-    internal static string RemoteMismatch(string runnerId) =>
-        "The process has no matching start time for this session. To avoid closing someone else's work, close only that process, then restart the "
-        + runnerId + " session runner, then retry.";
+    internal static string RemoteMismatch(string runnerId, Guid sessionId) =>
+        RemoteMismatchPrefix + runnerId + " --session-id " + sessionId.ToString("D")
+        + " --reason \"start time does not match\", then retry in a few minutes.";
 
-    private static string RemoteDelete(string runnerId) =>
-        "If the " + runnerId + " runner is too old to tell this session's process from another, restart the "
-        + runnerId + " session runner, then retry. If the process has no matching start time, close only that process, then restart the "
-        + runnerId + " session runner, then retry. Otherwise check the runner is connected, and retry.";
+    /// <summary>
+    /// A stored refusal is advice about a stop that did not happen. A later close replaces it.
+    /// A reason written before that advice, including "kill not delivered", stays.
+    /// Sentences from before this repair still match, so an in-flight row clears too.
+    /// </summary>
+    internal static bool IsRefusal(string? reason)
+    {
+        if (string.IsNullOrEmpty(reason))
+            return false;
+        if (reason is Mismatch or LegacyRunner or UnconfirmedStop)
+            return true;
+        if (reason == Delete(null, Guid.Empty))
+            return true;
+        return reason.StartsWith(RemoteMismatchPrefix, StringComparison.Ordinal)
+            || reason.StartsWith(OldRemoteMismatchPrefix, StringComparison.Ordinal)
+            || reason.StartsWith(RemoteDeletePrefix, StringComparison.Ordinal);
+    }
+
+    private const string RemoteMismatchPrefix =
+        "The process has no matching start time for this session. Check that the process belongs to this session. Only the operator, as the account the server runs under, can run scripts/antiphon runner-slots release --runner-id ";
+
+    private const string OldRemoteMismatchPrefix =
+        "The process has no matching start time for this session. To avoid closing someone else's work, close only that process, then restart the ";
+
+    private const string RemoteDeletePrefix =
+        "Check that the process belongs to this session. If it is alive under another start time, or has exited, only the operator, as the account the server runs under, runs scripts/antiphon runner-slots release --runner-id ";
+
+    private static string RemoteDelete(string runnerId, Guid sessionId) =>
+        RemoteDeletePrefix + runnerId + " --session-id " + sessionId.ToString("D")
+        + " --reason \"release this session\", then retries in a few minutes. If the runner is offline, check it is connected, then retry.";
 
     private static bool IsDesktop(string? runnerId) =>
         string.IsNullOrWhiteSpace(runnerId) || runnerId == PhoneHomeProtocol.LocalRunnerId;

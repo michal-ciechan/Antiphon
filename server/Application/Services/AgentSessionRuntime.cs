@@ -298,9 +298,14 @@ public sealed partial class AgentSessionRuntime
                 session.TerminationSource);
             if (session.Status is SessionStatus.Starting or SessionStatus.Running or SessionStatus.Stopping)
             {
+                var stopping = session.Status == SessionStatus.Stopping;
+                if (stopping && SessionStopGuidance.IsRefusal(session.FailureReason))
+                    session.FailureReason = null;
+                var keepEarlier = stopping && !string.IsNullOrEmpty(session.FailureReason);
                 session.Status = cleanStop ? SessionStatus.Stopped : SessionStatus.Failed;
                 // Actual code and optional signal were merged under the generation fence above.
-                if (session.Status == SessionStatus.Failed)
+                // A refusal on a Stopping row was cleared above. Any other reason already on that row stays.
+                if (session.Status == SessionStatus.Failed && !keepEarlier)
                     session.FailureReason = $"Process exited ({exitReason}, code {session.ExitCode?.ToString() ?? "unknown"}). "
                         + SessionExitPolicy.Describe(session.ExitCode, session.ExitSignal, session.TerminationSource,
                             SessionExitEvidence.ReadIntent(session.ExitStopIntentJson));
