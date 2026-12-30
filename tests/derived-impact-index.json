@@ -28829,10 +28829,11 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/FakeSessionRunnerClient.cs",
-      "classes": 31,
+      "classes": 32,
       "reason": "cap",
-      "owed": 6,
+      "owed": 7,
       "first": [
+        "PostLandMutationCleanupTests",
         "VerificationCleanupPostgresTests",
         "AgentTaskDispatchBaseGuardTests",
         "C0824WindowsSlotAdmissionTests",
@@ -28845,6 +28846,7 @@
         "C0824WindowsSlotAdmissionTests",
         "C0824WindowsSlotCheckoutTests",
         "OutputDistillationDeliveryTests",
+        "PostLandMutationCleanupTests",
         "RoutingBindingCacheTests",
         "VerificationCleanupPostgresTests"
       ]
@@ -72600,6 +72602,7 @@
     {
       "path": "tests/Antiphon.Tests/TestHelpers/FakeSessionRunnerClient.cs",
       "classes": [
+        "AgentSessionLaunchFailureTests",
         "AgentSessionServiceIntegrationTests",
         "BootWedgeRelaunchParityTests",
         "C1081BlockedCeilingTests",
@@ -72615,7 +72618,6 @@
         "DispatchCancellationTests",
         "GhostSeatReleaseTests",
         "LandVerificationBuildSlotTests",
-        "PostLandMutationCleanupTests",
         "PostLandMutationWorkflowTests",
         "RemoteControlModalWatchServiceUnitTests",
         "SourceLandingCapabilityDeferTests",
@@ -72964,6 +72966,7 @@
       "path": "tests/Antiphon.Tests/TestHelpers/LocalRunnerDirectory.cs",
       "classes": [
         "AgentAttachHerdrTests",
+        "AgentSessionLaunchFailureTests",
         "AgentSessionServiceIntegrationTests",
         "HerdrLaunchReadRefusalTests"
       ]
@@ -74315,6 +74318,7 @@
         "NightlyTestsRunTests",
         "OutputDistillationApplyCanaryTests",
         "OwnedPtyFixtureCleanupWindowsTests",
+        "PtyHostAdoptionStopTests",
         "ScriptHarnessWindowsOwnershipTests",
         "SessionMessageQueueGrokPtyIntegrationTests",
         "SessionMessageQueuePtyIntegrationTests",
