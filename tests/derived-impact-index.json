@@ -3338,18 +3338,18 @@
     },
     {
       "path": "server/Application/Exceptions/ConflictException.cs",
-      "classes": 251,
+      "classes": 252,
       "reason": "cap",
-      "owed": 226,
+      "owed": 227,
       "first": [
+        "PostLandMutationCustodyTests",
         "AgentTaskReplyOverlayTests",
         "C0824RefOnlyIdentityTests",
         "CodexPhoneHomeProjectionTests",
         "PostLandMutationAdmissionTests",
         "WorktreeManagerGitIntegrationTests",
         "AgentTuiLaunchResolverTests",
-        "AgentTuiProfileServiceTests",
-        "TaskCeilingControlTests"
+        "AgentTuiProfileServiceTests"
       ],
       "owedClasses": [
         "AdvisoryChangePolicyTests",
@@ -3506,6 +3506,7 @@
         "PolicyRefreshServiceUnitTests",
         "PostLandMutationAdmissionTests",
         "PostLandMutationCleanupTests",
+        "PostLandMutationCustodyTests",
         "PostLandMutationWorktreeTests",
         "ProjectCascadeForeignKeyTests",
         "ProjectCascadeUnitTests",
@@ -30009,16 +30010,16 @@
     },
     {
       "path": "tests/Antiphon.Tests/TestHelpers/TestDbFixture.cs",
-      "classes": 866,
+      "classes": 867,
       "reason": "cap",
-      "owed": 841,
+      "owed": 842,
       "first": [
+        "TrackerBidirectionalSyncTests",
         "PhoneHomeStrandedQueueTests",
         "AgentTaskCardBindingTests",
         "AgentTaskLandApprovalRequestTests",
         "CapacityLockOrderTests",
         "PhoneHomeQueuedTurnTests",
-        "PhoneHomeReconciliationTests",
         "AttentionSettlementTests",
         "ComplexityDispatcherTests"
       ],
@@ -30084,6 +30085,7 @@
         "AgentTaskProjectScopeTests",
         "AgentTaskRefineTests",
         "AgentTaskReplyIntegrationTests",
+        "AgentTaskReplyOverlayTests",
         "AgentTaskReuseEnqueueTests",
         "AgentTaskReviewEvidenceTests",
         "AgentTaskScopeOverlapCreateTests",
@@ -30626,7 +30628,6 @@
         "PhoneHomeLaunchTransportTests",
         "PhoneHomeMirrorJoinTests",
         "PhoneHomeQueuedTurnTests",
-        "PhoneHomeReconciliationTests",
         "PhoneHomeRecoveryEligibilityTests",
         "PhoneHomeRestartResumeTests",
         "PhoneHomeRollingRunnerTests",
@@ -30839,6 +30840,7 @@
         "TestDbFixtureIsolationTests",
         "TestDbRuntimeWarmupTests",
         "TestSchemaSnapshotTests",
+        "TrackerBidirectionalSyncTests",
         "TrackerCardStatePushServiceTests",
         "TrackerTokenResolverTests",
         "TransactionPortsTests",
@@ -35929,9 +35931,9 @@
         "HerdrPlacementPreflightTests",
         "HerdrSupervisionBackoffTests",
         "HerdrSupervisionFailureEvidenceTests",
+        "PhoneHomeReconciliationTests",
         "PhoneHomeStandingLaunchTests",
         "PipelineSpeedIntegrationTests",
-        "PostLandMutationCustodyTests",
         "RestartFailureClassificationTests",
         "ResumeAfterRunnerMoveTests",
         "RunnerRetireServiceUnitTests",
@@ -75082,6 +75084,7 @@
         "DispatchHoldVisibilityTests",
         "DurableRunnerSpillReceiptTests",
         "LaunchEnvLayersIntegrationTests",
+        "PhoneHomeReconciliationTests",
         "PhoneHomeTaskDispatchProjectionTests",
         "PostgresStartupSafetyTests",
         "ProjectReadinessCollationTests",
@@ -75089,8 +75092,7 @@
         "RunnerSlotEndpointTests",
         "TaskPlatformDispatchTests",
         "TestDbFixtureLazyInitializationTests",
-        "TestDbFixtureLifecycleTests",
-        "TrackerBidirectionalSyncTests"
+        "TestDbFixtureLifecycleTests"
       ]
     },
     {
