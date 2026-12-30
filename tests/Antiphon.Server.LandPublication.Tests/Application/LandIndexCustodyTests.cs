@@ -64,7 +64,12 @@ public sealed class LandIndexCustodyTests
                 _ = leaf.SafeHandle;
             }
             crash.Process.Kill(entireProcessTree: false);
-            await crash.Process.WaitForExitAsync(budget.Token);
+            // WaitForExitAsync can accept a Windows exit code before the kernel
+            // signals the handle and releases landing.lock. Busy startup defers.
+            if (OperatingSystem.IsWindows())
+                crash.Process.WaitForExit(OwnedProcessTree.ReapBoundMilliseconds).ShouldBeTrue();
+            else
+                await crash.Process.WaitForExitAsync(budget.Token);
             Alive(child).ShouldBeTrue();
             Alive(leaf).ShouldBeTrue();
             if (interruptJoin)
@@ -72,13 +77,12 @@ public sealed class LandIndexCustodyTests
                 // Recovery signals the gate first. Interrupt it there while the driver
                 // is blocked on its own child, then start the next recovery.
                 root.Kill(entireProcessTree: false);
-                await root.WaitForExitAsync(budget.Token);
+                root.WaitForExit(OwnedProcessTree.ReapBoundMilliseconds).ShouldBeTrue();
             }
             var log = new ListLogger<RepositoryMutationLease>();
             var leases = new RepositoryMutationLease(fixture.Git, logger: log);
             await leases.RecoverAtStartupAsync([repo], budget.Token);
-            var details = $"gate exited={root.HasExited}, journals={Directory.GetFiles(Children(repo)).Length}, "
-                + $"lock={RepositoryChildLock.Read(entries.Single())}, log={string.Join(", ", log.Entries.Select(e => e.Message))}";
+            var details = string.Join(", ", log.Entries.Select(e => e.Message));
             Alive(child).ShouldBeFalse($"restart left the index driver running ({details})");
             Alive(leaf).ShouldBeFalse($"restart left the index driver's child running ({details})");
             Alive(root).ShouldBeFalse();
@@ -96,11 +100,6 @@ public sealed class LandIndexCustodyTests
             }
             await using var acquired = await leases.TryAcquireAsync(repo, budget.Token);
             acquired.ShouldNotBeNull();
-            if (interruptJoin)
-            {
-                Alive(child).ShouldBeFalse("a new writer acquired the repository with the old index driver running");
-                Alive(leaf).ShouldBeFalse("a new writer acquired the repository with the old driver's child running");
-            }
         }
         finally
         {
