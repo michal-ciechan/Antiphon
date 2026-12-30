@@ -1210,8 +1210,13 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
                 runs.Add((await w.TickAsync()).RunId);
                 break;
             case "concurrent":
-                var both = await Task.WhenAll(Task.Run(() => w.TickAsync()), Task.Run(() => w.TickAsync()));
-                runs.AddRange(both.Select(t => t.RunId));
+                var both = await OverlapDuringScanAsync(w, a);
+                foreach (var tick in both)
+                {
+                    runs.Add(tick.RunId);
+                    foreach (var row in await w.RowsAsync(tick.RunId))
+                        Console.WriteLine($"{(row.TaskId == a.Id ? "A" : "B")} {row.Outcome} {row.ReasonCode}");
+                }
                 break;
             default:
                 var swept = false;
@@ -1246,6 +1251,42 @@ public sealed class C0824DesktopLegacyReleasePolicyTests
         }
         foreach (var run in runs)
             (await w.RowsAsync(run)).ShouldNotContain(r => r.ReasonCode == "release_conflict" || r.ReasonCode == "cleanup_command_slot_spent");
+    }
+
+    private static async Task<DesktopLegacyReleasePolicyService.TickResult[]> OverlapDuringScanAsync(
+        DesktopLegacyWorld w, DesktopLegacyWorld.Handle a)
+    {
+        // Hold the first tick in A's unlocked scan. The second tick sees A's active command
+        // and moves on to B. Keep B's lease until the first tick has tried both trees.
+        var scanning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var previous = w.Fixture.Git.AfterCommand;
+        w.Fixture.Git.AfterCommand = async (directory, args, result) =>
+        {
+            if (previous is not null) await previous(directory, args, result);
+            if (!LandingGit.PathsEqual(directory, a.Path) || !args.Contains("--stage")) return;
+            if ((await w.ReleasesAsync(a)).SingleOrDefault()?.CommandIntentId is null) return;
+            w.Fixture.Git.AfterCommand = previous;
+            scanning.SetResult();
+            await resume.Task;
+        };
+        var first = w.TickAsync();
+        await Task.WhenAny(first, scanning.Task);
+        scanning.Task.IsCompleted.ShouldBeTrue("A reached the unlocked scan");
+        var holdingB = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        w.Host.RetirementCut.Cut = "intent-after";
+        w.Host.RetirementCut.Pause = () =>
+        {
+            w.Host.RetirementCut.Pause = null;
+            holdingB.SetResult();
+            return first;
+        };
+        var second = w.TickAsync();
+        await Task.WhenAny(second, holdingB.Task);
+        resume.SetResult();
+        var both = await Task.WhenAll(first, second);
+        holdingB.Task.IsCompleted.ShouldBeTrue("the other tick held B's lease");
+        return both;
     }
 
     /// <summary>
