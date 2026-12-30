@@ -324,9 +324,9 @@ public sealed class SessionReconciliationService
                     // Preserve earlier confirmed decisions, but an unanswered GET never proves absence.
                     _logger.LogDebug(ex, "Runner {RunnerId} unavailable refreshing session {SessionId}",
                         ownerRunnerId ?? PhoneHomeProtocol.LocalRunnerId, session.Id);
-                    // A deadline or one session's HTTP 500 skips that row and rotates. Any other
-                    // failure is the runner itself, and it ends this owner's pass.
-                    if (RunnerDeadline.Expired(ex, ct) || IsOneSessionHttpFailure(ex))
+                    // A deadline or a fault inside the runner for this one session skips that row and rotates.
+                    // Any other failure is the runner itself, and it ends this owner's pass.
+                    if (RunnerDeadline.Expired(ex, ct) || IsFaultInsideRunner(ex))
                         pass.Missed(session.Id);
                     else
                         pass.Unavailable = true;
@@ -1239,10 +1239,10 @@ public sealed class SessionReconciliationService
             ct);
     }
 
-    /// <summary>A GET that names this one session as HTTP 500. A status-less failure is the runner.</summary>
-    private static bool IsOneSessionHttpFailure(Exception ex) =>
+    /// <summary>The runner answered a GET with 500. A phone-home runner's 500 arrives as a conflict with its own code.</summary>
+    private static bool IsFaultInsideRunner(Exception ex) =>
         ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.InternalServerError }
-            or RunnerProblemException { StatusCode: 500 };
+            or ConflictException { Code: PhoneHomeProblemTypes.RunnerInternalError };
 
     /// <summary>Scoped to one owner and one scan. The next scan probes a silent owner again.</summary>
     private sealed class RunnerPass(RunnerReachabilityState.Cursor start)
