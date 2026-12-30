@@ -45,10 +45,13 @@ public sealed class SeenIssues
 {
     public List<GoneIssue> Gone { get; } = [];
 
+    /// <summary>Why the candidate list could not establish which issues exist for this run.</summary>
+    public string? IncompleteCandidateList { get; set; }
+
     /// <summary>The ids of the linked issues that were read one by one and are closed.</summary>
     public HashSet<string> Closed { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>CARD-2882: sentences the sync result shows, such as a page cap or a linked-issue cap.</summary>
+    /// <summary>CARD-2882: notices from reads of the linked issues.</summary>
     public List<string> Notices { get; } = [];
 }
 

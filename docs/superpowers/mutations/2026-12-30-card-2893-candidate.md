@@ -1,0 +1,14 @@
+# CARD-2893 unbound positive controls
+
+Original Code and landing owner `a9a97400-5e97-4e55-95bf-e4781c5aac46`. Each row awaits caller-commissioned SourceLanding Mutation on the landed SHA. Scope each run to its exact method. Check the specified assertion on red and run the same method after restoring source.
+
+| PC | Temporary defect | Project | Exact method filter | Expected red |
+|---|---|---|---|---|
+| PC-1 | Let an incomplete candidate list fall through to the create loop. Witness both the page-2 502 and page-cap arguments. | `tests/Antiphon.Server.TrackerSync.Tests` | `/*/*/TrackerBidirectionalSyncTests/An_incomplete_list_does_not_create_a_second_issue_after_a_lost_link_save` | The incomplete run fails to report suppression or links the issue through the recovery pass. |
+| PC-2 | Discard the pull's incomplete-list reason, discard the outbound list's incomplete reason, or fail to block a fresh card when both lists stop. Match the first-only, second-only and both-list cases. | `tests/Antiphon.Server.TrackerSync.Tests` | `/*/*/TrackerBidirectionalSyncTests/An_incomplete_list_defers_a_fresh_export_until_the_next_run` | The incomplete pass sends zero create requests and reports one suppression. |
+| PC-3 | Move the attempt save after the POST. | `tests/Antiphon.Server.TrackerSync.Tests` | `/*/*/TrackerBidirectionalSyncTests/A_durable_attempt_is_visible_before_post_and_the_closed_issue_is_recovered_by_marker` | The fake observes the attempt missing when the request arrives. |
+| PC-4 | Recover from the active states alone. | `tests/Antiphon.Server.TrackerSync.Tests` | `/*/*/TrackerBidirectionalSyncTests/A_durable_attempt_is_visible_before_post_and_the_closed_issue_is_recovered_by_marker` | The closed first issue remains unlinked. |
+| PC-5 | Allow a fresh POST when a recorded attempt has no matching marker. | `tests/Antiphon.Server.TrackerSync.Tests` | `/*/*/TrackerBidirectionalSyncTests/An_unconfirmed_create_is_reported_and_held_while_the_marker_cannot_be_found` | The missing marker starts a second POST. |
+| PC-6 | Bypass the in-process board guard on the board and global endpoints. Witness both endpoint arguments. | `tests/Antiphon.Server.TrackerSync.Tests` | `/*/*/TrackerSyncEndpointTests/Concurrent_requests_for_one_board_create_one_issue` | The competing button request fails to return 409. |
+| PC-7 | Give each audit attempt a fresh primary key instead of the card ID. | `tests/Antiphon.Server.Persistence.Tests` | `/*/*/Phase9TrackerBidirectionalSyncStoreTests/Only_one_context_can_commit_an_issue_creation_attempt_for_a_card` | The second context commits a second claim. |
+| PC-8 | Call GitHub even when committing the attempt fails. | `tests/Antiphon.Server.TrackerSync.Tests` | `/*/*/TrackerBidirectionalSyncTests/A_failed_attempt_save_sends_no_create_request` | The fake receives a POST despite the failed save. |
